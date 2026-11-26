@@ -37,6 +37,8 @@ EXPECTED = {
         "PreviousBookmarkPageIntent",
         "SelectBookmarkControlIntent",
         "OpenBookmarkControlIntent",
+        "EndLiveActivityIntent",
+        "RefreshLiveActivityIntent",
     },
     "entities": {"BookmarkEntity", "StopEntity", "ControlBookmarkEntity"},
     "queries": {"BookmarkEntityQuery", "StopEntityQuery", "ControlBookmarkEntityQuery"},
