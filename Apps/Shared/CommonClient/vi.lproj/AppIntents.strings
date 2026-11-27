@@ -57,3 +57,12 @@
 
 /* App Intents: label of the bookmark setting of the action the bookmark control runs. */
 "open_bookmark_control_intent.parameter_title" = "Dấu trang";
+
+/* App Intents: name of the Live Activity action that refreshes arrivals. */
+"refresh_live_activity_intent.title" = "Làm mới Hoạt động trực tiếp";
+
+/* App Intents: name of the Live Activity action that ends and dismisses the Live Activity. */
+"end_live_activity_intent.title" = "Kết thúc Hoạt động trực tiếp";
+
+/* App Intents: parameter title for the Live Activity identifier. */
+"live_activity_intent.activity_id_parameter_title" = "ID hoạt động";
