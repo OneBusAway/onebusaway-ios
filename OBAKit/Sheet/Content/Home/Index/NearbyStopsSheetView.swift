@@ -27,6 +27,7 @@ struct NearbyStopsSheetView: View {
     let application: Application
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isHomeSheetTab) private var isHomeSheetTab
 
     init(application: Application, coordinate: CLLocationCoordinate2D?) {
         self.application = application
@@ -39,12 +40,14 @@ struct NearbyStopsSheetView: View {
                 .navigationTitle(Text(Strings.nearbyStops))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        SheetDismissButton(.close) { dismiss() }
+                    // A tab of the home sheet has no sheet of its own to close.
+                    if !isHomeSheetTab {
+                        ToolbarItem(placement: .topBarLeading) {
+                            SheetDismissButton(.close) { dismiss() }
+                        }
                     }
                 }
         }
-        .searchSheetBackground()
     }
 
     @ViewBuilder
@@ -75,6 +78,7 @@ struct NearbyStopsSheetView: View {
 private struct NearbyStopsSheetContent: View {
     @StateObject private var viewModel: NearbyStopsViewModel
     @EnvironmentObject var coordinator: SheetCoordinator<AppSheetRoute>
+    @Environment(\.isHomeSheetTab) private var isHomeSheetTab
     @State private var searchText = ""
 
     /// Whether `.task` has run to completion at least once.
@@ -102,7 +106,12 @@ private struct NearbyStopsSheetContent: View {
 
     var body: some View {
         list
-            .searchable(text: $searchText)
+            // iOS 26 puts a sheet's search field at the bottom; as a tab of the
+            // home sheet it stays at the top.
+            .searchable(
+                text: $searchText,
+                placement: isHomeSheetTab ? .navigationBarDrawer(displayMode: .always) : .automatic
+            )
             .task {
                 await viewModel.loadStops()
                 hasCompletedFirstLoad = true
@@ -111,13 +120,13 @@ private struct NearbyStopsSheetContent: View {
 
     @ViewBuilder
     private var list: some View {
-        if let error = viewModel.operationError {
+        if let errorMessage = viewModel.operationErrorMessage {
             // Inline rather than `application.displayError`: an app-level alert
             // over a stacked sheet is the wrong affordance, and this view holds
             // no `Application` to raise one with.
             EmptyStateView(
                 title: Strings.error,
-                description: error.localizedDescription,
+                description: errorMessage,
                 systemImage: AppSymbol.error
             ) {
                 Button(Strings.retry) {

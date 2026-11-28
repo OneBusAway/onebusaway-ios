@@ -41,10 +41,10 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
     public let predicted: Bool
 
     /// Predicted arrival time. `nil` if no real-time information is available.
-    let predictedArrival: Date?
+    public let predictedArrival: Date?
 
     /// Predicted departure time. `nil` if no real-time information is available.
-    let predictedDeparture: Date?
+    public let predictedDeparture: Date?
 
     /// the route id for the arriving vehicle
     public let routeID: RouteID
@@ -53,16 +53,16 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
     public private(set) var route: Route!
 
     /// the route long name that potentially overrides the route long name in the referenced `Route` element
-    private let _routeLongName: String?
+    internal let _routeLongName: String?
 
     /// the route short name that potentially overrides the route short name in the referenced `Route` element
-    private let _routeShortName: String?
+    internal let _routeShortName: String?
 
     /// The arrival date according to the schedule
-    let scheduledArrival: Date
+    public let scheduledArrival: Date
 
     /// The departure date according to the schedule
-    let scheduledDeparture: Date
+    public let scheduledDeparture: Date
 
     /// Time of midnight for start of the service date for the trip
     public let serviceDate: Date
@@ -88,7 +88,7 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
     public let totalStopsInTrip: Int?
 
     /// The trip headsign that potentially overrides the trip headsign in the referenced `Trip` element
-    private let _tripHeadsign: String?
+    internal let _tripHeadsign: String?
 
     /// The trip id for the arriving vehicle
     public let tripID: TripIdentifier
@@ -132,6 +132,74 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
         case tripID = "tripId"
         case tripStatus
         case vehicleID = "vehicleId"
+    }
+
+    public init(
+        arrivalEnabled: Bool = true,
+        blockTripSequence: Int = 0,
+        departureEnabled: Bool = true,
+        distanceFromStop: Double = 0.0,
+        frequency: Frequency? = nil,
+        lastUpdated: Date = Date(),
+        numberOfStopsAway: Int = 0,
+        predicted: Bool = false,
+        predictedArrival: Date? = nil,
+        predictedDeparture: Date? = nil,
+        routeID: RouteID,
+        route: Route? = nil,
+        routeLongName: String? = nil,
+        routeShortName: String? = nil,
+        scheduledArrival: Date,
+        scheduledDeparture: Date,
+        serviceDate: Date,
+        situationIDs: [String] = [],
+        serviceAlerts: [ServiceAlert] = [],
+        status: String = "default",
+        stopID: StopID,
+        stop: Stop? = nil,
+        stopSequence: Int = 0,
+        totalStopsInTrip: Int? = nil,
+        tripHeadsign: String? = nil,
+        tripID: TripIdentifier,
+        trip: Trip? = nil,
+        tripStatus: TripStatus? = nil,
+        vehicleID: String? = nil,
+        regionIdentifier: Int? = nil,
+        occupancyStatus: OccupancyStatus? = nil,
+        historicalOccupancyStatus: OccupancyStatus? = nil
+    ) {
+        self.arrivalEnabled = arrivalEnabled
+        self.blockTripSequence = blockTripSequence
+        self.departureEnabled = departureEnabled
+        self.distanceFromStop = distanceFromStop
+        self.frequency = frequency
+        self.lastUpdated = lastUpdated
+        self.numberOfStopsAway = numberOfStopsAway
+        self.predicted = predicted
+        self.predictedArrival = predictedArrival
+        self.predictedDeparture = predictedDeparture
+        self.routeID = routeID
+        self.route = route
+        self._routeLongName = routeLongName
+        self._routeShortName = routeShortName
+        self.scheduledArrival = scheduledArrival
+        self.scheduledDeparture = scheduledDeparture
+        self.serviceDate = serviceDate
+        self.situationIDs = situationIDs
+        self.serviceAlerts = serviceAlerts
+        self.status = status
+        self.stopID = stopID
+        self.stop = stop
+        self.stopSequence = stopSequence
+        self.totalStopsInTrip = totalStopsInTrip
+        self._tripHeadsign = tripHeadsign
+        self.tripID = tripID
+        self.trip = trip
+        self.tripStatus = tripStatus
+        self.vehicleID = vehicleID
+        self.regionIdentifier = regionIdentifier
+        self.occupancyStatus = occupancyStatus
+        self.historicalOccupancyStatus = historicalOccupancyStatus
     }
 
     public required init(from decoder: Decoder) throws {
@@ -279,14 +347,24 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
         }
     }
 
-    /// Number of minutes until/after `arrivalDepartureDate`.
-    public var arrivalDepartureMinutes: Int {
-        return Int(arrivalDepartureDate.timeIntervalSinceNow / 60.0)
+    /// Number of minutes until/after `arrivalDepartureDate` relative to `date`, rounded down to the
+    /// minute containing the departure: the minute still in progress is 0, and any elapsed time
+    /// after the departure is negative, so the `.past` boundary in `temporalState(at:)` lands on
+    /// the departure itself instead of a minute after it.
+    public func arrivalDepartureMinutes(from date: Date) -> Int {
+        Int(floor(arrivalDepartureDate.timeIntervalSince(date) / 60.0))
     }
 
-    /// Whether `arrivalDepartureDate` occurred in the past, is occurring now, or is occurring in the future.
-    public var temporalState: TemporalState {
-        let minutes = arrivalDepartureMinutes
+    /// Number of minutes until/after `arrivalDepartureDate`, rounded down to the
+    /// minute containing the departure.
+    public var arrivalDepartureMinutes: Int {
+        arrivalDepartureMinutes(from: Date())
+    }
+
+    /// Whether `arrivalDepartureDate` occurred in the past, is occurring now, or is occurring in the
+    /// future relative to `date`.
+    public func temporalState(at date: Date) -> TemporalState {
+        let minutes = arrivalDepartureMinutes(from: date)
         if minutes < 0 {
             // Arrived/Departed abs(minutes) min ago
             return .past
@@ -299,6 +377,11 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
             // Arrives/Departs in (minutes) min
             return .future
         }
+    }
+
+    /// Whether `arrivalDepartureDate` occurred in the past, is occurring now, or is occurring in the future.
+    public var temporalState: TemporalState {
+        temporalState(at: Date())
     }
 
     /// This is the number of minutes that the predicted arrival/departure time deviates

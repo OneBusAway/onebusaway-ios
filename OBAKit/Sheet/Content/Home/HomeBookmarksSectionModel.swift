@@ -57,7 +57,8 @@ final class HomeBookmarksSectionModel: NSObject, ObservableObject, BookmarkDataD
             application: application,
             delegate: self,
             bookmarkProvider: { [weak self] in self?.selection ?? [] },
-            autoRefreshes: false
+            autoRefreshes: false,
+            savedArrivals: application.savedArrivals
         )
 
         refreshSelection()
@@ -187,6 +188,8 @@ final class HomeBookmarksSectionModel: NSObject, ObservableObject, BookmarkDataD
                 arrivalDepartures: arrivalDepartures(for: bookmark),
                 highlightedTripIDs: [],
                 hasLoadedArrivalData: loader.hasFetchedData(forStopID: bookmark.stopID),
+                savedArrivalsDate: loader.savedArrivalsDate(forStopID: bookmark.stopID),
+                scheduledDepartures: TripBookmarkKey(bookmark: bookmark).map { loader.scheduledDepartures(for: $0, destinationStopID: bookmark.hasDestination ? bookmark.destinationStopID : nil) } ?? [],
                 destinationLookup: destinationLookup(for: bookmark)
             )
         }
@@ -249,7 +252,7 @@ final class HomeBookmarksSectionModel: NSObject, ObservableObject, BookmarkDataD
             // times for the widget (bookmark edits are `BookmarkWidgetRefresher`'s),
             // and running Live Activities, which after a relaunch otherwise get
             // no updates and never unregister when they end.
-            WidgetCenter.shared.reloadTimelines(ofKind: BookmarkWidgetRefresher.widgetKind)
+            BookmarkWidgetRefresher.reloadAllTimelines()
             BookmarkActions.updateRunningLiveActivities(application: application) { [weak self] bookmark in
                 self?.loadedArrivals(for: bookmark)
             }

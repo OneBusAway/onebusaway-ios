@@ -8,15 +8,33 @@
 //
 
 import Foundation
+import Synchronization
 
 /// A wrapper around a Protocol Buffer alert object. ProtoBuf is somewhat unpleasant to use directly,
 /// and so this class offers some Swifty niceties on top of its jank.
 ///
-/// Every stored property is set in `init` and never mutated, which is what makes the
-/// `@unchecked Sendable` conformance sound (`@unchecked` only because NSObject is not Sendable).
+/// Every instance property is set in `init` and never mutated, and static state
+/// (`warnedCorruptAlertIDs`, plus the debug-only test observer) is synchronized via `Mutex`,
+/// which makes the `@unchecked Sendable` conformance sound (`@unchecked` only because
+/// NSObject is not Sendable).
 public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
     private let alert: TransitRealtime_Alert
     public let id: String
+
+    /// Alert IDs that have already logged a corrupt active-period warning.
+    /// Guards the once-per-alert log in `warnCorruptPeriod(period:)`.
+    private static let warnedCorruptAlertIDs = Mutex<Set<String>>([])
+
+    #if DEBUG
+    private static let corruptWarningObserver = Mutex<(@Sendable (String) -> Void)?>(nil)
+
+    /// Test-only observer notified when `warnCorruptPeriod(period:)` emits a
+    /// warning for an alert ID.
+    static var onCorruptWarningForTesting: (@Sendable (String) -> Void)? {
+        get { corruptWarningObserver.withLock { $0 } }
+        set { corruptWarningObserver.withLock { $0 = newValue } }
+    }
+    #endif
 
     public var isHighSeverity: Bool {
         guard alert.hasSeverityLevel else {
@@ -45,20 +63,60 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
 
     // MARK: - Localized Content Accessors
 
+    public func title(preferredLanguages: [String] = Locale.preferredLanguages) -> String? {
+        resolveTitle(preferredLanguages: preferredLanguages, fallbackLocale: nil)
+    }
+
     public func title(forLocale locale: Locale) -> String? {
-        return title(language: selectLanguageCode(locale: locale)) ?? title(language: defaultLanguageCode)
+        resolveTitle(preferredLanguages: Locale.preferredLanguages, fallbackLocale: locale)
+    }
+
+    public func title(forLocale locale: Locale, preferredLanguages: [String]) -> String? {
+        resolveTitle(preferredLanguages: preferredLanguages, fallbackLocale: locale)
+    }
+
+    public func body(preferredLanguages: [String] = Locale.preferredLanguages) -> String? {
+        resolveBody(preferredLanguages: preferredLanguages, fallbackLocale: nil)
     }
 
     public func body(forLocale locale: Locale) -> String? {
-        return body(language: selectLanguageCode(locale: locale)) ?? body(language: defaultLanguageCode)
+        resolveBody(preferredLanguages: Locale.preferredLanguages, fallbackLocale: locale)
+    }
+
+    public func body(forLocale locale: Locale, preferredLanguages: [String]) -> String? {
+        resolveBody(preferredLanguages: preferredLanguages, fallbackLocale: locale)
+    }
+
+    public func url(preferredLanguages: [String] = Locale.preferredLanguages) -> URL? {
+        resolveURL(preferredLanguages: preferredLanguages, fallbackLocale: nil)
     }
 
     public func url(forLocale locale: Locale) -> URL? {
-        url(language: selectLanguageCode(locale: locale)) ?? url(language: defaultLanguageCode)
+        resolveURL(preferredLanguages: Locale.preferredLanguages, fallbackLocale: locale)
     }
 
-    private func selectLanguageCode(locale: Locale) -> String {
-        locale.language.languageCode?.identifier ?? defaultLanguageCode
+    public func url(forLocale locale: Locale, preferredLanguages: [String]) -> URL? {
+        resolveURL(preferredLanguages: preferredLanguages, fallbackLocale: locale)
+    }
+
+    private func candidateLanguages(preferredLanguages: [String], fallbackLocale: Locale?) -> [String] {
+        var languages: [String] = []
+        for lang in preferredLanguages {
+            let trimmed = lang.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty && !languages.contains(trimmed) {
+                languages.append(trimmed)
+            }
+        }
+        if let fallbackLocale {
+            let fullTag = fallbackLocale.identifier.replacingOccurrences(of: "_", with: "-")
+            if !fullTag.isEmpty && !languages.contains(fullTag) {
+                languages.append(fullTag)
+            }
+            if let code = fallbackLocale.language.languageCode?.identifier, !code.isEmpty && !languages.contains(code) {
+                languages.append(code)
+            }
+        }
+        return languages
     }
 
     private let defaultLanguageCode = "en"
@@ -160,56 +218,226 @@ extension AgencyAlert {
 
         return Date(timeIntervalSince1970: TimeInterval(period.end))
     }
+
+    /// Whether this alert has at least one `active_period` entry.
+    public var hasActivePeriod: Bool {
+        !alert.activePeriod.isEmpty
+    }
+
+    /// Whether this alert is active at the given date.
+    ///
+    /// An alert with **no** active periods is treated as always active, per the
+    /// GTFS-RT spec: "If this field is not provided, the alert will be shown as
+    /// long as it appears in the feed."
+    ///
+    /// Each active period follows GTFS-RT `TimeRange` half-open semantics
+    /// (`[start, end)`): inclusive of `start` and exclusive of an explicitly
+    /// present positive `end`. An omitted `end` or `end == 0` is treated as
+    /// unbounded, matching feeds that encode "no end" as `0`. Any period with
+    /// inverted bounds (`start > end` when `end > 0`) logs a warning (once per
+    /// alert ID) and is treated as inactive without forming a `ClosedRange`.
+    ///
+    /// - Parameter date: The point in time to test against. Defaults to `now`.
+    /// - Returns: `true` when at least one active period covers `date`, or when
+    ///   the alert has no active periods at all.
+    public func isActive(at date: Date = Date()) -> Bool {
+        // No active periods ⇒ always active (GTFS-RT spec).
+        guard !alert.activePeriod.isEmpty else { return true }
+
+        return alert.activePeriod.contains { period in
+            guard let bounds = normalizedBounds(for: period, logCorrupt: true) else {
+                return false
+            }
+            return Self.isDate(date, within: bounds)
+        }
+    }
+
+    /// Returns the most recent explicit start date among active periods
+    /// covering `date`.
+    func activeStartDate(at date: Date = Date()) -> Date? {
+        latestStartDate { Self.isDate(date, within: $0) }
+    }
+
+    /// Returns the start date used to order this alert chronologically.
+    ///
+    /// Prefers the latest start date among periods currently active at `date`,
+    /// falling back to the latest valid (non-inverted) explicit start date
+    /// across all active periods.
+    func sortStartDate(asOf date: Date = Date()) -> Date? {
+        activeStartDate(at: date) ?? latestStartDate { _ in true }
+    }
+
+    private func latestStartDate(where predicate: ((start: Date, end: Date?)) -> Bool) -> Date? {
+        alert.activePeriod.compactMap { period -> Date? in
+            guard
+                period.hasStart,
+                let bounds = normalizedBounds(for: period, logCorrupt: false),
+                predicate(bounds)
+            else {
+                return nil
+            }
+            return bounds.start
+        }.max()
+    }
+
+    private func normalizedBounds(
+        for period: TransitRealtime_TimeRange,
+        logCorrupt: Bool
+    ) -> (start: Date, end: Date?)? {
+        let start = period.hasStart
+            ? Date(timeIntervalSince1970: TimeInterval(period.start))
+            : Date.distantPast
+
+        // Some GTFS-RT producers serialize `end = 0` to mean "no end" rather
+        // than omitting the field; treat `0` as unbounded so live alerts are
+        // not hidden as having ended at the Unix epoch.
+        let end: Date? = (period.hasEnd && period.end > 0)
+            ? Date(timeIntervalSince1970: TimeInterval(period.end))
+            : nil
+
+        if let end, start > end {
+            if logCorrupt {
+                warnCorruptPeriod(period: period)
+            }
+            return nil
+        }
+
+        return (start, end)
+    }
+
+    /// Logs the corrupt-period warning for this alert only the first time an
+    /// alert ID is seen, so repeated calls don't spam the log on every map
+    /// refresh.
+    private func warnCorruptPeriod(period: TransitRealtime_TimeRange) {
+        let isNewWarning = Self.warnedCorruptAlertIDs.withLock { $0.insert(id).inserted }
+        guard isNewWarning else {
+            return
+        }
+
+        #if DEBUG
+        Self.onCorruptWarningForTesting?(id)
+        #endif
+
+        Logger.warn(
+            "AgencyAlert \(id): corrupt active period (start \(period.start) > end \(period.end)); treating as inactive."
+        )
+    }
+
+    private static func isDate(_ date: Date, within bounds: (start: Date, end: Date?)) -> Bool {
+        guard date >= bounds.start else {
+            return false
+        }
+        if let end = bounds.end {
+            // GTFS-RT TimeRange is active when start <= t < end.
+            return date < end
+        }
+        return true
+    }
 }
 
 // MARK: - Translated Text
 
 extension AgencyAlert {
-    fileprivate func url(language: String) -> URL? {
+    private func languageCode(from identifier: String) -> String {
+        Locale(identifier: identifier).language.languageCode?.identifier.lowercased() ?? identifier.lowercased()
+    }
+
+    private func resolveURL(preferredLanguages: [String], fallbackLocale: Locale?) -> URL? {
         guard
             alert.hasURL,
-            let urlString = translation(key: language, from: alert.url.translation)
-            else {
-                return nil
+            let urlString = translation(
+                preferredLanguages: candidateLanguages(preferredLanguages: preferredLanguages, fallbackLocale: fallbackLocale),
+                from: alert.url.translation
+            )
+        else {
+            return nil
         }
 
         return URL(string: urlString)
     }
 
-    fileprivate func title(language: String) -> String? {
+    private func resolveTitle(preferredLanguages: [String], fallbackLocale: Locale?) -> String? {
         guard alert.hasHeaderText else {
             return nil
         }
 
-        return translation(key: language, from: alert.headerText.translation)
+        return translation(
+            preferredLanguages: candidateLanguages(preferredLanguages: preferredLanguages, fallbackLocale: fallbackLocale),
+            from: alert.headerText.translation
+        )
     }
 
-    fileprivate func body(language: String) -> String? {
+    private func resolveBody(preferredLanguages: [String], fallbackLocale: Locale?) -> String? {
         guard alert.hasDescriptionText else {
             return nil
         }
 
-        return translation(key: language, from: alert.descriptionText.translation)
+        return translation(
+            preferredLanguages: candidateLanguages(preferredLanguages: preferredLanguages, fallbackLocale: fallbackLocale),
+            from: alert.descriptionText.translation
+        )
+    }
+
+    fileprivate func url(language: String) -> URL? {
+        resolveURL(preferredLanguages: [language], fallbackLocale: nil)
+    }
+
+    fileprivate func title(language: String) -> String? {
+        resolveTitle(preferredLanguages: [language], fallbackLocale: nil)
+    }
+
+    fileprivate func body(language: String) -> String? {
+        resolveBody(preferredLanguages: [language], fallbackLocale: nil)
     }
 
     // A linear scan over the stored protobuf (translation lists hold a handful
     // of entries at most): pure reads of immutable `let` state, so there is
     // nothing to cache or synchronize.
-    private func translation(key: String, from translations: [TransitRealtime_TranslatedString.Translation]) -> String? {
-        if let translation = translations.first(where: { $0.language == key }) {
-            return translation.text
+    private func translation(
+        preferredLanguages: [String],
+        from translations: [TransitRealtime_TranslatedString.Translation]
+    ) -> String? {
+        guard !translations.isEmpty else { return nil }
+
+        let normalizedLangs = preferredLanguages.map { $0.replacingOccurrences(of: "_", with: "-") }
+
+        // 1. Language matching using Bundle.preferredLocalizations.
+        // Evaluates preferred languages in priority order, matching exact tags as well as dialect
+        // and script fallbacks (e.g. "es-MX" -> "es", "zh-Hant-TW" -> "zh-Hant").
+        let availableLangs = translations.map { $0.language.replacingOccurrences(of: "_", with: "-") }
+        let matchedLangs = Bundle.preferredLocalizations(from: availableLangs, forPreferences: normalizedLangs)
+        for matched in matchedLangs {
+            if let match = translations.first(where: {
+                $0.language.replacingOccurrences(of: "_", with: "-").caseInsensitiveCompare(matched) == .orderedSame
+            }) {
+                return match.text
+            }
         }
 
-        // If we don't have the desired translation, first check
-        // to see if we have a default translation language value
-        // present. For now this is English.
-        if let translation = translations.first(where: { $0.language == defaultLanguageCode }) {
-            return translation.text
+        // Steps 2-4 run only when `Bundle.preferredLocalizations` returns an empty array
+        // (e.g. if `normalizedLangs` is empty, or on platforms/environments where localization resolution behaves strictly).
+
+        // 2. Base language identifier fallback (e.g. "es", "fr", "zh") across preferred languages in order
+        for pref in normalizedLangs {
+            let prefCode = languageCode(from: pref)
+            guard !prefCode.isEmpty else { continue }
+            if let match = translations.first(where: {
+                let transCode = languageCode(from: $0.language)
+                return !transCode.isEmpty && transCode == prefCode
+            }) {
+                return match.text
+            }
         }
 
-        // If that doesn't work out and we don't have our
-        // desired language or default language, then just
-        // return whatever we can get our hands on.
+        // 3. Fall back to English ("en")
+        if let exactEn = translations.first(where: {
+            $0.language.caseInsensitiveCompare(defaultLanguageCode) == .orderedSame ||
+            languageCode(from: $0.language) == defaultLanguageCode
+        }) {
+            return exactEn.text
+        }
+
+        // 4. Fall back to raw / first translation
         return translations.first?.text
     }
 }
@@ -223,5 +451,14 @@ extension AgencyAlert {
         }
 
         return false
+    }
+
+    /// Whether this alert applies to the given stop.
+    public func applies(to stop: Stop) -> Bool {
+        if isRegionWide { return true }
+        if let routes = stop.routes {
+            return routes.contains { $0.agencyID == agencyID || $0.agency?.id == agencyID }
+        }
+        return stop.id.hasPrefix("\(agencyID)_")
     }
 }

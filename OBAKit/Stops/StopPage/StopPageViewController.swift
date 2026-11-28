@@ -104,7 +104,10 @@ class StopPageViewController: UIHostingController<StopPageRootView>,
     }
 
     convenience init(application: Application, stopID: StopID, showToolbarOnBottom: Bool = false) {
-        self.init(application: application, stopID: stopID, stop: nil, showToolbarOnBottom: showToolbarOnBottom)
+        let cached = application.currentRegion.flatMap {
+            application.stopCacheRepository?.stop(stopID: stopID, regionId: $0.regionIdentifier)
+        }
+        self.init(application: application, stopID: stopID, stop: cached, showToolbarOnBottom: showToolbarOnBottom)
     }
 
     private init(application: Application, stopID: StopID, stop: Stop?, showToolbarOnBottom: Bool) {
@@ -486,6 +489,7 @@ private extension StopPageViewController {
             ? OBALoc("stop_page.filter.a11y_on", value: "on", comment: "VoiceOver value of the route-filter bar button when the filter is active.")
             : OBALoc("stop_page.filter.a11y_off", value: "off", comment: "VoiceOver value of the route-filter bar button when the filter is inactive.")
         let moreMenuButton = UIBarButtonItem(title: Strings.more, image: UIImage(systemName: "ellipsis.circle"), menu: pulldownMenu())
+        moreMenuButton.accessibilityIdentifier = "stop_page_more_button"
         let schedulesBtn = UIBarButtonItem(image: UIImage(systemName: "calendar"), style: .plain, target: self, action: #selector(showScheduleForStop))
         schedulesBtn.accessibilityLabel = Strings.schedules
 

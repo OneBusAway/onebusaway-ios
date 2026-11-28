@@ -65,6 +65,71 @@ public class BookmarkDataLoader: NSObject {
         fetchedStopIDs.contains(stopID)
     }
 
+    /// When the departures shown for each stop that couldn't be reached on its
+    /// latest fetch were saved. A stop leaves this on its next successful fetch.
+    @MainActor private var savedArrivalDates = [StopID: Date]()
+
+    /// When `stopID`'s departures were saved, if the device couldn't reach the
+    /// server on the latest fetch and saved ones stand in; `nil` while the
+    /// departures are live.
+    @MainActor public func savedArrivalsDate(forStopID stopID: StopID) -> Date? {
+        savedArrivalDates[stopID]
+    }
+
+    /// Each offline stop's saved timetable, soonest first. A stop leaves this
+    /// with `savedArrivalDates`.
+    @MainActor private var scheduledDeparturesByStop = [StopID: [ScheduledDeparture]]()
+
+    /// The timetable's headsigns for each offline stop's bookmarks, from
+    /// `SavedArrivalsFallback.timetableHeadsigns`. Kept with
+    /// `scheduledDeparturesByStop`.
+    @MainActor private var timetableHeadsignsByStop = [StopID: [TripBookmarkKey: Set<String>]]()
+
+    /// When each trip reaches a destination stop, from the destination's saved
+    /// timetable, for the destination bookmarks whose stops are offline. Keyed
+    /// by the bookmark's stop, then the destination, since each stop's saved
+    /// timetable can be for a different day.
+    @MainActor private var destinationArrivalTimesByStop = [StopID: [StopID: [TripIdentifier: Date]]]()
+
+    /// The timetable departures for `key` that haven't left, while its stop
+    /// is offline and a timetable was saved; empty otherwise. For a bookmark
+    /// whose saved real-time departures have run out.
+    ///
+    /// With `destinationStopID`, a departure only counts when the
+    /// destination's saved timetable has its trip reaching the destination
+    /// after it, so a short turn with the same headsign is left out. Without
+    /// a saved timetable for the destination on the same day, the route and
+    /// headsign decide.
+    @MainActor public func scheduledDepartures(for key: TripBookmarkKey, destinationStopID: StopID? = nil) -> [ScheduledDeparture] {
+        let arrivalTimes = destinationStopID.flatMap { destinationArrivalTimesByStop[key.stopID]?[$0] }
+        let timetableHeadsigns = timetableHeadsignsByStop[key.stopID]?[key] ?? []
+        return (scheduledDeparturesByStop[key.stopID] ?? []).filter { departure in
+            guard departure.matches(key, timetableHeadsigns: timetableHeadsigns), departure.minutes >= 0 else { return false }
+            guard let arrivalTimes else { return true }
+            return arrivalTimes[departure.tripID].map { $0 > departure.date } ?? false
+        }
+    }
+
+    /// The saved arrival times at each destination, from timetables for
+    /// `serviceDate`, the day of the bookmark stop's own saved timetable.
+    private func savedDestinationArrivalTimes(
+        for destinations: [BookmarkDestination],
+        serviceDate: Date?,
+        using apiService: RESTAPIService
+    ) -> [StopID: [TripIdentifier: Date]] {
+        guard let serviceDate else { return [:] }
+        let arrivalsLoader = BookmarkArrivalsLoader(savedArrivals: savedArrivals)
+        var arrivalTimes = [StopID: [TripIdentifier: Date]]()
+        for destination in destinations {
+            arrivalTimes[destination.stopID] = arrivalsLoader.savedArrivalTimes(stopID: destination.stopID, serviceDate: serviceDate, using: apiService)
+        }
+        return arrivalTimes
+    }
+
+    /// Where each stop's latest arrivals are saved for offline use; `nil` to
+    /// neither save them nor fall back to them.
+    private let savedArrivals: SavedArrivalsStore?
+
     /// When set, supplies the bookmarks a batch should fetch instead of every
     /// bookmark in the current region. Lets a caller that only displays a few
     /// bookmarks — the home sheet's preview section — reuse this loader without
@@ -80,12 +145,14 @@ public class BookmarkDataLoader: NSObject {
         application: CoreApplication,
         delegate: BookmarkDataDelegate,
         bookmarkProvider: (() -> [Bookmark])? = nil,
-        autoRefreshes: Bool = true
+        autoRefreshes: Bool = true,
+        savedArrivals: SavedArrivalsStore? = nil
     ) {
         self.application = application
         self.delegate = delegate
         self.bookmarkProvider = bookmarkProvider
         self.autoRefreshes = autoRefreshes
+        self.savedArrivals = savedArrivals
     }
 
     public func startRefreshTimer() {
@@ -201,8 +268,9 @@ public class BookmarkDataLoader: NSObject {
         let slots = slotsByStop
         let destinationsByStopSnapshot = destinationsByStop
         let requests = slots.keys.map { BookmarkArrivalsRequest(stopID: $0) }
+        let arrivalsLoader = BookmarkArrivalsLoader(savedArrivals: savedArrivals)
         Task(priority: .userInitiated) {
-            for await (stopID, result) in BookmarkArrivalsLoader().arrivals(for: requests, using: apiService) {
+            for await (stopID, result) in arrivalsLoader.arrivals(for: requests, using: apiService) {
                 // The loader only ever reports stops it was asked about, so a
                 // miss here means the invariant broke. Settling 0 slots would
                 // leave the batch short a release and hang `loadDataAndWait`
@@ -259,6 +327,13 @@ public class BookmarkDataLoader: NSObject {
         switch result {
         case .success(let arrivals):
             fetchedStopIDs.insert(stopID)
+            // Replace the stop's departures, don't merge: a trip the response
+            // no longer lists has left, and would otherwise stay on the card
+            // counting down into negative minutes.
+            tripBookmarkKeys = tripBookmarkKeys.filter { $0.key.stopID != stopID }
+            savedArrivalDates[stopID] = nil
+            scheduledDeparturesByStop[stopID] = nil
+            timetableHeadsignsByStop[stopID] = nil
             for (key, deps) in arrivals.tripKeyGroupedElements {
                 tripBookmarkKeys[key] = deps
             }
@@ -272,6 +347,16 @@ public class BookmarkDataLoader: NSObject {
                 Task { @MainActor [weak self] in
                     await self?.loadTripSchedules(for: destinations, using: apiService, batchID: batchID)
                 }
+
+                // The destinations' timetables, saved for offline use, tell
+                // which trips reach them.
+                let arrivalsLoader = BookmarkArrivalsLoader(savedArrivals: savedArrivals)
+                let destinationStopIDs = Set(destinations.map(\.stopID))
+                Task {
+                    for destinationStopID in destinationStopIDs {
+                        await arrivalsLoader.saveTodaysScheduleIfNeeded(stopID: destinationStopID, using: apiService)
+                    }
+                }
             }
 
         case .failure(let error as APIError) where error.indicatesMissingStop:
@@ -279,8 +364,33 @@ public class BookmarkDataLoader: NSObject {
             // settle the card on "No upcoming departures" and drop any
             // previous countdown for this stop.
             fetchedStopIDs.insert(stopID)
+            savedArrivalDates[stopID] = nil
+            scheduledDeparturesByStop[stopID] = nil
+            timetableHeadsignsByStop[stopID] = nil
             tripBookmarkKeys = tripBookmarkKeys.filter { $0.key.stopID != stopID }
             delegate?.dataLoaderDidUpdate(self)
+
+        case .failure(let fallback as SavedArrivalsFallback):
+            // Offline, with this stop's last departures or timetable saved:
+            // show those, marked as saved, instead of leaving the card on
+            // "Loading…". It is still a failed fetch, so it still counts and
+            // still reports the error. Destination arrival times aren't
+            // looked up: their schedules would need the network too.
+            //
+            // The stop's departures are replaced, not merged: departures from
+            // an earlier fetch this session that aren't in the saved set have
+            // left, and would otherwise linger on the card.
+            lastBatchHadError = true
+            savedArrivalDates[stopID] = fallback.savedAt
+            scheduledDeparturesByStop[stopID] = fallback.scheduledDepartures
+            timetableHeadsignsByStop[stopID] = fallback.timetableHeadsigns
+            destinationArrivalTimesByStop[stopID] = savedDestinationArrivalTimes(for: destinations, serviceDate: fallback.scheduleDate, using: apiService)
+            tripBookmarkKeys = tripBookmarkKeys.filter { $0.key.stopID != stopID }
+            for (key, deps) in fallback.arrivals.tripKeyGroupedElements {
+                tripBookmarkKeys[key] = deps
+            }
+            delegate?.dataLoaderDidUpdate(self)
+            await application.displayError(fallback.underlyingError)
 
         case .failure(let error):
             // Record the failure against the live batch so the batch-complete

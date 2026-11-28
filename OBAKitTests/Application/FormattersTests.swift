@@ -9,6 +9,7 @@
 
 import Foundation
 import MapKit
+import SwiftUI
 import Testing
 @testable import OBAKit
 @testable import OBAKitCore
@@ -25,6 +26,21 @@ enum ModelDecodingError: Error {
 final class FormattersTests: OBATestCase {
     let usLocale = Locale(identifier: "en_US")
     let calendar = Calendar(identifier: .gregorian)
+
+    @Test func `SwiftUI formatter environment has a usable default`() {
+        let formatters = EnvironmentValues().obaFormatters
+
+        #expect(formatters.formattedClockTime(Date(timeIntervalSince1970: 0)).isEmpty == false)
+    }
+
+    @Test func `SwiftUI formatter environment preserves injected formatter`() {
+        var environment = EnvironmentValues()
+        let injected = Formatters(locale: usLocale, calendar: calendar, themeColors: ThemeColors())
+
+        environment.obaFormatters = injected
+
+        #expect(environment.obaFormatters === injected)
+    }
 
     @Test func example() {
         let formatters = Formatters(locale: usLocale, calendar: calendar, themeColors: ThemeColors())
@@ -232,6 +248,32 @@ final class FormattersTests: OBATestCase {
         #expect(label.contains("\u{2026}"))
         #expect(!label.contains("..."))
         #expect(!label.hasPrefix("Routes:"))
+    }
+
+    // MARK: - Map route pill (panel map)
+
+    @Test func `Map route label sorts numerically like the stop page`() throws {
+        let routes = try makeRoutes(shortNames: ["372", "75", "65"])
+        let label = try #require(Formatters.mapRouteLabel(routes))
+        #expect(label.routeNames == ["65", "75", "372"])
+        #expect(label.overflowCount == 0)
+        #expect(label.overflowText == nil)
+        #expect(label.segments == ["65", "75", "372"])
+    }
+
+    @Test func `Map route label counts the routes past the limit`() throws {
+        let routes = try makeRoutes(shortNames: ["372", "65", "75", "10", "20"])
+        let label = try #require(Formatters.mapRouteLabel(routes, limit: 3))
+        #expect(label.routeNames == ["10", "20", "65"])
+        #expect(label.overflowCount == 2)
+        #expect(label.overflowText == "+2")
+        #expect(label.segments == ["10", "20", "65", "+2"])
+    }
+
+    @Test func `Map route label is nil without routes`() throws {
+        #expect(Formatters.mapRouteLabel([]) == nil)
+        let routes = try makeRoutes(shortNames: ["10"])
+        #expect(Formatters.mapRouteLabel(routes, limit: 0) == nil)
     }
 
     /// Home/Recent use `Stop.subtitle` (`"Routes: …"` with every route), not
@@ -514,5 +556,118 @@ final class FormattersTests: OBATestCase {
 
         let interval = DateInterval(start: startDate, end: endDate)
         #expect(formatters.formattedDateRange(interval) == expectedRange)
+    }
+
+    @Test func `Cardinal directionString and directionAbbreviation formatting`() {
+        let bundle = Bundle.obaKitCore
+        #expect(Formatters.directionString(.n) == NSLocalizedString("formatters.cardinal_direction.north", bundle: bundle, comment: ""))
+        #expect(Formatters.directionString(.s) == NSLocalizedString("formatters.cardinal_direction.south", bundle: bundle, comment: ""))
+        #expect(Formatters.directionString(.unknown) == nil)
+
+        #expect(Formatters.directionAbbreviation(.n) == NSLocalizedString("formatters.cardinal_direction_abbrev.north", bundle: bundle, comment: ""))
+        #expect(Formatters.directionAbbreviation(.sw) == NSLocalizedString("formatters.cardinal_direction_abbrev.southwest", bundle: bundle, comment: ""))
+        #expect(Formatters.directionAbbreviation(.unknown) == nil)
+    }
+
+    @Test func `Formatted time until arrival departure handles present, single minute, and plural minutes`() {
+        let formatters = Formatters(locale: usLocale, calendar: calendar, themeColors: ThemeColors())
+
+        // Present state always returns NOW
+        #expect(formatters.formattedTimeUntilArrivalDeparture(arrivalDepartureMinutes: 0, temporalState: .present) == "NOW")
+        #expect(formatters.formattedTimeUntilArrivalDeparture(arrivalDepartureMinutes: 5, temporalState: .present) == "NOW")
+
+        // Single minute past vs future
+        #expect(formatters.formattedTimeUntilArrivalDeparture(arrivalDepartureMinutes: -1, temporalState: .past) == "One minute ago")
+        #expect(formatters.formattedTimeUntilArrivalDeparture(arrivalDepartureMinutes: 1, temporalState: .future) == "One minute")
+
+        // Multiple minutes past vs future
+        #expect(formatters.formattedTimeUntilArrivalDeparture(arrivalDepartureMinutes: -7, temporalState: .past) == "-7 minutes")
+        #expect(formatters.formattedTimeUntilArrivalDeparture(arrivalDepartureMinutes: 12, temporalState: .future) == "12 minutes")
+    }
+
+    @Test func `Formatted schedule deviation explanations for past and future arrivals and departures`() {
+        let formatters = Formatters(locale: usLocale, calendar: calendar, themeColors: ThemeColors())
+
+        // Past arrivals
+        #expect(formatters.formattedScheduleDeviation(temporalState: .past, arrivalDepartureStatus: .arriving, scheduleDeviation: 0) == "arrived on time")
+        #expect(formatters.formattedScheduleDeviation(temporalState: .past, arrivalDepartureStatus: .arriving, scheduleDeviation: 3) == "arrived 3 min late")
+        #expect(formatters.formattedScheduleDeviation(temporalState: .past, arrivalDepartureStatus: .arriving, scheduleDeviation: -2) == "arrived 2 min early")
+
+        // Past departures
+        #expect(formatters.formattedScheduleDeviation(temporalState: .past, arrivalDepartureStatus: .departing, scheduleDeviation: 0) == "departed on time")
+        #expect(formatters.formattedScheduleDeviation(temporalState: .past, arrivalDepartureStatus: .departing, scheduleDeviation: 4) == "departed 4 min late")
+        #expect(formatters.formattedScheduleDeviation(temporalState: .past, arrivalDepartureStatus: .departing, scheduleDeviation: -1) == "departed 1 min early")
+
+        // Future arrivals
+        #expect(formatters.formattedScheduleDeviation(temporalState: .future, arrivalDepartureStatus: .arriving, scheduleDeviation: 0) == "arrives on time")
+        #expect(formatters.formattedScheduleDeviation(temporalState: .future, arrivalDepartureStatus: .arriving, scheduleDeviation: 5) == "arrives 5 min late")
+        #expect(formatters.formattedScheduleDeviation(temporalState: .future, arrivalDepartureStatus: .arriving, scheduleDeviation: -3) == "arrives 3 min early")
+
+        // Future departures
+        #expect(formatters.formattedScheduleDeviation(temporalState: .future, arrivalDepartureStatus: .departing, scheduleDeviation: 0) == "departs on time")
+        #expect(formatters.formattedScheduleDeviation(temporalState: .future, arrivalDepartureStatus: .departing, scheduleDeviation: 2) == "departs 2 min late")
+        #expect(formatters.formattedScheduleDeviation(temporalState: .future, arrivalDepartureStatus: .departing, scheduleDeviation: -4) == "departs 4 min early")
+    }
+
+    private func makeAgency(id: String, name: String) throws -> Agency {
+        let dict: [String: Any] = [
+            "id": id,
+            "name": name,
+            "lang": "en",
+            "phone": "555-0100",
+            "timezone": "America/Los_Angeles",
+            "url": "https://agency.example.com",
+            "privateService": false
+        ]
+        return try Fixtures.dictionaryToModel(type: Agency.self, dictionary: dict)
+    }
+
+    @Test func `Formatted agencies for routes dedupes, sorts alphabetically, and formats cleanly`() throws {
+        #expect(Formatters.formattedAgenciesForRoutes([]) == "")
+
+        let soundTransit = try makeAgency(id: "40", name: "Sound Transit")
+        let metroTransit = try makeAgency(id: "1", name: "Metro Transit")
+
+        let route1 = try makeRoute(id: "1_10", shortName: "10", type: 3)
+        route1.agency = soundTransit
+
+        let route2 = try makeRoute(id: "1_11", shortName: "11", type: 3)
+        route2.agency = metroTransit
+
+        let route3 = try makeRoute(id: "1_12", shortName: "12", type: 3)
+        route3.agency = soundTransit
+
+        // Dedupes multiple routes from the same agency
+        #expect(Formatters.formattedAgenciesForRoutes([route1, route3]) == "Sound Transit")
+
+        // Alphabetical sorting of multiple unique agencies
+        #expect(Formatters.formattedAgenciesForRoutes([route1, route2, route3]) == "Metro Transit, Sound Transit")
+    }
+
+    @Test func `Formatted accessibility label omits empty bookmark name`() throws {
+        let stop = try #require(Fixtures.loadSomeStops().first)
+        let defaultLabel = Formatters.formattedAccessibilityLabel(stop: stop)
+        let emptyBookmarkLabel = Formatters.formattedAccessibilityLabel(stop: stop, bookmarkName: "")
+        #expect(emptyBookmarkLabel == defaultLabel)
+    }
+
+    // MARK: - Cardinal Direction Adjectives & Short Minutes
+
+    @Test func `Adjective form of cardinal direction maps all known directions and returns nil for unknown`() {
+        #expect(Formatters.adjectiveFormOfCardinalDirection(.n) == "Northbound")
+        #expect(Formatters.adjectiveFormOfCardinalDirection(.ne) == "NE bound")
+        #expect(Formatters.adjectiveFormOfCardinalDirection(.e) == "Eastbound")
+        #expect(Formatters.adjectiveFormOfCardinalDirection(.se) == "SE bound")
+        #expect(Formatters.adjectiveFormOfCardinalDirection(.s) == "Southbound")
+        #expect(Formatters.adjectiveFormOfCardinalDirection(.sw) == "SW bound")
+        #expect(Formatters.adjectiveFormOfCardinalDirection(.w) == "Westbound")
+        #expect(Formatters.adjectiveFormOfCardinalDirection(.nw) == "NW bound")
+        #expect(Formatters.adjectiveFormOfCardinalDirection(.unknown) == nil)
+    }
+
+    @Test func `Short minutes text formats positive, zero, and negative values`() {
+        #expect(Formatters.shortMinutesText(5) == "5m")
+        #expect(Formatters.shortMinutesText(0) == "0m")
+        #expect(Formatters.shortMinutesText(-3) == "-3m")
     }
 }

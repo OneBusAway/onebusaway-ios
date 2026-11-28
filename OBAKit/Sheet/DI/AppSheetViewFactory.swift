@@ -48,6 +48,9 @@ final class AppSheetViewFactory {
     /// panel mirrors onto the zone layer, so bar pages and picker rows share
     /// one source of truth.
     let onDemandProbeController: OnDemandProbeController
+    /// The panel's trip suggestions: the card the root view shows, and the Map
+    /// sheet's switch.
+    let tripSuggestions: TripSuggestionController
 
     /// Nothing here is defaulted, on purpose, and for two separate reasons.
     ///
@@ -78,7 +81,8 @@ final class AppSheetViewFactory {
         tripPlannerMapDisplayModel: TripPlannerMapDisplayModel,
         tripFocusMapDisplayModel: TripFocusMapDisplayModel,
         stopFocusMapDisplayModel: StopFocusMapDisplayModel,
-        onDemandProbeController: OnDemandProbeController
+        onDemandProbeController: OnDemandProbeController,
+        tripSuggestions: TripSuggestionController
     ) {
         self.application = application
         self.mapViewModel = mapViewModel
@@ -93,6 +97,7 @@ final class AppSheetViewFactory {
         self.tripFocusMapDisplayModel = tripFocusMapDisplayModel
         self.stopFocusMapDisplayModel = stopFocusMapDisplayModel
         self.onDemandProbeController = onDemandProbeController
+        self.tripSuggestions = tripSuggestions
     }
 
     /// Built once and shared: the search sheet and the results sheet must route a
@@ -114,9 +119,8 @@ final class AppSheetViewFactory {
 
         case .more:
             // MoreViewController clears its backgrounds for the sheet's, which
-            // only HomeSheetView sets when More is its tab.
+            // `FloatingSheetContainer` sets from `AppSheetRoute.sheetBackground`.
             moreView()
-                .searchSheetBackground()
 
         case .search:
             searchView()
@@ -139,8 +143,11 @@ final class AppSheetViewFactory {
         case .tripDetails(let tripConvertible, let destinationStopID):
             tripDetailsView(tripConvertible: tripConvertible, destinationStopID: destinationStopID)
 
-        case .transitAlert, .settings:
-            unimplementedView(for: route)
+        case .transitAlert(let alertID):
+            transitAlertView(alertID: alertID)
+
+        case .settings:
+            settingsView()
 
         case .searchResults(let response):
             searchResultsView(response: response)
@@ -157,11 +164,8 @@ final class AppSheetViewFactory {
         case .stopDetails(let stopID, let transferContext):
             stopDetailView(stopID: stopID, transferContext: transferContext)
 
-        case .routePicker:
-            routePickerView()
-
-        case .currentTrip(let route):
-            currentTripView(route: route)
+        case .tripSuggestions(let candidates):
+            chooseTripSuggestionView(candidates: candidates)
 
         case .rentalDetail(let rentalID):
             rentalDetailView(rentalID: rentalID)
@@ -189,14 +193,14 @@ final class AppSheetViewFactory {
                 application: self.application,
                 stopsObserver: self.stopsObserver
             ),
-            // Modally, as the UIKit map's nearby list opens one: the detail
-            // closes itself from UIKit, which a sheet in the stack can't take.
-            onSelectAlert: { [application, presentingController] alert in
-                guard let host = presentingController() else {
-                    Logger.error("AppSheetViewFactory: dropping an alert's detail — no presenting controller resolved.")
-                    return
-                }
-                application.viewRouter.navigateTo(alert: alert, from: host)
+            onSelectAlert: { [coordinator] alert in
+                let route = AppSheetRoute.transitAlert(alertID: alert.id)
+                guard coordinator.stackedRoutes.last != route else { return }
+                coordinator.push(route)
+            },
+            onOpenSettings: { [coordinator] in
+                guard coordinator.stackedRoutes.last != .settings else { return }
+                coordinator.push(.settings)
             }
         )
     }
@@ -208,6 +212,56 @@ final class AppSheetViewFactory {
         MoreSheetHost(application: application) { [coordinator] in
             coordinator.truncateStacked(toDepth: coordinator.stackedRoutes.lastIndex(of: .more) ?? coordinator.stackedRoutes.count)
         }
+    }
+
+    /// Hosts `SettingsViewController` as a stacked sheet over the panel,
+    /// wiring Done to popping the route from the coordinator.
+    func settingsView() -> SettingsSheetHost {
+        SettingsSheetHost(application: application) { [coordinator] in
+            coordinator.pop()
+        }
+    }
+
+    /// Builds the `TransitAlertSheetHost` for the given alert ID if found in
+    /// `application.alertsStore`.
+    func transitAlertHost(alertID: String) -> TransitAlertSheetHost? {
+        guard let alert = findTransitAlert(alertID: alertID) else { return nil }
+        return TransitAlertSheetHost(alert: alert) { [coordinator] in
+            coordinator.pop()
+        }
+    }
+
+    /// Renders transit alert details inside a stacked sheet if found in
+    /// `application.alertsStore`, or a fallback notice if absent.
+    @ViewBuilder
+    func transitAlertView(alertID: String) -> some View {
+        if let host = transitAlertHost(alertID: alertID) {
+            host
+        } else {
+            alertNotFoundView
+        }
+    }
+
+    func findTransitAlert(alertID: String) -> TransitAlertViewModel? {
+        if let alert = application.alertsStore.agencyAlerts.first(where: { $0.id == alertID }) {
+            return alert
+        }
+        if let alert = application.alertsStore.recentHighSeverityAlerts.first(where: { $0.id == alertID }) {
+            return alert
+        }
+        return nil
+    }
+
+    private var alertNotFoundView: some View {
+        Text(OBALoc(
+            "app_sheet.transit_alert_not_found",
+            value: "Alert not found",
+            comment: "Shown on transit alert sheet when the requested alert cannot be found"
+        ))
+        .font(.headline)
+        .foregroundStyle(.secondary)
+        .multilineTextAlignment(.center)
+        .padding()
     }
 
     /// The Stop page as a native SwiftUI sheet over the map panel.
@@ -223,14 +277,19 @@ final class AppSheetViewFactory {
         let transferContext = application.userDataStore.displayedTransferContext(transferContext)
         return StopDetailsSheetRootView(
             stopID: stopID,
-            makeViewModel: { StopViewModel(environment: self.application, stopID: stopID, transferContext: transferContext) },
+            makeViewModel: {
+                let cachedStop = self.application.currentRegion.flatMap {
+                    self.application.stopCacheRepository?.stop(stopID: stopID, regionId: $0.regionIdentifier)
+                }
+                return StopViewModel(environment: self.application, stopID: stopID, stop: cachedStop, transferContext: transferContext)
+            },
             makePresenter: {
                 let presenter = StopPageActionPresenter(
                     application: self.application,
                     presentingController: self.presentingController
                 )
-                // Not `onPresentTrip`: that unwinds to Home, which is right for My
-                // Trip and vehicle search. A departure tapped here opens its trip
+                // Not `onPresentTrip`: that unwinds to Home, which is right for trip
+                // suggestions and vehicle search. A departure tapped here opens its trip
                 // on top of this Stop sheet so Back returns to the stop, and goes
                 // back to the trip instead if it's already open further down.
                 presenter.onShowTripInSheet = { [coordinator = self.coordinator] departure in
@@ -273,7 +332,7 @@ final class AppSheetViewFactory {
                     stopFocusMapDisplayModel.show(focus: focus, owner: owner)
                 }
             },
-            apply: { [stopFocusMapDisplayModel] arrivals, isListFiltered, preferences in
+            apply: { [stopFocusMapDisplayModel] arrivals, isListFiltered, preferences, serverClock in
                 // Behind `show`'s wait, so the first emission isn't dropped for
                 // arriving before its sheet is known.
                 Task { @MainActor in
@@ -281,15 +340,12 @@ final class AppSheetViewFactory {
                         arrivals: arrivals,
                         isListFiltered: isListFiltered,
                         preferences: preferences,
+                        serverClock: serverClock,
                         owner: owner
                     )
                 }
             }
         )
-    }
-
-    func routePickerView() -> RoutePickerView {
-        RoutePickerView(viewModel: RoutePickerViewModel(application: self.application))
     }
 
     /// The SwiftUI trip page as a stacked sheet over the panel's map.
@@ -357,13 +413,23 @@ final class AppSheetViewFactory {
         )
     }
 
-    private func currentTripView(route: Route) -> CurrentTripView {
-        CurrentTripView(
-            viewModel: CurrentTripViewModel(application: self.application, route: route),
-            feedback: DataLoadFeedbackGenerator(application: self.application),
+    private func chooseTripSuggestionView(candidates: [TripSuggestionCandidate]) -> ChooseTripSuggestionView {
+        ChooseTripSuggestionView(
+            candidates: candidates,
             formatters: self.application.formatters,
-            onPresentTrip: onPresentTrip
+            onSelect: { [weak self] candidate in self?.trackTripSuggestion(candidate) },
+            onClose: { [coordinator] in coordinator.pop() }
         )
+    }
+
+    /// Opens a suggested vehicle's trip, from the card or Choose a Bus. The
+    /// suggestion is dismissed first, so the trips it offered aren't offered again
+    /// during this ride.
+    func trackTripSuggestion(_ candidate: TripSuggestionCandidate) {
+        tripSuggestions.dismiss()
+        if let arrival = candidate.arrivalDeparture {
+            onPresentTrip(arrival)
+        }
     }
 
     /// The Map sheet, shared verbatim with `MapViewController`. Its own doc
@@ -373,6 +439,7 @@ final class AppSheetViewFactory {
         MapSheetView(model: MapSheetModel(
             mapRegionManager: self.application.mapRegionManager,
             mapViewModel: self.mapViewModel,
+            tripSuggestionDefaults: self.application.userDefaults,
             onSelectRoute: { [weak self] route in
                 guard let self else { return }
                 Task { await self.showRouteOnMap(route) }

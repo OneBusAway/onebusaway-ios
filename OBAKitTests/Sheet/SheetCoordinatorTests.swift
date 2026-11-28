@@ -10,6 +10,7 @@
 import Testing
 import MapKit
 @testable import OBAKit
+@testable import OBAKitCore
 
 /// Behavior tests for `SheetCoordinator`'s content-swap and stacked navigation,
 /// using `AppSheetRoute` as the concrete `SheetRouteable` driver.
@@ -314,6 +315,62 @@ final class SheetCoordinatorTests {
         #expect(coordinator.currentDetent == .large)
     }
 
+    // MARK: - One sheet at a time
+
+    /// A stop opened from an expanded home sheet sits over the collapsed search
+    /// field, not over a second sheet of lists.
+    @Test func `A stacked sheet rests the base sheet at its initial detent`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        coordinator.currentDetent = AppSheetRoute.largeDetent
+
+        coordinator.push(.stopDetails(stopID: "1_1"))
+
+        #expect(coordinator.currentDetent == AppSheetRoute.homeCollapsedDetent)
+    }
+
+    @Test func `Closing the last stacked sheet puts the base sheet back`() throws {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        coordinator.currentDetent = .medium
+        coordinator.push(.stopDetails(stopID: "1_1"))
+        coordinator.push(.tripDetails(try Fixtures.tripConvertible(tripID: "t1")))
+
+        coordinator.pop()
+        #expect(coordinator.currentDetent == AppSheetRoute.homeCollapsedDetent, "Still covered")
+
+        coordinator.pop()
+        #expect(coordinator.currentDetent == .medium)
+    }
+
+    @Test func `A drag dismissal of the stacked layer puts the base sheet back`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        coordinator.currentDetent = AppSheetRoute.largeDetent
+        coordinator.push(.stopDetails(stopID: "1_1"))
+
+        coordinator.truncateStacked(toDepth: 0)
+
+        #expect(coordinator.currentDetent == AppSheetRoute.largeDetent)
+    }
+
+    @Test func `A collapsed base sheet stays collapsed through a stacked sheet`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        coordinator.push(.stopDetails(stopID: "1_1"))
+        coordinator.pop()
+
+        #expect(coordinator.currentDetent == AppSheetRoute.homeCollapsedDetent)
+        #expect(coordinator.baseDetentBeforeStacking == nil)
+    }
+
+    @Test func `Going back to root forgets the base sheet's old detent`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        coordinator.currentDetent = .medium
+        coordinator.push(.stopDetails(stopID: "1_1"))
+
+        coordinator.popToRoot()
+
+        #expect(coordinator.currentDetent == AppSheetRoute.homeCollapsedDetent)
+        #expect(coordinator.baseDetentBeforeStacking == nil)
+    }
+
     // MARK: - truncateStacked (OS-driven dismiss)
 
     @Test func `Truncate stacked removes everything at and above depth`() throws {
@@ -506,4 +563,382 @@ final class SheetCoordinatorTests {
         #expect(coordinator.currentRoute == .home)
         #expect(coordinator.stackedRoutes == [.stopDetails(stopID: "1_75403")])
     }
+
+    // MARK: - Stop sheets close themselves (#1751)
+
+    /// The stop sheet locks interactive dismissal, so its Close button pops it
+    /// through the coordinator. Pushing one must not trip a stacked-route invariant.
+    @Test func `A stop sheet stacks although it locks interactive dismissal`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        coordinator.push(.stopDetails(stopID: "1"))
+        #expect(coordinator.stackedRoutes == [.stopDetails(stopID: "1")])
+    }
+
+    /// Closing a stop opened over another stacked sheet returns to that sheet,
+    /// and the pile matches what's on screen.
+    @Test func `Closing a stop over another sheet returns to the sheet underneath`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        coordinator.push(.nearbyAll)
+        coordinator.push(.stopDetails(stopID: "1"))
+
+        coordinator.pop()
+
+        #expect(coordinator.stackedRoutes == [.nearbyAll])
+        #expect(coordinator.stackedEntries.count == 1)
+    }
+
+    /// A stop sheet's detent can be moved to its collapsed rung, which it declares.
+    @Test func `A stop sheet can rest at its collapsed detent`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        coordinator.push(.stopDetails(stopID: "1"))
+        let moved = coordinator.setStackedDetent(AppSheetRoute.stopCollapsedDetent) { $0.isStopDetails }
+        #expect(moved)
+        #expect(coordinator.stackedDetent(at: 0, fallback: .large) == AppSheetRoute.stopCollapsedDetent)
+    }
+
+    // MARK: - selectFromMap(_:)
+
+    /// Selecting a map pin when the stack is empty pushes the route.
+    @Test func `Select from map pushes route when stack is empty`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let stop1 = AppSheetRoute.stopDetails(stopID: "stop_1")
+
+        coordinator.selectFromMap(stop1)
+        #expect(coordinator.stackedRoutes == [stop1])
+    }
+
+    /// Tapping the exact same map pin again is a no-op and does not stack duplicate sheets.
+    @Test func `Select from map ignores repeated tap on the same pin`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let stop1 = AppSheetRoute.stopDetails(stopID: "stop_1")
+
+        coordinator.selectFromMap(stop1)
+        #expect(coordinator.stackedRoutes == [stop1])
+
+        coordinator.selectFromMap(stop1)
+        #expect(coordinator.stackedRoutes == [stop1])
+    }
+
+    /// Tapping a different map pin opens over the current sheet.
+    @Test func `Select from map opens a different pin over the current sheet`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let stop1 = AppSheetRoute.stopDetails(stopID: "stop_1")
+        let vehicle = AppSheetRoute.rentalDetail(rentalID: "v_1")
+
+        coordinator.selectFromMap(stop1)
+        coordinator.selectFromMap(vehicle)
+
+        #expect(coordinator.stackedRoutes == [stop1, vehicle])
+    }
+
+    /// Tapping a pin for a route already lower in the stack unwinds back to that route.
+    /// E.g. with [stop1, tripPlanner], selecting stop1 unwinds the stack back to [stop1].
+    @Test func `Select from map unwinds to an existing route in the stack`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let stop1 = AppSheetRoute.stopDetails(stopID: "stop_1")
+        let tripPlanner = AppSheetRoute.tripPlanner(TripPlannerRequest())
+
+        // Initial stack: [stop1, tripPlanner]
+        coordinator.selectFromMap(stop1)
+        coordinator.push(tripPlanner)
+        #expect(coordinator.stackedRoutes == [stop1, tripPlanner])
+
+        // Tapping stop1 pin unwinds the stack to stop1, closing trip planner
+        coordinator.selectFromMap(stop1)
+        #expect(coordinator.stackedRoutes == [stop1])
+    }
+
+    /// Full map pin selection sequence: stop1 -> vehicle -> cluster -> unwind to stop1 -> stop2.
+    @Test func `Select from map handles handoff sequence and unwinding across multiple pins`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let stop1 = AppSheetRoute.stopDetails(stopID: "stop_1")
+        let stop2 = AppSheetRoute.stopDetails(stopID: "stop_2")
+        let vehicle = AppSheetRoute.rentalDetail(rentalID: "v_1")
+        let cluster = AppSheetRoute.rentalCluster(memberIDs: ["v_1", "v_2"])
+
+        // 1. Initial stop
+        coordinator.selectFromMap(stop1)
+        #expect(coordinator.stackedRoutes == [stop1])
+
+        // 2. Repeated tap
+        coordinator.selectFromMap(stop1)
+        #expect(coordinator.stackedRoutes == [stop1])
+
+        // 3. Handoff to vehicle
+        coordinator.selectFromMap(vehicle)
+        #expect(coordinator.stackedRoutes == [stop1, vehicle])
+
+        // 4. Handoff to cluster
+        coordinator.selectFromMap(cluster)
+        #expect(coordinator.stackedRoutes == [stop1, vehicle, cluster])
+
+        // 5. Tap stop1 again -> unwinds back to stop1
+        coordinator.selectFromMap(stop1)
+        #expect(coordinator.stackedRoutes == [stop1])
+
+        // 6. Tap stop2 -> opens over stop1
+        coordinator.selectFromMap(stop2)
+        #expect(coordinator.stackedRoutes == [stop1, stop2])
+
+        // 7. Pop to root
+        coordinator.popToRoot()
+        #expect(coordinator.stackedRoutes.isEmpty)
+        #expect(coordinator.currentRoute == .home)
+    }
+
+    // MARK: - restoreRoute(_:)
+
+    /// Restoring a stop route when empty pushes the route with its initial detent.
+    @Test func `Restore route pushes route with initial detent when stack is empty`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let stop1 = AppSheetRoute.stopDetails(stopID: "stop_1")
+
+        coordinator.restoreRoute(stop1)
+
+        #expect(coordinator.stackedRoutes == [stop1])
+        #expect(coordinator.stackedDetent(at: 0, fallback: .large) == stop1.detentConfiguration.initialDetent)
+        #expect(coordinator.currentRoute == .home)
+    }
+
+    /// Calling restoreRoute repeatedly is idempotent and does not duplicate sheets.
+    @Test func `Restore route is idempotent and does not duplicate on repeated calls`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let stop1 = AppSheetRoute.stopDetails(stopID: "stop_1")
+
+        coordinator.restoreRoute(stop1)
+        coordinator.restoreRoute(stop1)
+        coordinator.restoreRoute(stop1)
+
+        #expect(coordinator.stackedRoutes == [stop1])
+        #expect(coordinator.stackedDetents == [stop1.detentConfiguration.initialDetent])
+    }
+
+    /// Repeated dismissal via pop or truncate leaves the coordinator in a clean state, and subsequent restoration succeeds.
+    @Test func `Repeated dismissal leaves stack empty and subsequent restoration succeeds`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let stop1 = AppSheetRoute.stopDetails(stopID: "stop_1")
+
+        coordinator.restoreRoute(stop1)
+        #expect(coordinator.stackedRoutes == [stop1])
+
+        // Dismiss repeatedly
+        coordinator.pop()
+        #expect(coordinator.stackedRoutes.isEmpty)
+
+        coordinator.pop()
+        #expect(coordinator.stackedRoutes.isEmpty)
+
+        coordinator.truncateStacked(toDepth: 0)
+        #expect(coordinator.stackedRoutes.isEmpty)
+
+        coordinator.popToRoot()
+        #expect(coordinator.stackedRoutes.isEmpty)
+
+        // Restoring after repeated dismissal cleanly presents the stop
+        coordinator.restoreRoute(stop1)
+        #expect(coordinator.stackedRoutes == [stop1])
+    }
+
+    /// Dismissing multiple stacked sheets and restoring returns to a stable state with proper base sheet restoration.
+    @Test func `Dismissing multiple stacked sheets and restoring returns to stable state`() throws {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        coordinator.currentDetent = .medium // rider expanded home before stacking
+
+        let stop1 = AppSheetRoute.stopDetails(stopID: "stop_1")
+        let trip1 = AppSheetRoute.tripDetails(try Fixtures.tripConvertible(tripID: "trip_1"))
+
+        coordinator.restoreRoute(stop1)
+        coordinator.restoreRoute(trip1)
+        #expect(coordinator.stackedRoutes == [stop1, trip1])
+
+        // Dismiss top trip
+        coordinator.pop()
+        #expect(coordinator.stackedRoutes == [stop1])
+
+        // Dismiss stop
+        coordinator.pop()
+        #expect(coordinator.stackedRoutes.isEmpty)
+        #expect(coordinator.currentDetent == .medium) // base sheet detent restored
+
+        // Dismiss again (repeated dismissal)
+        coordinator.pop()
+        #expect(coordinator.stackedRoutes.isEmpty)
+        #expect(coordinator.currentDetent == .medium)
+
+        // Restore stop1 again
+        coordinator.restoreRoute(stop1)
+        #expect(coordinator.stackedRoutes == [stop1])
+
+        coordinator.pop()
+        #expect(coordinator.stackedRoutes.isEmpty)
+        #expect(coordinator.currentDetent == .medium)
+    }
+
+    /// Restoring an already open route preserves presentation without duplicate.
+    @Test func `Restoring already open route preserves presentation without duplicate`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let stop1 = AppSheetRoute.stopDetails(stopID: "stop_1")
+
+        coordinator.restoreRoute(stop1)
+        coordinator.setStackedDetent(.large, at: 0)
+        #expect(coordinator.stackedDetent(at: 0, fallback: .medium) == .large)
+
+        // Same stop restored
+        coordinator.restoreRoute(stop1)
+
+        #expect(coordinator.stackedRoutes == [stop1])
+        // Preserves current presentation detent instead of resetting to initial
+        #expect(coordinator.stackedDetent(at: 0, fallback: .medium) == .large)
+    }
+
+    /// Restoring stop with transfer context matches plain stop route identity.
+    @Test func `Restoring stop with transfer context matches plain stop route identity`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let plain = AppSheetRoute.stopDetails(stopID: "stop_1")
+        let context = TransferContext(
+            arrivalTime: Date(timeIntervalSince1970: 1_700_000_000),
+            fromRouteShortName: "7",
+            fromTripHeadsign: "Downtown",
+            fromTripID: "trip_7"
+        )
+        let withContext = AppSheetRoute.stopDetails(stopID: "stop_1", transferContext: context)
+
+        coordinator.restoreRoute(plain)
+        #expect(coordinator.stackedRoutes == [plain])
+
+        // Carries transferContext but same stopID
+        coordinator.restoreRoute(withContext)
+
+        // Route identity matches: no duplicate sheet presented
+        #expect(coordinator.stackedRoutes.count == 1)
+        #expect(coordinator.stackedRoutes.first?.id == plain.id)
+    }
+
+    /// Restoring route unwinds higher sheets back to the target route.
+    @Test func `Restoring route unwinds higher sheets back to target route`() throws {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let stop1 = AppSheetRoute.stopDetails(stopID: "stop_1")
+        let stop2 = AppSheetRoute.stopDetails(stopID: "stop_2")
+        let trip1 = AppSheetRoute.tripDetails(try Fixtures.tripConvertible(tripID: "trip_1"))
+
+        coordinator.restoreRoute(stop1)
+        coordinator.restoreRoute(trip1)
+        coordinator.restoreRoute(stop2)
+        #expect(coordinator.stackedRoutes == [stop1, trip1, stop2])
+
+        // Unwinds back to stop1
+        coordinator.restoreRoute(stop1)
+        #expect(coordinator.stackedRoutes == [stop1])
+    }
+
+    /// Restoring route presents new destination over existing stack.
+    @Test func `Restoring route presents new destination over existing stack`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let stop1 = AppSheetRoute.stopDetails(stopID: "stop_1")
+        let stop2 = AppSheetRoute.stopDetails(stopID: "stop_2")
+
+        coordinator.restoreRoute(stop1)
+        #expect(coordinator.stackedRoutes == [stop1])
+
+        // Stop2 arrives
+        coordinator.restoreRoute(stop2)
+        #expect(coordinator.stackedRoutes == [stop1, stop2])
+
+        // Rapid duplicate does not duplicate
+        coordinator.restoreRoute(stop2)
+        #expect(coordinator.stackedRoutes == [stop1, stop2])
+    }
+
+    /// Restore route with content-swap route unwinds and preserves single state.
+    @Test func `Restore route with content swap route unwinds and preserves single state`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let stop1 = AppSheetRoute.stopDetails(stopID: "stop_1")
+
+        coordinator.restoreRoute(.search)
+        #expect(coordinator.currentRoute == .search)
+        #expect(coordinator.routeStack == [.home, .search])
+
+        // Stacking over search
+        coordinator.restoreRoute(stop1)
+        #expect(coordinator.stackedRoutes == [stop1])
+
+        // Restoring search clears stacked layer and keeps search as current
+        coordinator.restoreRoute(.search)
+        #expect(coordinator.stackedRoutes.isEmpty)
+        #expect(coordinator.currentRoute == .search)
+
+        // Restoring home pops to root
+        coordinator.restoreRoute(.home)
+        #expect(coordinator.stackedRoutes.isEmpty)
+        #expect(coordinator.currentRoute == .home)
+    }
+
+    /// Restoring the current base route while stacked sheets are open unwinds stacked sheets
+    /// and preserves the base sheet's saved detent instead of resetting it to initialDetent.
+    @Test func `Restore route preserves base sheet detent when unwinding stacked sheets over current base route`() {
+        // No app route is a non-root base sheet with more than one detent, so a
+        // stand-in exercises the path.
+        let coordinator = SheetCoordinator<BaseAndDetailRoute>(root: .root)
+
+        // Push non-stacking base route with initial detent .large
+        coordinator.push(.base)
+        #expect(coordinator.currentRoute == .base)
+        #expect(coordinator.currentDetent == .large)
+
+        // Change detent to .medium
+        coordinator.currentDetent = .medium
+
+        // Stacking over base route rests base sheet and saves its detent (.medium)
+        coordinator.push(.detail)
+        #expect(coordinator.stackedRoutes == [.detail])
+
+        // Restoring .base uncovers base route and restores its saved detent
+        coordinator.restoreRoute(.base)
+        #expect(coordinator.stackedRoutes.isEmpty)
+        #expect(coordinator.currentRoute == .base)
+        #expect(coordinator.currentDetent == .medium)
+    }
+
+    /// Restoring a route that is already on top does not clear lastChangeWasPopToRoot.
+    @Test func `Restore route does not clear lastChangeWasPopToRoot on no-op early return`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+
+        // Pop to root sets flag
+        coordinator.push(.search)
+        coordinator.popToRoot()
+        #expect(coordinator.lastChangeWasPopToRoot)
+
+        // Restoring .home when already at root leaves flag true
+        coordinator.restoreRoute(.home)
+        #expect(coordinator.lastChangeWasPopToRoot)
+    }
+
+    /// One input yields one stable state regardless of repetition.
+    @Test func `One input yields one stable state across repeated invocations`() {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let stop1 = AppSheetRoute.stopDetails(stopID: "stop_1")
+
+        // Repeating 5 times produces identical stable state
+        for _ in 0..<5 {
+            coordinator.restoreRoute(stop1)
+            #expect(coordinator.stackedRoutes == [stop1])
+            #expect(coordinator.stackedDetents.count == 1)
+        }
+    }
+}
+
+/// A root, a non-stacking base sheet that opens large and can be dragged to medium,
+/// and a stacked detail.
+private nonisolated enum BaseAndDetailRoute: String, SheetRouteable {
+    case root, base, detail
+
+    var id: String { rawValue }
+
+    var detentConfiguration: SheetDetentConfiguration {
+        SheetDetentConfiguration(detents: [.medium, .large], initialDetent: self == .root ? .medium : .large, isDismissDisabled: false)
+    }
+
+    var prefersStacking: Bool { self == .detail }
+
+    var sheetBackground: SheetBackground { .plain }
 }

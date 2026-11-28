@@ -26,6 +26,7 @@ private nonisolated struct MockResponsePayload: Codable, Equatable, Sendable {
 private nonisolated final class TestAPIService: APIService {
     let configuration: APIServiceConfiguration
     let dataLoader: URLDataLoader
+    let retryPolicy: RetryPolicy = .standard
     let logger = os.Logger(subsystem: "org.onebusaway.iphone", category: "TestAPIService")
 
     init(_ configuration: APIServiceConfiguration, dataLoader: URLDataLoader) {
@@ -171,6 +172,146 @@ final class APIServiceSendDataTests: OBATestCase {
             }
         } catch {
             Issue.record("Unexpected error type: \(error)")
+        }
+    }
+
+    @Test func `Failing POST request is not retried`() async throws {
+        let countingLoader = CountingDataLoader(dataLoader)
+        let config = APIServiceConfiguration(
+            baseURL: baseURL,
+            apiKey: apiKey,
+            uuid: uuid,
+            appVersion: appVersion,
+            regionIdentifier: pugetSoundRegionIdentifier,
+            surveyBaseURL: surveyBaseURL
+        )
+        let serviceWithCounter = TestAPIService(config, dataLoader: countingLoader)
+
+        let response = HTTPURLResponse(url: endpointURL, statusCode: 500, httpVersion: "2.0", headerFields: nil)!
+        let mockResponse = MockDataResponse(data: Data("Server Error".utf8), urlResponse: response, error: nil) { $0.url == self.endpointURL }
+        dataLoader.mock(response: mockResponse)
+
+        var postRequest = URLRequest(url: endpointURL)
+        postRequest.httpMethod = "POST"
+
+        do {
+            _ = try await serviceWithCounter.data(for: postRequest)
+            Issue.record("Expected APIError.requestFailure to be thrown")
+        } catch is APIError {
+            // Expected
+        }
+
+        #expect(countingLoader.callCount == 1)
+    }
+
+    @Test func `Rate limited GET request is not retried`() async throws {
+        let countingLoader = CountingDataLoader(dataLoader)
+        let config = APIServiceConfiguration(
+            baseURL: baseURL,
+            apiKey: apiKey,
+            uuid: uuid,
+            appVersion: appVersion,
+            regionIdentifier: pugetSoundRegionIdentifier,
+            surveyBaseURL: surveyBaseURL
+        )
+        let serviceWithCounter = TestAPIService(config, dataLoader: countingLoader)
+
+        let response = HTTPURLResponse(url: endpointURL, statusCode: 429, httpVersion: "2.0", headerFields: nil)!
+        let mockResponse = MockDataResponse(data: Data("Rate Limited".utf8), urlResponse: response, error: nil) { $0.url == self.endpointURL }
+        dataLoader.mock(response: mockResponse)
+
+        var getRequest = URLRequest(url: endpointURL)
+        getRequest.httpMethod = "GET"
+
+        do {
+            _ = try await serviceWithCounter.data(for: getRequest)
+            Issue.record("Expected APIError.requestFailure to be thrown")
+        } catch is APIError {
+            // Expected
+        }
+
+        #expect(countingLoader.callCount == 1)
+    }
+
+    // MARK: - Timeout Policies Tests
+
+    @Test func `postData applies default submission timeout`() async throws {
+        let payload = MockRequestPayload(name: "Pass", amount: 100)
+        let responseData = try JSONEncoder().encode(MockResponsePayload(id: "1", success: true))
+        let capturedTimeout = SendableBox<TimeInterval?>(nil)
+
+        dataLoader.mock(data: responseData) { request in
+            capturedTimeout.value = request.timeoutInterval
+            return true
+        }
+
+        let _: MockResponsePayload = try await service.postData(url: endpointURL, data: payload)
+
+        #expect(capturedTimeout.value == 15.0)
+    }
+
+    @Test func `updateData applies custom timeout interval`() async throws {
+        let payload = MockRequestPayload(name: "Pass", amount: 200)
+        let responseData = try JSONEncoder().encode(MockResponsePayload(id: "2", success: true))
+        let capturedTimeout = SendableBox<TimeInterval?>(nil)
+
+        dataLoader.mock(data: responseData) { request in
+            capturedTimeout.value = request.timeoutInterval
+            return true
+        }
+
+        let _: MockResponsePayload = try await service.updateData(
+            url: endpointURL,
+            data: payload,
+            timeoutPolicy: .custom(42.0)
+        )
+
+        #expect(capturedTimeout.value == 42.0)
+    }
+
+    @Test func `getData applies interactive and batch timeout intervals`() async throws {
+        let capturedTimeouts = SendableBox<[TimeInterval]>([])
+        let emptyJSON = Data("{}".utf8)
+
+        dataLoader.mock(data: emptyJSON) { request in
+            capturedTimeouts.value.append(request.timeoutInterval)
+            return true
+        }
+
+        _ = try? await service.getData(for: endpointURL, timeoutPolicy: .interactive)
+        _ = try? await service.getData(for: endpointURL, timeoutPolicy: .batch)
+
+        #expect(capturedTimeouts.value == [10.0, 60.0])
+    }
+
+    @Test func `Survey submission uses submission timeout policy`() async throws {
+        let json = """
+        {"survey_response": {"id": "1", "update_path": "/path", "user_identifier": "u1"}}
+        """
+        let responseData = Data(json.utf8)
+        let capturedTimeout = SendableBox<TimeInterval?>(nil)
+
+        dataLoader.mock(data: responseData) { request in
+            capturedTimeout.value = request.timeoutInterval
+            return true
+        }
+
+        let submission = SurveySubmission(userIdentifier: "user1", surveyId: 10, responses: [])
+        _ = try await restService.submitSurveyResponse(submission)
+
+        #expect(capturedTimeout.value == 15.0)
+    }
+
+    @Test func `Cancellation propagates before sendData execution`() async {
+        let payload = MockRequestPayload(name: "Pass", amount: 100)
+
+        let task = Task { () -> MockResponsePayload in
+            try await service.postData(url: endpointURL, data: payload)
+        }
+        task.cancel()
+
+        await #expect(throws: CancellationError.self) {
+            try await task.value
         }
     }
 }

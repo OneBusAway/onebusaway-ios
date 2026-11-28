@@ -46,29 +46,58 @@ public extension View {
     /// `borderShape` drives the iOS 26 glass morphing, `fallbackShape` fills
     /// the pre-26 material background. Pass matching shapes (e.g. `.circle` +
     /// `Circle()`) for a consistent look across versions.
+    ///
+    /// - Parameter tint: Tints the glass, for a button on the map (see
+    ///   `MapChromeGlass`); the fallback is then the thicker material. A tinted
+    ///   glass button style needs iOS 26.1: on 26.0 the glass stays untinted.
     @ViewBuilder
     func liquidGlassButtonStyle(
         borderShape: ButtonBorderShape = .capsule,
-        fallbackShape: some Shape = Capsule()
+        fallbackShape: some Shape = Capsule(),
+        tint: Color? = nil
     ) -> some View {
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.1, *), let tint {
+            self.buttonStyle(.glass(.regular.tint(tint))).buttonBorderShape(borderShape)
+        } else if #available(iOS 26.0, *) {
             self.buttonStyle(.glass).buttonBorderShape(borderShape)
         } else {
-            self.buttonStyle(.plain).background(.regularMaterial, in: fallbackShape)
+            self.buttonStyle(.plain).background(tint == nil ? .regularMaterial : .thickMaterial, in: fallbackShape)
         }
+    }
+}
+
+// MARK: - Map chrome glass
+
+/// The surface of a control floating straight on the map: the weather chip and
+/// the current-location button.
+///
+/// Plain regular glass nearly vanishes over the muted map, which is about the
+/// same light gray as the glass. These controls take glass tinted with the
+/// system background (`tint`), so it reads as a solid chip in either
+/// appearance, and `mapChromeShadow()`, which separates it from the map.
+enum MapChromeGlass {
+    /// Dynamic, so it follows the appearance.
+    static let tint = Color(uiColor: .systemBackground).opacity(0.55)
+}
+
+extension View {
+    /// The soft shadow under a control on the map; see `MapChromeGlass`.
+    func mapChromeShadow() -> some View {
+        shadow(color: .black.opacity(0.18), radius: 6, y: 2)
     }
 }
 
 // MARK: - Glass circle chrome
 
-private enum GlassCircleMetrics {
+enum GlassCircleMetrics {
     /// The HIG's minimum comfortable tap target.
     static let minimumTouchTarget: CGFloat = 44
+    /// The stop sheet's top-bar circles: its actions and Close.
+    static let chromeCircleSize: CGFloat = 32
 }
 
-/// The stop sheet's chrome circles — the action row's four controls, the top
-/// bar's Refresh and Close, and the floating scroll-to-top button — are one
-/// visual system rendered at three sizes.
+/// The stop sheet's chrome circles — the top bar's actions and Close, and the
+/// floating scroll-to-top button — are one visual system rendered at two sizes.
 ///
 /// Two modifiers rather than one because the pieces attach to different views.
 /// The surface goes on the control, which is a `Menu` as often as a `Button`,
@@ -106,6 +135,30 @@ public extension View {
         self
             .liquidGlassButtonStyle(borderShape: .circle, fallbackShape: Circle())
             .tint(.primary)
+    }
+
+    /// A filled neutral circle, for chrome that sits on a sheet rather than on
+    /// the map: the stop sheet's toolbar (#1754). On a sheet's own glass the
+    /// glass circles read as outlines. Works on a `Button` and on a `Menu`.
+    func filledCircleSurface() -> some View {
+        self
+            .menuStyle(.button)
+            .buttonStyle(FilledCircleButtonStyle())
+    }
+}
+
+/// `filledCircleSurface()`'s style: `secondarySystemFill` behind the glyph.
+///
+/// The glyph is label-coloured, and tertiary-label once disabled. A custom
+/// style has to dim a disabled control itself; nothing else would.
+struct FilledCircleButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(Color(uiColor: isEnabled ? .label : .tertiaryLabel))
+            .background(Color(uiColor: .secondarySystemFill), in: Circle())
+            .opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 
@@ -179,12 +232,14 @@ public extension View {
     /// - Parameter interactive: Whether the glass scales and shimmers under a
     ///   finger, as the system's controls do; for custom controls such as a tab
     ///   bar. No effect on the fallback.
+    /// - Parameter tint: Tints the glass, for a control on the map (see
+    ///   `MapChromeGlass`); the fallback is then the thicker material.
     @ViewBuilder
-    func regularGlassEffectIfAvailable(in shape: some Shape = Capsule(), interactive: Bool = false) -> some View {
+    func regularGlassEffectIfAvailable(in shape: some Shape = Capsule(), interactive: Bool = false, tint: Color? = nil) -> some View {
         if #available(iOS 26.0, *) {
-            self.glassEffect(.regular.interactive(interactive), in: shape)
+            self.glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
         } else {
-            self.background(.regularMaterial, in: shape)
+            self.background(tint == nil ? .regularMaterial : .thickMaterial, in: shape)
         }
     }
 

@@ -4,9 +4,6 @@
 /* Progress text */
 "arrivals.loading" = "Carregando partidas…";
 
-/* Arrivals cannot load without a region */
-"arrivals.no_service" = "Nenhuma região de transporte selecionada.";
-
 /* VoiceOver: route, headsign, time until departure */
 "arrivals.row.a11y_fmt" = "%1$@ para %2$@, %3$@";
 
@@ -21,9 +18,6 @@
 
 /* Progress text */
 "nearby.locating" = "Encontrando sua localização…";
-
-/* Shown when a location fix fails or times out */
-"nearby.location_failed" = "Não foi possível encontrar sua localização. Tente novamente.";
 
 /* Shown when location is denied or restricted */
 "nearby.location_denied" = "O acesso à localização está desativado. As paradas próximas precisam da sua localização.";
@@ -63,3 +57,12 @@
 
 /* Loading indicator text while bookmarks load */
 "bookmarks.loading" = "Carregando favoritos…";
+
+/* Warning shown when nearby departures could not be refreshed and may be out of date */
+"nearby.stale" = "Estes dados podem estar desatualizados.";
+
+/* %@ is the time the departure was saved, e.g. 8:42 AM */
+"bookmarks.offline_saved_fmt" = "Offline, salvo às %@";
+
+/* The saved departures have left; the time is from the saved timetable */
+"bookmarks.offline_timetable" = "Offline, horários programados";

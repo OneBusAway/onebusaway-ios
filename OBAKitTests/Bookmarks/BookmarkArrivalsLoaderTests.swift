@@ -145,40 +145,6 @@ final class BookmarkArrivalsLoaderTests: OBATestCase {
         #expect(result[bad.id] == nil)
     }
 
-    @Test func `Departures by watch bookmark returns arrivals for watch bookmarks`() async throws {
-        let dataLoader = MockDataLoader(testName: name)
-        let stops = try Fixtures.loadSomeStops()
-        let good = WatchBookmark(
-            id: UUID(),
-            name: "Good Watch",
-            regionIdentifier: Int32(pugetSoundRegionIdentifier),
-            stopID: stops[0].id,
-            stopName: stops[0].name,
-            latitude: stops[0].coordinate.latitude,
-            longitude: stops[0].coordinate.longitude,
-            isFavorite: false
-        )
-        let bad = WatchBookmark(
-            id: UUID(),
-            name: "Bad Watch",
-            regionIdentifier: Int32(pugetSoundRegionIdentifier),
-            stopID: stops[1].id,
-            stopName: stops[1].name,
-            latitude: stops[1].coordinate.latitude,
-            longitude: stops[1].coordinate.longitude,
-            isFavorite: false
-        )
-        mockArrivals(dataLoader, log: RequestLog(), failingStopID: stops[1].id)
-
-        let result = await BookmarkArrivalsLoader().departuresByWatchBookmark(
-            for: [good, bad],
-            using: buildRESTService(dataLoader: dataLoader)
-        )
-
-        #expect(result[good.id] != nil)
-        #expect(result[bad.id] == nil)
-    }
-
     @Test func `TripBookmarkKey initialization from watch bookmark`() {
         let tripBookmark = WatchBookmark(
             id: UUID(),
@@ -217,5 +183,90 @@ final class BookmarkArrivalsLoaderTests: OBATestCase {
         let service = RESTAPIService.standalone(region: Fixtures.pugetSoundRegion, apiKey: "key", appVersion: "1.0", uuid: "uuid")
         #expect(await service.configuration.baseURL == Fixtures.pugetSoundRegion.OBABaseURL)
         #expect(await service.configuration.regionIdentifier == Fixtures.pugetSoundRegion.regionIdentifier)
+    }
+
+    @Test func `Standalone service performs a single attempt against a loader that returns 500`() async {
+        let mockLoader = MockDataLoader(testName: name)
+        mockLoader.mock(data: Data("{}".utf8), statusCode: 500) { _ in true }
+        let countingLoader = CountingDataLoader(mockLoader)
+
+        let service = RESTAPIService.standalone(
+            region: Fixtures.pugetSoundRegion,
+            apiKey: "key",
+            appVersion: "1.0",
+            uuid: "uuid",
+            dataLoader: countingLoader
+        )
+        #expect(service.retryPolicy == .disabled)
+
+        do {
+            _ = try await service.getStop(id: "1_75414")
+            Issue.record("Expected request to fail with 500")
+        } catch {
+            // Expected
+        }
+
+        #expect(countingLoader.callCount == 1)
+    }
+
+    @Test func `BookmarkArrivalsRequest matching filters past departures and sorts upcoming arrivals soonest first`() throws {
+        let now = Int(Date.timeIntervalSinceReferenceDate)
+        let stopID = "1_100"
+
+        let past = try Fixtures.arrivalDeparture(
+            predicted: false,
+            scheduledArrival: now - 3600,
+            scheduledDeparture: now - 3600,
+            stopSequence: 1,
+            stopID: stopID,
+            tripID: "trip_past"
+        )
+        let upcomingLater = try Fixtures.arrivalDeparture(
+            predicted: false,
+            scheduledArrival: now + 600,
+            scheduledDeparture: now + 600,
+            stopSequence: 2,
+            stopID: stopID,
+            tripID: "trip_later"
+        )
+        let upcomingSoon = try Fixtures.arrivalDeparture(
+            predicted: false,
+            scheduledArrival: now + 300,
+            scheduledDeparture: now + 300,
+            stopSequence: 3,
+            stopID: stopID,
+            tripID: "trip_soon"
+        )
+
+        #expect(past.temporalState == .past)
+        #expect(upcomingLater.temporalState != .past)
+        #expect(upcomingSoon.temporalState != .past)
+
+        let request = BookmarkArrivalsRequest(stopID: stopID)
+        let matched = request.matching([upcomingLater, past, upcomingSoon])
+
+        #expect(matched.count == 2)
+        #expect(matched.map(\.tripID) == ["trip_soon", "trip_later"])
+        #expect(matched.first?.arrivalDepartureDate == upcomingSoon.arrivalDepartureDate)
+        #expect(matched.last?.arrivalDepartureDate == upcomingLater.arrivalDepartureDate)
+    }
+
+    @Test func `BookmarkArrivalsRequest matching with non matching tripKey returns empty array`() throws {
+        let arrivals = try Fixtures.loadRESTAPIPayload(
+            type: StopArrivals.self,
+            fileName: "arrivals-and-departures-for-stop-1_10914.json"
+        ).arrivalsAndDepartures
+        let first = try #require(arrivals.first)
+
+        let unmatchedKey = TripBookmarkKey(
+            stopID: first.stopID,
+            routeShortName: "NonExistentRoute",
+            routeID: "1_999999",
+            tripHeadsign: "Nowhere"
+        )
+        let request = BookmarkArrivalsRequest(stopID: first.stopID, tripKey: unmatchedKey)
+
+        let matched = request.matching(arrivals)
+        #expect(matched.isEmpty)
     }
 }

@@ -287,4 +287,89 @@ final class ScheduleForStopViewModelTests: OBATestCase {
             return
         }
     }
+
+    @Test @MainActor
+    func `Fetch schedule formats date parameter in formatters timeZone`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader)
+        let app = createApplication(dataLoader: dataLoader)
+        let losAngeles = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        app.formatters.timeZone = losAngeles
+
+        // 2025-12-06 04:00:00 UTC → 2025-12-05 20:00:00 PST (previous calendar day in LA vs UTC).
+        let instant = Date(timeIntervalSince1970: 1_764_993_600)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app, initialDate: instant)
+
+        await viewModel.fetchSchedule()
+
+        let requestURL = try #require(dataLoader.recordedRequestURLs.last { $0.path.contains("/schedule-for-stop/\(stopID).json") })
+        let dateParam = URLComponents(url: requestURL, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "date" }?.value
+        #expect(dateParam == "2025-12-05")
+    }
+
+    // MARK: - Formatter Time Zone Tests
+
+    /// Changing the formatter time zone bumps `formattersTimeZoneGeneration`,
+    /// which the schedule views include in the `.task(id:)` identity so the
+    /// schedule refetches in the new zone (#1978).
+    @Test @MainActor
+    func `Formatter time zone change bumps the generation`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader)
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app)
+
+        #expect(viewModel.formattersTimeZoneGeneration == 0)
+
+        let losAngeles = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        let newZone = app.formatters.timeZone == losAngeles ? newYork : losAngeles
+        app.formatters.timeZone = newZone
+
+        // The time-zone sink receives on the main queue, so the bump lands
+        // asynchronously; wait for it instead of asserting immediately.
+        let deadline = Date().addingTimeInterval(2)
+        while viewModel.formattersTimeZoneGeneration == 0 && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        #expect(viewModel.formattersTimeZoneGeneration == 1)
+
+        // Assigning the same zone again must not bump it.
+        app.formatters.timeZone = newZone
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(viewModel.formattersTimeZoneGeneration == 1)
+    }
+
+    @Test @MainActor
+    func `Format time uses formatters timeZone and updates when zone changes`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader)
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeFormatter.locale = Locale(identifier: "en_US")
+
+        let losAngeles = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        let utc = try #require(TimeZone(identifier: "UTC"))
+
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app)
+
+        // 2025-12-05 16:00:00 UTC → 8:00 AM PST / 11:00 AM EST / 4:00 PM UTC
+        let morningUTC = Date(timeIntervalSince1970: 1_764_950_400)
+        // 2025-12-06 05:30:00 UTC → 9:30 PM PST / 12:30 AM EST (crosses midnight between zones)
+        let eveningPST = Date(timeIntervalSince1970: 1_764_999_000)
+
+        let normalize: (String) -> String = { $0.replacingOccurrences(of: "\u{202F}", with: " ") }
+
+        app.formatters.timeZone = losAngeles
+        #expect(normalize(viewModel.formatTime(morningUTC)) == "8:00 AM")
+        #expect(normalize(viewModel.formatTime(eveningPST)) == "9:30 PM")
+
+        app.formatters.timeZone = newYork
+        #expect(normalize(viewModel.formatTime(morningUTC)) == "11:00 AM")
+        #expect(normalize(viewModel.formatTime(eveningPST)) == "12:30 AM")
+
+        app.formatters.timeZone = utc
+        #expect(normalize(viewModel.formatTime(morningUTC)) == "4:00 PM")
+    }
 }

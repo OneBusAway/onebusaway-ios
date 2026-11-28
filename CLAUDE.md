@@ -34,6 +34,16 @@ That prints the first iPhone on the newest installed iOS runtime — the same
 selection `.github/workflows/tests.yml` makes, from the same implementation, so
 the two cannot drift apart.
 
+The resolver supports explicit overrides across machines:
+- `-u, --udid <UDID>`: Explicit simulator UDID override.
+- `-n, --name <NAME>`: Named simulator override (e.g. `--name "iPhone 18 Pro"`).
+- `--pro`: Select newest iPhone Pro.
+- `--duo`: Select newest iPhone Duo.
+- `--ipad`: Select an iPad (an iPad Pro when the runtime has one).
+- `--os <MAJOR>`: Only consider iOS `<MAJOR>.x` runtimes (e.g. `--os 18` for the deployment target); combines with `--ipad`, `--pro`, `--duo` and `--name`.
+- Environment variables: `SIMULATOR_OVERRIDE_UDID` / `SIMULATOR_OVERRIDE_NAME`.
+(For watchOS workflows, `scripts/resolve_watch_simulator_udid` provides matching overrides: `-u`, `-n`, `--ultra`).
+
 **Run it in the same shell invocation as the command that uses it.** It sets an
 ordinary shell variable, and this file's audience is Claude Code, whose Bash tool
 starts a fresh shell per call — the working directory persists, environment does
@@ -138,15 +148,56 @@ xcodebuild clean build-for-testing -scheme 'App' -destination "platform=iOS Simu
 # Run unit tests
 xcodebuild test-without-building -only-testing:OBAKitTests -project 'OBAKit.xcodeproj' -scheme 'App' -destination "platform=iOS Simulator,id=$SIMULATOR_UDID"
 
+# Run focused test slices by target (Core, App, Widget, Watch)
+scripts/run_test_slice core             # Run Core / Frameworks test slice
+scripts/run_test_slice app              # Run App & UI test slice
+scripts/run_test_slice widget           # Run Widget & Extensions test slice
+scripts/run_test_slice watch            # Run Watch test slice
+scripts/run_test_slice verify-coverage  # Verify 100% test slice coverage against .xctestrun
+
 # Run specific test class
 xcodebuild test-without-building -only-testing:OBAKitTests/SpecificTestClass -project 'OBAKit.xcodeproj' -scheme 'App' -destination "platform=iOS Simulator,id=$SIMULATOR_UDID"
 ```
 
-### Code Quality
+### Code Quality & Pre-PR Verification
 ```bash
-scripts/swiftlint.sh                    # Run SwiftLint (skips in CI)
+scripts/pre_pr_check                    # Unified pre-PR gate: module boundaries, SwiftLint, project matrix, target/cleanliness check
+scripts/pre_pr_check --boundaries-only  # Run module boundary check and fixture tests only
+scripts/pre_pr_check --lint-only        # Run SwiftLint error and custom rules checks only
+scripts/pre_pr_check --project-only     # Run project generation matrix & watch target assertions only
+scripts/pre_pr_check --targets-only     # Run target classification and working tree checks only
+scripts/swiftlint.sh                    # Run SwiftLint (skips in CI; supports args or --pre-pr)
 swiftlint                              # Run SwiftLint directly
+scripts/check_module_boundaries         # Enforce module boundaries and architectural separation (docs/module-boundaries.md)
+scripts/check_module_boundaries --test  # Validate module boundary checker against fixture test suite
 ```
+
+### Release Smoke Tests
+
+Pre-release smoke tests assert that built apps boot, install, launch, and stay alive without dynamic linker (dyld), embedding, asset, or `Info.plist` crashes that static compiles and unit tests cannot catch.
+
+```bash
+# Smoke test the main iOS app
+scripts/app_smoke_test [DerivedData]               # Build, install, launch and verify liveness
+scripts/app_smoke_test --skip-build                # Use existing build in DerivedData
+scripts/app_smoke_test --name "iPhone 18 Pro"      # Target specific simulator by name
+scripts/app_smoke_test --udid "$SIMULATOR_UDID"    # Target specific simulator by UDID
+scripts/app_smoke_test --ipad                      # Target an iPad on the newest runtime
+scripts/app_smoke_test --ipad --os 18 --skip-build # Reuse the build on an iPadOS 18 simulator (deployment target)
+scripts/app_smoke_test --screenshot-on-failure     # Save failure screenshot on crash
+scripts/app_smoke_test --dry-run                   # Validate preflight checks without build
+
+# Smoke test the watchOS app
+scripts/watch_smoke_test [DerivedData]             # Build, install, launch and verify liveness
+scripts/watch_smoke_test --skip-build              # Use existing build in DerivedData
+scripts/watch_smoke_test --ultra                   # Target Apple Watch Ultra simulator
+scripts/watch_smoke_test --name "OBA Watch Smoke"  # Target specific simulator by name
+scripts/watch_smoke_test --udid "$WATCH_UDID"      # Target specific simulator by UDID
+scripts/watch_smoke_test --screenshot-on-failure   # Save failure screenshot on crash
+scripts/watch_smoke_test --dry-run                 # Validate preflight checks without build
+```
+
+See [docs/smoke_tests.md](docs/smoke_tests.md) for full diagnostic and CI details.
 
 ### Documentation
 ```bash
@@ -164,13 +215,13 @@ scripts/app_store_screenshots         # App Store slides: capture, frame, captio
 ## Architecture
 
 ### Framework Structure
-- **OBAKitCore**: Core business logic, networking, data models (application extension safe). A **Swift package target**, declared in the root `Package.swift`; the apps consume it as a local package (`packages:` in `Apps/Shared/app_shared.yml`). One module, two directories:
+- **OBAKitCore**: Core business logic, networking, data models (application extension safe). A **Swift package target**, declared in the root `Package.swift`; the apps consume it as a local package (`packages:` in `Apps/Shared/app_shared.yml`). Boundaries are enforced by `scripts/check_module_boundaries` in CI and locally (see `docs/module-boundaries.md`). One module, two directories:
   - `OBAKitCore/` — portable. Builds for **iOS and watchOS**. No UIKit view code, no ActivityKit, no region-monitoring API calls.
   - `OBAKitCore/iOS/` — iOS-only files of the *same module* (no separate `import`). UIKit views, Live Activities, geofencing. SwiftPM can't include a file on one platform only, so **every file here is wrapped in `#if os(iOS)` … `#endif // os(iOS)`**; a new file needs the same wrapper or the watchOS build breaks.
   - **If a file outside `OBAKitCore/iOS/` needs a platform `#if`, move the iOS-only part into `OBAKitCore/iOS/` instead.** The portable tree carries exactly two conditionals (`CoreApplication.swift`'s `canImport(ActivityKit)` and `ThemeColors.swift`'s watch palette); keep it that way.
   - Its resources (string tables, privacy manifest) are in a resource bundle of their own: use `Bundle.module` in Core and `Bundle.obaKitCore` from `@testable` tests. `Bundle(for:)` on a Core type finds the code, not the resources.
   - Extension safety is not enforced by the package itself (it has no `APPLICATION_EXTENSION_API_ONLY`); the `watch` CI job builds it from the bare `Package.swift` with `APPLICATION_EXTENSION_API_ONLY=YES` to catch it.
-- **OBAKitWatch**: watchOS UI (SwiftUI). Host, models, and screens; logic stays in OBAKitCore so OBAKitTests covers it. A **Swift package target** (watchOS only) in the root `Package.swift`; strings load from `Bundle.module`. The `watch` CI job builds it with `APPLICATION_EXTENSION_API_ONLY=YES`, the same way as OBAKitCore.
+- **OBAKitWatch**: watchOS UI (SwiftUI). Host, models, and screens; logic stays in OBAKitCore so OBAKitTests covers it. A **Swift package target** (watchOS only) in the root `Package.swift`; strings load from `Bundle.module`. Boundaries are enforced by `scripts/check_module_boundaries` (see `docs/module-boundaries.md`). The `watch` CI job builds it with `APPLICATION_EXTENSION_API_ONLY=YES`, the same way as OBAKitCore.
 - **WatchApp**: watchOS application shell. White-label; per-app identity comes from Apps/<App>/watch.yml.
 - **OBAKit**: UI framework with view controllers and user interface components. Also a **Swift package target** in the root `Package.swift` (iOS only), with main-actor default isolation.
   - Resources load from `Bundle.module` (`Bundle.obaKit` from `@testable` tests). String tables, the asset catalog and the privacy manifest are picked up automatically; any other file it loads (`OBAKit_Credits.plist`, `document_web_view_content.html`) must be listed in `resources:` in `Package.swift`, or it is silently left out of the bundle.

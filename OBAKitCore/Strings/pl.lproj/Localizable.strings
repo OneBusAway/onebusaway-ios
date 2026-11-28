@@ -36,6 +36,15 @@
 /* An error message that tells the user that surveys are not available. */
 "api_error.survey_service_not_configured" = "Usługa ankiet nie jest dostępna w tym regionie.";
 
+/* Arrivals cannot load without a region */
+"arrivals.no_service" = "Nie wybrano regionu transportowego.";
+
+/* Shown when a location fix fails or times out */
+"nearby.location_failed" = "Nie udało się ustalić Twojej lokalizacji. Spróbuj ponownie.";
+
+/* Shown when offline */
+"nearby.offline" = "Jesteś offline. Nie udało się znaleźć pobliskich linii.";
+
 /* This will appear on a button or as a title, and indicates that this UI will create a new bookmark. */
 "common.add_alarm" = "Dodaj alarm";
 
@@ -340,6 +349,9 @@
 /* Describes an on-time departure. e.g. departed on time. */
 "formatters.deviation.departure_past_on_time" = "odjechał na czas";
 
+/* Last segment of a stop's route label on the map, counting the routes that didn't fit. The argument is the number of hidden routes. e.g. '+2' after '65 | 75 | 372' */
+"formatters.map_route_pill_overflow_fmt" = "+%d";
+
 /* Overflowing map-pin route list. The argument is the visible names; U+2026 marks that more routes exist. e.g. '10, 12, 49…' */
 "formatters.map_routes_overflow_fmt" = "%@…";
 
@@ -385,12 +397,6 @@
 /* Title for the tip pointing at the map toolbar's basemap button when a region gains bike and scooter rental map layers */
 "map_layers_tip.title" = "Nowość: rowery i hulajnogi";
 
-/* Error when a route has no real-time vehicle tracking data. */
-"nearby_trip_matcher.error.no_realtime" = "Brak danych śledzenia na żywo dla tej linii.";
-
-/* Error when no transit stops are found near the user's location. */
-"nearby_trip_matcher.error.no_stops" = "Nie znaleziono przystanków w pobliżu.";
-
 /* Bus. Used for short- and long-distance bus routes. */
 "route_type.bus" = "Autobus";
 
@@ -429,6 +435,9 @@
 
 /* Shown under the arrivals on a rider's first Live Activity on the Lock Screen, explaining how to remove it. The direction is the Lock Screen's swipe; in right-to-left languages it is mirrored. */
 "live_activity.dismiss_hint" = "Przesuń w lewo, aby zamknąć";
+
+/* Shown on a Live Activity Dynamic Island when all tracked departures have passed and no upcoming departure is available yet. */
+"live_activity.no_upcoming_departures" = "Brak nadchodzących odjazdów";
 
 /* Error shown when a location request is made without authorization */
 "location_service.error.not_authorized" = "Dostęp do lokalizacji nie jest dozwolony.";
@@ -504,7 +513,6 @@
 
 /* Accessibility label  that toggles the selection state of a survey option. */
 "surveys.accessibility_tap_toggle_selection" = "Dotknij, aby przełączyć wybór";
-
 
 /* Clock time with a timezone badge, e.g. 4:00 PM (PST). First argument is the clock. Second is the badge. */
 "timezone.clock_with_badge_fmt" = "%1$@ (%2$@)";
@@ -593,6 +601,9 @@
 /* Weather condition label for windy conditions. */
 "weather.condition.wind" = "Wietrznie";
 
+/* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
+"widget.control.choose_bookmark" = "Wybierz zakładkę";
+
 /* Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical. */
 "widget.empty_state" = "Włącz „Pokaż w widgecie Widok dnia” dla zakładki, aby ją tu zobaczyć.";
 
@@ -607,6 +618,18 @@
 
 /* Widget row subtitle when a bookmark has no departures soon. %d is a number of minutes (currently always 60); the abbreviation avoids plural agreement. */
 "widget.no_departures_in_next_minutes_fmt" = "Brak odjazdów w ciągu najbliższych %d min";
+
+/* Home screen widget header when the device is offline and the departures shown are the last ones the widget saved. The placeholder is the time they were saved, e.g. 'Offline, saved 8:42 AM'. */
+"widget.offline_saved_fmt" = "Offline, zapisano o %@";
+
+/* VoiceOver accessibility label for the button that shows the next page of bookmarks in the home screen widget. */
+"widget.pagination.next_page" = "Następna strona";
+
+/* VoiceOver accessibility label for the current bookmark page in the home screen widget, e.g. 'Page 1 of 3'. */
+"widget.pagination.page_indicator_fmt" = "Strona %d z %d";
+
+/* VoiceOver accessibility label for the button that shows the previous page of bookmarks in the home screen widget. */
+"widget.pagination.previous_page" = "Poprzednia strona";
 
 /* Widget row subtitle when departures for a bookmark are not loaded yet. Tapping opens the stop in the app. */
 "widget.tap_for_more_information" = "Stuknij, aby dowiedzieć się więcej";
@@ -685,6 +708,15 @@
 
 /* One-line toast text: the trip has finished or was removed from today's service. */
 "error_report.summary.trip_not_found" = "Ten kurs się zakończył.";
+/* One-line toast text: server TLS certificate is untrusted. */
+"error_report.summary.tls_untrusted_cert" = "Certyfikat bezpieczeństwa nie jest zaufany.";
+
+/* One-line toast text: server TLS certificate is expired or device clock is wrong. */
+"error_report.summary.tls_expired_cert" = "Sprawdź datę i godzinę urządzenia.";
+
+/* One-line toast text: TLS handshake failed. */
+"error_report.summary.tls_handshake_failed" = "Nie można nawiązać bezpiecznego połączenia.";
+
 
 /* Title of an error about a failed request for a stop's arrival times. */
 "error_report.title.arrival_times" = "Nie udało się wczytać godzin przyjazdu";
@@ -727,3 +759,33 @@
 
 /* Title of an error about a failed request when the app can't tell what the request was for. */
 "error_report.title.unknown" = "Nie udało się wczytać tych informacji";
+
+/* Explanation of an authentication or authorization failure that the rider cannot fix in the app. */
+"error_report.explanation.authentication" = "Serwer nie przyjął żądania tej aplikacji. Jeśli problem będzie się powtarzał, skontaktuj się z zespołem pomocy.";
+
+/* One-line toast text for an authentication or authorization failure that the rider cannot fix in the app. */
+"error_report.summary.authentication" = "Serwer nie przyjął żądania tej aplikacji.";
+
+/* Error message when feed payload contains zero bytes. */
+"gtfs_realtime.error.empty_data" = "GTFS-Realtime feed payload is empty.";
+
+/* Error message when feed timestamp exceeds allowable future clock skew. %1$@ is formatted date, %2$@ is duration. */
+"gtfs_realtime.error.future_feed_fmt" = "GTFS-Realtime feed timestamp is too far in the future (timestamp: %1$@, ahead by: %2$@).";
+
+/* Error message when feed payload cannot be decoded as protobuf. %@ is the error description. */
+"gtfs_realtime.error.malformed_data_fmt" = "Failed to parse GTFS-Realtime Protobuf message: %@";
+
+/* Error message when feed timestamp is older than allowed staleness threshold. %1$@ is formatted date, %2$@ is duration. */
+"gtfs_realtime.error.stale_feed_fmt" = "GTFS-Realtime feed is stale (timestamp: %1$@, age: %2$@).";
+
+/* Error message when feed uses unsupported incrementality like differential. %@ is the mode name. */
+"gtfs_realtime.error.unsupported_incrementality_fmt" = "Unsupported GTFS-Realtime incrementality mode: %@.";
+
+/* An error shown when an SSL/TLS connection fails due to an untrusted certificate. */
+"api_error.tls_untrusted_cert" = "Nie można nawiązać bezpiecznego połączenia, ponieważ certyfikat bezpieczeństwa serwera nie jest zaufany. Jeśli korzystasz z publicznej sieci Wi-Fi, spróbuj się zalogować lub przełącz się na dane komórkowe.";
+
+/* An error shown when an SSL/TLS connection fails due to an expired or invalid-date certificate. */
+"api_error.tls_expired_cert" = "Nie można nawiązać bezpiecznego połączenia, ponieważ certyfikat bezpieczeństwa serwera wygasł lub nie jest jeszcze ważny. Sprawdź w Ustawieniach, czy data i godzina urządzenia są prawidłowe, lub spróbuj ponownie później.";
+
+/* An error shown when an SSL/TLS handshake or secure connection fails. */
+"api_error.tls_handshake_failed" = "Nie udało się nawiązać bezpiecznego połączenia z serwerem. Sprawdź połączenie sieciowe, wyłącz aktywny VPN lub serwer proxy i spróbuj ponownie.";

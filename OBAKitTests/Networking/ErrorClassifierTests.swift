@@ -15,6 +15,114 @@ import Testing
 @Suite(.serialized)
 final class ErrorClassifierTests {
 
+    @Test func `Stable categories cover timeout offline server decoding auth and unknown`() {
+        let response = HTTPURLResponse(
+            url: URL(string: "https://example.com")!,
+            statusCode: 401,
+            httpVersion: nil,
+            headerFields: nil
+        )!
+
+        #expect(ErrorClassifier.category(for: NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)) == .timeout)
+        #expect(ErrorClassifier.category(for: NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)) == .offline)
+        #expect(ErrorClassifier.category(for: APIError.requestFailure(response)) == .authentication)
+        #expect(ErrorClassifier.category(for: APIError.serverUnavailable(regionName: "Test", statusCode: 503)) == .server)
+        #expect(ErrorClassifier.category(for: DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "bad"))) == .decoding)
+        #expect(ErrorClassifier.category(for: NSError(domain: "test", code: 1)) == .unknown)
+    }
+
+    @Test func `Classification preserves retry categories for timeout and rate limit`() {
+        let timeout = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
+        let rateLimitedResponse = HTTPURLResponse(
+            url: URL(string: "https://example.com")!,
+            statusCode: 429,
+            httpVersion: nil,
+            headerFields: nil
+        )!
+
+        let classifiedTimeout = ErrorClassifier.classify(timeout, regionName: "Test")
+        let rawRateLimit = APIError.requestFailure(rateLimitedResponse)
+        let classifiedRateLimit = ErrorClassifier.classify(rawRateLimit, regionName: "Test")
+
+        #expect(ErrorClassifier.category(for: timeout) == .timeout)
+        #expect(ErrorClassifier.category(for: classifiedTimeout) == .timeout)
+        #expect(ErrorClassifier.category(for: rawRateLimit) == .server)
+        #expect(ErrorClassifier.category(for: classifiedRateLimit) == .server)
+    }
+
+    /// `category(for:)` promises the same category for a raw error and for
+    /// what `classify` turns it into, with or without a region (#1733).
+    @Test func `Raw and classified errors share a category`() {
+        func response(_ status: Int) -> HTTPURLResponse {
+            HTTPURLResponse(url: URL(string: "https://example.com/stop.json")!, statusCode: status, httpVersion: nil, headerFields: nil)!
+        }
+        let errors: [(String, Error)] = [
+            ("timeout", NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)),
+            ("cannot connect", NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotConnectToHost)),
+            ("offline", NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)),
+            ("cancelled", NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)),
+            ("decoding", DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "bad"))),
+            ("blank 200", APIError.requestNotFound(response(200))),
+            ("404", APIError.requestNotFound(response(404))),
+            ("401", APIError.requestFailure(response(401))),
+            ("403", APIError.requestFailure(response(403))),
+            ("429", APIError.requestFailure(response(429))),
+            ("500", APIError.requestFailure(response(500))),
+            ("503", APIError.requestFailure(response(503))),
+            ("untrusted cert", NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateUntrusted)),
+            ("unknown root", NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateHasUnknownRoot)),
+            ("expired cert", NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateHasBadDate)),
+            ("not yet valid cert", NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateNotYetValid)),
+            ("handshake failed", NSError(domain: NSURLErrorDomain, code: NSURLErrorSecureConnectionFailed)),
+            ("client cert rejected", NSError(domain: NSURLErrorDomain, code: NSURLErrorClientCertificateRejected)),
+            ("client cert required", NSError(domain: NSURLErrorDomain, code: NSURLErrorClientCertificateRequired))
+        ]
+        for (name, error) in errors {
+            for region in ["Puget Sound", nil] {
+                let classified = ErrorClassifier.classify(error, regionName: region)
+                #expect(
+                    ErrorClassifier.category(for: classified) == ErrorClassifier.category(for: error),
+                    "\(name), region \(region ?? "nil")"
+                )
+            }
+        }
+    }
+
+    @Test func `A blank 200 is a decoding failure and a 404 is not`() {
+        func response(_ status: Int) -> HTTPURLResponse {
+            HTTPURLResponse(url: URL(string: "https://example.com/stop.json")!, statusCode: status, httpVersion: nil, headerFields: nil)!
+        }
+        #expect(ErrorClassifier.category(for: APIError.requestNotFound(response(200))) == .decoding)
+        #expect(ErrorClassifier.category(for: APIError.requestNotFound(response(404))) == .unknown)
+    }
+
+    @Test func `403 is an authentication failure`() {
+        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 403, httpVersion: nil, headerFields: nil)!
+        #expect(ErrorClassifier.category(for: APIError.requestFailure(response)) == .authentication)
+    }
+
+    /// A cancelled request is `.unknown`, which retry logic must not retry: the
+    /// caller called it off on purpose.
+    @Test func `Cancellation is unknown`() {
+        let cancelled = NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)
+        #expect(ErrorClassifier.category(for: cancelled) == .unknown)
+        #expect(ErrorClassifier.category(for: APIError.networkFailure(cancelled)) == .unknown)
+        #expect(ErrorClassifier.category(for: CancellationError()) == .unknown)
+    }
+
+    @Test func `A classified timeout keeps the URL error instead of a made-up status code`() {
+        let timeout = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
+        let result = ErrorClassifier.classify(timeout, regionName: "Puget Sound")
+
+        guard case .serverUnavailable(let regionName, let statusCode, let inner) = result as? APIError else {
+            Issue.record("Expected .serverUnavailable, got \(result)")
+            return
+        }
+        #expect(regionName == "Puget Sound")
+        #expect(statusCode == nil)
+        #expect((inner as NSError?)?.code == NSURLErrorTimedOut)
+    }
+
     // MARK: - APIError Pass-Through
 
     @Test func `Classify captive portal passes through`() {
@@ -34,9 +142,7 @@ final class ErrorClassifierTests {
         }
     }
 
-    /// A literal 404 keeps `requestNotFound`'s own copy. Half of the boundary added
-    /// in #1336 — the other half is the empty-200 reclassification below.
-    @Test func `Classify request not found passes through`() {
+    @Test func `Classify request not found passes through and preserves HTTP 404 status code`() {
         let url = URL(string: "https://api.pugetsound.onebusaway.org/api/where/stop/1_75403.json")!
         let response = HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!
         let error = APIError.requestNotFound(response)
@@ -48,10 +154,11 @@ final class ErrorClassifierTests {
         }
 
         switch apiError {
-        case .requestNotFound:
-            break
+        case .requestNotFound(let classifiedResponse):
+            #expect(classifiedResponse.statusCode == 404)
+            #expect(classifiedResponse.url == url)
         default:
-            Issue.record("Expected .requestNotFound, got \(apiError)")
+            Issue.record("Expected .requestNotFound with status code 404, got \(apiError)")
         }
     }
 
@@ -134,7 +241,7 @@ final class ErrorClassifierTests {
         }
 
         switch apiError {
-        case .serverUnavailable(let regionName, let statusCode):
+        case .serverUnavailable(let regionName, let statusCode, _):
             #expect(regionName == "Puget Sound")
             #expect(statusCode == 502)
         default:
@@ -154,7 +261,7 @@ final class ErrorClassifierTests {
         }
 
         switch apiError {
-        case .serverUnavailable(let regionName, let statusCode):
+        case .serverUnavailable(let regionName, let statusCode, _):
             #expect(regionName == "Tampa")
             #expect(statusCode == 503)
         default:
@@ -378,7 +485,7 @@ final class ErrorClassifierTests {
         }
 
         switch apiError {
-        case .serverUnavailable(let regionName, _):
+        case .serverUnavailable(let regionName, _, _):
             #expect(regionName == "York Region")
         default:
             Issue.record("Expected .serverUnavailable for timeout, got \(apiError)")
@@ -395,7 +502,7 @@ final class ErrorClassifierTests {
         }
 
         switch apiError {
-        case .serverUnavailable(let regionName, _):
+        case .serverUnavailable(let regionName, _, _):
             #expect(regionName == "Tampa")
         default:
             Issue.record("Expected .serverUnavailable, got \(apiError)")
@@ -412,7 +519,7 @@ final class ErrorClassifierTests {
         }
 
         switch apiError {
-        case .serverUnavailable(let regionName, _):
+        case .serverUnavailable(let regionName, _, _):
             #expect(regionName == "San Diego")
         default:
             Issue.record("Expected .serverUnavailable, got \(apiError)")
@@ -482,7 +589,7 @@ final class ErrorClassifierTests {
         }
 
         switch apiError {
-        case .serverUnavailable(let regionName, let statusCode):
+        case .serverUnavailable(let regionName, let statusCode, _):
             #expect(regionName == "Puget Sound")
             #expect(statusCode == 503)
         default:
@@ -563,6 +670,160 @@ final class ErrorClassifierTests {
 
         #expect(description.contains("Settings"))
         #expect(description.contains("Cellular"))
+    }
+
+    // MARK: - SSL/TLS Error Classification
+
+    @Test func `Classify url error untrusted certificate becomes tlsError`() {
+        let urlError = NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateUntrusted)
+        let result = ErrorClassifier.classify(urlError, regionName: "Puget Sound")
+
+        guard case .tlsError(let reason, let underlying) = result as? APIError else {
+            Issue.record("Expected APIError.tlsError, got \(result)")
+            return
+        }
+
+        #expect(reason == .untrustedCertificate)
+        #expect((underlying as NSError?)?.code == NSURLErrorServerCertificateUntrusted)
+    }
+
+    @Test func `Classify url error unknown root certificate becomes tlsError`() {
+        let urlError = NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateHasUnknownRoot)
+        let result = ErrorClassifier.classify(urlError, regionName: "Tampa")
+
+        guard case .tlsError(let reason, _) = result as? APIError else {
+            Issue.record("Expected APIError.tlsError, got \(result)")
+            return
+        }
+
+        #expect(reason == .untrustedCertificate)
+    }
+
+    @Test func `Classify url error bad date certificate becomes tlsError`() {
+        let urlError = NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateHasBadDate)
+        let result = ErrorClassifier.classify(urlError, regionName: "Puget Sound")
+
+        guard case .tlsError(let reason, let underlying) = result as? APIError else {
+            Issue.record("Expected APIError.tlsError, got \(result)")
+            return
+        }
+
+        #expect(reason == .expiredCertificate)
+        #expect((underlying as NSError?)?.code == NSURLErrorServerCertificateHasBadDate)
+    }
+
+    @Test func `Classify url error not yet valid certificate becomes tlsError`() {
+        let urlError = NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateNotYetValid)
+        let result = ErrorClassifier.classify(urlError, regionName: "San Diego")
+
+        guard case .tlsError(let reason, _) = result as? APIError else {
+            Issue.record("Expected APIError.tlsError, got \(result)")
+            return
+        }
+
+        #expect(reason == .expiredCertificate)
+    }
+
+    @Test func `Classify url error secure connection failed becomes tlsError`() {
+        let urlError = NSError(domain: NSURLErrorDomain, code: NSURLErrorSecureConnectionFailed)
+        let result = ErrorClassifier.classify(urlError, regionName: "Puget Sound")
+
+        guard case .tlsError(let reason, let underlying) = result as? APIError else {
+            Issue.record("Expected APIError.tlsError, got \(result)")
+            return
+        }
+
+        #expect(reason == .handshakeFailed)
+        #expect((underlying as NSError?)?.code == NSURLErrorSecureConnectionFailed)
+    }
+
+    @Test func `Classify url error client cert rejected becomes tlsError`() {
+        let urlError = NSError(domain: NSURLErrorDomain, code: NSURLErrorClientCertificateRejected)
+        let result = ErrorClassifier.classify(urlError, regionName: "Puget Sound")
+
+        guard case .tlsError(let reason, _) = result as? APIError else {
+            Issue.record("Expected APIError.tlsError, got \(result)")
+            return
+        }
+
+        #expect(reason == .untrustedCertificate)
+    }
+
+    @Test func `Classify url error client cert required becomes tlsError`() {
+        let urlError = NSError(domain: NSURLErrorDomain, code: NSURLErrorClientCertificateRequired)
+        let result = ErrorClassifier.classify(urlError, regionName: "Puget Sound")
+
+        guard case .tlsError(let reason, _) = result as? APIError else {
+            Issue.record("Expected APIError.tlsError, got \(result)")
+            return
+        }
+
+        #expect(reason == .untrustedCertificate)
+    }
+
+    @Test func `Classify network failure wrapping untrusted cert becomes tlsError`() {
+        let urlError = NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateUntrusted)
+        let wrapped = APIError.networkFailure(urlError)
+        let result = ErrorClassifier.classify(wrapped, regionName: "Puget Sound")
+
+        guard case .tlsError(let reason, _) = result as? APIError else {
+            Issue.record("Expected APIError.tlsError, got \(result)")
+            return
+        }
+
+        #expect(reason == .untrustedCertificate)
+    }
+
+    @Test func `Classify tls error passes through unchanged`() {
+        let error = APIError.tlsError(reason: .untrustedCertificate)
+        let result = ErrorClassifier.classify(error, regionName: "Puget Sound")
+
+        guard case .tlsError(let reason, _) = result as? APIError else {
+            Issue.record("Expected APIError.tlsError, got \(result)")
+            return
+        }
+
+        #expect(reason == .untrustedCertificate)
+    }
+
+    @Test func `Category for TLS errors returns unknown`() {
+        let untrustedRaw = NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateUntrusted)
+        let expiredRaw = NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateHasBadDate)
+        let handshakeRaw = NSError(domain: NSURLErrorDomain, code: NSURLErrorSecureConnectionFailed)
+        let clientCertRejectedRaw = NSError(domain: NSURLErrorDomain, code: NSURLErrorClientCertificateRejected)
+        let clientCertRequiredRaw = NSError(domain: NSURLErrorDomain, code: NSURLErrorClientCertificateRequired)
+
+        let untrustedTyped = APIError.tlsError(reason: .untrustedCertificate)
+        let expiredTyped = APIError.tlsError(reason: .expiredCertificate)
+        let handshakeTyped = APIError.tlsError(reason: .handshakeFailed)
+
+        #expect(ErrorClassifier.category(for: untrustedRaw) == .unknown)
+        #expect(ErrorClassifier.category(for: expiredRaw) == .unknown)
+        #expect(ErrorClassifier.category(for: handshakeRaw) == .unknown)
+        #expect(ErrorClassifier.category(for: clientCertRejectedRaw) == .unknown)
+        #expect(ErrorClassifier.category(for: clientCertRequiredRaw) == .unknown)
+
+        #expect(ErrorClassifier.category(for: untrustedTyped) == .unknown)
+        #expect(ErrorClassifier.category(for: expiredTyped) == .unknown)
+        #expect(ErrorClassifier.category(for: handshakeTyped) == .unknown)
+    }
+
+    @Test func `TLS error descriptions contain user friendly recovery text`() {
+        let untrusted = APIError.tlsError(reason: .untrustedCertificate)
+        let expired = APIError.tlsError(reason: .expiredCertificate)
+        let handshake = APIError.tlsError(reason: .handshakeFailed)
+
+        let untrustedDesc = untrusted.localizedDescription
+        #expect(untrustedDesc.contains("trusted"))
+        #expect(untrustedDesc.contains("Wi-Fi") || untrustedDesc.contains("cellular"))
+
+        let expiredDesc = expired.localizedDescription
+        #expect(expiredDesc.contains("expired"))
+        #expect(expiredDesc.contains("Settings") || expiredDesc.contains("date"))
+
+        let handshakeDesc = handshake.localizedDescription
+        #expect(handshakeDesc.contains("secure connection") || handshakeDesc.contains("connection"))
+        #expect(handshakeDesc.contains("VPN") || handshakeDesc.contains("network"))
     }
 }
 

@@ -66,8 +66,18 @@ class StopViewModel: ObservableObject {
         let stopLocation: CLLocationCoordinate2D?
     }
 
+    /// The server clock the latest arrivals carried, for vehicle position
+    /// estimation's skew correction. Set before `stopArrivals`, so a sink on that
+    /// can read it.
+    @Published private(set) var arrivalsServerClock: ServerClockSample?
+
     /// The arrivals/departures fetched from the server.
     @Published private(set) var stopArrivals: StopArrivals?
+
+    /// What was saved for this stop, shown in place of `stopArrivals` while the
+    /// device can't reach the server and nothing live has loaded yet; `nil`
+    /// otherwise. Only bookmarked stops are saved (see `SavedArrivalsStore`).
+    @Published private(set) var savedArrivals: SavedArrivalsFallback?
 
     /// On-demand services this stop references, for the on-demand card; see `StopOnDemandServicesLoader`.
     @Published private(set) var onDemandServices: [OnDemandService] = []
@@ -186,6 +196,12 @@ class StopViewModel: ObservableObject {
     /// duplicate alarm while the first create is suspended (MainActor-serialized,
     /// so a plain `Set` needs no further synchronization).
     private var alarmSetsInFlight: Set<String> = []
+
+    /// The notification permission `setAlarm` checks before asking for a push ID.
+    /// Tests replace it, since the simulator remembers the test host's real answer.
+    var notificationAuthorizationStatus: () async -> UNAuthorizationStatus = {
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
 
     /// Cache for trip-panel approach timelines, invalidated on each refresh.
 
@@ -364,13 +380,16 @@ class StopViewModel: ObservableObject {
         var pendingExtensionMinutes: UInt?
 
         do {
-            let result = try await apiService.getArrivalsAndDeparturesForStop(
+            let response = try await apiService.getArrivalsAndDeparturesForStop(
                 id: stopID,
                 minutesBefore: minutesBefore,
-                minutesAfter: minutesAfter
-            ).entry
+                minutesAfter: minutesAfter,
+                cachePolicy: FeatureFlags.realtimeCachePolicy(userDefaults: environment.userDefaults)
+            )
+            let result = response.entry
 
             if let loadedStop = result.stop {
+                arrivalsServerClock = response.serverClock
                 applySuccessfulFetch(stop: loadedStop, arrivals: result)
                 performInitialStopSetupIfNeeded(for: loadedStop)
 
@@ -388,6 +407,7 @@ class StopViewModel: ObservableObject {
             // bus that isn't coming — the same thing `BookmarkDataLoader` does for the
             // card — and so the freshness label stops claiming a successful update.
             stopArrivals = nil
+            savedArrivals = nil
             lastUpdated = nil
             updateStatus()
             onDemandLoader.clear()
@@ -406,14 +426,14 @@ class StopViewModel: ObservableObject {
                 environment.noteStopLoadFailed()
             }
         } catch {
-            operationError = error
-
             // A cancellation isn't a failure the rider watched happen: SwiftUI cancels
             // the `.task` when the stop sheet goes away, which is the same instant the
             // feedback prompt is armed. Counting it would suppress the prompt for the
             // whole session every time someone dismissed a stop mid-load.
             if !error.isCancellation {
+                operationError = error
                 environment.noteStopLoadFailed()
+                showSavedArrivalsIfOffline(after: error, apiService: apiService)
             }
         }
 
@@ -424,10 +444,24 @@ class StopViewModel: ObservableObject {
         }
     }
 
+    /// Shows what was saved for the stop when `error` means the device
+    /// couldn't reach the server, as the bookmark cards do. Only while nothing
+    /// live has loaded: departures this page already fetched are at least as
+    /// fresh, and stay under the stale-arrivals notice. Nor while the server
+    /// has said the stop is gone: saved departures for a stop that no longer
+    /// exists would come back the moment the phone drops offline.
+    private func showSavedArrivalsIfOffline(after error: Error, apiService: RESTAPIService) {
+        guard !stopIsMissing, stopArrivals == nil, let store = environment.savedArrivals else { return }
+        savedArrivals = BookmarkArrivalsLoader(savedArrivals: store)
+            .savedArrivalsFallback(stopID: stopID, error: error, using: apiService)
+        updateStatus()
+    }
+
     private func applySuccessfulFetch(stop: Stop, arrivals: StopArrivals) {
         operationError = nil
         isBrokenBookmark = false
         stopIsMissing = false
+        savedArrivals = nil
         lastUpdated = Date()
         updateStatus()
         // Guard the @Published re-emit. The same VM is bound to a single stopID for
@@ -804,6 +838,16 @@ class StopViewModel: ObservableObject {
     }
 
     private func updateStatus() {
+        if let savedArrivals {
+            // "Offline, scheduled times" once the saved departures have all
+            // left and only the timetable has any to show.
+            statusText = environment.formatters.savedArrivalsText(
+                savedAt: savedArrivals.savedAt,
+                isShowingTimetable: savedArrivals.arrivals.allSatisfy { $0.temporalState == .past }
+                    && savedArrivals.scheduledDepartures.contains { $0.minutes >= 0 }
+            )
+            return
+        }
         guard let lastUpdated else {
             statusText = ""
             return
@@ -886,20 +930,24 @@ class StopViewModel: ObservableObject {
         // alarms: pushID() can't yield a deliverable id. Surface Settings
         // guidance instead. (.notDetermined falls through so pushID() triggers
         // the first-time system prompt.)
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
-        if settings.authorizationStatus == .denied {
+        if await notificationAuthorizationStatus() == .denied {
             alarmPermissionDenied = true
             return
         }
 
         do {
-            let userPushID = await pushService.pushID()
+            let userPushID = try await pushService.pushID()
             let alarm = try await obacoService.postAlarm(minutesBefore: minutes, arrivalDeparture: arrivalDeparture, userPushID: userPushID)
             alarm.deepLink = ArrivalDepartureDeepLink(arrivalDeparture: arrivalDeparture, regionID: region.regionIdentifier)
             alarm.set(tripDate: arrivalDeparture.arrivalDepartureDate, alarmOffset: minutes)
             recordAlarmCreated(alarm)
             alarmsByDepartureID[arrivalDeparture.id] = alarm
             alarmError = nil
+        } catch PushErrors.authorizationDenied {
+            // The rider answered "Don't Allow" to the first-time prompt that
+            // `pushID()` raised. Same dead end as the `.denied` pre-check above,
+            // so surface Settings guidance instead of a generic alarm error.
+            alarmPermissionDenied = true
         } catch {
             Logger.error("Alarm create failed for \(arrivalDeparture.id): \(error)")
             alarmError = error

@@ -129,7 +129,7 @@ class ScheduleForRouteViewModel: ObservableObject {
         return sorted.map { $0.times }
     }
 
-    /// Returns departure times for display in 24-hour format
+    /// Returns departure times for display, formatted by `formatTime(_:)`.
     /// All trips shown in one continuous list without AM/PM grouping
     var departureTimesDisplay: [[Date?]] {
         return sortedDepartureTimes
@@ -138,20 +138,18 @@ class ScheduleForRouteViewModel: ObservableObject {
     /// Calculates the actual start time for a trip by finding the earliest departure across all stops.
     /// This is used for sorting trips chronologically, since some trips may not serve the first stop.
     private func actualStartTime(for trip: ScheduleForRoute.TripWithStopTimes, scheduleDate: Date) -> Date? {
-        guard let minDepartureSeconds = trip.stopTimes.map({ $0.departureTime }).min() else {
-            return nil
-        }
-        var calendar = Calendar.current
-        calendar.timeZone = application.formatters.timeZone
-        let startOfDay = calendar.startOfDay(for: scheduleDate)
-        return startOfDay.addingTimeInterval(TimeInterval(minDepartureSeconds))
+        trip.stopTimes
+            .min(by: { $0.departureTime < $1.departureTime })?
+            .departureDate(for: scheduleDate, timeZone: application.formatters.timeZone)
     }
 
     // MARK: - Time Formatters
 
-    private lazy var timeFormatter: DateFormatter = {
+    /// Follows the user's 12/24-hour setting. Internal, not private, so tests can pin a locale.
+    lazy var timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
         formatter.timeZone = application.formatters.timeZone
         return formatter
     }()
@@ -198,7 +196,11 @@ class ScheduleForRouteViewModel: ObservableObject {
         error = nil
 
         do {
-            let response = try await apiService.getScheduleForRoute(routeID: routeID, date: selectedDate)
+            let response = try await apiService.getScheduleForRoute(
+                routeID: routeID,
+                date: selectedDate,
+                timeZone: application.formatters.timeZone
+            )
             guard generation == fetchGeneration, !Task.isCancelled else { return }
             scheduleData = response.entry
             isLoading = false

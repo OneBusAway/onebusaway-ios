@@ -133,9 +133,11 @@ class AlarmBuilder: NSObject {
             }
         }
 
-        let userPushID = await pushService.pushID()
         let alarm: Alarm
         do {
+            // Throws when notification permission is denied or APNs
+            // registration fails, rather than suspending here forever.
+            let userPushID = try await pushService.pushID()
             alarm = try await modelService.postAlarm(minutesBefore: minutes, arrivalDeparture: arrivalDeparture, userPushID: userPushID)
         } catch {
             // No actor hop needed: OBAKit builds with
@@ -177,7 +179,7 @@ class AlarmTimePickerItem: ThemedBulletinPage {
         self.userDefaults = userDefaults
         self.timePickerManager = AlarmTimePickerManager(arrivalDeparture: arrivalDeparture, initialMinutes: initialMinutes)
 
-        let title = OBALoc("alarm_time_picker.title", value: "Add Reminder", comment: "Title of the Alarm Time Picker page.")
+        let title = OBALoc("alarm_time_picker.title", value: "Add Alarm", comment: "Title of the Alarm Time Picker page.")
         super.init(title: title)
 
         userDefaults.register(defaults: [Self.trackOnLockScreenKey: true])

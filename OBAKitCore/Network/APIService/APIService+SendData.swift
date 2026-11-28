@@ -15,20 +15,30 @@ extension APIService {
     /// - Parameters:
     ///   - url: The endpoint URL.
     ///   - data: The Encodable body to send.
+    ///   - timeoutPolicy: The timeout policy for the request (defaults to `.submission`, 15 seconds).
     /// - Returns: A decoded response of type `Response`.
     /// - Throws: `APIError` if the network request fails or decoding fails.
-    nonisolated public func postData<Data: Encodable, Response: Decodable>(url: URL, data: Data) async throws -> Response {
-        try await sendData(url: url, method: .post, body: data)
+    nonisolated public func postData<Data: Encodable, Response: Decodable>(
+        url: URL,
+        data: Data,
+        timeoutPolicy: RequestTimeoutPolicy = .submission
+    ) async throws -> Response {
+        try await sendData(url: url, method: .post, body: data, timeoutPolicy: timeoutPolicy)
     }
 
     /// Sends a PUT request to the given URL with the provided Encodable body.
     /// - Parameters:
     ///   - url: The endpoint URL.
     ///   - data: The Encodable body to update.
+    ///   - timeoutPolicy: The timeout policy for the request (defaults to `.submission`, 15 seconds).
     /// - Returns: A decoded response of type `Response`.
     /// - Throws: `APIError` if the network request fails or decoding fails.
-    nonisolated public func updateData<Data: Encodable, Response: Decodable>(url: URL, data: Data) async throws -> Response {
-        try await sendData(url: url, method: .put, body: data)
+    nonisolated public func updateData<Data: Encodable, Response: Decodable>(
+        url: URL,
+        data: Data,
+        timeoutPolicy: RequestTimeoutPolicy = .submission
+    ) async throws -> Response {
+        try await sendData(url: url, method: .put, body: data, timeoutPolicy: timeoutPolicy)
     }
 
     /// Sends an encoded request body using the specified HTTP method and decodes the response.
@@ -36,14 +46,21 @@ extension APIService {
     ///   - url: The endpoint URL.
     ///   - method: The HTTP method to use (e.g., POST, PUT).
     ///   - body: The `Encodable` payload to send.
+    ///   - timeoutPolicy: The timeout policy for the request.
     /// - Returns: The decoded response of type `Response`.
     /// - Throws: `APIError` for network or decoding failures.
-    nonisolated private func sendData<Data: Encodable, Response: Decodable>(url: URL, method: HTTPMethod, body: Data) async throws -> Response {
+    nonisolated private func sendData<Data: Encodable, Response: Decodable>(
+        url: URL,
+        method: HTTPMethod,
+        body: Data,
+        timeoutPolicy: RequestTimeoutPolicy = .submission
+    ) async throws -> Response {
+        try Task.checkCancellation()
 
         let encoder = JSONEncoder()
         let requestData = try encoder.encode(body)
 
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, timeoutInterval: timeoutPolicy.interval)
         request.httpMethod = method.value
         request.httpBody = requestData
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -54,9 +71,9 @@ extension APIService {
         do {
             (data, response) = try await dataLoader.data(for: request)
         } catch let error as NSError {
-            logger.error("Failed network request for \(request.description, privacy: .public): \(error, privacy: .public)")
+            logger.error("Failed network request for \(request.loggableURL, privacy: .public): \(ErrorReport.sanitizedForReporting(error) as NSError, privacy: .public)")
 
-            if errorLooksLikeCaptivePortal(error) {
+            if Self.errorLooksLikeCaptivePortal(error) {
                 throw APIError.captivePortal
             } else {
                 throw error
@@ -69,18 +86,18 @@ extension APIService {
             return try JSONDecoder().decode(Response.self, from: data)
         } catch let error as DecodingError {
             let message = DecodingErrorReporter.message(from: error)
-            logger.error("Decoder failed for \(url, privacy: .public): \(message, privacy: .public)")
+            logger.error("Decoder failed for \(ErrorReport.stripQuery(url), privacy: .public): \(message, privacy: .public)")
             DecodingErrorReporter.report(error: error, url: url, httpMethod: method.value)
             throw error.withRequestURL(url)
         } catch {
-            logger.error("Decoder failed for \(url, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            logger.error("Decoder failed for \(ErrorReport.stripQuery(url), privacy: .public): \(error.localizedDescription, privacy: .public)")
             throw error
         }
     }
 
     private func handleSendDataHttpResponse(_ response: URLResponse, _ url: URL, _ method: HTTPMethod) throws {
         guard let httpResponse = response as? HTTPURLResponse else {
-            logger.error("Network error: missing response for \(method.value) \(response.url ?? URL(string: "")!, privacy: .public)")
+            logger.error("Network error: missing response for \(method.value) \(ErrorReport.stripQuery(response.url ?? url), privacy: .public)")
             throw APIError.networkFailure(nil)
         }
 

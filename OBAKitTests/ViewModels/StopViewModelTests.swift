@@ -129,6 +129,7 @@ final class StopViewModelTests: OBATestCase {
     private func buildViewModelWithNullArrivals(bookmarkContext: Bookmark? = nil) -> (StopViewModel, Application) {
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader, analytics: AnalyticsMock(), arrivalsData: Data("null".utf8))
+        Fixtures.stubMissingStop(dataLoader: dataLoader)
         let viewModel = StopViewModel(application: app, stopID: testStopID, bookmarkContext: bookmarkContext)
         return (viewModel, app)
     }
@@ -1002,6 +1003,44 @@ final class StopViewModelTests: OBATestCase {
         #expect(viewModel.alarmLeadTimeMinutes(alarm) == AlarmLeadTime.defaultMinutes)
     }
 
+    // MARK: - Alarm Creation
+
+    /// The rider tapped "Don't Allow" on the first-time prompt that `pushID()`
+    /// raised. That's the Settings dead end, not a failed alarm, so the page shows
+    /// the Settings guidance and no alarm error.
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func `Denying the notification prompt while setting an alarm shows the Settings guidance`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let alarmPosts = SendableBox(0)
+        dataLoader.mock(data: Data()) { [alarmPosts] request in
+            guard request.httpMethod == "POST", request.url?.path.hasSuffix("/alarms") ?? false else { return false }
+            alarmPosts.value += 1
+            return true
+        }
+        let app = createApplication(dataLoader: dataLoader, analytics: AnalyticsMock())
+        let provider = MockPushServiceProvider()
+        provider.pushIDError = PushErrors.authorizationDenied
+        app.pushService = PushService(serviceProvider: provider, delegate: app)
+        try #require(app.obacoService != nil)
+
+        let reference = Int(Date(timeIntervalSinceNow: 20 * 60).timeIntervalSinceReferenceDate)
+        let departure = try Fixtures.arrivalDeparture(predicted: false, scheduledArrival: reference, scheduledDeparture: reference, stopSequence: 1, tripID: "trip_alarm_denied")
+        let viewModel = StopViewModel(application: app, stopID: testStopID)
+        // The first-time prompt hasn't been answered yet, so `pushID()` raises it.
+        viewModel.notificationAuthorizationStatus = { .notDetermined }
+        try #require(viewModel.canCreateAlarm(for: departure))
+
+        await viewModel.setAlarm(for: departure, leadTimeMinutes: 5)
+
+        // The prompt was reached, so this is the `pushID()` catch and not the
+        // already-denied check before it.
+        #expect(provider.errorAwarePushIDRequests == 1)
+        #expect(viewModel.alarmPermissionDenied)
+        #expect(viewModel.alarmError == nil)
+        #expect(viewModel.alarm(for: departure) == nil)
+        #expect(alarmPosts.value == 0)
+    }
+
     // MARK: - Alarm Cancellation
 
     /// Cancelling with no Obaco service must not report success: the server alarm is
@@ -1076,6 +1115,10 @@ final class StopViewModelTests: OBATestCase {
     }
 
     /// The stop page deletes through `AlarmRemover`, which tells the other screens.
+    ///
+    /// `app.notificationCenter` is `NotificationCenter.default`, shared with suites
+    /// running at the same time, some posting the fixture alarm's removal. So this
+    /// alarm has an id of its own, and only its posts count.
     @Test @MainActor
     func `Cancelling an alarm on the stop page tells the other screens`() async throws {
         let dataLoader = MockDataLoader(testName: name)
@@ -1090,18 +1133,22 @@ final class StopViewModelTests: OBATestCase {
         await viewModel.refresh()
         let departure = try #require(viewModel.stopArrivals?.arrivalsAndDepartures.first)
         let region = try #require(app.currentRegion)
-        let alarm = try Fixtures.loadAlarm()
+        let alarm = try Fixtures.loadAlarm(id: "stop-page-cancel-\(UUID().uuidString)")
         alarm.deepLink = ArrivalDepartureDeepLink(arrivalDeparture: departure, regionID: region.regionIdentifier)
         alarm.set(tripDate: Date(timeIntervalSinceNow: 900), alarmOffset: 5)
         app.userDataStore.add(alarm: alarm)
         await viewModel.refresh()
 
         let posted = SendableBox<[URL]>([])
+        let alarmURL = alarm.url
         let observer = app.notificationCenter.addObserver(forName: .alarmRemoved, object: nil, queue: nil) { note in
-            if let url = note.userInfo?[AlarmRemover.alarmURLKey] as? URL { posted.value.append(url) }
+            if let url = note.userInfo?[AlarmRemover.alarmURLKey] as? URL, url == alarmURL { posted.value.append(url) }
         }
         defer { app.notificationCenter.removeObserver(observer) }
 
+        // Another suite's removal, on the same shared center, while this test listens.
+        let otherSuitesAlarmURL = try Fixtures.loadAlarm().url
+        app.notificationCenter.post(name: .alarmRemoved, object: nil, userInfo: [AlarmRemover.alarmURLKey: otherSuitesAlarmURL])
         #expect(await viewModel.cancelAlarm(for: departure))
 
         #expect(posted.value == [alarm.url])
@@ -1346,6 +1393,30 @@ final class StopViewModelTests: OBATestCase {
         #expect(content.stopIsMissing)
     }
 
+    /// A weekday-only stop opened on a weekend: Java servers before 2.7.2 answer
+    /// arrivals with `null` even though the stop exists (OneBusAway/maglev#2102).
+    /// Here the stop lookup succeeds, so the page shows the stop with no departures.
+    /// It must not offer to delete a bookmark that is fine.
+    @Test @MainActor
+    func `JSON null arrivals for a stop that exists shows no departures, not a broken bookmark`() async throws {
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let bookmark = Bookmark(name: "Weekday stop", regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader, analytics: AnalyticsMock(), arrivalsData: Data("null".utf8))
+        let stopResponse = #"{"code":200,"currentTime":1794798357449,"text":"OK","version":2,"data":{"entry":{"id":"\#(testStopID)","code":"TEST","name":"Test Stop","lat":47.6,"lon":-122.3,"locationType":0,"routeIds":[],"direction":"S"},"references":{"agencies":[],"routes":[],"situations":[],"stopTimes":[],"stops":[],"trips":[]}}}"#
+        Fixtures.stubStop(dataLoader: dataLoader, data: Data(stopResponse.utf8))
+        let viewModel = StopViewModel(application: app, stopID: testStopID, bookmarkContext: bookmark)
+
+        await viewModel.refresh()
+
+        #expect(!viewModel.isBrokenBookmark)
+        #expect(!viewModel.stopIsMissing)
+        #expect(viewModel.operationError == nil)
+        #expect(viewModel.stop?.id == testStopID)
+        let arrivals = try #require(viewModel.stopArrivals)
+        #expect(arrivals.arrivalsAndDepartures.isEmpty)
+    }
+
     /// A stop that vanishes between refreshes must drop what the previous fetch left
     /// behind — otherwise the page keeps counting down to a bus that isn't coming.
     @Test @MainActor
@@ -1372,6 +1443,7 @@ final class StopViewModelTests: OBATestCase {
             staging.mock(data: Data("null".utf8)) {
                 $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false
             }
+            Fixtures.stubMissingStop(dataLoader: staging)
         }
 
         await viewModel.refresh()
@@ -1414,6 +1486,112 @@ final class StopViewModelTests: OBATestCase {
 
         let message = try #require(viewModel.operationErrorMessage)
         #expect(!message.contains("404"))
+    }
+
+    // MARK: - Transient Failure & Arrival Preservation
+
+    /// A transient fetch failure after arrivals have already loaded must preserve the
+    /// last-good arrivals so the rider is not faced with a blank list, while exposing
+    /// the recoverable error and retaining the previous update timestamp.
+    @Test @MainActor
+    func `Transient failure preserves last good arrivals and exposes recoverable error`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(
+            dataLoader: dataLoader,
+            analytics: AnalyticsMock(),
+            arrivalsFixture: "arrivals_and_departures_for_stop_1_10020.json"
+        )
+        let viewModel = StopViewModel(application: app, stopID: testStopID)
+
+        await viewModel.refresh()
+
+        let initialArrivals = try #require(viewModel.stopArrivals)
+        #expect(!initialArrivals.arrivalsAndDepartures.isEmpty)
+        #expect(viewModel.operationError == nil)
+        let lastUpdatedBefore = try #require(viewModel.lastUpdated)
+
+        // Simulate a transient 500 error on the next refresh
+        dataLoader.replaceMappedResponses { staging in
+            stubRegions(dataLoader: staging)
+            stubAgenciesWithCoverage(dataLoader: staging, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+            Fixtures.stubAllAgencyAlerts(dataLoader: staging)
+            stubSurveys(dataLoader: staging)
+            staging.mock(data: Data(), statusCode: 500) {
+                $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false
+            }
+        }
+
+        await viewModel.refresh()
+
+        // Departures and lastUpdated are preserved
+        let currentArrivals = try #require(viewModel.stopArrivals)
+        #expect(currentArrivals.arrivalsAndDepartures.count == initialArrivals.arrivalsAndDepartures.count)
+        #expect(viewModel.lastUpdated == lastUpdatedBefore)
+
+        // Error is exposed and failure is noted
+        #expect(viewModel.operationError != nil)
+        #expect(viewModel.operationErrorMessage != nil)
+        #expect(app.promptCoordinator.sawErrorThisSession)
+
+        // Page content does not produce a blank list
+        let content = StopPageContent(viewModel: viewModel)
+        #expect(!content.listIsEmpty)
+        #expect(content.hasLoadedArrivals)
+    }
+
+    /// Request cancellation does not expose an error to the user or clear existing arrivals.
+    @Test @MainActor
+    func `Cancellation preserves arrivals and does not expose error`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(
+            dataLoader: dataLoader,
+            analytics: AnalyticsMock(),
+            arrivalsFixture: "arrivals_and_departures_for_stop_1_10020.json"
+        )
+        let viewModel = StopViewModel(application: app, stopID: testStopID)
+
+        await viewModel.refresh()
+        let initialArrivals = try #require(viewModel.stopArrivals)
+        #expect(viewModel.operationError == nil)
+
+        dataLoader.replaceMappedResponses { staging in
+            stubRegions(dataLoader: staging)
+            stubAgenciesWithCoverage(dataLoader: staging, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+            Fixtures.stubAllAgencyAlerts(dataLoader: staging)
+            stubSurveys(dataLoader: staging)
+            let errorResponse = MockDataResponse(
+                data: nil,
+                urlResponse: nil,
+                error: URLError(.cancelled),
+                matcher: { $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false }
+            )
+            staging.mock(response: errorResponse)
+        }
+
+        await viewModel.refresh()
+
+        // Cancellation must not set operationError or clear arrivals
+        #expect(viewModel.operationError == nil)
+        #expect(viewModel.stopArrivals?.arrivalsAndDepartures.count == initialArrivals.arrivalsAndDepartures.count)
+        #expect(!app.promptCoordinator.sawErrorThisSession)
+    }
+
+    /// When the initial load fails with a transient error, no prior arrivals exist,
+    /// so the error is exposed and the empty state is presented with retry capability.
+    @Test @MainActor
+    func `Empty first load failure exposes recoverable error without departures`() async throws {
+        let (viewModel, application) = buildViewModelWithFailingArrivals(statusCode: 500)
+        await viewModel.refresh()
+
+        #expect(viewModel.stopArrivals == nil)
+        #expect(viewModel.operationError != nil)
+        #expect(viewModel.operationErrorMessage != nil)
+        #expect(application.promptCoordinator.sawErrorThisSession)
+
+        let content = StopPageContent(viewModel: viewModel)
+        #expect(content.listIsEmpty)
+        #expect(!content.hasLoadedArrivals)
+        #expect(!content.showsLoadingState)
     }
 
     // MARK: - Stop Page: Walk/Bike Time
@@ -1511,4 +1689,32 @@ final class StopViewModelTests: OBATestCase {
 
         #expect(emissions == baseline)
     }
+
+    // MARK: - Estimated vehicle positions
+
+    @Test @MainActor
+    func `A refresh records the arrivals' server clock`() async {
+        let (viewModel, _) = buildViewModel(arrivalsFixture: "arrivals_and_departures_for_stop_1_10020.json")
+
+        await viewModel.refresh()
+
+        // `currentTime` in arrivals_and_departures_for_stop_1_10020.json.
+        let serverTime = viewModel.arrivalsServerClock?.serverTime.timeIntervalSince1970
+        expectClose(serverTime, 1343583481.632, within: 0.001)
+    }
+
+    @Test @MainActor
+    func `With estimation on, arrivals bypass the HTTP cache`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader, analytics: AnalyticsMock(), arrivalsFixture: "arrivals_and_departures_for_stop_1_10020.json")
+        app.userDefaults.set(true, forKey: FeatureFlags.estimatesVehiclePositionsKey)
+        let viewModel = StopViewModel(application: app, stopID: testStopID)
+
+        await viewModel.refresh()
+
+        let arrivals = dataLoader.recordedRequests.filter { $0.url?.path.contains("arrivals-and-departures-for-stop") ?? false }
+        #expect(!arrivals.isEmpty)
+        #expect(arrivals.allSatisfy { $0.cachePolicy == .reloadIgnoringLocalCacheData })
+    }
 }
+

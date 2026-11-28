@@ -12,7 +12,7 @@ import Foundation
 // MARK: - Protocol
 
 /// Provides file-based persistence for region data.
-public protocol RegionsFileStorageProtocol {
+public protocol RegionsFileStorageProtocol: Sendable {
     /// Loads downloaded/server-refreshed regions from disk.
     /// Returns `nil` if no file exists yet.
     func loadDefaultRegions() throws -> [Region]?
@@ -25,6 +25,12 @@ public protocol RegionsFileStorageProtocol {
     /// Corrupted individual region files are logged and skipped; the rest are returned.
     func loadCustomRegions() throws -> [Region]
 
+    /// Loads all custom (user-created) regions from disk, reporting whether the load was complete.
+    /// `complete` is false when any custom-region file could not be read or decoded; a legitimately
+    /// empty (or absent) custom-regions directory is a complete load.
+    /// Throws for total-failure conditions (inaccessible directory, directory listing failure).
+    func loadCustomRegionsWithCompleteness() throws -> (regions: [Region], complete: Bool)
+
     /// Persists a single custom region to disk.
     /// If a file for this region already exists, it is replaced.
     func saveCustomRegion(_ region: Region) throws
@@ -34,12 +40,20 @@ public protocol RegionsFileStorageProtocol {
     func deleteCustomRegion(identifier: RegionIdentifier) throws
 }
 
+public extension RegionsFileStorageProtocol {
+    /// Default for conformers that predate completeness reporting: reports
+    /// `loadCustomRegions()` as a complete load.
+    func loadCustomRegionsWithCompleteness() throws -> (regions: [Region], complete: Bool) {
+        (try loadCustomRegions(), true)
+    }
+}
+
 // MARK: - Implementation
 
 /// File-based storage for region data.
-public final class RegionsFileStorage: RegionsFileStorageProtocol {
+public final class RegionsFileStorage: RegionsFileStorageProtocol, Sendable {
 
-    private let fileManager: FileManager
+    nonisolated(unsafe) private let fileManager: FileManager
 
     public init(fileManager: FileManager = .default) {
         self.fileManager = fileManager
@@ -81,7 +95,20 @@ public final class RegionsFileStorage: RegionsFileStorageProtocol {
         }
 
         let data = try Data(contentsOf: url)
-        return try JSONDecoder.RESTDecoder().decode([Region].self, from: data)
+        guard !data.isEmpty else {
+            Logger.error("RegionsFileStorage: default-regions.json is empty")
+            return nil
+        }
+
+        do {
+            return try JSONDecoder.RESTDecoder().decode([Region].self, from: data)
+        } catch {
+            if let response = try? JSONDecoder.RESTDecoder().decode(RESTAPIResponse<[Region]>.self, from: data) {
+                return response.list
+            }
+            Logger.error("RegionsFileStorage: Failed to decode default-regions.json: \(error)")
+            throw error
+        }
     }
 
     public func saveDefaultRegions(_ regions: [Region]) throws {
@@ -94,10 +121,14 @@ public final class RegionsFileStorage: RegionsFileStorageProtocol {
     // MARK: - Custom Regions
 
     public func loadCustomRegions() throws -> [Region] {
+        try loadCustomRegionsWithCompleteness().regions
+    }
+
+    public func loadCustomRegionsWithCompleteness() throws -> (regions: [Region], complete: Bool) {
         let directoryURL = try customRegionsDirectoryURL()
 
         guard fileManager.fileExists(atPath: directoryURL.path) else {
-            return []
+            return ([], true)
         }
 
         let contents = try fileManager.contentsOfDirectory(
@@ -106,16 +137,24 @@ public final class RegionsFileStorage: RegionsFileStorageProtocol {
             options: .skipsHiddenFiles
         )
 
-        return contents.compactMap { fileURL -> Region? in
+        var complete = true
+        let regions = contents.compactMap { fileURL -> Region? in
             guard fileURL.pathExtension == "json" else { return nil }
             do {
                 let data = try Data(contentsOf: fileURL)
+                guard !data.isEmpty else {
+                    Logger.error("RegionsFileStorage: Custom region file '\(fileURL.lastPathComponent)' is empty")
+                    complete = false
+                    return nil
+                }
                 return try JSONDecoder.RESTDecoder().decode(Region.self, from: data)
             } catch {
                 Logger.error("RegionsFileStorage: Skipping corrupted custom region file '\(fileURL.lastPathComponent)': \(error)")
+                complete = false
                 return nil
             }
         }
+        return (regions, complete)
     }
 
     public func saveCustomRegion(_ region: Region) throws {
@@ -132,13 +171,18 @@ public final class RegionsFileStorage: RegionsFileStorageProtocol {
             return
         }
 
-        try fileManager.removeItem(at: url)
+        do {
+            try fileManager.removeItem(at: url)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile {
+            return
+        }
     }
 
     // MARK: - Private Helpers
 
     private func createDirectoryIfNeeded(for fileURL: URL) throws {
         let directoryURL = fileURL.deletingLastPathComponent()
+        guard !fileManager.fileExists(atPath: directoryURL.path) else { return }
         try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)
     }
 }

@@ -11,42 +11,58 @@ import OBAKitCore
 
 struct DepartureTimeBadgeView: View {
 
-    let arrivalDeparture: ArrivalDeparture
+    let displayText: String
+    let accessibilityLabel: String
+    let scheduleStatus: ScheduleStatus
     let formatters: Formatters
 
-    private var displayText: String {
-        formatters.shortFormattedTime(
-            untilMinutes: arrivalDeparture.arrivalDepartureMinutes,
-            temporalState: arrivalDeparture.temporalState
+    init(arrivalDeparture: ArrivalDeparture, formatters: Formatters, now: Date = Date()) {
+        self.init(
+            displayText: formatters.shortFormattedTime(until: arrivalDeparture, now: now),
+            accessibilityLabel: formatters.explanation(from: arrivalDeparture, now: now),
+            scheduleStatus: arrivalDeparture.scheduleStatus,
+            formatters: formatters
         )
     }
 
-    private var accessibilityLabel: String {
-        formatters.explanationForArrivalDeparture(
-            tempuraState: arrivalDeparture.temporalState,
-            arrivalDepartureStatus: arrivalDeparture.arrivalDepartureStatus,
-            arrivalDepartureMinutes: arrivalDeparture.arrivalDepartureMinutes
-        )
+    /// For a badge that isn't an `ArrivalDeparture`, such as an offline timetable time.
+    init(displayText: String, accessibilityLabel: String, scheduleStatus: ScheduleStatus, formatters: Formatters) {
+        self.displayText = displayText
+        self.accessibilityLabel = accessibilityLabel
+        self.scheduleStatus = scheduleStatus
+        self.formatters = formatters
     }
 
-    private var scheduleColor: UIColor {
-        formatters.backgroundColorForScheduleStatus(arrivalDeparture.scheduleStatus)
+    private var fillColor: UIColor {
+        formatters.backgroundColorForScheduleStatus(scheduleStatus)
     }
 
-    private var backgroundColor: Color {
-        Color(scheduleColor)
-    }
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
-    private var foregroundColor: Color {
-        Color(scheduleColor.contrastingTextColor)
+    /// Dark text on light fills (the gray of a scheduled-only departure),
+    /// opaque white on the rest. Not `contrastingTextColor`: its light choice
+    /// is `UIColor.lightText`, which is white at 60% opacity.
+    ///
+    /// The fill is resolved against this view's environment first: `isLightColor`
+    /// reads `getRed`, which otherwise resolves a dynamic color against
+    /// `UITraitCollection.current`, not the appearance the widget renders in.
+    private var textColor: UIColor {
+        let style: UIUserInterfaceStyle = colorScheme == .dark ? .dark : .light
+        let contrast: UIAccessibilityContrast = colorSchemeContrast == .increased ? .high : .normal
+        let traits = UITraitCollection { traits in
+            traits.userInterfaceStyle = style
+            traits.accessibilityContrast = contrast
+        }
+        return fillColor.resolvedColor(with: traits).isLightColor ? .darkText : ThemeColors.shared.lightText
     }
 
     var body: some View {
         VStack {
             Text("\(displayText)")
                 .badgeStyle(
-                    backgroundColor: backgroundColor,
-                    textColor: foregroundColor,
+                    backgroundColor: Color(fillColor),
+                    textColor: Color(textColor),
                     accessibilityLabel: accessibilityLabel
                 )
         }

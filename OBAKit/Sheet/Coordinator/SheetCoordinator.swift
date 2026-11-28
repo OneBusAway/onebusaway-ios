@@ -61,6 +61,17 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
     /// every layer for a value only one of them reads, once.
     private(set) var unwindFocusDepth: Int?
 
+    /// The base sheet's detent when the first stacked sheet opened over it, to go
+    /// back to when the last one closes. `nil` with nothing stacked.
+    ///
+    /// One sheet at a time (HIG, Sheets): while a stacked sheet is up, the base
+    /// sheet rests at its initial detent, which for home is the collapsed search
+    /// field, so a stop opened from an expanded home sheet doesn't sit over a
+    /// second full sheet of lists. Closing the stop puts home back as it was.
+    private(set) var baseDetentBeforeStacking: PresentationDetent?
+    /// The base route `baseDetentBeforeStacking` belongs to.
+    private var baseRouteBeforeStacking: Route?
+
     /// Every route on screen: the base sheet's stack from its root up, then the
     /// stacked sheets from the bottom up.
     var allRoutes: [Route] { routeStack + stackedRoutes }
@@ -87,20 +98,19 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
     /// Stacked routes append a new physical sheet over the previous one;
     /// content-swap routes append to the base content stack.
     ///
-    /// Invariant: a stacked route must allow interactive dismissal. The OS
-    /// owns drag-down on the stacked layer, and `truncateStacked` is wired
-    /// to that gesture — locking dismissal would let `stackedEntries` point
-    /// at a sheet that's no longer on screen.
+    /// A stacked route that allows interactive dismissal leaves drag-down to
+    /// the OS, and `truncateStacked` keeps storage in sync with that gesture. A
+    /// stacked route that locks it (the stop sheet, #1751) must offer its own
+    /// way out that calls `pop()`, or the rider has none.
     func push(_ route: Route) {
         lastChangeWasPopToRoot = false
         if route.prefersStacking {
-            precondition(
-                !route.detentConfiguration.isDismissDisabled,
-                "Stacked routes must have isDismissDisabled == false; \(route) does not."
-            )
             // A sheet opening on top takes VoiceOver itself, so an unwind still
             // closing beneath it has no focus left to move.
             unwindFocusDepth = nil
+            if stackedEntries.isEmpty {
+                restBaseSheet()
+            }
             stackedEntries.append(StackedEntry(route: route, detent: route.detentConfiguration.initialDetent))
         } else {
             additionalRoutes.append(route)
@@ -114,6 +124,7 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
         lastChangeWasPopToRoot = false
         if !stackedEntries.isEmpty {
             stackedEntries.removeLast()
+            restoreBaseSheetIfUncovered()
             return
         }
         guard !additionalRoutes.isEmpty else { return }
@@ -130,20 +141,63 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
     /// Back returns to `source`. A `source` that is no longer in the pile changes
     /// nothing below, and `route` is pushed on top.
     func open(_ route: Route, from source: Route) {
+        if stackedRoutes.last == route {
+            return
+        }
         lastChangeWasPopToRoot = false
         if let existing = stackedEntries.lastIndex(where: { $0.route == route }) {
             let closingDepth = existing + 1
-            // Already on top: nothing closes, so there is no dismissal to claim this.
-            if closingDepth < stackedEntries.count {
-                unwindFocusDepth = closingDepth
-            }
+            unwindFocusDepth = closingDepth
             truncateStacked(toDepth: closingDepth)
             return
         }
-        if let sourceDepth = stackedEntries.lastIndex(where: { $0.route == source }) {
-            truncateStacked(toDepth: sourceDepth + 1)
+        var targetDepth = stackedEntries.lastIndex(where: { $0.route == source }).map { $0 + 1 }
+        if let singletonDepth = stackedEntries.lastIndex(where: { route.isSameSingletonKind(as: $0.route) }) {
+            targetDepth = targetDepth.map { min($0, singletonDepth) } ?? singletonDepth
+        }
+        if let targetDepth {
+            truncateStacked(toDepth: targetDepth)
         }
         push(route)
+    }
+
+    /// Selects a route from a map pin interaction, opening over the current sheet or
+    /// unwinding if already present, while avoiding duplicate sheets on repeated selection.
+    func selectFromMap(_ route: Route) {
+        restoreRoute(route)
+    }
+
+    /// Navigates to a route, unwinding to an existing entry if already presented or opening
+    /// over the current sheet, consolidating map-selection and panel navigation paths.
+    func restoreRoute(_ route: Route) {
+        if route.prefersStacking {
+            if let current = stackedRoutes.last {
+                open(route, from: current)
+            } else {
+                push(route)
+            }
+        } else {
+            if route == root {
+                popToRoot()
+                return
+            }
+            if currentRoute == route, stackedEntries.isEmpty {
+                return
+            }
+            lastChangeWasPopToRoot = false
+            if !stackedEntries.isEmpty {
+                truncateStacked(toDepth: 0)
+                if currentRoute == route {
+                    return
+                }
+            }
+            if let existing = additionalRoutes.lastIndex(where: { $0 == route }) {
+                additionalRoutes.removeSubrange((existing + 1)...)
+                currentDetent = currentRoute.detentConfiguration.initialDetent
+                return
+            }
+            push(route)
+        }
     }
 
     /// Removes every stacked sheet at or above the given depth. Called by the
@@ -153,6 +207,28 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
         lastChangeWasPopToRoot = false
         guard depth >= 0, depth < stackedEntries.count else { return }
         stackedEntries.removeSubrange(depth...)
+        restoreBaseSheetIfUncovered()
+    }
+
+    /// Moves the base sheet to its initial detent for a stacked sheet opening
+    /// over it, remembering where it was; see `baseDetentBeforeStacking`.
+    private func restBaseSheet() {
+        let resting = currentRoute.detentConfiguration.initialDetent
+        guard currentDetent != resting else { return }
+        baseDetentBeforeStacking = currentDetent
+        baseRouteBeforeStacking = currentRoute
+        currentDetent = resting
+    }
+
+    /// Puts the base sheet back where it was once nothing is stacked over it,
+    /// if it's still showing the route it was rested on.
+    private func restoreBaseSheetIfUncovered() {
+        guard stackedEntries.isEmpty, let detent = baseDetentBeforeStacking else { return }
+        let route = baseRouteBeforeStacking
+        baseDetentBeforeStacking = nil
+        baseRouteBeforeStacking = nil
+        guard route == currentRoute, currentDetents.contains(detent) else { return }
+        currentDetent = detent
     }
 
     /// Updates the stored detent for the stacked sheet at `depth`.
@@ -224,6 +300,8 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
     func popToRoot() {
         lastChangeWasPopToRoot = true
         unwindFocusDepth = nil
+        baseDetentBeforeStacking = nil
+        baseRouteBeforeStacking = nil
         stackedEntries.removeAll()
         additionalRoutes.removeAll()
         currentDetent = root.detentConfiguration.initialDetent

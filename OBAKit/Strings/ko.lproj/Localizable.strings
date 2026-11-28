@@ -49,6 +49,9 @@
 /* VoiceOver announcement after the rider removes a departure alarm. */
 "alarms.a11y_removed" = "미리 알림이 제거되었습니다";
 
+/* Shown on transit alert sheet when the requested alert cannot be found */
+"app_sheet.transit_alert_not_found" = "알림을 찾을 수 없음";
+
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "이 화면은 곧 제공될 예정입니다.";
 
@@ -64,17 +67,29 @@
 /* Filter option to show only departures with scheduled data and no real-time information */
 "arrival_departure_filter.scheduled_only" = "시간표 기준만";
 
-/* Shown on a trip bookmark card with the estimated arrival time at the bookmark's destination stop, based on real-time data. 1st placeholder is the destination stop's name, 2nd is the time, e.g. 'Arrives Pine St at 5:41 PM'. */
-"bookmark_card.destination.arrives_fmt" = "Arrives %1$@ at %2$@";
+/* Shown on a trip bookmark card with the estimated arrival time at the bookmark's destination stop, based on real-time data. 1st placeholder is the destination stop's name, 2nd is the time, e.g. 'Arrives 5:41 PM · Pine St'. */
+"bookmark_card.destination.arrives_fmt" = "%2$@ 도착 · %1$@";
 
 /* Shown on a trip bookmark card with the scheduled arrival time at the bookmark's destination stop, when no real-time data is available. 1st placeholder is the destination stop's name, 2nd is the time. */
-"bookmark_card.destination.arrives_scheduled_fmt" = "Arrives %1$@ at %2$@ (scheduled)";
+"bookmark_card.destination.arrives_scheduled_fmt" = "%2$@ 도착 (예정) · %1$@";
+
+/* VoiceOver sentence for a trip bookmark's scheduled arrival time at its destination stop, when no real-time data is available. 1st placeholder is the destination stop's name, 2nd is the time. */
+"bookmark_card.destination.arrives_scheduled_spoken_fmt" = "%2$@에 %1$@ 도착 (예정)";
+
+/* VoiceOver sentence for a trip bookmark's estimated arrival time at its destination stop, based on real-time data. 1st placeholder is the destination stop's name, 2nd is the time, e.g. 'Arrives Pine St at 5:41 PM'. */
+"bookmark_card.destination.arrives_spoken_fmt" = "%2$@에 %1$@ 도착";
 
 /* Shown on a trip bookmark card while the arrival time at the bookmark's destination stop is loading. The placeholder is the destination stop's name. */
-"bookmark_card.destination.loading_fmt" = "Loading arrival at %@…";
+"bookmark_card.destination.loading_fmt" = "%@ 도착 시간 불러오는 중…";
 
 /* Shown on a trip bookmark card when none of the upcoming trips on the route stop at the bookmark's destination stop. The placeholder is the destination stop's name. */
-"bookmark_card.destination.not_served_fmt" = "Upcoming trips don't stop at %@";
+"bookmark_card.destination.not_served_fmt" = "다음 운행은 %@에 정차하지 않습니다";
+
+/* Shown on a bookmark card when the device is offline and the departures shown are the last ones the app saved. The placeholder is the time they were saved, e.g. 'Offline, saved 8:42 AM'. */
+"bookmark_card.offline_saved_fmt" = "오프라인, %@에 저장됨";
+
+/* Shown on a bookmark card when the device is offline, the departures the app saved have all left, and the times shown come from the stop's saved timetable instead. */
+"bookmark_card.offline_timetable" = "오프라인, 시간표 기준";
 
 /* Context menu action that pins a bookmark to the top of the home sheet's bookmarks section. */
 "bookmarks_controller.context_menu.pin" = "고정";
@@ -109,6 +124,9 @@
 /* Title of the Bookmarks tab */
 "bookmarks_controller.title" = "즐겨찾기";
 
+/* Header of the Bookmarks list section holding bookmarks that aren't in a group, shown below the user's bookmark groups. */
+"bookmarks_controller.other_bookmarks_section.title" = "기타";
+
 /* The title for the bookmarks controller section that shows bookmarks that aren't in a group. */
 "bookmarks_controller.ungrouped_bookmarks_section.title" = "즐겨찾기";
 
@@ -135,33 +153,6 @@
 
 /* Title of the Credits controller */
 "credits_controller.title" = "크레딧";
-
-/* Loading message while searching for the user's vehicle. */
-"current_trip_controller.detecting" = "차량을 찾는 중…";
-
-/* Distance from user to vehicle. e.g. '0.2 mi away' */
-"current_trip_controller.distance_fmt" = "%@ 거리";
-
-/* Error when the API service is unavailable. */
-"current_trip_controller.error_no_service" = "대중교통 서비스에 연결할 수 없습니다.";
-
-/* Error message when the user's location is not available. */
-"current_trip_controller.location_unavailable" = "위치를 사용할 수 없습니다. 위치 서비스를 활성화해 주세요.";
-
-/* Section header when multiple vehicles are found on the selected route. */
-"current_trip_controller.multiple_vehicles" = "여러 대의 차량을 찾았습니다";
-
-/* Title for the current trip screen. */
-"current_trip_controller.my_trip" = "내 여정";
-
-/* Message when the route has no real-time tracking data. */
-"current_trip_controller.no_realtime" = "이 노선에는 실시간 추적 정보가 없습니다";
-
-/* Message when no active vehicle is found near the user on the selected route. */
-"current_trip_controller.no_results" = "주변에서 이 노선의 운행 중인 차량을 찾을 수 없습니다";
-
-/* Button to retry finding the user's vehicle. */
-"current_trip_controller.retry" = "다시 시도";
 
 /* An explanation of what the Base URL field of a custom region requires. */
 "custom_region_builder_controller.base_url_section.explanation" = "지역 API 서버의 루트 주소이며, \"/api/where\" 부분은 자동으로 추가되므로 제외합니다. \"https://\"가 기본으로 적용됩니다.";
@@ -280,6 +271,21 @@
 /* Title of the donation widget that appears on the stop view controller. %@ is the app name. */
 "donation_cell.title" = "🚨 %@ 앱에 여러분의 도움이 필요합니다";
 
+/* Button at the bottom of the donation explanation screen that opens the donation page on the project's website. */
+"donation_learn_more.donate_button" = "웹사이트에서 기부하기";
+
+/* Full explanation on the donation explanation screen. %1$@ is the app name and appears four times. $27.50 is an amount in US dollars; keep it in dollars. 501(c)(3) is a US tax status; keep it unchanged. */
+"donation_learn_more.explanation_fmt" = "저희는 %1$@ 앱을 개선할 큰 계획을 가지고 있지만, 여러분의 도움 없이는 이룰 수 없습니다. 이 앱은 현재 100%% 자원봉사로 만들어지고 있으며, 향후 개발 자금 마련을 위해 여러분의 도움이 필요합니다.\n\n비영리 단체인 Open Transit Software Foundation(501(c)(3))의 핵심 프로젝트로서, 저희는 이 소프트웨어를 계속 운영하고 개선하기 위해 여러분과 같은 사용자의 선의에 의지하고 있습니다.\n\n매년 기부하는 사용자는 극히 일부에 불과하지만, 크든 작든 모든 기부는 %1$@ 앱이 무료로, 최신 상태로, 모두가 이용할 수 있도록 유지하는 데 도움이 됩니다. 일주일 통근 비용인 $27.50 정도의 작은 기부도 큰 변화를 만들 수 있습니다.\n\n세금 공제가 가능한 여러분의 기부로 %1$@ 앱은 누구나 무료로 이용할 수 있습니다. 대중교통의 미래를 함께 만들어 가요!\n\n감사합니다.\n%1$@ 팀 드림";
+
+/* Heading above the explanation on the donation explanation screen. */
+"donation_learn_more.header" = "여러분의 도움이 필요한 이유";
+
+/* Credit for the header photo on the donation explanation screen. Keep the photographer's name, the license name and the URL unchanged. */
+"donation_learn_more.photo_credit" = "사진: Timothy Neesam / 라이선스: CC-BY-ND 2.0 (https://flickr.com/photos/neesam)";
+
+/* Button on the donation explanation screen that expands the truncated explanation to its full length. */
+"donation_learn_more.read_more" = "더 읽기...";
+
 /* Button on the donation-dismiss alert that permanently stops donation requests. */
 "donations.donations_dismiss_alert.button_dismiss" = "지금은 돕고 싶지 않습니다";
 
@@ -299,16 +305,16 @@
 "edit_bookmark_controller.destination_default_name_fmt" = "%1$@ → %2$@ (%3$@)";
 
 /* Value of the Destination Stop row on the Add Bookmark screen when no destination stop has been chosen. */
-"edit_bookmark_controller.destination_row.none" = "None";
+"edit_bookmark_controller.destination_row.none" = "없음";
 
 /* Title of the row on the Add Bookmark screen that opens the list of stops to choose the trip's destination from. */
-"edit_bookmark_controller.destination_row.title" = "Destination Stop";
+"edit_bookmark_controller.destination_row.title" = "목적지 정류장";
 
 /* Footer under the destination stop row on the Add Bookmark screen. */
-"edit_bookmark_controller.destination_section.footer" = "Optional. Choose where you get off to also see when this trip arrives there.";
+"edit_bookmark_controller.destination_section.footer" = "선택 사항. 내리는 곳을 선택하면 이 운행이 그곳에 도착하는 시간도 볼 수 있습니다.";
 
 /* Header above the destination stop on the Add/Edit Bookmark screen. */
-"edit_bookmark_controller.destination_section.header_title" = "Destination";
+"edit_bookmark_controller.destination_section.header_title" = "목적지";
 
 /* Indicates that the user wants to create a duplicate bookmark. */
 "edit_bookmark_controller.duplicate_alert.affirmative_button" = "복사본 만들기";
@@ -326,8 +332,7 @@
 "edit_bookmark_controller.name_section.header_title" = "즐겨찾기 이름";
 
 /* Button on the Add Bookmark screen that clears the chosen destination stop. */
-"edit_bookmark_controller.remove_destination_button" = "Remove Destination";
-
+"edit_bookmark_controller.remove_destination_button" = "목적지 삭제";
 
 /* Header above the read-only Stop ID on the Edit Bookmark screen. */
 "edit_bookmark_controller.stop_id_section.header_title" = "정류장 ID";
@@ -340,7 +345,6 @@
 
 /* VoiceOver hint for the read-only Stop ID row on the Edit Bookmark screen. Activating the row copies the stop ID. */
 "edit_bookmark_controller.stop_id_row.accessibility_hint" = "정류장 ID를 복사합니다.";
-
 
 /* Don't add this bookmark to a group. */
 "edit_bookmark_controller.no_group_row" = "(그룹 없음)";
@@ -414,11 +418,35 @@
 /* Title for the home sheet's empty state, shown when there are no nearby stops, no recent stops, and no bookmarks. */
 "home_sheet.empty_set.title" = "아직 아무것도 없습니다";
 
+/* Title of a shortcut on the map panel's home sheet that opens the trip planner. Short: it sits under a small round icon. */
+"home_sheet.explore.plan_trip" = "경로 계획";
+
+/* Title of a shortcut on the map panel's home sheet that shows or hides rental bikes and scooters on the map. Short: it sits under a small round icon. */
+"home_sheet.explore.rentals" = "자전거 및 킥보드";
+
+/* Header of a section on the map panel's home sheet that holds shortcuts to other features: the trip planner, bikes and scooters on the map, and alarms. */
+"home_sheet.explore.title" = "둘러보기";
+
 /* VoiceOver hint for a home sheet section header, which opens that section's full list. */
 "home_sheet.section_header.a11y_hint" = "이 섹션의 모든 항목을 표시합니다.";
 
-/* Title of the map panel's Home tab, which holds search and the nearby stops. It replaces the Map tab: the map is always behind the sheet. */
-"home_sheet.tab.home" = "홈";
+/* Subtitle of the Customize Map row on the map panel's home sheet. */
+"home_sheet.settings.customize_map.subtitle" = "지도 표시 옵션 변경";
+
+/* Title of a row on the map panel's home sheet that opens the map display options: basemap, routes and layers. */
+"home_sheet.settings.customize_map.title" = "지도 사용자화";
+
+/* Subtitle of the More row on the map panel's home sheet, listing some of what the More screen holds. */
+"home_sheet.settings.more.subtitle" = "기부, 지역 변경, 피드백 보내기 등";
+
+/* Subtitle of the More row on the map panel's home sheet, in an app without donations, listing some of what the More screen holds. */
+"home_sheet.settings.more.subtitle_no_donations" = "지역 변경, 피드백 보내기 등";
+
+/* Subtitle of the Settings row on the map panel's home sheet. */
+"home_sheet.settings.settings.subtitle" = "앱 설정 변경";
+
+/* Header of the last section on the map panel's home sheet, which holds rows for map display options, app settings, and the More screen. */
+"home_sheet.settings.title" = "설정 및 더 보기";
 
 /* Alert message for Live Activity error. \"Settings\" is the iOS Settings app. */
 "live_activity.error.message" = "설정에서 실시간 액티비티 설정을 확인해 주세요.";
@@ -435,10 +463,8 @@
 /* Description of why we need location services */
 "location_permission_bulletin.description_text" = "대중교통 정류장을 더 쉽게 찾을 수 있도록 앱이 사용자의 위치에 접근하도록 허용해 주세요.";
 
-
 /* Title of the alert that appears to request your location. */
 "location_permission_bulletin.title" = "환영합니다!";
-
 
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "설정에서 켜기";
@@ -482,11 +508,11 @@
 /* Placeholder text for Bookmark Group. */
 "manage_groups_controller.text_field_placeholder" = "그룹 이름";
 
-/* Manage Groups controller title */
-"manage_groups_controller.title" = "즐겨찾기 편집";
-
 /* Map controller for centering the map on the user's current location. */
 "map_controller.center_user_location" = "현재 위치를 지도 중앙에 표시";
+
+/* Subtitle of a pin the user dropped on the map when looking up its address failed. */
+"map_controller.dropped_pin_no_details" = "위치 세부 정보를 가져올 수 없습니다";
 
 /* Name given to a pin the user dropped on the map by long-pressing it, when the location has no better name. Also read by VoiceOver. */
 "map_controller.dropped_pin_title" = "드롭된 핀";
@@ -503,9 +529,6 @@
 /* Voiceover text for the button that opens the Map settings sheet, which covers the base map, points of interest, transit layers and other travel modes. */
 "map_controller.map_settings.accessibility_label" = "지도 설정";
 
-/* Voiceover text indicating that this button toggles the base map type. */
-"map_controller.map_type.accessibility_label" = "지도 유형";
-
 /* Voiceover value combining the base map type with the number of enabled map layers. %1$@ is the base map type, %2$d is the layer count. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback. */
 "map_controller.map_type.accessibility_value_with_layers_fmt" = "%1$@, 레이어 %2$d개 켜짐";
 
@@ -518,9 +541,6 @@
 /* Voiceover text indicating the current map type as the standard base map. */
 "map_controller.map_type.standard.accessibility_value" = "표준";
 
-/* Accessibility label for the My Trip button on the map toolbar. */
-"map_controller.my_trip_button" = "내 여정";
-
 /* A generic message shown when the user's search query produces no search results. */
 "map_controller.no_search_results_found" = "검색 결과가 없습니다.";
 
@@ -532,6 +552,9 @@
 
 /* VoiceOver hint for a map pin that groups several nearby stops. Activating it opens a list of those stops to choose from. */
 "map_controller.stop_cluster.accessibility_hint" = "이곳의 정류장 목록을 표시합니다.";
+
+/* VoiceOver hint for a map stop pin. Activating it opens the stop's departures. */
+"map_controller.stop_annotation.accessibility_hint" = "이 정류장의 출발 정보를 표시합니다.";
 
 /* This message appears when a searched-for vehicle doesn't have an assigned trip. */
 "map_controller.vehicle_not_on_trip_error" = "선택하신 차량은 현재 운행 중이 아닌 것으로 보여 표시할 수 없습니다.";
@@ -714,6 +737,9 @@
 /* Siri asks which stop to report departures for when the user didn't name one. */
 "next_departures_at_stop_intent.choose_stop" = "어떤 정류장인가요?";
 
+/* Short button on the Next Departures card that starts a Live Activity for the bookmark */
+"next_departures_card.track_button" = "추적";
+
 /* Siri response when the requested bookmark was deleted or belongs to a different region. */
 "next_departures_intent.bookmark_unavailable" = "해당 즐겨찾기는 현재 지역에서 사용할 수 없습니다.";
 
@@ -850,13 +876,25 @@
 "onboarding.location.benefit_nearby_title" = "주변 정류장 보기";
 
 /* Footnote of the location onboarding screen; the argument is the app name */
-"onboarding.location.footnote_fmt" = "%@은(는) 앱이 열려 있는 동안에만 위치 정보를 사용합니다. 설정에서 언제든지 변경할 수 있습니다.";
-
-/* Button the user taps to grant access to their location. */
-"onboarding.location.primary_button" = "내 위치 사용";
+"onboarding.location.footnote_fmt" = "%@은(는) 근처 알림을 켜지 않는 한 앱이 열려 있는 동안에만 위치 정보를 사용합니다. 설정에서 언제든지 변경할 수 있습니다.";
 
 /* Title of the location onboarding screen */
 "onboarding.location.title" = "주변 대중교통 보기";
+
+/* Body of the screen that introduces the app's new map layout, on iPhone. 'Home', 'Settings' and 'More' name items in the app. */
+"onboarding.map_panel_intro.body" = "이제 지도가 화면 전체를 채우고, 정류장, 즐겨찾기, 검색은 위로 밀어 올리는 패널에 있습니다. 설정과 더 보기는 홈 목록 맨 아래에 있습니다.";
+
+/* Body of the screen that introduces the app's new map layout, on iPad and other wide screens. 'Settings' and 'More' name items in the app. */
+"onboarding.map_panel_intro.body_regular" = "이제 지도가 화면 전체를 채우고, 정류장, 즐겨찾기, 검색은 패널에 있습니다. 설정은 패널 맨 아래에 있고, 더 보기는 지도 위의 버튼입니다.";
+
+/* Footnote of the screen that introduces the app's new map layout. 'Classic tab bar layout' is the name of the switch in Settings and must match its translation (settings_controller.layout_section.classic_tab_bar). */
+"onboarding.map_panel_intro.footnote" = "탭 막대가 더 좋으신가요? 설정에서 기존 탭 막대 레이아웃을 켜세요.";
+
+/* Badge on the screen that introduces the app's new map layout to people who used the previous one */
+"onboarding.map_panel_intro.new_badge" = "신규";
+
+/* Title of the screen that introduces the app's new map layout to people who used the previous tab bar layout */
+"onboarding.map_panel_intro.title" = "새로운 모습";
 
 /* Body of the notifications onboarding screen */
 "onboarding.notifications.body" = "결빙 폭풍, 홍수 등 대중교통 운행 방식을 바꾸는 지역 전체 서비스 알림을 받아보세요.";
@@ -890,6 +928,9 @@
 
 /* Body of the region onboarding screen prompting the rider to choose a transit network */
 "onboarding.region.body_choose" = "이용하는 교통 네트워크를 선택하세요.";
+
+/* Header above the regions list when no region has been detected or selected yet */
+"onboarding.region.choose_header" = "지역 선택";
 
 /* Label on the region card when the region was already selected by app configuration or an earlier launch rather than detected from the rider's location */
 "onboarding.region.current_label" = "현재 지역";
@@ -926,6 +967,9 @@
 
 /* Title of the notification shown when the rider nears the stop they set a destination alert on. */
 "proximity_alert.notification.title" = "정류장에 접근 중";
+
+/* A button below the list of recent stops that deletes all of them, after asking. */
+"recent_stops.clear_all" = "최근 정류장 지우기";
 
 /* Title for a confirmation alert displayed before the user deletes all of their recent stops. */
 "recent_stops.confirmation_alert.title" = "최근 정류장을 모두 삭제하시겠습니까?";
@@ -975,6 +1019,9 @@
 /* Help text displayed on an inactive region. */
 "region_picker.inactive_region_help_text" = "비활성 지역";
 
+/* Title of the menu on the region picker that holds the New Custom Region button and the Show Inactive and Show Experimental toggles. */
+"region_picker.more_options_button" = "추가 옵션";
+
 /* Title of a button that shows a region creation view controller. */
 "region_picker.new_custom_region_button" = "새 사용자 지정 지역";
 
@@ -1004,24 +1051,6 @@
 
 /* A table header in the 'Report Problem' view controller. */
 "report_problem_controller.trip_problem.header" = "운행 관련 문제";
-
-/* Error when location is unavailable in the route picker. */
-"route_picker.error_no_location" = "위치를 사용할 수 없습니다. 주변 노선을 찾으려면 위치 서비스를 활성화해 주세요.";
-
-/* Error when the API service is unavailable in the route picker. */
-"route_picker.error_no_service" = "대중교통 서비스에 연결할 수 없습니다.";
-
-/* Loading message while fetching nearby routes. */
-"route_picker.loading" = "노선을 불러오는 중…";
-
-/* Message when no routes are found near the user's location. */
-"route_picker.no_routes" = "주변에서 노선을 찾을 수 없습니다.";
-
-/* Placeholder text in the route search field. */
-"route_picker.search_placeholder" = "노선 검색…";
-
-/* Title for the route picker screen where the user selects their transit route. */
-"route_picker.title" = "노선 선택";
 
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "정류장 없음";
@@ -1120,16 +1149,13 @@
 "search_results_sheet.unresolvable_result" = "이 검색 결과를 열 수 없습니다.";
 
 /* Search scope tag showing all search result types. */
-"search_scope.all" = "All";
+"search_scope.all" = "전체";
 
 /* Search scope tag filtering results to places and addresses. */
-"search_scope.places" = "Places";
+"search_scope.places" = "장소";
 
 /* Search scope tag filtering results to transit routes. */
-"search_scope.routes" = "Routes";
-
-/* Accessibility label for the button that clears the search query. */
-"search_sheet.clear_query" = "지우기";
+"search_scope.routes" = "노선";
 
 /* The transit agencies affected by this service alert. */
 "service_alert_controller.affected_agencies" = "영향을 받는 운영 기관";
@@ -1182,9 +1208,6 @@
 /* Settings > Arrival & Departure Display > Opt-in toggle for displaying arrival clocks in the transit region's time zone */
 "settings_controller.arrival_display_section.region_time_zone" = "지역 시간대로 시간 표시";
 
-/* Title for the departure filter selection alert */
-"settings_controller.arrival_filter.selector_title" = "출발 표시";
-
 /* Title for the departure filter setting row */
 "settings_controller.arrival_filter.title" = "출발 표시";
 
@@ -1203,14 +1226,17 @@
 /* Settings > Debug section > Debug mode */
 "settings_controller.debug_section.debug_mode" = "디버그 모드";
 
+/* Settings > Debug section > Toggle that draws a vehicle's last reported GPS position and the server's position beside its estimated marker */
+"settings_controller.debug_section.show_raw_vehicle_fix" = "보고된 차량 위치 표시";
+
 /* Settings > Debug section title */
 "settings_controller.debug_section.title" = "디버그";
 
 /* Settings > Experimental section > Toggle that merges overlapping stop pins on the map into a single numbered pin */
 "settings_controller.experimental_section.cluster_stops" = "지도에서 가까운 정류장 묶기";
 
-/* Settings > Experimental section > Map panel toggle */
-"settings_controller.experimental_section.map_panel" = "지도 패널 사용";
+/* Settings > Experimental section > Toggle that moves a followed trip's vehicle along its route between real-time updates, instead of showing it where it last reported */
+"settings_controller.experimental_section.estimate_vehicle_positions" = "차량의 현재 위치 추정";
 
 /* Settings > Experimental section title */
 "settings_controller.experimental_section.title" = "실험적 기능";
@@ -1226,6 +1252,15 @@
 
 /* Settings > Feedback section title */
 "settings_controller.feedback_section.title" = "피드백";
+
+/* Settings > Layout section > Toggle that replaces the full-screen map and sliding panel with the tab bar layout from earlier versions of the app */
+"settings_controller.layout_section.classic_tab_bar" = "기존 탭 막대 레이아웃";
+
+/* Settings > Layout section footer explaining the Classic tab bar layout toggle */
+"settings_controller.layout_section.footer" = "슬라이드 패널이 있는 전체 화면 지도 대신 이전 버전의 탭 막대를 사용합니다.";
+
+/* Settings > Layout section title. The section chooses how the app's main screen is arranged. */
+"settings_controller.layout_section.title" = "레이아웃";
 
 /* Settings > Map section > Show my current heading */
 "settings_controller.map_section.shows_heading" = "현재 방향 표시";
@@ -1317,9 +1352,6 @@
 /* Title of the alert shown when the user tries to set a departure alarm but notifications are denied in Settings. */
 "stop_page.alarm_permission_denied.title" = "알림이 꺼져 있음";
 
-/* Divider between departures you'd miss on a bike and ones you can still catch. %d is the bike time in minutes. */
-"stop_page.bike_divider_fmt" = "자전거 %d분 — 아래부터 탑승 가능";
-
 /* VoiceOver description of the bike divider. %d is bike minutes. */
 "stop_page.bike_divider_a11y_fmt" = "이 지점 위의 출발편은 정류장까지 자전거 %d분보다 먼저 출발합니다";
 
@@ -1329,8 +1361,26 @@
 /* Shown in place of the minutes countdown when the vehicle is departing now */
 "stop_page.countdown.now" = "지금";
 
-/* Title of the prompt shown when the rider taps the stop header's walk or bike time and the region has a trip planner. */
-"stop_page.directions_prompt.title" = "앱에서 이 정류장까지의 경로를 확인하시겠습니까?";
+/* VoiceOver hint on the stop page's bike-time buttons (header pill and departures divider) when the region has a trip planner. */
+"stop_page.directions.bike_a11y_hint" = "이 정류장까지의 자전거 경로를 제공합니다.";
+
+/* Title of the sheet shown when the rider taps a bike time on the stop page. */
+"stop_page.directions.bike_sheet_title" = "이 정류장까지 자전거로";
+
+/* Action that hands walking directions to this stop to a maps app. */
+"stop_page.directions.open_in_maps" = "지도에서 열기";
+
+/* Action that plans a bike trip to this stop in the app's trip planner. */
+"stop_page.directions.show_bike_directions" = "자전거 경로 보기";
+
+/* Action that plans a walk to this stop in the app's trip planner. */
+"stop_page.directions.show_walking_directions" = "도보 경로 보기";
+
+/* VoiceOver hint on the stop page's walk-time buttons (header pill and departures divider) when the region has a trip planner. */
+"stop_page.directions.walk_a11y_hint" = "이 정류장까지의 도보 경로를 제공합니다.";
+
+/* Title of the sheet shown when the rider taps a walk time on the stop page. */
+"stop_page.directions.walk_sheet_title" = "이 정류장까지 도보로";
 
 /* Empty state shown when every route at the stop is hidden by the user's filter. */
 "stop_page.empty.all_filtered" = "이 정류장의 모든 노선이 필터링되었습니다";
@@ -1372,18 +1422,11 @@
 /* VoiceOver custom action on a grouped route card's header that creates an alarm for the next departure. */
 "stop_page.grouped.a11y_set_alarm" = "미리 알림 설정";
 
-
 /* Caption above the upcoming-departure minute chips on a grouped route card at accessibility text sizes. */
 "stop_page.grouped.next_departures" = "다음 출발";
 
-/* VoiceOver hint on the stop header's bike-time button when the region has a trip planner. */
-"stop_page.header.bike_trip_planner_a11y_hint" = "앱에서 이 정류장까지의 자전거 경로를 계획합니다.";
-
 /* VoiceOver hint on the header card's walk-time button. */
 "stop_page.header.walk_a11y_hint" = "이 정류장까지의 도보 경로를 엽니다.";
-
-/* VoiceOver hint on the stop header's walk-time button when the region has a trip planner. */
-"stop_page.header.walk_trip_planner_a11y_hint" = "앱에서 이 정류장까지의 도보 경로를 계획합니다.";
 
 /* Extends the departure time window */
 "stop_page.load_more" = "더 불러오기";
@@ -1396,13 +1439,6 @@
 
 /* Stop page mode toggle: grouped by route */
 "stop_page.mode.route" = "노선";
-
-
-
-
-
-/* Button revealing recently departed trips. %d is the count. */
-"stop_page.past_toggle_fmt" = "지난 출발 · %d";
 
 /* Button hiding recently departed trips */
 "stop_page.past_toggle_hide" = "지난 출발 숨기기";
@@ -1452,8 +1488,14 @@
 /* Title of the alert shown when iOS will not monitor another region because the app is already at its limit. */
 "stop_page.proximity_alert.region_limit.title" = "알림이 너무 많습니다";
 
+/* Toast shown when the rider's nearby alert for this stop couldn't be taken down. The alert stays set. */
+"stop_page.proximity_alert.toast.cancel_failed" = "근처 알림을 취소하지 못했습니다";
+
 /* Toast confirming the rider's nearby alert for this stop was taken down. */
 "stop_page.proximity_alert.toast.cancelled" = "근처 알림이 취소되었습니다";
+
+/* Toast shown when a nearby alert couldn't be saved, so none was set. */
+"stop_page.proximity_alert.toast.set_failed" = "근처 알림을 설정하지 못했습니다";
 
 /* Toast confirming a nearby alert was set. %@ is the name of the stop. */
 "stop_page.proximity_alert.toast.set_fmt" = "%@ 근처에 도착하면 알려드릴게요";
@@ -1494,6 +1536,9 @@
 /* Collapsed summary row for the service alerts section. %d is the number of alerts. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback. */
 "stop_page.service_alerts.summary_fmt" = "운행 알림 %d건";
 
+/* Title of the card shown above a stop's departures when refreshing them failed, so the times on screen are from the last successful update. */
+"stop_page.stale.title" = "출발 정보를 업데이트할 수 없음";
+
 /* VoiceOver status suffix for a live departure. %@ is the adherence label. */
 "stop_page.status.a11y_live_fmt" = "실시간 추적, %@";
 
@@ -1512,17 +1557,14 @@
 /* Adherence label for a departure with no real-time signal; deliberately avoids claiming the bus is on time. */
 "stop_page.status.schedule_data" = "시간표 기준";
 
-
-
-
 /* Walk chip on the header card. %d is the walk time in minutes. */
 "stop_page.walk_chip_minutes_fmt" = "도보 %d분";
 
+/* Second half of the walk divider: when the rider would reach the stop if they left now. %@ is a clock time, e.g. 8:20 PM. */
+"stop_page.walk_divider.at_stop_fmt" = "%@ 정류장 도착";
+
 /* VoiceOver description of the walk divider. %d is walk minutes. */
 "stop_page.walk_divider_a11y_fmt" = "이 지점 위의 출발편은 정류장까지 도보 %d분보다 먼저 출발합니다";
-
-/* Divider between departures you'd miss on foot and ones you can still catch. %d is the walk time in minutes. */
-"stop_page.walk_divider_fmt" = "도보 %d분 — 아래부터 탑승 가능";
 
 /* Title of the Edit Stop preferences controller */
 "stop_preferences_controller.title" = "노선 필터";
@@ -1682,6 +1724,9 @@
 
 /* A notice when a transit alert doesn't have body text. */
 "transit_alert.no_additional_details.body" = "추가 세부 정보가 없습니다.";
+
+/* How stale the vehicle's last reported position is, when the map shows where the vehicle is estimated to be now rather than where it last reported. %@ is a relative time like '12s ago'. */
+"trip_page.position_estimated_fmt" = "추정 위치, 업데이트 %@";
 
 /* Shown beside a Retry button when loading the trip's stop list failed. */
 "trip_page.stops_failed" = "이 운행의 정류장을 불러오지 못했습니다.";
@@ -1869,14 +1914,8 @@
 "map_sheet.basemap_satellite" = "위성";
 /* Basemap style: standard street map */
 "map_sheet.basemap_standard" = "표준";
-/* Map sheet section for display options like Points of Interest */
-"map_sheet.display_group" = "지도 표시";
-/* Map sheet row label for the rental minimum-range filter */
-"map_sheet.minimum_range" = "최소 주행 거리";
 /* Range filter menu option imposing no minimum range */
 "map_sheet.minimum_range_any" = "제한 없음";
-/* Map sheet group header for non-transit mobility layers */
-"map_sheet.other_modes_group" = "다른 이동 수단";
 /* Button restoring the default map layer configuration */
 "map_sheet.reset" = "초기화";
 /* Map sheet row, and the title of the screen it opens, listing the routes that serve the stops currently loaded on the map. */
@@ -1893,8 +1932,6 @@
 "map_sheet.shows_points_of_interest" = "관심 지점";
 /* Title of the Map sheet */
 "map_sheet.title" = "지도";
-/* Map sheet group header for transit layers */
-"map_sheet.transit_group" = "대중교통";
 /* Header for More-tab rows that open tutorial, phone, or text links configured by the agency. */
 "more_controller.agency_contact.header" = "문의 및 도움말";
 /* Opens a tel: link to call the transit agency from the More tab. */
@@ -2039,18 +2076,12 @@
 "trip_page.stops_loading" = "이 운행의 정류장을 불러오는 중…";
 /* Shown when the trip's details came back with no stops in them. */
 "trip_page.stops_unavailable" = "지금은 이 운행의 정류장 목록을 사용할 수 없습니다.";
+/* Identifies a trip by its public short name on the trip page, such as a commuter rail train number, e.g. 'Trip 1519'. */
+"trip_page.trip_short_name_fmt" = "운행 %@";
 /* Identifies a vehicle by its ID on the trip page, e.g. 'Vehicle 6821'. */
 "trip_page.vehicle_label_fmt" = "차량 %@";
 /* VoiceOver label for the trip page button opening the route's schedule. */
 "trip_page.view_schedule" = "시간표 보기";
-/* Shown when the vehicle is arriving at the user's stop */
-"trip_progress.arriving_now" = "지금 도착";
-/* Estimated time of arrival to the user's stop. e.g. ~8 min to your stop */
-"trip_progress.eta_to_stop_fmt" = "내 정류장까지 약 %d분";
-/* Shown when the vehicle has already passed the user's destination stop */
-"trip_progress.passed_your_stop" = "내 정류장 지나감";
-/* Shows the current stop position. e.g. Stop 5 of 18 */
-"trip_progress.stop_count_fmt" = "%2$d개 중 %1$d번째 정류장";
 
 /* Accessibility label for the mic button that starts voice search. */
 "search_sheet.voice_search.start" = "음성 검색";
@@ -2315,6 +2346,53 @@
 
 /* Map item line when the place is outside the nearest zone. %@ is the service name */
 "on_demand.address.outside" = "%@ 외부";
+/* Explanation when a service is currently eligible for booking */
+"on_demand.eligibility.eligible" = "Eligible to book";
+
+/* Explanation when a service is eligible until a cutoff deadline. %@ is a relative date/time */
+"on_demand.eligibility.eligible_until_fmt" = "Eligible to book · by %@";
+
+/* Explanation when booking is too early. %@ is a relative date/time */
+"on_demand.eligibility.too_early_fmt" = "Booking not open yet · opens %@";
+
+/* Explanation when booking is too late. %@ is a relative date/time */
+"on_demand.eligibility.too_late_fmt" = "Booking deadline passed · was %@";
+
+/* Explanation when trip origin is outside service zone */
+"on_demand.eligibility.outside_zone_origin" = "Trip origin is outside the service area";
+
+/* Explanation when trip destination is outside service zone */
+"on_demand.eligibility.outside_zone_destination" = "Trip destination is outside the service area";
+
+/* Explanation when service rules do not connect origin and destination zones */
+"on_demand.eligibility.outside_zone_disconnected" = "Service does not connect these zones";
+
+/* Explanation when location point is outside service zone */
+"on_demand.eligibility.outside_zone_point" = "Location is outside the service area";
+
+/* Explanation when origin is missing */
+"on_demand.eligibility.missing_endpoint_origin" = "Trip origin location is required";
+
+/* Explanation when destination is missing */
+"on_demand.eligibility.missing_endpoint_destination" = "Trip destination location is required";
+
+/* Explanation when both endpoints are missing */
+"on_demand.eligibility.missing_endpoint_both" = "Origin and destination locations are required";
+
+/* Explanation when service timezone is missing */
+"on_demand.eligibility.unavailable_timezone" = "Schedule unavailable";
+
+/* Explanation when service does not run on selected date */
+"on_demand.eligibility.unavailable_no_service_date" = "No service scheduled for this date";
+
+/* Explanation when service calendar period has expired */
+"on_demand.eligibility.unavailable_service_ended" = "Service has ended";
+
+/* Explanation when service requires rider eligibility certification */
+"on_demand.eligibility.unavailable_certification" = "Rider certification required";
+
+/* Explanation when booking rules cannot be resolved or service cannot be booked */
+"on_demand.eligibility.unavailable_general" = "Booking unavailable";
 
 /* Layers sheet group header */
 "map_layers.group.transit" = "대중교통";
@@ -2346,7 +2424,6 @@
 /* Section header above technical details meant for the support team. */
 "problem_details.for_support" = "지원팀용 정보";
 
-
 /* Row label: app version, iOS version and device model. */
 "problem_details.row.app" = "앱";
 
@@ -2376,3 +2453,75 @@
 
 /* VoiceOver hint for a quick search row, which runs a search and keeps the search field open. */
 "search_controller.accessibility.quick_search" = "이 항목을 검색합니다.";
+
+/* The stop number in the stop sheet header's subtitle, followed by " · " and the direction. %@ is the stop's code. */
+"stop_header.stop_code_fmt" = "정류장 %@";
+
+/* Visible text of the walk and bike pills in the stop sheet header; the icon says which. %d is the time in minutes. */
+"stop_header.travel_minutes_fmt" = "%d분";
+
+/* Button on the stop page revealing recently departed trips. %d is the count. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"stop_page.past_toggle_earlier_fmt" = "이전 %d건";
+
+/* Title of the first tab on the map panel's home sheet: the mixed view of the rider's bookmarks, departures from nearby stops, and recent stops. Short: it is one of three tabs, under an icon. */
+"home_sheet.tab.home" = "홈";
+
+"stop_page.toolbar.bookmark.hint" = "이 정류장을 즐겨찾기에 추가합니다.";
+"stop_page.toolbar.more.hint" = "옵션을 더 표시합니다.";
+"stop_page.toolbar.refresh.hint" = "도착 시간을 새로고침합니다.";
+"stop_page.toolbar.refresh.updating_hint" = "현재 도착 시간을 업데이트하고 있습니다.";
+"stop_page.toolbar.schedules.hint" = "이 정류장의 시간표를 표시합니다.";
+
+/* Map sheet switch that lets the app offer to track the trip the rider seems to be riding. */
+"map_sheet.trip_suggestions" = "여정 제안";
+
+/* Footer under the Trip Suggestions switch in the Map sheet. */
+"map_sheet.trip_suggestions_footer" = "버스에 타고 있을 때 여정 추적을 제안합니다. 정확한 위치가 필요합니다.";
+
+/* Title of the map card that asks whether the rider is on a particular bus route. %@ is the route's short name, e.g. 'On Route 10?' */
+"trip_suggestion.title_one_fmt" = "%@번 노선에 탑승 중이신가요?";
+
+/* Title of the map card shown when the rider seems to be on one of several buses moving with them. */
+"trip_suggestion.title_several_buses" = "버스에 탑승 중이신가요?";
+
+/* Title of the map card shown when the rider seems to be on one of several transit vehicles of different kinds (e.g. a bus and a streetcar) moving with them. */
+"trip_suggestion.title_several_vehicles" = "대중교통에 탑승 중이신가요?";
+
+/* Subtitle naming where the suggested trip goes. %@ is the trip's headsign, e.g. 'To Capitol Hill'. */
+"trip_suggestion.destination_fmt" = "%@ 방면";
+
+/* Button on the trip suggestion card that opens the suggested trip. */
+"trip_suggestion.track_trip" = "여정 추적";
+
+/* Button on the trip suggestion card that lists the buses the rider might be on. */
+"trip_suggestion.choose_bus" = "버스 선택";
+
+/* Button on the trip suggestion card that lists the vehicles, of more than one kind, the rider might be on. */
+"trip_suggestion.choose_vehicle" = "차량 선택";
+
+/* Title of the sheet listing the buses the rider might be on. */
+"trip_suggestion.choose_title_bus" = "버스 선택";
+
+/* Title of the sheet listing the transit vehicles, of more than one kind, the rider might be on. */
+"trip_suggestion.choose_title_vehicle" = "차량 선택";
+
+/* A route in the Choose a Bus list when its trip has no headsign. %@ is the route's short name. */
+"trip_suggestion.route_fmt" = "%@번 노선";
+
+/* A route in the Choose a Bus list. %1$@ is the route's short name, %2$@ the trip's headsign, e.g. 'Route 10 to Capitol Hill'. */
+"trip_suggestion.route_destination_fmt" = "%1$@번 노선 %2$@ 방면";
+
+/* A bus's fleet number in the Choose a Bus list, e.g. 'Bus 4521'. */
+"trip_suggestion.bus_number_fmt" = "버스 %@";
+
+/* A non-bus transit vehicle's fleet number in the Choose a Vehicle list, e.g. 'Vehicle 112'. */
+"trip_suggestion.vehicle_number_fmt" = "차량 %@";
+
+/* How far the rider is from a vehicle in the Choose a Bus list. %@ is a distance, e.g. '30 m away'. */
+"trip_suggestion.distance_fmt" = "%@ 거리";
+
+/* Title of the map card that asks whether the rider is on a particular non-bus line, such as light rail. %@ is the line's short name, e.g. 'On the 1 Line?' */
+"trip_suggestion.title_one_line_fmt" = "%@에 탑승 중이신가요?";
+
+/* Placeholder text in the stop cluster picker's search bar. */
+"stop_cluster_picker.search_placeholder" = "이름 또는 노선으로 필터링";

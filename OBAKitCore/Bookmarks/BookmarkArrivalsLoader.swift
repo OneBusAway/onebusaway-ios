@@ -47,10 +47,15 @@ public struct BookmarkArrivalsRequest: Hashable, Sendable {
 public struct BookmarkArrivalsLoader: Sendable {
     private let minutesBefore: UInt
     private let minutesAfter: UInt
+    private let savedArrivals: SavedArrivalsStore?
 
-    public init(minutesBefore: UInt = 0, minutesAfter: UInt = 60) {
+    /// - Parameter savedArrivals: When set, each stop's successful response is
+    ///   saved there, and a stop that can't be fetched for lack of a connection
+    ///   fails with a `SavedArrivalsFallback` carrying its saved arrivals.
+    public init(minutesBefore: UInt = 0, minutesAfter: UInt = 60, savedArrivals: SavedArrivalsStore? = nil) {
         self.minutesBefore = minutesBefore
         self.minutesAfter = minutesAfter
+        self.savedArrivals = savedArrivals
     }
 
     /// Streams one result per *distinct stop*, as each fetch lands.
@@ -65,8 +70,6 @@ public struct BookmarkArrivalsLoader: Sendable {
     ) -> AsyncStream<(StopID, Result<[ArrivalDeparture], Error>)> {
         var seen = Set<StopID>()
         let stopIDs = requests.map(\.stopID).filter { seen.insert($0).inserted }
-        let (minutesBefore, minutesAfter) = (self.minutesBefore, self.minutesAfter)
-
         let (stream, continuation) = AsyncStream<(StopID, Result<[ArrivalDeparture], Error>)>.makeStream()
 
         let task = Task {
@@ -74,14 +77,14 @@ public struct BookmarkArrivalsLoader: Sendable {
                 for stopID in stopIDs {
                     group.addTask {
                         do {
-                            let arrivals = try await apiService.getArrivalsAndDeparturesForStop(
-                                id: stopID,
-                                minutesBefore: minutesBefore,
-                                minutesAfter: minutesAfter
-                            ).entry.arrivalsAndDepartures
+                            let arrivals = try await fetchArrivals(stopID: stopID, using: apiService)
                             continuation.yield((stopID, .success(arrivals)))
+                            // After the yield, so the departures on screen
+                            // don't wait on it.
+                            await saveTodaysScheduleIfNeeded(stopID: stopID, using: apiService)
                         } catch {
-                            continuation.yield((stopID, .failure(error)))
+                            let fallback = savedArrivalsFallback(stopID: stopID, error: error, using: apiService)
+                            continuation.yield((stopID, .failure(fallback ?? error)))
                         }
                     }
                 }
@@ -94,6 +97,136 @@ public struct BookmarkArrivalsLoader: Sendable {
         return stream
     }
 
+    private func fetchArrivals(stopID: StopID, using apiService: RESTAPIService) async throws -> [ArrivalDeparture] {
+        guard let savedArrivals, let regionID = apiService.regionIdentifier else {
+            return try await apiService.getArrivalsAndDeparturesForStop(
+                id: stopID,
+                minutesBefore: minutesBefore,
+                minutesAfter: minutesAfter
+            ).entry.arrivalsAndDepartures
+        }
+
+        let (response, body) = try await apiService.getArrivalsAndDeparturesForStopKeepingBody(
+            id: stopID,
+            minutesBefore: minutesBefore,
+            minutesAfter: minutesAfter
+        )
+        if let body {
+            savedArrivals.save(body, stopID: stopID, regionID: regionID)
+        }
+        return response.entry.arrivalsAndDepartures
+    }
+
+    /// Saves the stop's timetable for today, unless one was already saved
+    /// today: a day's timetable doesn't change, so one fetch per stop per day
+    /// is enough. A failure is logged; the next good fetch tries again.
+    ///
+    /// `arrivals(for:using:)` calls this for each stop it fetches.
+    /// `BookmarkDataLoader` also calls it for destination stops, whose
+    /// timetables say offline which trips reach them.
+    public func saveTodaysScheduleIfNeeded(stopID: StopID, using apiService: RESTAPIService) async {
+        guard let savedArrivals, let regionID = apiService.regionIdentifier else { return }
+        if let saved = savedArrivals.load(kind: .schedule, stopID: stopID, regionID: regionID),
+           Calendar.current.isDateInToday(saved.savedAt) {
+            return
+        }
+
+        do {
+            let (_, body) = try await apiService.getScheduleForStopKeepingBody(stopID: stopID)
+            savedArrivals.save(body, kind: .schedule, stopID: stopID, regionID: regionID)
+        } catch {
+            if error.isCancellation { return }
+            Logger.error("BookmarkArrivalsLoader: timetable for stop \(stopID) failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// What was saved for the stop, when `error` means the device couldn't
+    /// reach the server and something was. Any other failure (the server
+    /// erred, the stop is gone) is not about the connection, so saved data
+    /// would only hide it.
+    public func savedArrivalsFallback(stopID: StopID, error: Error, using apiService: RESTAPIService) -> SavedArrivalsFallback? {
+        guard
+            let savedArrivals,
+            let regionID = apiService.regionIdentifier,
+            [.offline, .timeout].contains(ErrorClassifier.category(for: error))
+        else {
+            return nil
+        }
+
+        let savedLive = savedArrivals.load(stopID: stopID, regionID: regionID)
+        let liveArrivals = savedLive.flatMap {
+            try? apiService.decodeKeptBody(StopArrivals.self, from: $0.body).entry.arrivalsAndDepartures
+        }
+        let savedSchedule = savedArrivals.load(kind: .schedule, stopID: stopID, regionID: regionID)
+        let schedule = savedSchedule.flatMap {
+            try? apiService.decodeKeptBody(ScheduleForStop.self, from: $0.body).entry
+        }
+
+        guard let savedAt = (liveArrivals != nil ? savedLive?.savedAt : nil) ?? (schedule != nil ? savedSchedule?.savedAt : nil) else {
+            return nil
+        }
+
+        // A live fetch asks for no minutes before now, so it never returns a
+        // departure that has left. Saved ones age, so drop those that have.
+        // Their trips still count for the timetable: one that left ahead of
+        // its timetable time must not come back as scheduled.
+        let savedTripIDs = Set((liveArrivals ?? []).map(\.tripID))
+        let scheduledDepartures = schedule?.scheduledDepartures ?? []
+
+        // A stop can give its arrivals a headsign of its own ("University
+        // District") where the timetable has the trip's ("University District
+        // Lake City"). The saved trips, found in the timetable, link the two.
+        let timetableHeadsignsByTrip = Dictionary(scheduledDepartures.map { ($0.tripID, $0.tripHeadsign) }) { first, _ in first }
+        var timetableHeadsigns = [TripBookmarkKey: Set<String>]()
+        for arrival in liveArrivals ?? [] {
+            if let headsign = timetableHeadsignsByTrip[arrival.tripID] {
+                timetableHeadsigns[TripBookmarkKey(arrivalDeparture: arrival), default: []].insert(headsign)
+            }
+        }
+
+        return SavedArrivalsFallback(
+            arrivals: (liveArrivals ?? []).filter { $0.temporalState != .past },
+            savedAt: savedAt,
+            scheduledDepartures: scheduledDepartures.filter { $0.minutes >= 0 && !savedTripIDs.contains($0.tripID) },
+            timetableHeadsigns: timetableHeadsigns,
+            scheduleDate: schedule?.date,
+            underlyingError: error
+        )
+    }
+
+    /// When each trip in `stopID`'s saved timetable lets riders off at the
+    /// stop (the last time, for a trip that visits it twice), or `nil` when no
+    /// timetable for `serviceDate`'s day is saved for it. Offline, this is how
+    /// a destination bookmark tells the trips that reach its destination from
+    /// short turns. A pickup-only visit doesn't count: riders can't get off.
+    ///
+    /// A timetable for another day is no use: a failed save keeps the
+    /// previous day's file, and its times would drop today's trips. The day is
+    /// compared, not the exact `date`: for today's timetable the server sends
+    /// the time of the request, which differs between the two stops' fetches.
+    /// It uses the device's calendar, as `saveTodaysScheduleIfNeeded` does.
+    public func savedArrivalTimes(stopID: StopID, serviceDate: Date, using apiService: RESTAPIService) -> [TripIdentifier: Date]? {
+        guard
+            let savedArrivals,
+            let regionID = apiService.regionIdentifier,
+            let saved = savedArrivals.load(kind: .schedule, stopID: stopID, regionID: regionID),
+            let schedule = try? apiService.decodeKeptBody(ScheduleForStop.self, from: saved.body).entry,
+            Calendar.current.isDate(schedule.date, inSameDayAs: serviceDate)
+        else {
+            return nil
+        }
+
+        var times = [TripIdentifier: Date]()
+        for routeSchedule in schedule.stopRouteSchedules {
+            for direction in routeSchedule.stopRouteDirectionSchedules {
+                for stopTime in direction.scheduleStopTimes where stopTime.arrivalEnabled {
+                    times[stopTime.tripID] = max(times[stopTime.tripID] ?? .distantPast, stopTime.arrivalDate)
+                }
+            }
+        }
+        return times
+    }
+
     /// Collects the stream into per-bookmark departures. A bookmark whose stop
     /// failed has **no entry** — distinct from an empty array, which means the
     /// fetch worked and nothing is coming.
@@ -102,32 +235,6 @@ public struct BookmarkArrivalsLoader: Sendable {
         using apiService: RESTAPIService
     ) async -> [UUID: [ArrivalDeparture]] {
         let requests = bookmarks.map { ($0.id, BookmarkArrivalsRequest(bookmark: $0)) }
-
-        var arrivalsByStop = [StopID: [ArrivalDeparture]]()
-        for await (stopID, result) in arrivals(for: requests.map(\.1), using: apiService) {
-            switch result {
-            case .success(let arrivals):
-                arrivalsByStop[stopID] = arrivals
-            case .failure(let error):
-                Logger.error("BookmarkArrivalsLoader: arrivals failed for stop \(stopID): \(error.localizedDescription)")
-            }
-        }
-
-        var result = [UUID: [ArrivalDeparture]]()
-        for (bookmarkID, request) in requests {
-            if let arrivals = arrivalsByStop[request.stopID] {
-                result[bookmarkID] = request.matching(arrivals)
-            }
-        }
-        return result
-    }
-
-    /// Collects the stream into per-bookmark departures for watch bookmarks.
-    public func departuresByWatchBookmark(
-        for bookmarks: [WatchBookmark],
-        using apiService: RESTAPIService
-    ) async -> [UUID: [ArrivalDeparture]] {
-        let requests = bookmarks.map { ($0.id, BookmarkArrivalsRequest(watchBookmark: $0)) }
 
         var arrivalsByStop = [StopID: [ArrivalDeparture]]()
         for await (stopID, result) in arrivals(for: requests.map(\.1), using: apiService) {
@@ -161,7 +268,8 @@ extension RESTAPIService {
         apiKey: String,
         appVersion: String,
         uuid: String,
-        dataLoader: URLDataLoader = URLSession.shared
+        dataLoader: URLDataLoader = URLSession.shared,
+        retryPolicy: RetryPolicy = .disabled
     ) -> RESTAPIService {
         RESTAPIService(
             APIServiceConfiguration(
@@ -171,7 +279,8 @@ extension RESTAPIService {
                 appVersion: appVersion,
                 regionIdentifier: region.regionIdentifier
             ),
-            dataLoader: dataLoader
+            dataLoader: dataLoader,
+            retryPolicy: retryPolicy
         )
     }
 }

@@ -4,9 +4,6 @@
 /* Progress text */
 "arrivals.loading" = "출발 정보를 불러오는 중…";
 
-/* Arrivals cannot load without a region */
-"arrivals.no_service" = "선택된 대중교통 지역이 없습니다.";
-
 /* VoiceOver: route, headsign, time until departure */
 "arrivals.row.a11y_fmt" = "%1$@ %2$@ 방면, %3$@";
 
@@ -21,9 +18,6 @@
 
 /* Progress text */
 "nearby.locating" = "현재 위치를 찾는 중…";
-
-/* Shown when a location fix fails or times out */
-"nearby.location_failed" = "현재 위치를 찾을 수 없습니다. 다시 시도하세요.";
 
 /* Shown when location is denied or restricted */
 "nearby.location_denied" = "위치 접근이 꺼져 있습니다. 주변 정류장을 보려면 위치가 필요합니다.";
@@ -63,3 +57,12 @@
 
 /* Loading indicator text while bookmarks load */
 "bookmarks.loading" = "즐겨찾기를 불러오는 중…";
+
+/* Warning shown when nearby departures could not be refreshed and may be out of date */
+"nearby.stale" = "이 데이터가 오래되었을 수 있습니다.";
+
+/* %@ is the time the departure was saved, e.g. 8:42 AM */
+"bookmarks.offline_saved_fmt" = "오프라인, %@에 저장됨";
+
+/* The saved departures have left; the time is from the saved timetable */
+"bookmarks.offline_timetable" = "오프라인, 시간표 기준";

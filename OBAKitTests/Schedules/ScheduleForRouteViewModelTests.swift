@@ -213,6 +213,9 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         let app = createApplication(dataLoader: dataLoader)
         let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
 
+        // A 24-hour locale, so the expected shape doesn't depend on the host's settings.
+        viewModel.timeFormatter.locale = Locale(identifier: "en_GB")
+
         // Create a date at 8:30 AM UTC (since tests run in UTC)
         let date = Date(timeIntervalSince1970: 30600) // 8:30 AM on Jan 1, 1970
 
@@ -237,9 +240,8 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         calendar.timeZone = TimeZone.current
         let date = calendar.startOfDay(for: Date())
 
-        let result = viewModel.formatTime(date)
-
-        #expect(result == "00:00")
+        viewModel.timeFormatter.locale = Locale(identifier: "en_GB")
+        #expect(viewModel.formatTime(date) == "00:00")
     }
 
     @Test @MainActor
@@ -254,9 +256,25 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         calendar.timeZone = TimeZone.current
         let date = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
 
-        let result = viewModel.formatTime(date)
+        viewModel.timeFormatter.locale = Locale(identifier: "en_GB")
+        #expect(viewModel.formatTime(date) == "12:00")
+    }
 
-        #expect(result == "12:00")
+    @Test @MainActor
+    func `Format time follows a 12-hour locale`() {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForRoute(dataLoader: dataLoader)
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        var calendar = Calendar.current
+        calendar.timeZone = TimeZone.current
+        let date = calendar.date(bySettingHour: 13, minute: 5, second: 0, of: Date())!
+
+        viewModel.timeFormatter.locale = Locale(identifier: "en_US")
+        // The formatter separates the day period with a narrow no-break space.
+        let result = viewModel.formatTime(date).replacingOccurrences(of: "\u{202F}", with: " ")
+        #expect(result == "1:05 PM")
     }
 
     @Test @MainActor
@@ -387,5 +405,60 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
             Issue.record("Expected the error, got \(viewModel.contentState)")
             return
         }
+    }
+
+    @Test @MainActor
+    func `Fetch schedule formats date parameter in formatters timeZone`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: Fixtures.loadData(file: "schedule-for-route_1_100223.json")) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        let losAngeles = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        app.formatters.timeZone = losAngeles
+
+        // 2025-12-06 04:00:00 UTC → 2025-12-05 20:00:00 PST (previous calendar day in LA vs UTC).
+        let instant = Date(timeIntervalSince1970: 1_764_993_600)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: instant)
+
+        await viewModel.fetchSchedule()
+
+        let requestURL = try #require(dataLoader.recordedRequestURLs.last { $0.path.contains("/schedule-for-route/\(routeID).json") })
+        let dateParam = URLComponents(url: requestURL, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "date" }?.value
+        #expect(dateParam == "2025-12-05")
+    }
+
+    // MARK: - Formatter Time Zone Tests
+
+    /// Changing the formatter time zone bumps `formattersTimeZoneGeneration`,
+    /// which the schedule views include in the `.task(id:)` identity so the
+    /// schedule refetches in the new zone (#1978).
+    @Test @MainActor
+    func `Formatter time zone change bumps the generation`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForRoute(dataLoader: dataLoader)
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        #expect(viewModel.formattersTimeZoneGeneration == 0)
+
+        let losAngeles = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        let newZone = app.formatters.timeZone == losAngeles ? newYork : losAngeles
+        app.formatters.timeZone = newZone
+
+        // The time-zone sink receives on the main queue, so the bump lands
+        // asynchronously; wait for it instead of asserting immediately.
+        let deadline = Date().addingTimeInterval(2)
+        while viewModel.formattersTimeZoneGeneration == 0 && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        #expect(viewModel.formattersTimeZoneGeneration == 1)
+
+        // Assigning the same zone again must not bump it.
+        app.formatters.timeZone = newZone
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(viewModel.formattersTimeZoneGeneration == 1)
     }
 }

@@ -182,4 +182,89 @@ struct WatchSyncPayloadTests {
         #expect(watchGroup.id == groupID)
         #expect(watchGroup.name == "Night Routes")
     }
+
+    @Test func `Sequence number round-trips and defaults safely`() throws {
+        let payload = try WatchSyncPayload(
+            schemaVersion: 1,
+            sequenceNumber: 42,
+            bookmarks: [],
+            groups: [],
+            region: nil
+        )
+
+        let data = try payload.encodeToBinaryPlist()
+        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
+
+        #expect(decoded.sequenceNumber == 42)
+
+        // Verify backward compatibility: legacy payload with no sequenceNumber key decodes safely to 0
+        let legacyDict: [String: Any] = [
+            "schemaVersion": 1,
+            "revision": "legacy_rev_123",
+            "bookmarks": [],
+            "groups": []
+        ]
+        let legacyData = try PropertyListSerialization.data(fromPropertyList: legacyDict, format: .binary, options: 0)
+        let legacyDecoded = try WatchSyncPayload.decode(fromBinaryPlist: legacyData)
+
+        #expect(legacyDecoded.sequenceNumber == 0)
+        #expect(legacyDecoded.revision == "legacy_rev_123")
+    }
+
+    @Test func `Epoch round-trips and defaults safely to nil for legacy payloads`() throws {
+        let testEpoch = UUID()
+        let payload = try WatchSyncPayload(
+            schemaVersion: 1,
+            sequenceNumber: 42,
+            epoch: testEpoch,
+            bookmarks: [],
+            groups: [],
+            region: nil
+        )
+
+        let data = try payload.encodeToBinaryPlist()
+        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
+
+        #expect(decoded.epoch == testEpoch)
+
+        // Verify backward compatibility: legacy payload with no epoch key decodes safely to nil
+        let legacyDict: [String: Any] = [
+            "schemaVersion": 1,
+            "revision": "legacy_rev_456",
+            "bookmarks": [],
+            "groups": []
+        ]
+        let legacyData = try PropertyListSerialization.data(fromPropertyList: legacyDict, format: .binary, options: 0)
+        let legacyDecoded = try WatchSyncPayload.decode(fromBinaryPlist: legacyData)
+
+        #expect(legacyDecoded.epoch == nil)
+    }
+
+    @Test func `WatchBookmarkGroup equality and order-preserving payload roundtrip`() throws {
+        let groupID = UUID()
+        let coreGroup = BookmarkGroup(name: "Night Routes", id: groupID, sortOrder: 5)
+        let watchGroup1 = WatchBookmarkGroup(group: coreGroup)
+        let watchGroup2 = WatchBookmarkGroup(group: coreGroup)
+        let differentGroup = WatchBookmarkGroup(group: BookmarkGroup(name: "Day Routes", id: UUID(), sortOrder: 1))
+
+        #expect(watchGroup1 == watchGroup2)
+        #expect(watchGroup1 != differentGroup)
+
+        // Multiple groups encoding and decoding inside WatchSyncPayload
+        let payload = try WatchSyncPayload(
+            schemaVersion: 1,
+            sequenceNumber: 1,
+            bookmarks: [],
+            groups: [watchGroup1, differentGroup],
+            region: nil
+        )
+        let data = try payload.encodeToBinaryPlist()
+        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
+
+        #expect(decoded.groups.count == 2)
+        #expect(decoded.groups.map(\.id) == [watchGroup1.id, differentGroup.id])
+        #expect(decoded.groups[0] == watchGroup1)
+        #expect(decoded.groups[1] == differentGroup)
+        #expect(decoded.region == nil)
+    }
 }

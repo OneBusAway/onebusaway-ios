@@ -66,11 +66,7 @@ struct RecentStopsListView: View {
                         alarmRowView(alarmRow)
                     }
                 } header: {
-                    Text(OBALoc(
-                        "recent_stops_controller.alarms_section.title",
-                        value: "Alarms",
-                        comment: "Title of the Alarms section of the Recents controller"
-                    ))
+                    Text(HomeAlarmsSectionModel.title)
                 }
                 .textCase(nil)
             }
@@ -126,7 +122,8 @@ struct RecentStopsListView: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .swipeActions(edge: .trailing) {
+        // No full swipe: deleting an alarm can't be undone.
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(Strings.delete, role: .destructive) {
                 navigation.deleteAlarm(alarmRow)
             }
@@ -186,6 +183,7 @@ struct RecentStopsListView: View {
                 )
             }
             .buttonStyle(.borderedProminent)
+            .tint(Color(uiColor: ThemeColors.shared.brandAccent))
         }
     }
 }

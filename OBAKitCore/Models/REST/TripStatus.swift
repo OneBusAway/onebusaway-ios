@@ -47,8 +47,13 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
     /// information about frequency based scheduling, if applicable to the trip
     public let frequency: Frequency?
 
-    /// The last known distance along trip value received in real-time from the transit vehicle.
-    public let lastKnownDistanceAlongTrip: Int?
+    /// The last known distance along trip value received in real-time from the transit vehicle,
+    /// in meters. `nil` when the server has none: Java never sets it, and maglev sends `0`
+    /// when it could not project the vehicle onto the shape, so `0` decodes as `nil`.
+    ///
+    /// `Double`, not `Int`: maglev sends the projection fractional, and decoding that
+    /// as `Int` throws, losing the whole status.
+    public let lastKnownDistanceAlongTrip: Double?
 
     /// Last known location of the transit vehicle. This differs from the existing position field,
     /// in that the position field is potential extrapolated forward from the last known position and other data.
@@ -167,7 +172,7 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
         closestStopTimeOffset = try container.decode(Int.self, forKey: .closestStopTimeOffset)
         distanceAlongTrip = try container.decode(Double.self, forKey: .distanceAlongTrip)
         frequency = try container.decodeIfPresent(Frequency.self, forKey: .frequency)
-        lastKnownDistanceAlongTrip = try container.decodeIfPresent(Int.self, forKey: .lastKnownDistanceAlongTrip)
+        lastKnownDistanceAlongTrip = try container.decodeIfPresent(Double.self, forKey: .lastKnownDistanceAlongTrip).flatMap { $0 == 0 ? nil : $0 }
         lastKnownLocation = try? CLLocation(container: container, key: .lastKnownLocation)
         lastKnownOrientation = try container.decodeIfPresent(CLLocationDirection.self, forKey: .lastKnownOrientation)
         lastLocationUpdateTime = try container.decode(Int64.self, forKey: .lastLocationUpdateTime)
@@ -193,6 +198,109 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
 
         totalDistanceAlongTrip = try container.decode(Double.self, forKey: .totalDistanceAlongTrip)
         vehicleID = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .vehicleID))
+    }
+
+    public init(
+        activeTripID: String,
+        blockTripSequence: Int = 0,
+        closestStopID: StopID = "",
+        closestStopTimeOffset: Int = 0,
+        distanceAlongTrip: Double = 0.0,
+        frequency: Frequency? = nil,
+        lastKnownDistanceAlongTrip: Double? = nil,
+        lastKnownLocation: CLLocation? = nil,
+        lastKnownOrientation: CLLocationDirection? = nil,
+        lastLocationUpdateTime: Int64 = 0,
+        lastUpdate: Date? = nil,
+        nextStopID: StopID? = nil,
+        nextStopTimeOffset: Int = 0,
+        orientation: CLLocationDirection = 0,
+        phase: String = "",
+        position: CLLocation? = nil,
+        isRealTime: Bool = false,
+        scheduleDeviation: TimeInterval = 0,
+        scheduledDistanceAlongTrip: Double = 0.0,
+        serviceDate: Date = Date(),
+        situationIDs: [String] = [],
+        statusModifier: StatusModifier = .default,
+        totalDistanceAlongTrip: Double = 0.0,
+        vehicleID: String? = nil,
+        regionIdentifier: Int? = nil,
+        activeTrip: Trip? = nil,
+        closestStop: Stop? = nil,
+        nextStop: Stop? = nil,
+        serviceAlerts: [ServiceAlert] = []
+    ) {
+        self.activeTripID = activeTripID
+        self.blockTripSequence = blockTripSequence
+        self.closestStopID = closestStopID
+        self.closestStopTimeOffset = closestStopTimeOffset
+        self.distanceAlongTrip = distanceAlongTrip
+        self.frequency = frequency
+        self.lastKnownDistanceAlongTrip = lastKnownDistanceAlongTrip
+        self.lastKnownLocation = lastKnownLocation
+        self.lastKnownOrientation = lastKnownOrientation
+        self.lastLocationUpdateTime = lastLocationUpdateTime
+        self.lastUpdate = lastUpdate
+        self.nextStopID = nextStopID
+        self.nextStopTimeOffset = nextStopTimeOffset
+        self.orientation = orientation
+        self.phase = phase
+        self.position = position
+        self.isRealTime = isRealTime
+        self.scheduleDeviation = scheduleDeviation
+        self.scheduledDistanceAlongTrip = scheduledDistanceAlongTrip
+        self.serviceDate = serviceDate
+        self.situationIDs = situationIDs
+        self.statusModifier = statusModifier
+        self.totalDistanceAlongTrip = totalDistanceAlongTrip
+        self.vehicleID = vehicleID
+        self.regionIdentifier = regionIdentifier
+        self.activeTrip = activeTrip
+        self.closestStop = closestStop
+        self.nextStop = nextStop
+        self.serviceAlerts = serviceAlerts
+    }
+
+    /// Returns a copy of this `TripStatus` with updated fields.
+    public func updating(
+        statusModifier: StatusModifier? = nil,
+        isRealTime: Bool? = nil,
+        scheduleDeviation: TimeInterval? = nil,
+        lastUpdate: Date? = nil,
+        vehicleID: String? = nil
+    ) -> TripStatus {
+        TripStatus(
+            activeTripID: activeTripID,
+            blockTripSequence: blockTripSequence,
+            closestStopID: closestStopID,
+            closestStopTimeOffset: closestStopTimeOffset,
+            distanceAlongTrip: distanceAlongTrip,
+            frequency: frequency,
+            lastKnownDistanceAlongTrip: lastKnownDistanceAlongTrip,
+            lastKnownLocation: lastKnownLocation,
+            lastKnownOrientation: lastKnownOrientation,
+            lastLocationUpdateTime: lastLocationUpdateTime,
+            lastUpdate: lastUpdate ?? self.lastUpdate,
+            nextStopID: nextStopID,
+            nextStopTimeOffset: nextStopTimeOffset,
+            orientation: orientation,
+            phase: phase,
+            position: position,
+            isRealTime: isRealTime ?? self.isRealTime,
+            scheduleDeviation: scheduleDeviation ?? self.scheduleDeviation,
+            scheduledDistanceAlongTrip: scheduledDistanceAlongTrip,
+            serviceDate: serviceDate,
+            situationIDs: situationIDs,
+            statusModifier: statusModifier ?? self.statusModifier,
+            totalDistanceAlongTrip: totalDistanceAlongTrip,
+            vehicleID: vehicleID ?? self.vehicleID,
+            regionIdentifier: regionIdentifier,
+            activeTrip: activeTrip,
+            closestStop: closestStop,
+            nextStop: nextStop,
+            serviceAlerts: serviceAlerts
+        )
     }
 
     public func loadReferences(_ references: References, regionIdentifier: Int?) {

@@ -162,6 +162,30 @@ nonisolated protocol SheetRouteable: Identifiable, Hashable {
     /// When `true`, `SheetCoordinator.push(_:)` routes this case to the stacked
     /// layer (a second sheet over the base sheet); otherwise content-swap.
     var prefersStacking: Bool { get }
+    /// What the sheet shows behind its content where its glass doesn't; see
+    /// `SheetBackground`. `FloatingSheetContainer` applies it to every sheet.
+    var sheetBackground: SheetBackground { get }
+    /// Returns `true` when opening `self` should replace an existing `other`
+    /// entry in the stacked pile rather than stacking a second copy alongside it.
+    func isSameSingletonKind(as other: Self) -> Bool
+}
+
+nonisolated extension SheetRouteable {
+    func isSameSingletonKind(as other: Self) -> Bool { false }
+}
+
+/// A panel sheet's background where its Liquid Glass doesn't show (dark mode, and
+/// before iOS 26; see `ColorScheme.showsSheetGlass`). Over the dark map a sheet's
+/// glass washes out, so every sheet gets one of these unless it draws its own.
+nonisolated enum SheetBackground: Hashable {
+    /// `systemGroupedBackground`, for the list and index sheets; see
+    /// `searchSheetBackground()`.
+    case grouped
+    /// `systemBackground`: a sheet's own default before iOS 26, for the stop
+    /// sheet and the detail pages that don't sit on a grouped list.
+    case plain
+    /// The sheet's view sets its own background.
+    case custom
 }
 
 // MARK: - OnDemandPickerPayload
@@ -202,8 +226,8 @@ nonisolated enum AppSheetRoute: SheetRouteable {
     // The convertible, not just its trip ID: the trip page's view model fetches
     // with the vehicle and service date as well, which an ID can't supply.
     case tripDetails(TripConvertible, destinationStopID: StopID? = nil)
-    case routePicker
-    case currentTrip(route: Route)
+    /// Choose a Bus: the vehicles a trip suggestion found moving with the rider.
+    case tripSuggestions([TripSuggestionCandidate])
     case transitAlert(alertID: String)
     case rentalDetail(rentalID: VehicleRental.ID)
     case rentalCluster(memberIDs: [VehicleRental.ID])
@@ -215,6 +239,7 @@ nonisolated enum AppSheetRoute: SheetRouteable {
     case nearbyStops(coordinate: CLLocationCoordinate2D)
 
     case more
+    /// Pushed as a stacked sheet from Home's Settings row.
     case settings
     case mapSettings
 
@@ -243,7 +268,7 @@ nonisolated extension AppSheetRoute {
     var id: String {
         switch self {
         case .home, .search, .nearbyAll, .recentStopsAll, .bookmarksAll,
-             .routePicker, .more, .settings, .mapSettings:
+             .more, .settings, .mapSettings:
             return caseName
         case .stopDetails(let stopID, _):
             // Not the transfer context. A stop is one sheet however it was
@@ -276,8 +301,8 @@ nonisolated extension AppSheetRoute {
             // with a destination is distinguished from a bare trip.
             let destSuffix = destinationStopID.map { "-\($0)" } ?? ""
             return "\(caseName)-\(convertible.tripID)\(destSuffix)"
-        case .currentTrip(let route):
-            return "\(caseName)-\(route.id)"
+        case .tripSuggestions(let candidates):
+            return "\(caseName)-\(candidates.map(\.id).joined(separator: "_"))"
         case .transitAlert(let alertID):
             return "\(caseName)-\(alertID)"
         case .rentalDetail(let rentalID):
@@ -306,11 +331,47 @@ nonisolated extension AppSheetRoute {
     // MARK: Hashable / Equatable
 
     static func == (lhs: AppSheetRoute, rhs: AppSheetRoute) -> Bool {
-        return lhs.id == rhs.id
+        switch (lhs, rhs) {
+        case (.tripPlanner(let lhsRequest), .tripPlanner(let rhsRequest)):
+            // `.tripPlanner`'s `id` intentionally omits coordinates for analytics
+            // privacy, so route equality must compare the full request payload.
+            return lhsRequest == rhsRequest
+        default:
+            return lhs.id == rhs.id
+        }
     }
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(id)
+        if case .tripPlanner(let request) = self {
+            hasher.combine(request)
+        }
+    }
+
+    func isSameSingletonKind(as other: AppSheetRoute) -> Bool {
+        if case .tripPlanner = self, case .tripPlanner = other {
+            return true
+        }
+        return false
+    }
+}
+
+nonisolated extension AppSheetRoute {
+    /// Grouped for the sheets built on grouped lists; plain for the stop sheet and
+    /// the detail pages, whose look before iOS 26 is a sheet's default; the map
+    /// settings sheet draws its own. A new route has to pick one here.
+    var sheetBackground: SheetBackground {
+        switch self {
+        case .home, .search, .nearbyAll, .recentStopsAll, .bookmarksAll, .tripPlanner,
+             .searchResults, .routeStops, .nearbyStops, .more:
+            .grouped
+        case .stopDetails, .tripDetails, .tripSuggestions, .transitAlert, .rentalDetail,
+             .rentalCluster, .onDemandService, .onDemandPicker, .mapItem, .settings:
+            .plain
+        // `MapSheetView.mapSheetBackground()`.
+        case .mapSettings:
+            .custom
+        }
     }
 }
 
@@ -318,11 +379,11 @@ nonisolated extension AppSheetRoute {
     /// Detail destinations prefer the stacked layer so the base sheet peeks beneath.
     var prefersStacking: Bool {
         switch self {
-        case .stopDetails, .tripPlanner, .tripDetails, .currentTrip, .transitAlert, .more, .nearbyAll,
+        case .stopDetails, .tripPlanner, .tripDetails, .tripSuggestions, .transitAlert, .more, .nearbyAll,
              .recentStopsAll, .bookmarksAll, .settings, .mapSettings, .rentalDetail, .rentalCluster,
              .onDemandService, .onDemandPicker, .searchResults, .mapItem, .routeStops, .nearbyStops:
             return true
-        case .home, .search, .routePicker:
+        case .home, .search:
             return false
         }
     }
@@ -346,31 +407,25 @@ nonisolated extension AppSheetRoute {
     }
 
     /// The collapsed home sheet's height at the default text size: the estimate
-    /// for the first frame, before `HomeCollapsedDetent` measures the search row.
+    /// for the first frame, before `HomeCollapsedDetent` measures the header,
+    /// and the least the detent asks for.
     ///
-    /// The search row and the tab bar under it, and nothing else, so the
-    /// collapsed sheet reads as those two controls rather than as a list that got
-    /// cut off. A regular-width sheet has no tab bar yet (`HomeTabs.showsTabs`),
-    /// so its collapsed sheet shows the top of the list in that space.
-    static let homeCollapsedHeight: CGFloat = homeSearchRowHeight + homeTabBarHeight
+    /// The header itself (the search field over the Home / Recent / Bookmarks
+    /// tab bar, #1750) decides the collapsed height; it is laid out at its
+    /// standard padding and comes to about this. This is a floor, kept as a
+    /// safety net: a regular-width sheet has no tab bar, and its shorter header
+    /// leaves the top of the list showing under the field.
+    ///
+    /// Not less: this is about as short as iOS 26 will draw a floating sheet.
+    /// Once the system's own extra is given back, a detent under ~100pt (on an
+    /// iPhone 17 Pro) draws the sheet narrower and lifted off the bottom.
+    static let homeCollapsedHeight: CGFloat = 135
 
     /// The home sheet's smallest detent; see `HomeCollapsedDetent`.
     static var homeCollapsedDetent: PresentationDetent { .custom(HomeCollapsedDetent.self) }
 
-    /// `HomeTabBar`'s 54pt capsule and the padding under it: 11pt, about its side
-    /// margin, so it sits evenly in the sheet's rounded bottom.
-    ///
-    /// Not less: with it, the collapsed sheet is as short as iOS 26 will draw a
-    /// floating sheet. A few points shorter (a detent under ~100pt on an iPhone 17
-    /// Pro) and it draws the sheet narrower and lifted off the bottom instead.
-    static let homeTabBarHeight: CGFloat = 65
-
-    /// `HomeSheetView`'s search row at the default text size: a body-metrics
-    /// capsule (~50pt: one line of text plus its 14pt vertical padding, top and
-    /// bottom) under the row's own 16pt top padding and
-    /// `HomeTabs.searchRowBottomPadding` under it. An estimate for the first
-    /// frame: `HomeCollapsedDetent` fits the row as measured.
-    static let homeSearchRowHeight: CGFloat = 71
+    /// The stop sheet's smallest detent; see `StopCollapsedDetent`.
+    static var stopCollapsedDetent: PresentationDetent { .custom(StopCollapsedDetent.self) }
 
     /// Height of the trip planner's tip detent — a "peek" rung that leaves the
     /// map dominant when the panel is minimized. OTPKit's
@@ -423,11 +478,17 @@ nonisolated extension AppSheetRoute {
             // `.enabled(upThrough: .medium)`, which needs `.medium` in `detents`.
             // Without it UIKit has no detent at which to begin dimming, so the
             // sheet stays non-modal and every touch falls through to the map; that
-            // is why the `[.large]`-only routes above state `.disabled`.
+            // is why the `[.large]`-only routes above state `.disabled`. The
+            // collapsed detent sits below `.medium`, so the map stays usable there.
+            //
+            // A swipe down stops at the collapsed detent rather than closing the
+            // sheet, so a rider dragging for more map, or scrolling the arrivals
+            // past the top, doesn't lose the stop. Only Close dismisses it, and
+            // Close pops the route through the coordinator itself (#1751).
             return SheetDetentConfiguration(
-                detents: [.medium, .large],
+                detents: [AppSheetRoute.stopCollapsedDetent, .medium, .large],
                 initialDetent: .medium,
-                isDismissDisabled: false
+                isDismissDisabled: true
             )
         case .tripPlanner:
             // Opens at `.medium`: planning a trip is a map task, and the origin and
@@ -450,10 +511,18 @@ nonisolated extension AppSheetRoute {
                 initialDetent: .medium,
                 isDismissDisabled: false
             )
-        case .routePicker, .currentTrip, .transitAlert, .more, .settings:
+        case .transitAlert, .more, .settings:
             return SheetDetentConfiguration(
                 detents: [.medium, .large],
                 initialDetent: .large,
+                isDismissDisabled: false
+            )
+        case .tripSuggestions:
+            // `.medium`: the list is two or three rows, and the map above shows
+            // the buses it names.
+            return SheetDetentConfiguration(
+                detents: [.medium, .large],
+                initialDetent: .medium,
                 isDismissDisabled: false
             )
         case .rentalDetail, .rentalCluster:

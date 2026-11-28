@@ -4,9 +4,6 @@
 /* Progress text */
 "arrivals.loading" = "正在載入離站班次…";
 
-/* Arrivals cannot load without a region */
-"arrivals.no_service" = "尚未選擇大眾運輸區域。";
-
 /* VoiceOver: route, headsign, time until departure */
 "arrivals.row.a11y_fmt" = "%1$@ 往 %2$@，%3$@";
 
@@ -21,9 +18,6 @@
 
 /* Progress text */
 "nearby.locating" = "正在尋找您的位置…";
-
-/* Shown when a location fix fails or times out */
-"nearby.location_failed" = "無法找到您的位置。請再試一次。";
 
 /* Shown when location is denied or restricted */
 "nearby.location_denied" = "位置取用已關閉。查看附近站牌需要您的位置。";
@@ -63,3 +57,12 @@
 
 /* Loading indicator text while bookmarks load */
 "bookmarks.loading" = "正在載入書籤…";
+
+/* Warning shown when nearby departures could not be refreshed and may be out of date */
+"nearby.stale" = "此資料可能已過期。";
+
+/* %@ is the time the departure was saved, e.g. 8:42 AM */
+"bookmarks.offline_saved_fmt" = "離線，儲存於 %@";
+
+/* The saved departures have left; the time is from the saved timetable */
+"bookmarks.offline_timetable" = "離線，依時刻表";

@@ -51,6 +51,7 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
         title = Strings.bookmarksTabTitle
         tabBarItem.image = Icons.bookmarksTabIcon
         tabBarItem.selectedImage = Icons.bookmarksSelectedTabIcon
+        tabBarItem.accessibilityIdentifier = "tab_bookmarks"
 
         navigationItem.leftBarButtonItem = UIBarButtonItem(title: OBALoc("bookmarks_controller.groups_button_title", value: "Edit", comment: "Groups button title in Bookmarks controller"), style: .plain, target: self, action: #selector(manageGroups))
     }
@@ -134,7 +135,7 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
             },
             togglePin: { [weak self] bookmark in
                 guard let self else { return }
-                self.application.userDataStore.setPinned(!bookmark.isPinned, for: bookmark)
+                self.bookmarkActions.togglePin(for: bookmark)
             },
             liveActivitiesEnabled: { ActivityAuthorizationInfo().areActivitiesEnabled },
             refresh: { [weak self] in
@@ -191,7 +192,7 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
     /// bookmarks, so it must not be the only thing that refreshes the widget.
     func reloadWidget() {
         Logger.info("Reloading the widget")
-        WidgetCenter.shared.reloadTimelines(ofKind: BookmarkWidgetRefresher.widgetKind)
+        BookmarkWidgetRefresher.reloadAllTimelines()
     }
 
     // MARK: - Live Activity Management

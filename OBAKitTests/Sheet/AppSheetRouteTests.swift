@@ -34,7 +34,6 @@ final class AppSheetRouteTests {
         #expect(AppSheetRoute.nearbyAll.id == "nearbyAll")
         #expect(AppSheetRoute.recentStopsAll.id == "recentStopsAll")
         #expect(AppSheetRoute.bookmarksAll.id == "bookmarksAll")
-        #expect(AppSheetRoute.routePicker.id == "routePicker")
         #expect(AppSheetRoute.more.id == "more")
         #expect(AppSheetRoute.settings.id == "settings")
     }
@@ -42,8 +41,6 @@ final class AppSheetRouteTests {
     @Test func `Id embeds associated values`() throws {
         #expect(AppSheetRoute.stopDetails(stopID: "1_75403").id == "stopDetails-1_75403")
         #expect(try tripRoute(tripID: "trip_42").id == "tripDetails-trip_42")
-        let route = try Fixtures.createRoute(id: "route_8")
-        #expect(AppSheetRoute.currentTrip(route: route).id == "currentTrip-route_8")
         #expect(AppSheetRoute.transitAlert(alertID: "alert_99").id == "transitAlert-alert_99")
     }
 
@@ -72,8 +69,8 @@ final class AppSheetRouteTests {
         #expect(withContext.hashValue == plain.hashValue)
     }
 
-    /// `CurrentTripView` hands over a freshly fetched arrival on every refresh, and
-    /// a rider can reach the same trip from a different stop's row. Both have to
+    /// A refresh hands over a freshly fetched arrival, and a rider can reach the
+    /// same trip from a different stop's row. Both have to
     /// produce the route already on screen, or a repeat push can't be recognized.
     @Test func `Trip details id is stable across arrivals for the same trip`() throws {
         let first = try tripRoute(tripID: "1_18196913", stopID: "stop_1")
@@ -90,7 +87,7 @@ final class AppSheetRouteTests {
         #expect(a.id != b.id)
     }
 
-    /// My Trip carries an arrival and a vehicle tap carries a vehicle status. The
+    /// A trip suggestion carries an arrival and a vehicle tap carries a vehicle status. The
     /// identity is the trip's, so the same trip opened either way is one route.
     @Test func `Trip details id is the trip's whichever model carried it`() throws {
         let vehicle = try Fixtures.loadRESTAPIPayload(type: VehicleStatus.self, fileName: "api_where_vehicle_1_4351.json")
@@ -114,15 +111,12 @@ final class AppSheetRouteTests {
     @Test func `Prefers stacking base layer routes`() {
         #expect(AppSheetRoute.home.prefersStacking == false)
         #expect(AppSheetRoute.search.prefersStacking == false)
-        #expect(AppSheetRoute.routePicker.prefersStacking == false)
     }
 
     @Test func `Prefers stacking stacked layer routes`() throws {
         #expect(AppSheetRoute.stopDetails(stopID: "1").prefersStacking == true)
         #expect(AppSheetRoute.tripPlanner(TripPlannerRequest()).prefersStacking == true)
         #expect(try tripRoute().prefersStacking == true)
-        let route = try Fixtures.createRoute(id: "r")
-        #expect(AppSheetRoute.currentTrip(route: route).prefersStacking == true)
         #expect(AppSheetRoute.transitAlert(alertID: "a").prefersStacking == true)
         #expect(AppSheetRoute.more.prefersStacking == true)
         #expect(AppSheetRoute.nearbyAll.prefersStacking == true)
@@ -175,9 +169,8 @@ final class AppSheetRouteTests {
     /// cover. The map stays interactive up through `.medium`, as it does under a trip.
     @Test func `Stop details opens at medium over the panel's map`() {
         let config = AppSheetRoute.stopDetails(stopID: "1").detentConfiguration
-        #expect(config.detents == [.medium, .large])
+        #expect(config.detents == [AppSheetRoute.stopCollapsedDetent, .medium, .large])
         #expect(config.initialDetent == .medium)
-        #expect(config.isDismissDisabled == false)
         #expect(config.fullScreenDetent == nil)
         // Not `Equatable`; the descriptions differ for `.disabled`, which is what
         // left the map untouchable behind this sheet before.
@@ -185,6 +178,16 @@ final class AppSheetRouteTests {
             == String(describing: PresentationBackgroundInteraction.enabled(upThrough: .medium)))
         #expect(String(describing: config.backgroundInteraction)
             != String(describing: PresentationBackgroundInteraction.disabled))
+    }
+
+    /// A swipe down collapses the stop sheet rather than closing it; only its
+    /// Close button closes it (#1751). The collapsed detent is the measured
+    /// `StopCollapsedDetent`, so the rider gets the map back without losing the stop.
+    @Test func `Stop details collapses rather than dismissing`() {
+        let config = AppSheetRoute.stopDetails(stopID: "1").detentConfiguration
+        #expect(config.isDismissDisabled == true)
+        #expect(config.detents.contains(.custom(StopCollapsedDetent.self)))
+        #expect(AppSheetRoute.stopCollapsedDetent == .custom(StopCollapsedDetent.self))
     }
 
     /// Opens at `.medium`, not `.large`: the planner draws its route on the map behind
@@ -210,10 +213,7 @@ final class AppSheetRouteTests {
     }
 
     @Test func `Stacked detail routes share large start and allow dismiss`() throws {
-        let currentTripRoute = try Fixtures.createRoute(id: "r")
         let routes: [AppSheetRoute] = [
-            .routePicker,
-            .currentTrip(route: currentTripRoute),
             .transitAlert(alertID: "a"),
             .more,
             .settings
@@ -228,15 +228,49 @@ final class AppSheetRouteTests {
         }
     }
 
+    // MARK: - Sheet background
+
+    /// Detail pages get a sheet's default background before iOS 26, `systemBackground`,
+    /// so nothing changes there or in light mode; in dark mode on iOS 26 it is what
+    /// keeps the map's glass from washing them out.
+    @Test func `Detail pages get the plain background`() throws {
+        let routes: [AppSheetRoute] = [
+            .stopDetails(stopID: "1"), try tripRoute(),
+            .transitAlert(alertID: "a"), .rentalDetail(rentalID: "bike_7"), .rentalCluster(memberIDs: ["bike_7", "bike_8"]),
+            .mapItem(MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3)))),
+            .settings
+        ]
+        for route in routes {
+            #expect(route.sheetBackground == .plain, "\(route.id)")
+        }
+    }
+
+    /// The sheets built on grouped lists.
+    @Test func `List and index sheets get the grouped background`() {
+        for route: AppSheetRoute in [.home, .search, .nearbyAll, .recentStopsAll, .bookmarksAll, .tripPlanner(TripPlannerRequest()), .more] {
+            #expect(route.sheetBackground == .grouped, "\(route.id)")
+        }
+    }
+
+    /// `MapSheetView.mapSheetBackground()` draws its own.
+    @Test func `Map settings draws its own background`() {
+        #expect(AppSheetRoute.mapSettings.sheetBackground == .custom)
+    }
+
+    @Test func `Each background has its colour`() {
+        #expect(SheetBackground.grouped.opaqueColor == .searchSheetBackground)
+        #expect(SheetBackground.plain.opaqueColor == Color(uiColor: .systemBackground))
+        #expect(SheetBackground.custom.opaqueColor == nil)
+    }
+
     @Test func `All routes show drag indicator`() throws {
         // No route currently opts out of the drag indicator; this guards against
         // an accidental flip when adding a new case.
-        let currentTripRoute = try Fixtures.createRoute(id: "r")
         let trip = try tripRoute()
         let routes: [AppSheetRoute] = [
             .home, .search, .nearbyAll, .recentStopsAll, .bookmarksAll,
             .stopDetails(stopID: "1"), .tripPlanner(TripPlannerRequest()), trip,
-            .routePicker, .currentTrip(route: currentTripRoute), .transitAlert(alertID: "a"),
+            .transitAlert(alertID: "a"),
             .more, .settings
         ]
         for route in routes {
@@ -248,10 +282,10 @@ final class AppSheetRouteTests {
         #expect(AppSheetRoute.largeDetent == .fraction(0.99))
     }
 
-    @Test func `Home collapsed height estimate is the search row and the tab bar`() {
-        // The first-frame estimate, before the search row is measured; see
+    @Test func `Home collapsed height estimate is the search row and the chips`() {
+        // The first-frame estimate, before the header is measured; see
         // `HomeTabsTests`.
-        #expect(AppSheetRoute.homeCollapsedHeight == 136)
+        #expect(AppSheetRoute.homeCollapsedHeight == 135)
     }
 
     // MARK: - SheetDetentConfiguration defaults
@@ -300,17 +334,13 @@ final class AppSheetRouteTests {
 
     @Test func `Equality different associated values are not equal`() throws {
         #expect(AppSheetRoute.stopDetails(stopID: "1_1") != AppSheetRoute.stopDetails(stopID: "1_2"))
-        let route1 = try Fixtures.createRoute(id: "r1")
-        let route2 = try Fixtures.createRoute(id: "r2")
-        #expect(AppSheetRoute.currentTrip(route: route1) != AppSheetRoute.currentTrip(route: route2))
+        #expect(AppSheetRoute.tripSuggestions([suggestionCandidate("a")]) != AppSheetRoute.tripSuggestions([suggestionCandidate("b")]))
     }
 
     @Test func `Hash consistency for value equal routes`() throws {
-        let route1 = try Fixtures.createRoute(id: "r1")
-        let route2 = try Fixtures.createRoute(id: "r1")
-        let sheetRoute1 = AppSheetRoute.currentTrip(route: route1)
-        let sheetRoute2 = AppSheetRoute.currentTrip(route: route2)
-        // Two routes with the same ID should hash to the same value
+        let sheetRoute1 = AppSheetRoute.tripSuggestions([suggestionCandidate("r1")])
+        let sheetRoute2 = AppSheetRoute.tripSuggestions([suggestionCandidate("r1")])
+        // Two separately built candidates for the same vehicle should hash to the same value
         #expect(sheetRoute1.hashValue == sheetRoute2.hashValue)
     }
 
@@ -389,8 +419,8 @@ final class AppSheetRouteTests {
     }
 
     /// Stacked so the home sheet peeks beneath, matching every other detail
-    /// destination — and because `SheetCoordinator.push` preconditions that a
-    /// stacked route allows interactive dismissal.
+    /// destination. It has no Close of its own to fall back on, so it leaves
+    /// dismissal to the drag-down gesture.
     @Test func `Map settings route stacks and allows dismissal`() {
         #expect(AppSheetRoute.mapSettings.prefersStacking)
         #expect(AppSheetRoute.mapSettings.detentConfiguration.isDismissDisabled == false)
@@ -485,9 +515,9 @@ final class AppSheetRouteTests {
         #expect(config.initialDetent == .medium)
     }
 
-    /// `SheetCoordinator.push` preconditions on this for every stacked route: the OS
-    /// owns drag-down on that layer, and locking dismissal would leave
-    /// `stackedEntries` pointing at a sheet that is no longer on screen.
+    /// These sheets leave dismissal to the drag-down gesture, which
+    /// `truncateStacked` keeps in sync with `stackedEntries`; only a route with
+    /// its own Close, like the stop sheet, may lock it.
     @Test func `Stacked search routes allow interactive dismissal`() throws {
         let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 1, longitude: 2)))
         let stopsForRoute = try Fixtures.loadRESTAPIPayload(type: StopsForRoute.self, fileName: "stops_for_route_1_44.json")
@@ -499,6 +529,65 @@ final class AppSheetRouteTests {
         #expect(AppSheetRoute.nearbyStops(coordinate: CLLocationCoordinate2D(latitude: 1, longitude: 2)).detentConfiguration.isDismissDisabled == false)
     }
 
+    @Test func `Trip details id with destinationStopID includes destination suffix`() throws {
+        let bare = try tripRoute(tripID: "trip_42", stopID: "stop_1")
+        let withDest = AppSheetRoute.tripDetails(try Fixtures.tripConvertible(stopID: "stop_1", tripID: "trip_42"), destinationStopID: "dest_99")
+        #expect(bare.id == "tripDetails-trip_42")
+        #expect(withDest.id == "tripDetails-trip_42-dest_99")
+        #expect(bare.id != withDest.id)
+    }
+
+    @Test func `OnDemandService and OnDemandPicker embed service and payload identifiers`() throws {
+        let services = try Fixtures.loadRESTAPIPayload(
+            type: [OnDemandService].self,
+            fileName: "ondemand_services_for_agency_charlevoix.json"
+        )
+        let service = try #require(services.first)
+
+        let routeService = AppSheetRoute.onDemandService(service)
+        #expect(routeService.id == "onDemandService-\(service.id)")
+
+        let request = OnDemandPickerRequest(
+            matches: [],
+            scope: .insideOnly,
+            source: .rider,
+            coordinate: CLLocationCoordinate2D(latitude: 45.3, longitude: -85.2)
+        )
+        let payload = OnDemandPickerPayload(request: request, locality: nil)
+        let routePicker = AppSheetRoute.onDemandPicker(payload)
+        #expect(routePicker.id == "onDemandPicker-\(payload.id)")
+    }
+
+    // MARK: - Stop Details Accessors
+
+    @Test func `isStopDetails identifies stop details routes`() {
+        let stop = AppSheetRoute.stopDetails(stopID: "1_75403")
+        #expect(stop.isStopDetails)
+
+        #expect(!AppSheetRoute.home.isStopDetails)
+        #expect(!AppSheetRoute.search.isStopDetails)
+    }
+
+    // MARK: - Trip suggestions
+
+    private func suggestionCandidate(_ id: String) -> TripSuggestionCandidate {
+        TripSuggestionCandidate(
+            id: id, tripID: "trip_\(id)", vehicleID: id, routeShortName: "10", headsign: nil,
+            routeType: .bus, agencyName: nil, routeColor: nil, routeTextColor: nil, serviceDate: nil,
+            sighting: VehicleSighting(coordinate: CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3), fixTime: Date(), heading: nil),
+            arrivalDeparture: nil
+        )
+    }
+
+    @Test func `Choose a Bus is a stacked medium sheet keyed on its vehicles`() {
+        let route = AppSheetRoute.tripSuggestions([suggestionCandidate("1_4521"), suggestionCandidate("1_3807")])
+        #expect(route.id == "tripSuggestions-1_4521_1_3807")
+        #expect(route.prefersStacking)
+        #expect(route.detentConfiguration.detents == [.medium, .large])
+        #expect(route.detentConfiguration.initialDetent == .medium)
+        #expect(route.sheetBackground == .plain)
+    }
+
     // MARK: - Exhaustiveness guard
 
     /// Adding a new `AppSheetRoute` case must fail to compile here, forcing
@@ -506,8 +595,8 @@ final class AppSheetRouteTests {
     private func exhaustivenessGuard(_ route: AppSheetRoute) {
         switch route {
         case .home, .search, .nearbyAll, .recentStopsAll, .bookmarksAll,
-             .stopDetails, .tripPlanner, .tripDetails, .routePicker,
-             .currentTrip, .transitAlert, .more, .settings, .mapSettings,
+             .stopDetails, .tripPlanner, .tripDetails,
+             .tripSuggestions, .transitAlert, .more, .settings, .mapSettings,
              .rentalDetail, .rentalCluster, .onDemandService, .onDemandPicker,
              .searchResults, .mapItem, .routeStops, .nearbyStops:
             break

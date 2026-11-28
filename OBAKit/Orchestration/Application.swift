@@ -150,27 +150,37 @@ public class Application: CoreApplication, PushServiceDelegate {
     private func openTrip(_ deepLink: ArrivalDepartureDeepLink, apiService: RESTAPIService) {
         Task(priority: .userInitiated) { @MainActor in
             ProgressHUD.show()
+            defer { ProgressHUD.dismiss() }
 
             do {
-                let arrDep = try await apiService.getTripArrivalDepartureAtStop(deepLink: deepLink).entry
-
-                // The rider may have switched regions while this loaded.
-                guard self.currentRegion?.regionIdentifier == deepLink.regionID else {
-                    Logger.warn("Dropping trip \(deepLink.tripID) because the selected region changed before it loaded.")
-                    ProgressHUD.dismiss()
-                    return
-                }
-
+                guard let trip = try await self.loadTrip(deepLink, apiService: apiService) else { return }
                 self.viewRouter.navigate(
-                    to: .tripDetails(TripConvertible(arrivalDeparture: arrDep), destinationStopID: deepLink.destinationStopID),
+                    to: .tripDetails(trip, destinationStopID: deepLink.destinationStopID),
                     popToRootFirst: false
                 )
             } catch {
                 await self.displayError(error)
             }
-
-            ProgressHUD.dismiss()
         }
+    }
+
+    /// The trip in `deepLink`, from the current region's server. `nil` without
+    /// an API service, or when the rider switched regions while it loaded: a
+    /// trip from the old server mustn't open.
+    @MainActor
+    func loadTrip(_ deepLink: ArrivalDepartureDeepLink) async throws -> TripConvertible? {
+        guard let apiService else { return nil }
+        return try await loadTrip(deepLink, apiService: apiService)
+    }
+
+    @MainActor
+    private func loadTrip(_ deepLink: ArrivalDepartureDeepLink, apiService: RESTAPIService) async throws -> TripConvertible? {
+        let arrival = try await apiService.getTripArrivalDepartureAtStop(deepLink: deepLink).entry
+        guard currentRegion?.regionIdentifier == deepLink.regionID else {
+            Logger.warn("Dropping trip \(deepLink.tripID) because the selected region changed before it loaded.")
+            return nil
+        }
+        return TripConvertible(arrivalDeparture: arrival)
     }
 
     /// The application delegate object.
@@ -219,7 +229,10 @@ public class Application: CoreApplication, PushServiceDelegate {
 
         resolvedRegionPersister = ResolvedRegionPersister(
             regionsService: regionsService,
-            store: ResolvedRegionStore(userDefaults: userDefaults)
+            store: ResolvedRegionStore(userDefaults: userDefaults),
+            onRegionIdentifierChanged: { [bookmarkWidgetRefresher] in
+                bookmarkWidgetRefresher.reloadBookmarkControls()
+            }
         )
 
         // Force the proximity alert manager now instead of leaving it to a first
@@ -358,7 +371,7 @@ public class Application: CoreApplication, PushServiceDelegate {
         },
         currentRegionIdentifierProvider: { [weak self] in self?.currentRegionIdentifier },
         errorReporter: { [weak self] error in
-            self?.analytics?.reportError?(error)
+            self?.reportError(error)
         }
     )
 
@@ -711,6 +724,24 @@ public class Application: CoreApplication, PushServiceDelegate {
                 self.queueOrOpenStop(destination)
             }
         }
+
+        // The Bookmark control's tap runs `OpenBookmarkControlIntent` in the
+        // app, which hands its stop over here the same way as Open Stop.
+        notificationCenter.addObserver(
+            forName: .bookmarkControlOpenRequested,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let self else { return }
+            guard let stopID = notification.userInfo?[BookmarkControlOpenRequest.stopIDUserInfoKey] as? StopID,
+                  let regionID = notification.userInfo?[BookmarkControlOpenRequest.regionIDUserInfoKey] as? Int else {
+                Logger.warn("Bookmark control request has no stop; nothing to open.")
+                return
+            }
+            MainActor.assumeIsolated {
+                self.queueOrOpenStop(AppLinksRouter.StopDestination(stopID: stopID, regionID: regionID))
+            }
+        }
     }
 
     @objc public func applicationWillResignActive(_ application: UIApplication) {
@@ -961,7 +992,7 @@ public class Application: CoreApplication, PushServiceDelegate {
         // description carries the full request URL, API key included.
         Logger.error("Error [\(report.reference)]: \(report.errorCode) \(report.requestURL?.absoluteString ?? "") \(report.summary)")
 
-        analytics?.reportError?(error)
+        reportError(error)
 
         guard let scene = delegate?.uiApplication?.errorToastTargetScene else {
             Logger.error("Error [\(report.reference)] not shown: no foreground window scene.")
@@ -981,6 +1012,15 @@ public class Application: CoreApplication, PushServiceDelegate {
     }
 
     private let errorPresenter = ErrorPresenter()
+
+    /// Sends `error` to analytics (Crashlytics), unless the rider turned error
+    /// reporting off: the same preference `DecodingErrorReporter`'s handler
+    /// checks. Failing request URLs go without their query, which holds the API
+    /// key and sometimes the rider's coordinates (#1710).
+    func reportError(_ error: Error) {
+        guard let analytics, analytics.reportingEnabled() else { return }
+        analytics.reportError?(ErrorReport.sanitizedForReporting(error))
+    }
 
     // Fixed for the life of the process; `modelName` reflects over `uname`.
     private static let systemVersion = UIDevice.current.systemVersion

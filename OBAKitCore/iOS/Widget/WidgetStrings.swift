@@ -43,6 +43,13 @@ public enum WidgetStrings {
         return String(format: fmt, locale: .current, minutes)
     }
 
+    /// Header label in place of `lastUpdated(at:)` while the departures shown are saved ones.
+    /// - Parameter time: An already-formatted clock time, e.g. "8:42 AM".
+    public static func offlineSaved(at time: String) -> String {
+        let fmt = OBALoc("widget.offline_saved_fmt", value: "Offline, saved %@", comment: "Home screen widget header when the device is offline and the departures shown are the last ones the widget saved. The placeholder is the time they were saved, e.g. 'Offline, saved 8:42 AM'.")
+        return String(format: fmt, time)
+    }
+
     /// Shown in place of rows when no bookmark is set to appear in the widget.
     public static var emptyState: String {
         OBALoc("widget.empty_state", value: "Turn on “Show in Today View widget” for a bookmark to see it here.", comment: "Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical.")
@@ -53,6 +60,29 @@ public enum WidgetStrings {
     public static func lastUpdated(at time: String) -> String {
         let fmt = OBALoc("widget.last_updated_fmt", value: "Last updated at %@", comment: "Widget header showing when departures were last fetched. %@ is a clock time such as 9:41 AM.")
         return String(format: fmt, time)
+    }
+
+    /// VoiceOver accessibility label for the widget pagination previous-page button.
+    public static var previousPage: String {
+        OBALoc("widget.pagination.previous_page", value: "Previous page", comment: "VoiceOver accessibility label for the button that shows the previous page of bookmarks in the home screen widget.")
+    }
+
+    /// VoiceOver accessibility label for the widget pagination next-page button.
+    public static var nextPage: String {
+        OBALoc("widget.pagination.next_page", value: "Next page", comment: "VoiceOver accessibility label for the button that shows the next page of bookmarks in the home screen widget.")
+    }
+
+    /// VoiceOver accessibility label for the widget pagination page indicator.
+    public static func pageIndicator(current: Int, total: Int) -> String {
+        let fmt = OBALoc("widget.pagination.page_indicator_fmt", value: "Page %d of %d", comment: "VoiceOver accessibility label for the current bookmark page in the home screen widget, e.g. 'Page 1 of 3'.")
+        return String(format: fmt, locale: .current, current, total)
+    }
+
+    // MARK: - Bookmark control
+
+    /// The control's label before a bookmark is picked for it, or after it was deleted.
+    public static var controlChooseBookmark: String {
+        OBALoc("widget.control.choose_bookmark", value: "Choose Bookmark", comment: "Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted.")
     }
 }
 

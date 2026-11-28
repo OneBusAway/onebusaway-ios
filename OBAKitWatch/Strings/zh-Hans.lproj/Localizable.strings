@@ -4,9 +4,6 @@
 /* Progress text */
 "arrivals.loading" = "正在加载班次……";
 
-/* Arrivals cannot load without a region */
-"arrivals.no_service" = "未选择公交地区。";
-
 /* VoiceOver: route, headsign, time until departure */
 "arrivals.row.a11y_fmt" = "%1$@ 开往 %2$@，%3$@";
 
@@ -21,9 +18,6 @@
 
 /* Progress text */
 "nearby.locating" = "正在查找您的位置……";
-
-/* Shown when a location fix fails or times out */
-"nearby.location_failed" = "无法找到您的位置。请重试。";
 
 /* Shown when location is denied or restricted */
 "nearby.location_denied" = "位置访问已关闭。查看附近的车站需要您的位置。";
@@ -63,3 +57,12 @@
 
 /* Loading indicator text while bookmarks load */
 "bookmarks.loading" = "正在加载书签……";
+
+/* Warning shown when nearby departures could not be refreshed and may be out of date */
+"nearby.stale" = "此数据可能已过期。";
+
+/* %@ is the time the departure was saved, e.g. 8:42 AM */
+"bookmarks.offline_saved_fmt" = "离线，保存于 %@";
+
+/* The saved departures have left; the time is from the saved timetable */
+"bookmarks.offline_timetable" = "离线，按时刻表";

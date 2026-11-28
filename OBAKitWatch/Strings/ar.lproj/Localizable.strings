@@ -4,9 +4,6 @@
 /* Progress text */
 "arrivals.loading" = "جارٍ تحميل المغادرات…";
 
-/* Arrivals cannot load without a region */
-"arrivals.no_service" = "لم يتم اختيار منطقة نقل.";
-
 /* VoiceOver: route, headsign, time until departure */
 "arrivals.row.a11y_fmt" = "%1$@ إلى %2$@، %3$@";
 
@@ -21,9 +18,6 @@
 
 /* Progress text */
 "nearby.locating" = "جارٍ تحديد موقعك…";
-
-/* Shown when a location fix fails or times out */
-"nearby.location_failed" = "تعذّر تحديد موقعك. حاول مرة أخرى.";
 
 /* Shown when location is denied or restricted */
 "nearby.location_denied" = "الوصول إلى الموقع متوقف. تحتاج المواقف القريبة إلى معرفة موقعك.";
@@ -63,3 +57,12 @@
 
 /* Loading indicator text while bookmarks load */
 "bookmarks.loading" = "جارٍ تحميل الإشارات المرجعية…";
+
+/* Warning shown when nearby departures could not be refreshed and may be out of date */
+"nearby.stale" = "قد تكون هذه البيانات غير حديثة.";
+
+/* %@ is the time the departure was saved, e.g. 8:42 AM */
+"bookmarks.offline_saved_fmt" = "غير متصل، محفوظ في %@";
+
+/* The saved departures have left; the time is from the saved timetable */
+"bookmarks.offline_timetable" = "غير متصل، أوقات الجدول";

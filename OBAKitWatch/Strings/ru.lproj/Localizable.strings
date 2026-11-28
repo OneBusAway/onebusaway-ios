@@ -4,9 +4,6 @@
 /* Progress text */
 "arrivals.loading" = "Загрузка отправлений…";
 
-/* Arrivals cannot load without a region */
-"arrivals.no_service" = "Транспортный регион не выбран.";
-
 /* VoiceOver: route, headsign, time until departure */
 "arrivals.row.a11y_fmt" = "%1$@ до %2$@, %3$@";
 
@@ -21,9 +18,6 @@
 
 /* Progress text */
 "nearby.locating" = "Определение вашего местоположения…";
-
-/* Shown when a location fix fails or times out */
-"nearby.location_failed" = "Не удалось определить ваше местоположение. Попробуйте ещё раз.";
 
 /* Shown when location is denied or restricted */
 "nearby.location_denied" = "Доступ к геопозиции отключён. Чтобы показать остановки рядом, нужно ваше местоположение.";
@@ -63,3 +57,12 @@
 
 /* Loading indicator text while bookmarks load */
 "bookmarks.loading" = "Загрузка закладок…";
+
+/* Warning shown when nearby departures could not be refreshed and may be out of date */
+"nearby.stale" = "Эти данные могут быть устаревшими.";
+
+/* %@ is the time the departure was saved, e.g. 8:42 AM */
+"bookmarks.offline_saved_fmt" = "Нет сети, сохранено в %@";
+
+/* The saved departures have left; the time is from the saved timetable */
+"bookmarks.offline_timetable" = "Нет сети, время по расписанию";

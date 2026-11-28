@@ -38,6 +38,11 @@ struct StopDeparturesBuilder {
     @Binding var donationHidden: Bool
     @Binding var pastCollapsed: Bool
 
+    /// Whether the stale-arrivals notice repeats the "Updated: …" line. The
+    /// map sheet has no other freshness on screen; the pushed page shows it in
+    /// its header and toolbar already.
+    var showsFreshnessInStaleNotice = false
+
     /// - Parameter walkTime: passed in rather than re-read off the view model,
     ///   so the header chip, the chronological partition and the walk divider
     ///   all render one snapshot of a value that moves with the user's location.
@@ -55,16 +60,18 @@ struct StopDeparturesBuilder {
             // so there's no snapshot-consistency reason to thread it through
             // the caller too.
             isBikeMode: viewModel.isBikeModeEnabled,
+            pillDirections: navigation.pillDirections,
             minutesAfter: viewModel.minutesAfter,
             isBrokenBookmark: viewModel.isBrokenBookmark,
             errorText: viewModel.operationErrorMessage,
+            staleNoticeStatusText: showsFreshnessInStaleNotice && !viewModel.statusText.isEmpty ? viewModel.statusText : nil,
             showsDonation: content.hasLoadedArrivals && viewModel.shouldRequestDonations && !donationHidden,
             isLoadMoreExhausted: viewModel.isLoadMoreExhausted,
             isLoading: viewModel.isLoading,
             pastCollapsed: pastCollapsed,
             expandedRouteID: expandedRouteID,
             highlightedTripID: TransferTripHighlight.tripID(from: viewModel.transferContext),
-            statusProvider: { DepartureStatus(arrivalDeparture: $0) },
+            statusProvider: statusProvider,
             alarmLookup: { viewModel.alarm(for: $0) },
             alarmLeadTime: { viewModel.alarmLeadTimeMinutes($0) },
             canAlarm: { viewModel.canCreateAlarm(for: $0) },
@@ -140,6 +147,13 @@ struct StopDeparturesBuilder {
     }
 
     // MARK: - Row plumbing
+
+    /// A saved prediction is no longer live, so offline rows don't get the
+    /// real-time treatment, as on the bookmark cards.
+    var statusProvider: (ArrivalDeparture) -> DepartureStatus {
+        guard viewModel.savedArrivals != nil else { return { DepartureStatus(arrivalDeparture: $0) } }
+        return { _ in DepartureStatus(isRealTime: false, scheduleStatus: .unknown, deviationMinutes: 0) }
+    }
 
     func makeActions(for departure: ArrivalDeparture) -> DepartureRowActions {
         DepartureRowActions(

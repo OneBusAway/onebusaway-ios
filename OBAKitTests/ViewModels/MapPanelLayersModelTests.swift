@@ -12,6 +12,7 @@ import CoreLocation
 import Foundation
 import MapKit
 import Testing
+import UIKit
 import OTPKit
 @testable import OBAKit
 @testable import OBAKitCore
@@ -23,8 +24,8 @@ import OTPKit
 @Suite(.serialized)
 final class MapPanelLayersModelTests: OBATestCase {
 
-    private var application: Application!
-    private var model: MapPanelLayersModel!
+    var application: Application!
+    var model: MapPanelLayersModel!
 
     override init() async throws {
         try await super.init()
@@ -71,10 +72,10 @@ final class MapPanelLayersModelTests: OBATestCase {
     /// has to move with the toggles.
     @Test func `Badge count follows enabled layers`() {
         let initial = model.enabledLayerCount
-        #expect(initial == 3)
+        #expect(initial == 2)
 
         application.mapRegionManager.setMapLayerEnabled(false, id: StopsMapLayer.layerID)
-        #expect(model.enabledLayerCount == 2)
+        #expect(model.enabledLayerCount == 1)
     }
 
     /// Reset restores stops on and points of interest on in one write; the model
@@ -87,6 +88,268 @@ final class MapPanelLayersModelTests: OBATestCase {
 
         #expect(model.isStopsLayerEnabled)
         #expect(model.showsPointsOfInterest)
+    }
+
+    // MARK: - Pure Visibility State Decisions
+
+    @Test func `Default layer visibility state reflects descriptors without side effects`() {
+        let stops = MapLayerDescriptor(id: "stops", isEnabledByDefault: true)
+        let bikes = MapLayerDescriptor(id: "bikes", isEnabledByDefault: true)
+        let scooters = MapLayerDescriptor(id: "scooters", isEnabledByDefault: false)
+
+        var state = MapLayerVisibilityState()
+        state.register(layer: stops)
+        state.register(layer: bikes)
+        state.register(layer: scooters)
+
+        #expect(state.isEnabled(id: "stops"))
+        #expect(state.isEnabled(id: "bikes"))
+        #expect(!state.isEnabled(id: "scooters"))
+        #expect(state.isLayerVisible(id: "stops"))
+        #expect(state.isLayerVisible(id: "bikes"))
+        #expect(!state.isLayerVisible(id: "scooters"))
+        #expect(state.enabledLayerCount == 2)
+        #expect(!state.differsFromDefaults)
+    }
+
+    @Test func `Persisted layer state overrides default selection`() {
+        let stops = MapLayerDescriptor(id: "stops", isEnabledByDefault: true)
+        let bikes = MapLayerDescriptor(id: "bikes", isEnabledByDefault: true)
+        let scooters = MapLayerDescriptor(id: "scooters", isEnabledByDefault: false)
+
+        var state = MapLayerVisibilityState()
+        state.register(layer: stops, persistedEnabled: false)
+        state.register(layer: bikes, persistedEnabled: false)
+        state.register(layer: scooters, persistedEnabled: true)
+
+        #expect(!state.isEnabled(id: "stops"))
+        #expect(!state.isEnabled(id: "bikes"))
+        #expect(state.isEnabled(id: "scooters"))
+        #expect(state.enabledLayerCount == 1)
+        #expect(state.differsFromDefaults)
+    }
+
+    @Test func `Unavailable and unsupported layer visibility transitions`() {
+        let stops = MapLayerDescriptor(id: "stops", isEnabledByDefault: true, availability: .available)
+        var bikes = MapLayerDescriptor(id: "bikes", isEnabledByDefault: false, availability: .unavailable(reason: "No bikes available"))
+        let flex = MapLayerDescriptor(id: "flex", isEnabledByDefault: true, availability: .unsupported)
+
+        var state = MapLayerVisibilityState()
+        state.register(layer: stops)
+        state.register(layer: bikes)
+        state.register(layer: flex)
+
+        // Unsupported layers never count toward toolbar badge or visible layers
+        #expect(!state.isLayerVisible(id: "flex"))
+        #expect(!state.canToggle(id: "flex"))
+        let setFlex = state.setEnabled(true, id: "flex")
+        #expect(!setFlex)
+        #expect(state.enabledLayerCount == 1)
+
+        // Unavailable layer cannot be toggled on
+        #expect(!state.canToggle(id: "bikes"))
+
+        // If an already-enabled layer becomes unavailable, it can be toggled off
+        bikes.availability = .available
+        state.register(layer: bikes, persistedEnabled: true)
+        #expect(state.isEnabled(id: "bikes"))
+        state.updateAvailability(.unavailable(reason: "Feed interrupted"), id: "bikes")
+
+        #expect(state.canToggle(id: "bikes"))
+        let turnedOff = state.setEnabled(false, id: "bikes")
+        #expect(turnedOff)
+        #expect(!state.isEnabled(id: "bikes"))
+        // Once off, it cannot be toggled back on while unavailable
+        #expect(!state.canToggle(id: "bikes"))
+    }
+
+    @Test func `Repeated selection states behave deterministically and idempotently`() {
+        let stops = MapLayerDescriptor(id: "stops", isEnabledByDefault: true)
+        var state = MapLayerVisibilityState()
+        state.register(layer: stops)
+
+        #expect(state.isEnabled(id: "stops"))
+
+        // Repeated selection changes alternate cleanly
+        let t1 = state.setEnabled(false, id: "stops")
+        #expect(t1)
+        #expect(!state.isEnabled(id: "stops"))
+        let t2 = state.setEnabled(true, id: "stops")
+        #expect(t2)
+        #expect(state.isEnabled(id: "stops"))
+        let t3 = state.setEnabled(false, id: "stops")
+        #expect(t3)
+        #expect(!state.isEnabled(id: "stops"))
+
+        // Explicit setEnabled is idempotent
+        let setFalseAgain = state.setEnabled(false, id: "stops")
+        #expect(!setFalseAgain)
+        let setTrue = state.setEnabled(true, id: "stops")
+        #expect(setTrue)
+        let setTrueAgain = state.setEnabled(true, id: "stops")
+        #expect(!setTrueAgain)
+        #expect(state.isEnabled(id: "stops"))
+    }
+
+    @Test func `One pure state drives toolbar layer count and reset selection`() {
+        let stops = MapLayerDescriptor(id: "stops", isEnabledByDefault: true)
+        let bikes = MapLayerDescriptor(id: "bikes", isEnabledByDefault: true)
+        var state = MapLayerVisibilityState()
+        state.register(layer: stops)
+        state.register(layer: bikes)
+
+        #expect(state.enabledLayerCount == 2)
+        #expect(!state.differsFromDefaults)
+
+        state.setEnabled(false, id: "stops")
+        state.showsPointsOfInterest = false
+        state.rentalRangeFilter = RentalRangeFilter(minimumRangeMeters: 5000)
+
+        #expect(state.enabledLayerCount == 1)
+        #expect(state.differsFromDefaults)
+
+        let didReset = state.resetSelection(id: "stops")
+        #expect(didReset)
+        state.showsPointsOfInterest = true
+        state.rentalRangeFilter = .any
+
+        #expect(state.enabledLayerCount == 2)
+        #expect(state.isEnabled(id: "stops"))
+        #expect(state.isEnabled(id: "bikes"))
+        #expect(state.showsPointsOfInterest)
+        #expect(state.rentalRangeFilter == .any)
+        #expect(!state.differsFromDefaults)
+    }
+
+    @Test func `MapPanelLayersModel publishes pure visibility state synchronized with manager`() {
+        #expect(model.enabledLayerCount == 2)
+        #expect(model.visibilityState.enabledLayerCount == 2)
+        #expect(model.showsPointsOfInterest == true)
+        #expect(model.visibilityState.showsPointsOfInterest == true)
+        #expect(model.isStopsLayerEnabled == true)
+        #expect(model.visibilityState.isEnabled(id: StopsMapLayer.layerID) == true)
+
+        application.mapRegionManager.setMapLayerEnabled(false, id: StopsMapLayer.layerID)
+
+        #expect(model.enabledLayerCount == 1)
+        #expect(model.visibilityState.enabledLayerCount == 1)
+        #expect(model.isStopsLayerEnabled == false)
+        #expect(model.visibilityState.isEnabled(id: StopsMapLayer.layerID) == false)
+    }
+
+    @Test func `Removing a layer removes it from enabled layer IDs and visibility`() {
+        let stops = MapLayerDescriptor(id: "stops", isEnabledByDefault: true)
+        var state = MapLayerVisibilityState()
+        state.register(layer: stops)
+        #expect(state.isEnabled(id: "stops"))
+        #expect(state.enabledLayerIDs.contains("stops"))
+        #expect(state.isLayerVisible(id: "stops"))
+
+        state.remove(id: "stops")
+        #expect(!state.isEnabled(id: "stops"))
+        #expect(!state.enabledLayerIDs.contains("stops"))
+        #expect(state.isLayerVisible(id: "stops"))
+        #expect(state.enabledLayerCount == 0)
+
+        let bikes = MapLayerDescriptor(id: "bikes", isEnabledByDefault: true)
+        state.register(layer: bikes)
+        #expect(state.isEnabled(id: "bikes"))
+        #expect(state.enabledLayerIDs.contains("bikes"))
+        state.remove(id: "bikes")
+        #expect(!state.isEnabled(id: "bikes"))
+        #expect(!state.enabledLayerIDs.contains("bikes"))
+        #expect(!state.isLayerVisible(id: "bikes"))
+    }
+
+    @Test func `Unregistered stops layer renders stops by default and agrees with isStopsLayerEnabled`() {
+        let state = MapLayerVisibilityState()
+        #expect(state.isStopsLayerEnabled)
+        #expect(state.isLayerVisible(id: StopsMapLayer.layerID))
+
+        var registered = MapLayerVisibilityState()
+        registered.register(layer: MapLayerDescriptor(id: StopsMapLayer.layerID, isEnabledByDefault: true))
+        #expect(registered.isStopsLayerEnabled)
+        #expect(registered.isLayerVisible(id: StopsMapLayer.layerID))
+
+        registered.setEnabled(false, id: StopsMapLayer.layerID)
+        #expect(!registered.isStopsLayerEnabled)
+        #expect(!registered.isLayerVisible(id: StopsMapLayer.layerID))
+    }
+
+    @Test func `differsFromDefaults ignores rentalRangeFilter when no otherModes layers registered`() {
+        var state = MapLayerVisibilityState()
+        let transit = MapLayerDescriptor(id: "transit_layer", group: .transit, isEnabledByDefault: true)
+        state.register(layer: transit)
+
+        #expect(!state.differsFromDefaults)
+
+        // Non-default range filter when only transit group layers exist does not trigger differsFromDefaults
+        state.rentalRangeFilter = RentalRangeFilter(minimumRangeMeters: 3000)
+        #expect(!state.differsFromDefaults)
+
+        // Once an otherModes layer is registered, range filter change triggers differsFromDefaults
+        let rental = MapLayerDescriptor(id: "rental_bikes", group: .otherModes, isEnabledByDefault: true)
+        state.register(layer: rental)
+        #expect(state.differsFromDefaults)
+
+        state.rentalRangeFilter = .any
+        #expect(!state.differsFromDefaults)
+    }
+
+    @Test func `resetSelection on unregistered layer returns false and preserves state`() {
+        var state = MapLayerVisibilityState()
+        let layer = MapLayerDescriptor(id: "known_layer", isEnabledByDefault: true)
+        state.register(layer: layer)
+
+        let didReset = state.resetSelection(id: "unknown_layer")
+        #expect(!didReset)
+        #expect(state.enabledLayerCount == 1)
+        #expect(state.isEnabled(id: "known_layer"))
+    }
+
+    @Test func `updateAvailability on unregistered layer is a no-op`() {
+        var state = MapLayerVisibilityState()
+        state.updateAvailability(.unavailable(reason: "Offline"), id: "unregistered")
+        #expect(state.layers["unregistered"] == nil)
+        #expect(!state.canToggle(id: "unregistered"))
+        #expect(!state.isLayerVisible(id: "unregistered"))
+    }
+
+    @Test func `MapRegionManager delegates selection and visibility rules to MapLayerVisibilityState`() {
+        let manager = application.mapRegionManager
+        #expect(manager.isStopsLayerEnabled == true)
+        #expect(manager.visibilityState.isStopsLayerEnabled == true)
+        #expect(manager.enabledMapLayerCount == 2)
+        #expect(manager.visibilityState.enabledLayerCount == 2)
+        #expect(manager.mapLayersDifferFromDefaults == false)
+        #expect(manager.visibilityState.differsFromDefaults == false)
+
+        manager.setMapLayerEnabled(false, id: StopsMapLayer.layerID)
+        #expect(manager.isStopsLayerEnabled == false)
+        #expect(manager.visibilityState.isStopsLayerEnabled == false)
+        #expect(manager.enabledMapLayerCount == 1)
+        #expect(manager.visibilityState.enabledLayerCount == 1)
+        #expect(manager.mapLayersDifferFromDefaults == true)
+        #expect(manager.visibilityState.differsFromDefaults == true)
+
+        manager.resetMapLayersToDefaults()
+        #expect(manager.isStopsLayerEnabled == true)
+        #expect(manager.visibilityState.isStopsLayerEnabled == true)
+        #expect(manager.enabledMapLayerCount == 2)
+        #expect(manager.visibilityState.enabledLayerCount == 2)
+        #expect(manager.mapLayersDifferFromDefaults == false)
+        #expect(manager.visibilityState.differsFromDefaults == false)
+    }
+
+    @Test func `Reset reports analytics for changed layers`() throws {
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+        application.mapRegionManager.setMapLayerEnabled(false, id: StopsMapLayer.layerID)
+        let countBeforeReset = analytics.reportedEvents.count
+
+        application.mapRegionManager.resetMapLayersToDefaults()
+
+        let resetEvents = analytics.reportedEvents[countBeforeReset...]
+        #expect(resetEvents.contains { $0.label == AnalyticsLabels.mapLayerToggled && $0.value as? String == "\(StopsMapLayer.layerID):on" })
     }
 
     @Test func `Forwards the viewport to the layer pipeline`() {

@@ -11,41 +11,48 @@ import SwiftUI
 import Synchronization
 import OBAKitCore
 
-/// A tab of the home sheet on iPhone, where the panel lays its sheet out as Find
-/// My does: the tabs in a bar pinned to the bottom of the sheet, over the map.
+/// A tab of the home sheet on iPhone, in the tab bar under the search field
+/// (`HomeTabBar`), which shows at every detent, collapsed included (#1750).
 ///
-/// Home holds the search field and the nearby, recent and bookmarked previews the
-/// sheet had before; it stands in for the classic app's Map tab, since the map is
-/// always behind the sheet. Recent, Bookmarks and More are the classic app's tabs
-/// of the same names, with the same titles and icons.
+/// Home is the mixed view: bookmarks, what leaves nearby, recent stops and
+/// shortcuts. Recent and Bookmarks are its sections at full length, so a
+/// section's header and its tab lead to the same place. Nearby has no tab: its
+/// content is on Home, and its header stacks the full list. More, a tab of the
+/// classic app, is a row in Home's Settings and More section.
 enum HomeTab: CaseIterable, Hashable {
     case home
     case recent
     case bookmarks
-    case more
 
     var title: String {
         switch self {
         case .home:
-            OBALoc("home_sheet.tab.home", value: "Home", comment: "Title of the map panel's Home tab, which holds search and the nearby stops. It replaces the Map tab: the map is always behind the sheet.")
+            OBALoc("home_sheet.tab.home", value: "Home", comment: "Title of the first tab on the map panel's home sheet: the mixed view of the rider's bookmarks, departures from nearby stops, and recent stops. Short: it is one of three tabs, under an icon.")
         case .recent: Strings.recentTabTitle
         case .bookmarks: Strings.bookmarksTabTitle
-        case .more: Strings.moreTabTitle
         }
     }
 
-    /// Each has a `.fill` variant, which the bar draws for the selected tab.
+    /// Drawn above the title.
     var systemImage: String {
         switch self {
         case .home: "house"
-        case .recent: Icons.recentTabSymbolName
-        case .bookmarks: Icons.bookmarksTabSymbolName
-        case .more: Icons.moreTabSymbolName
+        case .recent: "clock"
+        case .bookmarks: "bookmark"
         }
     }
 
-    /// The tab a home section's header goes to, or `nil` for a section with none,
-    /// whose header still stacks its full list.
+    /// For UI tests, which can't match on the localized title.
+    var accessibilityIdentifier: String {
+        switch self {
+        case .home: "home_tab_home"
+        case .recent: "home_tab_recent"
+        case .bookmarks: "home_tab_bookmarks"
+        }
+    }
+
+    /// The tab a home section's header goes to, or `nil` for a route that is no
+    /// tab's index.
     init?(seeAll route: AppSheetRoute) {
         switch route {
         case .recentStopsAll: self = .recent
@@ -65,41 +72,61 @@ enum HomeTabs {
         horizontalSizeClass != .regular
     }
 
-    /// Less room than a row under the search field and Home shows no list there.
-    static let minimumListRoom: CGFloat = 44
+    /// Less room than a row under the tab bar and no tab shows its page there.
+    /// `nonisolated`, like `showsTabPages`, for `onGeometryChange`'s transform,
+    /// which runs off the main actor.
+    nonisolated static let minimumListRoom: CGFloat = 44
 
-    /// Whether Home shows its list under the search field, given the height of its
-    /// page above the tab bar.
+    /// Whether the tabs' pages show under the tab bar, given the height of the
+    /// pages' area.
     ///
-    /// Collapsed, the sheet is the search field over the bar. Whatever sliver the
-    /// system leaves between them, a list peeking through it reads as cut off.
-    /// Measured rather than read off the detent, so the list follows a drag rather
-    /// than appearing when it settles.
-    static func showsHomeList(showsTabs: Bool, pageHeight: CGFloat, searchRowHeight: CGFloat) -> Bool {
-        !showsTabs || pageHeight - searchRowHeight >= minimumListRoom
+    /// Collapsed, the sheet is the search field over the tab bar, whichever tab
+    /// is picked: the detent fits those two rows and no more, and every tab hides
+    /// its page. Whatever sliver the system leaves, a page peeking through it
+    /// reads as cut off. Measured rather than read off the detent, so the pages
+    /// follow a drag rather than appearing when it settles.
+    nonisolated static func showsTabPages(showsTabs: Bool, pageHeight: CGFloat) -> Bool {
+        !showsTabs || pageHeight >= minimumListRoom
     }
 
-    /// The gap between the search field and the tab bar on the collapsed sheet,
-    /// as it reads on screen.
-    static let searchToTabBarSpacing: CGFloat = 8
+    /// Whether a page's 30-second poll runs: only while the rider can see the page.
+    /// Not when a stacked sheet covers it, and not when the home sheet is collapsed
+    /// and the page is hidden (see `showsTabPages`).
+    static func shouldPoll(isOnScreen: Bool, isCovered: Bool, isCollapsed: Bool) -> Bool {
+        isOnScreen && !isCovered && !isCollapsed
+    }
 
-    /// The search row's bottom padding, which the collapsed detent fits exactly.
-    /// Less than `searchToTabBarSpacing`: the bar's glass capsule draws inside the
-    /// top of its frame, and the search field's fill inside the bottom of its row,
-    /// together about 3 pt (measured on iOS 26), so 5 pt between the frames reads
-    /// as 8 between the shapes.
-    static let searchRowBottomPadding: CGFloat = searchToTabBarSpacing - 3
+    /// Under the search field, over the tab bar.
+    nonisolated static let searchRowBottomPadding: CGFloat = 4
+
+    /// Above the search field, at every detent.
+    nonisolated static let searchRowTopPadding: CGFloat = 16
+
+    /// Under the tab bar, before the page's own top margin.
+    static let tabBarBottomPadding: CGFloat = 4
+
+    /// Between the sheet's sides and everything on it: the search field, the tab
+    /// bar, and Home's content, which lines up with the two.
+    static let horizontalMargin: CGFloat = 12
+
+    /// The header the collapsed detent is fitted to: the search field with its
+    /// padding, the tab bar (`tabBarHeight`, its padding included; zero without
+    /// tabs), and `accessoryHeight` for a row under the tabs. Nothing fills that
+    /// row yet; a next-departure row there would grow the collapsed sheet by its
+    /// own height and need no other change (#1750).
+    nonisolated static func headerHeight(fieldHeight: CGFloat, tabBarHeight: CGFloat, accessoryHeight: CGFloat = 0) -> CGFloat {
+        searchRowTopPadding + fieldHeight + searchRowBottomPadding + tabBarHeight + accessoryHeight
+    }
 
     /// Where the sheet goes when a tab is picked, or `nil` to leave it.
     ///
-    /// Collapsed, the sheet shows only the search field and the bar, so a picked
-    /// tab would change nothing the rider can see. It rises to `.medium`, as Find
-    /// My's does.
+    /// Collapsed, the sheet shows only the search field and the tab bar, so a
+    /// picked tab would change nothing the rider can see. It rises to `.medium`.
     static func detent(afterSelectingFrom currentDetent: PresentationDetent) -> PresentationDetent? {
         currentDetent == AppSheetRoute.homeCollapsedDetent ? .medium : nil
     }
 
-    /// Room the bar leaves under itself for the home indicator.
+    /// Room a tab's page leaves at its bottom for the home indicator.
     ///
     /// Sheet content ignores the safe area, so it can't read this itself. A
     /// floating sheet, collapsed or at `.medium` on iOS 26, stops short of the
@@ -111,20 +138,19 @@ enum HomeTabs {
     }
 }
 
-/// The home sheet's smallest detent: the search row over the tab bar, and no more.
+/// The home sheet's smallest detent: the search row and the tab bar, and no more.
 ///
-/// Fitted to the search row as laid out, measured by `HomeSheetView`, so the gap
-/// over the bar is `HomeTabs.searchToTabBarSpacing` at any text size. The system
-/// draws a sheet taller than its detent: a floating sheet runs into the home
-/// indicator's area, and a few points more besides. Rather than model that, the
-/// detent learns the difference from the sheet as drawn (`sheetExtra`) and gives
-/// it back. Being a type, it stays the same detent as its height changes, so the
-/// coordinator's selection and the comparisons against
-/// `AppSheetRoute.homeCollapsedDetent` keep matching.
+/// Fitted to that header as laid out, measured by `HomeSheetView`, so it holds
+/// both at any text size. The system draws a sheet taller than its detent: a
+/// floating sheet runs into the home indicator's area, and a few points more
+/// besides. Rather than model that, the detent learns the difference from the
+/// sheet as drawn (`sheetExtra`) and gives it back. Being a type, it stays the
+/// same detent as its height changes, so the coordinator's selection and the
+/// comparisons against `AppSheetRoute.homeCollapsedDetent` keep matching.
 nonisolated struct HomeCollapsedDetent: CustomPresentationDetent {
     nonisolated struct Measurements: Sendable {
-        /// The search row with its padding; see `AppSheetRoute.homeSearchRowHeight`.
-        var searchRowHeight = AppSheetRoute.homeSearchRowHeight
+        /// The search row and the tab bar; see `HomeTabs.headerHeight`.
+        var headerHeight = AppSheetRoute.homeCollapsedHeight
         /// How much taller than its detent the system draws the collapsed sheet,
         /// once seen; see `sheetExtra(sheetHeight:requested:)`.
         var sheetExtra: CGFloat?
@@ -145,16 +171,31 @@ nonisolated struct HomeCollapsedDetent: CustomPresentationDetent {
     /// values, only the system's, so one set around or in the sheet read as its
     /// default. The sheet's layout passes ask for the height again, so a
     /// measurement takes effect on the pass after it lands.
+    ///
+    /// One per process, not per scene: `height(in:)` gets no scene or window
+    /// identity to key it by. On iPad with two windows, each window's home sheet
+    /// writes `headerHeight`, `requested` and `sheetExtra` here, and each sheet's
+    /// detent reads whichever window wrote last. They agree while the windows'
+    /// headers lay out alike; they can disagree when the windows differ in
+    /// horizontal size class (tabs in one, none in the other), Dynamic Type, or
+    /// screen geometry (`sheetExtra`, e.g. one window in Slide Over or on an
+    /// external display). The effect is a collapsed detent sized for the other
+    /// window until this window's header publishes again, which happens only
+    /// when its height changes (a resize, size-class or text-size change) or the
+    /// sheet is built anew; a layout pass alone doesn't. Accepted for 26.5 as
+    /// cosmetic.
     static let measured = Mutex(Measurements())
 
-    /// The collapsed sheet as drawn: the search row as measured over the bar.
-    /// `AppSheetRoute.homeCollapsedHeight` until the row is measured.
-    static var drawnHeight: CGFloat {
-        measured.withLock { $0.searchRowHeight } + AppSheetRoute.homeTabBarHeight
+    static func height(_ measurements: Measurements) -> CGFloat {
+        collapsedHeight(headerHeight: measurements.headerHeight) - (measurements.sheetExtra ?? 0)
     }
 
-    static func height(_ measurements: Measurements) -> CGFloat {
-        measurements.searchRowHeight + AppSheetRoute.homeTabBarHeight - (measurements.sheetExtra ?? 0)
+    /// The collapsed sheet as drawn, for a header of `headerHeight`: the header,
+    /// and never less than `AppSheetRoute.homeCollapsedHeight`, a floor for the
+    /// iOS 26 short-sheet behaviour. The header is laid out at its standard
+    /// padding from the top; any extra falls under it.
+    static func collapsedHeight(headerHeight: CGFloat) -> CGFloat {
+        max(headerHeight, AppSheetRoute.homeCollapsedHeight)
     }
 
     /// More than the home indicator's area and some: the sheet is being dragged.
@@ -200,8 +241,7 @@ nonisolated struct ScreenBottom: Equatable, Sendable {
 
 extension EnvironmentValues {
     /// Whether this view is shown as a tab of the home sheet rather than as a sheet
-    /// of its own. A tab has no sheet to close, so no Close button, and keeps clear
-    /// of the bottom, where the tab bar is.
+    /// of its own. A tab has no sheet to close, so no Close button.
     @Entry var isHomeSheetTab = false
 
     /// Whether the home sheet lays out as tabs. Decided once, by `MapPanelRootView`
@@ -212,38 +252,104 @@ extension EnvironmentValues {
     /// The screen's bottom, for sheet content, which ignores the safe area and so
     /// can't read it. `MapPanelRootView` sets it; see `HomeTabs.bottomClearance`.
     @Entry var screenBottom = ScreenBottom()
+
+    /// Whether the home sheet is collapsed so far that this tab's page is hidden;
+    /// see `HomeTabs.showsTabPages`. A tab stops its polling while it is.
+    @Entry var isHomeSheetCollapsed = false
 }
 
-/// The bar of tabs pinned to the bottom of the home sheet: interactive Liquid
-/// Glass on iOS 26, as the system tab bar is, and a material capsule before it.
+/// The home sheet's measurements that the map has to redraw for.
+///
+/// Observable, so a new header height, after a text size change, moves the
+/// map's padding at once. `HomeCollapsedDetent.measured` holds the same height
+/// for the detent, which can't read this (see there). The home sheet writes
+/// both; `MapPanelRootView` owns this one and reads it.
+@Observable
+final class HomeSheetMetrics {
+    /// The search row and the tab bar; see `HomeTabs.headerHeight`.
+    var headerHeight = AppSheetRoute.homeCollapsedHeight
+
+    /// The collapsed sheet as drawn.
+    var collapsedHeight: CGFloat {
+        HomeCollapsedDetent.collapsedHeight(headerHeight: headerHeight)
+    }
+}
+
+/// The home sheet's tab bar: Home, Recent and Bookmarks, each an icon above
+/// its title, under the search field at every detent (#1750). Its own view,
+/// apart from the search field, so a row can go between it and the pages.
+///
+/// The selected tab is drawn in the brand accent on a light brand tint, and
+/// in a heavier weight, so it doesn't rely on colour alone. The tabs share the
+/// width equally and grow with the text size; at accessibility sizes the
+/// titles may wrap to two lines rather than truncate.
 struct HomeTabBar: View {
     let selection: HomeTab
-    /// Room to leave under the bar for the home indicator; see
-    /// `HomeTabs.bottomClearance`.
-    let bottomClearance: CGFloat
     let onSelect: (HomeTab) -> Void
 
-    private static let capsuleHeight: CGFloat = 54
+    /// A tab's least touch target.
+    private static let minimumHeight: CGFloat = 44
 
-    @Namespace private var namespace
+    /// See `highlight(in:)`.
+    private static let highlightCornerRadius: CGFloat = 12
+
+    /// The tab bar's own coordinates, which `SheetCornerTracker` reports the
+    /// sheet in and the highlight measures itself in.
+    private static let coordinateSpace = "HomeTabBar"
+
+    /// The sheet's frame and corner radius; see `SheetCornerTracker`. `nil`
+    /// before iOS 26, or until read.
+    @State private var sheetCorners: SheetCornerGeometry?
+
+    @Environment(\.layoutDirection) private var layoutDirection
+
+    /// The selected tab's highlight, at `frame` in the tab bar. Each corner
+    /// near one of the sheet's is concentric with it, as the sheet's own corners
+    /// are with the screen's: collapsed, Home's and Bookmarks' outer bottom
+    /// corners follow the sheet's curve. The rest keep the 12-point radius. See
+    /// `HomeTabs.highlightCornerRadii`.
+    ///
+    /// Worked out here rather than left to `ConcentricRectangle`, which tried
+    /// it and drew every corner at its minimum, or at a radius that didn't
+    /// match the sheet, depending on how it was built.
+    private func highlight(in frame: CGRect) -> some View {
+        UnevenRoundedRectangle(
+            cornerRadii: HomeTabs.highlightCornerRadii(
+                highlight: frame,
+                sheet: sheetCorners,
+                minimum: Self.highlightCornerRadius,
+                layoutDirection: layoutDirection
+            ),
+            style: .continuous
+        )
+        .fill(tint)
+    }
+
+    /// `#486621` in light mode: legible as text on the light tint below, which
+    /// the lighter brand green is not. In dark mode the dark brand accent falls
+    /// short of 4.5:1 on the sheet, so the lighter brand green takes over there.
+    private let accent = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? ThemeColors.shared.brand : ThemeColors.shared.brandAccent
+    })
+    private let tint = Color(uiColor: ThemeColors.shared.brand).opacity(0.16)
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 6) {
             ForEach(HomeTab.allCases, id: \.self) { tab in
                 tabButton(tab)
             }
         }
-        .padding(4)
-        .frame(height: Self.capsuleHeight)
-        .regularGlassEffectIfAvailable(in: Capsule(), interactive: true)
-        .padding(.horizontal, 12)
-        .padding(.bottom, AppSheetRoute.homeTabBarHeight - Self.capsuleHeight + bottomClearance)
-        .animation(.smooth(duration: 0.25), value: selection)
+        .coordinateSpace(.named(Self.coordinateSpace))
+        // The same frame as the coordinate space above, so the two compare.
+        .background {
+            SheetCornerTracker { sheetCorners = $0 }
+        }
+        .padding(.horizontal, HomeTabs.horizontalMargin)
+        .padding(.top, 4)
+        .padding(.bottom, HomeTabs.tabBarBottomPadding)
+        .animation(.smooth(duration: 0.2), value: selection)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)
-        // Capped, as the system tab bar is, so the fixed-height capsule doesn't
-        // clip its titles at accessibility sizes; a long press shows them large.
-        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     private func tabButton(_ tab: HomeTab) -> some View {
@@ -252,36 +358,179 @@ struct HomeTabBar: View {
             onSelect(tab)
         } label: {
             VStack(spacing: 2) {
-                Image(systemName: tab.systemImage)
-                    .symbolVariant(isSelected ? .fill : .none)
+                Image(systemName: isSelected ? "\(tab.systemImage).fill" : tab.systemImage)
                     .font(.body.weight(.semibold))
+                    .imageScale(.medium)
+                    .accessibilityHidden(true)
                 Text(tab.title)
-                    .font(.caption2.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .font(.caption.weight(isSelected ? .bold : .medium))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background {
-                if isSelected {
-                    Capsule()
-                        .fill(Color.primary.opacity(0.08))
-                        .matchedGeometryEffect(id: "selection", in: namespace)
-                }
-            }
-            .contentShape(.capsule)
+            .foregroundStyle(isSelected ? accent : Color(uiColor: .label))
+            .frame(maxWidth: .infinity, minHeight: Self.minimumHeight)
+            .padding(.vertical, 6)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityShowsLargeContentViewer {
-            Label(tab.title, systemImage: tab.systemImage)
+        .background {
+            if isSelected {
+                GeometryReader { proxy in
+                    highlight(in: proxy.frame(in: .named(Self.coordinateSpace)))
+                }
+            }
         }
+        // Read as a tab, "selected" or not, inside the tab bar container above.
+        .accessibilityLabel(tab.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier(tab.accessibilityIdentifier)
+    }
+}
+
+/// A sheet's frame and corner radius, in the coordinates of a view inside it.
+nonisolated struct SheetCornerGeometry: Equatable, Sendable {
+    var frame: CGRect
+    var radius: CGFloat
+}
+
+extension HomeTabs {
+    /// The selected tab highlight's corners: each concentric with the sheet's
+    /// nearest corner where it is close enough to one to follow its curve, and
+    /// never less than `minimum`.
+    ///
+    /// Concentric means the sheet's radius less the distance between the two
+    /// shapes' edges, as the sheet's own corners are inset from the screen's.
+    /// Where the two edges are unequally far apart, the larger distance counts,
+    /// which keeps the curve inside the sheet's. A corner farther from the
+    /// sheet's than its radius gets `minimum`: on the collapsed sheet, every
+    /// corner but the outer tabs' bottom outer ones, and at taller detents all
+    /// of them. Without `sheet`, all corners are `minimum`.
+    ///
+    /// The frames are laid out left to right whatever the language; in a
+    /// right-to-left layout the leading corners are the right-hand ones.
+    nonisolated static func highlightCornerRadii(
+        highlight: CGRect,
+        sheet: SheetCornerGeometry?,
+        minimum: CGFloat,
+        layoutDirection: LayoutDirection
+    ) -> RectangleCornerRadii {
+        guard let sheet, sheet.radius > 0 else {
+            return RectangleCornerRadii(topLeading: minimum, bottomLeading: minimum, bottomTrailing: minimum, topTrailing: minimum)
+        }
+        let outer = sheet.frame
+        func radius(_ horizontalInset: CGFloat, _ verticalInset: CGFloat) -> CGFloat {
+            max(minimum, sheet.radius - max(horizontalInset, verticalInset, 0))
+        }
+        let top = highlight.minY - outer.minY
+        let bottom = outer.maxY - highlight.maxY
+        let left = highlight.minX - outer.minX
+        let right = outer.maxX - highlight.maxX
+        let (leading, trailing) = layoutDirection == .rightToLeft ? (right, left) : (left, right)
+        return RectangleCornerRadii(
+            topLeading: radius(leading, top),
+            bottomLeading: radius(leading, bottom),
+            bottomTrailing: radius(trailing, bottom),
+            topTrailing: radius(trailing, top)
+        )
+    }
+}
+
+/// Keeps `SheetCornerReader` current as the sheet is dragged, in a view of its
+/// own so a drag redraws only this. The tab bar redraws only when the reported
+/// geometry changes, which `SheetCornerReader` keeps to drags near the
+/// collapsed detent, where a corner follows the sheet.
+private struct SheetCornerTracker: View {
+    let onChange: (SheetCornerGeometry?) -> Void
+
+    /// Where this is on screen: it moves as the sheet is dragged, and a change
+    /// has the reader read the sheet again.
+    @State private var screenFrame: CGRect = .zero
+
+    var body: some View {
+        SheetCornerReader(refreshTrigger: screenFrame, onChange: onChange)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { screenFrame = $0 }
+    }
+}
+
+/// Reports the frame and corner radius of the sheet it's in, in its own
+/// coordinates: the nearest view above it with rounded corners, by
+/// `UIView.effectiveRadius(corner:)` (iOS 26). Reports `nil` before iOS 26,
+/// where the sheet's corners are fixed and plain.
+///
+/// Read again whenever its own layout changes, and whenever `refreshTrigger`
+/// does, which it doesn't use but which changes as the sheet is dragged.
+private struct SheetCornerReader: UIViewRepresentable {
+    let refreshTrigger: CGRect
+    let onChange: (SheetCornerGeometry?) -> Void
+
+    func makeUIView(context: Context) -> ReaderView {
+        let view = ReaderView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ uiView: ReaderView, context: Context) {
+        uiView.onChange = onChange
+        uiView.read()
+    }
+
+    final class ReaderView: UIView {
+        var onChange: ((SheetCornerGeometry?) -> Void)?
+        private var lastReported: SheetCornerGeometry??
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            read()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            read()
+        }
+
+        func read() {
+            guard window != nil else { return }
+            let geometry = sheetGeometry()
+            guard lastReported != .some(geometry) else { return }
+            lastReported = .some(geometry)
+            // Not during SwiftUI's update, which this is called from.
+            DispatchQueue.main.async { [onChange] in onChange?(geometry) }
+        }
+
+        private func sheetGeometry() -> SheetCornerGeometry? {
+            guard #available(iOS 26.0, *),
+                  let sheet = ancestors.first(where: { $0.effectiveRadius(corner: [.bottomLeft, .bottomRight]) > 0 })
+            else { return nil }
+            let radius = sheet.effectiveRadius(corner: [.bottomLeft, .bottomRight])
+            return SheetCornerGeometry(frame: clamped(sheet.convert(sheet.bounds, to: self), reach: radius), radius: radius)
+        }
+
+        /// `frame` with an edge farther from these bounds than `reach` pulled
+        /// in to just past it: no corner that far off is rounded by it, and a
+        /// sheet dragged at a taller detent then reports no change at all.
+        private func clamped(_ frame: CGRect, reach: CGFloat) -> CGRect {
+            let minY = max(frame.minY, bounds.minY - reach - 1)
+            let maxY = min(frame.maxY, bounds.maxY + reach + 1)
+            return CGRect(x: frame.minX, y: minY, width: frame.width, height: max(0, maxY - minY))
+        }
+    }
+}
+
+private extension UIView {
+    /// This view's superviews, nearest first, short of the window.
+    var ancestors: some Sequence<UIView> {
+        sequence(first: superview, next: { $0?.superview })
+            .prefix { $0 != nil && !($0 is UIWindow) }
+            .compactMap { $0 }
     }
 }
 
 extension View {
-    /// A home sheet tab page's background: the sheet's own, so the tab bar sits
-    /// on one surface. `TabView` gives each page an opaque white. On iOS 26 and
+    /// A home sheet tab page's background: the sheet's own, so the tab bar and the
+    /// page under them sit on one surface. `TabView` gives each page an opaque white. On iOS 26 and
     /// later it's cleared, showing the sheet's Liquid Glass or, in dark mode, its
     /// opaque gray (see `searchSheetBackground()`); before, it's painted over
     /// with the sheet's gray.
@@ -324,6 +573,43 @@ private struct TabPageBackgroundClearer: UIViewRepresentable {
                 }
                 view = current.superview
             }
+        }
+    }
+}
+
+// MARK: - Insets
+
+/// Lines Home's content up with the search field and tab bar, which sit
+/// `HomeTabs.horizontalMargin` from the sheet's sides, as the list's cards do.
+/// The Recent tab's list uses them too, so its rows sit where Home's do.
+extension View {
+    /// A section header, on the cards' edges, with no inset of its own.
+    @ViewBuilder
+    func homeHeaderInsets() -> some View {
+        if #available(iOS 26.0, *) {
+            listRowInsets(.horizontal, 0)
+        } else {
+            self
+        }
+    }
+
+    /// A row: on the cards' edges where the cards don't show, on the sheet's
+    /// glass, where their usual inset would leave the text indented past the
+    /// search field. Where they show, the text keeps its inset inside them.
+    func homeRowInsets() -> some View {
+        modifier(HomeRowInsets())
+    }
+}
+
+private struct HomeRowInsets: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *) {
+            // `nil` is the list's own inset.
+            content.listRowInsets(.horizontal, colorScheme.showsSheetGlass ? 0 : nil)
+        } else {
+            content
         }
     }
 }

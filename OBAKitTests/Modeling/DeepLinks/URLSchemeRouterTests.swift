@@ -453,7 +453,7 @@ final class URLSchemeRouterTests {
     // MARK: - Edge Cases
     
     @Test func `Encode view stop handles special characters in stop ID`() {
-        let stopID = "stop+with/special&chars=123"
+        let stopID = "stop+with/special&chars=123#gate:2"
         let regionID = 1
         
         let url = router.encodeViewStop(stopID: stopID, regionID: regionID)
@@ -822,12 +822,20 @@ final class URLSchemeRouterTests {
     }
 
     /// Boundary values are on the globe and must decode.
-    @Test func `Decode URL type view rentals accepts the poles and antimeridian`() {
-        let url = URL(string: "onebusaway://rentals?lat=-90&lon=180")!
-        guard case .viewRentals? = router.decodeURLType(from: url) else {
+    @Test(arguments: [
+        (-90.0, -180.0),
+        (-90.0, 180.0),
+        (90.0, -180.0),
+        (90.0, 180.0)
+    ])
+    func `Decode URL type view rentals accepts the poles and antimeridian`(lat: Double, lon: Double) throws {
+        let url = try #require(URL(string: "onebusaway://rentals?lat=\(lat)&lon=\(lon)"))
+        guard case .viewRentals(let coordinate)? = router.decodeURLType(from: url) else {
             Issue.record("Expected viewRentals URLType")
             return
         }
+        #expect(coordinate.latitude == lat)
+        #expect(coordinate.longitude == lon)
     }
 
     /// A malformed link is not a rentals link: nil, so the app ignores it instead
@@ -860,6 +868,18 @@ final class URLSchemeRouterTests {
         // The unencoded `&` ends the sidecar-url value; `b=2` parses as a separate
         // (ignored) query item. This is documented behavior, not a bug.
         #expect(data?.sidecarURL?.absoluteString == "https://obaco.example.com/api?a=1")
+    }
+
+    // MARK: - Edge Cases & Robustness
+
+    @Test func `Decode URL type dispatches on host regardless of URL scheme`() throws {
+        let url = try #require(URL(string: "different-scheme://view-stop?stopID=123&regionID=1"))
+        guard case .viewStop(let data)? = router.decodeURLType(from: url) else {
+            Issue.record("Expected viewStop URLType from host dispatch")
+            return
+        }
+        #expect(data.stopID == "123")
+        #expect(data.regionID == 1)
     }
 }
 

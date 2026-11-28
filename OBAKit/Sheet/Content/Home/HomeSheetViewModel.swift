@@ -21,8 +21,11 @@ import OBAKitCore
 @MainActor
 final class HomeSheetViewModel: NSObject, ObservableObject, RegionsServiceDelegate {
 
+    let alarms: HomeAlarmsSectionModel
     let alerts: HomeAlertsSectionModel
     let nearby: HomeNearbyStopsSectionModel
+    /// What leaves from the stops `nearby` holds; see `HomeNearbyDepartures`.
+    let nearbyDepartures: HomeNearbyDeparturesSectionModel
     let recent: HomeRecentStopsSectionModel
     let bookmarks: HomeBookmarksSectionModel
 
@@ -43,7 +46,10 @@ final class HomeSheetViewModel: NSObject, ObservableObject, RegionsServiceDelega
     /// sections are dropped entirely — header included.
     @Published private(set) var visibleSections: [HomeSheetSection] = []
 
-    /// Whether the sheet knows enough to say the three sections are genuinely
+    /// The Explore row's shortcuts; see `HomeExploreItem`.
+    @Published private(set) var exploreItems: [HomeExploreItem] = []
+
+    /// Whether the sheet knows enough to say its sections are genuinely
     /// empty. False until the map's first camera settle.
     ///
     /// Recents and bookmarks are read from the store synchronously in the
@@ -60,10 +66,15 @@ final class HomeSheetViewModel: NSObject, ObservableObject, RegionsServiceDelega
         self.application = application
         self.searchPlaceholder = SearchPlaceholder.text(for: application)
         self.offersTripPlanning = application.features.tripPlanning == .running
+        self.alarms = HomeAlarmsSectionModel(application: application)
         self.alerts = HomeAlertsSectionModel(alertsStore: application.alertsStore)
         self.nearby = HomeNearbyStopsSectionModel(observer: stopsObserver)
         self.recent = HomeRecentStopsSectionModel(application: application)
-        self.bookmarks = HomeBookmarksSectionModel(application: application)
+        let bookmarks = HomeBookmarksSectionModel(application: application)
+        self.bookmarks = bookmarks
+        self.nearbyDepartures = HomeNearbyDeparturesSectionModel(application: application) { [weak bookmarks] in
+            Set((bookmarks?.selection ?? []).compactMap(TripBookmarkKey.init(bookmark:)))
+        }
         super.init()
 
         // `RegionsService` holds delegates weakly, so there's nothing to unregister.
@@ -84,8 +95,10 @@ final class HomeSheetViewModel: NSObject, ObservableObject, RegionsServiceDelega
         // automatically. Delivery is synchronous on the child's `willSet`, which
         // is the timing SwiftUI wants.
         Publishers.MergeMany(
+            alarms.objectWillChange,
             alerts.objectWillChange,
             nearby.objectWillChange,
+            nearbyDepartures.objectWillChange,
             recent.objectWillChange,
             bookmarks.objectWillChange
         )
@@ -102,22 +115,50 @@ final class HomeSheetViewModel: NSObject, ObservableObject, RegionsServiceDelega
             }
             .store(in: &cancellables)
 
+        // The departures model works from the same stops the nearby model picks.
+        nearby.$stops
+            .sink { [weak self] stops in self?.nearbyDepartures.stops = stops }
+            .store(in: &cancellables)
+
+        // A bookmark added or removed changes which departures Nearby leaves to
+        // the cards above it.
+        bookmarks.$rows
+            .map { $0.map(\.id) }
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in self?.nearbyDepartures.rebuildRows() }
+            .store(in: &cancellables)
+
+        // The map's layers come and go with the region, and are switched from
+        // the Map sheet as well as from Explore.
+        Publishers.Merge(
+            NotificationCenter.default.publisher(for: .mapLayerAvailabilityDidChange),
+            NotificationCenter.default.publisher(for: .mapLayerEnabledStateDidChange)
+        )
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in self?.updateExploreItems() }
+        .store(in: &cancellables)
+
         // Recompute the visible set whenever any child's content changes. The
         // children publish values, not the section list, so this is the single
         // place the order and the omission rule live.
         nearby.$stops
-            .combineLatest(recent.$stops, recent.$alarmCount, bookmarks.$rows)
-            .combineLatest(alerts.$alerts)
-            .sink { [weak self] content, alerts in
-                let (nearbyStops, recentStops, alarmCount, bookmarkRows) = content
+            .combineLatest(recent.$stops, bookmarks.$rows)
+            .combineLatest(alerts.$alerts, $exploreItems, alarms.$alarms)
+            .sink { [weak self] content, alerts, exploreItems, alarms in
+                let (nearbyStops, recentStops, bookmarkRows) = content
                 self?.updateVisibleSections(
+                    hasAlarms: !alarms.isEmpty,
                     hasAlerts: !alerts.isEmpty,
+                    hasBookmarks: !bookmarkRows.isEmpty,
                     hasNearby: !nearbyStops.isEmpty,
-                    hasRecent: !recentStops.isEmpty || alarmCount > 0,
-                    hasBookmarks: !bookmarkRows.isEmpty
+                    hasRecent: !recentStops.isEmpty,
+                    explore: exploreItems
                 )
             }
             .store(in: &cancellables)
+
+        updateExploreItems()
     }
 
     /// Called when the sheet's content appears. Idempotent: the sheet system
@@ -127,21 +168,87 @@ final class HomeSheetViewModel: NSObject, ObservableObject, RegionsServiceDelega
     /// published when they differ, and the bookmark fetch is gated on staleness,
     /// region, and selection.
     func activate() {
+        // An alarm's trip passes on the clock, with no notification to say so.
+        alarms.reload()
         // The store's high-severity list is windowed on the clock (eight hours),
         // so an alert can age out between the store's own fetches.
         alerts.reload()
         recent.reload()
         bookmarks.loadIfNeeded()
+        // A countdown moves without a fetch, so the rows are rebuilt each poll.
+        nearbyDepartures.loadIfNeeded()
+        nearbyDepartures.rebuildRows()
     }
 
-    private func updateVisibleSections(hasAlerts: Bool, hasNearby: Bool, hasRecent: Bool, hasBookmarks: Bool) {
+    /// Explore's shortcuts to features don't make the sheet non-empty: alone,
+    /// they would replace "Nothing Here Yet" with a row of buttons on a first
+    /// launch. So Explore shows only beside another section. The Settings and
+    /// More section isn't one of these: the sheet draws it after them always.
+    private func updateVisibleSections(
+        hasAlarms: Bool,
+        hasAlerts: Bool,
+        hasBookmarks: Bool,
+        hasNearby: Bool,
+        hasRecent: Bool,
+        explore: [HomeExploreItem]
+    ) {
         var sections: [HomeSheetSection] = []
+        if hasAlarms { sections.append(.alarms) }
         if hasAlerts { sections.append(.alerts) }
+        if hasBookmarks { sections.append(.bookmarks) }
         if hasNearby { sections.append(.nearby) }
         if hasRecent { sections.append(.recent) }
-        if hasBookmarks { sections.append(.bookmarks) }
+        if !explore.isEmpty && !sections.isEmpty {
+            sections.append(.explore)
+        }
         guard sections != visibleSections else { return }
         visibleSections = sections
+    }
+
+    /// Whether the sheet says "Nothing Here Yet": no section, and not before
+    /// the first settle (see `hasLoadedInitialContent`). Explore never shows
+    /// alone.
+    var showsEmptyState: Bool {
+        hasLoadedInitialContent && visibleSections.isEmpty
+    }
+
+    // MARK: - Explore
+
+    /// The map's bike and scooter layers that this region can show.
+    private var rentalLayers: [MapLayer] {
+        application.mapRegionManager.mapLayers.filter { $0.group == .otherModes && $0.availability != .unsupported }
+    }
+
+    /// Whether the bike and scooter layers are on, or `nil` in a region with
+    /// none. On when any is: the tile then switches them all off.
+    private var rentalsEnabled: Bool? {
+        let layers = rentalLayers
+        guard !layers.isEmpty else { return nil }
+        return layers.contains { application.mapRegionManager.isMapLayerEnabled(id: $0.id) }
+    }
+
+    private func updateExploreItems() {
+        let items = HomeExploreItem.items(
+            offersTripPlanning: offersTripPlanning,
+            rentalsEnabled: rentalsEnabled
+        )
+        guard items != exploreItems else { return }
+        exploreItems = items
+    }
+
+    /// Shows the map's bikes and scooters, or hides them if any are showing.
+    /// The layers post their change, which is what redraws the tile.
+    func toggleRentals() {
+        let turnOn = rentalsEnabled == false
+        for layer in rentalLayers {
+            application.mapRegionManager.setMapLayerEnabled(turnOn, id: layer.id)
+        }
+        updateExploreItems()
+    }
+
+    /// The rider's location, for the Nearby rows' walk times.
+    var currentLocation: CLLocation? {
+        application.locationService.currentLocation
     }
 
     // MARK: - RegionsServiceDelegate
@@ -150,6 +257,7 @@ final class HomeSheetViewModel: NSObject, ObservableObject, RegionsServiceDelega
         alerts.reload()
         searchPlaceholder = SearchPlaceholder.text(for: application)
         offersTripPlanning = application.features.tripPlanning == .running
+        updateExploreItems()
         // Which recents and bookmarks are "current" changed, and neither store
         // posts a notification for it.
         recent.reload()

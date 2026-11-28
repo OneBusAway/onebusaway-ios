@@ -10,12 +10,19 @@
 import Foundation
 @testable import OBAKitCore
 
-class MockRegionsFileStorage: RegionsFileStorageProtocol {
+@MainActor
+final class MockRegionsFileStorage: @preconcurrency RegionsFileStorageProtocol {
     var storedDefaultRegions: [Region]?
     var storedCustomRegions: [Region] = []
     var loadDefaultRegionsError: Error?
     var saveDefaultRegionsError: Error?
     var loadCustomRegionsError: Error?
+    /// Makes this many calls to `loadCustomRegions()` throw before it starts succeeding.
+    var failingCustomRegionsLoads = 0
+    /// Makes `loadCustomRegionsWithCompleteness()` report an incomplete load
+    /// (some custom-region file failed to read or decode) while
+    /// `loadCustomRegions()` still returns the stored regions.
+    var partialCustomRegionsLoad = false
     var saveCustomRegionError: Error?
     var deleteCustomRegionError: Error?
 
@@ -35,7 +42,16 @@ class MockRegionsFileStorage: RegionsFileStorageProtocol {
 
     func loadCustomRegions() throws -> [Region] {
         if let error = loadCustomRegionsError { throw error }
+        if failingCustomRegionsLoads > 0 {
+            failingCustomRegionsLoads -= 1
+            throw CocoaError(.fileReadUnknown)
+        }
         return storedCustomRegions
+    }
+
+    func loadCustomRegionsWithCompleteness() throws -> (regions: [Region], complete: Bool) {
+        let regions = try loadCustomRegions()
+        return (regions, !partialCustomRegionsLoad)
     }
 
     func saveCustomRegion(_ region: Region) throws {

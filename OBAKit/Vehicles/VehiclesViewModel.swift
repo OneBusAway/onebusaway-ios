@@ -231,7 +231,10 @@ class VehiclesViewModel: ObservableObject {
 
             let message: TransitRealtime_FeedMessage
             do {
-                message = try TransitRealtime_FeedMessage(serializedBytes: data)
+                message = try GTFSRealtimeFeedParser.standard.parse(data: data)
+            } catch GTFSRealtimeError.malformedData(let underlying) {
+                status.error = .decodingError(underlying)
+                return ([], status)
             } catch {
                 status.error = .decodingError(error)
                 return ([], status)
@@ -239,7 +242,7 @@ class VehiclesViewModel: ObservableObject {
 
             let withPosition = message.entity.filter { $0.hasVehicle && $0.vehicle.hasPosition }
 
-            let vehicles = withPosition.map { RealtimeVehicle(from: $0, agency: agency) }
+            let vehicles = withPosition.compactMap { RealtimeVehicle(from: $0, agency: agency) }
             status.vehicleCount = vehicles.count
             return (vehicles, status)
         } catch {

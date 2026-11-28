@@ -50,10 +50,7 @@ class MapViewController: UIViewController,
             hover.stackView.addArrangedSubview(weatherButton)
         }
 
-        hover.stackView.addArrangedSubview(HoverBarSeparator())
-        hover.stackView.addArrangedSubview(myTripButton)
-
-        configureLargeContentViewer(on: hover, buttons: [locationButton, toggleMapTypeButton, weatherButton, myTripButton])
+        configureLargeContentViewer(on: hover, buttons: [locationButton, toggleMapTypeButton, weatherButton])
 
         return hover
     }()
@@ -65,7 +62,6 @@ class MapViewController: UIViewController,
             location: locationButton,
             mapLayers: toggleMapTypeButton,
             weather: weatherButton,
-            myTrip: myTripButton,
             showsWeather: application.features.obaco == .running
         )
         items.setLocationAvailable(application.locationService.isLocationUseAuthorized)
@@ -111,6 +107,7 @@ class MapViewController: UIViewController,
         title = Strings.map
         tabBarItem.image = Icons.mapTabIcon
         tabBarItem.selectedImage = Icons.mapSelectedTabIcon
+        tabBarItem.accessibilityIdentifier = "tab_map"
 
         // Assign delegates
         self.application.mapRegionManager.addDelegate(self)
@@ -152,7 +149,10 @@ class MapViewController: UIViewController,
 
         view.addSubview(mapStatusView)
 
-        mapStatusView.addInteraction(UILargeContentViewerInteraction(delegate: self))
+        mapStatusView.onLargeContentViewerActivate = { [weak self] in
+            guard let self else { return }
+            self.activateMapStatus(sender: self.mapStatusView)
+        }
 
         floatingPanel.addPanel(toParent: self)
         installOnDemandDock()
@@ -173,8 +173,7 @@ class MapViewController: UIViewController,
             toolbar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: ThemeMetrics.controllerMargin),
             toolbar.widthAnchor.constraint(equalToConstant: 42.0),
             locationButton.heightAnchor.constraint(equalTo: locationButton.widthAnchor),
-            toggleMapTypeButton.heightAnchor.constraint(equalTo: toggleMapTypeButton.widthAnchor),
-            myTripButton.heightAnchor.constraint(equalTo: myTripButton.widthAnchor)
+            toggleMapTypeButton.heightAnchor.constraint(equalTo: toggleMapTypeButton.widthAnchor)
         ])
         observeVerticalBarEdge()
 
@@ -377,6 +376,10 @@ class MapViewController: UIViewController,
     // MARK: - Status View Handlers
 
     @objc private func handleMapStatusTap(_ sender: UITapGestureRecognizer) {
+        activateMapStatus(sender: sender)
+    }
+
+    private func activateMapStatus(sender: Any) {
         // The stops zoom target (~1 km tall) is inside the rental window too, so
         // one zoom serves both hints.
         //
@@ -435,24 +438,6 @@ class MapViewController: UIViewController,
         button.accessibilityLabel = OBALoc("map_controller.center_user_location", value: "Center map on current location", comment: "Map controller for centering the map on the user's current location.")
         return button
     }()
-
-    // MARK: - My Trip
-
-    private lazy var myTripButton: UIButton = {
-        let button = UIButton(type: .system)
-        button.setImage(Icons.busButton, for: .normal)
-        button.addTarget(self, action: #selector(showCurrentTrip), for: .touchUpInside)
-        button.accessibilityLabel = OBALoc(
-            "map_controller.my_trip_button",
-            value: "My Trip",
-            comment: "Accessibility label for the My Trip button on the map toolbar."
-        )
-        return button
-    }()
-
-    @objc private func showCurrentTrip() {
-        application.viewRouter.navigateToCurrentTrip(from: topmostPresentedController)
-    }
 
     // MARK: - Weather
 
@@ -887,8 +872,14 @@ class MapViewController: UIViewController,
         // nil on the first load. `apply` exists to make that mistake unavailable.
         viewModel.$stopArrivals
             .combineLatest(viewModel.$isListFiltered, viewModel.$stopPreferences)
-            .sink { [weak layer] arrivals, isListFiltered, preferences in
-                layer?.apply(arrivals: arrivals, isListFiltered: isListFiltered, preferences: preferences)
+            .sink { [weak layer, weak viewModel] arrivals, isListFiltered, preferences in
+                // Read back, unlike `stopArrivals`: the view model sets it before them.
+                layer?.apply(
+                    arrivals: arrivals,
+                    isListFiltered: isListFiltered,
+                    preferences: preferences,
+                    serverClock: viewModel?.arrivalsServerClock
+                )
             }
             .store(in: &stopFocusCancellables)
     }
@@ -1559,9 +1550,8 @@ extension MapViewController {
     }
 
     public func largeContentViewerInteraction(_ interaction: UILargeContentViewerInteraction, didEndOn item: UILargeContentViewerItem?, at point: CGPoint) {
-        if mapStatusView.frame.contains(point) {
-            didTapMapStatus(interaction)
-        }
+        guard mapStatusView.indicator != nil, item === mapStatusView, mapStatusView.bounds.contains(point) else { return }
+        activateMapStatus(sender: interaction)
     }
 }
 

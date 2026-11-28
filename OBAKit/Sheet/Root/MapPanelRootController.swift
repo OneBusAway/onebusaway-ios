@@ -22,8 +22,16 @@ public final class MapPanelRootController: UIViewController {
 
     public let application: Application
     let coordinator: SheetCoordinator<AppSheetRoute>
-    private let host: UIHostingController<MapPanelRootView>
+    private let host: UIHostingController<ModifiedContent<MapPanelRootView, HostedScenePhaseModifier>>
+    /// The panel's `scenePhase`, which SwiftUI leaves at `.background` under the
+    /// UIKit life cycle; see `HostedScenePhase`.
+    private let scenePhase: HostedScenePhase
     private let bridge: TripPresentationBridge
+    /// Kept, with `probeController` and `layersModel`, so the panel can unhook them from the
+    /// shared services when it goes away.
+    let stopsObserver: MapStopsObserver
+    let probeController: OnDemandProbeController
+    let layersModel: MapPanelLayersModel
 
     public init(application: Application) {
         self.application = application
@@ -40,13 +48,8 @@ public final class MapPanelRootController: UIViewController {
         // trip planner sheet can push the same model instance the map renders from.
         let stopsObserver = MapStopsObserver(application: application)
         // Built here for the same reason: the trip sheet hands its trip to this
-        // instance, and the map draws from it. The rider's location only frames
-        // the trip when the app may use it.
-        let tripFocusMapDisplayModel = TripFocusMapDisplayModel(userLocation: { [weak application] in
-            guard let locationService = application?.locationService,
-                  locationService.isLocationUseAuthorized else { return nil }
-            return locationService.currentLocation?.coordinate
-        })
+        // instance, and the map draws from it.
+        let tripFocusMapDisplayModel = Self.makeTripFocusMapDisplayModel(application: application)
         // Built here for the same reason: the stop sheet hands its arrivals to this
         // instance, and the map draws from it.
         let stopFocusMapDisplayModel = Self.makeStopFocusMapDisplayModel(application: application)
@@ -71,7 +74,8 @@ public final class MapPanelRootController: UIViewController {
             tripPlannerMapDisplayModel: tripPlannerMapDisplayModel,
             tripFocusMapDisplayModel: tripFocusMapDisplayModel,
             stopFocusMapDisplayModel: stopFocusMapDisplayModel,
-            onDemandProbeController: probeController
+            onDemandProbeController: probeController,
+            tripSuggestions: Self.makeTripSuggestionController(application: application)
         )
         let rootView = MapPanelRootView(
             application: application,
@@ -86,27 +90,73 @@ public final class MapPanelRootController: UIViewController {
             stopFocusMapDisplayModel: stopFocusMapDisplayModel,
             probeController: probeController
         )
-        self.host = UIHostingController(rootView: rootView)
+        let scenePhase = HostedScenePhase(initialPhase: HostedScenePhase.phase(for: UIApplication.shared.applicationState))
+        self.scenePhase = scenePhase
+        self.host = UIHostingController(rootView: rootView.modifier(HostedScenePhaseModifier(tracker: scenePhase)))
         self.bridge = bridge
+        self.stopsObserver = stopsObserver
+        self.probeController = probeController
+        self.layersModel = layersModel
         super.init(nibName: nil, bundle: nil)
         self.bridge.host = self
         self.application.viewRouter.register(mapPanelRootController: self)
     }
 
+    /// The API service is read per search because it changes with the region.
+    private static func makeTripSuggestionController(application: Application) -> TripSuggestionController {
+        TripSuggestionController(
+            locationService: application.locationService,
+            userDefaults: application.userDefaults,
+            dataSource: { [weak application] in
+                application?.apiService.map { RESTTripSuggestionDataSource(apiService: $0) }
+            }
+        )
+    }
+
+    /// The rider's location only frames the trip when the app may use it.
+    private static func makeTripFocusMapDisplayModel(application: Application) -> TripFocusMapDisplayModel {
+        TripFocusMapDisplayModel(userLocation: { [weak application] in
+            guard let locationService = application?.locationService,
+                  locationService.isLocationUseAuthorized else { return nil }
+            return locationService.currentLocation?.coordinate
+        })
+    }
+
     /// The API service is read per fetch because it changes with the region; the
-    /// panel empties the shape cache then too.
+    /// panel empties the shape and schedule caches then too.
     private static func makeStopFocusMapDisplayModel(application: Application) -> StopFocusMapDisplayModel {
-        StopFocusMapDisplayModel(
-            shapeCache: ShapeCache { [weak application] shapeID in
-                guard let apiService = await application?.apiService else { throw CancellationError() }
-                return try await apiService.getShape(id: shapeID).entry.points
-            },
-            formatters: application.formatters
+        let shapeCache = ShapeCache { [weak application] shapeID in
+            guard let apiService = await application?.apiService else { throw CancellationError() }
+            return try await apiService.getShape(id: shapeID).entry.points
+        }
+        return StopFocusMapDisplayModel(
+            shapeCache: shapeCache,
+            formatters: application.formatters,
+            vehicleEstimation: StopVehicleEstimation(
+                userDefaults: application.userDefaults,
+                shapeCache: shapeCache,
+                apiService: { [weak application] in await application?.apiService }
+            )
         )
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    /// The SwiftUI graph this panel hosts can outlive it: after the map experience switches,
+    /// UIKit can keep the last panel's environment, and the models in it, alive. The three that
+    /// act on shared services stop here rather than when they are freed.
+    isolated deinit {
+        stopsObserver.stopObserving()
+        probeController.detach(from: application)
+        layersModel.stopObserving()
+    }
+
+    public override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        // Only now is the window, and so its scene, known.
+        scenePhase.attach(to: view.window?.windowScene)
     }
 
     public override func viewDidLoad() {
@@ -210,17 +260,10 @@ public final class MapPanelRootController: UIViewController {
         if popToRootFirst {
             coordinator.popToRoot()
         }
-        if let current = coordinator.stackedRoutes.last ?? coordinator.additionalRoutes.last {
-            if current == route {
-                return
-            }
-            coordinator.open(route, from: current)
-        } else {
-            coordinator.push(route)
-        }
+        coordinator.restoreRoute(route)
     }
 
-    /// Opens the trips `CurrentTripView` and vehicle search hand over as the
+    /// Opens the trips a trip suggestion and vehicle search hand over as the
     /// `.tripDetails` sheet, over the map it's showing, and resolves where the
     /// stop sheet's UIKit modals present from. A separate type because `self`
     /// isn't available before `super.init`, and the closures baked into the
@@ -265,9 +308,8 @@ public final class MapPanelRootController: UIViewController {
         /// Opens the trip over the home sheet, unless it is already open.
         ///
         /// The sheets that led here are closed first, as search closes itself
-        /// before opening a result. The trip is drawn on the map, and My Trip's
-        /// route picker and results sit at full height under a `.medium` trip
-        /// sheet, covering that map.
+        /// before opening a result. The trip is drawn on the map, and Choose a Bus
+        /// left under a `.medium` trip sheet would cover that map.
         private func open(_ convertible: TripConvertible) {
             let route = AppSheetRoute.tripDetails(convertible)
             // Already open: unwinding would close it only to open it again.

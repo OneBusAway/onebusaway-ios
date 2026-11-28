@@ -307,6 +307,109 @@ final class ApplicationTests: OBATestCase {
         #expect(app.features.obaco == Application.FeatureStatus.off)
     }
 
+    @Test func `Switching to a region without a sidecar clears obacoService and switching back restores it`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+        let locManager = LocationManagerMock()
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
+        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let app = Application(config: config)
+
+        let sidecarRegion = Fixtures.pugetSoundRegion
+        let noSidecarRegion = Fixtures.customMinneapolisRegion
+        try #require(sidecarRegion.sidecarBaseURL != nil)
+        try #require(noSidecarRegion.sidecarBaseURL == nil)
+
+        // Start in a region with an Obaco sidecar.
+        app.regionsService.currentRegion = sidecarRegion
+        #expect(app.obacoService?.regionID == sidecarRegion.regionIdentifier)
+        #expect(app.alertsStore.obacoService != nil)
+        #expect(app.donationsManager.obacoService != nil)
+        #expect(app.features.obaco == .running)
+
+        var postedObjects: [Any?] = []
+        let token = app.notificationCenter.addObserver(
+            forName: app.obacoServiceUpdatedNotification,
+            object: nil,
+            queue: nil
+        ) { notification in
+            postedObjects.append(notification.object)
+        }
+        defer { app.notificationCenter.removeObserver(token) }
+
+        // Switch to a region without a sidecar: obacoService and all dependents must clear.
+        app.regionsService.currentRegion = noSidecarRegion
+        #expect(app.obacoService == nil)
+        #expect(app.alertsStore.obacoService == nil)
+        #expect(app.donationsManager.obacoService == nil)
+        #expect(app.features.obaco == .off)
+        #expect(postedObjects.count == 1)
+        #expect(postedObjects.first.flatMap { $0 } == nil)
+
+        // Switch back to a sidecar region: obacoService and dependents must restore.
+        app.regionsService.currentRegion = sidecarRegion
+        #expect(app.obacoService?.regionID == sidecarRegion.regionIdentifier)
+        #expect(app.alertsStore.obacoService != nil)
+        #expect(app.donationsManager.obacoService != nil)
+        #expect(app.features.obaco == .running)
+        #expect(postedObjects.count == 2)
+        #expect((postedObjects.last as? ObacoAPIService)?.regionID == sidecarRegion.regionIdentifier)
+    }
+
+    @Test func `An alarm set in a sidecar region can be deleted from a region without one`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        let deletedURLs = SendableBox<[URL]>([])
+        dataLoader.mock(data: Data(), statusCode: 200) { [deletedURLs] request in
+            guard request.httpMethod == "DELETE", let url = request.url else { return false }
+            deletedURLs.value.append(url)
+            return true
+        }
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+        let locManager = LocationManagerMock()
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
+        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let app = Application(config: config)
+
+        let sidecarRegion = Fixtures.pugetSoundRegion
+        let noSidecarRegion = Fixtures.customMinneapolisRegion
+        try #require(sidecarRegion.sidecarBaseURL != nil)
+        try #require(noSidecarRegion.sidecarBaseURL == nil)
+        app.regionsService.currentRegion = sidecarRegion
+        app.regionsService.currentRegion = noSidecarRegion
+        try #require(app.obacoService == nil)
+
+        let alarm = try Fixtures.loadAlarm(region: String(sidecarRegion.regionIdentifier))
+        alarm.deepLink = ArrivalDepartureDeepLink(title: "10 - Downtown", regionID: sidecarRegion.regionIdentifier, stopID: "1_75403", tripID: "1_604670535", serviceDate: Date(), stopSequence: 5, vehicleID: nil)
+        app.userDataStore.add(alarm: alarm)
+
+        try await AlarmRemover(application: app).remove(alarm)
+
+        #expect(deletedURLs.value == [alarm.url])
+        #expect(app.userDataStore.alarms.isEmpty)
+    }
+
+    @Test func `obacoService for a region ID needs a known region with a sidecar`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+        let locManager = LocationManagerMock()
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
+        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let app = Application(config: config)
+
+        let sidecarRegion = Fixtures.pugetSoundRegion
+        let noSidecarRegion = Fixtures.customMinneapolisRegion
+        try await app.regionsService.add(customRegion: noSidecarRegion)
+        app.regionsService.currentRegion = noSidecarRegion
+        try #require(app.regionsService.find(id: noSidecarRegion.regionIdentifier) != nil)
+
+        #expect(app.obacoService(forRegionID: sidecarRegion.regionIdentifier)?.regionID == sidecarRegion.regionIdentifier)
+        #expect(app.obacoService(forRegionID: noSidecarRegion.regionIdentifier) == nil)
+        #expect(app.obacoService(forRegionID: 987_654) == nil)
+    }
+
     @Test func `Features push status off when no provider`() {
         let dataLoader = MockDataLoader(testName: name)
         stubRegions(dataLoader: dataLoader)
@@ -461,8 +564,9 @@ final class ApplicationTests: OBATestCase {
 
     /// The headline behavior of the onboarding registry: an existing user (region set,
     /// empty seen-store) gets backfilled and — with no push provider configured, as in
-    /// this test harness — matches no steps, so `evaluate` hands back nil and the app
-    /// goes straight to its root UI.
+    /// this test harness, and on the classic tab bar so the map panel intro doesn't
+    /// apply — matches no steps, so `evaluate` hands back nil and the app goes
+    /// straight to its root UI.
     @Test func `Onboarding evaluate existing user returns nil`() async {
         let dataLoader = MockDataLoader(testName: name)
         stubRegions(dataLoader: dataLoader)
@@ -472,6 +576,7 @@ final class ApplicationTests: OBATestCase {
         // `regionsService.currentRegion` after construction fires the region-change
         // cascade — agencies + per-agency alert fetches — which is out of scope here.)
         userDefaults.set(Fixtures.pugetSoundRegion.regionIdentifier, forKey: "OBACurrentRegionIdentifierUserDefaultsKey")
+        userDefaults.set(false, forKey: FeatureFlags.useMapPanelExperienceKey)
 
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
@@ -498,7 +603,30 @@ final class ApplicationTests: OBATestCase {
         }
     }
 
-    /// A new user (no region) gets a flow — evaluate returns a controller.
+    /// An existing user moved onto the map panel by default (the flag never set) is
+    /// shown the map panel intro; nothing else applies in this harness.
+    @Test func `Onboarding evaluate existing user on the map panel returns controller`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        userDefaults.set(Fixtures.pugetSoundRegion.regionIdentifier, forKey: "OBACurrentRegionIdentifierUserDefaultsKey")
+        userDefaults.removeObject(forKey: FeatureFlags.useMapPanelExperienceKey)
+
+        let locManager = LocationManagerMock()
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
+        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let app = Application(config: config)
+
+        let controller = await withCheckedContinuation { continuation in
+            OnboardingFlowController.evaluate(application: app) { controller in
+                continuation.resume(returning: controller)
+            }
+        }
+
+        #expect(controller != nil)
+    }
+
+    /// A new user (no region) gets a flow — evaluate returns a controller — and never
+    /// the map panel intro, now or once onboarding gives them a region.
     @Test func `Onboarding evaluate new user returns controller`() async {
         let dataLoader = MockDataLoader(testName: name)
         stubRegions(dataLoader: dataLoader)
@@ -514,6 +642,7 @@ final class ApplicationTests: OBATestCase {
         }
 
         #expect(controller != nil)
+        await MainActor.run { #expect(OnboardingStepStore(userDefaults: app.userDefaults).seenVersion(of: .mapPanelIntro) == 1) }
     }
 
     @Test func `Application url scheme invalid url returns false`() async {
@@ -674,6 +803,21 @@ final class ApplicationTests: OBATestCase {
         // returns, but that isn't documented, so wait for it.
         await poll(until: { app.pendingStopID != nil }, "Open Stop request was never handled")
         #expect(app.pendingStopID == "1_75403")
+        #expect(app.pendingStopRegionID == 1)
+    }
+
+    /// Tapping the Bookmark control runs its intent in the app, which reaches
+    /// `Application` only through this notification. Remove the observer and
+    /// nothing is stashed.
+    @Test func `A Bookmark control request opens the bookmark's stop`() async throws {
+        let app = makeApplicationForUserActivity()
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let bookmark = Bookmark(name: "Home", regionIdentifier: 1, stop: stop)
+
+        BookmarkControlOpenRequest.post(bookmark)
+
+        await poll(until: { app.pendingStopID != nil }, "Bookmark control request was never handled")
+        #expect(app.pendingStopID == bookmark.stopID)
         #expect(app.pendingStopRegionID == 1)
     }
 
@@ -944,6 +1088,38 @@ final class ApplicationTests: OBATestCase {
         // Should not crash when delegate is nil
     }
 
+    private func appReportingErrors(enabled: Bool) -> (Application, AnalyticsMock) {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        let analytics = AnalyticsMock()
+        analytics.setReportingEnabled(enabled)
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: LocationManagerMock())
+        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: analytics, queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        return (Application(config: config), analytics)
+    }
+
+    private let failingURL = URL(string: "https://api.pugetsound.onebusaway.org/api/where/stops-for-location.json?key=SECRET&lat=47.6&lon=-122.3")!
+
+    @Test func `Display error reports the error without the request query`() async throws {
+        let (app, analytics) = appReportingErrors(enabled: true)
+
+        await app.displayError(URLError(.notConnectedToInternet, userInfo: [NSURLErrorFailingURLErrorKey: failingURL]))
+
+        #expect(analytics.reportedErrors.count == 1)
+        let reported = try #require(analytics.reportedErrors.first) as NSError
+        #expect(reported.domain == NSURLErrorDomain)
+        #expect(reported.code == NSURLErrorNotConnectedToInternet)
+        #expect((reported.userInfo[NSURLErrorFailingURLErrorKey] as? URL)?.absoluteString == "https://api.pugetsound.onebusaway.org/api/where/stops-for-location.json")
+    }
+
+    @Test func `Display error reports nothing when the rider turned reporting off`() async {
+        let (app, analytics) = appReportingErrors(enabled: false)
+
+        await app.displayError(URLError(.notConnectedToInternet, userInfo: [NSURLErrorFailingURLErrorKey: failingURL]))
+
+        #expect(analytics.reportedErrors.isEmpty)
+    }
+
     // MARK: - Agency Alerts Tests
 
     @Test func `Agency alerts store display error`() {
@@ -1024,12 +1200,17 @@ final class ApplicationTests: OBATestCase {
 // MARK: - Mock Classes for Push Service Testing
 
 @MainActor
-class MockPushServiceProvider: NSObject, PushServiceProvider {
+class MockPushServiceProvider: NSObject, PushServicePushIDErrorReporting {
     var isRegisteredForRemoteNotifications: Bool = false
     var notificationReceivedHandler: PushServiceNotificationReceivedHandler!
     var errorHandler: PushServiceErrorHandler!
     var pushUserID: PushManagerUserID?
     var deviceTokenUpdatedHandler: PushServiceDeviceTokenCallback?
+
+    /// When set, `pushID()` fails with this error instead of returning a token.
+    var pushIDError: Error?
+    /// How many times the error-aware `requestPushID` was called.
+    private(set) var errorAwarePushIDRequests = 0
 
     func start(launchOptions: [AnyHashable: Any]) {
         // Mock implementation
@@ -1037,5 +1218,17 @@ class MockPushServiceProvider: NSObject, PushServiceProvider {
 
     func requestPushID(_ callback: @escaping PushManagerUserIDCallback) {
         callback("mock-push-id")
+    }
+
+    func requestPushID(
+        _ callback: @escaping PushManagerUserIDCallback,
+        onError: @escaping PushServicePushIDErrorCallback
+    ) {
+        errorAwarePushIDRequests += 1
+        if let pushIDError {
+            onError(pushIDError)
+        } else {
+            callback("mock-push-id")
+        }
     }
 }

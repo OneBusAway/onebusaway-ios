@@ -27,8 +27,17 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
             return BookmarkEntry(date: .now, bookmarks: [])
         }
 
-        let content = await dataProvider.load(maximumBookmarks: BookmarkEntry.maximumBookmarks(for: context.family))
-        return BookmarkEntry(date: .now, bookmarks: content.bookmarks, departures: content.departures, fetchedAt: content.fetchedAt)
+        let content = await dataProvider.load(for: context.family)
+        return BookmarkEntry(
+            date: .now,
+            bookmarks: content.bookmarks,
+            departures: content.departures,
+            fetchedAt: content.fetchedAt,
+            scheduledDepartures: content.scheduledDepartures,
+            savedAt: content.savedAt,
+            currentPage: content.currentPage,
+            totalPages: content.totalPages
+        )
     }
 
     // MARK: Actual Timelines
@@ -39,11 +48,14 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
     /// reload 30 minutes out (60 when nothing is coming). Never reload on the
     /// next departure: WidgetKit budgets 40–70 reloads a day.
     func timeline(for configuration: ConfigurationAppIntent, in context: Context) async -> Timeline<BookmarkEntry> {
-        let content = await dataProvider.load(maximumBookmarks: BookmarkEntry.maximumBookmarks(for: context.family))
+        let content = await dataProvider.load(for: context.family)
         let now = Date()
 
         let plan = WidgetTimelinePlanner().plan(
-            departureDates: content.departures.values.flatMap { $0.map(\.arrivalDepartureDate) },
+            // Offline, timetable departures count too, so each one drops off
+            // the widget as it leaves.
+            departureDates: content.departures.values.flatMap { $0.map(\.arrivalDepartureDate) }
+                + content.scheduledDepartures.values.flatMap { $0.map(\.date) },
             now: now
         )
 
@@ -56,7 +68,11 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
                 departures: content.departures.mapValues { departures in
                     WidgetTimelinePlanner.departures(departures, visibleAt: date)
                 },
-                fetchedAt: content.fetchedAt
+                fetchedAt: content.fetchedAt,
+                scheduledDepartures: content.scheduledDepartures,
+                savedAt: content.savedAt,
+                currentPage: content.currentPage,
+                totalPages: content.totalPages
             )
         }
 

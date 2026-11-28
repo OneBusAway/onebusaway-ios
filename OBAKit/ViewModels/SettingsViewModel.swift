@@ -90,6 +90,8 @@ final class SettingsViewModel {
 
         usesMapPanelExperience = FeatureFlags.isMapPanelExperienceEnabled(userDefaults: defaults)
         clustersStops = defaults.bool(forKey: FeatureFlags.clustersStopsKey)
+        estimatesVehiclePositions = FeatureFlags.isVehicleEstimationEnabled(userDefaults: defaults)
+        showsRawVehicleFix = FeatureFlags.showsRawVehicleFix(userDefaults: defaults)
 
         hapticFeedbackOnReload = defaults.bool(forKey: DataLoadFeedbackGenerator.EnabledUserDefaultsKey)
         alwaysShowsFullSheetOnVoiceOver = defaults.bool(forKey: OBAFloatingPanelController.AlwaysShowFullSheetOnVoiceoverUserDefaultsKey)
@@ -160,7 +162,7 @@ final class SettingsViewModel {
         }
     }
 
-    // MARK: - Experimental
+    // MARK: - Layout and Experimental
 
     /// The window's root is built from this flag, so changing it rebuilds the
     /// root at once. Settings sits inside the root being replaced, so it goes first.
@@ -174,8 +176,24 @@ final class SettingsViewModel {
         }
     }
 
+    /// Settings > Layout's switch: the inverse of `usesMapPanelExperience`, which
+    /// stays the stored value, so ON means the tab bar.
+    var usesClassicTabBarLayout: Bool {
+        get { !usesMapPanelExperience }
+        set { usesMapPanelExperience = !newValue }
+    }
+
     var clustersStops: Bool {
         didSet { application.userDefaults.set(clustersStops, forKey: FeatureFlags.clustersStopsKey) }
+    }
+
+    var estimatesVehiclePositions: Bool {
+        didSet { application.userDefaults.set(estimatesVehiclePositions, forKey: FeatureFlags.estimatesVehiclePositionsKey) }
+    }
+
+    /// Debug; see `FeatureFlags.showsRawVehicleFixKey`.
+    var showsRawVehicleFix: Bool {
+        didSet { application.userDefaults.set(showsRawVehicleFix, forKey: FeatureFlags.showsRawVehicleFixKey) }
     }
 
     // MARK: - Accessibility
