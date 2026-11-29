@@ -539,6 +539,7 @@ final class SavedArrivalsTests: OBATestCase {
         dataLoader.replaceMappedResponses {
             self.mockArrivals($0)
             self.mockSchedule($0)
+            self.stubAgenciesWithCoverage(dataLoader: $0, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
         }
         await loader.loadDataAndWait()
 

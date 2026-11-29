@@ -65,7 +65,7 @@ public final class WatchBookmarksModel {
 
     /// The default loader saves each stop's departures on the watch, and shows
     /// them when the watch can't reach the server.
-    public init(host: WatchAppHost, loader: BookmarkArrivalsLoader = BookmarkArrivalsLoader(savedArrivals: .appDefault)) {
+    public init(host: WatchAppHost, loader: BookmarkArrivalsLoader = BookmarkArrivalsLoader(savedArrivals: .appDefault, agencyTimeZoneProvider: .shared)) {
         self.host = host
         self.loader = loader
         self.phase = .loading
