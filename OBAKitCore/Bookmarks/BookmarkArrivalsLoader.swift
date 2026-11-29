@@ -69,7 +69,9 @@ public struct BookmarkArrivalsLoader: Sendable {
     /// - Parameter timeZone: The zone whose days the saved timetables are
     ///   matched by when no `agencyTimeZoneProvider` is set. Service days are
     ///   agency-zone days, so callers that know the region zone pass it.
-    ///   Defaults to the device zone, which is the previous behaviour.
+    ///   Defaults to the device zone, tracked live: a later device-zone change
+    ///   is picked up by later day checks instead of reusing the zone captured
+    ///   at init (previously each check read `Calendar.current`).
     /// - Parameter agencyTimeZoneProvider: When set, the agency zone is
     ///   resolved lazily through it — the first time a saved timetable's day
     ///   has to be judged — and cached per region (#2018). Before resolution,
@@ -78,7 +80,7 @@ public struct BookmarkArrivalsLoader: Sendable {
     ///   against. Defaults to the real clock; tests pass a fixed instant so
     ///   the day-boundary fixtures don't depend on when they run. Same
     ///   pattern as `RegionStopSyncService`.
-    public init(minutesBefore: UInt = 0, minutesAfter: UInt = 60, savedArrivals: SavedArrivalsStore? = nil, timeZone: TimeZone = .current, agencyTimeZoneProvider: AgencyTimeZoneProvider? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(minutesBefore: UInt = 0, minutesAfter: UInt = 60, savedArrivals: SavedArrivalsStore? = nil, timeZone: TimeZone = .autoupdatingCurrent, agencyTimeZoneProvider: AgencyTimeZoneProvider? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
         self.minutesBefore = minutesBefore
         self.minutesAfter = minutesAfter
         self.savedArrivals = savedArrivals
