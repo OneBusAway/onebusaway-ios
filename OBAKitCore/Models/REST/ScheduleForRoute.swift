@@ -209,7 +209,9 @@ public class ScheduleForRoute: NSObject, Identifiable, Decodable, HasReferences 
         private static func date(gtfsSeconds: Int, on scheduleDate: Date, timeZone: TimeZone) -> Date {
             var calendar = Calendar(identifier: .gregorian)
             calendar.timeZone = timeZone
-            var noonComponents = calendar.dateComponents([.year, .month, .day], from: scheduleDate)
+            // Servers send either local midnight or noon minus 12h, which is 23:00 on the
+            // previous day on a spring-forward day. Read the day 12h later so both land on it.
+            var noonComponents = calendar.dateComponents([.year, .month, .day], from: scheduleDate.addingTimeInterval(12 * 3600))
             noonComponents.hour = 12
             // Gregorian local noon always exists; startOfDay is strictly a defensive fallback.
             let anchor = calendar.date(from: noonComponents)?.addingTimeInterval(-12 * 3600)
