@@ -115,4 +115,21 @@ final class CoreApplicationPipelineExtendedTests: OBATestCase {
         #expect(retrieved.sortType == .route)
         #expect(retrieved.hiddenRoutes == ["1_100"])
     }
+
+    /// `refreshServices()` must replace `surveyService` *synchronously*.
+    ///
+    /// Regression: `refreshSurveysService()` used to assign inside a deferred
+    /// `Task { @MainActor in }`, so a synchronous read immediately afterwards
+    /// (or inside `apiServicesRefreshed()`) saw the previous instance. The
+    /// class is `@MainActor`; no deferral is needed.
+    @Test @MainActor
+    func `refreshServices replaces surveyService synchronously`() {
+        let app = createTestApplication()
+
+        let before = app.surveyService
+        app.refreshServices()
+        let after = app.surveyService
+
+        #expect(after !== before)
+    }
 }

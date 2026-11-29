@@ -39,14 +39,33 @@ final class SurveyOrchestrator {
         case missingHeroQuestion(surveyID: Int)
     }
 
-    private let surveyService: SurveyService
+    /// Resolves the `SurveyService` in effect *right now*.
+    ///
+    /// `CoreApplication.refreshServices()` replaces `surveyService` on region
+    /// refresh/change. Capturing an instance at construction time would pin a
+    /// long-lived orchestrator to a stale `SurveyService` (old `apiService`,
+    /// cached `allSurveys`, cooldown state); resolving on each use picks up the
+    /// current instance. `@MainActor` matches `SurveyService`.
+    private let surveyServiceProvider: @MainActor () -> SurveyService
+
+    private var surveyService: SurveyService { surveyServiceProvider() }
 
     /// Shared interruption budget. Survey engagement is reported here so a
     /// survey the rider just answered suppresses other asks for a while.
     private let promptCoordinator: PromptCoordinator
 
+    /// Constant-instance provider, preserving the original contract for direct
+    /// callers and tests.
     nonisolated init(surveyService: SurveyService, promptCoordinator: PromptCoordinator) {
-        self.surveyService = surveyService
+        self.init(surveyServiceProvider: { surveyService }, promptCoordinator: promptCoordinator)
+    }
+
+    /// Provider-resolving init. `surveyServiceProvider` is re-read on every use.
+    nonisolated init(
+        surveyServiceProvider: @escaping @MainActor () -> SurveyService,
+        promptCoordinator: PromptCoordinator
+    ) {
+        self.surveyServiceProvider = surveyServiceProvider
         self.promptCoordinator = promptCoordinator
     }
 
