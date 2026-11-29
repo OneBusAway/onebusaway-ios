@@ -651,4 +651,28 @@ final class BookmarkDataLoaderTests: OBATestCase {
 
         gate.releaseAll()
     }
+
+    /// Regression for the ordering the reviewer flagged: `loadData()` schedules
+    /// its batch on a deferred `Task`, so `loadData()` followed by
+    /// `loadDataAndWait()` in the same main-actor turn must leave the waiter on
+    /// the *second* batch. The first batch's deferred task must not release it
+    /// early, and the wait must resolve only after the second batch drains.
+    @Test @MainActor
+    func `loadData then loadDataAndWait in the same turn waits for the second batch`() async throws {
+        let (loader, gate, stopID) = try makeGatedLoader(autoRefreshes: false)
+
+        loader.loadData()
+        let waitTask = Task { @MainActor in await loader.loadDataAndWait() }
+
+        // Both batches are in flight before anything is released; a waiter
+        // released prematurely would have finished before `releaseAll()`.
+        await gate.waitForRequests(count: 2)
+        gate.releaseAll()
+
+        await waitTask.value
+
+        #expect(loader.isLoading == false)
+        #expect(loader.hasFetchedData(forStopID: stopID))
+        #expect(loader.hasScheduledRefresh == false)  // autoRefreshes: false
+    }
 }

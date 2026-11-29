@@ -229,8 +229,19 @@ public class BookmarkDataLoader: NSObject {
     public func loadDataAndWait() async {
         timer?.invalidate()
         let bookmarks = eligibleBookmarks()
+        // Start the batch on a deferred `Task`, matching `loadData()` and
+        // `cancelUpdates()`. The class is `@MainActor`, so nothing needs the
+        // hop for isolation; it's for *ordering*. If `loadData()` or
+        // `cancelUpdates()` was called in the same main-actor turn just before
+        // this, its own deferred `Task` was scheduled first and must run first,
+        // or `startBatch`'s `drainPendingContinuations(completed: false)` would
+        // release this waiter before its batch is the newest one. With FIFO
+        // ordering, this batch is always the newest when its task runs, so the
+        // wait is satisfied by *this* batch.
         let completedNormally = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            self.startBatch(bookmarks: bookmarks, continuation: continuation)
+            Task { @MainActor in
+                self.startBatch(bookmarks: bookmarks, continuation: continuation)
+            }
         }
         if completedNormally {
             startRefreshTimer()
