@@ -26,6 +26,17 @@ public class BookmarkDataLoader: NSObject {
 
     private var timer: Timer?
 
+    /// Incremented synchronously whenever the refresh timer is retired by
+    /// `cancelUpdates()`, `loadData()`, or `loadDataAndWait()`. Compared after
+    /// `loadDataAndWait()` resumes so a cancel or newer refresh that landed after
+    /// the batch drained cannot have its timer re-armed by the returning waiter.
+    @MainActor private var timerGeneration: UInt64 = 0
+
+    @MainActor private func retireTimer() {
+        timer?.invalidate()
+        timerGeneration &+= 1
+    }
+
     private let application: CoreApplication
 
     public weak var delegate: BookmarkDataDelegate?
@@ -192,7 +203,7 @@ public class BookmarkDataLoader: NSObject {
     }
 
     public func cancelUpdates() {
-        timer?.invalidate()
+        retireTimer()
         // Retire the current batch so any in-flight per-bookmark Task completions
         // (success or failure) see the mismatch and no-op. Used by deactivate/deinit paths.
         // Deliberately captures self strongly: the cleanup below must run even if the
@@ -212,7 +223,7 @@ public class BookmarkDataLoader: NSObject {
     }
 
     public func loadData() {
-        timer?.invalidate()  // retire the timer inline; no separate main-actor hop needed
+        retireTimer()  // retire the timer inline; no separate main-actor hop needed
         let bookmarks = eligibleBookmarks()
         // Retiring the old batch (ID advance) and starting the new one happen in a single
         // main-actor Task, so there's no FIFO dependency between two independent Tasks.
@@ -227,7 +238,8 @@ public class BookmarkDataLoader: NSObject {
     /// Unlike observing `isLoading`, this cannot be satisfied by the completion
     /// of a previously in-flight batch.
     public func loadDataAndWait() async {
-        timer?.invalidate()
+        retireTimer()
+        let generation = timerGeneration
         let bookmarks = eligibleBookmarks()
         // Start the batch on a deferred `Task`, matching `loadData()` and
         // `cancelUpdates()`. The class is `@MainActor`, so nothing needs the
@@ -243,7 +255,7 @@ public class BookmarkDataLoader: NSObject {
                 self.startBatch(bookmarks: bookmarks, continuation: continuation)
             }
         }
-        if completedNormally {
+        if completedNormally, generation == timerGeneration {
             startRefreshTimer()
         }
     }

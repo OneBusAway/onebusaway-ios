@@ -559,7 +559,10 @@ final class BookmarkDataLoaderTests: OBATestCase {
     // MARK: - Superseded & Cancelled Batches
 
     @MainActor
-    private func makeGatedLoader(autoRefreshes: Bool = true) throws -> (loader: BookmarkDataLoader, gate: HoldingDataLoader, stopID: StopID) {
+    private func makeGatedLoader(
+        autoRefreshes: Bool = true,
+        delegate: BookmarkDataDelegate? = nil
+    ) throws -> (loader: BookmarkDataLoader, gate: HoldingDataLoader, stopID: StopID) {
         let dataLoader = MockDataLoader(testName: name)
         let isArrivalsRequest: @Sendable (URLRequest) -> Bool = {
             $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false
@@ -574,7 +577,7 @@ final class BookmarkDataLoaderTests: OBATestCase {
 
         let loader = BookmarkDataLoader(
             application: application,
-            delegate: RecordingDelegate(),
+            delegate: delegate ?? RecordingDelegate(),
             bookmarkProvider: { [bookmark] },
             autoRefreshes: autoRefreshes
         )
@@ -653,26 +656,121 @@ final class BookmarkDataLoaderTests: OBATestCase {
     }
 
     /// Regression for the ordering the reviewer flagged: `loadData()` schedules
-    /// its batch on a deferred `Task`, so `loadData()` followed by
-    /// `loadDataAndWait()` in the same main-actor turn must leave the waiter on
-    /// the *second* batch. The first batch's deferred task must not release it
-    /// early, and the wait must resolve only after the second batch drains.
+    /// its batch on a deferred `Task`, so calling `loadData()` followed directly
+    /// by `await loader.loadDataAndWait()` in the same main-actor turn must leave
+    /// the waiter on the *second* batch. The first batch's deferred task must not
+    /// release it early, and the wait must resolve only after the second batch drains.
     @Test @MainActor
     func `loadData then loadDataAndWait in the same turn waits for the second batch`() async throws {
         let (loader, gate, stopID) = try makeGatedLoader(autoRefreshes: false)
+        defer { gate.releaseAll() }
 
+        let releaser = Task {
+            await gate.waitForRequests(count: 2)
+            gate.releaseAll()
+        }
+
+        // Calling `await loader.loadDataAndWait()` directly (not wrapped in a
+        // separate `Task`) runs its synchronous setup in the same main-actor turn
+        // as `loadData()`, before `loadData()`'s deferred task executes.
         loader.loadData()
-        let waitTask = Task { @MainActor in await loader.loadDataAndWait() }
+        await loader.loadDataAndWait()
 
-        // Both batches are in flight before anything is released; a waiter
-        // released prematurely would have finished before `releaseAll()`.
-        await gate.waitForRequests(count: 2)
-        gate.releaseAll()
-
-        await waitTask.value
-
+        // If `loadDataAndWait()` started its batch inline instead of deferring
+        // behind `loadData()`, `loadData()`'s deferred task would supersede and
+        // release this waiter before either fetch completed, failing these checks.
         #expect(loader.isLoading == false)
         #expect(loader.hasFetchedData(forStopID: stopID))
         #expect(loader.hasScheduledRefresh == false)  // autoRefreshes: false
+        await releaser.value
+    }
+
+    /// One-shot delegate that fires a hook the first time `isLoading` returns to
+    /// `false` after having transitioned to `true` (so zero-bookmark or
+    /// `cancelUpdates()` callbacks do not re-trigger it).
+    @MainActor
+    private final class OnBatchDrainDelegate: NSObject, BookmarkDataDelegate {
+        private var sawLoading = false
+        private var didTrigger = false
+        private let onDrain: @MainActor (BookmarkDataLoader) -> Void
+
+        init(onDrain: @escaping @MainActor (BookmarkDataLoader) -> Void) {
+            self.onDrain = onDrain
+        }
+
+        func dataLoaderDidUpdate(_ dataLoader: BookmarkDataLoader) {}
+
+        func dataLoader(_ dataLoader: BookmarkDataLoader, isLoadingChanged isLoading: Bool) {
+            if isLoading {
+                sawLoading = true
+            } else if sawLoading, !didTrigger {
+                didTrigger = true
+                onDrain(dataLoader)
+            }
+        }
+    }
+
+    /// If `cancelUpdates()` runs inside `isLoadingChanged(false)` as the batch
+    /// drains—right before `taskFinished` resumes `loadDataAndWait()`—the
+    /// returning waiter must not re-arm the 30s refresh timer.
+    @Test @MainActor
+    func `Cancelling updates as the batch drains does not restart refresh timer`() async throws {
+        let delegate = OnBatchDrainDelegate { loader in
+            loader.cancelUpdates()
+        }
+        let (loader, gate, _) = try makeGatedLoader(autoRefreshes: true, delegate: delegate)
+        defer {
+            gate.releaseAll()
+            loader.cancelUpdates()
+        }
+
+        let releaser = Task {
+            await gate.waitForRequests(count: 1)
+            gate.releaseAll()
+        }
+
+        await loader.loadDataAndWait()
+
+        #expect(loader.isLoading == false)
+        #expect(loader.hasScheduledRefresh == false)
+        await releaser.value
+    }
+
+    /// Closes the second cancel-after-drain ordering: `cancelUpdates()` runs
+    /// *after* `taskFinished` has queued the waiter's resumption, *before* the
+    /// waiter resumes and *before* `cancelUpdates()`'s deferred task bumps
+    /// `currentBatchID`.
+    ///
+    /// Relies on `@MainActor` FIFO job ordering (the same assumption documented
+    /// in `loadDataAndWait()`): scheduling `Task { @MainActor in loader.cancelUpdates() }`
+    /// from `isLoadingChanged(false)` queues it ahead of `resumeContinuations`,
+    /// so `cancelUpdates()`'s synchronous `retireTimer()` runs before the waiter
+    /// resumes while `cancelUpdates()`'s deferred `currentBatchID` bump lands
+    /// behind the waiter. Only the synchronous `timerGeneration` check catches
+    /// this ordering.
+    @Test @MainActor
+    func `Cancelling updates queued after drain before waiter resumes does not restart refresh timer`() async throws {
+        let delegate = OnBatchDrainDelegate { loader in
+            Task { @MainActor in
+                loader.cancelUpdates()
+            }
+        }
+        let (loader, gate, _) = try makeGatedLoader(autoRefreshes: true, delegate: delegate)
+        defer {
+            gate.releaseAll()
+            loader.cancelUpdates()
+        }
+
+        let releaser = Task {
+            await gate.waitForRequests(count: 1)
+            gate.releaseAll()
+        }
+
+        await loader.loadDataAndWait()
+
+        // Assert immediately upon return, before yielding to `cancelUpdates()`'s deferred task.
+        #expect(loader.hasScheduledRefresh == false)
+        #expect(loader.isLoading == false)
+        await releaser.value
     }
 }
