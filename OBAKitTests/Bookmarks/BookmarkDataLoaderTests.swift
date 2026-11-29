@@ -12,6 +12,72 @@ import Testing
 @testable import OBAKit
 @testable import OBAKitCore
 
+/// Suspends matching requests behind an array of continuations so tests can
+/// pause multiple concurrent refresh batches without overwriting a single waiter.
+private nonisolated final class HoldingDataLoader: NSObject, URLDataLoader, @unchecked Sendable {
+    private let inner: MockDataLoader
+    private let isHeld: @Sendable (URLRequest) -> Bool
+    private let lock = NSLock()
+    private var arrivalCount = 0
+    private var targetArrivalCount: Int?
+    private var arrivalWaiter: CheckedContinuation<Void, Never>?
+    private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
+    private var isReleased = false
+
+    init(_ inner: MockDataLoader, holding isHeld: @escaping @Sendable (URLRequest) -> Bool) {
+        self.inner = inner
+        self.isHeld = isHeld
+    }
+
+    func waitForRequests(count: Int) async {
+        await withCheckedContinuation { continuation in
+            let alreadyReached = lock.withLock { () -> Bool in
+                if arrivalCount >= count { return true }
+                targetArrivalCount = count
+                arrivalWaiter = continuation
+                return false
+            }
+            if alreadyReached { continuation.resume() }
+        }
+    }
+
+    func releaseAll() {
+        let waiters = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            isReleased = true
+            defer { releaseWaiters.removeAll() }
+            return releaseWaiters
+        }
+        waiters.forEach { $0.resume() }
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        guard isHeld(request) else {
+            await Task.yield()
+            return try await inner.data(for: request)
+        }
+
+        let waiter = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+            arrivalCount += 1
+            guard let target = targetArrivalCount, arrivalCount >= target else { return nil }
+            targetArrivalCount = nil
+            defer { arrivalWaiter = nil }
+            return arrivalWaiter
+        }
+        waiter?.resume()
+
+        await withCheckedContinuation { continuation in
+            let alreadyReleased = lock.withLock { () -> Bool in
+                if isReleased { return true }
+                releaseWaiters.append(continuation)
+                return false
+            }
+            if alreadyReleased { continuation.resume() }
+        }
+
+        return try await inner.data(for: request)
+    }
+}
+
 @Suite(.serialized)
 final class BookmarkDataLoaderTests: OBATestCase {
 
@@ -488,5 +554,101 @@ final class BookmarkDataLoaderTests: OBATestCase {
         await loader.loadDataAndWait()
 
         #expect(tripRequests.count == 0)
+    }
+
+    // MARK: - Superseded & Cancelled Batches
+
+    @MainActor
+    private func makeGatedLoader(autoRefreshes: Bool = true) throws -> (loader: BookmarkDataLoader, gate: HoldingDataLoader, stopID: StopID) {
+        let dataLoader = MockDataLoader(testName: name)
+        let isArrivalsRequest: @Sendable (URLRequest) -> Bool = {
+            $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_10914.json"), matcher: isArrivalsRequest)
+        let gate = HoldingDataLoader(dataLoader, holding: isArrivalsRequest)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader, transport: gate)
+
+        let stopArrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: "arrivals-and-departures-for-stop-1_10914.json")
+        let arrivalDeparture = try #require(stopArrivals.arrivalsAndDepartures.first)
+        let bookmark = Bookmark(name: "Trip", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDeparture)
+
+        let loader = BookmarkDataLoader(
+            application: application,
+            delegate: RecordingDelegate(),
+            bookmarkProvider: { [bookmark] },
+            autoRefreshes: autoRefreshes
+        )
+        return (loader, gate, arrivalDeparture.stopID)
+    }
+
+    /// When `loadData()` supersedes an in-flight `loadDataAndWait()`, the earlier
+    /// batch's continuation must be resumed immediately instead of hanging forever.
+    @Test @MainActor
+    func `Superseding loadDataAndWait with loadData resumes the superseded waiter`() async throws {
+        let (loader, gate, stopID) = try makeGatedLoader(autoRefreshes: false)
+
+        let firstTask = Task { @MainActor in
+            await loader.loadDataAndWait()
+        }
+        await gate.waitForRequests(count: 1)
+
+        loader.loadData()
+        await gate.waitForRequests(count: 2)
+
+        await firstTask.value
+
+        gate.releaseAll()
+        await poll(
+            until: { !loader.isLoading && loader.hasFetchedData(forStopID: stopID) },
+            "superseding batch never settled"
+        )
+    }
+
+    /// When a second `loadDataAndWait()` supersedes the first, the first resumes
+    /// without re-arming the refresh timer mid-flight, and the second arms it on finish.
+    @Test @MainActor
+    func `Superseding loadDataAndWait with another loadDataAndWait preserves timer ownership`() async throws {
+        let (loader, gate, _) = try makeGatedLoader()
+
+        let firstTask = Task { @MainActor in
+            await loader.loadDataAndWait()
+        }
+        await gate.waitForRequests(count: 1)
+
+        let secondTask = Task { @MainActor in
+            await loader.loadDataAndWait()
+        }
+        await gate.waitForRequests(count: 2)
+
+        await firstTask.value
+        #expect(loader.hasScheduledRefresh == false)
+        #expect(loader.isLoading)
+
+        gate.releaseAll()
+        await secondTask.value
+
+        #expect(loader.isLoading == false)
+        #expect(loader.hasScheduledRefresh)
+        loader.cancelUpdates()
+    }
+
+    /// Retiring an in-flight `loadDataAndWait()` via `cancelUpdates()` must not
+    /// re-arm the 30s background refresh timer after resuming.
+    @Test @MainActor
+    func `Cancelling updates resumes loadDataAndWait without restarting refresh timer`() async throws {
+        let (loader, gate, _) = try makeGatedLoader()
+
+        let waitTask = Task { @MainActor in
+            await loader.loadDataAndWait()
+        }
+        await gate.waitForRequests(count: 1)
+
+        loader.cancelUpdates()
+        await waitTask.value
+
+        #expect(loader.isLoading == false)
+        #expect(loader.hasScheduledRefresh == false)
+
+        gate.releaseAll()
     }
 }
