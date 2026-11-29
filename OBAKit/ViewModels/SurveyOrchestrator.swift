@@ -55,8 +55,9 @@ final class SurveyOrchestrator {
     private let promptCoordinator: PromptCoordinator
 
     /// Constant-instance provider, preserving the original contract for direct
-    /// callers and tests.
-    nonisolated init(surveyService: SurveyService, promptCoordinator: PromptCoordinator) {
+    /// callers and tests. A `convenience` initializer (it delegates to the
+    /// designated `surveyServiceProvider:` init).
+    nonisolated convenience init(surveyService: SurveyService, promptCoordinator: PromptCoordinator) {
         self.init(surveyServiceProvider: { surveyService }, promptCoordinator: promptCoordinator)
     }
 
