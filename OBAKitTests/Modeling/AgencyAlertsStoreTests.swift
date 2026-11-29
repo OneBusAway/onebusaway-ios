@@ -687,6 +687,17 @@ final class AgencyAlertsStoreTests: OBATestCase {
         _ = try? await inFlightUpdate.value
 
         #expect(store.agencyAlerts.isEmpty)
+
+        // Verify the stale update also did not repopulate the cached agencies list.
+        let freshLoader = MockDataLoader(testName: "\(name)-fresh")
+        stubAgenciesWithCoverage(dataLoader: freshLoader)
+        freshLoader.mock(data: try feed(alertIDs: ["fresh-alert"])) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        freshLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        store.apiService = makeRESTService(dataLoader: freshLoader)
+
+        try await store.update()
+        #expect(freshLoader.recordedRequestURLs.contains { $0.path.contains("agencies-with-coverage") })
+        #expect(store.agencyAlerts.map(\.id) == ["fresh-alert"])
     }
 
     @Test @MainActor
