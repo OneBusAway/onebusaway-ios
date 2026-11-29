@@ -559,7 +559,7 @@ final class BookmarkDataLoaderTests: OBATestCase {
     // MARK: - Superseded & Cancelled Batches
 
     @MainActor
-    private func makeGatedLoader(autoRefreshes: Bool = true) throws -> (loader: BookmarkDataLoader, gate: HoldingDataLoader, stopID: StopID) {
+    private func makeGatedLoader(autoRefreshes: Bool = true, delegate: (any BookmarkDataDelegate)? = nil) throws -> (loader: BookmarkDataLoader, gate: HoldingDataLoader, stopID: StopID) {
         let dataLoader = MockDataLoader(testName: name)
         let isArrivalsRequest: @Sendable (URLRequest) -> Bool = {
             $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false
@@ -574,7 +574,7 @@ final class BookmarkDataLoaderTests: OBATestCase {
 
         let loader = BookmarkDataLoader(
             application: application,
-            delegate: RecordingDelegate(),
+            delegate: delegate ?? RecordingDelegate(),
             bookmarkProvider: { [bookmark] },
             autoRefreshes: autoRefreshes
         )
@@ -662,18 +662,20 @@ final class BookmarkDataLoaderTests: OBATestCase {
         let (loader, gate, stopID) = try makeGatedLoader(autoRefreshes: false)
 
         loader.loadData()
-        // `async let`, not `Task {}`: `loadDataAndWait()` must run in the *same*
-        // main-actor turn as `loadData()`, so the test reproduces the ordering
-        // it's guarding rather than letting `loadData()`'s deferred task finish
-        // first.
-        async let waited: Void = loader.loadDataAndWait()
+        // Release the gate from a separate task...
+        let releaser = Task { @MainActor in
+            await gate.waitForRequests(count: 2)
+            gate.releaseAll()
+        }
+        // ...and `await` `loadDataAndWait()` *directly*, not inside `async let`
+        // or `Task {}`. `async let` enqueues its child task after `loadData()`'s
+        // deferred `Task`, which masks the ordering; a direct await runs
+        // `loadDataAndWait()` in the *same* main-actor turn as `loadData()`, so
+        // a synchronous `startBatch` would run *before* `loadData()`'s task.
+        // (See review on #2032; `async let` suggestion was wrong.)
+        await loader.loadDataAndWait()
 
-        // Both batches are in flight before anything is released; a waiter
-        // released prematurely would have finished before `releaseAll()`.
-        await gate.waitForRequests(count: 2)
-        gate.releaseAll()
-
-        await waited
+        await releaser.value
 
         #expect(loader.isLoading == false)
         #expect(loader.hasFetchedData(forStopID: stopID))
@@ -681,22 +683,42 @@ final class BookmarkDataLoaderTests: OBATestCase {
     }
 
     /// Gap from the follow-up: `cancelUpdates()` landing in the cancel-after-
-    /// drain window — `taskFinished` resumed the waiter with `completed == true`
-    /// but `startRefreshTimer()` hasn't run yet — must not re-arm the 30s
-    /// refresh timer after updates were stopped.
+    /// drain window must not re-arm the 30s refresh timer after updates were
+    /// stopped. `taskFinished` calls `delegate.dataLoader(isLoadingChanged:
+    /// false)` *before* `resumeContinuations(completed: true)`, so a delegate
+    /// that calls `cancelUpdates()` from `isLoadingChanged: false` cancels
+    /// after the batch drains but before the waiter resumes. Without the
+    /// `cancellationGeneration` re-check the timer restarts. (See review.)
     @Test @MainActor
     func `Cancellation landing after drain does not re-arm the refresh timer`() async throws {
-        let (loader, gate, _) = try makeGatedLoader()  // autoRefreshes: true
+        let cancelling = CancellingOnIdleDelegate()
+        let (loader, gate, _) = try makeGatedLoader(delegate: cancelling)  // autoRefreshes: true
 
-        async let waited: Void = loader.loadDataAndWait()
-        await gate.waitForRequests(count: 1)
-
-        gate.releaseAll()        // let the batch drain...
-        loader.cancelUpdates()   // ...then cancel in the cancel-after-drain window
-
-        await waited
+        let releaser = Task { @MainActor in
+            await gate.waitForRequests(count: 1)
+            gate.releaseAll()
+        }
+        await loader.loadDataAndWait()   // direct await; releaser frees the gate
+        await releaser.value
 
         #expect(loader.isLoading == false)
         #expect(loader.hasScheduledRefresh == false)
+    }
+}
+
+/// Cancels updates the first time a batch finishes, from inside
+/// `dataLoader(_:isLoadingChanged: false)`, which `taskFinished` calls just
+/// before resuming `loadDataAndWait()`. Deterministically lands cancellation in
+/// the cancel-after-drain window.
+@MainActor
+private final class CancellingOnIdleDelegate: NSObject, BookmarkDataDelegate {
+    private var cancelOnce = true
+
+    func dataLoaderDidUpdate(_ dataLoader: BookmarkDataLoader) {}
+
+    func dataLoader(_ dataLoader: BookmarkDataLoader, isLoadingChanged isLoading: Bool) {
+        guard !isLoading, cancelOnce else { return }
+        cancelOnce = false
+        dataLoader.cancelUpdates()
     }
 }
