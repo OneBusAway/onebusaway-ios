@@ -190,6 +190,22 @@ final class ScheduleForRouteTests: OBATestCase {
         #expect(formatHourMinute(overnight.departureDate(for: springForwardDay, timeZone: losAngeles), timeZone: losAngeles) == "2026-03-09 01:31")
     }
 
+    @Test func `Server-style noon minus 12h schedule date on Spring Forward day anchors to that day`() throws {
+        let losAngeles = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        // The Java server (ServiceDate.getAsDate) and maglev (servicedate.Start) send
+        // noon minus 12h, which on 2026-03-08 is 2026-03-07 23:00 PST.
+        let noon = try makeGregorianDate(year: 2026, month: 3, day: 8, hour: 12, timeZone: losAngeles)
+        let serverScheduleDate = noon.addingTimeInterval(-12 * 3600)
+        #expect(formatHourMinute(serverScheduleDate, timeZone: losAngeles) == "2026-03-07 23:00")
+
+        let morning = try makeStopTime(arrivalTime: 31_500, departureTime: 31_560)
+        #expect(formatHourMinute(morning.arrivalDate(for: serverScheduleDate, timeZone: losAngeles), timeZone: losAngeles) == "2026-03-08 08:45")
+        #expect(formatHourMinute(morning.departureDate(for: serverScheduleDate, timeZone: losAngeles), timeZone: losAngeles) == "2026-03-08 08:46")
+
+        let overnight = try makeStopTime(arrivalTime: 91_800, departureTime: 91_860) // 25:30 / 25:31
+        #expect(formatHourMinute(overnight.arrivalDate(for: serverScheduleDate, timeZone: losAngeles), timeZone: losAngeles) == "2026-03-09 01:30")
+    }
+
     @Test func `Arrival and departure dates on Fall Back DST day do not shift backward an hour`() throws {
         let losAngeles = try #require(TimeZone(identifier: "America/Los_Angeles"))
         let fallBackDay = try makeGregorianDate(year: 2026, month: 11, day: 1, timeZone: losAngeles)
