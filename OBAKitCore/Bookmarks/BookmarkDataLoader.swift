@@ -49,8 +49,21 @@ public class BookmarkDataLoader: NSObject {
     @MainActor public private(set) var lastBatchHadError: Bool = false
 
     /// Callers suspended in `loadDataAndWait()`, keyed by the batch they started.
-    /// Resumed when that batch drains (`taskFinished`) or is retired (`cancelUpdates`).
-    @MainActor private var batchContinuations: [UInt64: [CheckedContinuation<Void, Never>]] = [:]
+    /// Resumed with `true` when that batch drains (`taskFinished`), or with `false`
+    /// when superseded (`startBatch`) or retired (`cancelUpdates`).
+    @MainActor private var batchContinuations: [UInt64: [CheckedContinuation<Bool, Never>]] = [:]
+
+    @MainActor private func resumeContinuations(for batchID: UInt64, completed: Bool) {
+        guard let continuations = batchContinuations.removeValue(forKey: batchID) else { return }
+        continuations.forEach { $0.resume(returning: completed) }
+    }
+
+    @MainActor private func drainPendingContinuations(completed: Bool) {
+        guard !batchContinuations.isEmpty else { return }
+        let continuations = batchContinuations.values.flatMap { $0 }
+        batchContinuations.removeAll()
+        continuations.forEach { $0.resume(returning: completed) }
+    }
 
     /// Stops whose arrival fetch has finished this session — a successful
     /// payload, a literal HTTP 404, or HTTP 200 with body `null`. Lets
@@ -194,9 +207,7 @@ public class BookmarkDataLoader: NSObject {
                 self.isLoading = false
                 self.delegate?.dataLoader(self, isLoadingChanged: false)
             }
-            let continuations = self.batchContinuations.values.flatMap { $0 }
-            self.batchContinuations.removeAll()
-            continuations.forEach { $0.resume() }
+            self.drainPendingContinuations(completed: false)
         }
     }
 
@@ -212,17 +223,29 @@ public class BookmarkDataLoader: NSObject {
     }
 
     /// Starts a refresh batch and suspends until *that specific batch* drains
-    /// (or is retired by `cancelUpdates()`). Unlike observing `isLoading`, this
-    /// cannot be satisfied by the completion of a previously in-flight batch.
+    /// (or is superseded by a newer batch or retired by `cancelUpdates()`).
+    /// Unlike observing `isLoading`, this cannot be satisfied by the completion
+    /// of a previously in-flight batch.
     public func loadDataAndWait() async {
         timer?.invalidate()
         let bookmarks = eligibleBookmarks()
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+        // Start the batch on a deferred `Task`, matching `loadData()` and
+        // `cancelUpdates()`. The class is `@MainActor`, so nothing needs the
+        // hop for isolation; it's for *ordering*. If `loadData()` or
+        // `cancelUpdates()` was called in the same main-actor turn just before
+        // this, its own deferred `Task` was scheduled first and must run first,
+        // or `startBatch`'s `drainPendingContinuations(completed: false)` would
+        // release this waiter before its batch is the newest one. With FIFO
+        // ordering, this batch is always the newest when its task runs, so the
+        // wait is satisfied by *this* batch.
+        let completedNormally = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             Task { @MainActor in
                 self.startBatch(bookmarks: bookmarks, continuation: continuation)
             }
         }
-        startRefreshTimer()
+        if completedNormally {
+            startRefreshTimer()
+        }
     }
 
     private func eligibleBookmarks() -> [Bookmark] {
@@ -234,13 +257,14 @@ public class BookmarkDataLoader: NSObject {
         }
     }
 
-    @MainActor private func startBatch(bookmarks: [Bookmark], continuation: CheckedContinuation<Void, Never>?) {
+    @MainActor private func startBatch(bookmarks: [Bookmark], continuation: CheckedContinuation<Bool, Never>?) {
         currentBatchID &+= 1
         let batchID = currentBatchID
+        drainPendingContinuations(completed: false)
         beginBatch(count: bookmarks.count)
         if let continuation {
             if bookmarks.isEmpty {
-                continuation.resume()
+                continuation.resume(returning: true)
             } else {
                 batchContinuations[batchID, default: []].append(continuation)
             }
@@ -425,9 +449,7 @@ public class BookmarkDataLoader: NSObject {
                 isLoading = false
                 delegate?.dataLoader(self, isLoadingChanged: false)
             }
-            if let continuations = batchContinuations.removeValue(forKey: batchID) {
-                continuations.forEach { $0.resume() }
-            }
+            resumeContinuations(for: batchID, completed: true)
         }
     }
 
