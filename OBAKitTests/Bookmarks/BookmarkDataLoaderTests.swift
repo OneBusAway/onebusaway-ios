@@ -662,17 +662,41 @@ final class BookmarkDataLoaderTests: OBATestCase {
         let (loader, gate, stopID) = try makeGatedLoader(autoRefreshes: false)
 
         loader.loadData()
-        let waitTask = Task { @MainActor in await loader.loadDataAndWait() }
+        // `async let`, not `Task {}`: `loadDataAndWait()` must run in the *same*
+        // main-actor turn as `loadData()`, so the test reproduces the ordering
+        // it's guarding rather than letting `loadData()`'s deferred task finish
+        // first.
+        async let waited: Void = loader.loadDataAndWait()
 
         // Both batches are in flight before anything is released; a waiter
         // released prematurely would have finished before `releaseAll()`.
         await gate.waitForRequests(count: 2)
         gate.releaseAll()
 
-        await waitTask.value
+        await waited
 
         #expect(loader.isLoading == false)
         #expect(loader.hasFetchedData(forStopID: stopID))
         #expect(loader.hasScheduledRefresh == false)  // autoRefreshes: false
+    }
+
+    /// Gap from the follow-up: `cancelUpdates()` landing in the cancel-after-
+    /// drain window — `taskFinished` resumed the waiter with `completed == true`
+    /// but `startRefreshTimer()` hasn't run yet — must not re-arm the 30s
+    /// refresh timer after updates were stopped.
+    @Test @MainActor
+    func `Cancellation landing after drain does not re-arm the refresh timer`() async throws {
+        let (loader, gate, _) = try makeGatedLoader()  // autoRefreshes: true
+
+        async let waited: Void = loader.loadDataAndWait()
+        await gate.waitForRequests(count: 1)
+
+        gate.releaseAll()        // let the batch drain...
+        loader.cancelUpdates()   // ...then cancel in the cancel-after-drain window
+
+        await waited
+
+        #expect(loader.isLoading == false)
+        #expect(loader.hasScheduledRefresh == false)
     }
 }
