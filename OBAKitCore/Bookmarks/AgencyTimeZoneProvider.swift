@@ -80,7 +80,11 @@ public final class AgencyTimeZoneProvider: Sendable {
             // Only a resolved zone is stored: a failure or an empty result
             // is retried on the next call.
             if let zone { resolved[regionID] = zone }
-            inFlight[regionID] = nil
+            // Clear only this lookup: a later retry may own the slot now.
+            // (Several waiters share one failed task, and each runs this
+            // cleanup — an unconditional clear would wipe a retry's entry
+            // and let two lookups for the region run at once.)
+            if inFlight[regionID] == task { inFlight[regionID] = nil }
         }
         return zone
     }
