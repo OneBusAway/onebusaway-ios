@@ -55,11 +55,20 @@ final class AgencyTimeZoneProviderTests: OBATestCase {
         return log
     }
 
-    /// The start of the agency day containing now, in America/Los_Angeles.
-    private var laMidnight: Date {
-        var calendar = Calendar.current
+    /// Fixed "now" and saved instants, independent of when the tests run.
+    /// 01:00 Los Angeles on 1 July 2026 is 08:00 GMT the same day, while
+    /// "now" is 02:00 GMT on 2 July — so the saved timetable is yesterday
+    /// in the device (GMT) day but today in the Los Angeles day.
+    private var fixedSavedAt: Date {
+        var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
-        return calendar.startOfDay(for: Date())
+        return calendar.date(from: DateComponents(year: 2026, month: 7, day: 1, hour: 1, minute: 0, second: 0))!
+    }
+
+    private var fixedNow: Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar.date(from: DateComponents(year: 2026, month: 7, day: 2, hour: 2, minute: 0, second: 0))!
     }
 
     @Test func `Resolves the agency zone and fetches once per region`() async {
@@ -72,29 +81,41 @@ final class AgencyTimeZoneProviderTests: OBATestCase {
         let first = await provider.zone(for: service)
         let second = await provider.zone(for: service)
 
-        #expect(first.identifier == "America/Los_Angeles")
+        #expect(first?.identifier == "America/Los_Angeles")
         #expect(second == first)
         #expect(log.all.count == 1)
     }
 
-    @Test func `Failed lookup falls back to the device zone`() async {
+    @Test func `Failed lookup yields no zone and is not retried`() async {
         let dataLoader = MockDataLoader(testName: name)
+        let log = RequestLog()
         dataLoader.mock(data: Data("{}".utf8), statusCode: 500) { request in
-            request.url?.path.contains("agencies-with-coverage") ?? false
+            guard let path = request.url?.path, path.contains("agencies-with-coverage") else { return false }
+            log.record(path)
+            return true
         }
         let service = buildRESTService(dataLoader: dataLoader)
         let provider = AgencyTimeZoneProvider()
 
-        let zone = await provider.zone(for: service)
+        // A failed lookup yields no zone — the loader's configured zone is
+        // the fallback, not the device zone — and the failure is cached
+        // like a success, so a second call doesn't refetch.
+        let first = await provider.zone(for: service)
+        let second = await provider.zone(for: service)
 
-        #expect(zone == .autoupdatingCurrent)
+        #expect(first == nil)
+        #expect(second == nil)
+        #expect(log.all.count == 1)
     }
 
     @Test func `Save-today check uses the lazily resolved agency zone`() async throws {
-        // Saved at 01:00 Los Angeles today — yesterday in the device (GMT)
-        // day. With the resolved agency zone the timetable is today's and
-        // must not refetch; with the device zone it would look stale.
-        let savedAt = laMidnight.addingTimeInterval(3600)
+        // Saved at 01:00 Los Angeles, "now" 19:00 Los Angeles the same day
+        // (02:00 GMT the next day). With the resolved agency zone the
+        // timetable is today's and must not refetch; with the device zone
+        // it would look stale. Both instants are fixed, so this doesn't
+        // depend on when the test runs.
+        let savedAt = fixedSavedAt
+        let now = fixedNow
 
         let directory = FileManager.default.temporaryDirectory.appending(path: "AgencyTimeZoneProviderTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -108,7 +129,7 @@ final class AgencyTimeZoneProviderTests: OBATestCase {
         let schedules = scheduleFetchLog(dataLoader: dataLoader, body: body)
 
         let provider = AgencyTimeZoneProvider()
-        await BookmarkArrivalsLoader(savedArrivals: store, agencyTimeZoneProvider: provider)
+        await BookmarkArrivalsLoader(savedArrivals: store, agencyTimeZoneProvider: provider, now: { now })
             .saveTodaysScheduleIfNeeded(stopID: "1_75403", using: buildRESTService(dataLoader: dataLoader))
 
         #expect(agencies.all.count == 1)
@@ -116,10 +137,12 @@ final class AgencyTimeZoneProviderTests: OBATestCase {
     }
 
     @Test func `Save-today check without a provider still uses the device zone`() async throws {
-        // Same saved instant as above: yesterday in the device (GMT) day, so
-        // without a provider the timetable looks stale and is refetched —
-        // the previous behaviour.
-        let savedAt = laMidnight.addingTimeInterval(3600)
+        // Same fixed instants as above: yesterday in the device (GMT) day,
+        // so without a provider the timetable looks stale and is refetched
+        // — the previous behaviour. Both instants are fixed, so this doesn't
+        // depend on when the test runs.
+        let savedAt = fixedSavedAt
+        let now = fixedNow
 
         let directory = FileManager.default.temporaryDirectory.appending(path: "AgencyTimeZoneProviderTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -130,9 +153,45 @@ final class AgencyTimeZoneProviderTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         let schedules = scheduleFetchLog(dataLoader: dataLoader, body: body)
 
-        await BookmarkArrivalsLoader(savedArrivals: store)
+        await BookmarkArrivalsLoader(savedArrivals: store, now: { now })
             .saveTodaysScheduleIfNeeded(stopID: "1_75403", using: buildRESTService(dataLoader: dataLoader))
 
         #expect(schedules.all.count == 1)
+    }
+
+    @Test func `Failed agency lookup falls back to the loader's configured zone`() async throws {
+        // The provider's lookup fails, so it yields no zone; the day check
+        // must then use the loader's configured `timeZone` (Los Angeles),
+        // not the device zone — so the timetable saved at 01:00 LA is
+        // today's and must not refetch. The agencies request must still
+        // fire once: the fallback is the loader's, not a skipped lookup.
+        let savedAt = fixedSavedAt
+        let now = fixedNow
+
+        let directory = FileManager.default.temporaryDirectory.appending(path: "AgencyTimeZoneProviderTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = SavedArrivalsStore(directory: directory)
+        let body = Fixtures.loadData(file: "schedule-for-stop_1_75403-route-72.json")
+        store.save(body, kind: .schedule, stopID: "1_75403", regionID: pugetSoundRegionIdentifier, savedAt: savedAt)
+
+        let dataLoader = MockDataLoader(testName: name)
+        let agencies = RequestLog()
+        dataLoader.mock(data: Data("{}".utf8), statusCode: 500) { request in
+            guard let path = request.url?.path, path.contains("agencies-with-coverage") else { return false }
+            agencies.record(path)
+            return true
+        }
+        let schedules = scheduleFetchLog(dataLoader: dataLoader, body: body)
+
+        let provider = AgencyTimeZoneProvider()
+        await BookmarkArrivalsLoader(
+            savedArrivals: store,
+            timeZone: TimeZone(identifier: "America/Los_Angeles")!,
+            agencyTimeZoneProvider: provider,
+            now: { now }
+        ).saveTodaysScheduleIfNeeded(stopID: "1_75403", using: buildRESTService(dataLoader: dataLoader))
+
+        #expect(agencies.all.count == 1)
+        #expect(schedules.all.isEmpty)
     }
 }
