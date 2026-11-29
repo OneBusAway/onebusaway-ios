@@ -20,11 +20,10 @@ import Foundation
 /// every loader that asks; concurrent callers share the in-flight fetch.
 ///
 /// A lookup that fails, or finds no zone, yields no zone (`nil`): callers
-/// fall back to their configured zone. The failure is cached like a success,
-/// so a failing endpoint is not retried on every batch — a transient failure
-/// sticks until the provider is recreated. That is safe: the fallback is the
-/// device zone, which is the previous behaviour, and the zone itself never
-/// changes for a region, so there is nothing to gain by retrying.
+/// fall back to their configured zone. Only a resolved zone is cached —
+/// the zone never changes for a region, so there is nothing to gain by
+/// refetching it. A failure is not cached, so a transient failure is
+/// retried on the next call instead of disabling the fix until relaunch.
 public final class AgencyTimeZoneProvider: Sendable {
     public static let shared = AgencyTimeZoneProvider()
 
@@ -33,26 +32,26 @@ public final class AgencyTimeZoneProvider: Sendable {
     // `nonisolated(unsafe)`: every access to these goes through `lock`;
     // Swift 6 mode cannot see that, so the unsafety is declared here, as in
     // `RegionsFileStorage`.
-    // `resolved` maps a region to its resolution outcome: a key present
-    // means a lookup has completed for the region, and a `nil` value means
-    // it failed or found no zone.
-    nonisolated(unsafe) private var resolved: [Int: TimeZone?] = [:]
+    // `resolved` maps a region to its resolved zone: a key present means
+    // a lookup has completed for the region and found a zone. Failures
+    // and empty results are not stored, so the next call retries them.
+    nonisolated(unsafe) private var resolved: [Int: TimeZone] = [:]
     nonisolated(unsafe) private var inFlight: [Int: Task<TimeZone?, Never>] = [:]
 
     public init() {}
 
     /// The zone already resolved for `regionID`, if a lazy resolution has
-    /// completed for it and found one. `nil` when no resolution has
-    /// completed, or when it completed without a zone.
+    /// completed for it and found one. `nil` when no zone has been resolved
+    /// for the region yet — a failed or empty lookup is not stored.
     public func cachedZone(for regionID: Int) -> TimeZone? {
-        lock.withLock { resolved[regionID] ?? nil }
+        lock.withLock { resolved[regionID] }
     }
 
     /// Resolves (or returns the cached) agency zone for the service's region.
     ///
     /// Returns `nil` when the service has no region, or when the lookup
-    /// fails or finds no zone. A failed lookup is cached like a success, so
-    /// the endpoint is not retried on every batch.
+    /// fails or finds no zone. A failed or empty lookup is not cached, so
+    /// the next call retries it; only a resolved zone is stored.
     public func zone(for apiService: RESTAPIService) async -> TimeZone? {
         guard let regionID = apiService.regionIdentifier else { return nil }
         if let cached = cachedZone(for: regionID) { return cached }
@@ -61,7 +60,7 @@ public final class AgencyTimeZoneProvider: Sendable {
         // the region since the unlocked fast path above, and only under
         // this lock is a region resolved, in flight, or neither.
         let task = lock.withLock { () -> Task<TimeZone?, Never> in
-            if let cached = resolved[regionID] { return Task { cached } }
+            if let cached = resolved[regionID] { return Task<TimeZone?, Never> { cached } }
             if let existing = inFlight[regionID] { return existing }
             let newTask = Task<TimeZone?, Never> {
                 do {
@@ -78,7 +77,9 @@ public final class AgencyTimeZoneProvider: Sendable {
 
         let zone = await task.value
         lock.withLock {
-            resolved[regionID] = zone
+            // Only a resolved zone is stored: a failure or an empty result
+            // is retried on the next call.
+            if let zone { resolved[regionID] = zone }
             inFlight[regionID] = nil
         }
         return zone

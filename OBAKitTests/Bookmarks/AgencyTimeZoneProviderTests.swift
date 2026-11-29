@@ -86,7 +86,7 @@ final class AgencyTimeZoneProviderTests: OBATestCase {
         #expect(log.all.count == 1)
     }
 
-    @Test func `Failed lookup yields no zone and is not retried`() async {
+    @Test func `Failed lookup yields no zone and is retried`() async {
         let dataLoader = MockDataLoader(testName: name)
         let log = RequestLog()
         dataLoader.mock(data: Data("{}".utf8), statusCode: 500) { request in
@@ -98,14 +98,14 @@ final class AgencyTimeZoneProviderTests: OBATestCase {
         let provider = AgencyTimeZoneProvider()
 
         // A failed lookup yields no zone — the loader's configured zone is
-        // the fallback, not the device zone — and the failure is cached
-        // like a success, so a second call doesn't refetch.
+        // the fallback, not the device zone — and the failure is not
+        // cached, so a second call retries the lookup.
         let first = await provider.zone(for: service)
         let second = await provider.zone(for: service)
 
         #expect(first == nil)
         #expect(second == nil)
-        #expect(log.all.count == 1)
+        #expect(log.all.count == 2)
     }
 
     @Test func `Save-today check uses the lazily resolved agency zone`() async throws {
@@ -137,10 +137,12 @@ final class AgencyTimeZoneProviderTests: OBATestCase {
     }
 
     @Test func `Save-today check without a provider still uses the device zone`() async throws {
-        // Same fixed instants as above: yesterday in the device (GMT) day,
-        // so without a provider the timetable looks stale and is refetched
-        // — the previous behaviour. Both instants are fixed, so this doesn't
-        // depend on when the test runs.
+        // Same fixed instants as above: yesterday in the GMT day, so without
+        // a provider the timetable looks stale and is refetched — the
+        // previous behaviour. The zone is passed explicitly as GMT: the
+        // loader's default is the system zone, which would make this test
+        // pass or fail depending on the machine's time zone. Both instants
+        // are fixed, so this doesn't depend on when the test runs.
         let savedAt = fixedSavedAt
         let now = fixedNow
 
@@ -153,7 +155,7 @@ final class AgencyTimeZoneProviderTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         let schedules = scheduleFetchLog(dataLoader: dataLoader, body: body)
 
-        await BookmarkArrivalsLoader(savedArrivals: store, now: { now })
+        await BookmarkArrivalsLoader(savedArrivals: store, timeZone: TimeZone(secondsFromGMT: 0)!, now: { now })
             .saveTodaysScheduleIfNeeded(stopID: "1_75403", using: buildRESTService(dataLoader: dataLoader))
 
         #expect(schedules.all.count == 1)

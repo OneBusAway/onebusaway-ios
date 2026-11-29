@@ -286,6 +286,21 @@ final class BookmarkArrivalsLoaderTests: OBATestCase {
         return calendar.startOfDay(for: Date())
     }
 
+    /// A fixed instant in the agency (Kiritimati) day, from components, so
+    /// the save-today tests don't depend on when they run.
+    private func agencyDate(year: Int, month: Int, day: Int, hour: Int) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = agencyZone
+        return calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: 0, second: 0))!
+    }
+
+    /// A fixed instant in the GMT day, from components.
+    private func gmtDate(year: Int, month: Int, day: Int, hour: Int) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: 0, second: 0))!
+    }
+
     /// `body` with every epoch-millisecond time in it moved by `shift`
     /// milliseconds — the same helper `SavedTimetableHeadsignTests` uses,
     /// so a fixture's timetable stays self-consistent when its `date` moves.
@@ -357,9 +372,15 @@ final class BookmarkArrivalsLoaderTests: OBATestCase {
     }
 
     @Test func `Save-today check uses the agency zone day`() async throws {
-        // Saved at 01:00 agency today — yesterday in the device (UTC) day.
-        // No refetch: the timetable is already today's in the agency zone.
-        let savedAt = agencyMidnight.addingTimeInterval(3600)
+        // Fixed instants, independent of when the test runs. Saved at 01:00
+        // Kiritimati 1 July — 11:00 UTC 30 June, so yesterday in the device
+        // (UTC) day — while "now" is 02:00 UTC 1 July, 16:00 Kiritimati the
+        // same day. With the agency zone the timetable is today's and must
+        // not refetch; with the device zone it looks stale. So this fails
+        // with the old `Calendar.current` checks and passes with the
+        // loader's zone, at any time of day.
+        let savedAt = agencyDate(year: 2026, month: 7, day: 1, hour: 1)
+        let now = gmtDate(year: 2026, month: 7, day: 1, hour: 2)
 
         let directory = FileManager.default.temporaryDirectory.appending(path: "BookmarkArrivalsLoaderTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -370,16 +391,22 @@ final class BookmarkArrivalsLoaderTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         let log = scheduleFetchLog(dataLoader: dataLoader, body: body)
 
-        await BookmarkArrivalsLoader(savedArrivals: store, timeZone: agencyZone)
+        await BookmarkArrivalsLoader(savedArrivals: store, timeZone: agencyZone, now: { now })
             .saveTodaysScheduleIfNeeded(stopID: "1_75403", using: buildRESTService(dataLoader: dataLoader))
 
         #expect(log.all.isEmpty)
     }
 
     @Test func `Save-today check refetches when the saved day is yesterday in the agency zone`() async throws {
-        // Saved at 23:00 agency yesterday — today in the device (UTC) day.
-        // The timetable is stale in the agency zone, so it must refetch.
-        let savedAt = agencyMidnight.addingTimeInterval(-3600)
+        // Fixed instants, independent of when the test runs. Saved at 23:00
+        // Kiritimati 1 July — 09:00 UTC 1 July, so today in the device
+        // (UTC) day — while "now" is 15:00 UTC 1 July, 05:00 Kiritimati
+        // 2 July. With the agency zone the timetable is yesterday's and
+        // must refetch; with the device zone it looks like today's. So this
+        // fails with the old `Calendar.current` checks and passes with the
+        // loader's zone, at any time of day.
+        let savedAt = agencyDate(year: 2026, month: 7, day: 1, hour: 23)
+        let now = gmtDate(year: 2026, month: 7, day: 1, hour: 15)
 
         let directory = FileManager.default.temporaryDirectory.appending(path: "BookmarkArrivalsLoaderTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -390,7 +417,7 @@ final class BookmarkArrivalsLoaderTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         let log = scheduleFetchLog(dataLoader: dataLoader, body: body)
 
-        await BookmarkArrivalsLoader(savedArrivals: store, timeZone: agencyZone)
+        await BookmarkArrivalsLoader(savedArrivals: store, timeZone: agencyZone, now: { now })
             .saveTodaysScheduleIfNeeded(stopID: "1_75403", using: buildRESTService(dataLoader: dataLoader))
 
         #expect(log.all.count == 1)
