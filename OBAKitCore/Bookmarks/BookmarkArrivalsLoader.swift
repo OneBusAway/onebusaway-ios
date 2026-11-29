@@ -49,10 +49,14 @@ public struct BookmarkArrivalsLoader: Sendable {
     private let minutesAfter: UInt
     private let savedArrivals: SavedArrivalsStore?
     private let timeZone: TimeZone
+    private let agencyTimeZoneProvider: AgencyTimeZoneProvider?
 
-    /// Days are judged in `timeZone`: a timetable saved for a service day
-    /// belongs to that day in the agency zone, not in the device zone.
-    private var calendar: Calendar {
+    /// Days are judged in the effective zone: a timetable saved for a service
+    /// day belongs to that day in the agency zone, not in the device zone.
+    /// `saveTodaysScheduleIfNeeded` resolves that zone lazily through
+    /// `agencyTimeZoneProvider`; `savedArrivalTimes` reads what a previous
+    /// resolution cached.
+    private func calendar(in timeZone: TimeZone) -> Calendar {
         var calendar = Calendar.current
         calendar.timeZone = timeZone
         return calendar
@@ -62,14 +66,19 @@ public struct BookmarkArrivalsLoader: Sendable {
     ///   saved there, and a stop that can't be fetched for lack of a connection
     ///   fails with a `SavedArrivalsFallback` carrying its saved arrivals.
     /// - Parameter timeZone: The zone whose days the saved timetables are
-    ///   matched by. Service days are agency-zone days, so callers that know
-    ///   the region zone pass it (e.g. `application.formatters.agencyTimeZone`).
+    ///   matched by when no `agencyTimeZoneProvider` is set. Service days are
+    ///   agency-zone days, so callers that know the region zone pass it.
     ///   Defaults to the device zone, which is the previous behaviour.
-    public init(minutesBefore: UInt = 0, minutesAfter: UInt = 60, savedArrivals: SavedArrivalsStore? = nil, timeZone: TimeZone = .current) {
+    /// - Parameter agencyTimeZoneProvider: When set, the agency zone is
+    ///   resolved lazily through it — the first time a saved timetable's day
+    ///   has to be judged — and cached per region (#2018). Before resolution,
+    ///   or when the lookup fails, the day checks fall back to `timeZone`.
+    public init(minutesBefore: UInt = 0, minutesAfter: UInt = 60, savedArrivals: SavedArrivalsStore? = nil, timeZone: TimeZone = .current, agencyTimeZoneProvider: AgencyTimeZoneProvider? = nil) {
         self.minutesBefore = minutesBefore
         self.minutesAfter = minutesAfter
         self.savedArrivals = savedArrivals
         self.timeZone = timeZone
+        self.agencyTimeZoneProvider = agencyTimeZoneProvider
     }
 
     /// Streams one result per *distinct stop*, as each fetch lands.
@@ -140,9 +149,16 @@ public struct BookmarkArrivalsLoader: Sendable {
     /// timetables say offline which trips reach them.
     public func saveTodaysScheduleIfNeeded(stopID: StopID, using apiService: RESTAPIService) async {
         guard let savedArrivals, let regionID = apiService.regionIdentifier else { return }
-        if let saved = savedArrivals.load(kind: .schedule, stopID: stopID, regionID: regionID),
-           calendar.isDateInToday(saved.savedAt) {
-            return
+        if let saved = savedArrivals.load(kind: .schedule, stopID: stopID, regionID: regionID) {
+            // The zone is only needed to judge a saved timetable's day, so
+            // resolve it lazily here: the first check per region fetches
+            // agencies-with-coverage once, then caches it. Before resolution,
+            // or when the lookup fails, this is `timeZone` — the device zone
+            // for the app, widget, and watch, which is the previous behaviour.
+            let zone = await agencyTimeZoneProvider?.zone(for: apiService) ?? timeZone
+            if calendar(in: zone).isDateInToday(saved.savedAt) {
+                return
+            }
         }
 
         do {
@@ -218,15 +234,25 @@ public struct BookmarkArrivalsLoader: Sendable {
     /// previous day's file, and its times would drop today's trips. The day is
     /// compared, not the exact `date`: for today's timetable the server sends
     /// the time of the request, which differs between the two stops' fetches.
-    /// It uses the loader's time zone, as `saveTodaysScheduleIfNeeded` does.
+    /// It uses the loader's effective time zone, as `saveTodaysScheduleIfNeeded`
+    /// does.
     public func savedArrivalTimes(stopID: StopID, serviceDate: Date, using apiService: RESTAPIService) -> [TripIdentifier: Date]? {
         guard
             let savedArrivals,
             let regionID = apiService.regionIdentifier,
             let saved = savedArrivals.load(kind: .schedule, stopID: stopID, regionID: regionID),
-            let schedule = try? apiService.decodeKeptBody(ScheduleForStop.self, from: saved.body).entry,
-            calendar.isDate(schedule.date, inSameDayAs: serviceDate)
+            let schedule = try? apiService.decodeKeptBody(ScheduleForStop.self, from: saved.body).entry
         else {
+            return nil
+        }
+
+        // Synchronous, so this reads the zone a previous lazy resolution
+        // cached; before the first resolution it is `timeZone` — the device
+        // zone for the app, widget, and watch, which is the previous
+        // behaviour. In the app this has usually resolved by now: the batch
+        // load judges (and so resolves) the zone before departures render.
+        let zone = agencyTimeZoneProvider?.cachedZone(for: regionID) ?? timeZone
+        guard calendar(in: zone).isDate(schedule.date, inSameDayAs: serviceDate) else {
             return nil
         }
 

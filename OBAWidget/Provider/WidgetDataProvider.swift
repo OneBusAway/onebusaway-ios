@@ -123,7 +123,7 @@ final class WidgetDataProvider {
         // `.appDefault` resolves to the extension's own Caches, not the app's,
         // which an extension can't read. So the widget keeps its own copy,
         // saved on its own fetches, and shows it when it can't reach the server.
-        let loaded = await BookmarkArrivalsLoader(minutesAfter: 90, savedArrivals: .appDefault)
+        let loaded = await BookmarkArrivalsLoader(minutesAfter: 90, savedArrivals: .appDefault, agencyTimeZoneProvider: .shared)
             .departuresByBookmarkKeepingSaved(for: slice.bookmarks, using: service)
         return WidgetContent(
             bookmarks: slice.bookmarks,
