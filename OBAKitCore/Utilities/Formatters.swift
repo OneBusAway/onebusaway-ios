@@ -19,7 +19,7 @@ public extension Notification.Name {
 public class Formatters: NSObject {
     private let locale: Locale
     private let themeColors: ThemeColors
-    private let calendar: Calendar
+    private var calendar: Calendar
 
     /// Zone used for clock times (arrivals, trip times, transfer banners).
     ///
@@ -65,17 +65,25 @@ public class Formatters: NSObject {
 
     // MARK: - Formatted Times
 
-    /// Returns a representation of `date` that varies depending on whether `date` happens to be from today or another day.
+    /// Returns a representation of `date` that varies depending on whether `date` happens to be from today or another day
+    /// in ``timeZone``.
     ///
     /// For instance, if `date` is from today, the `String` returned will simply be the time. If `date` is from any other day, then
     /// the `String` returned will look something like "Formatted short date, 9:41".
-    /// - Parameter date: The date from which the return value will be created.
-    public func contextualDateTimeString(_ date: Date) -> String {
-        if calendar.isDateInToday(date) {
-            return formattedClockTime(date)
+    /// - Parameters:
+    ///   - date: The date from which the return value will be created.
+    ///   - now: Reference date for the today check. Defaults to the current date.
+    ///   - deviceTimeZone: Time zone of the rider's device for schedule badge comparisons. Defaults to `.current`.
+    public func contextualDateTimeString(
+        _ date: Date,
+        now: Date = Date(),
+        deviceTimeZone: TimeZone = .current
+    ) -> String {
+        if calendar.isDate(date, inSameDayAs: now) {
+            return formattedClockTime(date, deviceTimeZone: deviceTimeZone)
         }
         else {
-            return appendingScheduleBadge(to: shortDateTimeFormatter.string(from: date), at: date)
+            return appendingScheduleBadge(to: shortDateTimeFormatter.string(from: date), at: date, deviceTimeZone: deviceTimeZone)
         }
     }
 
@@ -101,6 +109,7 @@ public class Formatters: NSObject {
     }
 
     private func applyTimeZoneToFormatters() {
+        calendar.timeZone = timeZone
         timeFormatter.timeZone = timeZone
         shortDateTimeFormatter.timeZone = timeZone
         dateIntervalFormatter.timeZone = timeZone
@@ -142,6 +151,7 @@ public class Formatters: NSObject {
         let formatter = DateIntervalFormatter()
         formatter.dateStyle = .short
         formatter.timeStyle = .short
+        formatter.locale = locale
         formatter.timeZone = timeZone
         return formatter
     }()
