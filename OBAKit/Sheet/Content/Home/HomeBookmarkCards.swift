@@ -164,7 +164,9 @@ struct HomeBookmarkCard: View {
                 CountdownView(
                     minutes: max(0, primary.arrivalDepartureMinutes),
                     isRealTime: status.isRealTime && row.savedArrivalsDate == nil,
-                    color: Color(uiColor: status.color)
+                    color: Color(uiColor: status.color),
+                    // Saved arrivals aren't live, so they get no adherence glyph.
+                    status: row.savedArrivalsDate == nil ? status : nil
                 )
                 if let laterMinutes {
                     Text(laterMinutes)
