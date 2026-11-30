@@ -72,6 +72,17 @@ public class MapRegionManager: NSObject,
     /// Stops load wider under VoiceOver, which reads the map's pins one by one.
     static let VoiceOverLoadDataRegionFudgeFactor: Double = 1.5
 
+    /// How much wider the map panel looks when the visible area has no stops.
+    ///
+    /// The panel opens on the rider at street zoom (`zoomLevelForCurrentLocation`),
+    /// about 300 m across with the sheet covering half of it. Standing farther
+    /// than ~150 m from a stop, the 1.1× load found nothing, so a new rider's
+    /// first map after onboarding or a region change had no pins and no Nearby
+    /// section, and recentring couldn't help because the camera was already
+    /// there. The classic map's Nearby list offers "Expand search" for this,
+    /// at the same 3×.
+    static let expandedSearchFudgeFactor: Double = 3.0
+
     /// The 'fudge factor' around the current size of the map's
     /// visible region when loading map data. This will mean that we load some
     /// stops that are just outside of the visible bounds of the screen, which mean
@@ -1682,7 +1693,7 @@ extension MapRegionManager {
     /// Returns `nil` when no API service is configured — callers must be able to
     /// tell "nothing was attempted" from "the fetch succeeded and this region
     /// genuinely has no stops", because only the latter should be published.
-    private func fetchStops(in region: MKCoordinateRegion) async throws -> [Stop]? {
+    private func fetchStops(in region: MKCoordinateRegion, fudgeFactor: Double? = nil) async throws -> [Stop]? {
         guard let apiService = application.apiService else { return nil }
 
         await MainActor.run {
@@ -1694,7 +1705,7 @@ extension MapRegionManager {
             }
         }
 
-        let mapRegion = fudgedRegion(for: region, factor: preferredLoadDataRegionFudgeFactor)
+        let mapRegion = fudgedRegion(for: region, factor: fudgeFactor ?? preferredLoadDataRegionFudgeFactor)
         return try await apiService.getStops(region: mapRegion).list
     }
 
@@ -1777,8 +1788,12 @@ extension MapRegionManager {
                 // already has pins. An *empty* result is different: the fetch
                 // succeeded and this region really has no stops, so it must be
                 // published so `stops` stops describing the region we left.
-                guard let fetched = try await self.refreshStopCache(in: region) else { return }
-                guard !Task.isCancelled else { return }
+                guard let fetched = try await self.refreshStopCache(in: region), !Task.isCancelled else { return }
+
+                // Nothing in view: look wider once before showing an empty map.
+                if await self.publishWidenedStopsIfEmpty(fetched, in: region) {
+                    return
+                }
 
                 if self.application.stopCacheRepository == nil {
                     // No cache to round-trip through, so publish directly —
@@ -1815,6 +1830,33 @@ extension MapRegionManager {
                 }
             }
         }
+    }
+
+    /// When `fetched` is empty, fetches stops `expandedSearchFudgeFactor` times
+    /// wider than `region` and publishes them.
+    ///
+    /// Returns `true` when the caller has nothing left to do: the wider stops
+    /// were published, or the request was superseded while fetching them.
+    /// Returns `false` when `fetched` had stops, or the wider search found
+    /// none or failed, so the caller publishes `fetched` as usual. The wider
+    /// search is best effort, so its failure is never surfaced.
+    ///
+    /// Published as fetched: the cache band read only covers the default
+    /// fudge factor, so re-serving from the cache would drop the wider stops.
+    private func publishWidenedStopsIfEmpty(_ fetched: [Stop], in region: MKCoordinateRegion) async -> Bool {
+        guard fetched.isEmpty else { return false }
+        let widened: [Stop]
+        do {
+            widened = try await fetchStops(in: region, fudgeFactor: Self.expandedSearchFudgeFactor) ?? []
+        } catch {
+            return Task.isCancelled || error.isCancellation
+        }
+        guard !Task.isCancelled else { return true }
+        guard !widened.isEmpty else { return false }
+        await saveStopsToCache(widened)
+        guard !Task.isCancelled else { return true }
+        await MainActor.run { publishStopsToDelegates(widened) }
+        return true
     }
 
     /// Cancels any stops request scheduled via `scheduleStopsRequest(in:)` that
