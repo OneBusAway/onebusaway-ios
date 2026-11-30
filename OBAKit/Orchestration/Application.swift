@@ -882,12 +882,14 @@ public class Application: CoreApplication, PushServiceDelegate {
                 do {
                     guard let regionData else {
                         presentAddRegionAlertOnActive = true
+                        drainPendingUIPresentations()
                         return
                     }
 
                     try await addCustomRegion(from: regionData)
                 } catch {
                     presentAddRegionAlertOnActive = true
+                    drainPendingUIPresentations()
                     return
                 }
             }
