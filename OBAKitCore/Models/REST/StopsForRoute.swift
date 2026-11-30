@@ -64,7 +64,11 @@ public class StopsForRoute: NSObject, Identifiable, Decodable, HasReferences {
     // MARK: - HasReferences
 
     public func loadReferences(_ references: References, regionIdentifier: Int?) {
-        route = references.routeWithID(routeID)!
+        // `route` and `stops` are implicitly-unwrapped optionals, so an API payload
+        // whose references omit either one must leave them nil rather than trap here.
+        // Consumers coalesce them; `RouteStopsSheetView` and `MapSearchDisplayModel`
+        // have always done so, and the UIKit paths do the same now.
+        route = references.routeWithID(routeID)
         stops = references.stopsWithIDs(stopIDs)
         stopGroupings.loadReferences(references, regionIdentifier: regionIdentifier)
         self.regionIdentifier = regionIdentifier

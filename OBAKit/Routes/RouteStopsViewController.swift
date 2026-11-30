@@ -45,8 +45,8 @@ class RouteStopsViewController: VisualEffectViewController,
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        titleView.titleLabel.text = stopsForRoute.route.shortName
-        titleView.subtitleLabel.text = stopsForRoute.route.longName ?? stopsForRoute.route.agency.name
+        titleView.titleLabel.text = Self.title(for: stopsForRoute)
+        titleView.subtitleLabel.text = Self.subtitle(for: stopsForRoute)
         titleView.closeButton.addTarget(self, action: #selector(close), for: .touchUpInside)
 
         listView.obaDataSource = self
@@ -64,16 +64,44 @@ class RouteStopsViewController: VisualEffectViewController,
     }
 
     func items(for listView: OBAListView) -> [OBAListViewSection] {
-        let rows = stopsForRoute.stops!.map { stop -> OBAListRowView.SubtitleViewModel in
-            let title = stop.name
-            let subtitle = Formatters.adjectiveFormOfCardinalDirection(stop.direction) ?? ""
-            let stopID = stop.id
-
-            return OBAListRowView.SubtitleViewModel(title: title, subtitle: subtitle, accessoryType: .disclosureIndicator) { _ in
-                self.application.viewRouter.navigateTo(stopID: stopID, from: self)
-            }
+        let rows = Self.rows(for: stopsForRoute) { [weak self] stopID in
+            guard let self else { return }
+            self.application.viewRouter.navigateTo(stopID: stopID, from: self)
         }
 
         return [OBAListViewSection(id: "stops", contents: rows)]
+    }
+
+    // MARK: - Presentation
+
+    /// `StopsForRoute.route` is an implicitly-unwrapped optional populated by
+    /// `HasReferences`. A payload whose references omitted the route leaves it nil,
+    /// so the header coalesces instead of trapping — the same treatment
+    /// `RouteStopsSheetView` gives it.
+    static func title(for stopsForRoute: StopsForRoute) -> String {
+        stopsForRoute.route?.shortName ?? ""
+    }
+
+    /// `Route.agency` is populated the same way, and may be missing even when the
+    /// route resolved. Falling through to nil leaves the subtitle blank rather
+    /// than crashing the sheet.
+    static func subtitle(for stopsForRoute: StopsForRoute) -> String? {
+        stopsForRoute.route?.longName ?? stopsForRoute.route?.agency?.name
+    }
+
+    /// Maps the resolved stops to list rows. Empty when `StopsForRoute.stops` was
+    /// never filled in, which is what the unreferenced payload produces.
+    static func rows(
+        for stopsForRoute: StopsForRoute,
+        onSelect: @escaping (StopID) -> Void
+    ) -> [OBAListRowView.SubtitleViewModel] {
+        (stopsForRoute.stops ?? []).map { stop in
+            let title = stop.name
+            let subtitle = Formatters.adjectiveFormOfCardinalDirection(stop.direction) ?? ""
+
+            return OBAListRowView.SubtitleViewModel(title: title, subtitle: subtitle, accessoryType: .disclosureIndicator) { _ in
+                onSelect(stop.id)
+            }
+        }
     }
 }

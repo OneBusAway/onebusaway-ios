@@ -52,6 +52,28 @@ final class SearchResultRowTests: OBATestCase {
         #expect(row.subtitle?.isEmpty == false)
     }
 
+    /// `Route.agency` is an implicitly-unwrapped optional filled in by
+    /// `HasReferences`. A route whose agency reference is missing must render no
+    /// subtitle instead of trapping.
+    @Test @MainActor
+    func `A route result without an agency has no subtitle`() throws {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let route = try Fixtures.dictionaryToModel(
+            type: Route.self,
+            dictionary: [
+                "agencyId": "missing_agency",
+                "id": "1_99",
+                "shortName": "99",
+                "type": 3
+            ]
+        )
+
+        let row = try #require(SearchResultRow.row(for: route, application: application, onSelect: { }))
+
+        #expect(row.title == "99")
+        #expect(row.subtitle == nil)
+    }
+
     @Test @MainActor
     func `A map item result shows the place name`() throws {
         let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))

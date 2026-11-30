@@ -827,7 +827,10 @@ public class Formatters: NSObject {
     /// - Returns: A human-readable list of the passed-in `Route`s.
     public class func formattedAgenciesForRoutes(_ routes: [Route]) -> String {
         return routes
-            .compactMap { $0.agency.name }
+            // `Route.agency` is an implicitly-unwrapped optional resolved by
+            // `HasReferences`; a route whose agency reference is missing simply
+            // contributes no agency name.
+            .compactMap { $0.agency?.name }
             .uniqued
             .sorted()
             .joined(separator: ", ")

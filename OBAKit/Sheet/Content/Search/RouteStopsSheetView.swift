@@ -125,6 +125,6 @@ struct RouteStopsSheetView: View {
 
     private var routeSubtitle: String? {
         guard let route = stopsForRoute.route else { return nil }
-        return route.longName ?? route.agency.name
+        return route.longName ?? route.agency?.name
     }
 }
