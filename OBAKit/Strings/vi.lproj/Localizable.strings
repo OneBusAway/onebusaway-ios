@@ -2347,52 +2347,52 @@
 /* Map item line when the place is outside the nearest zone. %@ is the service name */
 "on_demand.address.outside" = "Ngoài %@";
 /* Explanation when a service is currently eligible for booking */
-"on_demand.eligibility.eligible" = "Eligible to book";
+"on_demand.eligibility.eligible" = "Có thể đặt chỗ";
 
 /* Explanation when a service is eligible until a cutoff deadline. %@ is a relative date/time */
-"on_demand.eligibility.eligible_until_fmt" = "Eligible to book · by %@";
+"on_demand.eligibility.eligible_until_fmt" = "Có thể đặt chỗ · trước %@";
 
 /* Explanation when booking is too early. %@ is a relative date/time */
-"on_demand.eligibility.too_early_fmt" = "Booking not open yet · opens %@";
+"on_demand.eligibility.too_early_fmt" = "Chưa mở đặt chỗ · mở %@";
 
 /* Explanation when booking is too late. %@ is a relative date/time */
-"on_demand.eligibility.too_late_fmt" = "Booking deadline passed · was %@";
+"on_demand.eligibility.too_late_fmt" = "Đã quá hạn đặt chỗ · hạn chót %@";
 
 /* Explanation when trip origin is outside service zone */
-"on_demand.eligibility.outside_zone_origin" = "Trip origin is outside the service area";
+"on_demand.eligibility.outside_zone_origin" = "Điểm đi của chuyến nằm ngoài khu vực phục vụ";
 
 /* Explanation when trip destination is outside service zone */
-"on_demand.eligibility.outside_zone_destination" = "Trip destination is outside the service area";
+"on_demand.eligibility.outside_zone_destination" = "Điểm đến của chuyến nằm ngoài khu vực phục vụ";
 
 /* Explanation when service rules do not connect origin and destination zones */
-"on_demand.eligibility.outside_zone_disconnected" = "Service does not connect these zones";
+"on_demand.eligibility.outside_zone_disconnected" = "Dịch vụ không kết nối các vùng này";
 
 /* Explanation when location point is outside service zone */
-"on_demand.eligibility.outside_zone_point" = "Location is outside the service area";
+"on_demand.eligibility.outside_zone_point" = "Vị trí nằm ngoài khu vực phục vụ";
 
 /* Explanation when origin is missing */
-"on_demand.eligibility.missing_endpoint_origin" = "Trip origin location is required";
+"on_demand.eligibility.missing_endpoint_origin" = "Cần có vị trí điểm đi của chuyến";
 
 /* Explanation when destination is missing */
-"on_demand.eligibility.missing_endpoint_destination" = "Trip destination location is required";
+"on_demand.eligibility.missing_endpoint_destination" = "Cần có vị trí điểm đến của chuyến";
 
 /* Explanation when both endpoints are missing */
-"on_demand.eligibility.missing_endpoint_both" = "Origin and destination locations are required";
+"on_demand.eligibility.missing_endpoint_both" = "Cần có vị trí điểm đi và điểm đến";
 
 /* Explanation when service timezone is missing */
-"on_demand.eligibility.unavailable_timezone" = "Schedule unavailable";
+"on_demand.eligibility.unavailable_timezone" = "Không có lịch trình";
 
 /* Explanation when service does not run on selected date */
-"on_demand.eligibility.unavailable_no_service_date" = "No service scheduled for this date";
+"on_demand.eligibility.unavailable_no_service_date" = "Không có dịch vụ theo lịch vào ngày này";
 
 /* Explanation when service calendar period has expired */
-"on_demand.eligibility.unavailable_service_ended" = "Service has ended";
+"on_demand.eligibility.unavailable_service_ended" = "Dịch vụ đã kết thúc";
 
 /* Explanation when service requires rider eligibility certification */
-"on_demand.eligibility.unavailable_certification" = "Rider certification required";
+"on_demand.eligibility.unavailable_certification" = "Yêu cầu chứng nhận đủ điều kiện của hành khách";
 
 /* Explanation when booking rules cannot be resolved or service cannot be booked */
-"on_demand.eligibility.unavailable_general" = "Booking unavailable";
+"on_demand.eligibility.unavailable_general" = "Không thể đặt chỗ";
 
 /* Layers sheet group header */
 "map_layers.group.transit" = "Giao thông công cộng";
