@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import Accessibility
 import SwiftUI
 import OBAKitCore
 
@@ -27,21 +28,57 @@ struct MapStatusPill: View {
     let onPermissionTap: (MapViewModel.TopPillState) -> Void
 
     var body: some View {
-        if let display = Display(state: state) {
-            Button(action: handleTap) {
-                HStack(spacing: 8) {
-                    Image(systemName: display.symbolName)
-                        .font(.headline)
-                    Text(display.labelText)
-                        .font(.headline)
+        // A ZStack, not a Group: a Group passes its modifiers to its children, so
+        // with the pill hidden there'd be nothing to carry `onChange`, and the
+        // pill appearing (the case most worth announcing) would go unspoken.
+        ZStack {
+            if let display = Display(state: state) {
+                if isActionable {
+                    Button(action: handleTap) {
+                        label(for: display)
+                    }
+                    .buttonStyle(.plain)
+                    .regularGlassEffectIfAvailable()
+                    .accessibilityLabel(Text(display.labelText))
+                } else {
+                    // Restricted location services can't be changed in Settings, so
+                    // there's nothing to tap. A button here read as one to VoiceOver
+                    // and Voice Control and then did nothing.
+                    label(for: display)
+                        .regularGlassEffectIfAvailable()
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(display.labelText))
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
-            .regularGlassEffectIfAvailable()
-            .accessibilityLabel(Text(display.labelText))
+        }
+        // The pill appears and changes as the rider pans and zooms, far from
+        // where VoiceOver focus is, so nothing would otherwise tell them that the
+        // map now needs a closer zoom or has lost their location.
+        .onChange(of: Display(state: state)?.labelText) { _, newText in
+            guard let newText else { return }
+            AccessibilityNotification.Announcement(newText).post()
+        }
+    }
+
+    private func label(for display: Display) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: display.symbolName)
+                .font(.headline)
+            Text(display.labelText)
+                .font(.headline)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .contentShape(Capsule())
+    }
+
+    /// Whether tapping does anything; see `handleTap()`.
+    private var isActionable: Bool {
+        switch state {
+        case .hidden, .locationServicesUnavailable:
+            false
+        case .zoomInForStops, .zoomInForRentals, .notDetermined, .locationServicesOff, .impreciseLocation:
+            true
         }
     }
 
