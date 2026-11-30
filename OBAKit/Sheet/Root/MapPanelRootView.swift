@@ -1105,6 +1105,19 @@ struct MapPanelRootView: View {
         }
     }
 
+    /// The sheet everything else sits under: the top stacked sheet, or the base
+    /// sheet's current route when nothing is stacked.
+    private var topmostRoute: AppSheetRoute {
+        coordinator.stackedRoutes.last ?? coordinator.currentRoute
+    }
+
+    /// `binding` on the topmost sheet, and a constant `false` on every other
+    /// layer, so a presentation shared by all layers has exactly one host and
+    /// that host can present.
+    private func topmostBinding(_ binding: Binding<Bool>, for route: AppSheetRoute) -> Binding<Bool> {
+        route == topmostRoute ? binding : .constant(false)
+    }
+
     /// Extracted from the `.floatingSheet` closure to keep `body` under Swift's
     /// type-check budget — inlining causes a "compiler unable to type-check this
     /// expression in reasonable time" error after `.onMapCameraChange` and
@@ -1119,22 +1132,20 @@ struct MapPanelRootView: View {
             .environment(\.screenBottom, screenBottom)
             .environment(homeSheetMetrics)
             .environment(\.showsHomeTabs, HomeTabs.showsTabs(horizontalSizeClass: horizontalSizeClass))
-            .fullScreenCover(isPresented: $isWeatherPopupPresented) {
+            // Both presentations bind only on the topmost sheet. The builder runs
+            // for every layer, so binding everywhere had several layers present
+            // the same cover at once; and a layer with a sheet over it can't
+            // present at all, so the alert, bound to the base layer, silently
+            // failed whenever a stop or other stacked sheet was open.
+            .fullScreenCover(isPresented: topmostBinding($isWeatherPopupPresented, for: route)) {
                 WeatherDetailPopup(
                     display: mapViewModel.weatherDisplay,
                     isPresented: $isWeatherPopupPresented
                 )
                 .presentationBackground(.clear)
             }
-            // Bind the live alert state only on the base (non-stacking)
-            // sheet layer. The `floatingSheet` content builder is re-invoked
-            // for every stacked sheet, so binding the shared
-            // `isLocationOffAlertPresented` on all of them would fire multiple
-            // concurrent `.alert(isPresented:)` presentations against one
-            // value. The base sheet shows exactly one route at a time, so
-            // this yields a single alert host.
             .mapPermissionAlert(
-                isPresented: route.prefersStacking ? .constant(false) : $isLocationOffAlertPresented,
+                isPresented: topmostBinding($isLocationOffAlertPresented, for: route),
                 onOpenSettings: openSettings
             )
             .onGeometryChange(for: CGFloat.self) { [halfScreenHeight] proxy in
