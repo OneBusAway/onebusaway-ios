@@ -32,8 +32,16 @@ final class ThemeTests {
         }
 
         #expect(colors.errorColor.resolvedColor(with: normalLight) == UIColor.systemRed.resolvedColor(with: normalLight))
-        #expect(colors.departureEarly.resolvedColor(with: normalLight) == UIColor.systemRed.resolvedColor(with: normalLight))
-        #expect(colors.departureLate.resolvedColor(with: normalLight) == UIColor.systemBlue.resolvedColor(with: normalLight))
+        // Early and late text use darker shades in light mode, for AA contrast;
+        // see `Early and late text meet AA contrast on the app's backgrounds`.
+        #expect(colors.departureEarly.resolvedColor(with: normalLight) == colors.departureEarlyBackground.resolvedColor(with: normalLight))
+        #expect(colors.departureLate.resolvedColor(with: normalLight) == colors.departureLateBackground.resolvedColor(with: normalLight))
+        let normalDark = UITraitCollection {
+            $0.accessibilityContrast = .normal
+            $0.userInterfaceStyle = .dark
+        }
+        #expect(colors.departureEarly.resolvedColor(with: normalDark) == UIColor.systemRed.resolvedColor(with: normalDark))
+        #expect(colors.departureLate.resolvedColor(with: normalDark) == UIColor.systemBlue.resolvedColor(with: normalDark))
         #expect(colors.departureUnknown == .label)
     }
 

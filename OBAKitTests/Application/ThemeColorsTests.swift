@@ -20,9 +20,12 @@ import Testing
         let normalLight = UITraitCollection { $0.userInterfaceStyle = .light; $0.accessibilityContrast = .normal }
         let normalDark = UITraitCollection { $0.userInterfaceStyle = .dark; $0.accessibilityContrast = .normal }
 
+        // Early and late text are the exception: light mode uses darker shades for
+        // AA contrast (see BrandTintTests); dark mode keeps the system colours.
+        #expect(colors.departureEarly.resolvedColor(with: normalDark) == UIColor.systemRed.resolvedColor(with: normalDark))
+        #expect(colors.departureLate.resolvedColor(with: normalDark) == UIColor.systemBlue.resolvedColor(with: normalDark))
+
         for traits in [normalLight, normalDark] {
-            #expect(colors.departureEarly.resolvedColor(with: traits) == UIColor.systemRed.resolvedColor(with: traits))
-            #expect(colors.departureLate.resolvedColor(with: traits) == UIColor.systemBlue.resolvedColor(with: traits))
             #expect(colors.blue.resolvedColor(with: traits) == UIColor.systemBlue.resolvedColor(with: traits))
             #expect(colors.stopArrowFillColor.resolvedColor(with: traits) == UIColor.systemRed.resolvedColor(with: traits))
             #expect(colors.errorColor.resolvedColor(with: traits) == UIColor.systemRed.resolvedColor(with: traits))
