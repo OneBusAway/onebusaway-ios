@@ -31,6 +31,14 @@ public protocol RegionsServiceDelegate {
     @objc optional func regionsServiceListUpdateCancelled(_ service: RegionsService)
 
     @objc optional func regionsService(_ service: RegionsService, displayError error: Error)
+
+    /// The device's location changed. `currentLocation` already holds it.
+    ///
+    /// Lets a delegate that shows something derived from the location (the
+    /// onboarding region picker's "Detected near you" card and nearest-first
+    /// list) redraw when the first fix arrives, rather than only when a regions
+    /// refresh happens to land after it.
+    @objc optional func regionsService(_ service: RegionsService, updatedLocation location: CLLocation)
 }
 
 /// Manages the app's list of `Region`s, including list updates, and which `Region` the user is currently located in.
@@ -691,6 +699,9 @@ public class RegionsService: NSObject, LocationServiceDelegate {
 
     public func locationService(_ service: LocationService, locationChanged location: CLLocation) {
         updateCurrentRegionFromLocation()
+        for delegate in delegates.allObjects {
+            delegate.regionsService?(self, updatedLocation: location)
+        }
     }
 
     private class func firstRegion(in regions: [Region], containing location: CLLocation) -> Region? {
