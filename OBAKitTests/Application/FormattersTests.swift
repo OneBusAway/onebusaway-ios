@@ -328,6 +328,48 @@ final class FormattersTests: OBATestCase {
         #expect(contextualString == expectedString)
     }
 
+    @Test func `Contextual date time string evaluates today against Formatters timeZone rather than device timeZone`() {
+        let gmt = TimeZone(secondsFromGMT: 0)!
+        let losAngeles = TimeZone(identifier: "America/Los_Angeles")!
+        var deviceCalendar = Calendar(identifier: .gregorian)
+        deviceCalendar.timeZone = gmt
+
+        let formatters = Formatters(locale: usLocale, calendar: deviceCalendar, themeColors: ThemeColors())
+        formatters.timeZone = losAngeles
+
+        // 2024-01-16 01:00 UTC (Jan 15 17:00 PST in LA)
+        let now = Date(timeIntervalSince1970: 1_705_366_800)
+        // 2024-01-15 22:00 UTC (Jan 15 14:00 PST in LA): same day in LA, different day in GMT
+        let sameDayInLA = Date(timeIntervalSince1970: 1_705_356_000)
+        // 2024-01-16 10:00 UTC (Jan 16 02:00 PST in LA): next day in LA, same day in GMT
+        let nextDayInLA = Date(timeIntervalSince1970: 1_705_399_200)
+
+        let sameDayText = formatters.contextualDateTimeString(sameDayInLA, now: now, deviceTimeZone: gmt)
+        #expect(sameDayText == formatters.formattedClockTime(sameDayInLA, deviceTimeZone: gmt))
+        #expect(sameDayText != formatters.appendingScheduleBadge(
+            to: formatters.shortDateTimeFormatter.string(from: sameDayInLA),
+            at: sameDayInLA,
+            deviceTimeZone: gmt
+        ))
+
+        let nextDayText = formatters.contextualDateTimeString(nextDayInLA, now: now, deviceTimeZone: gmt)
+        #expect(nextDayText == formatters.appendingScheduleBadge(
+            to: formatters.shortDateTimeFormatter.string(from: nextDayInLA),
+            at: nextDayInLA,
+            deviceTimeZone: gmt
+        ))
+        #expect(nextDayText != formatters.formattedClockTime(nextDayInLA, deviceTimeZone: gmt))
+
+        // Resetting timeZone back to GMT flips which instant matches `now`'s day.
+        formatters.timeZone = gmt
+        #expect(formatters.contextualDateTimeString(nextDayInLA, now: now, deviceTimeZone: gmt) == formatters.formattedClockTime(nextDayInLA, deviceTimeZone: gmt))
+        #expect(formatters.contextualDateTimeString(sameDayInLA, now: now, deviceTimeZone: gmt) == formatters.appendingScheduleBadge(
+            to: formatters.shortDateTimeFormatter.string(from: sameDayInLA),
+            at: sameDayInLA,
+            deviceTimeZone: gmt
+        ))
+    }
+
     @Test func `Accessibility value for future arrival on time`() {
         let formatters = Formatters(locale: usLocale, calendar: calendar, themeColors: ThemeColors())
         formatters.timeFormatter.timeZone = TimeZone(secondsFromGMT: 0)!
@@ -556,6 +598,25 @@ final class FormattersTests: OBATestCase {
 
         let interval = DateInterval(start: startDate, end: endDate)
         #expect(formatters.formattedDateRange(interval) == expectedRange)
+    }
+
+    @Test func `DateIntervalFormatter uses injected locale`() {
+        let gmt = TimeZone(secondsFromGMT: 0)!
+        let enLocale = Locale(identifier: "en_US")
+        let deLocale = Locale(identifier: "de_DE")
+
+        let enFormatters = Formatters(locale: enLocale, calendar: calendar, themeColors: ThemeColors())
+        enFormatters.timeZone = gmt
+
+        let deFormatters = Formatters(locale: deLocale, calendar: calendar, themeColors: ThemeColors())
+        deFormatters.timeZone = gmt
+
+        #expect(enFormatters.dateIntervalFormatter.locale == enLocale)
+        #expect(deFormatters.dateIntervalFormatter.locale == deLocale)
+
+        let startDate = Date(timeIntervalSince1970: 1_672_531_200)
+        let endDate = Date(timeIntervalSince1970: 1_672_534_800)
+        #expect(enFormatters.formattedDateRange(from: startDate, to: endDate) != deFormatters.formattedDateRange(from: startDate, to: endDate))
     }
 
     @Test func `Cardinal directionString and directionAbbreviation formatting`() {
