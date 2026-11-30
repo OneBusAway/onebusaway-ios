@@ -414,3 +414,59 @@ struct ServiceAlertURLRoutingTests {
         #expect(ServiceAlertViewController.isBlockedURL(url))
     }
 }
+
+// MARK: - Retain Cycle Tests
+
+/// Verifies that `TransitAlertDetailViewController` deallocates after its last
+/// strong reference is released — covering back-button, edge-swipe, and
+/// swipe-to-dismiss exits that never call `close()`.
+///
+/// Before the fix, `userContentController.add(self, name:)` retained `self`
+/// strongly; `deinit` could not run on those dismissal paths and issue #2047
+/// remained open in practice. With `WeakScriptMessageHandler` the proxy holds
+/// only a `weak` reference to the controller, so the controller deallocates
+/// as soon as the last caller-side strong reference drops.
+@Suite(.serialized)
+@MainActor
+final class TransitAlertRetainCycleTests {
+
+    /// Creates a view controller, forces the lazy `webView` to initialise
+    /// (which registers the script-message handler), then releases the only
+    /// strong reference and asserts the controller has been deallocated.
+    @Test
+    func `Controller deallocates when view is loaded and last reference is released`() {
+        let alert = MockTransitAlert(mockTitle: "Service Disruption", mockBody: "Route 44 delayed.")
+        weak var weakVC: TransitAlertDetailViewController?
+
+        // Scope ensures `vc` is released at the end of this block.
+        do {
+            let vc = TransitAlertDetailViewController(alert, locale: .current)
+            weakVC = vc
+            // Force the lazy webView (and its WKUserContentController.add) to run.
+            _ = vc.view
+        }
+
+        // If the retain cycle still exists, `weakVC` remains non-nil here.
+        #expect(weakVC == nil, "TransitAlertDetailViewController was not deallocated — WKUserContentController retain cycle may still be present")
+    }
+
+    /// Verifies the same deallocation path when `onClose` is set, covering the
+    /// sheet-host Close-button flow that previously skipped cleanup.
+    @Test
+    func `Controller with onClose deallocates after last reference is released`() {
+        let alert = MockTransitAlert(mockTitle: "t", mockBody: "b")
+        weak var weakVC: TransitAlertDetailViewController?
+
+        do {
+            var closeCalled = false
+            let vc = TransitAlertDetailViewController(alert, locale: .current) { closeCalled = true }
+            weakVC = vc
+            _ = vc.view
+            // Simulate the sheet host calling onClose directly (not close()).
+            vc.onClose?()
+            _ = closeCalled
+        }
+
+        #expect(weakVC == nil, "TransitAlertDetailViewController with onClose was not deallocated — WKUserContentController retain cycle may still be present")
+    }
+}
