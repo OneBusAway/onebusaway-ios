@@ -231,6 +231,7 @@ struct MapPanelRootView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var cameraPosition: MapCameraPosition = .userLocation(fallback: .automatic)
     /// To keep the map still when a sheet settles; see `MapPanelCameraCompensation`.
@@ -654,13 +655,9 @@ struct MapPanelRootView: View {
                     zoomLevel: 16,
                     mapSize: mapSize
                 )
-                if animated {
-                    withAnimation { cameraPosition = .region(region) }
-                } else {
-                    cameraPosition = .region(region)
-                }
+                moveCamera(to: .region(region), animated: animated)
             case .rect(let rect):
-                withAnimation { cameraPosition = .rect(rect) }
+                moveCamera(to: .rect(rect))
             }
             searchDisplay.consumeCameraTarget()
         }
@@ -1225,6 +1222,20 @@ extension MapPanelRootView {
 
     // MARK: - Actions
 
+    /// Moves the map, flying there unless Reduce Motion is on.
+    ///
+    /// Every programmatic camera move goes through here. A recentre or a route
+    /// fit animates a zoom across the whole screen, which is the kind of motion
+    /// Reduce Motion asks to replace with a cut, as the classic map's cluster
+    /// zoom already does (`MapViewController+StopCluster.swift`).
+    private func moveCamera(to position: MapCameraPosition, animated: Bool = true) {
+        if animated && !reduceMotion {
+            withAnimation { cameraPosition = position }
+        } else {
+            cameraPosition = position
+        }
+    }
+
     /// Applies the trip planner's requested camera movement to the map.
     ///
     /// For rect targets with edge padding: converts view-point insets to map-point
@@ -1235,24 +1246,12 @@ extension MapPanelRootView {
     private func applyTripPlannerCameraTarget(_ target: TripPlannerMapDisplayModel.CameraTarget) {
         switch target {
         case .region(let region, let animated):
-            if animated {
-                withAnimation { cameraPosition = .region(region) }
-            } else {
-                cameraPosition = .region(region)
-            }
+            moveCamera(to: .region(region), animated: animated)
         case .rect(let rect, let edgePadding, let animated):
             let paddedRect = paddedMapRect(rect, edgePadding: edgePadding, mapSize: mapSize)
-            if animated {
-                withAnimation { cameraPosition = .rect(paddedRect) }
-            } else {
-                cameraPosition = .rect(paddedRect)
-            }
+            moveCamera(to: .rect(paddedRect), animated: animated)
         case .userLocation(let animated):
-            if animated {
-                withAnimation { cameraPosition = .userLocation(fallback: .automatic) }
-            } else {
-                cameraPosition = .userLocation(fallback: .automatic)
-            }
+            moveCamera(to: .userLocation(fallback: .automatic), animated: animated)
         }
     }
 
@@ -1289,9 +1288,7 @@ extension MapPanelRootView {
             bottom: halfScreenHeight + edge,
             right: edge
         )
-        withAnimation {
-            cameraPosition = .rect(paddedMapRect(target.rect, edgePadding: insets, mapSize: mapSize))
-        }
+        moveCamera(to: .rect(paddedMapRect(target.rect, edgePadding: insets, mapSize: mapSize)))
     }
 
     /// One-shot launch camera: GPS inside the selected region zooms to the
@@ -1377,7 +1374,7 @@ extension MapPanelRootView {
             userLocation: application.locationService.currentLocation
         ) {
             viewportRecorder.record(rect)
-            withAnimation { cameraPosition = .rect(rect) }
+            moveCamera(to: .rect(rect))
         } else {
             centerOnUser()
         }
@@ -1434,9 +1431,7 @@ extension MapPanelRootView {
         // fires on settle, so a search run between launch and the first settle would
         // otherwise be scoped to a stale rect.
         viewportRecorder.record(MKMapRect(region))
-        withAnimation {
-            cameraPosition = .region(region)
-        }
+        moveCamera(to: .region(region))
     }
 
     private func zoomInForStops() {
@@ -1455,9 +1450,7 @@ extension MapPanelRootView {
             latitudeDelta: MapViewModel.zoomInForStopsSpan,
             longitudeDelta: MapViewModel.zoomInForStopsSpan
         )
-        withAnimation {
-            cameraPosition = .region(MKCoordinateRegion(center: currentCenter, span: span))
-        }
+        moveCamera(to: .region(MKCoordinateRegion(center: currentCenter, span: span)))
     }
 
     /// The map buttons stay tappable while their own sheet is up, and a second tap
@@ -1479,9 +1472,7 @@ extension MapPanelRootView {
         let region = RentalMapLayer.focusRegion(around: coordinate)
         // Seeded before the animation for the same reason `centerOnUser` does it.
         viewportRecorder.record(MKMapRect(region))
-        withAnimation {
-            cameraPosition = .region(region)
-        }
+        moveCamera(to: .region(region))
     }
 
     /// Same event and values as `MapViewController.presentLayerDetail(for:in:)`, so
@@ -1650,11 +1641,11 @@ extension MapPanelRootView {
             openURL: { url in application.open(url, options: [:], completionHandler: nil) },
             zoomOut: { matches in
                 guard let rect = probeController.zoomOutRect(for: matches, viewportSize: mapSize) else { return }
-                withAnimation { cameraPosition = .rect(rect) }
+                moveCamera(to: .rect(rect))
             },
             panTo: { point in
                 guard let span = visibleRegion?.span else { return }
-                withAnimation { cameraPosition = .region(MKCoordinateRegion(center: point, span: span)) }
+                moveCamera(to: .region(MKCoordinateRegion(center: point, span: span)))
             }
         )
     }
