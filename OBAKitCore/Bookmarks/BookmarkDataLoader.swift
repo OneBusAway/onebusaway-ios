@@ -53,6 +53,13 @@ public class BookmarkDataLoader: NSObject {
     /// when superseded (`startBatch`) or retired (`cancelUpdates`).
     @MainActor private var batchContinuations: [UInt64: [CheckedContinuation<Bool, Never>]] = [:]
 
+    /// Bumped synchronously by `cancelUpdates()`. A `loadDataAndWait()` that
+    /// reaches its `startRefreshTimer()` re-checks this: cancellation can land
+    /// after `taskFinished` resumed the waiter but before the timer is armed,
+    /// and re-arming then would leave the 30s refresh running after updates
+    /// were stopped.
+    @MainActor private var cancellationGeneration: UInt64 = 0
+
     @MainActor private func resumeContinuations(for batchID: UInt64, completed: Bool) {
         guard let continuations = batchContinuations.removeValue(forKey: batchID) else { return }
         continuations.forEach { $0.resume(returning: completed) }
@@ -193,6 +200,10 @@ public class BookmarkDataLoader: NSObject {
 
     public func cancelUpdates() {
         timer?.invalidate()
+        // Synchronously, before scheduling the retirement below: a waiter that
+        // was just resumed with `completed == true` but hasn't armed the timer
+        // yet must see this bump and not re-arm.
+        cancellationGeneration &+= 1
         // Retire the current batch so any in-flight per-bookmark Task completions
         // (success or failure) see the mismatch and no-op. Used by deactivate/deinit paths.
         // Deliberately captures self strongly: the cleanup below must run even if the
@@ -238,12 +249,19 @@ public class BookmarkDataLoader: NSObject {
         // release this waiter before its batch is the newest one. With FIFO
         // ordering, this batch is always the newest when its task runs, so the
         // wait is satisfied by *this* batch.
+        // Snapshot before scheduling. `cancelUpdates()` bumps this
+        // synchronously, so cancellation landing after the batch drained (but
+        // before `startRefreshTimer()`) is observed here.
+        let generation = cancellationGeneration
         let completedNormally = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             Task { @MainActor in
                 self.startBatch(bookmarks: bookmarks, continuation: continuation)
             }
         }
-        if completedNormally {
+        // Re-check cancellation before re-arming: a `cancelUpdates()` landing
+        // in the cancel-after-drain window must not leave the 30s refresh
+        // timer running after updates were stopped.
+        if completedNormally && cancellationGeneration == generation {
             startRefreshTimer()
         }
     }
