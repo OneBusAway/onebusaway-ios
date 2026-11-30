@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import os
 import UserNotifications
 import OBAKitCore
 
@@ -35,8 +36,10 @@ struct OnboardingEnvironment: Sendable {
         let isPushServiceConfigured = application.pushService != nil
         let notificationAuthorizationDetermined: Bool
         if isPushServiceConfigured {
-            let settings = await UNUserNotificationCenter.current().notificationSettings()
-            notificationAuthorizationDetermined = settings.authorizationStatus != .notDetermined
+            let status = await firstResult(timeout: notificationSettingsTimeout, fallback: .notDetermined) {
+                await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            }
+            notificationAuthorizationDetermined = status != .notDetermined
         } else {
             notificationAuthorizationDetermined = false
         }
@@ -49,6 +52,48 @@ struct OnboardingEnvironment: Sendable {
             isPushServiceConfigured: isPushServiceConfigured,
             hasCurrentRegion: application.regionsService.currentRegion != nil,
             usesMapPanelExperience: FeatureFlags.isMapPanelExperienceEnabled(userDefaults: application.userDefaults))
+    }
+
+    /// How long launch waits for the notification settings before treating them
+    /// as undecided.
+    ///
+    /// The window has no root view controller until onboarding is evaluated, so
+    /// an XPC reply that never arrives would leave the app on a black screen
+    /// forever. That happened on fresh iOS 27 installs. Undecided is the safe
+    /// fallback: at worst a rider sees the notifications step they haven't
+    /// marked seen yet, and its seen-store gate still applies.
+    static let notificationSettingsTimeout: Duration = .seconds(1)
+
+    /// The value `operation` produces, or `fallback` if it takes longer than
+    /// `timeout`.
+    ///
+    /// Unlike a task group, this doesn't wait for a late `operation` to finish
+    /// before returning: the system call can't be cancelled, and waiting for it
+    /// is exactly what the timeout exists to avoid. A late result is dropped.
+    nonisolated static func firstResult<Value: Sendable>(
+        timeout: Duration,
+        fallback: Value,
+        operation: @escaping @Sendable () async -> Value
+    ) async -> Value {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Value, Never>) in
+            let resumed = OSAllocatedUnfairLock(initialState: false)
+            let resumeOnce: @Sendable (Value) -> Void = { value in
+                let isFirst = resumed.withLock { alreadyResumed in
+                    defer { alreadyResumed = true }
+                    return !alreadyResumed
+                }
+                if isFirst {
+                    continuation.resume(returning: value)
+                }
+            }
+            Task {
+                resumeOnce(await operation())
+            }
+            Task {
+                try? await Task.sleep(for: timeout)
+                resumeOnce(fallback)
+            }
+        }
     }
 }
 
