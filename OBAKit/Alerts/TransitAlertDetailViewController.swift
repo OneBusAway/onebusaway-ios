@@ -87,7 +87,7 @@ class TransitAlertDetailViewController: UIViewController, WKScriptMessageHandler
     private lazy var webView: DocumentWebView = {
         let configuration = WKWebViewConfiguration()
         let userContentController = WKUserContentController()
-        userContentController.add(self, name: DocumentWebView.actionButtonHandlerName)
+        userContentController.add(WeakScriptMessageHandler(self), name: DocumentWebView.actionButtonHandlerName)
         configuration.userContentController = userContentController
 
         let view = DocumentWebView(frame: view.bounds, configuration: configuration)
@@ -134,6 +134,22 @@ class TransitAlertDetailViewController: UIViewController, WKScriptMessageHandler
         decisionHandler(.cancel)
     }
 
+    // MARK: - Script message handler
+
+    /// `WKUserContentController` retains its `WKScriptMessageHandler` strongly;
+    /// forward through a weak target so it never retains this controller.
+    private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+        weak var target: WKScriptMessageHandler?
+
+        init(_ target: WKScriptMessageHandler) {
+            self.target = target
+        }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            target?.userContentController(userContentController, didReceive: message)
+        }
+    }
+
     // MARK: - Close
 
     private lazy var closeButton: UIButton = {
@@ -144,12 +160,6 @@ class TransitAlertDetailViewController: UIViewController, WKScriptMessageHandler
     }()
 
     @objc func close() {
-        // `WKUserContentController.add(_:name:)` retains its message handler strongly;
-        // break the retain cycle before tearing down so this controller can deinit.
-        if viewIfLoaded != nil {
-            webView.configuration.userContentController.removeScriptMessageHandler(forName: DocumentWebView.actionButtonHandlerName)
-        }
-
         if let onClose {
             onClose()
         } else if let navController = self.navigationController,
