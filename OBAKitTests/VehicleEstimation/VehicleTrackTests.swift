@@ -127,6 +127,42 @@ struct VehicleTrackTests {
         #expect(track.estimate(at: F.t0 + 10)?.mode == .raw(.noSpeed))
     }
 
+    @Test func `When schedule knots collapse, observed speed carries the marker`() {
+        let geometry = TripGeometry(
+            shape: F.straightLine(),
+            stopTimes: [F.stop(0, at: 0), F.stop(1000, at: 0)],
+            serverTripLength: 1000
+        )
+        var track = track(geometry)
+        _ = track.ingest(F.fix(north: 100, at: 0), now: F.t0)
+        _ = track.ingest(F.fix(north: 250, at: 30), now: F.t0 + 30)
+        expectClose(s(&track, at: 40), 300, within: 1)
+    }
+
+    @Test func `When schedule knots collapse and there is only one fix, mode is raw noSpeed`() {
+        let geometry = TripGeometry(
+            shape: F.straightLine(),
+            stopTimes: [F.stop(0, at: 0), F.stop(1000, at: 0)],
+            serverTripLength: 1000
+        )
+        var track = track(geometry)
+        _ = track.ingest(F.fix(north: 100, at: 0), now: F.t0)
+        #expect(track.estimate(at: F.t0 + 10)?.mode == .raw(.noSpeed))
+    }
+
+    @Test func `When schedule knots collapse, first-stop departure holding is still preserved`() {
+        let geometry = TripGeometry(
+            shape: F.straightLine(),
+            stopTimes: [F.stop(0, at: 0), F.stop(1000, at: 0)],
+            serverTripLength: 1000
+        )
+        var track = track(geometry)
+        // The trip departs at t0 + 0 and is running 60 s late.
+        _ = track.ingest(F.fix(north: 10, at: -120, scheduleDeviation: 60), now: F.t0 - 120)
+        expectClose(s(&track, at: -60), 10, within: 0.5)
+        #expect(track.estimate(at: F.t0 - 60)?.mode == .holding)
+    }
+
     // MARK: - Terminals
 
     @Test func `A vehicle waiting at the first stop before departure holds there`() {
