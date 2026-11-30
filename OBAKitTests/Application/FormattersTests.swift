@@ -644,6 +644,21 @@ final class FormattersTests: OBATestCase {
         #expect(Formatters.formattedAgenciesForRoutes([route1, route2, route3]) == "Metro Transit, Sound Transit")
     }
 
+    /// `Route.agency` is an implicitly-unwrapped optional populated by
+    /// `HasReferences`. A route whose agency never resolved must be skipped rather
+    /// than trapping while formatting its neighbour's agency.
+    @Test func `Formatted agencies for routes skips routes without a resolved agency`() throws {
+        let soundTransit = try makeAgency(id: "40", name: "Sound Transit")
+
+        let resolved = try makeRoute(id: "1_10", shortName: "10", type: 3)
+        resolved.agency = soundTransit
+
+        let unresolved = try makeRoute(id: "1_99", shortName: "99", type: 3)
+        #expect(unresolved.agency == nil)
+
+        #expect(Formatters.formattedAgenciesForRoutes([resolved, unresolved]) == "Sound Transit")
+    }
+
     @Test func `Formatted accessibility label omits empty bookmark name`() throws {
         let stop = try #require(Fixtures.loadSomeStops().first)
         let defaultLabel = Formatters.formattedAccessibilityLabel(stop: stop)

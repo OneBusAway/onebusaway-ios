@@ -961,11 +961,18 @@ public class MapRegionManager: NSObject,
         notifyMapLayersAnnotationsCleared()
 
         mapView.addOverlays(stopsForRoute.polylines)
-        mapView.addAnnotations(stopsForRoute.stops)
+        // `StopsForRoute.stops` is filled in by `HasReferences`; an unresolved
+        // payload has no stops to add, and force-unwrapping it here would trap.
+        mapView.addAnnotations(stopsForRoute.stops ?? [])
         notifyMapLayersStopMarkersChanged()
 
+        // An unresolved route has no polylines, so its bounding rect is null.
+        // Fitting that rect would move the camera to nowhere.
+        let mapRect = stopsForRoute.mapRect
+        guard !mapRect.isNull else { return }
+
         let inset: CGFloat = 40.0
-        mapView.visibleMapRect = self.mapView.mapRectThatFits(stopsForRoute.mapRect, edgePadding: mapView.edgePadding(top: inset, horizontal: inset, bottom: 200))
+        mapView.visibleMapRect = self.mapView.mapRectThatFits(mapRect, edgePadding: mapView.edgePadding(top: inset, horizontal: inset, bottom: 200))
     }
 
     private func displaySearchResult(stop: Stop) {

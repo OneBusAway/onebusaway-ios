@@ -556,6 +556,58 @@ final class MapRegionManagerTests: OBATestCase {
         #expect(MapRegionManager.shouldShowExtraStopData(forVisibleMapRectHeight: 5_001) == false)
     }
 
+    // MARK: - Unresolved route search results
+
+    /// A `StopsForRoute` decoded without `HasReferences` has no stops and a null
+    /// `mapRect` (it has no polylines either). Presenting it used to trap on the
+    /// implicitly-unwrapped stop list and then ask MapKit to fit a null rect.
+    @Test @MainActor
+    func `Displaying an unresolved route search result does not trap`() throws {
+        let manager = makeSizedManager()
+        let stopsForRoute = try Fixtures.dictionaryToModel(
+            type: StopsForRoute.self,
+            dictionary: [
+                "routeId": "missing_route",
+                "polylines": [],
+                "stopIds": ["missing_stop"],
+                "stopGroupings": []
+            ]
+        )
+
+        manager.searchResponse = SearchResponse(
+            request: SearchRequest(query: "missing_route", type: .route),
+            results: [stopsForRoute],
+            boundingRegion: nil,
+            error: nil
+        )
+
+        #expect(manager.mapView.annotations.compactMap { $0 as? Stop }.isEmpty)
+        #expect(manager.mapView.overlays.isEmpty)
+    }
+
+    /// The resolved path still adds the route's stops and fits its bounding rect.
+    @Test @MainActor
+    func `Displaying a resolved route search result adds its stops`() throws {
+        let manager = makeSizedManager()
+        let stopsForRoute = try Fixtures.loadRESTAPIPayload(
+            type: StopsForRoute.self,
+            fileName: "stops_for_route_1_44.json"
+        )
+        let stops = stopsForRoute.stops ?? []
+        try #require(!stops.isEmpty)
+
+        manager.searchResponse = SearchResponse(
+            request: SearchRequest(query: stopsForRoute.id, type: .route),
+            results: [stopsForRoute],
+            boundingRegion: nil,
+            error: nil
+        )
+
+        let plottedStopIDs = Set(manager.mapView.annotations.compactMap { ($0 as? Stop)?.id })
+        #expect(plottedStopIDs == Set(stops.map(\.id)))
+        #expect(manager.mapView.overlays.count == stopsForRoute.polylines.count)
+    }
+
     // MARK: - Bookmark selection preservation
 
     private func makeBookmarkManager() -> MapRegionManager {
