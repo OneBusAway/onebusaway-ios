@@ -98,8 +98,12 @@ class MapViewModel: NSObject, ObservableObject, LocationServiceDelegate {
         self.locationAuthStatus = application.locationService.authorizationStatus
         self.accuracyAuthorization = application.locationService.accuracyAuthorization
         self.didReceiveInitialLocation = application.locationService.currentLocation != nil
+        // Resolve `surveyService` lazily: `CoreApplication.refreshServices()`
+        // replaces it on region refresh/change, and `MapViewModel` outlives a
+        // region switch. A synchronous snapshot here would pin a stale instance.
+        let app = application
         self.surveyOrchestrator = SurveyOrchestrator(
-            surveyService: application.surveyService,
+            surveyServiceProvider: { app.surveyService },
             promptCoordinator: application.promptCoordinator
         )
         super.init()

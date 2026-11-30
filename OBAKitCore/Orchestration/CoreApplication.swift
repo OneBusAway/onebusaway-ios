@@ -431,10 +431,16 @@ open class CoreApplication: NSObject,
     public private(set) lazy var surveyService = SurveyService(apiService: apiService, userDataStore: userDefaultsStore, application: self)
 
     /// Recreates the survey service when the API service changes (region refresh/change).
+    ///
+    /// `CoreApplication` is `@MainActor`, so assign synchronously — *not* inside
+    /// a deferred `Task`. A `Task { @MainActor in … }` here would run on a later
+    /// main-actor turn: callers reading `surveyService` synchronously right
+    /// after `refreshServices()`, inside `apiServicesRefreshed()`, or in
+    /// `regionsService(_:willUpdateToRegion:)`, would capture the previous
+    /// `SurveyService` (old `apiService`, cached `allSurveys`, cooldown state).
+    /// `refreshServices()` calls this before `apiServicesRefreshed()`.
     private func refreshSurveysService() {
-        Task { @MainActor in
-            self.surveyService = SurveyService(apiService: self.apiService, userDataStore: self.userDefaultsStore, application: self)
-        }
+        self.surveyService = SurveyService(apiService: self.apiService, userDataStore: self.userDefaultsStore, application: self)
     }
 }
 

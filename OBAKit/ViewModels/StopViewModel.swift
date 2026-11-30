@@ -269,8 +269,10 @@ class StopViewModel: ObservableObject {
         self.transferContext = transferContext
         self.minutesAfter = StopViewModel.defaultMinutesAfter
         self.arrivalDepartureFilter = environment.effectiveArrivalDepartureFilter
+        // Resolve `surveyService` lazily: `CoreApplication.refreshServices()`
+        // replaces it on region refresh/change; don't pin a stale instance.
         self.surveyOrchestrator = SurveyOrchestrator(
-            surveyService: environment.surveyService,
+            surveyServiceProvider: { [environment] in environment.surveyService },
             promptCoordinator: environment.promptCoordinator
         )
 
