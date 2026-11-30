@@ -228,6 +228,23 @@ final class SettingsExperimentalFlagsTests: OBATestCase {
         defaults.set(true, forKey: FeatureFlags.estimatesVehiclePositionsKey)
         #expect(FeatureFlags.realtimeCachePolicy(userDefaults: defaults) == .reloadIgnoringLocalCacheData)
     }
+
+    // MARK: - Device default
+
+    @Test func `The panel is the default on iPhone and on iPads that can place it on the leading edge`() {
+        #expect(MapPanelAvailability.isDefault(idiom: .phone, supportsLeadingPlacement: false))
+        #expect(MapPanelAvailability.isDefault(idiom: .phone, supportsLeadingPlacement: true))
+        #expect(MapPanelAvailability.isDefault(idiom: .pad, supportsLeadingPlacement: true))
+        // Before iOS 27 the panel could only be a form sheet on iPad.
+        #expect(!MapPanelAvailability.isDefault(idiom: .pad, supportsLeadingPlacement: false))
+    }
+
+    @Test func `An explicit choice overrides the device default`() {
+        application.userDefaults.set(true, forKey: FeatureFlags.useMapPanelExperienceKey)
+        #expect(FeatureFlags.isMapPanelExperienceEnabled(userDefaults: application.userDefaults, defaultValue: false))
+        application.userDefaults.removeObject(forKey: FeatureFlags.useMapPanelExperienceKey)
+        #expect(!FeatureFlags.isMapPanelExperienceEnabled(userDefaults: application.userDefaults, defaultValue: false))
+    }
 }
 
 /// Stands in for the app delegate: counts root reloads, and builds the root

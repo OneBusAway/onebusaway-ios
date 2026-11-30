@@ -25,7 +25,7 @@ struct OnboardingEnvironment: Sendable {
     /// A region was already selected when onboarding was evaluated — someone who
     /// has used the app before, rather than a new install.
     var hasCurrentRegion: Bool = false
-    /// The map panel is the root UI (`FeatureFlags.isMapPanelExperienceEnabled`).
+    /// The map panel is the root UI (`MapPanelAvailability.isEnabled`).
     var usesMapPanelExperience: Bool = false
 
     @MainActor
@@ -51,7 +51,7 @@ struct OnboardingEnvironment: Sendable {
             notificationAuthorizationDetermined: notificationAuthorizationDetermined,
             isPushServiceConfigured: isPushServiceConfigured,
             hasCurrentRegion: application.regionsService.currentRegion != nil,
-            usesMapPanelExperience: FeatureFlags.isMapPanelExperienceEnabled(userDefaults: application.userDefaults))
+            usesMapPanelExperience: MapPanelAvailability.isEnabled(userDefaults: application.userDefaults))
     }
 
     /// How long launch waits for the notification settings before treating them
