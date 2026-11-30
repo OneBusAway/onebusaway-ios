@@ -57,7 +57,14 @@ struct MapItemSheetView: View {
         // drag frame.
         .onAppear {
             guard viewModel == nil else { return }
-            let planTripHandler: (() -> Void)? = application.regionsService.currentRegion?.supportsOTP == true ? {
+            // The same gate as the rental sheets and the planner itself: OTP in the
+            // region *and* trip planning left on. `supportsOTP` alone offered a
+            // button that opened a planner which could only say "unavailable".
+            let offersTripPlanning = AppSheetViewFactory.offersTripPlanning(
+                in: application.regionsService.currentRegion,
+                userDataStore: application.userDataStore
+            )
+            let planTripHandler: (() -> Void)? = offersTripPlanning ? {
                 coordinator.push(.tripPlanner(TripPlannerRequest(destination: mapItem)))
             } : nil
 
@@ -73,8 +80,8 @@ struct MapItemSheetView: View {
                     }
                 ),
                 removePinHandler: nil,
-                // When the current region supports OTP, push the trip planner with this
-                // map item as the destination. Otherwise, `nil` hides the button entirely.
+                // When the region offers trip planning, push the planner with this map
+                // item as the destination. Otherwise, `nil` hides the button entirely.
                 planTripHandler: planTripHandler,
                 coverageProbe: coverageProbe
             )
