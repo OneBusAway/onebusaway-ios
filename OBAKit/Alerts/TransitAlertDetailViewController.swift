@@ -144,9 +144,18 @@ class TransitAlertDetailViewController: UIViewController, WKScriptMessageHandler
     }()
 
     @objc func close() {
+        // `WKUserContentController.add(_:name:)` retains its message handler strongly;
+        // break the retain cycle before tearing down so this controller can deinit.
+        if viewIfLoaded != nil {
+            webView.configuration.userContentController.removeScriptMessageHandler(forName: DocumentWebView.actionButtonHandlerName)
+        }
+
         if let onClose {
             onClose()
-        } else if let navController = self.navigationController, navController.topViewController != self {
+        } else if let navController = self.navigationController,
+                  navController.topViewController == self,
+                  navController.viewControllers.count > 1 {
+            // Pushed onto an existing navigation stack: pop, don't dismiss.
             navController.popViewController(animated: true)
         } else {
             self.dismiss(animated: true, completion: nil)
