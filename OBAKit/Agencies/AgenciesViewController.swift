@@ -8,7 +8,6 @@
 //
 
 import UIKit
-import SafariServices
 import OBAKitCore
 
 /// Loads and displays a list of agencies in the current region.
@@ -124,8 +123,7 @@ class AgenciesViewController: TaskController<[AgencyWithCoverage]>, OBAListViewD
     }
 
     func openAgencyWebsite(_ agency: AgencyWithCoverage) {
-        let safari = SFSafariViewController(url: agency.agency.agencyURL)
-        self.application.viewRouter.present(safari, from: self)
+        self.application.viewRouter.openURL(agency.agency.agencyURL, from: self)
     }
 
     func callAgency(_ agency: Agency) {

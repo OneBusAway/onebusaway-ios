@@ -10,9 +10,28 @@
 import CoreLocation
 import Foundation
 import MapKit
+import SafariServices
 import Testing
+import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
+
+@MainActor
+private final class MapItemURLRecordingDelegate: NSObject, ApplicationDelegate {
+    var uiApplication: UIApplication?
+    var isIdleTimerDisabled: Bool = false
+    var isRegisteredForRemoteNotifications: Bool = false
+    var openedURLs: [URL] = []
+
+    func applicationReloadRootInterface(_ app: Application) {}
+
+    func canOpenURL(_ url: URL) -> Bool { true }
+
+    func open(_ url: URL, options: [UIApplication.OpenExternalURLOptionsKey: Any], completionHandler completion: ((Bool) -> Void)?) {
+        openedURLs.append(url)
+        completion?(true)
+    }
+}
 
 /// The place sheet a dropped pin or search result opens. Spec 3.7 is the one
 /// extra line it gets for on-demand coverage.
@@ -143,5 +162,65 @@ final class MapItemViewModelTests: OBATestCase {
 
         pin.removePin()
         #expect(removed)
+    }
+
+    @Test func `openURL routes HTTP(S) to openWebsite, safe schemes to application open, and drops blocked schemes`() throws {
+        let delegate = MapItemURLRecordingDelegate()
+        application.delegate = delegate
+
+        var openedInAppURLs: [URL] = []
+        let mapItem = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.6097, longitude: -122.3422)))
+        let viewModel = MapItemViewModel(
+            mapItem: mapItem,
+            application: application,
+            actions: MapItemActions(
+                openWebsite: { openedInAppURLs.append($0) },
+                showNearbyStops: { _ in },
+                dismiss: {}
+            ),
+            planTripHandler: nil
+        )
+
+        withExtendedLifetime(delegate) {
+            let webURL = URL(string: "https://example.com/place")!
+            viewModel.url = webURL
+            viewModel.openURL()
+
+            let telURL = URL(string: "tel:+12065550100")!
+            viewModel.url = telURL
+            viewModel.openURL()
+
+            let blockedURL = URL(string: "javascript:alert(1)")!
+            viewModel.url = blockedURL
+            viewModel.openURL()
+
+            #expect(openedInAppURLs == [webURL])
+            #expect(delegate.openedURLs == [telURL])
+        }
+    }
+
+    @Test func `MapItemActions uiKit ignores blocked schemes and forwards external schemes without Safari`() throws {
+        let delegate = MapItemURLRecordingDelegate()
+        application.delegate = delegate
+
+        let host = UIViewController()
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+
+        let actions = MapItemActions.uiKit(presenter: host, delegate: nil, application: application)
+
+        withExtendedLifetime(delegate) {
+            let blockedURL = URL(string: "javascript:alert(1)")!
+            actions.openWebsite(blockedURL)
+            #expect(host.presentedViewController == nil)
+            #expect(delegate.openedURLs.isEmpty)
+
+            let mailURL = URL(string: "mailto:transit@example.com")!
+            actions.openWebsite(mailURL)
+            #expect(host.presentedViewController == nil)
+            #expect(delegate.openedURLs == [mailURL])
+        }
     }
 }
