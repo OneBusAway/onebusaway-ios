@@ -15,8 +15,12 @@ import OBAKitCore
 import SwiftProtobuf
 
 /// View model that manages vehicle positions state and auto-refresh
+///
+/// Subclasses `NSObject` to conform to `RegionsServiceDelegate`: a region change
+/// has to clear the previous region's agency IDs as soon as it lands, not at
+/// the next 30-second refresh.
 @MainActor
-class VehiclesViewModel: ObservableObject {
+class VehiclesViewModel: NSObject, ObservableObject, RegionsServiceDelegate {
 
     // MARK: - Published Properties
 
@@ -47,6 +51,15 @@ class VehiclesViewModel: ObservableObject {
         return allAgencyIDs.allSatisfy { isAgencyEnabled($0) }
     }
 
+    /// Whether the agencies-with-coverage fetch for the current region has
+    /// completed. False until the first fetch lands — and false again after a
+    /// region change until the new region's fetch lands. The bulk toggle must
+    /// not run while this is false: with no loaded IDs it would act on the
+    /// wrong (empty, or previous region's) set.
+    var hasLoadedAgencies: Bool {
+        !allAgencyIDs.isEmpty
+    }
+
     // MARK: - Internal Properties
 
     let application: Application
@@ -65,9 +78,14 @@ class VehiclesViewModel: ObservableObject {
 
     init(application: Application) {
         self.application = application
+        super.init()
+        application.regionsService.addDelegate(self)
     }
 
     deinit {
+        // No removeDelegate call: deinit is a synchronous nonisolated context
+        // and cannot touch the @MainActor regionsService — and it does not
+        // need to, because the service holds delegates weakly.
         refreshTask?.cancel()
         scheduledFilterRefreshTask?.cancel()
     }
@@ -105,8 +123,13 @@ class VehiclesViewModel: ObservableObject {
     }
 
     private func performVehicleFetch(apiService: RESTAPIService, baseURL: URL) async {
+        // The region can change while this fetch is in flight. The region-change
+        // handler clears the previous region's IDs when that happens; don't let
+        // this stale fetch put them back.
+        let fetchRegionID = application.currentRegion?.regionIdentifier
         do {
             let agencies = try await apiService.getAgenciesWithCoverage().list
+            guard fetchRegionID == application.currentRegion?.regionIdentifier else { return }
             self.allAgencyIDs = agencies.map { $0.agencyID }
 
             let (allVehicles, allStatuses) = await fetchAgencyFeeds(
@@ -115,6 +138,7 @@ class VehiclesViewModel: ObservableObject {
                 dataLoader: apiService.dataLoader
             )
 
+            guard fetchRegionID == application.currentRegion?.regionIdentifier else { return }
             withAnimation(.easeInOut(duration: 0.5)) {
                 self.vehicles = allVehicles
             }
@@ -215,11 +239,25 @@ class VehiclesViewModel: ObservableObject {
         scheduleFilterRefresh()
     }
 
-    /// Toggles all agencies on or off
+    /// Toggles all agencies on or off. A no-op until the current region's
+    /// agencies have loaded: with an empty agency list the toggle would hand
+    /// an empty set to the store and wipe every region's choices.
     func toggleAllAgencies() {
+        guard hasLoadedAgencies else { return }
         let newState = !allAgenciesEnabled
         application.userDataStore.setAllAgenciesEnabledForVehicleFeed(newState, agencyIDs: allAgencyIDs)
         objectWillChange.send()
+        scheduleFilterRefresh()
+    }
+
+    // MARK: - RegionsServiceDelegate
+
+    func regionsService(_ service: RegionsService, updatedRegion region: Region) {
+        // The previous region's agency IDs are stale the moment the region
+        // changes; a bulk toggle before the next fetch completes would act on
+        // them. Clear them now and refetch for the new region.
+        allAgencyIDs = []
+        feedStatuses = []
         scheduleFilterRefresh()
     }
 

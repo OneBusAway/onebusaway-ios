@@ -544,8 +544,10 @@ final class UserDefaultsStoreTests: OBATestCase {
 
         #expect(userDefaultsStore.disabledVehicleFeedAgencyIDs == ["other_region_agency"])
 
+        // Enabling with no loaded agencies must not touch the disabled set:
+        // an empty list means the fetch never completed, not "everything".
         userDefaultsStore.setAllAgenciesEnabledForVehicleFeed(true, agencyIDs: [])
 
-        #expect(userDefaultsStore.disabledVehicleFeedAgencyIDs.isEmpty)
+        #expect(userDefaultsStore.disabledVehicleFeedAgencyIDs == ["other_region_agency"])
     }
 }
