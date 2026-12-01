@@ -10,7 +10,6 @@
 import SwiftUI
 import MessageUI
 import OBAKitCore
-import SafariServices
 
 /// Provides access to OneBusAway Settings (Region configuration, etc.)
 @objc(OBAMoreViewController)
@@ -265,8 +264,7 @@ public class MoreViewController: UIViewController,
                 comment: "A link to the app's Privacy Policy"),
             onSelectAction: { [weak self] _ in
                 guard let self, let url = Bundle.main.privacyPolicyURL else { return }
-                let safari = SFSafariViewController(url: url)
-                self.application.viewRouter.present(safari, from: self)
+                self.application.viewRouter.openURL(url, from: self)
             }).typeErased)
 
         contents.append(OBAListRowView.DefaultViewModel(
