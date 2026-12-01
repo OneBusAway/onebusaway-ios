@@ -32,7 +32,7 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
 
     // MARK: - Helper Methods
 
-    func createApplication(dataLoader: MockDataLoader) -> Application {
+    func createApplication(dataLoader: MockDataLoader, transport: URLDataLoader? = nil) -> Application {
         stubRegions(dataLoader: dataLoader)
 
         let locManager = MockAuthorizedLocationManager(
@@ -52,7 +52,7 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
             locationService: locationService,
             bundledRegionsFilePath: bundledRegionsPath,
             regionsAPIPath: regionsAPIPath,
-            dataLoader: dataLoader
+            dataLoader: transport ?? dataLoader
         )
 
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
@@ -66,6 +66,12 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
             URLString: "https://www.example.com/api/where/schedule-for-route/\(routeID).json",
             with: Fixtures.loadData(file: "schedule-for-route_1_100223.json")
         )
+    }
+
+    private func stubRouteScheduleResponse(on dataLoader: MockDataLoader) {
+        dataLoader.mock(data: Fixtures.loadData(file: "schedule-for-route_1_100223.json")) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
     }
 
     // MARK: - Initialization Tests
@@ -366,8 +372,152 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         task.cancel()
         await task.value
 
+        #expect(!viewModel.isLoading)
         #expect(viewModel.error == nil)
         #expect(viewModel.scheduleData == nil)
+        guard case .empty = viewModel.contentState else {
+            Issue.record("Expected .empty after cancellation, got \(viewModel.contentState)")
+            return
+        }
+    }
+
+    @Test @MainActor
+    func `Cancelling an in-flight fetch clears isLoading`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRouteScheduleResponse(on: dataLoader)
+        let gate = GatedDataLoader(dataLoader) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        let task = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+        guard case .loading = viewModel.contentState else {
+            Issue.record("Expected .loading while in flight, got \(viewModel.contentState)")
+            return
+        }
+
+        task.cancel()
+        gate.releaseRequest()
+        await task.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error == nil)
+        #expect(viewModel.scheduleData == nil)
+        guard case .empty = viewModel.contentState else {
+            Issue.record("Expected .empty after cancellation, got \(viewModel.contentState)")
+            return
+        }
+    }
+
+    @Test @MainActor
+    func `Cancelling after server reply clears isLoading and discards response`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRouteScheduleResponse(on: dataLoader)
+        let gate = GatedDataLoader(
+            dataLoader,
+            gating: { [routeID] request in
+                request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+            },
+            holdsAfterResponse: true
+        )
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        let task = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        task.cancel()
+        gate.releaseRequest()
+        await task.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error == nil)
+        #expect(viewModel.scheduleData == nil)
+        guard case .empty = viewModel.contentState else {
+            Issue.record("Expected .empty after late cancellation, got \(viewModel.contentState)")
+            return
+        }
+    }
+
+    @Test @MainActor
+    func `Cancelling a reload clears isLoading and preserves existing schedule`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRouteScheduleResponse(on: dataLoader)
+        let gateReloads = SendableBox(false)
+        let gate = GatedDataLoader(dataLoader) { [routeID, gateReloads] request in
+            gateReloads.value && (request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false)
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+        try #require(viewModel.scheduleData != nil)
+        #expect(!viewModel.isLoading)
+
+        gateReloads.value = true
+        let reload = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        reload.cancel()
+        gate.releaseRequest()
+        await reload.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error == nil)
+        #expect(viewModel.scheduleData != nil)
+        guard case .content = viewModel.contentState else {
+            Issue.record("Expected .content when reload cancels, got \(viewModel.contentState)")
+            return
+        }
+    }
+
+    @Test @MainActor
+    func `Cancelling a superseded fetch keeps isLoading true until newer fetch finishes`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRouteScheduleResponse(on: dataLoader)
+
+        let isRouteSchedule: @Sendable (URLRequest) -> Bool = { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let firstGate = GatedDataLoader(dataLoader, gating: isRouteSchedule)
+        let secondGate = GatedDataLoader(dataLoader, gating: isRouteSchedule)
+        let splitLoader = DateSplitLoader(firstDateParam: "2025-12-05", firstGate: firstGate, secondGate: secondGate)
+
+        let app = createApplication(dataLoader: dataLoader, transport: splitLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+
+        let day1 = Date(timeIntervalSince1970: 1_764_950_400) // 2025-12-05 UTC
+        let day2 = Date(timeIntervalSince1970: 1_765_036_800) // 2025-12-06 UTC
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: day1)
+
+        let firstFetch = Task { await viewModel.fetchSchedule() }
+        await firstGate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        viewModel.selectedDate = day2
+        let secondFetch = Task { await viewModel.fetchSchedule() }
+        await secondGate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        // Cancel the superseded first request while the second is still in flight.
+        firstFetch.cancel()
+        firstGate.releaseRequest()
+        await firstFetch.value
+
+        #expect(viewModel.isLoading, "Superseded cancellation must not clear loading while newer fetch is active")
+        #expect(viewModel.error == nil)
+
+        secondGate.releaseRequest()
+        await secondFetch.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.scheduleData != nil)
+        #expect(viewModel.error == nil)
     }
 
     // MARK: - Content State
@@ -664,5 +814,24 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         viewModel.selectedDirectionIndex = -1
 
         #expect(viewModel.currentDirection == nil)
+    }
+}
+
+private nonisolated final class DateSplitLoader: NSObject, URLDataLoader, @unchecked Sendable {
+    private let firstDateParam: String
+    private let firstGate: GatedDataLoader
+    private let secondGate: GatedDataLoader
+
+    init(firstDateParam: String, firstGate: GatedDataLoader, secondGate: GatedDataLoader) {
+        self.firstDateParam = firstDateParam
+        self.firstGate = firstGate
+        self.secondGate = secondGate
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        if request.url?.query?.contains("date=\(firstDateParam)") == true {
+            return try await firstGate.data(for: request)
+        }
+        return try await secondGate.data(for: request)
     }
 }

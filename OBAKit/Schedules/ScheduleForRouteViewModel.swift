@@ -228,6 +228,11 @@ class ScheduleForRouteViewModel: ObservableObject {
         let generation = fetchGeneration
         isLoading = true
         error = nil
+        defer {
+            if generation == fetchGeneration {
+                isLoading = false
+            }
+        }
 
         do {
             let response = try await apiService.getScheduleForRoute(
@@ -237,9 +242,8 @@ class ScheduleForRouteViewModel: ObservableObject {
             )
             guard generation == fetchGeneration, !Task.isCancelled else { return }
             scheduleData = response.entry
-            isLoading = false
         } catch let apiError as APIError {
-            guard generation == fetchGeneration else { return }
+            guard generation == fetchGeneration, !Task.isCancelled else { return }
             if case .requestNotFound = apiError {
                 if application.currentRegion?.supportsScheduleForRoute == false {
                     self.error = UnstructuredError(
@@ -255,12 +259,10 @@ class ScheduleForRouteViewModel: ObservableObject {
             } else {
                 self.error = apiError
             }
-            isLoading = false
         } catch {
             guard generation == fetchGeneration else { return }
-            guard !error.isCancellation else { return }
+            guard !Task.isCancelled, !error.isCancellation else { return }
             self.error = error
-            isLoading = false
         }
     }
 

@@ -137,6 +137,11 @@ class ScheduleForStopViewModel: ObservableObject {
         let generation = fetchGeneration
         isLoading = true
         error = nil
+        defer {
+            if generation == fetchGeneration {
+                isLoading = false
+            }
+        }
 
         do {
             let response = try await apiService.getScheduleForStop(
@@ -154,12 +159,10 @@ class ScheduleForStopViewModel: ObservableObject {
             } else if selectedRouteID == nil {
                 selectedRouteID = response.entry.stopRouteSchedules.first?.routeID
             }
-            isLoading = false
         } catch {
             guard generation == fetchGeneration else { return }
-            guard !error.isCancellation else { return }
+            guard !Task.isCancelled, !error.isCancellation else { return }
             self.error = error
-            isLoading = false
         }
     }
 
