@@ -401,7 +401,7 @@ final class BookmarksViewModelTests: OBATestCase {
             fileName: "arrivals-and-departures-for-stop-1_10914.json"
         )
         let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
-        let stopBookmark = Bookmark(name: "Stop", regionIdentifier: pugetSoundRegionIdentifier, stop: arrivalDep.stop)
+        let stopBookmark = Bookmark(name: "Stop", regionIdentifier: pugetSoundRegionIdentifier, stop: try #require(arrivalDep.stop))
 
         let row = BookmarkRowViewModel(bookmark: stopBookmark, arrivalDepartures: [arrivalDep], highlightedTripIDs: [])
 

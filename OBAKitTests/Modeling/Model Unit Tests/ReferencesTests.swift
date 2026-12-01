@@ -166,7 +166,7 @@ final class ReferencesTests: OBATestCase {
 
     // MARK: - Trips
 
-    @Test func `Trips success`() {
+    @Test func `Trips success`() throws {
         // Make sure stops are being sorted by their IDs for binary searching.
         let expectedTrips = ["Hillsborough Area Regional Transit_101412", "Hillsborough Area Regional Transit_101445", "Hillsborough Area Regional Transit_102332", "Hillsborough Area Regional Transit_102333", "Hillsborough Area Regional Transit_102381", "Hillsborough Area Regional Transit_102382", "Hillsborough Area Regional Transit_102675", "Hillsborough Area Regional Transit_102676", "Hillsborough Area Regional Transit_102677", "Hillsborough Area Regional Transit_98479", "Hillsborough Area Regional Transit_98522", "Hillsborough Area Regional Transit_98523", "Hillsborough Area Regional Transit_98683", "Hillsborough Area Regional Transit_98684", "Hillsborough Area Regional Transit_98715", "Hillsborough Area Regional Transit_98716", "Hillsborough Area Regional Transit_98870", "Hillsborough Area Regional Transit_98902", "Hillsborough Area Regional Transit_99282", "Hillsborough Area Regional Transit_99283", "Hillsborough Area Regional Transit_99312", "Hillsborough Area Regional Transit_99313", "Hillsborough Area Regional Transit_99494", "Hillsborough Area Regional Transit_99495", "Hillsborough Area Regional Transit_99538", "Hillsborough Area Regional Transit_99539", "Hillsborough Area Regional Transit_99872", "Hillsborough Area Regional Transit_99873", "Hillsborough Area Regional Transit_99904", "Hillsborough Area Regional Transit_99905"]
 
@@ -181,7 +181,7 @@ final class ReferencesTests: OBATestCase {
         #expect(trip.direction == "0")
         #expect(trip.id == "Hillsborough Area Regional Transit_99283")
         #expect(trip.routeID == "Hillsborough Area Regional Transit_9")
-        #expect(try! #require(trip.route).shortName == "9")
+        #expect(try #require(trip.route).shortName == "9")
         #expect(trip.routeShortName == nil)
         #expect(trip.shortName == nil)
         #expect(trip.serviceID == "Hillsborough Area Regional Transit_We")

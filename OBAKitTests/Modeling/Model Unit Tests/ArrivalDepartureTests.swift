@@ -239,7 +239,7 @@ final class ArrivalDepartureTests: OBATestCase {
         #expect(arrival.hasPlausibleArrivalDepartureDate == true)
     }
     
-    @Test func `Has references load references`() {
+    @Test func `Has references load references`() throws {
         let arrivalData: [String: Any] = [
             "arrivalEnabled": true,
             "blockTripSequence": 1,
@@ -327,11 +327,11 @@ final class ArrivalDepartureTests: OBATestCase {
         
         #expect(arrival.regionIdentifier == 777)
         #expect(arrival.route != nil)
-        #expect(try! #require(arrival.route).id == "route_ref")
+        #expect(try #require(arrival.route).id == "route_ref")
         #expect(arrival.stop != nil)
-        #expect(try! #require(arrival.stop).id == "stop_ref")
+        #expect(try #require(arrival.stop).id == "stop_ref")
         #expect(arrival.trip != nil)
-        #expect(try! #require(arrival.trip).id == "trip_ref")
+        #expect(try #require(arrival.trip).id == "trip_ref")
         #expect(arrival.serviceAlerts.count == 2)
         #expect(arrival.serviceAlerts.map { $0.id }.sorted() == ["alert_ref_1", "alert_ref_2"])
     }
