@@ -75,7 +75,12 @@ open class CoreApplication: NSObject,
         apiPath: self.config.regionsAPIPath,
         fileStorage: self.config.regionsFileStorage,
         fixedRegionName: self.config.fixedRegionName,
-        fixedRegionOBABaseURL: self.config.fixedRegionOBABaseURL
+        fixedRegionOBABaseURL: self.config.fixedRegionOBABaseURL,
+        customRegionProbeConfiguration: RegionsService.CustomRegionProbeConfiguration(
+            apiKey: self.config.apiKey,
+            appVersion: self.config.appVersion,
+            dataLoader: self.config.dataLoader
+        )
     )
 
     /// Helper property that returns `regionsService.currentRegion`.
