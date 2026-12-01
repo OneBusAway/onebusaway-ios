@@ -460,10 +460,9 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         let height = cgImage.height
         let bytesPerPixel = 4
         let bytesPerRow = bytesPerPixel * width
-        var pixels = [UInt8](repeating: 0, count: height * bytesPerRow)
 
         guard let context = CGContext(
-            data: &pixels,
+            data: nil,
             width: width,
             height: height,
             bitsPerComponent: 8,
@@ -474,6 +473,9 @@ final class StopSavedTimetableSectionTests: OBATestCase {
             return false
         }
         context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        guard let data = context.data else { return false }
+        let pixels = data.bindMemory(to: UInt8.self, capacity: height * bytesPerRow)
 
         for y in stride(from: 0, to: min(height, 400), by: 2) {
             for x in stride(from: 0, to: min(width, 200), by: 2) {
