@@ -1563,9 +1563,13 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
 
     public func setAllAgenciesEnabledForVehicleFeed(_ enabled: Bool, agencyIDs: [String]) {
         if enabled {
-            disabledVehicleFeedAgencyIDs = []
+            if agencyIDs.isEmpty {
+                disabledVehicleFeedAgencyIDs = []
+            } else {
+                disabledVehicleFeedAgencyIDs = disabledVehicleFeedAgencyIDs.subtracting(agencyIDs)
+            }
         } else {
-            disabledVehicleFeedAgencyIDs = Set(agencyIDs)
+            disabledVehicleFeedAgencyIDs = disabledVehicleFeedAgencyIDs.union(agencyIDs)
         }
     }
 

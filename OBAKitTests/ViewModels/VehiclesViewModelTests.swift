@@ -10,16 +10,15 @@
 import Foundation
 import Testing
 import CoreLocation
+import SwiftProtobuf
 @testable import OBAKit
 @testable import OBAKitCore
 
 /// Tests for `VehiclesViewModel`: fetch guards, feed status generation, agency
 /// enable/disable filtering, and the auto-refresh lifecycle.
 ///
-/// The per-agency GTFS-RT vehicle fetch uses `URLSession.shared` directly and cannot
-/// be stubbed, so every test that performs a fetch first disables all agencies from
-/// the fixture. That exercises the full pipeline — stubbed agencies-with-coverage
-/// request, task group, skipped-status generation, published state transitions —
+/// The per-agency GTFS-RT vehicle fetch uses `apiService.dataLoader`, so tests can
+/// stub `.pb` responses or gate requests through `MockDataLoader` and `GatedDataLoader`
 /// without any live network traffic.
 @Suite(.serialized)
 final class VehiclesViewModelTests: OBATestCase {
@@ -43,7 +42,7 @@ final class VehiclesViewModelTests: OBATestCase {
     /// With `withRegion: false`, no region can ever resolve: the fixed region name
     /// matches nothing and the location manager is unauthorized, so location-based
     /// auto-selection cannot kick in asynchronously and re-enable network fetches.
-    private func createApplication(dataLoader: MockDataLoader, withRegion: Bool = true) -> Application {
+    private func createApplication(dataLoader: MockDataLoader, transport: URLDataLoader? = nil, withRegion: Bool = true) -> Application {
         stubRegions(dataLoader: dataLoader)
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
         Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
@@ -63,11 +62,20 @@ final class VehiclesViewModelTests: OBATestCase {
             locationService: locationService,
             bundledRegionsFilePath: bundledRegionsPath,
             regionsAPIPath: regionsAPIPath,
-            dataLoader: dataLoader,
+            dataLoader: transport ?? dataLoader,
             fixedRegionName: withRegion ? Fixtures.pugetSoundRegion.name : "Nonexistent Region Name"
         )
 
         return Application(config: config)
+    }
+
+    private func stubVehicleFeeds(on dataLoader: MockDataLoader) throws {
+        var message = TransitRealtime_FeedMessage()
+        message.header.gtfsRealtimeVersion = "2.0"
+        let feedData = try message.serializedData()
+        dataLoader.mock(data: feedData, contentType: "application/x-protobuf") { request in
+            request.url?.path.contains("vehicle-positions-for-agency/") ?? false
+        }
     }
 
     /// Agency IDs from the agencies_with_coverage.json fixture.
@@ -185,6 +193,93 @@ final class VehiclesViewModelTests: OBATestCase {
         #expect(viewModel.isAgencyEnabled("40"))
         #expect(viewModel.allAgenciesEnabled)
         #expect(app.userDataStore.disabledVehicleFeedAgencyIDs.isEmpty)
+    }
+
+    @MainActor
+    private func runFilterActionDuringActiveFetch(
+        _ action: (VehiclesViewModel) -> Void
+    ) async throws -> (viewModel: VehiclesViewModel, dataLoader: MockDataLoader) {
+        let dataLoader = MockDataLoader(testName: name)
+        try stubVehicleFeeds(on: dataLoader)
+        let gateEnabled = SendableBox(true)
+        let gate = GatedDataLoader(dataLoader) { [gateEnabled] request in
+            guard gateEnabled.value else { return false }
+            return request.url?.path.contains("vehicle-positions-for-agency/1.pb") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        try disableAllAgencies(in: app)
+        app.userDataStore.setAgencyEnabledForVehicleFeed(true, agencyID: "1")
+        let viewModel = VehiclesViewModel(application: app)
+        dataLoader.resetRecordedRequestURLs()
+
+        let initialFetch = Task { await viewModel.fetchVehicles() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        gateEnabled.value = false
+        action(viewModel)
+        gate.releaseRequest()
+
+        await initialFetch.value
+        return (viewModel, dataLoader)
+    }
+
+    @Test @MainActor
+    func `Toggling an agency during an active fetch schedules a follow up refresh`() async throws {
+        let (viewModel, dataLoader) = try await runFilterActionDuringActiveFetch { viewModel in
+            viewModel.setAgencyEnabled(false, agencyID: "1")
+        }
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.enabledAgencyCount == 0)
+        #expect(viewModel.feedStatuses.first { $0.id == "1" }?.isSkipped == true)
+        let coverageRequests = dataLoader.recordedRequestURLs.filter { $0.path.contains("agencies-with-coverage.json") }
+        #expect(coverageRequests.count == 2)
+        let vehicleFeedRequests = dataLoader.recordedRequestURLs.filter { $0.path.contains("vehicle-positions-for-agency/") }
+        #expect(vehicleFeedRequests.count == 1)
+    }
+
+    @Test @MainActor
+    func `Toggling all agencies during an active fetch schedules a follow up refresh`() async throws {
+        let (viewModel, dataLoader) = try await runFilterActionDuringActiveFetch { viewModel in
+            viewModel.toggleAllAgencies()
+        }
+
+        let agencyCount = try fixtureAgencyIDs().count
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.allAgenciesEnabled)
+        #expect(viewModel.enabledAgencyCount == agencyCount)
+        #expect(viewModel.feedStatuses.allSatisfy { !$0.isSkipped })
+        let coverageRequests = dataLoader.recordedRequestURLs.filter { $0.path.contains("agencies-with-coverage.json") }
+        #expect(coverageRequests.count == 2)
+    }
+
+    @Test @MainActor
+    func `All agencies enabled and toggle all agencies ignore disabled IDs from other regions`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        try stubVehicleFeeds(on: dataLoader)
+        let app = createApplication(dataLoader: dataLoader)
+        app.userDataStore.setAgencyEnabledForVehicleFeed(false, agencyID: "other_region_agency")
+        let viewModel = VehiclesViewModel(application: app)
+
+        await viewModel.fetchVehicles()
+
+        let agencyCount = try fixtureAgencyIDs().count
+        #expect(viewModel.totalAgencyCount == agencyCount)
+        #expect(viewModel.enabledAgencyCount == agencyCount)
+        #expect(viewModel.allAgenciesEnabled)
+
+        viewModel.toggleAllAgencies()
+
+        #expect(!viewModel.allAgenciesEnabled)
+        #expect(app.userDataStore.disabledVehicleFeedAgencyIDs.contains("other_region_agency"))
+        await poll(until: { !viewModel.isLoading && viewModel.feedStatuses.allSatisfy { $0.isSkipped } }, "toggleAllAgencies never finished disabling current region agencies")
+
+        viewModel.toggleAllAgencies()
+
+        #expect(viewModel.allAgenciesEnabled)
+        #expect(app.userDataStore.disabledVehicleFeedAgencyIDs == ["other_region_agency"])
+        await poll(until: { !viewModel.isLoading && viewModel.feedStatuses.allSatisfy { !$0.isSkipped } }, "toggleAllAgencies never finished re-enabling current region agencies")
     }
 
     // MARK: - Auto-Refresh Lifecycle
