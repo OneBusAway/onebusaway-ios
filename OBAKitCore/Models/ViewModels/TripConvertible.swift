@@ -47,8 +47,11 @@ public final class TripConvertible: NSObject, @unchecked Sendable {
         return arrivalDeparture?.tripStatus ?? vehicleStatus?.tripStatus ?? tripDetails?.status
     }
 
-    public var trip: Trip {
-        return arrivalDeparture?.trip ?? vehicleStatus?.trip ?? tripDetails!.trip
+    /// The trip this wraps, if its references resolved. Nil when the wrapped
+    /// arrival or trip details arrived without its trip reference; callers
+    /// coalesce it instead of assuming a trip is always present.
+    public var trip: Trip? {
+        return arrivalDeparture?.trip ?? vehicleStatus?.trip ?? tripDetails?.trip
     }
 
     /// The ID of the trip this wraps.

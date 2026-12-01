@@ -93,13 +93,13 @@ final class VehicleStatusModelOperationTests: OBATestCase {
         #expect(vehicle.status == "SCHEDULED")
 
         let tripStatus = vehicle.tripStatus
-        #expect(tripStatus.activeTrip.id == "1_47649081")
-        #expect(tripStatus.activeTrip.headsign == "Downtown Seattle")
+        #expect(try #require(tripStatus.activeTrip).id == "1_47649081")
+        #expect(try #require(tripStatus.activeTrip).headsign == "Downtown Seattle")
 
         #expect(tripStatus.blockTripSequence == 19)
 
-        #expect(tripStatus.closestStop.id == "1_29266")
-        #expect(tripStatus.closestStop.name == "E Olive Way & Summit Ave E")
+        #expect(try #require(tripStatus.closestStop).id == "1_29266")
+        #expect(try #require(tripStatus.closestStop).name == "E Olive Way & Summit Ave E")
 
         #expect(tripStatus.closestStopTimeOffset == 23)
         expectClose(tripStatus.distanceAlongTrip, 2277.5779, within: 0.1)

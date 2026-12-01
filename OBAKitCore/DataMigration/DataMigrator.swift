@@ -28,6 +28,7 @@ public enum DataMigrationError: Error {
 
 public enum DataMigrationBookmarkError: Error {
     case noActiveTrips
+    case unresolvedStopReference
 }
 
 // @unchecked Sendable: stored state is an immutable extractor and a UserDefaults
@@ -351,7 +352,10 @@ public final class DataMigrator: @unchecked Sendable {
             throw DataMigrationBookmarkError.noActiveTrips
         }
 
-        return Bookmark(name: migrationBookmark.name, regionIdentifier: regionIdentifier, arrivalDeparture: arrDep)
+        guard let bookmark = Bookmark(name: migrationBookmark.name, regionIdentifier: regionIdentifier, arrivalDeparture: arrDep) else {
+            throw DataMigrationBookmarkError.unresolvedStopReference
+        }
+        return bookmark
     }
 
     // MARK: - Recent Stops

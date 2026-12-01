@@ -42,7 +42,7 @@ struct BookmarkCardView: View {
     private static let timetableStatus = DepartureStatus(isRealTime: false, scheduleStatus: .unknown, deviationMinutes: 0)
 
     private var routeColor: Color {
-        Color(uiColor: primary?.route.color ?? scheduledPrimary?.route?.color ?? ThemeColors.shared.brand)
+        Color(uiColor: primary?.route?.color ?? scheduledPrimary?.route?.color ?? ThemeColors.shared.brand)
     }
 
     var body: some View {

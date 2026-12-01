@@ -143,9 +143,9 @@ struct DepartureRowView: View {
 
     private var routeBadge: some View {
         RouteBadgeView(
-            routeShortName: departure.routeShortName,
-            routeColor: Color(uiColor: departure.route.color ?? ThemeColors.shared.brand),
-            routeTextColor: departure.route.textColor.map { Color(uiColor: $0) },
+            routeShortName: departure.routeDisplayName,
+            routeColor: Color(uiColor: departure.route?.color ?? ThemeColors.shared.brand),
+            routeTextColor: departure.route?.textColor.map { Color(uiColor: $0) },
             reducedColors: reducedColors
         )
     }
@@ -154,7 +154,7 @@ struct DepartureRowView: View {
     /// choice): capping row height keeps more departures visible, and tapping
     /// the row opens the trip panel with the full name.
     private var headsignText: some View {
-        Text(departure.tripHeadsign ?? departure.routeShortName)
+        Text(departure.tripHeadsign ?? departure.routeDisplayName)
             .font(.stopRowTitle)
             .lineLimit(2)
     }
@@ -230,10 +230,10 @@ struct DepartureRowView: View {
             let fmt = OBALoc("stop_page.row.a11y_past_fmt", value: "Route %@ to %@, departed %d minutes ago, %@", comment: "VoiceOver label for a departure row that has already departed: route, headsign, minutes ago, status.")
             // localizedStringWithFormat so the stringsdict plural categories resolve
             // against the rider's locale rather than the root rule.
-            return String.localizedStringWithFormat(fmt, departure.routeShortName, departure.tripHeadsign ?? "", abs(departure.arrivalDepartureMinutes), status.accessibilityStatusDescription)
+            return String.localizedStringWithFormat(fmt, departure.routeDisplayName, departure.tripHeadsign ?? "", abs(departure.arrivalDepartureMinutes), status.accessibilityStatusDescription)
         case .normal, .missed:
             return StopPageAccessibilityCopy.upcomingIdentity(
-                routeShortName: departure.routeShortName,
+                routeShortName: departure.routeDisplayName,
                 headsign: departure.tripHeadsign ?? "",
                 minutes: departure.arrivalDepartureMinutes,
                 arrivalDepartureStatus: departure.arrivalDepartureStatus,

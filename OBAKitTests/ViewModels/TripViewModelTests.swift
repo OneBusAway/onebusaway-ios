@@ -103,6 +103,24 @@ final class TripViewModelTests: OBATestCase {
         return TripConvertible(tripDetails: response.entry)
     }
 
+    /// A trip convertible decoded from a payload that omits the trip reference:
+    /// the trip itself is unresolved, but its ID is still there, so details can
+    /// be fetched by ID.
+    private func makeTripConvertibleWithoutTripReference() throws -> TripConvertible {
+        let data = Fixtures.loadData(file: "trip_details_1_18196913.json")
+        var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var payload = try #require(json["data"] as? [String: Any])
+        var references = try #require(payload["references"] as? [String: Any])
+        references["trips"] = []
+        payload["references"] = references
+        json["data"] = payload
+        let stripped = try JSONSerialization.data(withJSONObject: json)
+        let response = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<TripDetails>.self, from: stripped)
+        let convertible = TripConvertible(tripDetails: response.entry)
+        #expect(convertible.trip == nil)
+        return convertible
+    }
+
     // MARK: - Tests
 
     /// A cancelled `loadData()` task must not surface a user-facing error: its
@@ -372,6 +390,24 @@ final class TripViewModelTests: OBATestCase {
 
         #expect(viewModel.stopListState == .loaded)
         #expect(viewModel.tripDetails?.stopTimes.count == 53)
+    }
+
+    /// A trip whose reference never resolved still loads its stop list: details
+    /// are fetched by trip ID, not by the resolved trip.
+    @Test @MainActor
+    func `A trip with an unresolved reference still loads its stop list`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        try #require(app.apiService != nil)
+        let viewModel = TripViewModel(application: app, tripConvertible: try makeTripConvertibleWithoutTripReference())
+
+        #expect(viewModel.stopListState == .loading)
+
+        viewModel.loadData()
+        await viewModel.loadDataTask?.value
+
+        #expect(viewModel.tripDetails?.stopTimes.count == 53)
+        #expect(viewModel.stopListState == .loaded)
     }
 
     // MARK: - Refresh button (#1581)

@@ -211,7 +211,8 @@ final class EditBookmarkViewModelTests: OBATestCase {
 
         vm.setDestination(destination)
 
-        #expect(vm.name == "\(arrDep.stop.name) → \(destination.name) (\(arrDep.routeShortName))")
+        let boardingStop = try #require(arrDep.stop)
+        #expect(vm.name == "\(boardingStop.name) → \(destination.name) (\(arrDep.routeShortName))")
         #expect(vm.destinationName == destination.name)
 
         vm.setDestination(nil)
@@ -229,6 +230,23 @@ final class EditBookmarkViewModelTests: OBATestCase {
         vm.setDestination(try makeStop())
 
         #expect(vm.name == "My commute")
+    }
+
+    /// Choosing a destination with an unresolved boarding stop falls back to
+    /// the plain route-and-headsign name instead of trapping on the stop.
+    @Test @MainActor
+    func `Choosing a destination with an unresolved boarding stop keeps the plain default name`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let arrival = try Fixtures.arrivalDeparture()
+        let emptyReferences = try Fixtures.dictionaryToModel(type: References.self, dictionary: [:])
+        arrival.loadReferences(emptyReferences, regionIdentifier: nil)
+        #expect(arrival.stop == nil)
+
+        let vm = EditBookmarkViewModel(application: app, source: .arrivalDeparture(arrival), bookmark: nil)
+
+        vm.setDestination(try makeStop())
+
+        #expect(vm.name == arrival.routeAndHeadsign)
     }
 
     @Test @MainActor
@@ -253,7 +271,7 @@ final class EditBookmarkViewModelTests: OBATestCase {
     func `A trip bookmark to a new destination is not a duplicate`() throws {
         let app = createApplication(dataLoader: MockDataLoader(testName: name))
         let arrDep = try makeArrivalDeparture()
-        app.userDataStore.add(Bookmark(name: arrDep.routeAndHeadsign, regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrDep), to: nil)
+        app.userDataStore.add(try #require(Bookmark(name: arrDep.routeAndHeadsign, regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrDep)), to: nil)
 
         let vm = EditBookmarkViewModel(application: app, source: .arrivalDeparture(arrDep), bookmark: nil)
         vm.setDestination(try makeStop())
@@ -583,7 +601,7 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader, analytics: analyticsMock)
 
-        let existing = Bookmark(name: "Route", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)
+        let existing = try #require(Bookmark(name: "Route", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
         app.userDataStore.add(existing, to: nil)
 
         let vm = EditBookmarkViewModel(application: app, source: .arrivalDeparture(arrivalDep), bookmark: existing)
@@ -625,7 +643,7 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader, analytics: analyticsMock)
 
-        let existing = Bookmark(name: "Route", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)
+        let existing = try #require(Bookmark(name: "Route", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
         app.userDataStore.add(existing, to: nil)
 
         let vm = EditBookmarkViewModel(application: app, source: .arrivalDeparture(arrivalDep), bookmark: nil)
@@ -651,7 +669,7 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader, analytics: analyticsMock)
 
-        let existing = Bookmark(name: arrivalDep.routeAndHeadsign, regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)
+        let existing = try #require(Bookmark(name: arrivalDep.routeAndHeadsign, regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
         app.userDataStore.add(existing, to: nil)
 
         let editor = EditBookmarkViewController(
