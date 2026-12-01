@@ -131,7 +131,7 @@ final class TripStopTimeTests: OBATestCase {
         stopTime.loadReferences(references, regionIdentifier: nil)
 
         #expect(stopTime.stop == nil)
-        #expect(stopTime.stopName == "")
+        #expect(stopTime.stopName == "missing_stop")
         #expect(stopTime.stopCoordinate == nil)
     }
 

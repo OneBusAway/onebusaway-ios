@@ -35,7 +35,7 @@ final class SavedBookmarkDeparturesTests: OBATestCase {
         // The fixture's one departure: route 75 (1_100269), "Northgate Lake City".
         let arrival = try #require(try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: fixtureFile).arrivalsAndDepartures.first)
         stopBookmark = Bookmark(name: "Stop", regionIdentifier: pugetSoundRegionIdentifier, stop: try #require(arrival.stop))
-        tripBookmark = Bookmark(name: "Trip", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrival)
+        tripBookmark = try #require(Bookmark(name: "Trip", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrival))
     }
 
     isolated deinit {
