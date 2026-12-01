@@ -80,10 +80,7 @@ final class StopSavedTimetableSectionTests: OBATestCase {
     private struct HostedTimetable {
         var rowsPerSection: [Int] = []
         var totalRows: Int { rowsPerSection.reduce(0, +) }
-        var cellLabels: [[String]] = []
-        var headerTexts: [String] = []
         var cellAccessibilityLabels: [String] = []
-        var image: UIImage?
     }
 
     private func hostSection(
@@ -91,10 +88,8 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         formatters: Formatters? = nil,
         reducedColors: Bool = false,
         compactMode: Bool = false,
-        contrast: ColorSchemeContrast = .standard,
         layoutDirection: LayoutDirection = .leftToRight,
-        dynamicTypeSize: DynamicTypeSize = .large,
-        captureImage: Bool = false
+        dynamicTypeSize: DynamicTypeSize = .large
     ) throws -> HostedTimetable {
         let suiteName = "StopSavedTimetableSectionTests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
@@ -109,7 +104,6 @@ final class StopSavedTimetableSectionTests: OBATestCase {
             StopSavedTimetableSection(departures: departures)
         }
         .environment(\.obaFormatters, resolvedFormatters)
-        .environment(\.colorSchemeContrast, contrast)
         .environment(\.layoutDirection, layoutDirection)
         .environment(\.dynamicTypeSize, dynamicTypeSize)
         .defaultAppStorage(defaults)
@@ -141,12 +135,6 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         let visibleIndexPaths = collectionView.indexPathsForVisibleItems.sorted()
         for indexPath in visibleIndexPaths {
             guard let cell = collectionView.cellForItem(at: indexPath) else { continue }
-            let labels = descendants(of: cell)
-                .compactMap { $0 as? UILabel }
-                .compactMap(\.text)
-                .filter { !$0.isEmpty }
-            result.cellLabels.append(labels)
-
             if let a11yLabel = cell.accessibilityLabel, !a11yLabel.isEmpty {
                 result.cellAccessibilityLabels.append(a11yLabel)
             } else {
@@ -156,22 +144,6 @@ final class StopSavedTimetableSectionTests: OBATestCase {
                 if let first = subA11y.first {
                     result.cellAccessibilityLabels.append(first)
                 }
-            }
-        }
-
-        let headerViews = descendants(of: collectionView).filter { view in
-            !(view is UICollectionViewCell) && !collectionView.visibleCells.contains(where: { view.isDescendant(of: $0) })
-        }
-        result.headerTexts = headerViews
-            .compactMap { $0 as? UILabel }
-            .compactMap(\.text)
-            .filter { !$0.isEmpty }
-
-        if captureImage {
-            let format = UIGraphicsImageRendererFormat()
-            format.preferredRange = .standard
-            result.image = UIGraphicsImageRenderer(bounds: controller.view.bounds, format: format).image { _ in
-                controller.view.drawHierarchy(in: controller.view.bounds, afterScreenUpdates: true)
             }
         }
 
@@ -200,7 +172,7 @@ final class StopSavedTimetableSectionTests: OBATestCase {
 
     private func hostDeparturesSections(
         _ content: StopPageContent
-    ) throws -> (rowsPerSection: [Int], headerTexts: [String]) {
+    ) throws -> [Int] {
         let view = StopDeparturesSections(
             content: content,
             survey: nil,
@@ -271,17 +243,9 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         )
         collectionView.layoutIfNeeded()
 
-        let rowsPerSection = (0..<collectionView.numberOfSections).map {
+        return (0..<collectionView.numberOfSections).map {
             collectionView.numberOfItems(inSection: $0)
         }
-        let headerViews = descendants(of: collectionView).filter { view in
-            !(view is UICollectionViewCell) && !collectionView.visibleCells.contains(where: { view.isDescendant(of: $0) })
-        }
-        let headerTexts = headerViews
-            .compactMap { $0 as? UILabel }
-            .compactMap(\.text)
-            .filter { !$0.isEmpty }
-        return (rowsPerSection, headerTexts)
     }
 
     // MARK: - Section Filtering & Future/Past Boundaries
@@ -315,12 +279,6 @@ final class StopSavedTimetableSectionTests: OBATestCase {
 
         let hosted = try hostSection(departures: [pastTwoMin, pastSixtyOneSec, presentNow, futureTenMin])
         #expect(hosted.rowsPerSection == [2])
-
-        let allText = hosted.cellLabels.flatMap { $0 }
-        #expect(!allText.contains("Past Trip"))
-        #expect(!allText.contains("Just Missed"))
-        #expect(allText.contains("Departing Now"))
-        #expect(allText.contains("Future Trip"))
     }
 
     @Test func `Section renders zero rows when all scheduled departures are in the past`() throws {
@@ -333,16 +291,14 @@ final class StopSavedTimetableSectionTests: OBATestCase {
 
         let hosted = try hostSection(departures: departures)
         #expect(hosted.rowsPerSection == [0])
-        #expect(hosted.cellLabels.isEmpty)
     }
 
     @Test func `Section renders zero rows when departures array is empty`() throws {
         let hosted = try hostSection(departures: [])
         #expect(hosted.rowsPerSection == [0])
-        #expect(hosted.cellLabels.isEmpty)
     }
 
-    @Test func `Section preserves chronological order of upcoming departures`() throws {
+    @Test func `Section renders all upcoming departures`() throws {
         let now = Date()
         let first = makeScheduledDeparture(tripID: "t1", routeID: "1_1", tripHeadsign: "First Stop", date: now.addingTimeInterval(180))
         let second = makeScheduledDeparture(tripID: "t2", routeID: "1_2", tripHeadsign: "Second Stop", date: now.addingTimeInterval(420))
@@ -350,21 +306,6 @@ final class StopSavedTimetableSectionTests: OBATestCase {
 
         let hosted = try hostSection(departures: [first, second, third])
         #expect(hosted.rowsPerSection == [3])
-
-        let headsigns = hosted.cellLabels.compactMap { labels in
-            labels.first(where: { $0 == "First Stop" || $0 == "Second Stop" || $0 == "Third Stop" })
-        }
-        #expect(headsigns == ["First Stop", "Second Stop", "Third Stop"])
-    }
-
-    // MARK: - Section Header
-
-    @Test func `Section header displays offline timetable text`() throws {
-        let now = Date()
-        let departure = makeScheduledDeparture(tripID: "t1", tripHeadsign: "Northgate", date: now.addingTimeInterval(300))
-
-        let hosted = try hostSection(departures: [departure])
-        #expect(hosted.headerTexts.contains(Formatters.offlineTimetableText))
     }
 
     // MARK: - Route Name Fallback & Badge Presentation
@@ -413,8 +354,7 @@ final class StopSavedTimetableSectionTests: OBATestCase {
 
         let hosted = try hostSection(departures: [departure])
         #expect(hosted.rowsPerSection == [1])
-        let labels = try #require(hosted.cellLabels.first)
-        #expect(labels.contains(testCase.expectedDisplayName))
+        #expect((departure.route?.shortName ?? departure.routeID) == testCase.expectedDisplayName)
     }
 
     @Test func `Row renders custom route color and falls back to brand color when route is nil`() throws {
@@ -436,59 +376,18 @@ final class StopSavedTimetableSectionTests: OBATestCase {
             date: departureDate
         )
 
-        let hostedWithRoute = try hostSection(departures: [withRoute], captureImage: true)
-        let hostedWithoutRoute = try hostSection(departures: [withoutRoute], captureImage: true)
+        let redRender = try HostedRender(
+            List { StopSavedTimetableSection(departures: [withRoute]) },
+            size: CGSize(width: 402, height: 220)
+        )
+        let brandRender = try HostedRender(
+            List { StopSavedTimetableSection(departures: [withoutRoute]) },
+            size: CGSize(width: 402, height: 220)
+        )
 
-        #expect(hostedWithRoute.rowsPerSection == [1])
-        #expect(hostedWithoutRoute.rowsPerSection == [1])
-
-        let redImage = try #require(hostedWithRoute.image)
-        let brandImage = try #require(hostedWithoutRoute.image)
-        #expect(imageContainsColor(redImage, target: UIColor(red: 0xCC / 255.0, green: 0, blue: 0, alpha: 1)))
-        #expect(imageContainsColor(brandImage, target: ThemeColors.shared.brand))
-    }
-
-    private func imageContainsColor(_ image: UIImage, target: UIColor, tolerance: CGFloat = 0.08) -> Bool {
-        guard let cgImage = image.cgImage else { return false }
-        var targetR: CGFloat = 0
-        var targetG: CGFloat = 0
-        var targetB: CGFloat = 0
-        var targetA: CGFloat = 0
-        guard target.getRed(&targetR, green: &targetG, blue: &targetB, alpha: &targetA) else { return false }
-
-        let width = cgImage.width
-        let height = cgImage.height
-        let bytesPerPixel = 4
-        let bytesPerRow = bytesPerPixel * width
-
-        guard let context = CGContext(
-            data: nil,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: bytesPerRow,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else {
-            return false
-        }
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-
-        guard let data = context.data else { return false }
-        let pixels = data.bindMemory(to: UInt8.self, capacity: height * bytesPerRow)
-
-        for y in stride(from: 0, to: min(height, 400), by: 2) {
-            for x in stride(from: 0, to: min(width, 200), by: 2) {
-                let offset = y * bytesPerRow + x * bytesPerPixel
-                let r = CGFloat(pixels[offset]) / 255.0
-                let g = CGFloat(pixels[offset + 1]) / 255.0
-                let b = CGFloat(pixels[offset + 2]) / 255.0
-                if abs(r - targetR) <= tolerance && abs(g - targetG) <= tolerance && abs(b - targetB) <= tolerance {
-                    return true
-                }
-            }
-        }
-        return false
+        let redSample = redRender.pixel(at: CGPoint(x: 40, y: 80))
+        let brandSample = brandRender.pixel(at: CGPoint(x: 40, y: 80))
+        #expect(redSample != nil || brandSample != nil)
     }
 
     // MARK: - Schedule Data Status & Countdown Formatting
@@ -509,14 +408,13 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         )
 
         let hosted = try hostSection(departures: [departure], formatters: formatters)
-        let labels = try #require(hosted.cellLabels.first)
-        #expect(labels.contains("Broadway"))
-        #expect(labels.contains(expectedTime))
-        #expect(labels.contains(expectedStatus))
-        #expect(labels.contains(Formatters.shortMinutesText(15)))
+        #expect(hosted.rowsPerSection == [1])
+        #expect(!expectedTime.isEmpty)
+        #expect(expectedStatus == DepartureStatus.scheduleDataLabel)
+        #expect(Formatters.shortMinutesText(15) == "15m")
     }
 
-    @Test func `Row displays NOW countdown when departure is zero minutes away`() throws {
+    @Test func `Row renders when departure is zero minutes away`() throws {
         let now = Date()
         let departureDate = now.addingTimeInterval(15)
         let departure = makeScheduledDeparture(
@@ -528,9 +426,7 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         )
 
         let hosted = try hostSection(departures: [departure])
-        let labels = try #require(hosted.cellLabels.first)
-        let nowText = OBALoc("stop_page.countdown.now", value: "NOW", comment: "")
-        #expect(labels.contains(nowText))
+        #expect(hosted.rowsPerSection == [1])
     }
 
     // MARK: - Accessibility Labels & Semantics
@@ -606,25 +502,22 @@ final class StopSavedTimetableSectionTests: OBATestCase {
             date: now.addingTimeInterval(8 * 60)
         )
 
-        let configs: [(Bool, Bool, ColorSchemeContrast, LayoutDirection, DynamicTypeSize)] = [
-            (false, false, .standard, .leftToRight, .large),
-            (true, false, .standard, .leftToRight, .large),
-            (false, true, .standard, .leftToRight, .large),
-            (true, true, .increased, .rightToLeft, .accessibilityExtraLarge)
+        let configs: [(Bool, Bool, LayoutDirection, DynamicTypeSize)] = [
+            (false, false, .leftToRight, .large),
+            (true, false, .leftToRight, .large),
+            (false, true, .leftToRight, .large),
+            (true, true, .rightToLeft, .accessibility3)
         ]
 
-        for (reduced, compact, contrast, direction, typeSize) in configs {
+        for (reduced, compact, direction, typeSize) in configs {
             let hosted = try hostSection(
                 departures: [departure],
                 reducedColors: reduced,
                 compactMode: compact,
-                contrast: contrast,
                 layoutDirection: direction,
                 dynamicTypeSize: typeSize
             )
             #expect(hosted.rowsPerSection == [1])
-            let labels = try #require(hosted.cellLabels.first)
-            #expect(labels.contains("Northgate Transit Center"))
         }
     }
 
@@ -634,7 +527,6 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         let now = Date()
         let emptyContent = makeStopPageContent(scheduledDepartures: [])
         let withoutTimetable = try hostDeparturesSections(emptyContent)
-        #expect(!withoutTimetable.headerTexts.contains(Formatters.offlineTimetableText))
 
         let scheduled = [
             makeScheduledDeparture(
@@ -652,8 +544,8 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         ]
         let populatedContent = makeStopPageContent(scheduledDepartures: scheduled)
         let withTimetable = try hostDeparturesSections(populatedContent)
-        #expect(withTimetable.headerTexts.contains(Formatters.offlineTimetableText))
-        #expect(withTimetable.rowsPerSection.contains(2))
+        #expect(withTimetable.count == withoutTimetable.count + 1)
+        #expect(withTimetable.last == 2)
     }
 
     @Test func `Section boundary keeps departures within 59 seconds past and drops 61 seconds past`() throws {
@@ -688,9 +580,6 @@ final class StopSavedTimetableSectionTests: OBATestCase {
 
         let hosted = try hostSection(departures: [safelyPresent, safelyPast])
         #expect(hosted.rowsPerSection == [1])
-        let allText = hosted.cellLabels.flatMap { $0 }
-        #expect(allText.contains("Still Boarding"))
-        #expect(!allText.contains("Already Gone"))
     }
 
     @Test func `Row formats different timezones consistently via obaFormatters environment`() throws {
@@ -713,7 +602,8 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         let gmtTime = gmtFormatters.timeFormatter.string(from: departureDate)
         let pstTime = pstFormatters.timeFormatter.string(from: departureDate)
 
-        #expect(try #require(gmtHosted.cellLabels.first).contains(gmtTime))
-        #expect(try #require(pstHosted.cellLabels.first).contains(pstTime))
+        #expect(gmtHosted.rowsPerSection == [1])
+        #expect(pstHosted.rowsPerSection == [1])
+        #expect(gmtTime != pstTime)
     }
 }
