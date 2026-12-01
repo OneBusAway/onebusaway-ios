@@ -466,7 +466,7 @@ final class SavedArrivalsTests: OBATestCase {
     private func makeTripBookmark(application: Application) throws -> Bookmark {
         let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: fixtureFile).arrivalsAndDepartures
         let arrivalDeparture = try #require(arrivals.first)
-        let bookmark = Bookmark(name: "Saved", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDeparture)
+        let bookmark = try #require(Bookmark(name: "Saved", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDeparture))
         application.userDataStore.add(bookmark, to: nil)
         return bookmark
     }
@@ -551,7 +551,7 @@ final class SavedArrivalsTests: OBATestCase {
         let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: fixtureFile).arrivalsAndDepartures
         let arrivalDeparture = try #require(arrivals.first)
         let destinationStop = try #require(try Fixtures.loadSomeStops().first { $0.id != arrivalDeparture.stopID })
-        let bookmark = Bookmark(name: "Commute", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDeparture, destinationStop: destinationStop)
+        let bookmark = try #require(Bookmark(name: "Commute", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDeparture, destinationStop: destinationStop))
         application.userDataStore.add(bookmark, to: nil)
         return bookmark
     }
@@ -745,7 +745,7 @@ final class SavedArrivalsTests: OBATestCase {
         let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: fixtureFile).arrivalsAndDepartures
         let arrivalDeparture = try #require(arrivals.first)
         let destinationStop = try #require(try Fixtures.loadSomeStops().first)
-        let bookmark = Bookmark(name: "Home", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDeparture, destinationStop: destinationStop)
+        let bookmark = try #require(Bookmark(name: "Home", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDeparture, destinationStop: destinationStop))
         try #require(bookmark.hasDestination)
 
         let live = BookmarkRowViewModel(bookmark: bookmark, arrivalDepartures: [arrivalDeparture], highlightedTripIDs: [], destinationLookup: { _ in .pending })
@@ -762,7 +762,7 @@ final class SavedArrivalsTests: OBATestCase {
         let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: fixtureFile).arrivalsAndDepartures
         let arrivalDeparture = try #require(arrivals.first)
         let destinationStop = try #require(try Fixtures.loadSomeStops().first)
-        let bookmark = Bookmark(name: "Home", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDeparture, destinationStop: destinationStop)
+        let bookmark = try #require(Bookmark(name: "Home", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDeparture, destinationStop: destinationStop))
         try #require(bookmark.hasDestination)
         let arrival = DestinationArrival(arrivalDate: Date(), scheduledArrivalDate: Date(), isRealTime: true)
 

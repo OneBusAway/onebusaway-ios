@@ -270,7 +270,7 @@ final class EditBookmarkViewModelTests: OBATestCase {
     func `A trip bookmark to a new destination is not a duplicate`() throws {
         let app = createApplication(dataLoader: MockDataLoader(testName: name))
         let arrDep = try makeArrivalDeparture()
-        app.userDataStore.add(Bookmark(name: arrDep.routeAndHeadsign, regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrDep), to: nil)
+        app.userDataStore.add(try #require(Bookmark(name: arrDep.routeAndHeadsign, regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrDep)), to: nil)
 
         let vm = EditBookmarkViewModel(application: app, source: .arrivalDeparture(arrDep), bookmark: nil)
         vm.setDestination(try makeStop())
@@ -600,7 +600,7 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader, analytics: analyticsMock)
 
-        let existing = Bookmark(name: "Route", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)
+        let existing = try #require(Bookmark(name: "Route", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
         app.userDataStore.add(existing, to: nil)
 
         let vm = EditBookmarkViewModel(application: app, source: .arrivalDeparture(arrivalDep), bookmark: existing)
@@ -642,7 +642,7 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader, analytics: analyticsMock)
 
-        let existing = Bookmark(name: "Route", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)
+        let existing = try #require(Bookmark(name: "Route", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
         app.userDataStore.add(existing, to: nil)
 
         let vm = EditBookmarkViewModel(application: app, source: .arrivalDeparture(arrivalDep), bookmark: nil)
@@ -668,7 +668,7 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader, analytics: analyticsMock)
 
-        let existing = Bookmark(name: arrivalDep.routeAndHeadsign, regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)
+        let existing = try #require(Bookmark(name: arrivalDep.routeAndHeadsign, regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
         app.userDataStore.add(existing, to: nil)
 
         let editor = EditBookmarkViewController(

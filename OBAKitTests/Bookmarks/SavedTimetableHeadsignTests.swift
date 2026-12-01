@@ -64,7 +64,7 @@ final class SavedTimetableHeadsignTests: OBATestCase {
         let scheduleBody = try shifted(Fixtures.loadData(file: scheduleFixture), by: shift)
 
         let arrivalDeparture = try #require(arrivals.first { $0.routeShortName == routeShortName })
-        let bookmark = Bookmark(name: routeShortName, regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDeparture)
+        let bookmark = try #require(Bookmark(name: routeShortName, regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDeparture))
 
         store.save(arrivalsBody, stopID: bookmark.stopID, regionID: regionID)
         store.save(scheduleBody, kind: .schedule, stopID: bookmark.stopID, regionID: regionID)
