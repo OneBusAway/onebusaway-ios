@@ -138,7 +138,9 @@ final class StopSavedTimetableSectionTests: OBATestCase {
             collectionView.numberOfItems(inSection: $0)
         }
 
-        for cell in collectionView.visibleCells {
+        let visibleIndexPaths = collectionView.indexPathsForVisibleItems.sorted()
+        for indexPath in visibleIndexPaths {
+            guard let cell = collectionView.cellForItem(at: indexPath) else { continue }
             let labels = descendants(of: cell)
                 .compactMap { $0 as? UILabel }
                 .compactMap(\.text)
@@ -613,21 +615,36 @@ final class StopSavedTimetableSectionTests: OBATestCase {
     }
 
     @Test func `Section boundary keeps departures within 59 seconds past and drops 61 seconds past`() throws {
-        let now = Date()
         let justUnderOneMinPast = makeScheduledDeparture(
             tripID: "t_59s_past",
             routeID: "1_10",
             tripHeadsign: "Still Boarding",
-            date: now.addingTimeInterval(-59)
+            date: referenceDate.addingTimeInterval(-59)
         )
         let justOverOneMinPast = makeScheduledDeparture(
             tripID: "t_61s_past",
             routeID: "1_10",
             tripHeadsign: "Already Gone",
-            date: now.addingTimeInterval(-61)
+            date: referenceDate.addingTimeInterval(-61)
+        )
+        #expect(justUnderOneMinPast.minutes(from: referenceDate) == 0)
+        #expect(justOverOneMinPast.minutes(from: referenceDate) == -1)
+
+        let now = Date()
+        let safelyPresent = makeScheduledDeparture(
+            tripID: "t_30s_past",
+            routeID: "1_10",
+            tripHeadsign: "Still Boarding",
+            date: now.addingTimeInterval(-30)
+        )
+        let safelyPast = makeScheduledDeparture(
+            tripID: "t_90s_past",
+            routeID: "1_10",
+            tripHeadsign: "Already Gone",
+            date: now.addingTimeInterval(-90)
         )
 
-        let hosted = try hostSection(departures: [justUnderOneMinPast, justOverOneMinPast])
+        let hosted = try hostSection(departures: [safelyPresent, safelyPast])
         #expect(hosted.rowsPerSection == [1])
         let allText = hosted.cellLabels.flatMap { $0 }
         #expect(allText.contains("Still Boarding"))

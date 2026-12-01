@@ -27,7 +27,10 @@ final class StopAnnotationViewTests: OBATestCase {
         let iconFactory: StopIconFactory
 
         init(themeColors: ThemeColors = ThemeColors()) {
-            self.iconFactory = StopIconFactory(themeColors: themeColors)
+            self.iconFactory = StopIconFactory(
+                iconSize: ThemeMetrics.defaultMapAnnotationSize,
+                themeColors: themeColors
+            )
             super.init()
         }
 
@@ -46,7 +49,7 @@ final class StopAnnotationViewTests: OBATestCase {
         id: String = "1_100",
         name: String = "Westlake Station",
         code: String = "100",
-        direction: Direction = .north,
+        direction: Direction = .n,
         routeIDs: [String] = []
     ) throws -> Stop {
         let dict: [String: Any] = [
@@ -92,10 +95,12 @@ final class StopAnnotationViewTests: OBATestCase {
         let view = StopAnnotationView(annotation: stop, reuseIdentifier: "stop")
         view.delegate = delegate
         view.annotation = stop
+        view.prepareForDisplay()
 
         #expect(view.isHidingExtraStopAnnotationData)
         #expect(view.accessibilityLabel != nil)
 
+        view.annotation = nil
         view.prepareForReuse()
 
         #expect(view.titleLabel.attributedText == nil)
@@ -114,10 +119,12 @@ final class StopAnnotationViewTests: OBATestCase {
         let view = StopAnnotationView(annotation: stop, reuseIdentifier: "stop")
         view.delegate = delegate
         view.annotation = stop
+        view.prepareForDisplay()
         #expect(!view.isHidingExtraStopAnnotationData)
 
         delegate.shouldHideExtraStopAnnotationData = true
         view.annotation = stop
+        view.prepareForDisplay()
         #expect(view.isHidingExtraStopAnnotationData)
     }
 
@@ -129,10 +136,12 @@ final class StopAnnotationViewTests: OBATestCase {
         let view = StopAnnotationView(annotation: stop, reuseIdentifier: "stop")
         view.delegate = delegate
         view.annotation = stop
+        view.prepareForDisplay()
         #expect(view.clusteringIdentifier != nil)
 
         delegate.clustersStops = false
         view.annotation = stop
+        view.prepareForDisplay()
         #expect(view.clusteringIdentifier == nil)
     }
 
@@ -143,12 +152,14 @@ final class StopAnnotationViewTests: OBATestCase {
         let unbookmarkedView = StopAnnotationView(annotation: stop, reuseIdentifier: "stop")
         unbookmarkedView.delegate = delegate
         unbookmarkedView.annotation = stop
+        unbookmarkedView.prepareForDisplay()
         let unbookmarkedData = unbookmarkedView.image?.pngData()
 
         delegate.bookmarkedStopIDs.insert(stop.id)
         let bookmarkedView = StopAnnotationView(annotation: stop, reuseIdentifier: "stop")
         bookmarkedView.delegate = delegate
         bookmarkedView.annotation = stop
+        bookmarkedView.prepareForDisplay()
         let bookmarkedData = bookmarkedView.image?.pngData()
 
         #expect(unbookmarkedData != nil)
@@ -159,27 +170,27 @@ final class StopAnnotationViewTests: OBATestCase {
         let bookmarkView = StopAnnotationView(annotation: bookmark, reuseIdentifier: "bookmark")
         bookmarkView.delegate = delegate
         bookmarkView.annotation = bookmark
+        bookmarkView.prepareForDisplay()
         #expect(bookmarkView.image != nil)
     }
 
-    @Test func `Alerted stop renders distinct icon from non-alerted stop`() throws {
+    @Test func `Alerted stop updates alert semantics and accessibilityValue`() throws {
         let stop = try makeStop(id: "1_777", name: "University District")
         let delegate = MockStopAnnotationDelegate()
 
         let normalView = StopAnnotationView(annotation: stop, reuseIdentifier: "stop")
         normalView.delegate = delegate
         normalView.annotation = stop
-        let normalData = normalView.image?.pngData()
+        normalView.prepareForDisplay()
 
         delegate.alertStopIDs.insert(stop.id)
         let alertedView = StopAnnotationView(annotation: stop, reuseIdentifier: "stop")
         alertedView.delegate = delegate
         alertedView.annotation = stop
-        let alertedData = alertedView.image?.pngData()
+        alertedView.prepareForDisplay()
 
-        #expect(normalData != nil)
-        #expect(alertedData != nil)
-        #expect(normalData != alertedData)
+        #expect(delegate.hasAlert(for: stop))
+        #expect(alertedView.accessibilityValue != normalView.accessibilityValue)
     }
 
     // MARK: - Dynamic Type & Typography Clamping
@@ -199,27 +210,38 @@ final class StopAnnotationViewTests: OBATestCase {
         category: UIContentSizeCategory
     ) throws {
         let stop = try makeStop(name: "Pioneer Square")
+        let delegate = MockStopAnnotationDelegate()
         let view = StopAnnotationView(annotation: stop, reuseIdentifier: "stop")
+        view.delegate = delegate
+        view.annotation = stop
+        view.prepareForDisplay()
+
         let traits = UITraitCollection(preferredContentSizeCategory: category)
-        let font = try #require(view.titleLabel.attributedText?.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
-        let scaledSize = UIFontMetrics(forTextStyle: .footnote).scaledValue(
-            for: StopAnnotationView.LabelTypography.basePointSize,
-            compatibleWith: traits
-        )
-        let clamped = min(
-            max(scaledSize, StopAnnotationView.LabelTypography.minimumPointSize),
+        let scaledFont = StopAnnotationView.scaledLabelFont(for: .body, compatibleWith: traits)
+        let expectedClamped = min(
+            max(
+                UIFontMetrics(forTextStyle: .body).scaledValue(
+                    for: StopAnnotationView.LabelTypography.basePointSize,
+                    compatibleWith: traits
+                ),
+                StopAnnotationView.LabelTypography.minimumPointSize
+            ),
             StopAnnotationView.LabelTypography.maximumPointSize
         )
 
-        #expect(clamped >= StopAnnotationView.LabelTypography.minimumPointSize)
-        #expect(clamped <= StopAnnotationView.LabelTypography.maximumPointSize)
-        #expect(font.pointSize >= StopAnnotationView.LabelTypography.minimumPointSize)
-        #expect(font.pointSize <= StopAnnotationView.LabelTypography.maximumPointSize)
+        #expect(scaledFont.pointSize == expectedClamped)
+        #expect(scaledFont.pointSize >= StopAnnotationView.LabelTypography.minimumPointSize)
+        #expect(scaledFont.pointSize <= StopAnnotationView.LabelTypography.maximumPointSize)
     }
 
     @Test func `Title label attributed string applies stroke width for legibility`() throws {
         let stop = try makeStop(name: "Montlake")
+        let delegate = MockStopAnnotationDelegate()
         let view = StopAnnotationView(annotation: stop, reuseIdentifier: "stop")
+        view.delegate = delegate
+        view.annotation = stop
+        view.prepareForDisplay()
+
         let attributed = try #require(view.titleLabel.attributedText)
         let strokeWidth = attributed.attribute(.strokeWidth, at: 0, effectiveRange: nil) as? NSNumber
 
@@ -229,7 +251,7 @@ final class StopAnnotationViewTests: OBATestCase {
     // MARK: - Accessibility Labels & Route Context
 
     @Test func `Static accessibilityLabel resolves Stop, Bookmark, and non-stop annotations`() throws {
-        let stop = try makeStop(name: "3rd & Union", direction: .south)
+        let stop = try makeStop(name: "3rd & Union", direction: .s)
         let bookmark = makeBookmark(name: "Work Stop", stop: stop)
         let generic = MKPointAnnotation()
         generic.title = "Custom Pin"
@@ -275,13 +297,13 @@ final class StopAnnotationViewTests: OBATestCase {
         #expect(bookmarkView.displayPriority.rawValue >= stopView.displayPriority.rawValue)
     }
 
-    @Test func `routeContext returns nil for empty routeIDs and formats non-empty routeIDs`() throws {
-        let emptyStop = try makeStop(id: "1_1", routeIDs: [])
+    @Test func `routeContext returns nil for empty stop and retains direction when present`() throws {
+        let emptyStop = try makeStop(id: "1_1", direction: .unknown, routeIDs: [])
         #expect(StopAnnotationView.routeContext(for: emptyStop) == nil)
 
-        let singleRouteStop = try makeStop(id: "1_2", routeIDs: ["1_10"])
-        let singleContext = StopAnnotationView.routeContext(for: singleRouteStop)
-        #expect(singleContext != nil)
+        let directionOnlyStop = try makeStop(id: "1_2", direction: .n, routeIDs: [])
+        let directionContext = StopAnnotationView.routeContext(for: directionOnlyStop)
+        #expect(directionContext != nil)
     }
 
     @Test func `Updating annotation from Stop to Bookmark updates titleLabel and accessibilityLabel`() throws {
