@@ -441,7 +441,52 @@ final class StopSavedTimetableSectionTests: OBATestCase {
 
         #expect(hostedWithRoute.rowsPerSection == [1])
         #expect(hostedWithoutRoute.rowsPerSection == [1])
-        #expect(hostedWithRoute.image?.pngData() != hostedWithoutRoute.image?.pngData())
+
+        let redImage = try #require(hostedWithRoute.image)
+        let brandImage = try #require(hostedWithoutRoute.image)
+        #expect(imageContainsColor(redImage, target: UIColor(red: 0xCC / 255.0, green: 0, blue: 0, alpha: 1)))
+        #expect(imageContainsColor(brandImage, target: ThemeColors.shared.brand))
+    }
+
+    private func imageContainsColor(_ image: UIImage, target: UIColor, tolerance: CGFloat = 0.08) -> Bool {
+        guard let cgImage = image.cgImage else { return false }
+        var targetR: CGFloat = 0
+        var targetG: CGFloat = 0
+        var targetB: CGFloat = 0
+        var targetA: CGFloat = 0
+        guard target.getRed(&targetR, green: &targetG, blue: &targetB, alpha: &targetA) else { return false }
+
+        let width = cgImage.width
+        let height = cgImage.height
+        let bytesPerPixel = 4
+        let bytesPerRow = bytesPerPixel * width
+        var pixels = [UInt8](repeating: 0, count: height * bytesPerRow)
+
+        guard let context = CGContext(
+            data: &pixels,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return false
+        }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+        for y in stride(from: 0, to: min(height, 400), by: 2) {
+            for x in stride(from: 0, to: min(width, 200), by: 2) {
+                let offset = y * bytesPerRow + x * bytesPerPixel
+                let r = CGFloat(pixels[offset]) / 255.0
+                let g = CGFloat(pixels[offset + 1]) / 255.0
+                let b = CGFloat(pixels[offset + 2]) / 255.0
+                if abs(r - targetR) <= tolerance && abs(g - targetG) <= tolerance && abs(b - targetB) <= tolerance {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     // MARK: - Schedule Data Status & Countdown Formatting

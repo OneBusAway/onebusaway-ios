@@ -320,6 +320,7 @@ final class StopAnnotationViewTests: OBATestCase {
 
         let genericPin = MKPointAnnotation()
         genericPin.title = "Drop Pin"
+        view.prepareForReuse()
         view.annotation = genericPin
         view.prepareForDisplay()
 
