@@ -775,7 +775,7 @@ extension StopPageActionPresenter: AlarmBuilderDelegate {
                 // unresponsive.
                 let departure = flow.departure
                 Task { @MainActor in
-                    await waitForBulletinDismissal(alarmBuilder)
+                    await alarmBuilder.waitForBulletinDismissal()
                     startLiveActivity(for: departure, viewModel: viewModel)
                 }
             }
@@ -799,31 +799,10 @@ extension StopPageActionPresenter: AlarmBuilderDelegate {
         // appears on a controller that is about to be dismissed, goes away with
         // it, and the bulletin's view is left on screen and unresponsive.
         Task { @MainActor in
-            await waitForBulletinDismissal(alarmBuilder)
+            await alarmBuilder.waitForBulletinDismissal()
             showError(error)
         }
         alarmFlow = nil
-    }
-
-    /// How long to wait for the alarm bulletin to finish dismissing before
-    /// reporting anyway. Bounded so a bulletin that somehow lingers can never
-    /// swallow the error entirely.
-    private static let bulletinDismissalTimeout: Duration = .seconds(2)
-    private static let bulletinDismissalPollInterval: Duration = .milliseconds(50)
-
-    private func waitForBulletinDismissal(_ alarmBuilder: AlarmBuilder) async {
-        let deadline = ContinuousClock.now + Self.bulletinDismissalTimeout
-        while alarmBuilder.bulletinManager.isShowingBulletin, ContinuousClock.now < deadline {
-            try? await Task.sleep(for: Self.bulletinDismissalPollInterval)
-        }
-
-        // Falling through on the deadline is deliberate — better a stacked alert
-        // than a swallowed one — but the two outcomes are indistinguishable on
-        // screen, and only this one leaves the rider looking at an error alert
-        // over a bulletin that never went away.
-        if alarmBuilder.bulletinManager.isShowingBulletin {
-            Logger.error("StopPageActionPresenter: alarm bulletin still showing after \(Self.bulletinDismissalTimeout); reporting over it.")
-        }
     }
 }
 

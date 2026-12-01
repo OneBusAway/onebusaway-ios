@@ -18,10 +18,61 @@ import OBAKitCore
 @Suite(.serialized)
 final class TripPageAlarmTests: OBATestCase {
 
+    private var queue: OperationQueue!
+    private var window: UIWindow?
+
+    override init() async throws {
+        try await super.init()
+        queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+    }
+
+    isolated deinit {
+        window?.rootViewController?.dismiss(animated: false)
+        window?.rootViewController = nil
+        window?.isHidden = true
+        queue.cancelAllOperations()
+    }
+
     private func makeApplication() -> Application {
-        let app = buildApplication(queue: OperationQueue(), dataLoader: MockDataLoader(testName: name))
+        let app = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
         app.regionsService.currentRegion = Fixtures.pugetSoundRegion
         return app
+    }
+
+    private func makePresentedPage(
+        alarmStatusCode: Int
+    ) throws -> (app: Application, page: TripPageViewController, departure: ArrivalDeparture) {
+        let loader = MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+        Fixtures.stubAllAgencyAlerts(dataLoader: loader)
+        let alarmData = alarmStatusCode == 200 ? Fixtures.loadData(file: "create_alarm.json") : Data()
+        loader.mock(data: alarmData, statusCode: alarmStatusCode) { request in
+            request.httpMethod == "POST" && (request.url?.path.hasSuffix("/alarms") ?? false)
+        }
+
+        let app = buildApplication(queue: queue, dataLoader: loader)
+        app.pushService = PushService(serviceProvider: MockPushServiceProvider(), delegate: app)
+        app.regionsService.currentRegion = Fixtures.pugetSoundRegion
+
+        let page = try TripPageFixture.makeOnScreenPage(application: app)
+        let departure = try #require(page.viewModel.tripConvertible.arrivalDeparture)
+
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        window.rootViewController = page
+        window.isHidden = false
+        window.layoutIfNeeded()
+        self.window = window
+
+        return (app, page, departure)
+    }
+
+    private func showBulletin(_ builder: AlarmBuilder, above page: TripPageViewController) async {
+        await withCheckedContinuation { continuation in
+            builder.bulletinManager.showBulletin(above: page, animated: false) {
+                continuation.resume()
+            }
+        }
     }
 
     private func addAlarm(for departure: ArrivalDeparture, in app: Application) throws {
@@ -53,5 +104,46 @@ final class TripPageAlarmTests: OBATestCase {
 
         let page = try TripPageFixture.makeOnScreenPage(application: app)
         #expect(!page.rootView.hasAlarm)
+    }
+
+    @Test func `Alarm creation error waits for bulletin dismissal before presenting error alert`() async throws {
+        let (app, page, departure) = try makePresentedPage(alarmStatusCode: 500)
+        let builder = AlarmBuilder(arrivalDeparture: departure, application: app, delegate: page)
+
+        await showBulletin(builder, above: page)
+        try #require(builder.bulletinManager.isShowingBulletin)
+
+        await builder.createAlarm(minutes: 5)
+
+        await poll(
+            until: { !builder.bulletinManager.isShowingBulletin && page.presentedViewController is UIAlertController },
+            "Expected alarm error alert on TripPageViewController after bulletin dismissed"
+        )
+        let alert = try #require(page.presentedViewController as? UIAlertController)
+        #expect(alert.title == Strings.error)
+    }
+
+    @Test func `Live Activity failure after alarm creation waits for bulletin dismissal before presenting error alert`() async throws {
+        struct LiveActivityFailure: Error {}
+
+        let (app, page, departure) = try makePresentedPage(alarmStatusCode: 200)
+        page.liveActivitiesEnabled = { true }
+        page.startProminentLiveActivity = { _, _ in throw LiveActivityFailure() }
+
+        let builder = AlarmBuilder(arrivalDeparture: departure, application: app, delegate: page)
+        try #require(builder.trackOnLockScreen)
+
+        await showBulletin(builder, above: page)
+        try #require(builder.bulletinManager.isShowingBulletin)
+
+        await builder.createAlarm(minutes: 5)
+
+        await poll(
+            until: { !builder.bulletinManager.isShowingBulletin && page.presentedViewController is UIAlertController },
+            "Expected Live Activity error alert on TripPageViewController after bulletin dismissed"
+        )
+        #expect(app.userDataStore.alarms.count == 1)
+        let alert = try #require(page.presentedViewController as? UIAlertController)
+        #expect(alert.title == OBALoc("live_activity.error.title", value: "Unable to Start Tracking", comment: "Alert title when Live Activity fails to start"))
     }
 }
