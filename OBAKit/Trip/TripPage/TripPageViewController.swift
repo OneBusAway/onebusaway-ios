@@ -584,7 +584,10 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         // A Live Activity reports a countdown to a stop. Without a departure
         // there is no stop and nothing to count down to.
         actions.canStartLiveActivity = departure != nil && ActivityAuthorizationInfo().areActivitiesEnabled
-        actions.canReportGhostBus = application.features.obaco == .running
+        // Only offer the report when a draft can actually be built: a
+        // details-backed page whose trip reference did not resolve has no
+        // departure and no trip to report, so the action would silently no-op.
+        actions.canReportGhostBus = application.features.obaco == .running && makeGhostBusReportDraft() != nil
 
         actions.onBack = { [weak self] in self?.goBack() }
         actions.onSelectStop = { [weak self] row in self?.openStop(row) }

@@ -30,7 +30,7 @@ public class TripStopTime: NSObject, Decodable, HasReferences {
     public let distanceAlongTrip: Double?
 
     /// The stop visited during the trip.
-    public private(set) var stop: Stop!
+    public private(set) var stop: Stop?
 
     var serviceDate: Date! {
         didSet {
@@ -79,7 +79,7 @@ public class TripStopTime: NSObject, Decodable, HasReferences {
     }
 
     public func loadReferences(_ references: References, regionIdentifier: Int?) {
-        // `stop` is an implicitly-unwrapped optional, so an API payload whose
+        // `stop` is an optional, so an API payload whose
         // references omit it must leave it nil rather than trap here. Consumers
         // coalesce it; `TripStopListEntry.stopName` and `stopCoordinate` do the same.
         stop = references.stopWithID(stopID)

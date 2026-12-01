@@ -141,7 +141,7 @@ struct HomeBookmarkCard: View {
         if row.isTripBookmark {
             RouteBadgeView(
                 routeShortName: row.routeShortName ?? row.name,
-                routeColor: Color(uiColor: primary?.route.color ?? scheduledPrimary?.route?.color ?? ThemeColors.shared.brand),
+                routeColor: Color(uiColor: primary?.route?.color ?? scheduledPrimary?.route?.color ?? ThemeColors.shared.brand),
                 size: 32
             )
         } else {

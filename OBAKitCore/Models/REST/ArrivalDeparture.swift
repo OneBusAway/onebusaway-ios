@@ -50,7 +50,7 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
     public let routeID: RouteID
 
     /// the route for the arriving vehicle
-    public private(set) var route: Route!
+    public private(set) var route: Route?
 
     /// the route long name that potentially overrides the route long name in the referenced `Route` element
     internal let _routeLongName: String?
@@ -79,7 +79,7 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
     public let stopID: StopID
 
     /// The stop the vehicle is arriving at
-    public private(set) var stop: Stop!
+    public private(set) var stop: Stop?
 
     /// The index of the stop into the sequence of stops that make up the trip for this arrival
     public let stopSequence: Int
@@ -94,7 +94,7 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
     public let tripID: TripIdentifier
 
     /// The Trip for the arriving vehicle
-    public private(set) var trip: Trip!
+    public private(set) var trip: Trip?
 
     /// Trip-specific status for the arriving transit vehicle
     public let tripStatus: TripStatus?
@@ -256,7 +256,7 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
     // MARK: - HasReferences
 
     public func loadReferences(_ references: References, regionIdentifier: Int?) {
-        // `route`, `stop`, and `trip` are implicitly-unwrapped optionals, so an API
+        // `route`, `stop`, and `trip` are optionals, so an API
         // payload whose references omit any of them must leave it nil rather than
         // trap here. Consumers coalesce them; see `routeShortName`,
         // `routeLongName`, and `tripHeadsign` below.
@@ -602,9 +602,15 @@ public extension Sequence where Element == ArrivalDeparture {
                 continue
             }
 
-            var list = groups[arrDep.route, default: [ArrivalDeparture]()]
+            // Grouping is keyed by route, so an arrival whose route reference is
+            // unresolved has no group to belong to; skip it rather than trap.
+            guard let route = arrDep.route else {
+                continue
+            }
+
+            var list = groups[route, default: [ArrivalDeparture]()]
             list.append(arrDep)
-            groups[arrDep.route] = list
+            groups[route] = list
         }
 
         return groups.map { (k, v) -> GroupedArrivalDeparture in

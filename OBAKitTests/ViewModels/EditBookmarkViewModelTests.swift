@@ -211,7 +211,8 @@ final class EditBookmarkViewModelTests: OBATestCase {
 
         vm.setDestination(destination)
 
-        #expect(vm.name == "\(arrDep.stop.name) → \(destination.name) (\(arrDep.routeShortName))")
+        let boardingStop = try #require(arrDep.stop)
+        #expect(vm.name == "\(boardingStop.name) → \(destination.name) (\(arrDep.routeShortName))")
         #expect(vm.destinationName == destination.name)
 
         vm.setDestination(nil)

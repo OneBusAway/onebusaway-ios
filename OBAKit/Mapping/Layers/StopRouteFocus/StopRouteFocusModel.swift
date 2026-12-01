@@ -141,9 +141,9 @@ struct StopRouteFocusModel {
 
 extension ArrivalDeparture: MapDepartureEntry {
 
-    var routeColor: UIColor { route.color ?? ThemeColors.shared.brand }
+    var routeColor: UIColor { route?.color ?? ThemeColors.shared.brand }
 
-    var shapeID: String? { trip.shapeID }
+    var shapeID: String? { trip?.shapeID }
 
     /// `position` is the extrapolated current location and is what the map should
     /// draw; `lastKnownLocation` is the raw last report. Prefer the former.

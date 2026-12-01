@@ -39,8 +39,8 @@ final class NullArrivalsNoServiceTests: OBATestCase {
 
         #expect(arrivals.arrivalsAndDepartures.isEmpty)
         #expect(arrivals.id == stopID)
-        #expect(arrivals.stop.id == stopID)
-        #expect(arrivals.stop.name == "Westlake Station - Bay A")
+        #expect(arrivals.stop?.id == stopID)
+        #expect(arrivals.stop?.name == "Westlake Station - Bay A")
         #expect(arrivals.nearbyStops.isEmpty)
         #expect(arrivals.serviceAlerts.isEmpty)
         #expect(response.serverClock != nil)

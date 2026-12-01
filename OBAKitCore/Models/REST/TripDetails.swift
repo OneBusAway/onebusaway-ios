@@ -24,7 +24,7 @@ public final class TripDetails: NSObject, Identifiable, Decodable, HasReferences
 
     /// The ID for the represented trip.
     public let tripID: String
-    public private(set) var trip: Trip!
+    public private(set) var trip: Trip?
 
     public let serviceDate: Date
 
@@ -93,7 +93,7 @@ public final class TripDetails: NSObject, Identifiable, Decodable, HasReferences
     // MARK: - HasReferences
 
     public func loadReferences(_ references: References, regionIdentifier: Int?) {
-        // `trip` is an implicitly-unwrapped optional, so an API payload whose
+        // `trip` is an optional, so an API payload whose
         // references omit it must leave it nil rather than trap here. Consumers
         // coalesce it; `TripConvertible.trip` returns nil when it is unresolved.
         trip = references.tripWithID(tripID)

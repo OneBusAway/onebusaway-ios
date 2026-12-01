@@ -87,7 +87,7 @@ struct GroupedListView: View {
     private func cardHeader(_ group: StopPageListBuilder.RouteGroup<ArrivalDeparture>) -> some View {
         let next = group.next
         let status = statusProvider(next)
-        let routeColor = Color(uiColor: next.route.color ?? ThemeColors.shared.brand)
+        let routeColor = Color(uiColor: next.route?.color ?? ThemeColors.shared.brand)
         let alarm = alarmLookup(next)
 
         VStack(alignment: .leading, spacing: StopTripSpacing.card(compactMode)) {
@@ -187,7 +187,7 @@ struct GroupedListView: View {
         RouteBadgeView(
             routeShortName: next.routeShortName,
             routeColor: routeColor,
-            routeTextColor: next.route.textColor.map { Color(uiColor: $0) },
+            routeTextColor: next.route?.textColor.map { Color(uiColor: $0) },
             size: 48,
             reducedColors: reducedColors
         )
