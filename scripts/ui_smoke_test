@@ -1,0 +1,689 @@
+#!/usr/bin/env bash
+#
+# Builds OBAKitUITests (and its App host) for an iOS simulator, boots the
+# simulator, runs headless UI tests with timeout detection, collects the
+# .xcresult bundle, and captures failure diagnostics + screenshots on failure.
+#
+# Usage:
+#   scripts/ui_smoke_test [DERIVED_DATA_PATH] [OPTIONS]
+#
+# Options:
+#   -d, --derived-data <PATH>   Path to DerivedData (defaults to DerivedData)
+#   -u, --udid <UDID>           Override simulator by explicit UDID
+#   -n, --name <NAME>           Override simulator by name
+#       --pro                   Target newest iPhone Pro simulator
+#       --duo                   Target newest iPhone Duo simulator
+#       --ipad                  Target an iPad simulator (an iPad Pro when available)
+#       --os <MAJOR>            Only consider iOS <MAJOR>.x runtimes (e.g. 18)
+#   -c, --configuration <CFG>   Build configuration: Debug (default) or Release
+#   -o, --only-testing <SPEC>   Test filter (repeatable; default: OBAKitUITests/MainFlowUITests)
+#       --all                   Run all tests in OBAKitUITests (no class filter)
+#   -r, --result-bundle <PATH>  Output .xcresult path (default: <DERIVED_DATA>/ui_smoke.xcresult)
+#   -x, --xctestrun <PATH>      Explicit .xctestrun file (useful with --skip-build)
+#       --skip-build            Skip build-for-testing; reuse existing .xctestrun and products
+#   -t, --timeout <SECONDS>     UI test execution timeout in seconds (default: 600)
+#       --screenshot-on-failure [PATH]
+#                               Capture simulator screenshot on failure (enabled by default)
+#       --no-screenshot-on-failure
+#                               Disable failure screenshot capture
+#       --screenshot-dir <DIR>  Directory to save diagnostic screenshots
+#       --dry-run               Validate configuration, simulator and target without building/running
+#   -h, --help                  Show this help message
+#
+# Environment variables:
+#   CAS_PATH                    Xcode compilation cache path (used in CI)
+#   SIMULATOR_OVERRIDE_UDID     Default iOS simulator UDID override
+#   SIMULATOR_OVERRIDE_NAME     Default iOS simulator name override
+#   SMOKE_SCREENSHOT_DIR        Default directory for failure screenshots
+#   SMOKE_SCREENSHOT_ON_FAILURE Set to 0 to disable failure screenshot capture (default: 1)
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+source "$SCRIPT_DIR/lib/smoke_common.sh"
+
+show_help() {
+    cat <<'EOF'
+Usage: scripts/ui_smoke_test [DERIVED_DATA_PATH] [OPTIONS]
+
+Builds OBAKitUITests for an iOS simulator, boots the simulator, executes
+headless UI tests with timeout detection, and collects the .xcresult bundle
+plus failure diagnostics and screenshots.
+
+Arguments:
+  [DERIVED_DATA_PATH]         DerivedData directory (defaults to DerivedData)
+
+Options:
+  -d, --derived-data <PATH>   DerivedData directory
+  -u, --udid <UDID>           Override simulator by explicit UDID
+  -n, --name <NAME>           Override simulator by name
+      --pro                   Select newest iPhone Pro simulator
+      --duo                   Select newest iPhone Duo simulator
+      --ipad                  Select an iPad simulator (an iPad Pro when available)
+      --os <MAJOR>            Only consider iOS <MAJOR>.x runtimes (e.g. --os 18)
+  -c, --configuration <CFG>   Build configuration: Debug (default) or Release
+  -o, --only-testing <SPEC>   Test filter (repeatable; default: OBAKitUITests/MainFlowUITests)
+      --all                   Run the full OBAKitUITests target without filtering
+  -r, --result-bundle <PATH>  Path to write .xcresult bundle (default: <DERIVED_DATA>/ui_smoke.xcresult)
+  -x, --xctestrun <PATH>      Explicit .xctestrun bundle (for --skip-build)
+      --skip-build            Skip build-for-testing step (use prebuilt test products)
+  -t, --timeout <SECONDS>     Execution timeout in seconds (default: 600)
+      --screenshot-on-failure [PATH]
+                              Capture simulator screenshot on failure (default: enabled)
+      --no-screenshot-on-failure
+                              Disable automatic failure screenshot capture
+      --screenshot-dir <DIR>  Directory to save failure screenshots
+      --dry-run               Validate preflight checks without compiling or running tests
+  -h, --help                  Show this help message
+
+Environment variables:
+  CAS_PATH                    Xcode compilation cache path (used in CI)
+  SIMULATOR_OVERRIDE_UDID     Default iOS simulator UDID override
+  SIMULATOR_OVERRIDE_NAME     Default iOS simulator name override
+  SMOKE_SCREENSHOT_DIR        Default directory for failure screenshots
+  SMOKE_SCREENSHOT_ON_FAILURE Set to 0 to disable failure screenshot capture (default: 1)
+EOF
+}
+
+resolve_path() {
+    local p="$1"
+    if [[ "$p" = /* ]]; then
+        printf '%s\n' "$p"
+    else
+        printf '%s\n' "$CALLER_PWD/$p"
+    fi
+}
+
+CALLER_PWD="$PWD"
+
+derived_arg=""
+udid_override=""
+name_override=""
+use_pro=0
+use_duo=0
+use_ipad=0
+os_major=""
+scheme="OBAKitUITests"
+app_bundle_id="org.onebusaway.iphone"
+runner_bundle_id="org.onebusaway.OBAKitUITests.xctrunner"
+configuration="Debug"
+skip_build=0
+dry_run=0
+run_all=0
+timeout=600
+result_bundle_arg=""
+xctestrun_arg=""
+only_testing_specs=()
+screenshot_path=""
+screenshot_dir="${SMOKE_SCREENSHOT_DIR:-}"
+screenshot_on_failure="${SMOKE_SCREENSHOT_ON_FAILURE:-1}"
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -h|--help)
+            show_help
+            exit 0
+            ;;
+        -d|--derived-data)
+            if [[ $# -lt 2 ]]; then
+                echo "error: missing argument for $1" >&2
+                exit 2
+            fi
+            derived_arg="$2"
+            shift 2
+            ;;
+        --derived-data=*)
+            derived_arg="${1#*=}"
+            shift
+            ;;
+        -u|--udid)
+            if [[ $# -lt 2 ]]; then
+                echo "error: missing argument for $1" >&2
+                exit 2
+            fi
+            udid_override="$2"
+            shift 2
+            ;;
+        --udid=*)
+            udid_override="${1#*=}"
+            shift
+            ;;
+        -n|--name)
+            if [[ $# -lt 2 ]]; then
+                echo "error: missing argument for $1" >&2
+                exit 2
+            fi
+            name_override="$2"
+            shift 2
+            ;;
+        --name=*)
+            name_override="${1#*=}"
+            shift
+            ;;
+        --pro)
+            use_pro=1
+            shift
+            ;;
+        --duo)
+            use_duo=1
+            shift
+            ;;
+        --ipad)
+            use_ipad=1
+            shift
+            ;;
+        --os)
+            if [[ $# -lt 2 ]]; then
+                echo "error: missing argument for $1" >&2
+                exit 2
+            fi
+            os_major="$2"
+            shift 2
+            ;;
+        --os=*)
+            os_major="${1#*=}"
+            shift
+            ;;
+        -c|--configuration)
+            if [[ $# -lt 2 ]]; then
+                echo "error: missing argument for $1" >&2
+                exit 2
+            fi
+            configuration="$2"
+            shift 2
+            ;;
+        --configuration=*)
+            configuration="${1#*=}"
+            shift
+            ;;
+        -o|--only-testing)
+            if [[ $# -lt 2 ]]; then
+                echo "error: missing argument for $1" >&2
+                exit 2
+            fi
+            only_testing_specs+=("$2")
+            shift 2
+            ;;
+        --only-testing=*)
+            only_testing_specs+=("${1#*=}")
+            shift
+            ;;
+        --all)
+            run_all=1
+            shift
+            ;;
+        -r|--result-bundle)
+            if [[ $# -lt 2 ]]; then
+                echo "error: missing argument for $1" >&2
+                exit 2
+            fi
+            result_bundle_arg="$2"
+            shift 2
+            ;;
+        --result-bundle=*)
+            result_bundle_arg="${1#*=}"
+            shift
+            ;;
+        -x|--xctestrun)
+            if [[ $# -lt 2 ]]; then
+                echo "error: missing argument for $1" >&2
+                exit 2
+            fi
+            xctestrun_arg="$2"
+            shift 2
+            ;;
+        --xctestrun=*)
+            xctestrun_arg="${1#*=}"
+            shift
+            ;;
+        --skip-build)
+            skip_build=1
+            shift
+            ;;
+        -t|--timeout)
+            if [[ $# -lt 2 ]]; then
+                echo "error: missing argument for $1" >&2
+                exit 2
+            fi
+            timeout="$2"
+            shift 2
+            ;;
+        --timeout=*)
+            timeout="${1#*=}"
+            shift
+            ;;
+        --screenshot-on-failure)
+            screenshot_on_failure=1
+            if [[ $# -gt 1 ]] && [[ "$2" != -* ]]; then
+                screenshot_path="$2"
+                shift 2
+            else
+                shift
+            fi
+            ;;
+        --screenshot-on-failure=*)
+            screenshot_on_failure=1
+            screenshot_path="${1#*=}"
+            shift
+            ;;
+        --no-screenshot-on-failure)
+            screenshot_on_failure=0
+            screenshot_path=""
+            screenshot_dir=""
+            shift
+            ;;
+        --screenshot-dir)
+            if [[ $# -lt 2 ]]; then
+                echo "error: missing argument for $1" >&2
+                exit 2
+            fi
+            screenshot_dir="$2"
+            screenshot_on_failure=1
+            shift 2
+            ;;
+        --screenshot-dir=*)
+            screenshot_dir="${1#*=}"
+            screenshot_on_failure=1
+            shift
+            ;;
+        --dry-run)
+            dry_run=1
+            shift
+            ;;
+        -*)
+            echo "error: unknown argument: $1 (see --help)" >&2
+            exit 2
+            ;;
+        *)
+            if [ -z "$derived_arg" ]; then
+                derived_arg="$1"
+                shift
+            else
+                echo "error: unexpected positional argument: $1" >&2
+                exit 2
+            fi
+            ;;
+    esac
+done
+
+case "$configuration" in
+    Debug|Release) ;;
+    *)
+        echo "error: invalid configuration '$configuration' (expected 'Debug' or 'Release')" >&2
+        exit 2
+        ;;
+esac
+
+if ! [[ "$timeout" =~ ^[0-9]+$ ]] || [ "$timeout" -le 0 ]; then
+    echo "error: invalid --timeout '$timeout' (expected positive integer seconds)" >&2
+    exit 2
+fi
+
+if [ "$run_all" -eq 1 ] && [ "${#only_testing_specs[@]}" -gt 0 ]; then
+    echo "error: --all cannot be combined with --only-testing" >&2
+    exit 2
+fi
+
+if [ "$run_all" -eq 0 ] && [ "${#only_testing_specs[@]}" -eq 0 ]; then
+    only_testing_specs=("OBAKitUITests/MainFlowUITests")
+fi
+
+derived=$(resolve_path "${derived_arg:-DerivedData}")
+if [ -n "$result_bundle_arg" ]; then
+    result_bundle=$(resolve_path "$result_bundle_arg")
+else
+    result_bundle="$derived/ui_smoke.xcresult"
+fi
+if [ -n "$xctestrun_arg" ]; then
+    xctestrun_arg=$(resolve_path "$xctestrun_arg")
+fi
+if [ -n "$screenshot_path" ]; then
+    screenshot_path=$(resolve_path "$screenshot_path")
+fi
+if [ -n "$screenshot_dir" ]; then
+    screenshot_dir=$(resolve_path "$screenshot_dir")
+fi
+
+cd "$REPO_ROOT"
+
+validate_only_testing_specs() {
+    if [ ! -d "OBAKitUITests" ]; then
+        echo "error: OBAKitUITests directory not found in $REPO_ROOT" >&2
+        exit 1
+    fi
+
+    for spec in ${only_testing_specs[@]+"${only_testing_specs[@]}"}; do
+        if ! [[ "$spec" =~ ^OBAKitUITests(/[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*(\(\))?)?)?$ ]]; then
+            echo "error: invalid --only-testing target '$spec' (expected OBAKitUITests[/TestClass[/testMethod]])" >&2
+            exit 2
+        fi
+        if [[ "$spec" == OBAKitUITests/* ]]; then
+            local remainder="${spec#OBAKitUITests/}"
+            local test_class="${remainder%%/*}"
+            if ! grep -rqE "\b(class|struct|actor)\s+${test_class}\b" OBAKitUITests 2>/dev/null; then
+                echo "error: UI test class '$test_class' not found under OBAKitUITests/" >&2
+                exit 2
+            fi
+        fi
+    done
+}
+
+validate_ui_test_project() {
+    if [ ! -f "OBAKit.xcodeproj/project.pbxproj" ]; then
+        if [ "$skip_build" -eq 0 ]; then
+            echo "error: OBAKit.xcodeproj not found." >&2
+            echo "hint: generate the project with: scripts/generate_project OneBusAway" >&2
+            exit 1
+        fi
+        return 0
+    fi
+
+    if ! grep -q "OBAKitUITests" OBAKit.xcodeproj/project.pbxproj 2>/dev/null || \
+       [ ! -f "OBAKit.xcodeproj/xcshareddata/xcschemes/${scheme}.xcscheme" ]; then
+        if [ "$skip_build" -eq 0 ]; then
+            echo "error: OBAKit.xcodeproj does not include the $scheme scheme/target." >&2
+            echo "hint: regenerate the project with: scripts/generate_project OneBusAway" >&2
+            exit 1
+        fi
+    fi
+}
+
+find_xctestrun() {
+    if [ -n "$xctestrun_arg" ]; then
+        if [ -f "$xctestrun_arg" ]; then
+            printf '%s\n' "$xctestrun_arg"
+            return 0
+        fi
+        return 1
+    fi
+
+    local products_dir="$derived/Build/Products"
+    if [ ! -d "$products_dir" ]; then
+        return 1
+    fi
+
+    local match=""
+    match=$(ls -t "$products_dir"/${scheme}*.xctestrun 2>/dev/null | head -n 1 || true)
+    if [ -n "$match" ] && [ -f "$match" ]; then
+        printf '%s\n' "$match"
+        return 0
+    fi
+    return 1
+}
+
+validate_only_testing_specs
+
+if ! command -v xcodebuild >/dev/null 2>&1; then
+    echo "error: xcodebuild command not found." >&2
+    exit 1
+fi
+
+# Resolve iOS simulator UDID
+resolver_args=()
+if [ -n "$udid_override" ]; then
+    resolver_args+=(-u "$udid_override")
+fi
+if [ -n "$name_override" ]; then
+    resolver_args+=(-n "$name_override")
+fi
+if [ "$use_pro" -eq 1 ]; then
+    resolver_args+=(--pro)
+fi
+if [ "$use_duo" -eq 1 ]; then
+    resolver_args+=(--duo)
+fi
+if [ "$use_ipad" -eq 1 ]; then
+    resolver_args+=(--ipad)
+fi
+if [ -n "$os_major" ]; then
+    resolver_args+=(--os "$os_major")
+fi
+
+if ! udid=$(scripts/resolve_simulator_udid ${resolver_args[@]+"${resolver_args[@]}"}); then
+    echo "error: could not resolve iOS simulator UDID" >&2
+    exit 1
+fi
+
+expected_app="$derived/Build/Products/${configuration}-iphonesimulator/App.app"
+expected_runner="$derived/Build/Products/${configuration}-iphonesimulator/OBAKitUITests-Runner.app"
+
+if [ "$screenshot_on_failure" = "1" ] || [ -n "$screenshot_path" ] || [ -n "$screenshot_dir" ]; then
+    screenshot_on_failure=1
+    if [ -z "$screenshot_path" ]; then
+        screenshot_dir="${screenshot_dir:-$derived/smoke_screenshots}"
+        screenshot_path="$screenshot_dir/ui_smoke_failure_$(date +%Y%m%d_%H%M%S).png"
+    fi
+fi
+
+target_summary="all tests in $scheme"
+if [ "$run_all" -eq 0 ]; then
+    target_summary="${only_testing_specs[*]}"
+fi
+
+if [ "$dry_run" -eq 1 ]; then
+    echo "[dry-run] iOS UI smoke test configuration:"
+    echo "  Simulator UDID:        $udid"
+    echo "  Scheme / Config:       $scheme ($configuration)"
+    echo "  Target Filter:         $target_summary"
+    echo "  DerivedData path:      $derived"
+    echo "  Expected runner app:   $expected_runner"
+    echo "  Result bundle (.xcresult): $result_bundle"
+    echo "  Execution timeout:     ${timeout}s"
+    echo "  Skip build:            $skip_build"
+    echo "  Capture screenshot:    $screenshot_on_failure (${screenshot_path:-none})"
+    validate_ui_test_project
+    smoke_validate_preflight "$udid" "$expected_runner" "$skip_build"
+    if [ "$skip_build" -eq 1 ]; then
+        if [ ! -d "$expected_app" ]; then
+            echo "error: --skip-build specified but host app does not exist at '$expected_app'." >&2
+            exit 1
+        fi
+        if ! xctestrun_found=$(find_xctestrun); then
+            echo "error: --skip-build specified but no ${scheme}*.xctestrun found in '$derived/Build/Products'." >&2
+            exit 1
+        fi
+        echo "  ✔ Prebuilt host app found at '$expected_app'."
+        echo "  ✔ Prebuilt xctestrun found at '$xctestrun_found'."
+    fi
+    exit 0
+fi
+
+if [ "$skip_build" -eq 0 ]; then
+    validate_ui_test_project
+    echo "Building $scheme for iOS Simulator (id=$udid, configuration=$configuration)..."
+    xcodebuild build-for-testing \
+      -project OBAKit.xcodeproj \
+      -scheme "$scheme" \
+      -configuration "$configuration" \
+      -destination "platform=iOS Simulator,id=$udid" \
+      -derivedDataPath "$derived" \
+      ${CAS_PATH:+COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$CAS_PATH"} \
+      -quiet
+fi
+
+if [ ! -d "$expected_app" ]; then
+    echo "error: $expected_app was not produced by the build" >&2
+    exit 1
+fi
+if [ ! -d "$expected_runner" ]; then
+    echo "error: $expected_runner was not produced by the build" >&2
+    exit 1
+fi
+if ! xctestrun_path=$(find_xctestrun); then
+    echo "error: could not locate ${scheme}*.xctestrun in $derived/Build/Products" >&2
+    exit 1
+fi
+
+executable_name=$(/usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$expected_app/Info.plist" 2>/dev/null || echo "App")
+
+# Boot simulator after build so compilation is not slowed down or followed by an
+# idle simulator shutdown (#1591).
+if ! smoke_ensure_simulator_ready "$udid" "$app_bundle_id"; then
+    smoke_capture_diagnostics "$udid" "$app_bundle_id" "$executable_name" "$screenshot_path"
+    exit 1
+fi
+xcrun simctl terminate "$udid" "$runner_bundle_id" 2>/dev/null || true
+
+mkdir -p "$(dirname "$result_bundle")"
+rm -rf "$result_bundle"
+log_dir="$derived/Logs"
+mkdir -p "$log_dir"
+log_path="$log_dir/ui_smoke_test_$(date +%Y%m%d_%H%M%S).log"
+
+xcodebuild_args=(
+    xcodebuild test-without-building
+    -xctestrun "$xctestrun_path"
+    -destination "platform=iOS Simulator,id=$udid"
+    -collect-test-diagnostics never
+    -resultBundlePath "$result_bundle"
+)
+if [ "$run_all" -eq 0 ]; then
+    for spec in "${only_testing_specs[@]}"; do
+        xcodebuild_args+=("-only-testing:$spec")
+    done
+fi
+
+print_xcresult_summary() {
+    local bundle="$1"
+    [ -d "$bundle" ] || return 0
+    if ! command -v xcrun >/dev/null 2>&1; then
+        return 0
+    fi
+    local summary_json=""
+    if ! summary_json=$(xcrun xcresulttool get test-results summary --path "$bundle" 2>/dev/null); then
+        return 0
+    fi
+    python3 -c '
+import json, sys
+
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+
+total = data.get("totalTestCount", 0)
+passed = data.get("passedTests", 0)
+failed = data.get("failedTests", 0)
+skipped = data.get("skippedTests", 0)
+result = data.get("result", "Unknown")
+print(f"xcresult summary: result={result}, total={total}, passed={passed}, failed={failed}, skipped={skipped}")
+
+for failure in data.get("testFailures", []):
+    ident = failure.get("testIdentifierString") or failure.get("testName") or "unknown"
+    msg = failure.get("failureText") or ""
+    print(f"  FAIL: {ident} — {msg}")
+' <<<"$summary_json"
+}
+
+check_runner_crash_reports() {
+    local diag_dir="$HOME/Library/Logs/DiagnosticReports"
+    [ -d "$diag_dir" ] || return 0
+    local runner_crashes
+    runner_crashes=$(find "$diag_dir" -maxdepth 1 \( -name "OBAKitUITests-Runner*.ips" -o -name "OBAKitUITests-Runner*.crash" \) -mmin -10 2>/dev/null | sort -r | head -3 || true)
+    if [ -n "$runner_crashes" ]; then
+        echo "--- UI Test Runner Crash Reports ---" >&2
+        for cf in $runner_crashes; do
+            echo "Found runner crash report: $cf" >&2
+        done
+    fi
+}
+
+echo "Running UI smoke tests ($target_summary) on simulator $udid (timeout=${timeout}s)..."
+echo "Result bundle: $result_bundle"
+
+set +e
+python3 - "$timeout" "$log_path" "$udid" "${screenshot_path:-}" "${xcodebuild_args[@]}" <<'PY'
+import os
+import signal
+import subprocess
+import sys
+import threading
+
+timeout_secs = int(sys.argv[1])
+log_path = sys.argv[2]
+udid = sys.argv[3]
+screenshot_path = sys.argv[4]
+cmd = sys.argv[5:]
+
+with open(log_path, "w", encoding="utf-8", errors="replace") as log_file:
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+        text=True,
+        errors="replace",
+        bufsize=1,
+    )
+
+    def stream_output():
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            log_file.write(line)
+            log_file.flush()
+
+    reader = threading.Thread(target=stream_output, daemon=True)
+    reader.start()
+
+    try:
+        rc = proc.wait(timeout=timeout_secs)
+        reader.join(timeout=5)
+        sys.exit(rc)
+    except subprocess.TimeoutExpired:
+        sys.stderr.write(f"\nFAIL: UI smoke test execution timed out after {timeout_secs}s\n")
+        sys.stderr.flush()
+        if screenshot_path:
+            os.makedirs(os.path.dirname(screenshot_path), exist_ok=True)
+            res = subprocess.run(
+                ["xcrun", "simctl", "io", udid, "screenshot", screenshot_path],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if res.returncode == 0 and os.path.isfile(screenshot_path):
+                sys.stderr.write(f"Saved timeout screenshot to: {screenshot_path}\n")
+                sys.stderr.flush()
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+        reader.join(timeout=2)
+        sys.exit(124)
+PY
+test_rc=$?
+set -e
+
+if [ "$test_rc" -eq 0 ]; then
+    print_xcresult_summary "$result_bundle"
+    echo "PASS: UI smoke tests passed ($target_summary)"
+    exit 0
+fi
+
+echo "" >&2
+if [ "$test_rc" -eq 124 ]; then
+    echo "FAIL: UI smoke tests timed out after ${timeout}s (log: $log_path)" >&2
+    xcrun simctl terminate "$udid" "$app_bundle_id" 2>/dev/null || true
+    xcrun simctl terminate "$udid" "$runner_bundle_id" 2>/dev/null || true
+    # Screenshot was already captured right before process termination to preserve live UI state.
+    smoke_capture_diagnostics "$udid" "$app_bundle_id" "$executable_name" ""
+else
+    echo "FAIL: UI smoke tests failed with exit code $test_rc (log: $log_path)" >&2
+    print_xcresult_summary "$result_bundle" >&2 || true
+    smoke_capture_diagnostics "$udid" "$app_bundle_id" "$executable_name" "$screenshot_path"
+fi
+check_runner_crash_reports
+
+if [ -d "$result_bundle" ]; then
+    echo "Result bundle preserved at: $result_bundle" >&2
+fi
+exit "$test_rc"
