@@ -673,6 +673,118 @@ struct GTFSRealtimeDelayReconcilerExtendedTests {
         #expect(resultWithoutStopOrder.matchedStopTimeUpdate == nil)
     }
 
+    @Test func `PropagateUpstream with custom stopOrder sorts out-of-order feed updates in trip order`() {
+        let reconciler = GTFSRealtimeDelayReconciler.standard
+
+        let updateStopA = GTFSRTStopTimeUpdate(
+            stopID: "stop_A",
+            departure: GTFSRTStopTimeEvent(delay: 100)
+        )
+        let updateStopB = GTFSRTStopTimeUpdate(
+            stopID: "stop_B",
+            departure: GTFSRTStopTimeEvent(delay: 250)
+        )
+        let updateStopX = GTFSRTStopTimeUpdate(
+            stopID: "stop_X",
+            departure: GTFSRTStopTimeEvent(delay: 500)
+        )
+
+        // Feed lists downstream stop_X and closer upstream stop_B before earlier stop_A.
+        let outOfOrderTripUpdate = GTFSRTTripUpdate(
+            tripID: "trip_unordered",
+            stopTimeUpdates: [updateStopX, updateStopB, updateStopA]
+        )
+
+        let schedArr = Date(timeIntervalSince1970: 1_700_003_000)
+        let schedDep = Date(timeIntervalSince1970: 1_700_003_060)
+        let itemC = GTFSRTScheduleItem(
+            tripID: "trip_unordered",
+            stopID: "stop_C",
+            stopSequence: nil,
+            scheduledArrival: schedArr,
+            scheduledDeparture: schedDep
+        )
+
+        let result = reconciler.reconcile(
+            schedule: itemC,
+            with: outOfOrderTripUpdate,
+            stopOrder: ["stop_A", "stop_B", "stop_C", "stop_X"]
+        )
+
+        // Closest upstream stop in trip order (stop_B, 250) must win over stop_A (100).
+        #expect(result.arrivalDelay == 250)
+        #expect(result.departureDelay == 250)
+        #expect(result.reconciledArrival == schedArr.addingTimeInterval(250))
+        #expect(result.reconciledDeparture == schedDep.addingTimeInterval(250))
+        #expect(result.matchedStopTimeUpdate == nil)
+    }
+
+    @Test func `PropagateUpstream with reconcilableTripStopIDs sorts out-of-order agency-prefixed updates`() {
+        let reconciler = GTFSRealtimeDelayReconciler.standard
+
+        let updateStopA = GTFSRTStopTimeUpdate(
+            stopID: "stop_A",
+            departure: GTFSRTStopTimeEvent(delay: 60)
+        )
+        let updateStopB = GTFSRTStopTimeUpdate(
+            stopID: "stop_B",
+            departure: GTFSRTStopTimeEvent(delay: 180)
+        )
+        let tripUpdate = GTFSRTTripUpdate(
+            tripID: "trip_prefixed",
+            stopTimeUpdates: [updateStopB, updateStopA]
+        )
+
+        let itemC = GTFSRTScheduleItem(
+            tripID: "trip_prefixed",
+            stopID: "1_stop_C",
+            stopSequence: nil,
+            tripStopIDs: ["stop_A", "stop_B", "stop_C"]
+        )
+
+        let result = reconciler.reconcile(
+            schedule: itemC,
+            with: tripUpdate,
+            stopOrder: nil,
+            agencyID: "1"
+        )
+
+        #expect(result.arrivalDelay == 180)
+        #expect(result.departureDelay == 180)
+    }
+
+    @Test func `PropagateUpstream with out-of-order noData respects trip order`() {
+        let reconciler = GTFSRealtimeDelayReconciler.standard
+        let order = ["stop_A", "stop_B", "stop_C"]
+        let itemC = GTFSRTScheduleItem(tripID: "trip_nodata_order", stopID: "stop_C", stopSequence: nil)
+
+        // Closer stop_B is NO_DATA while earlier stop_A has delay 100, listed out of order.
+        let noDataCloserTripUpdate = GTFSRTTripUpdate(
+            tripID: "trip_nodata_order",
+            stopTimeUpdates: [
+                GTFSRTStopTimeUpdate(stopID: "stop_B", scheduleRelationship: .noData),
+                GTFSRTStopTimeUpdate(stopID: "stop_A", departure: GTFSRTStopTimeEvent(delay: 100))
+            ]
+        )
+        let noDataResult = reconciler.reconcile(schedule: itemC, with: noDataCloserTripUpdate, stopOrder: order)
+        #expect(noDataResult.isNoData == true)
+        #expect(noDataResult.isLive == false)
+        #expect(noDataResult.departureDelay == nil)
+
+        // Earlier stop_A is NO_DATA while closer stop_B recovered with delay 250, listed out of order.
+        let recoveredCloserTripUpdate = GTFSRTTripUpdate(
+            tripID: "trip_nodata_order",
+            stopTimeUpdates: [
+                GTFSRTStopTimeUpdate(stopID: "stop_B", departure: GTFSRTStopTimeEvent(delay: 250)),
+                GTFSRTStopTimeUpdate(stopID: "stop_A", scheduleRelationship: .noData)
+            ]
+        )
+        let recoveredResult = reconciler.reconcile(schedule: itemC, with: recoveredCloserTripUpdate, stopOrder: order)
+        #expect(recoveredResult.isNoData == false)
+        #expect(recoveredResult.isLive == true)
+        #expect(recoveredResult.departureDelay == 250)
+    }
+
     @Test func `Agency prefix extraction and stripping handles nested and edge string formats`() {
         #expect(GTFSRealtimeDelayReconciler.agencyPrefix(from: "1_100") == "1")
         #expect(GTFSRealtimeDelayReconciler.agencyPrefix(from: "agency-kcm_route99") == "agency-kcm")
