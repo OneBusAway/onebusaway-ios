@@ -110,4 +110,34 @@ final class SearchableTests: OBATestCase {
         #expect(tripBookmark.matchesQuery(tripBookmark.stop.name))
         #expect(!tripBookmark.matchesQuery("Nonexistent"))
     }
+
+    @Test func `Bookmark matchesQuery matches custom bookmark name for stop and trip bookmarks`() throws {
+        let stop = try makeStop(code: "75403", name: "3rd Ave & Pike St")
+        let stopBookmark = Bookmark(
+            name: "Morning Commute",
+            regionIdentifier: pugetSoundRegionIdentifier,
+            stop: stop
+        )
+
+        #expect(stopBookmark.matchesQuery("Morning"))
+        #expect(stopBookmark.matchesQuery("commute"))
+        #expect(stopBookmark.matchesQuery("Pike"))
+        #expect(!stopBookmark.matchesQuery(""))
+        #expect(!stopBookmark.matchesQuery("Gym"))
+
+        let stopArrivals = try Fixtures.loadRESTAPIPayload(
+            type: StopArrivals.self,
+            fileName: "arrivals-and-departures-for-stop-1_10914.json"
+        )
+        let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
+        let tripBookmark = Bookmark(
+            name: "Evening Express Home",
+            regionIdentifier: pugetSoundRegionIdentifier,
+            arrivalDeparture: arrivalDep
+        )
+
+        #expect(tripBookmark.matchesQuery("evening"))
+        #expect(tripBookmark.matchesQuery("Home"))
+        #expect(!tripBookmark.matchesQuery(""))
+    }
 }

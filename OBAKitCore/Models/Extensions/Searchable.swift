@@ -23,6 +23,10 @@ extension Bookmark: Searchable {
             return true
         }
 
+        if name.localizedCaseInsensitiveContains(query) {
+            return true
+        }
+
         if let routeShortName = routeShortName, routeShortName.localizedCaseInsensitiveContains(query) {
             return true
         }
