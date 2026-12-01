@@ -763,4 +763,282 @@ final class SearchSheetViewModelTests: OBATestCase {
 
         #expect(viewModel.searchInteractor.sections.map(\.id) == [.recentMapItems])
     }
+
+    // MARK: - Search and presentation cancellation (#2049)
+
+    /// While a route search is awaiting `fetchResults`, tapping a stop must cancel
+    /// the search so its `.single` result cannot later pop the opened stop sheet.
+    @Test @MainActor
+    func `Tapping a stop while a single-result search is fetching cancels the search`() async throws {
+        let dataLoader = GatedMockDataLoader(testName: name, gating: "/api/where/routes-for-location.json")
+        defer { dataLoader.gate.release() }
+        dataLoader.mock(data: Fixtures.loadData(file: "routes-for-location-10.json")) { request in
+            request.url?.path.contains("/api/where/routes-for-location.json") ?? false
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: "stops-for-route-1_100002.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-route") ?? false
+        }
+        let (viewModel, _, coordinator, _) = makeViewModel(dataLoader: dataLoader)
+        coordinator.push(.search)
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+
+        viewModel.performSearch(request: SearchRequest(query: "10", type: .route))
+        let supersededSearch = try #require(viewModel.searchTask)
+        await dataLoader.gate.waitUntilEntered()
+        #expect(viewModel.isSearching)
+
+        viewModel.searchInteractor(viewModel.searchInteractor, showStop: stop)
+        await viewModel.pendingPresentation?.value
+        #expect(viewModel.isSearching == false)
+        #expect(coordinator.stackedRoutes == [.stopDetails(stopID: stop.id)])
+
+        dataLoader.gate.release()
+        await supersededSearch.value
+
+        #expect(coordinator.currentRoute == .home)
+        #expect(coordinator.stackedRoutes == [.stopDetails(stopID: stop.id)])
+        #expect(viewModel.isSearching == false)
+    }
+
+    /// Second suspension window: `fetchResults` has returned a single route and
+    /// `resolveSingleResult` is awaiting `stops-for-route`. Tapping a stop during
+    /// that resolve must still cancel the search so it cannot pop Stop Details.
+    @Test @MainActor
+    func `Tapping a stop while a single-result route is resolving cancels the search`() async throws {
+        let dataLoader = GatedMockDataLoader(testName: name, gating: "/api/where/stops-for-route")
+        defer { dataLoader.gate.release() }
+        dataLoader.mock(data: Fixtures.loadData(file: "routes-for-location-10.json")) { request in
+            request.url?.path.contains("/api/where/routes-for-location.json") ?? false
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: "stops-for-route-1_100002.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-route") ?? false
+        }
+        let (viewModel, _, coordinator, _) = makeViewModel(dataLoader: dataLoader)
+        coordinator.push(.search)
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+
+        viewModel.performSearch(request: SearchRequest(query: "10", type: .route))
+        let supersededSearch = try #require(viewModel.searchTask)
+        await dataLoader.gate.waitUntilEntered()
+        #expect(viewModel.isSearching)
+
+        viewModel.searchInteractor(viewModel.searchInteractor, showStop: stop)
+        await viewModel.pendingPresentation?.value
+        #expect(viewModel.isSearching == false)
+        #expect(coordinator.stackedRoutes == [.stopDetails(stopID: stop.id)])
+
+        dataLoader.gate.release()
+        await supersededSearch.value
+
+        #expect(coordinator.currentRoute == .home)
+        #expect(coordinator.stackedRoutes == [.stopDetails(stopID: stop.id)])
+        #expect(viewModel.isSearching == false)
+    }
+
+    /// Tapping a map item while a multi-result search is in flight must cancel the
+    /// search so `.disambiguate` does not stack `.searchResults` over the map item.
+    @Test @MainActor
+    func `Tapping a map item while a multi-result search is fetching cancels the search`() async throws {
+        let dataLoader = GatedMockDataLoader(testName: name, gating: "/api/where/stops-for-location.json")
+        defer { dataLoader.gate.release() }
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-location.json") ?? false
+        }
+        let (viewModel, _, coordinator, _) = makeViewModel(dataLoader: dataLoader)
+        coordinator.push(.search)
+        let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3)))
+        item.name = "Pike Place Market"
+
+        viewModel.performSearch(request: SearchRequest(query: "1000", type: .stopNumber))
+        let supersededSearch = try #require(viewModel.searchTask)
+        await dataLoader.gate.waitUntilEntered()
+        #expect(viewModel.isSearching)
+
+        viewModel.showMapItem(item)
+        await viewModel.pendingPresentation?.value
+        #expect(viewModel.isSearching == false)
+        #expect(coordinator.stackedRoutes == [.mapItem(item)])
+
+        dataLoader.gate.release()
+        await supersededSearch.value
+
+        #expect(coordinator.currentRoute == .home)
+        #expect(coordinator.stackedRoutes == [.mapItem(item)])
+        #expect(viewModel.isSearching == false)
+    }
+
+    /// Closing search while a fetch is suspended cancels the search without starting
+    /// a replacement, so `isSearching` must reset to `false`.
+    @Test @MainActor
+    func `Closing search while a fetch is in flight resets isSearching`() async throws {
+        let dataLoader = GatedMockDataLoader(testName: name, gating: "/api/where/routes-for-location.json")
+        defer { dataLoader.gate.release() }
+        dataLoader.mock(data: Fixtures.loadData(file: "routes-for-location-10.json")) { request in
+            request.url?.path.contains("/api/where/routes-for-location.json") ?? false
+        }
+        let (viewModel, _, coordinator, _) = makeViewModel(dataLoader: dataLoader)
+        coordinator.push(.search)
+
+        viewModel.performSearch(request: SearchRequest(query: "10", type: .route))
+        let supersededSearch = try #require(viewModel.searchTask)
+        await dataLoader.gate.waitUntilEntered()
+        #expect(viewModel.isSearching)
+
+        viewModel.close()
+        #expect(viewModel.isSearching == false)
+
+        dataLoader.gate.release()
+        await supersededSearch.value
+
+        #expect(viewModel.isSearching == false)
+        #expect(coordinator.currentRoute == .home)
+        #expect(coordinator.stackedRoutes.isEmpty)
+    }
+
+    /// Defensive same-turn case: overwriting `pendingPresentation` without cancelling
+    /// the earlier task leaves it orphaned so a subsequent `close()` misses it.
+    @Test @MainActor
+    func `Overwriting a pending presentation cancels the earlier task before close`() async throws {
+        let (viewModel, _, coordinator, _) = makeViewModel(dataLoader: MockDataLoader(testName: name))
+        coordinator.push(.search)
+        let stops = try Fixtures.loadSomeStops()
+        let firstStop = try #require(stops.first)
+        let secondStop = try #require(stops.dropFirst().first)
+
+        viewModel.searchInteractor(viewModel.searchInteractor, showStop: firstStop)
+        let firstPresentation = try #require(viewModel.pendingPresentation)
+        viewModel.searchInteractor(viewModel.searchInteractor, showStop: secondStop)
+        let secondPresentation = try #require(viewModel.pendingPresentation)
+        viewModel.close()
+
+        await firstPresentation.value
+        await secondPresentation.value
+
+        #expect(coordinator.currentRoute == .home)
+        #expect(coordinator.stackedRoutes.isEmpty)
+    }
+
+    /// Defensive same-turn case: starting a search supersedes a queued presentation.
+    @Test @MainActor
+    func `Starting a search cancels a pending presentation`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: Fixtures.loadData(file: "routes_for_location_outofrange.json")) { request in
+            request.url?.path.contains("/api/where/routes-for-location.json") ?? false
+        }
+        let (viewModel, _, coordinator, _) = makeViewModel(dataLoader: dataLoader)
+        coordinator.push(.search)
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+
+        viewModel.searchInteractor(viewModel.searchInteractor, showStop: stop)
+        let pending = try #require(viewModel.pendingPresentation)
+        viewModel.performSearch(request: SearchRequest(query: "zzzz", type: .route))
+        let search = try #require(viewModel.searchTask)
+
+        await pending.value
+        await search.value
+
+        #expect(coordinator.currentRoute == .search)
+        #expect(coordinator.stackedRoutes.isEmpty)
+        #expect(viewModel.message?.kind == .noResults)
+    }
+
+    /// Defensive same-turn case: cancelling a newly queued `searchTask` before it
+    /// starts must not enter `performSearchAndWait`, issue a request, or flip `isSearching`.
+    @Test @MainActor
+    func `Closing search before a queued search runs never starts searching`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: Fixtures.loadData(file: "routes-for-location-10.json")) { request in
+            request.url?.path.contains("/api/where/routes-for-location.json") ?? false
+        }
+        let (viewModel, _, coordinator, _) = makeViewModel(dataLoader: dataLoader)
+        dataLoader.resetRecordedRequestURLs()
+        coordinator.push(.search)
+
+        viewModel.performSearch(request: SearchRequest(query: "10", type: .route))
+        let search = try #require(viewModel.searchTask)
+        viewModel.close()
+        await search.value
+
+        #expect(viewModel.isSearching == false)
+        #expect(dataLoader.recordedRequestURLs.filter { $0.path.contains("/api/where/routes-for-location") }.isEmpty)
+    }
+}
+
+/// Coordinates holding a matched request open until a test explicitly releases it,
+/// letting cancellation tests act deterministically mid-flight without sleeping.
+private nonisolated final class RequestGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entered = false
+    private var released = false
+    private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
+    private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func enterAndWait() async {
+        let waitersToResume: [CheckedContinuation<Void, Never>] = lock.withLock {
+            entered = true
+            let waiters = enteredWaiters
+            enteredWaiters.removeAll()
+            return waiters
+        }
+        for waiter in waitersToResume {
+            waiter.resume()
+        }
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let shouldResume = lock.withLock { () -> Bool in
+                if released { return true }
+                releaseWaiters.append(continuation)
+                return false
+            }
+            if shouldResume {
+                continuation.resume()
+            }
+        }
+    }
+
+    func waitUntilEntered() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let shouldResume = lock.withLock { () -> Bool in
+                if entered { return true }
+                enteredWaiters.append(continuation)
+                return false
+            }
+            if shouldResume {
+                continuation.resume()
+            }
+        }
+    }
+
+    func release() {
+        let waitersToResume: [CheckedContinuation<Void, Never>] = lock.withLock {
+            released = true
+            let waiters = releaseWaiters
+            releaseWaiters.removeAll()
+            return waiters
+        }
+        for waiter in waitersToResume {
+            waiter.resume()
+        }
+    }
+}
+
+/// `MockDataLoader` subclass that suspends requests matching `gatedPathSubstring`
+/// after building the mocked response, so a test can interleave actions mid-flight
+/// and then deliver the response even after cancellation.
+private nonisolated final class GatedMockDataLoader: MockDataLoader, @unchecked Sendable {
+    let gate = RequestGate()
+    private let gatedPathSubstring: String
+
+    init(testName: String, gating pathSubstring: String) {
+        self.gatedPathSubstring = pathSubstring
+        super.init(testName: testName)
+    }
+
+    override func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let result = try await super.data(for: request)
+        if request.url?.path.contains(gatedPathSubstring) == true {
+            await gate.enterAndWait()
+        }
+        return result
+    }
 }
