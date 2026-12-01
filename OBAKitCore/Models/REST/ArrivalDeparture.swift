@@ -293,6 +293,16 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
         return _routeShortName ?? route?.shortName ?? ""
     }
 
+    /// Best available rider-facing route name, never blank: the short name,
+    /// then the long name, then the route ID as a last resort. An unresolved
+    /// route with no name on the entry still shows an identifier instead of
+    /// a blank badge.
+    public var routeDisplayName: String {
+        if !routeShortName.isEmpty { return routeShortName }
+        if let routeLongName, !routeLongName.isEmpty { return routeLongName }
+        return routeID
+    }
+
     /// Provides the best available name for this route.
     public var routeName: String {
         return routeShortName

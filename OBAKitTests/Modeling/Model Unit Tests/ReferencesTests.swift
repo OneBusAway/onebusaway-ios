@@ -181,7 +181,7 @@ final class ReferencesTests: OBATestCase {
         #expect(trip.direction == "0")
         #expect(trip.id == "Hillsborough Area Regional Transit_99283")
         #expect(trip.routeID == "Hillsborough Area Regional Transit_9")
-        #expect(trip.route.shortName == "9")
+        #expect(try! #require(trip.route).shortName == "9")
         #expect(trip.routeShortName == nil)
         #expect(trip.shortName == nil)
         #expect(trip.serviceID == "Hillsborough Area Regional Transit_We")

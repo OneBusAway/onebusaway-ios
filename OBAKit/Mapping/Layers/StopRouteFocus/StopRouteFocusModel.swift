@@ -126,11 +126,17 @@ struct StopRouteFocusModel {
 
         let routes = drawnRouteIDs.compactMap { routeID -> DrawnRoute? in
             guard let soonest = soonestByRoute[routeID] else { return nil }
+            // The soonest departure's trip may be unresolved, leaving its
+            // shape nil even though a later departure on the same route has
+            // one. Fall back to the first resolved shape on the route so the
+            // line still draws; the route's line is drawn from a single
+            // departure's shape by design.
+            let shapeID = soonest.shapeID ?? upcoming.first { $0.routeID == routeID && $0.shapeID != nil }?.shapeID
             return DrawnRoute(
                 routeID: routeID,
                 shortName: soonest.routeShortName,
                 color: soonest.routeColor,
-                shapeID: soonest.shapeID,
+                shapeID: shapeID,
                 hasLiveVehicle: routesWithVehicles.contains(routeID)
             )
         }

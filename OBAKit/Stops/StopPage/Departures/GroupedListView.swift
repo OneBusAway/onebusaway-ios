@@ -185,7 +185,7 @@ struct GroupedListView: View {
 
     private func routeBadge(for next: ArrivalDeparture, routeColor: Color) -> some View {
         RouteBadgeView(
-            routeShortName: next.routeShortName,
+            routeShortName: next.routeDisplayName,
             routeColor: routeColor,
             routeTextColor: next.route?.textColor.map { Color(uiColor: $0) },
             size: 48,
@@ -196,7 +196,7 @@ struct GroupedListView: View {
     /// Clamped to two lines at every size (the guide's committed "clamp + tap"
     /// choice); expanding the card reveals rows that lead to the full name.
     private func headsignText(_ next: ArrivalDeparture) -> some View {
-        Text(next.tripHeadsign ?? next.routeShortName)
+        Text(next.tripHeadsign ?? next.routeDisplayName)
             .font(.stopRowTitle)
             .lineLimit(2)
     }
@@ -383,7 +383,7 @@ struct GroupedListView: View {
     /// headsign, minutes, live/scheduled status, and occupancy when present.
     private func expandedRowAccessibilityLabel(_ departure: ArrivalDeparture, status: DepartureStatus) -> String {
         let identity = StopPageAccessibilityCopy.upcomingIdentity(
-            routeShortName: departure.routeShortName,
+            routeShortName: departure.routeDisplayName,
             headsign: departure.tripHeadsign ?? "",
             minutes: departure.arrivalDepartureMinutes,
             arrivalDepartureStatus: departure.arrivalDepartureStatus,
@@ -404,7 +404,7 @@ struct GroupedListView: View {
 
     private func groupAccessibilityLabel(_ group: StopPageListBuilder.RouteGroup<ArrivalDeparture>, status: DepartureStatus) -> String {
         var label = StopPageAccessibilityCopy.groupedCardIdentity(
-            routeShortName: group.next.routeShortName,
+            routeShortName: group.next.routeDisplayName,
             headsign: group.next.tripHeadsign ?? "",
             minutes: group.next.arrivalDepartureMinutes,
             arrivalDepartureStatus: group.next.arrivalDepartureStatus,

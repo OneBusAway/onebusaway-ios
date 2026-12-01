@@ -327,11 +327,11 @@ final class ArrivalDepartureTests: OBATestCase {
         
         #expect(arrival.regionIdentifier == 777)
         #expect(arrival.route != nil)
-        #expect(arrival.route.id == "route_ref")
+        #expect(try! #require(arrival.route).id == "route_ref")
         #expect(arrival.stop != nil)
-        #expect(arrival.stop.id == "stop_ref")
+        #expect(try! #require(arrival.stop).id == "stop_ref")
         #expect(arrival.trip != nil)
-        #expect(arrival.trip.id == "trip_ref")
+        #expect(try! #require(arrival.trip).id == "trip_ref")
         #expect(arrival.serviceAlerts.count == 2)
         #expect(arrival.serviceAlerts.map { $0.id }.sorted() == ["alert_ref_1", "alert_ref_2"])
     }
@@ -501,6 +501,47 @@ final class ArrivalDepartureTests: OBATestCase {
         #expect(arrival.routeShortName == "")
         #expect(arrival.routeLongName == nil)
         #expect(arrival.tripHeadsign == nil)
+    }
+
+    /// The rider-facing route name never renders blank: short name, then long
+    /// name, then the route ID as a last resort.
+    @Test func `routeDisplayName falls back through long name to route ID`() throws {
+        let withShortName = try arrival(routeShortName: "44", routeLongName: "Route 44 Custom Name")
+        #expect(withShortName.routeDisplayName == "44")
+
+        let withLongNameOnly = try arrival(routeShortName: nil, routeLongName: "Route 44 Custom Name")
+        #expect(withLongNameOnly.routeDisplayName == "Route 44 Custom Name")
+
+        let withNeither = try arrival(routeShortName: nil, routeLongName: nil)
+        #expect(withNeither.routeDisplayName == "route_1")
+    }
+
+    private func arrival(routeShortName: String?, routeLongName: String?) throws -> ArrivalDeparture {
+        var dictionary: [String: Any] = [
+            "arrivalEnabled": true,
+            "blockTripSequence": 1,
+            "departureEnabled": true,
+            "distanceFromStop": 100.0,
+            "lastUpdateTime": 1_700_000_000,
+            "numberOfStopsAway": 1,
+            "predicted": true,
+            "routeId": "route_1",
+            "scheduledArrivalTime": 1_700_000_000,
+            "scheduledDepartureTime": 1_700_000_000,
+            "serviceDate": 1_700_000_000,
+            "situationIds": [],
+            "status": "SCHEDULED",
+            "stopId": "stop_1",
+            "stopSequence": 5,
+            "tripId": "trip_1",
+            "vehicleId": "vehicle_1"
+        ]
+        if let routeShortName { dictionary["routeShortName"] = routeShortName }
+        if let routeLongName { dictionary["routeLongName"] = routeLongName }
+        let arrival = try Fixtures.dictionaryToModel(type: ArrivalDeparture.self, dictionary: dictionary)
+        let references = try Fixtures.dictionaryToModel(type: References.self, dictionary: [:])
+        arrival.loadReferences(references, regionIdentifier: nil)
+        return arrival
     }
 
 }

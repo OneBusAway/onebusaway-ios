@@ -309,9 +309,9 @@ final class TripStatusTests: OBATestCase {
         
         #expect(status.regionIdentifier == 888)
         #expect(status.activeTrip != nil)
-        #expect(status.activeTrip.id == "ref_trip")
+        #expect(try! #require(status.activeTrip).id == "ref_trip")
         #expect(status.closestStop != nil)
-        #expect(status.closestStop.id == "ref_stop_closest")
+        #expect(try! #require(status.closestStop).id == "ref_stop_closest")
         #expect(status.nextStop != nil)
         #expect(status.nextStop?.id == "ref_stop_next")
         #expect(status.serviceAlerts.count == 1)
