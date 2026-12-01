@@ -90,7 +90,8 @@ struct HomeNearbyDepartureRow: View {
             minutes: max(0, arrivalDeparture.arrivalDepartureMinutes),
             isRealTime: status.isRealTime,
             color: Color(uiColor: status.color),
-            emphasized: false
+            emphasized: false,
+            status: status
         )
     }
 

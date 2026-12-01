@@ -231,6 +231,7 @@ struct MapPanelRootView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var cameraPosition: MapCameraPosition = .userLocation(fallback: .automatic)
     /// To keep the map still when a sheet settles; see `MapPanelCameraCompensation`.
@@ -654,13 +655,9 @@ struct MapPanelRootView: View {
                     zoomLevel: 16,
                     mapSize: mapSize
                 )
-                if animated {
-                    withAnimation { cameraPosition = .region(region) }
-                } else {
-                    cameraPosition = .region(region)
-                }
+                moveCamera(to: .region(region), animated: animated)
             case .rect(let rect):
-                withAnimation { cameraPosition = .rect(rect) }
+                moveCamera(to: .rect(rect))
             }
             searchDisplay.consumeCameraTarget()
         }
@@ -1108,6 +1105,19 @@ struct MapPanelRootView: View {
         }
     }
 
+    /// The sheet everything else sits under: the top stacked sheet, or the base
+    /// sheet's current route when nothing is stacked.
+    private var topmostRoute: AppSheetRoute {
+        coordinator.stackedRoutes.last ?? coordinator.currentRoute
+    }
+
+    /// `binding` on the topmost sheet, and a constant `false` on every other
+    /// layer, so a presentation shared by all layers has exactly one host and
+    /// that host can present.
+    private func topmostBinding(_ binding: Binding<Bool>, for route: AppSheetRoute) -> Binding<Bool> {
+        route == topmostRoute ? binding : .constant(false)
+    }
+
     /// Extracted from the `.floatingSheet` closure to keep `body` under Swift's
     /// type-check budget — inlining causes a "compiler unable to type-check this
     /// expression in reasonable time" error after `.onMapCameraChange` and
@@ -1122,22 +1132,20 @@ struct MapPanelRootView: View {
             .environment(\.screenBottom, screenBottom)
             .environment(homeSheetMetrics)
             .environment(\.showsHomeTabs, HomeTabs.showsTabs(horizontalSizeClass: horizontalSizeClass))
-            .fullScreenCover(isPresented: $isWeatherPopupPresented) {
+            // Both presentations bind only on the topmost sheet. The builder runs
+            // for every layer, so binding everywhere had several layers present
+            // the same cover at once; and a layer with a sheet over it can't
+            // present at all, so the alert, bound to the base layer, silently
+            // failed whenever a stop or other stacked sheet was open.
+            .fullScreenCover(isPresented: topmostBinding($isWeatherPopupPresented, for: route)) {
                 WeatherDetailPopup(
                     display: mapViewModel.weatherDisplay,
                     isPresented: $isWeatherPopupPresented
                 )
                 .presentationBackground(.clear)
             }
-            // Bind the live alert state only on the base (non-stacking)
-            // sheet layer. The `floatingSheet` content builder is re-invoked
-            // for every stacked sheet, so binding the shared
-            // `isLocationOffAlertPresented` on all of them would fire multiple
-            // concurrent `.alert(isPresented:)` presentations against one
-            // value. The base sheet shows exactly one route at a time, so
-            // this yields a single alert host.
             .mapPermissionAlert(
-                isPresented: route.prefersStacking ? .constant(false) : $isLocationOffAlertPresented,
+                isPresented: topmostBinding($isLocationOffAlertPresented, for: route),
                 onOpenSettings: openSettings
             )
             .onGeometryChange(for: CGFloat.self) { [halfScreenHeight] proxy in
@@ -1225,6 +1233,20 @@ extension MapPanelRootView {
 
     // MARK: - Actions
 
+    /// Moves the map, flying there unless Reduce Motion is on.
+    ///
+    /// Every programmatic camera move goes through here. A recentre or a route
+    /// fit animates a zoom across the whole screen, which is the kind of motion
+    /// Reduce Motion asks to replace with a cut, as the classic map's cluster
+    /// zoom already does (`MapViewController+StopCluster.swift`).
+    private func moveCamera(to position: MapCameraPosition, animated: Bool = true) {
+        if animated && !reduceMotion {
+            withAnimation { cameraPosition = position }
+        } else {
+            cameraPosition = position
+        }
+    }
+
     /// Applies the trip planner's requested camera movement to the map.
     ///
     /// For rect targets with edge padding: converts view-point insets to map-point
@@ -1235,24 +1257,12 @@ extension MapPanelRootView {
     private func applyTripPlannerCameraTarget(_ target: TripPlannerMapDisplayModel.CameraTarget) {
         switch target {
         case .region(let region, let animated):
-            if animated {
-                withAnimation { cameraPosition = .region(region) }
-            } else {
-                cameraPosition = .region(region)
-            }
+            moveCamera(to: .region(region), animated: animated)
         case .rect(let rect, let edgePadding, let animated):
             let paddedRect = paddedMapRect(rect, edgePadding: edgePadding, mapSize: mapSize)
-            if animated {
-                withAnimation { cameraPosition = .rect(paddedRect) }
-            } else {
-                cameraPosition = .rect(paddedRect)
-            }
+            moveCamera(to: .rect(paddedRect), animated: animated)
         case .userLocation(let animated):
-            if animated {
-                withAnimation { cameraPosition = .userLocation(fallback: .automatic) }
-            } else {
-                cameraPosition = .userLocation(fallback: .automatic)
-            }
+            moveCamera(to: .userLocation(fallback: .automatic), animated: animated)
         }
     }
 
@@ -1289,9 +1299,7 @@ extension MapPanelRootView {
             bottom: halfScreenHeight + edge,
             right: edge
         )
-        withAnimation {
-            cameraPosition = .rect(paddedMapRect(target.rect, edgePadding: insets, mapSize: mapSize))
-        }
+        moveCamera(to: .rect(paddedMapRect(target.rect, edgePadding: insets, mapSize: mapSize)))
     }
 
     /// One-shot launch camera: GPS inside the selected region zooms to the
@@ -1377,7 +1385,7 @@ extension MapPanelRootView {
             userLocation: application.locationService.currentLocation
         ) {
             viewportRecorder.record(rect)
-            withAnimation { cameraPosition = .rect(rect) }
+            moveCamera(to: .rect(rect))
         } else {
             centerOnUser()
         }
@@ -1434,9 +1442,7 @@ extension MapPanelRootView {
         // fires on settle, so a search run between launch and the first settle would
         // otherwise be scoped to a stale rect.
         viewportRecorder.record(MKMapRect(region))
-        withAnimation {
-            cameraPosition = .region(region)
-        }
+        moveCamera(to: .region(region))
     }
 
     private func zoomInForStops() {
@@ -1455,9 +1461,7 @@ extension MapPanelRootView {
             latitudeDelta: MapViewModel.zoomInForStopsSpan,
             longitudeDelta: MapViewModel.zoomInForStopsSpan
         )
-        withAnimation {
-            cameraPosition = .region(MKCoordinateRegion(center: currentCenter, span: span))
-        }
+        moveCamera(to: .region(MKCoordinateRegion(center: currentCenter, span: span)))
     }
 
     /// The map buttons stay tappable while their own sheet is up, and a second tap
@@ -1479,9 +1483,7 @@ extension MapPanelRootView {
         let region = RentalMapLayer.focusRegion(around: coordinate)
         // Seeded before the animation for the same reason `centerOnUser` does it.
         viewportRecorder.record(MKMapRect(region))
-        withAnimation {
-            cameraPosition = .region(region)
-        }
+        moveCamera(to: .region(region))
     }
 
     /// Same event and values as `MapViewController.presentLayerDetail(for:in:)`, so
@@ -1650,11 +1652,11 @@ extension MapPanelRootView {
             openURL: { url in application.open(url, options: [:], completionHandler: nil) },
             zoomOut: { matches in
                 guard let rect = probeController.zoomOutRect(for: matches, viewportSize: mapSize) else { return }
-                withAnimation { cameraPosition = .rect(rect) }
+                moveCamera(to: .rect(rect))
             },
             panTo: { point in
                 guard let span = visibleRegion?.span else { return }
-                withAnimation { cameraPosition = .region(MKCoordinateRegion(center: point, span: span)) }
+                moveCamera(to: .region(MKCoordinateRegion(center: point, span: span)))
             }
         )
     }

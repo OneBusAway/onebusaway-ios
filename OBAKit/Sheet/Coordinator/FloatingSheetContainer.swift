@@ -211,7 +211,43 @@ private extension View {
             // adapting to a popover — the map panel is map-first, and a
             // popover wouldn't preserve the floating-over-the-map model.
             .presentationCompactAdaptation(.none)
+            .leadingPanelPlacement()
+            .verticalBarDisabled()
             .legacyFloatingCornerRadius()
+    }
+}
+
+// MARK: - Placement and bars
+
+private extension View {
+    /// On iOS 27, puts the panel on the leading edge where there's room for it,
+    /// as Maps does. In regular width a detented `.sheet` is otherwise a form
+    /// sheet: a card floating in the middle of the map, which clips its content
+    /// when collapsed and covers what the rider is looking at when expanded.
+    /// `presentationCompactAdaptation(.none)` doesn't change that. Earlier iPads
+    /// get the classic interface instead; see `MapPanelAvailability`.
+    @ViewBuilder
+    func leadingPanelPlacement() -> some View {
+        if #available(iOS 27.0, *) {
+            self.presentationPlacement(.leading)
+        } else {
+            self
+        }
+    }
+
+    /// Keeps the sheets' bars horizontal on iPhone Duo. The panel's sheets draw
+    /// their own headers, so the vertical bar column a sheet reserves by default
+    /// was an empty strip, and the system Close and mic glyphs moved into it
+    /// beside the header's own. `preferredVerticalBarBehavior` is the UIKit
+    /// equivalent (`SheetControllers.swift`); this is the presentation-level
+    /// SwiftUI one Apple's iPhone Duo guide points sheets to.
+    @ViewBuilder
+    func verticalBarDisabled() -> some View {
+        if #available(iOS 27.1, *) {
+            self.toolbarVerticalBehavior(.disabled)
+        } else {
+            self
+        }
     }
 }
 

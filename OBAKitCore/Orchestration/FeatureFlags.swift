@@ -23,11 +23,15 @@ public enum FeatureFlags {
     /// feature is refined (#1600).
     public static let clustersStopsKey = "OBAClustersStops"
 
-    /// Resolves the map panel flag, defaulting to enabled when the user has
-    /// never touched the toggle. A set value goes through `bool(forKey:)`, so
+    /// Resolves the map panel flag, falling back to `defaultValue` when the user
+    /// has never touched the toggle. A set value goes through `bool(forKey:)`, so
     /// a launch argument's `NO` (a string) opts out as the toggle's `false` does.
-    public static func isMapPanelExperienceEnabled(userDefaults: UserDefaults) -> Bool {
-        guard userDefaults.object(forKey: useMapPanelExperienceKey) != nil else { return true }
+    ///
+    /// `defaultValue` is the device's default: OBAKit passes
+    /// `MapPanelAvailability.isDefault`, which is `false` on iPads before iOS 27,
+    /// where the panel can only be a form sheet.
+    public static func isMapPanelExperienceEnabled(userDefaults: UserDefaults, defaultValue: Bool = true) -> Bool {
+        guard userDefaults.object(forKey: useMapPanelExperienceKey) != nil else { return defaultValue }
         return userDefaults.bool(forKey: useMapPanelExperienceKey)
     }
 

@@ -88,7 +88,7 @@ final class SettingsViewModel {
         highlightsTransferTrip = store.highlightTransferTrip
         showsRegionTimeZone = store.showRegionTimeZone
 
-        usesMapPanelExperience = FeatureFlags.isMapPanelExperienceEnabled(userDefaults: defaults)
+        usesMapPanelExperience = MapPanelAvailability.isEnabled(userDefaults: defaults)
         clustersStops = defaults.bool(forKey: FeatureFlags.clustersStopsKey)
         estimatesVehiclePositions = FeatureFlags.isVehicleEstimationEnabled(userDefaults: defaults)
         showsRawVehicleFix = FeatureFlags.showsRawVehicleFix(userDefaults: defaults)

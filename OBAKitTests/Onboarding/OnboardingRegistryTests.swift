@@ -175,4 +175,24 @@ final class OnboardingRegistryTests {
         let flow = OnboardingRegistry.flow(steps: reversed, environment: newUserEnvironment(), store: store)
         #expect(flow.map(\.id) == [.welcome, .location, .region, .notifications, .done])
     }
+
+    // MARK: - Notification settings timeout
+
+    @Test func `firstResult returns the operation's value when it is fast`() async {
+        let value = await OnboardingEnvironment.firstResult(timeout: .seconds(5), fallback: 0) { 42 }
+        #expect(value == 42)
+    }
+
+    @Test func `firstResult falls back when the operation never finishes`() async {
+        let clock = ContinuousClock()
+        let start = clock.now
+        let value = await OnboardingEnvironment.firstResult(timeout: .milliseconds(100), fallback: 7) {
+            // Stands in for a notification-settings reply that never arrives.
+            try? await Task.sleep(for: .seconds(30))
+            return 42
+        }
+        #expect(value == 7)
+        // Returned on the timeout, without waiting for the operation.
+        #expect(clock.now - start < .seconds(5))
+    }
 }

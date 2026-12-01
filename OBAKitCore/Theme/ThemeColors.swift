@@ -141,7 +141,7 @@ public final class ThemeColors: NSObject, @unchecked Sendable {
         onDemandOutside = UIColor(red: 0x63 / 255.0, green: 0x63 / 255.0, blue: 0x66 / 255.0, alpha: 1.0)
         onDemandOpenGreen = UIColor(red: 0x24 / 255.0, green: 0x8a / 255.0, blue: 0x3d / 255.0, alpha: 1.0)
 
-        departureEarly = palette.red
+        departureEarly = palette.earlyText
         departureEarlyBackground = palette.earlyFill
 
         departureOnTime = palette.onTime
@@ -151,7 +151,7 @@ public final class ThemeColors: NSObject, @unchecked Sendable {
         departureUnknown = palette.label
         departureUnknownBackground = palette.gray
 
-        departureLate = palette.blue
+        departureLate = palette.lateText
         departureLateBackground = palette.lateFill
 
         gray = palette.gray
@@ -189,6 +189,11 @@ public final class ThemeColors: NSObject, @unchecked Sendable {
         let onTimeFill: UIColor
         let earlyFill: UIColor
         let lateFill: UIColor
+        /// Early and late as text. Separate from `red` and `blue`, which also
+        /// draw errors and icons, because systemRed and systemBlue fall short of
+        /// 4.5:1 as small text on light backgrounds.
+        let earlyText: UIColor
+        let lateText: UIColor
         let gray: UIColor
         let yellow: UIColor
         let warningText: UIColor
@@ -218,6 +223,8 @@ public final class ThemeColors: NSObject, @unchecked Sendable {
             onTimeFill: UIColor(red: 0.122, green: 0.478, blue: 0.208, alpha: 1),
             earlyFill: UIColor(red: 0xC4 / 255.0, green: 0x2B / 255.0, blue: 0x23 / 255.0, alpha: 1),
             lateFill: UIColor(red: 0x0B / 255.0, green: 0x65 / 255.0, blue: 0xC2 / 255.0, alpha: 1),
+            earlyText: UIColor(red: 1.000, green: 0.271, blue: 0.227, alpha: 1),
+            lateText: UIColor(red: 0.039, green: 0.518, blue: 1.000, alpha: 1),
             gray: UIColor(red: 0.557, green: 0.557, blue: 0.576, alpha: 1),
             yellow: UIColor(red: 1.000, green: 0.839, blue: 0.039, alpha: 1),
             // systemOrange's dark value: 10:1 on black.
@@ -255,26 +262,30 @@ public final class ThemeColors: NSObject, @unchecked Sendable {
             UIColor(named: "brandAccent", in: bundle, compatibleWith: nil)
         }
 
+        // High-contrast (HC) variants achieve WCAG AAA ≥7:1 on the system background.
+        // Light HC: #A00000 is 8.43:1 on white. Dark HC: #FF7070 is 7.80:1 on black.
+        static let highContrastAwareRed = UIColor { traitCollection in
+            if traitCollection.accessibilityContrast == .high {
+                return traitCollection.userInterfaceStyle == .dark
+                    ? UIColor(red: 1.000, green: 0.439, blue: 0.439, alpha: 1.00) // #FF7070, 7.80:1 on black
+                    : UIColor(red: 0.627, green: 0.000, blue: 0.000, alpha: 1.00) // #A00000, 8.43:1 on white
+            }
+            return .systemRed
+        }
+
+        // HC light: #0040CC is 8.06:1 on white. HC dark: #409CFF is 7.42:1 on black.
+        static let highContrastAwareBlue = UIColor { traitCollection in
+            if traitCollection.accessibilityContrast == .high {
+                return traitCollection.userInterfaceStyle == .dark
+                    ? UIColor(red: 0.251, green: 0.612, blue: 1.000, alpha: 1.00) // #409CFF, 7.42:1 on black
+                    : UIColor(red: 0.000, green: 0.251, blue: 0.800, alpha: 1.00) // #0040CC, 8.06:1 on white
+            }
+            return .systemBlue
+        }
+
         static let system = Palette(
-            // High-contrast (HC) variants achieve WCAG AAA ≥7:1 on the system background.
-            // Light HC: #A00000 is 8.43:1 on white. Dark HC: #FF7070 is 7.80:1 on black.
-            red: UIColor { traitCollection in
-                if traitCollection.accessibilityContrast == .high {
-                    return traitCollection.userInterfaceStyle == .dark
-                        ? UIColor(red: 1.000, green: 0.439, blue: 0.439, alpha: 1.00) // #FF7070, 7.80:1 on black
-                        : UIColor(red: 0.627, green: 0.000, blue: 0.000, alpha: 1.00) // #A00000, 8.43:1 on white
-                }
-                return .systemRed
-            },
-            // HC light: #0040CC is 8.06:1 on white. HC dark: #409CFF is 7.42:1 on black.
-            blue: UIColor { traitCollection in
-                if traitCollection.accessibilityContrast == .high {
-                    return traitCollection.userInterfaceStyle == .dark
-                        ? UIColor(red: 0.251, green: 0.612, blue: 1.000, alpha: 1.00) // #409CFF, 7.42:1 on black
-                        : UIColor(red: 0.000, green: 0.251, blue: 0.800, alpha: 1.00) // #0040CC, 8.06:1 on white
-                }
-                return .systemBlue
-            },
+            red: highContrastAwareRed,
+            blue: highContrastAwareBlue,
             green: .systemGreen,
             // Hex #007300 (red: 0.00, green: 0.45, blue: 0.00) has a 6.1:1 contrast ratio against white in
             // light mode, clearing the WCAG AA minimum of 4.5:1 for normal-size text.
@@ -335,6 +346,26 @@ public final class ThemeColors: NSObject, @unchecked Sendable {
                 } else {
                     return UIColor(red: 0x00 / 255.0, green: 0x66 / 255.0, blue: 0xCC / 255.0, alpha: 1.00) // #0066CC, 5.57:1 under white
                 }
+            },
+            // Light: systemRed is 3.55:1 on white and 3.2:1 on grouped grey, so
+            // light mode uses the `earlyFill` shade, #C92A22: 5.47:1 on white,
+            // 4.9:1 on #F2F2F7. Dark: systemRed (#FF453A) is 6.2:1 on black and
+            // 5.0:1 on #1C1C1E. High contrast keeps the `red` values.
+            earlyText: UIColor { traitCollection in
+                if traitCollection.accessibilityContrast != .high, traitCollection.userInterfaceStyle != .dark {
+                    return UIColor(red: 0xC9 / 255.0, green: 0x2A / 255.0, blue: 0x22 / 255.0, alpha: 1.00) // #C92A22
+                }
+                return Self.highContrastAwareRed.resolvedColor(with: traitCollection)
+            },
+            // Light: systemBlue is 4.0:1 on white and 3.6:1 on grouped grey, so
+            // light mode uses the `lateFill` shade, #0066CC: 5.57:1 on white,
+            // 5.0:1 on #F2F2F7. Dark: systemBlue (#0A84FF) is 5.4:1 on black and
+            // 4.7:1 on #1C1C1E. High contrast keeps the `blue` values.
+            lateText: UIColor { traitCollection in
+                if traitCollection.accessibilityContrast != .high, traitCollection.userInterfaceStyle != .dark {
+                    return UIColor(red: 0x00 / 255.0, green: 0x66 / 255.0, blue: 0xCC / 255.0, alpha: 1.00) // #0066CC
+                }
+                return Self.highContrastAwareBlue.resolvedColor(with: traitCollection)
             },
             gray: .systemGray,
             yellow: .systemYellow,

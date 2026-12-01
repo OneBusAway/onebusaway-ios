@@ -18,10 +18,23 @@ struct CountdownView: View {
     /// "Arrives" / "Departs" under the minutes. Nil on surfaces that are
     /// already one-sided (trip card = arriving, bookmark = departing).
     var caption: String?
+    /// When set, a live departure also shows its early, late or on-time glyph
+    /// while Differentiate Without Color is on, as the stop page's chips do
+    /// (`StatusGlyphLabel`). Without it the minutes' colour is the only sign.
+    /// A scheduled time needs none: `RealtimeGlyph` already draws its clock.
+    var status: DepartureStatus?
+
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     var body: some View {
         VStack(spacing: 1) {
             HStack(alignment: .top, spacing: 2) {
+                if differentiateWithoutColor, let status, status.isRealTime {
+                    Image(systemName: status.glyphName)
+                        .font(emphasized ? .system(.footnote, weight: .bold) : .system(.caption2, weight: .bold))
+                        .foregroundStyle(color)
+                        .padding(.top, emphasized ? 6 : 3)
+                }
                 Text(minutes == 0 ? OBALoc("stop_page.countdown.now", value: "NOW", comment: "Shown in place of the minutes countdown when the vehicle is departing now") : Formatters.shortMinutesText(minutes))
                     .font(emphasized ? .system(.title2, design: .rounded, weight: .heavy) : .system(.callout, design: .rounded, weight: .heavy))
                     .monospacedDigit()
