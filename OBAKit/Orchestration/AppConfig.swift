@@ -75,6 +75,7 @@ public class AppConfig: CoreAppConfig {
     /// - Parameter stopCacheDatabase: The stop cache database, or `nil` for the shared file.
     /// - Parameter savedArrivals: Where bookmarks' departures are saved for offline use, or `nil` for none.
     /// - Parameter retryPolicy: The retry policy for network requests.
+    /// - Parameter regionsFileStorage: Persistence backend for region lists.
     public init(
         regionsBaseURL: URL?,
         apiKey: String,
@@ -93,7 +94,8 @@ public class AppConfig: CoreAppConfig {
         onDemandSupport: OnDemandSupport = .shared,
         stopCacheDatabase: StopCacheDatabase? = nil,
         savedArrivals: SavedArrivalsStore? = nil,
-        retryPolicy: RetryPolicy = .standard
+        retryPolicy: RetryPolicy = .standard,
+        regionsFileStorage: RegionsFileStorageProtocol = RegionsFileStorage()
     ) {
         self.analytics = analytics
         self.launchRouteID = launchRouteID
@@ -113,7 +115,8 @@ public class AppConfig: CoreAppConfig {
             onDemandSupport: onDemandSupport,
             stopCacheDatabase: stopCacheDatabase,
             savedArrivals: savedArrivals,
-            retryPolicy: retryPolicy
+            retryPolicy: retryPolicy,
+            regionsFileStorage: regionsFileStorage
         )
     }
 }

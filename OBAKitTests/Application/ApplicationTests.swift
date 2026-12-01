@@ -511,9 +511,27 @@ final class ApplicationTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         stubRegions(dataLoader: dataLoader)
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+        dataLoader.mock(
+            URLString: "https://api.example.com/api/where/agencies-with-coverage.json",
+            with: Fixtures.loadData(file: "agencies_with_coverage.json")
+        )
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = AppConfig(
+            regionsBaseURL: regionsURL,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            userDefaults: userDefaults,
+            analytics: AnalyticsMock(),
+            queue: queue,
+            locationService: locationService,
+            bundledRegionsFilePath: bundledRegionsPath,
+            regionsAPIPath: regionsAPIPath,
+            dataLoader: dataLoader,
+            stopCacheDatabase: makeStopCacheDatabase(),
+            regionsFileStorage: MockRegionsFileStorage()
+        )
         let app = Application(config: config)
 
         guard let scheme = Bundle.main.extensionURLScheme else {
@@ -529,6 +547,209 @@ final class ApplicationTests: OBATestCase {
         }
     }
 
+    private func agenciesWithCoveragePayload(lat: Double, lon: Double, empty: Bool = false) -> Data {
+        let listJSON = empty ? "[]" : """
+        [
+            {
+                "agencyId": "99",
+                "lat": \(lat),
+                "latSpan": 0.1,
+                "lon": \(lon),
+                "lonSpan": 0.1
+            }
+        ]
+        """
+        let json = """
+        {
+            "code": 200,
+            "currentTime": 1538843577849,
+            "data": {
+                "limitExceeded": false,
+                "list": \(listJSON),
+                "references": {
+                    "agencies": [
+                        {
+                            "disclaimer": "",
+                            "email": "",
+                            "fareUrl": "",
+                            "id": "99",
+                            "lang": "en",
+                            "name": "Custom Test Agency",
+                            "phone": "",
+                            "privateService": false,
+                            "timezone": "Asia/Tokyo",
+                            "url": "https://custom.example.com"
+                        }
+                    ],
+                    "routes": [],
+                    "situations": [],
+                    "stops": [],
+                    "trips": []
+                }
+            },
+            "text": "OK",
+            "version": 2
+        }
+        """
+        return Data(json.utf8)
+    }
+
+    private func makeAddRegionApp(
+        dataLoader: MockDataLoader,
+        fixedRegionName: String? = Fixtures.pugetSoundRegion.name,
+        fileStorage: MockRegionsFileStorage = MockRegionsFileStorage()
+    ) -> Application {
+        let locManager = LocationManagerMock()
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
+        let config = AppConfig(
+            regionsBaseURL: regionsURL,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            userDefaults: userDefaults,
+            analytics: AnalyticsMock(),
+            queue: queue,
+            locationService: locationService,
+            bundledRegionsFilePath: bundledRegionsPath,
+            regionsAPIPath: regionsAPIPath,
+            dataLoader: dataLoader,
+            fixedRegionName: fixedRegionName,
+            stopCacheDatabase: makeStopCacheDatabase(),
+            regionsFileStorage: fileStorage
+        )
+        return Application(config: config)
+    }
+
+    private func makeAddRegionURLData(name: String, regionID: Int, obaURL: URL) -> AddRegionURLData {
+        AddRegionURLData(
+            name: name,
+            regionID: regionID,
+            obaURL: obaURL,
+            otpURL: nil,
+            otpGraphQLURL: nil,
+            supportsOTPGraphQLBikeshare: false,
+            sidecarURL: nil,
+            umamiURL: nil,
+            umamiID: nil
+        )
+    }
+
+    @Test func `addCustomRegion queries the new region obaURL rather than the current apiService`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+
+        let customURL = try #require(URL(string: "https://custom.example.com/"))
+        dataLoader.mock(
+            URLString: "https://custom.example.com/api/where/agencies-with-coverage.json",
+            with: agenciesWithCoveragePayload(lat: 35.6762, lon: 139.6503)
+        )
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+
+        let fileStorage = MockRegionsFileStorage()
+        let app = makeAddRegionApp(dataLoader: dataLoader, fixedRegionName: Fixtures.pugetSoundRegion.name, fileStorage: fileStorage)
+        try #require(app.currentRegion?.regionIdentifier == Fixtures.pugetSoundRegion.regionIdentifier)
+        try #require(app.apiService != nil)
+
+        dataLoader.resetRecordedRequestURLs()
+
+        let regionData = makeAddRegionURLData(name: "Tokyo Custom", regionID: 777, obaURL: customURL)
+        try await app.addCustomRegion(from: regionData)
+
+        #expect(dataLoader.recordedRequestURLs.contains {
+            $0.host == "custom.example.com" && $0.path == "/api/where/agencies-with-coverage.json"
+        })
+        #expect(!dataLoader.recordedRequestURLs.contains {
+            $0.host == Fixtures.pugetSoundRegion.OBABaseURL.host && $0.path == "/api/where/agencies-with-coverage.json"
+        })
+
+        let added = try #require(app.currentRegion)
+        #expect(added.regionIdentifier == 777)
+        #expect(added.name == "Tokyo Custom")
+        #expect(added.OBABaseURL == customURL)
+        #expect(abs(added.centerCoordinate.latitude - 35.6762) < 0.1)
+        #expect(abs(added.centerCoordinate.longitude - 139.6503) < 0.1)
+        #expect(app.apiService?.baseURL == customURL)
+        #expect(fileStorage.storedCustomRegions.contains { $0.regionIdentifier == 777 })
+        #expect(!app.regionsService.automaticallySelectRegion)
+    }
+
+    @Test func `addCustomRegion succeeds when no region is currently selected and apiService is nil`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+
+        let soloURL = try #require(URL(string: "https://solo.example.com"))
+        dataLoader.mock(
+            URLString: "https://solo.example.com/api/where/agencies-with-coverage.json",
+            with: agenciesWithCoveragePayload(lat: 45.5152, lon: -122.6784)
+        )
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+
+        let fileStorage = MockRegionsFileStorage()
+        let app = makeAddRegionApp(dataLoader: dataLoader, fixedRegionName: nil, fileStorage: fileStorage)
+        try #require(app.currentRegion == nil)
+        try #require(app.apiService == nil)
+
+        let regionData = makeAddRegionURLData(name: "Portland Custom", regionID: 888, obaURL: soloURL)
+        try await app.addCustomRegion(from: regionData)
+
+        let added = try #require(app.currentRegion)
+        #expect(added.regionIdentifier == 888)
+        #expect(added.name == "Portland Custom")
+        #expect(added.OBABaseURL == soloURL)
+        #expect(abs(added.centerCoordinate.latitude - 45.5152) < 0.1)
+        #expect(abs(added.centerCoordinate.longitude - (-122.6784)) < 0.1)
+        #expect(app.apiService?.baseURL == soloURL)
+        #expect(fileStorage.storedCustomRegions.contains { $0.regionIdentifier == 888 })
+    }
+
+    @Test func `addCustomRegion throws and leaves current region unchanged when target server fails`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+
+        let fileStorage = MockRegionsFileStorage()
+        let app = makeAddRegionApp(dataLoader: dataLoader, fixedRegionName: Fixtures.pugetSoundRegion.name, fileStorage: fileStorage)
+        try #require(app.apiService != nil)
+
+        let brokenURL = try #require(URL(string: "https://broken.example.com/"))
+        let regionData = makeAddRegionURLData(name: "Broken", regionID: 999, obaURL: brokenURL)
+
+        await #expect(throws: (any Error).self) {
+            try await app.addCustomRegion(from: regionData)
+        }
+
+        #expect(dataLoader.recordedRequestURLs.contains {
+            $0.host == "broken.example.com" && $0.path == "/api/where/agencies-with-coverage.json"
+        })
+        #expect(app.currentRegion?.regionIdentifier == Fixtures.pugetSoundRegion.regionIdentifier)
+        #expect(fileStorage.storedCustomRegions.isEmpty)
+    }
+
+    @Test func `addCustomRegion throws when target server returns no agencies`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+
+        let emptyURL = try #require(URL(string: "https://empty.example.com/"))
+        dataLoader.mock(
+            URLString: "https://empty.example.com/api/where/agencies-with-coverage.json",
+            with: agenciesWithCoveragePayload(lat: 0, lon: 0, empty: true)
+        )
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+
+        let fileStorage = MockRegionsFileStorage()
+        let app = makeAddRegionApp(dataLoader: dataLoader, fixedRegionName: Fixtures.pugetSoundRegion.name, fileStorage: fileStorage)
+
+        let regionData = makeAddRegionURLData(name: "Empty", regionID: 998, obaURL: emptyURL)
+
+        await #expect(throws: (any Error).self) {
+            try await app.addCustomRegion(from: regionData)
+        }
+
+        #expect(app.currentRegion?.regionIdentifier == Fixtures.pugetSoundRegion.regionIdentifier)
+        #expect(fileStorage.storedCustomRegions.isEmpty)
+    }
 
     @Test func `Application url scheme view stop with no root yet is stashed and accepted`() async {
         let dataLoader = MockDataLoader(testName: name)
