@@ -44,6 +44,21 @@ public protocol RegionsServiceDelegate {
 /// Manages the app's list of `Region`s, including list updates, and which `Region` the user is currently located in.
 @MainActor
 public class RegionsService: NSObject, LocationServiceDelegate {
+
+    /// Fallback API settings used by `fetchAgenciesWithCoverage(baseURL:)` when
+    /// `apiService` is `nil` (for example, when `regionsBaseURL` is not configured).
+    public struct CustomRegionProbeConfiguration: Sendable {
+        public let apiKey: String
+        public let appVersion: String
+        public let dataLoader: URLDataLoader
+
+        public init(apiKey: String, appVersion: String, dataLoader: URLDataLoader) {
+            self.apiKey = apiKey
+            self.appVersion = appVersion
+            self.dataLoader = dataLoader
+        }
+    }
+
     private let apiService: RegionsAPIService?
     private let locationService: LocationService
     private let userDefaults: UserDefaults
@@ -53,6 +68,7 @@ public class RegionsService: NSObject, LocationServiceDelegate {
     private let fileStorage: RegionsFileStorageProtocol
     private let fixedRegionName: String?
     private let fixedRegionOBABaseURL: URL?
+    private let customRegionProbeConfiguration: CustomRegionProbeConfiguration?
 
     /// In-memory cache for custom regions. Loaded lazily and invalidated whenever a custom region is added or deleted.
     /// Access must be performed under `customRegionsCacheLock` to prevent data races between
@@ -71,7 +87,10 @@ public class RegionsService: NSObject, LocationServiceDelegate {
     ///   - delegate: A delegate object for callbacks.
     ///   - fixedRegionName: A region name from `OBAKitConfig` to auto-select, bypassing the region picker.
     ///   - fixedRegionOBABaseURL: A fallback OBA base URL used when `fixedRegionName` doesn't match any known region.
-    public init(apiService: RegionsAPIService?, locationService: LocationService, userDefaults: UserDefaults, bundledRegionsFilePath: String, apiPath: String?, fileStorage: RegionsFileStorageProtocol = RegionsFileStorage(), delegate: RegionsServiceDelegate? = nil, fixedRegionName: String? = nil, fixedRegionOBABaseURL: URL? = nil) {
+    ///   - customRegionProbeConfiguration: Fallback API key, app version, and data loader used by
+    ///     `fetchAgenciesWithCoverage(baseURL:)` when `apiService` is `nil`. Hosts where `regionsBaseURL`
+    ///     can be `nil` must pass this; otherwise coverage probes fall back to `URLSession.shared` with no API key.
+    public init(apiService: RegionsAPIService?, locationService: LocationService, userDefaults: UserDefaults, bundledRegionsFilePath: String, apiPath: String?, fileStorage: RegionsFileStorageProtocol = RegionsFileStorage(), delegate: RegionsServiceDelegate? = nil, fixedRegionName: String? = nil, fixedRegionOBABaseURL: URL? = nil, customRegionProbeConfiguration: CustomRegionProbeConfiguration? = nil) {
         self.apiService = apiService
         self.locationService = locationService
         self.userDefaults = userDefaults
@@ -81,6 +100,7 @@ public class RegionsService: NSObject, LocationServiceDelegate {
 
         self.fixedRegionName = fixedRegionName
         self.fixedRegionOBABaseURL = fixedRegionOBABaseURL
+        self.customRegionProbeConfiguration = customRegionProbeConfiguration
 
         self.userDefaults.register(defaults: [
             RegionsService.automaticallySelectRegionUserDefaultsKey: true,
@@ -106,9 +126,7 @@ public class RegionsService: NSObject, LocationServiceDelegate {
         // A saved successful list may predate dropped-region tracking.
         clearedRetiredRegionIdentifierOnInit = clearRetiredRegionFallback()
 
-        if let delegate = delegate {
-            addDelegate(delegate)
-        }
+        if let delegate { addDelegate(delegate) }
 
         let autoSelectRegion = userDefaults.bool(forKey: RegionsService.automaticallySelectRegionUserDefaultsKey) || currentRegion == nil
         let autoSelectionRegions = self.autoSelectionRegions
@@ -423,16 +441,44 @@ public class RegionsService: NSObject, LocationServiceDelegate {
     /// Use this to verify that `baseURL` points at a working OneBusAway server before
     /// saving a custom region for it.
     public func fetchAgenciesWithCoverage(baseURL: URL) async throws -> [AgencyWithCoverage] {
-        let configuration: APIServiceConfiguration
-        if let existing = apiService?.configuration {
-            configuration = APIServiceConfiguration(baseURL: baseURL, apiKey: existing.apiKey, uuid: existing.uuid, appVersion: existing.appVersion, regionIdentifier: nil)
-        }
-        else {
-            configuration = APIServiceConfiguration(baseURL: baseURL, uuid: UUID().uuidString, regionIdentifier: nil)
+        try await makeCoverageService(baseURL: baseURL).getAgenciesWithCoverage().list
+    }
+
+    /// Builds the `RESTAPIService` used to probe a candidate custom region server.
+    ///
+    /// Precedence: `apiService` (preserves existing behavior when a regions server is
+    /// configured) → `customRegionProbeConfiguration` (supplies app credentials and
+    /// loader when `regionsBaseURL` is `nil`) → legacy unauthenticated fallback.
+    func makeCoverageService(baseURL: URL) -> RESTAPIService {
+        if let existing = apiService {
+            let config = existing.configuration
+            let configuration = APIServiceConfiguration(
+                baseURL: baseURL,
+                apiKey: config.apiKey,
+                uuid: config.uuid,
+                appVersion: config.appVersion,
+                regionIdentifier: nil
+            )
+            return RESTAPIService(configuration, dataLoader: existing.dataLoader)
         }
 
-        let service = RESTAPIService(configuration, dataLoader: apiService?.dataLoader ?? URLSession.shared)
-        return try await service.getAgenciesWithCoverage().list
+        if let probe = customRegionProbeConfiguration {
+            let configuration = APIServiceConfiguration(
+                baseURL: baseURL,
+                apiKey: probe.apiKey,
+                uuid: UserUUID.value(in: userDefaults),
+                appVersion: probe.appVersion,
+                regionIdentifier: nil
+            )
+            return RESTAPIService(configuration, dataLoader: probe.dataLoader)
+        }
+
+        let configuration = APIServiceConfiguration(
+            baseURL: baseURL,
+            uuid: UserUUID.value(in: userDefaults),
+            regionIdentifier: nil
+        )
+        return RESTAPIService(configuration, dataLoader: URLSession.shared)
     }
 
     // MARK: - Region Data Storage — UserDefaults Keys

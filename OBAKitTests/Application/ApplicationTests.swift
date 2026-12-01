@@ -751,6 +751,54 @@ final class ApplicationTests: OBATestCase {
         #expect(fileStorage.storedCustomRegions.isEmpty)
     }
 
+    @Test func `addCustomRegion carries the app API key and uses configured dataLoader when regionsBaseURL is nil`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let customURL = try #require(URL(string: "https://custom-no-regions.invalid/"))
+        dataLoader.mock(
+            URLString: "https://custom-no-regions.invalid/api/where/agencies-with-coverage.json",
+            with: agenciesWithCoveragePayload(lat: 47.6062, lon: -122.3321)
+        )
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+
+        let fileStorage = MockRegionsFileStorage()
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: LocationManagerMock())
+        let config = AppConfig(
+            regionsBaseURL: nil,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            userDefaults: userDefaults,
+            analytics: AnalyticsMock(),
+            queue: queue,
+            locationService: locationService,
+            bundledRegionsFilePath: bundledRegionsPath,
+            regionsAPIPath: nil,
+            dataLoader: dataLoader,
+            fixedRegionName: nil,
+            stopCacheDatabase: makeStopCacheDatabase(),
+            regionsFileStorage: fileStorage
+        )
+        let app = Application(config: config)
+        let expectedUUID = app.userUUID
+
+        let regionData = makeAddRegionURLData(name: "Standalone Custom", regionID: 889, obaURL: customURL)
+        try await app.addCustomRegion(from: regionData)
+
+        let requestURL = try #require(dataLoader.recordedRequestURLs.first {
+            $0.host == "custom-no-regions.invalid" && $0.path == "/api/where/agencies-with-coverage.json"
+        })
+        let queryItems = URLComponents(url: requestURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let queryByName = Dictionary(uniqueKeysWithValues: queryItems.map { ($0.name, $0.value) })
+        #expect(queryByName["key"] == apiKey)
+        #expect(queryByName["app_ver"] == appVersion)
+        #expect(queryByName["app_uid"] == expectedUUID)
+        #expect(queryByName["version"] == "2")
+
+        let added = try #require(app.currentRegion)
+        #expect(added.regionIdentifier == 889)
+        #expect(added.OBABaseURL == customURL)
+        #expect(fileStorage.storedCustomRegions.contains { $0.regionIdentifier == 889 })
+    }
+
     @Test func `Application url scheme view stop with no root yet is stashed and accepted`() async {
         let dataLoader = MockDataLoader(testName: name)
         stubRegions(dataLoader: dataLoader)

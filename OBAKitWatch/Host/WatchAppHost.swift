@@ -78,7 +78,12 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate, RegionsServi
             locationService: locationService,
             userDefaults: userDefaults,
             bundledRegionsFilePath: bundledRegionsFilePath,
-            apiPath: regionsAPIPath
+            apiPath: regionsAPIPath,
+            customRegionProbeConfiguration: RegionsService.CustomRegionProbeConfiguration(
+                apiKey: apiKey,
+                appVersion: appVersion,
+                dataLoader: dataLoader
+            )
         )
         self.regionsService = regionsService
 
