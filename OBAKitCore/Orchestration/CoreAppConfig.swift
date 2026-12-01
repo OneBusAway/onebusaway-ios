@@ -56,6 +56,10 @@ open class CoreAppConfig: NSObject {
     /// The network retry policy for transient errors on idempotent REST requests.
     public let retryPolicy: RetryPolicy
 
+    /// Persistence backend for default and custom regions. Injectable so tests never
+    /// share the on-disk regions directory.
+    public let regionsFileStorage: RegionsFileStorageProtocol
+
     /// Convenience initializer that pulls from the host application's main `Bundle`.
     /// - Parameter appBundle: The application `Bundle` from which initialization properties will be extracted.
     /// - Parameter userDefaults: The user defaults object.
@@ -98,6 +102,7 @@ open class CoreAppConfig: NSObject {
     /// - Parameter stopCacheDatabase: The stop cache database, or `nil` for the shared file.
     /// - Parameter savedArrivals: Where bookmarks' departures are saved for offline use, or `nil` for none.
     /// - Parameter retryPolicy: The retry policy for network requests.
+    /// - Parameter regionsFileStorage: Persistence backend for region lists.
     public init(
         regionsBaseURL: URL?,
         apiKey: String,
@@ -114,7 +119,8 @@ open class CoreAppConfig: NSObject {
         onDemandSupport: OnDemandSupport = .shared,
         stopCacheDatabase: StopCacheDatabase? = nil,
         savedArrivals: SavedArrivalsStore? = nil,
-        retryPolicy: RetryPolicy = .standard
+        retryPolicy: RetryPolicy = .standard,
+        regionsFileStorage: RegionsFileStorageProtocol = RegionsFileStorage()
     ) {
         self.regionsBaseURL = regionsBaseURL
         self.apiKey = apiKey
@@ -132,5 +138,6 @@ open class CoreAppConfig: NSObject {
         self.stopCacheDatabase = stopCacheDatabase
         self.savedArrivals = savedArrivals
         self.retryPolicy = retryPolicy
+        self.regionsFileStorage = regionsFileStorage
     }
 }
