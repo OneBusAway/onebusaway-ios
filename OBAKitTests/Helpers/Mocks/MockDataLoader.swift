@@ -18,10 +18,19 @@ import OBAKitCore
 /// LiveActivityRegistryTests). With it, the same mistake is a build error.
 typealias MockDataLoaderMatcher = @Sendable (URLRequest) -> Bool
 
+/// Error thrown by `MockDataLoader` when configured with a throwing unmatched-request
+/// handler instead of terminating the process with `fatalError`.
+nonisolated struct UnmatchedMockRequestError: Error, Sendable, CustomStringConvertible {
+    let request: URLRequest
+    let diagnostic: String
+
+    var description: String { diagnostic }
+}
+
 // `nonisolated`: built and matched from `URLDataLoader`'s nonisolated methods,
 // which run on whatever task the app's background work happens to be on. The
 // test target defaults to main-actor isolation, which would be wrong here.
-nonisolated struct MockDataResponse {
+nonisolated struct MockDataResponse: @unchecked Sendable {
     let data: Data?
     let urlResponse: URLResponse?
     let error: Error?
@@ -29,6 +38,23 @@ nonisolated struct MockDataResponse {
     /// The server never answers: `data(for:)` suspends until the caller's task
     /// is cancelled, like a request that hangs before its timeout.
     var hangs: Bool = false
+    /// Optional human-readable description shown in unmatched-request diagnostics.
+    var label: String?
+    /// Optional expected URL used for query diffing and diagnostic summaries.
+    var expectedURL: URL?
+
+    var diagnosticDescription: String {
+        switch (label, expectedURL) {
+        case let (label?, url?):
+            return "\(label) (\(url.absoluteString))"
+        case let (label?, nil):
+            return label
+        case let (nil, url?):
+            return url.absoluteString
+        case (nil, nil):
+            return "<custom matcher>"
+        }
+    }
 }
 
 // @unchecked Sendable: all mutable state is guarded by the locks below.
@@ -68,10 +94,30 @@ nonisolated class MockDataLoader: NSObject, URLDataLoader, @unchecked Sendable {
         recordedRequestURLsLock.withLock { _recordedRequests.removeAll() }
     }
 
+    typealias UnmatchedRequestHandler = @Sendable (URLRequest, String) throws -> Void
+
+    /// Default unmatched-request handler that throws `UnmatchedMockRequestError`
+    /// with the formatted diagnostic instead of crashing the test process.
+    static let throwOnUnmatchedRequest: UnmatchedRequestHandler = { request, diagnostic in
+        throw UnmatchedMockRequestError(request: request, diagnostic: diagnostic)
+    }
+
     let testName: String
 
-    init(testName: String) {
+    private let unmatchedRequestHandlerLock = NSLock()
+    private var _onUnmatchedRequest: UnmatchedRequestHandler?
+
+    /// Optional hook invoked when `data(for:)` receives an unmocked request.
+    /// When `nil` (the default), `MockDataLoader` calls `fatalError` with the
+    /// structured diagnostic so unexpected network requests fail CI loudly.
+    var onUnmatchedRequest: UnmatchedRequestHandler? {
+        get { unmatchedRequestHandlerLock.withLock { _onUnmatchedRequest } }
+        set { unmatchedRequestHandlerLock.withLock { _onUnmatchedRequest = newValue } }
+    }
+
+    init(testName: String, onUnmatchedRequest: UnmatchedRequestHandler? = nil) {
         self.testName = testName
+        self._onUnmatchedRequest = onUnmatchedRequest
     }
 
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
@@ -96,7 +142,12 @@ nonisolated class MockDataLoader: NSObject, URLDataLoader, @unchecked Sendable {
 
         recordRequest(request)
         guard let response = matchResponse(to: request) else {
-            fatalError("\(testName): Missing response to URL: \(request.url!)")
+            let diagnostic = unmatchedRequestDiagnostic(for: request)
+            if let handler = onUnmatchedRequest {
+                try handler(request, diagnostic)
+                throw UnmatchedMockRequestError(request: request, diagnostic: diagnostic)
+            }
+            fatalError(diagnostic)
         }
 
         if response.hangs {
@@ -113,12 +164,14 @@ nonisolated class MockDataLoader: NSObject, URLDataLoader, @unchecked Sendable {
             throw error
         }
 
+        let requestURLDescription = request.url?.absoluteString ?? "<nil URL>"
+
         guard let data = response.data else {
-            fatalError("\(testName): Missing data to URL: \(request.url!))")
+            fatalError("\(testName): Missing data to URL: \(requestURLDescription)")
         }
 
         guard let urlResponse = response.urlResponse else {
-            fatalError("\(testName): Missing urlResponse to URL: \(request.url!))")
+            fatalError("\(testName): Missing urlResponse to URL: \(requestURLDescription)")
         }
 
         return (data, urlResponse)
@@ -128,31 +181,89 @@ nonisolated class MockDataLoader: NSObject, URLDataLoader, @unchecked Sendable {
 
     func matchResponse(to request: URLRequest) -> MockDataResponse? {
         let responses = mockResponsesLock.withLock { mockResponses }
-        for r in responses {
-            if r.matcher(request) {
-                return r
-            }
-        }
-
-        return nil
+        return responses.first { $0.matcher(request) }
     }
 
-    func mock(data: Data, statusCode: Int = 200, contentType: String = "application/json", matcher: @escaping MockDataLoaderMatcher) {
+    func mock(
+        data: Data,
+        statusCode: Int = 200,
+        contentType: String = "application/json",
+        label: String? = nil,
+        matcher: @escaping MockDataLoaderMatcher
+    ) {
         let urlResponse = buildURLResponse(URL: URL(string: "https://mockdataloader.example.com")!, statusCode: statusCode, contentLength: data.count, contentType: contentType)
-        let mockResponse = MockDataResponse(data: data, urlResponse: urlResponse, error: nil, matcher: matcher)
+        let mockResponse = MockDataResponse(data: data, urlResponse: urlResponse, error: nil, matcher: matcher, label: label)
         mock(response: mockResponse)
     }
 
-    func mock(URLString: String, with data: Data) {
-        mock(url: URL(string: URLString)!, with: data)
+    func mock(
+        URLString: String,
+        with data: Data,
+        headers: [String: String] = [:],
+        matchQueryParameters: Bool = false,
+        label: String? = nil
+    ) {
+        mock(
+            url: URL(string: URLString)!,
+            with: data,
+            headers: headers,
+            matchQueryParameters: matchQueryParameters,
+            label: label
+        )
     }
 
-    func mock(url: URL, with data: Data, headers: [String: String] = [:]) {
+    func mock(
+        url: URL,
+        with data: Data,
+        headers: [String: String] = [:],
+        matchQueryParameters: Bool = false,
+        label: String? = nil
+    ) {
         let urlResponse = buildURLResponse(URL: url, statusCode: 200, contentLength: data.count, headers: headers)
-        let mockResponse = MockDataResponse(data: data, urlResponse: urlResponse, error: nil) {
-            let requestURL = $0.url!
-            return requestURL.host == url.host && requestURL.path == url.path
-        }
+        let mockResponse = MockDataResponse(
+            data: data,
+            urlResponse: urlResponse,
+            error: nil,
+            matcher: { request in
+                Self.matches(request, expectedURL: url, matchQueryParameters: matchQueryParameters)
+            },
+            label: label,
+            expectedURL: url
+        )
+        mock(response: mockResponse)
+    }
+
+    func mock(
+        url: URL,
+        queryItems: [URLQueryItem],
+        with data: Data,
+        statusCode: Int = 200,
+        contentType: String = "application/json",
+        headers: [String: String] = [:],
+        label: String? = nil
+    ) {
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let mergedItems = (components?.queryItems ?? []) + queryItems
+        components?.queryItems = mergedItems.isEmpty ? nil : mergedItems
+        let expectedURL = components?.url ?? url
+
+        let urlResponse = buildURLResponse(
+            URL: expectedURL,
+            statusCode: statusCode,
+            contentLength: data.count,
+            contentType: contentType,
+            headers: headers
+        )
+        let mockResponse = MockDataResponse(
+            data: data,
+            urlResponse: urlResponse,
+            error: nil,
+            matcher: { request in
+                Self.matches(request, expectedURL: expectedURL, matchQueryParameters: true)
+            },
+            label: label,
+            expectedURL: expectedURL
+        )
         mock(response: mockResponse)
     }
 
@@ -162,8 +273,37 @@ nonisolated class MockDataLoader: NSObject, URLDataLoader, @unchecked Sendable {
 
     /// Registers a request the mock never answers. `data(for:)` suspends until
     /// the caller cancels, like a download that hangs until its timeout.
-    func mock(hangs matcher: @escaping MockDataLoaderMatcher) {
-        mock(response: MockDataResponse(data: nil, urlResponse: nil, error: nil, matcher: matcher, hangs: true))
+    func mock(hangs matcher: @escaping MockDataLoaderMatcher, label: String? = nil) {
+        mock(response: MockDataResponse(data: nil, urlResponse: nil, error: nil, matcher: matcher, hangs: true, label: label))
+    }
+
+    static func matches(_ request: URLRequest, expectedURL: URL, matchQueryParameters: Bool) -> Bool {
+        guard let requestURL = request.url else { return false }
+        guard requestURL.host?.lowercased() == expectedURL.host?.lowercased(),
+              requestURL.path == expectedURL.path else {
+            return false
+        }
+        guard matchQueryParameters else { return true }
+        return normalizedQueryItems(from: requestURL) == normalizedQueryItems(from: expectedURL)
+    }
+
+    private static func normalizedQueryItems(from url: URL) -> [URLQueryItem] {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        return items.sorted { lhs, rhs in
+            if lhs.name != rhs.name {
+                return lhs.name < rhs.name
+            }
+            switch (lhs.value, rhs.value) {
+            case (nil, .some):
+                return true
+            case (.some, nil):
+                return false
+            case (nil, nil):
+                return false
+            case let (l?, r?):
+                return l < r
+            }
+        }
     }
 
     func removeMappedResponses() {
@@ -198,6 +338,175 @@ nonisolated class MockDataLoader: NSObject, URLDataLoader, @unchecked Sendable {
         }
 
         return HTTPURLResponse(url: URL, statusCode: statusCode, httpVersion: "2", headerFields: headerFields)!
+    }
+
+    // MARK: - Diagnostics
+
+    /// Builds a structured diagnostic report for an unhandled request, including
+    /// URL components, query parameter diffs against same-path stubs, nearest
+    /// registered stubs, and recent recorded request history.
+    func unmatchedRequestDiagnostic(for request: URLRequest) -> String {
+        let responses = mockResponsesLock.withLock { mockResponses }
+        let recorded = recordedRequestURLsLock.withLock { _recordedRequests }
+
+        let method = request.httpMethod ?? "GET"
+        let urlString = request.url?.absoluteString ?? "<nil URL>"
+        var lines = [
+            "[\(testName)] Unmocked request: \(method) \(urlString)",
+            formatComponentsLine(for: request.url)
+        ]
+
+        let mismatchLines = formatQueryMismatchSection(for: request.url, responses: responses)
+        if !mismatchLines.isEmpty {
+            lines.append(contentsOf: mismatchLines)
+        }
+
+        lines.append(contentsOf: formatNearestStubsSection(for: request.url, responses: responses))
+        lines.append(contentsOf: formatRecentRequestsSection(from: recorded))
+        return lines.joined(separator: "\n")
+    }
+
+    private func formatComponentsLine(for url: URL?) -> String {
+        guard let url, let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return "Components: <unavailable>"
+        }
+        let scheme = components.scheme ?? "(none)"
+        let host = components.host ?? "(none)"
+        let path = components.path.isEmpty ? "(empty)" : components.path
+        let query = components.query ?? "(none)"
+        return "Components: scheme=\(scheme), host=\(host), path=\(path), query=\(query)"
+    }
+
+    private func formatQueryMismatchSection(for requestURL: URL?, responses: [MockDataResponse]) -> [String] {
+        guard let requestURL else { return [] }
+        let sameEndpointStubs = responses.filter { stub in
+            guard let expectedURL = stub.expectedURL else { return false }
+            return expectedURL.host?.lowercased() == requestURL.host?.lowercased()
+                && expectedURL.path == requestURL.path
+        }
+        guard !sameEndpointStubs.isEmpty else { return [] }
+
+        var lines = ["Query parameter mismatches (same host & path):"]
+        for stub in sameEndpointStubs {
+            guard let expectedURL = stub.expectedURL else { continue }
+            lines.append("  - Stub: \(stub.diagnosticDescription)")
+            let diffs = Self.queryParameterDiffs(expectedURL: expectedURL, actualURL: requestURL)
+            if diffs.isEmpty {
+                lines.append("      no query parameter differences (matcher rejected request)")
+            } else {
+                lines.append(contentsOf: diffs.map { "      \($0)" })
+            }
+        }
+        return lines
+    }
+
+    private func formatNearestStubsSection(for requestURL: URL?, responses: [MockDataResponse]) -> [String] {
+        guard !responses.isEmpty else {
+            return ["Registered stubs (0): (none)"]
+        }
+
+        let ranked = responses.enumerated().sorted { lhs, rhs in
+            let leftScore = Self.stubSimilarityScore(expectedURL: lhs.element.expectedURL, to: requestURL)
+            let rightScore = Self.stubSimilarityScore(expectedURL: rhs.element.expectedURL, to: requestURL)
+            if leftScore != rightScore {
+                return leftScore > rightScore
+            }
+            return lhs.offset < rhs.offset
+        }
+
+        let maxDisplayed = 10
+        var lines = ["Registered stubs (\(responses.count)):"]
+        for (index, entry) in ranked.prefix(maxDisplayed).enumerated() {
+            lines.append("  \(index + 1). \(entry.element.diagnosticDescription)")
+        }
+        if ranked.count > maxDisplayed {
+            lines.append("  ... and \(ranked.count - maxDisplayed) more")
+        }
+        return lines
+    }
+
+    private func formatRecentRequestsSection(from recorded: [URLRequest]) -> [String] {
+        guard !recorded.isEmpty else {
+            return ["Recent recorded requests (0): (none)"]
+        }
+
+        let recent = Array(recorded.suffix(10))
+        var lines = ["Recent recorded requests (\(recorded.count) total, showing last \(recent.count)):"]
+        for (index, req) in recent.enumerated() {
+            let method = req.httpMethod ?? "GET"
+            let url = req.url?.absoluteString ?? "<nil URL>"
+            lines.append("  \(index + 1). \(method) \(url)")
+        }
+        return lines
+    }
+
+    private static func queryParameterDiffs(expectedURL: URL, actualURL: URL) -> [String] {
+        let expectedByName = groupedQueryValues(from: expectedURL)
+        let actualByName = groupedQueryValues(from: actualURL)
+        let allNames = Set(expectedByName.keys).union(actualByName.keys).sorted()
+
+        var missing = [String]()
+        var extra = [String]()
+        var differing = [String]()
+
+        for name in allNames {
+            let expectedValues = expectedByName[name]
+            let actualValues = actualByName[name]
+
+            switch (expectedValues, actualValues) {
+            case let (exp?, nil):
+                missing.append(exp.map { "\(name)=\($0 ?? "<nil>")" }.joined(separator: ", "))
+            case let (nil, act?):
+                extra.append(act.map { "\(name)=\($0 ?? "<nil>")" }.joined(separator: ", "))
+            case let (exp?, act?):
+                if sortOptionalStrings(exp) != sortOptionalStrings(act) {
+                    let expDesc = exp.map { $0 ?? "<nil>" }.joined(separator: ", ")
+                    let actDesc = act.map { $0 ?? "<nil>" }.joined(separator: ", ")
+                    differing.append("\(name) (expected: \(expDesc), got: \(actDesc))")
+                }
+            case (nil, nil):
+                break
+            }
+        }
+
+        var result = [String]()
+        if !missing.isEmpty { result.append("missing: \(missing.joined(separator: ", "))") }
+        if !extra.isEmpty { result.append("extra: \(extra.joined(separator: ", "))") }
+        if !differing.isEmpty { result.append("differing: \(differing.joined(separator: ", "))") }
+        return result
+    }
+
+    private static func groupedQueryValues(from url: URL) -> [String: [String?]] {
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        var grouped = [String: [String?]]()
+        for item in items {
+            grouped[item.name, default: []].append(item.value)
+        }
+        return grouped
+    }
+
+    private static func sortOptionalStrings(_ values: [String?]) -> [String] {
+        values.map { $0 ?? "\u{0}" }.sorted()
+    }
+
+    private static func stubSimilarityScore(expectedURL: URL?, to requestURL: URL?) -> Int {
+        guard let expectedURL, let requestURL else { return 0 }
+        var score = 0
+        if expectedURL.host?.lowercased() == requestURL.host?.lowercased() {
+            score += 4
+        }
+        if expectedURL.path == requestURL.path {
+            score += 4
+        } else {
+            let expectedParts = expectedURL.pathComponents
+            let actualParts = requestURL.pathComponents
+            let sharedPrefix = zip(expectedParts, actualParts).prefix(while: { $0 == $1 }).count
+            score += min(sharedPrefix, 3)
+        }
+        if expectedURL.scheme?.lowercased() == requestURL.scheme?.lowercased() {
+            score += 1
+        }
+        return score
     }
 
     // MARK: - Description
