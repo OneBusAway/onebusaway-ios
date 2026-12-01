@@ -113,11 +113,11 @@ final class NextDeparturesLoaderTests: OBATestCase {
     private func addCapitolHillBookmark(regionIdentifier: Int? = nil) throws -> Bookmark {
         let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: galerFixture).arrivalsAndDepartures
         let arrivalDeparture = try #require(arrivals.first { $0.tripHeadsign == capitolHill })
-        let bookmark = Bookmark(
+        let bookmark = try #require(Bookmark(
             name: "10 to Capitol Hill",
             regionIdentifier: regionIdentifier ?? Fixtures.pugetSoundRegion.regionIdentifier,
             arrivalDeparture: arrivalDeparture
-        )
+        ))
         UserDefaultsStore(userDefaults: userDefaults).add(bookmark)
         return bookmark
     }

@@ -77,11 +77,11 @@ final class LiveActivityShortcutDrainTests: OBATestCase {
         )
         let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
         let regionID = app.regionsService.currentRegion?.regionIdentifier ?? pugetSoundRegionIdentifier
-        let bookmark = Bookmark(
+        let bookmark = try #require(Bookmark(
             name: "Route 49",
             regionIdentifier: regionID,
             arrivalDeparture: arrivalDep
-        )
+        ))
         app.userDataStore.add(bookmark, to: nil)
 
         dataLoader.mock(data: Fixtures.loadData(file: "arrivals_and_departures_empty.json")) { request in
