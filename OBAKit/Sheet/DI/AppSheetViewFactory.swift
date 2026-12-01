@@ -307,6 +307,9 @@ final class AppSheetViewFactory {
                 presenter.onShowTripPlannerInSheet = { [coordinator = self.coordinator] action, stop, mode in
                     coordinator.open(.tripPlanner(action.request(stop: stop, mode: mode)), from: .stopDetails(stopID: stopID))
                 }
+                presenter.onModalDismiss = {
+                    StopPageViewController.postModalDismissedAnnouncement()
+                }
                 return presenter
             },
             feedback: DataLoadFeedbackGenerator(application: self.application),
