@@ -39,3 +39,12 @@
 
 /* App Intents: name of the bookmark type the control's picker lists. */
 "control_bookmark_entity.type_name" = "Segnalibro";
+
+/* App Intents: name of the Live Activity action that refreshes arrivals. */
+"refresh_live_activity_intent.title" = "Aggiorna attività in tempo reale";
+
+/* App Intents: name of the Live Activity action that ends and dismisses the Live Activity. */
+"end_live_activity_intent.title" = "Termina attività in tempo reale";
+
+/* App Intents: parameter title for the Live Activity identifier. */
+"live_activity_intent.activity_id_parameter_title" = "ID attività";

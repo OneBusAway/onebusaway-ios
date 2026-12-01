@@ -39,3 +39,12 @@
 
 /* App Intents: name of the bookmark type the control's picker lists. */
 "control_bookmark_entity.type_name" = "书签";
+
+/* App Intents: name of the Live Activity action that refreshes arrivals. */
+"refresh_live_activity_intent.title" = "刷新实时活动";
+
+/* App Intents: name of the Live Activity action that ends and dismisses the Live Activity. */
+"end_live_activity_intent.title" = "结束实时活动";
+
+/* App Intents: parameter title for the Live Activity identifier. */
+"live_activity_intent.activity_id_parameter_title" = "活动 ID";
