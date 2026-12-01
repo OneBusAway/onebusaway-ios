@@ -79,7 +79,10 @@ public class TripStopTime: NSObject, Decodable, HasReferences {
     }
 
     public func loadReferences(_ references: References, regionIdentifier: Int?) {
-        stop = references.stopWithID(stopID)!
+        // `stop` is an implicitly-unwrapped optional, so an API payload whose
+        // references omit it must leave it nil rather than trap here. Consumers
+        // coalesce it; `TripStopListEntry.stopName` and `stopCoordinate` do the same.
+        stop = references.stopWithID(stopID)
         self.regionIdentifier = regionIdentifier
     }
 }

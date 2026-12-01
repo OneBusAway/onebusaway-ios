@@ -304,7 +304,10 @@ class DestinationStopPickerController: UIViewController, AppContext, OBAListView
             return []
         }
 
-        let items: [AnyOBAListViewItem] = stopTimes.map { stopTime in
+        // A stop time whose stop reference did not resolve has no name and no
+        // destination to offer, so it is left out rather than trapping on it.
+        let items: [AnyOBAListViewItem] = stopTimes.compactMap { stopTime in
+            guard let stopName = stopTime.stop?.name else { return nil }
             let timeString = application.formatters.timeFormatter.string(from: stopTime.arrivalDate)
 
             let action: OBAListViewAction<OBAListRowView.ValueViewModel> = { [weak self] _ in
@@ -313,7 +316,7 @@ class DestinationStopPickerController: UIViewController, AppContext, OBAListView
             }
 
             return OBAListRowView.ValueViewModel(
-                title: stopTime.stop.name,
+                title: stopName,
                 subtitle: timeString,
                 accessoryType: .disclosureIndicator,
                 onSelectAction: action

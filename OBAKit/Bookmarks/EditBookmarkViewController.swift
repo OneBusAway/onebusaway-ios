@@ -140,6 +140,15 @@ class EditBookmarkViewController: UIHostingController<EditBookmarkView>, Destina
             alert.addAction(UIAlertAction(title: Strings.ok, style: .default, handler: nil))
             present(alert, animated: true, completion: nil)
 
+        case .stopUnavailable:
+            let alert = UIAlertController(
+                title: OBALoc("edit_bookmark_controller.stop_error.title", value: "Unable to Save", comment: "Title of an alert shown when a bookmark cannot be saved because the arrival's stop is unavailable."),
+                message: OBALoc("edit_bookmark_controller.stop_error.body", value: "The stop for this trip is not available. Please try again.", comment: "Body of an alert shown when a bookmark cannot be saved because the arrival's stop reference did not resolve."),
+                preferredStyle: .alert
+            )
+            alert.addAction(UIAlertAction(title: Strings.ok, style: .default, handler: nil))
+            present(alert, animated: true, completion: nil)
+
         case .readyToSaveNew(let bookmark):
             viewModel.persistNew(bookmark, name: rawName, isFavorite: isFavorite, to: selectedGroupID)
             notifyEdited(bookmark, true)

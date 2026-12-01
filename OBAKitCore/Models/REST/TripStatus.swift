@@ -304,8 +304,11 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
     }
 
     public func loadReferences(_ references: References, regionIdentifier: Int?) {
-        activeTrip = references.tripWithID(activeTripID)!
-        closestStop = references.stopWithID(closestStopID)!
+        // `activeTrip` and `closestStop` are implicitly-unwrapped optionals, so an
+        // API payload whose references omit either one must leave it nil rather
+        // than trap here. Consumers coalesce them.
+        activeTrip = references.tripWithID(activeTripID)
+        closestStop = references.stopWithID(closestStopID)
         nextStop = references.stopWithID(nextStopID)
         serviceAlerts = references.serviceAlertsWithIDs(situationIDs)
         self.regionIdentifier = regionIdentifier

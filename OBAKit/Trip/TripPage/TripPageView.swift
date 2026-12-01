@@ -132,7 +132,7 @@ struct TripPageView: View {
 
     private var convertible: TripConvertible { viewModel.tripConvertible }
     private var departure: ArrivalDeparture? { convertible.arrivalDeparture }
-    private var route: Route? { convertible.trip.route }
+    private var route: Route? { convertible.trip?.route }
 
     private var routeColor: Color {
         Color(uiColor: route?.color ?? ThemeColors.shared.brand)
@@ -249,12 +249,12 @@ struct TripPageView: View {
         TripCardView(
             departure: activeDeparture,
             routeShortName: route?.shortName ?? "",
-            headsign: departure?.tripHeadsign ?? convertible.trip.headsign ?? route?.shortName ?? "",
+            headsign: departure?.tripHeadsign ?? convertible.trip?.headsign ?? route?.shortName ?? "",
             routeColor: routeColor,
             routeTextColor: route?.textColor.map { Color(uiColor: $0) },
             provenance: TripProvenanceLine.text(
                 routeName: route?.longName,
-                tripLabel: TripProvenanceLine.tripLabel(shortName: convertible.trip.shortName),
+                tripLabel: TripProvenanceLine.tripLabel(shortName: convertible.trip?.shortName),
                 vehicleLabel: vehicleLabel,
                 freshness: freshness
             )

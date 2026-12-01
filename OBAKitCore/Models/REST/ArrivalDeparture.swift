@@ -256,10 +256,14 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
     // MARK: - HasReferences
 
     public func loadReferences(_ references: References, regionIdentifier: Int?) {
-        route = references.routeWithID(routeID)!
+        // `route`, `stop`, and `trip` are implicitly-unwrapped optionals, so an API
+        // payload whose references omit any of them must leave it nil rather than
+        // trap here. Consumers coalesce them; see `routeShortName`,
+        // `routeLongName`, and `tripHeadsign` below.
+        route = references.routeWithID(routeID)
         serviceAlerts = references.serviceAlertsWithIDs(situationIDs)
-        stop = references.stopWithID(stopID)!
-        trip = references.tripWithID(tripID)!
+        stop = references.stopWithID(stopID)
+        trip = references.tripWithID(tripID)
         tripStatus?.loadReferences(references, regionIdentifier: regionIdentifier)
         self.regionIdentifier = regionIdentifier
     }
@@ -276,17 +280,17 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
 
     /// Provides the best available trip headsign.
     public var tripHeadsign: String? {
-        return _tripHeadsign ?? trip.headsign
+        return _tripHeadsign ?? trip?.headsign
     }
 
     /// Provides the best available long name for this route.
     public var routeLongName: String? {
-        return _routeLongName ?? route.longName
+        return _routeLongName ?? route?.longName
     }
 
     /// Provides the best available short name for this route.
     public var routeShortName: String {
-        return _routeShortName ?? route.shortName
+        return _routeShortName ?? route?.shortName ?? ""
     }
 
     /// Provides the best available name for this route.

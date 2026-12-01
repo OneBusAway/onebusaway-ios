@@ -482,4 +482,25 @@ final class ArrivalDepartureTests: OBATestCase {
         #expect(departure.deviationFromScheduleInMinutes == 3)
         #expect(departure.scheduleStatus == .delayed)
     }
+    // MARK: - Unresolved References
+
+    /// Loading references that omit the route, stop, and trip must leave them nil
+    /// instead of trapping, and the name/headsign helpers must not trap either.
+    @Test func `Loading references without route, stop, or trip leaves them unresolved`() throws {
+        let arrival = try Fixtures.arrivalDeparture()
+
+        let references = try Fixtures.dictionaryToModel(type: References.self, dictionary: [:])
+        arrival.loadReferences(references, regionIdentifier: nil)
+
+        #expect(arrival.route == nil)
+        #expect(arrival.stop == nil)
+        #expect(arrival.trip == nil)
+
+        // The computed names read through the same references; they degrade
+        // instead of trapping.
+        #expect(arrival.routeShortName == "")
+        #expect(arrival.routeLongName == nil)
+        #expect(arrival.tripHeadsign == nil)
+    }
+
 }

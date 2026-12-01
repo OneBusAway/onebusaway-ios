@@ -292,9 +292,10 @@ class TripViewModel: ObservableObject {
 
     private func fetchTripDetails(cachePolicy: URLRequest.CachePolicy) async throws -> (TripDetails?, ServerClockSample?) {
         guard let apiService = application.apiService else { return (nil, nil) }
+        guard let trip = tripConvertible.trip else { return (nil, nil) }
 
         let response = try await apiService.getTrip(
-            tripID: tripConvertible.trip.id,
+            tripID: trip.id,
             vehicleID: tripConvertible.vehicleID,
             serviceDate: tripConvertible.serviceDate,
             cachePolicy: cachePolicy
@@ -308,7 +309,7 @@ class TripViewModel: ObservableObject {
 
         // No shape ID means the agency doesn't publish shape data for this trip.
         // Degrade quietly: the trip map simply draws no route line.
-        guard let shapeID = tripConvertible.trip.shapeID, !shapeID.isEmpty else { return nil }
+        guard let trip = tripConvertible.trip, let shapeID = trip.shapeID, !shapeID.isEmpty else { return nil }
 
         let response = try await apiService.getShape(id: shapeID)
         return Polyline(encodedPolyline: response.entry.points).coordinates

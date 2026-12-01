@@ -462,9 +462,9 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
 
         mapFocus.apply(
             TripMapFocus.Content(
-                tripID: convertible.trip.id,
-                routeColor: convertible.trip.route?.color ?? ThemeColors.shared.brand,
-                routeType: convertible.trip.route?.routeType ?? .unknown,
+                tripID: convertible.tripID,
+                routeColor: convertible.trip?.route?.color ?? ThemeColors.shared.brand,
+                routeType: convertible.trip?.route?.routeType ?? .unknown,
                 shape: shape ?? [],
                 // No status means no reported progress, so the whole shape draws
                 // as ahead rather than the map inventing a split point.
@@ -661,9 +661,10 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
 
     /// Building the draft: prefer `ArrivalDeparture` fields (stop-level context) when a departure
     /// is loaded, falling back to trip-level data from `TripConvertible` otherwise.
-    private func makeGhostBusReportDraft() -> GhostBusReportDraft {
+    /// Returns nil when there is no departure and the trip reference did not
+    /// resolve: without a trip there is no trip ID or route to report.
+    private func makeGhostBusReportDraft() -> GhostBusReportDraft? {
         let convertible = viewModel.tripConvertible
-        let trip = convertible.trip
 
         var draft: GhostBusReportDraft
         if let departure {
@@ -682,6 +683,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
             // vehicleStatus, or tripDetails is set, so `serviceDate` always has a
             // non-departure source to resolve from here. Without a departure there is
             // no stop-level context.
+            guard let trip = convertible.trip else { return nil }
             draft = GhostBusReportDraft(tripID: trip.id, serviceDate: convertible.serviceDate)
             draft.routeID = trip.routeID
             draft.vehicleID = convertible.vehicleID
@@ -690,11 +692,11 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     }
 
     private func showGhostBusReport() {
+        guard let draft = makeGhostBusReportDraft() else { return }
         let trip = viewModel.tripConvertible.trip
-        let draft = makeGhostBusReportDraft()
 
         let context = GhostBusReportContext(
-            routeAndHeadsign: [departure?.routeShortName ?? trip.route?.shortName, departure?.tripHeadsign ?? trip.headsign]
+            routeAndHeadsign: [departure?.routeShortName ?? trip?.route?.shortName, departure?.tripHeadsign ?? trip?.headsign]
                 .compactMap { $0 }
                 .joined(separator: " — "),
             stopName: departure?.stop.name,

@@ -55,6 +55,7 @@ enum BookmarkSource {
 /// `(bookmark, isNew)` pair can never disagree (#1145).
 enum SaveOutcome {
     case regionUnavailable
+    case stopUnavailable
     case readyToSaveNew(Bookmark)
     case readyToSaveExisting(Bookmark)
     case duplicateRequiresConfirmation(Bookmark)
@@ -215,7 +216,8 @@ final class EditBookmarkViewModel {
             case .stop(let stop):
                 bookmark = Bookmark(name: resolvedName, regionIdentifier: region.regionIdentifier, stop: stop)
             case .arrivalDeparture(let ad):
-                bookmark = Bookmark(name: resolvedName, regionIdentifier: region.regionIdentifier, arrivalDeparture: ad, stop: ad.stop, destinationStop: destinationStop)
+                guard let stop = ad.stop else { return .stopUnavailable }
+                bookmark = Bookmark(name: resolvedName, regionIdentifier: region.regionIdentifier, arrivalDeparture: ad, stop: stop, destinationStop: destinationStop)
             }
             if application.userDataStore.checkForDuplicates(bookmark: bookmark) {
                 return .duplicateRequiresConfirmation(bookmark)

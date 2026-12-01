@@ -111,4 +111,33 @@ final class TripDetailsTests: OBATestCase {
             #expect(stopTime.regionIdentifier == 42)
         }
     }
+    // MARK: - Unresolved References
+
+    /// Loading references that omit the trip must leave it nil instead of
+    /// trapping, and the stop times' stops must stay nil too.
+    @Test func `Loading references without the trip leaves it unresolved`() throws {
+        let details = try Fixtures.dictionaryToModel(
+            type: TripDetails.self,
+            dictionary: [
+                "tripId": "missing_trip",
+                "serviceDate": 1_700_000_000,
+                "schedule": [
+                    "timeZone": "America/Los_Angeles",
+                    "stopTimes": [[
+                        "arrivalTime": 3600,
+                        "departureTime": 3660,
+                        "stopId": "missing_stop"
+                    ]]
+                ],
+                "situationIds": []
+            ]
+        )
+
+        let references = try Fixtures.dictionaryToModel(type: References.self, dictionary: [:])
+        details.loadReferences(references, regionIdentifier: nil)
+
+        #expect(details.trip == nil)
+        #expect(details.stopTimes.first?.stop == nil)
+    }
+
 }
