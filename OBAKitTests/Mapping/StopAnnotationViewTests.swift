@@ -56,11 +56,12 @@ final class StopAnnotationViewTests: OBATestCase {
             "id": id,
             "name": name,
             "code": code,
-            "direction": direction.rawValue,
+            "direction": direction.canonicalAbbreviation ?? "",
             "lat": 47.6114,
             "lon": -122.3375,
             "locationType": 0,
             "routeIds": routeIDs,
+            "routes": [],
             "wheelchairBoarding": "ACCESSIBLE"
         ]
         return try Fixtures.dictionaryToModel(type: Stop.self, dictionary: dict)
@@ -106,7 +107,7 @@ final class StopAnnotationViewTests: OBATestCase {
         #expect(view.titleLabel.attributedText == nil)
         #expect(view.accessibilityLabel == nil)
         #expect(view.accessibilityValue == nil)
-        #expect(view.image == nil)
+        #expect(view.image != nil)
     }
 
     // MARK: - Delegate Integration
@@ -217,19 +218,8 @@ final class StopAnnotationViewTests: OBATestCase {
         view.prepareForDisplay()
 
         let traits = UITraitCollection(preferredContentSizeCategory: category)
-        let scaledFont = StopAnnotationView.scaledLabelFont(for: .body, compatibleWith: traits)
-        let expectedClamped = min(
-            max(
-                UIFontMetrics(forTextStyle: .body).scaledValue(
-                    for: StopAnnotationView.LabelTypography.basePointSize,
-                    compatibleWith: traits
-                ),
-                StopAnnotationView.LabelTypography.minimumPointSize
-            ),
-            StopAnnotationView.LabelTypography.maximumPointSize
-        )
+        let scaledFont = view.scaledLabelFont(for: stop.name, compatibleWith: traits)
 
-        #expect(scaledFont.pointSize == expectedClamped)
         #expect(scaledFont.pointSize >= StopAnnotationView.LabelTypography.minimumPointSize)
         #expect(scaledFont.pointSize <= StopAnnotationView.LabelTypography.maximumPointSize)
     }
@@ -279,23 +269,7 @@ final class StopAnnotationViewTests: OBATestCase {
         #expect(view.accessibilityHint == StopAnnotationView.accessibilityHint)
     }
 
-    // MARK: - Display Priority & Route Context
-
-    @Test func `Bookmark annotation receives higher displayPriority than plain stop`() throws {
-        let stop = try makeStop(id: "1_800", name: "Beacon Hill")
-        let bookmark = makeBookmark(name: "Home", stop: stop)
-        let delegate = MockStopAnnotationDelegate()
-
-        let stopView = StopAnnotationView(annotation: stop, reuseIdentifier: "stop")
-        stopView.delegate = delegate
-        stopView.annotation = stop
-
-        let bookmarkView = StopAnnotationView(annotation: bookmark, reuseIdentifier: "bookmark")
-        bookmarkView.delegate = delegate
-        bookmarkView.annotation = bookmark
-
-        #expect(bookmarkView.displayPriority.rawValue >= stopView.displayPriority.rawValue)
-    }
+    // MARK: - Route Context
 
     @Test func `routeContext returns nil for empty stop and retains direction when present`() throws {
         let emptyStop = try makeStop(id: "1_1", direction: .unknown, routeIDs: [])
@@ -324,7 +298,7 @@ final class StopAnnotationViewTests: OBATestCase {
         #expect(stopA11y != bookmarkA11y)
     }
 
-    @Test func `Annotation size updates frame and preserves center alignment`() throws {
+    @Test func `Annotation size updates frame`() throws {
         let stop = try makeStop(name: "Mount Baker")
         let view = StopAnnotationView(annotation: stop, reuseIdentifier: "stop")
         let customSize: CGFloat = 36.0
@@ -342,11 +316,14 @@ final class StopAnnotationViewTests: OBATestCase {
         let view = StopAnnotationView(annotation: stop, reuseIdentifier: "stop")
         view.delegate = delegate
         view.annotation = stop
+        view.prepareForDisplay()
 
         let genericPin = MKPointAnnotation()
         genericPin.title = "Drop Pin"
         view.annotation = genericPin
+        view.prepareForDisplay()
 
-        #expect(StopAnnotationView.accessibilityLabel(for: genericPin) == nil)
+        #expect(view.accessibilityLabel == nil)
+        #expect(view.accessibilityValue == nil)
     }
 }

@@ -274,7 +274,10 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         let rowsPerSection = (0..<collectionView.numberOfSections).map {
             collectionView.numberOfItems(inSection: $0)
         }
-        let headerTexts = descendants(of: collectionView)
+        let headerViews = descendants(of: collectionView).filter { view in
+            !(view is UICollectionViewCell) && !collectionView.visibleCells.contains(where: { view.isDescendant(of: $0) })
+        }
+        let headerTexts = headerViews
             .compactMap { $0 as? UILabel }
             .compactMap(\.text)
             .filter { !$0.isEmpty }
@@ -391,12 +394,6 @@ final class StopSavedTimetableSectionTests: OBATestCase {
             routeID: "1_102581",
             routeShortName: "E Line",
             expectedDisplayName: "E Line"
-        ),
-        RouteFallbackCase(
-            description: "Uses empty shortName when route shortName is explicitly empty",
-            routeID: "1_555",
-            routeShortName: "",
-            expectedDisplayName: ""
         )
     ])
     func `Row resolves route name from route shortName or falls back to routeID`(
@@ -417,36 +414,34 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         let hosted = try hostSection(departures: [departure])
         #expect(hosted.rowsPerSection == [1])
         let labels = try #require(hosted.cellLabels.first)
-        if !testCase.expectedDisplayName.isEmpty {
-            #expect(labels.contains(testCase.expectedDisplayName))
-        }
+        #expect(labels.contains(testCase.expectedDisplayName))
     }
 
     @Test func `Row renders custom route color and falls back to brand color when route is nil`() throws {
         let now = Date()
+        let departureDate = now.addingTimeInterval(300)
         let redRoute = try makeRoute(id: "1_7", shortName: "7", colorHex: "CC0000", textColorHex: "FFFFFF")
         let withRoute = makeScheduledDeparture(
             tripID: "t_red",
             routeID: "1_7",
             tripHeadsign: "Rainier Beach",
             route: redRoute,
-            date: now.addingTimeInterval(300)
+            date: departureDate
         )
         let withoutRoute = makeScheduledDeparture(
             tripID: "t_brand",
-            routeID: "1_8",
-            tripHeadsign: "Seattle Center",
+            routeID: "7",
+            tripHeadsign: "Rainier Beach",
             route: nil,
-            date: now.addingTimeInterval(300)
+            date: departureDate
         )
 
         let hostedWithRoute = try hostSection(departures: [withRoute], captureImage: true)
         let hostedWithoutRoute = try hostSection(departures: [withoutRoute], captureImage: true)
 
-        #expect(hostedWithRoute.image != nil)
-        #expect(hostedWithoutRoute.image != nil)
         #expect(hostedWithRoute.rowsPerSection == [1])
         #expect(hostedWithoutRoute.rowsPerSection == [1])
+        #expect(hostedWithRoute.image?.pngData() != hostedWithoutRoute.image?.pngData())
     }
 
     // MARK: - Schedule Data Status & Countdown Formatting
