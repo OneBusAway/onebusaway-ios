@@ -54,7 +54,20 @@ final class TripPageAlarmTests: OBATestCase {
         app.pushService = PushService(serviceProvider: MockPushServiceProvider(), delegate: app)
         app.regionsService.currentRegion = Fixtures.pugetSoundRegion
 
-        let page = try TripPageFixture.makeOnScreenPage(application: app)
+        // `makeOnScreenPage`'s fixture has 2018 departures; `alarmBuilder(_:alarmCreated:)`
+        // copies `arrivalDeparture.arrivalDepartureDate` into the alarm's `tripDate`, and
+        // `render()` then prunes expired alarms. Build a future-dated page (and hand the
+        // same departure to `AlarmBuilder`) so the alarm survives `deleteExpiredAlarms()`.
+        let stopArrivals = try Fixtures.loadRESTAPIPayload(
+            type: StopArrivals.self,
+            fileName: "arrivals-and-departures-for-stop-1_10914.json"
+        )
+        let baseDeparture = try #require(stopArrivals.arrivalsAndDepartures.first)
+        let page = TripPageViewController(
+            application: app,
+            arrivalDeparture: Self.futureDeparture(from: baseDeparture),
+            originTitle: TripPageFixture.originTitle
+        )
         let departure = try #require(page.viewModel.tripConvertible.arrivalDeparture)
 
         let window = UIWindow(windowScene: try testWindowScene())
@@ -65,6 +78,50 @@ final class TripPageAlarmTests: OBATestCase {
         self.window = window
 
         return (app, page, departure)
+    }
+
+    /// `ArrivalDeparture`'s scheduled/predicted times are immutable, so produce a
+    /// shifted copy whose `arrivalDepartureDate` is in the future. `render()`
+    /// reaches `lookUpAlarm()` → `deleteExpiredAlarms()`, which drops alarms whose
+    /// `tripDate` (set from `arrivalDepartureDate`) is before now. The shifted
+    /// `scheduled*`/`predicted*` times are moved by the same `offset`; everything
+    /// else — including loaded `route`/`stop`/`trip` references — is preserved.
+    private static func futureDeparture(from base: ArrivalDeparture, secondsFromNow: TimeInterval = 900) -> ArrivalDeparture {
+        let offset = Date().timeIntervalSince(base.scheduledDeparture) + secondsFromNow
+        return ArrivalDeparture(
+            arrivalEnabled: base.arrivalEnabled,
+            blockTripSequence: base.blockTripSequence,
+            departureEnabled: base.departureEnabled,
+            distanceFromStop: base.distanceFromStop,
+            frequency: base.frequency,
+            lastUpdated: base.lastUpdated,
+            numberOfStopsAway: base.numberOfStopsAway,
+            predicted: base.predicted,
+            predictedArrival: base.predictedArrival?.addingTimeInterval(offset),
+            predictedDeparture: base.predictedDeparture?.addingTimeInterval(offset),
+            routeID: base.routeID,
+            route: base.route,
+            routeLongName: base._routeLongName,
+            routeShortName: base._routeShortName,
+            scheduledArrival: base.scheduledArrival.addingTimeInterval(offset),
+            scheduledDeparture: base.scheduledDeparture.addingTimeInterval(offset),
+            serviceDate: base.serviceDate,
+            situationIDs: base.situationIDs,
+            serviceAlerts: base.serviceAlerts,
+            status: base.status,
+            stopID: base.stopID,
+            stop: base.stop,
+            stopSequence: base.stopSequence,
+            totalStopsInTrip: base.totalStopsInTrip,
+            tripHeadsign: base._tripHeadsign,
+            tripID: base.tripID,
+            trip: base.trip,
+            tripStatus: base.tripStatus,
+            vehicleID: base.vehicleID,
+            regionIdentifier: base.regionIdentifier,
+            occupancyStatus: base.occupancyStatus,
+            historicalOccupancyStatus: base.historicalOccupancyStatus
+        )
     }
 
     private func showBulletin(_ builder: AlarmBuilder, above page: TripPageViewController) async {

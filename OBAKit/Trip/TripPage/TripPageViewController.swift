@@ -858,7 +858,9 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         if alarmBuilder.trackOnLockScreen {
             // Wait until the alarm bulletin finishes dismissing before starting the
             // Live Activity, because a failed request presents an error alert on
-            // `self` that UIKit drops if the bulletin is still presented.
+            // `self` that UIKit drops if the bulletin is still presented. The
+            // activity now starts after the bulletin goes away, not immediately;
+            // `self` is weak, so if it's released in that window no activity starts.
             Task { @MainActor [weak self] in
                 await alarmBuilder.waitForBulletinDismissal()
                 self?.startLiveActivity()
