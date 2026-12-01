@@ -132,7 +132,9 @@ struct TripPageView: View {
 
     private var convertible: TripConvertible { viewModel.tripConvertible }
     private var departure: ArrivalDeparture? { convertible.arrivalDeparture }
-    private var route: Route? { convertible.trip?.route }
+    /// The trip's route when it resolved, else the departure's own route, so
+    /// an unresolved trip does not blank the card's number and colour.
+    private var route: Route? { convertible.trip?.route ?? departure?.route }
 
     private var routeColor: Color {
         Color(uiColor: route?.color ?? ThemeColors.shared.brand)

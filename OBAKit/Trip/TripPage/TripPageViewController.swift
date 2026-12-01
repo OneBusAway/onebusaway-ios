@@ -699,7 +699,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
             routeAndHeadsign: [departure?.routeShortName ?? trip?.route?.shortName, departure?.tripHeadsign ?? trip?.headsign]
                 .compactMap { $0 }
                 .joined(separator: " — "),
-            stopName: departure?.stop.name,
+            stopName: departure?.stop?.name,
             scheduledTimeText: GhostBusReportContext.scheduledTimeText(from: draft.scheduledArrivalAt, formatters: application.formatters),
             vehicleID: draft.vehicleID
         )
@@ -887,7 +887,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
             routeShortName: departure.routeShortName,
             routeHeadsign: departure.tripHeadsign ?? "",
             stopID: departure.stopID,
-            routeColorHex: departure.route.color?.toHex(),
+            routeColorHex: departure.route?.color?.toHex(),
             regionID: application.currentRegion?.regionIdentifier ?? 0,
             tripID: departure.tripID
         )

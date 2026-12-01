@@ -231,6 +231,23 @@ final class EditBookmarkViewModelTests: OBATestCase {
         #expect(vm.name == "My commute")
     }
 
+    /// Choosing a destination with an unresolved boarding stop falls back to
+    /// the plain route-and-headsign name instead of trapping on the stop.
+    @Test @MainActor
+    func `Choosing a destination with an unresolved boarding stop keeps the plain default name`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let arrival = try Fixtures.arrivalDeparture()
+        let emptyReferences = try Fixtures.dictionaryToModel(type: References.self, dictionary: [:])
+        arrival.loadReferences(emptyReferences, regionIdentifier: nil)
+        #expect(arrival.stop == nil)
+
+        let vm = EditBookmarkViewModel(application: app, source: .arrivalDeparture(arrival), bookmark: nil)
+
+        vm.setDestination(try makeStop())
+
+        #expect(vm.name == arrival.routeAndHeadsign)
+    }
+
     @Test @MainActor
     func `Saving a new trip bookmark includes the chosen destination`() throws {
         let app = createApplication(dataLoader: MockDataLoader(testName: name))

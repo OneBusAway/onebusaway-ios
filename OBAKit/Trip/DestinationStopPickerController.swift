@@ -207,7 +207,11 @@ class DestinationStopPickerController: UIViewController, AppContext, OBAListView
         }
 
         let forwardStops = Array(allStopTimes.suffix(from: allStopTimes.index(after: boardingSequence)))
-        state = forwardStops.isEmpty ? .empty : .data(forwardStops)
+        // A stop time whose stop reference did not resolve has no name to offer,
+        // so it is left out before choosing the state — otherwise the list can
+        // end up in `.data` with nothing to show and no empty-state escape.
+        let resolvedStops = forwardStops.filter { $0.stop?.name != nil }
+        state = resolvedStops.isEmpty ? .empty : .data(resolvedStops)
     }
 
     // MARK: - Actions
