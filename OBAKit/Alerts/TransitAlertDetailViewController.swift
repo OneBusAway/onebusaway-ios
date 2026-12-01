@@ -87,7 +87,7 @@ class TransitAlertDetailViewController: UIViewController, WKScriptMessageHandler
     private lazy var webView: DocumentWebView = {
         let configuration = WKWebViewConfiguration()
         let userContentController = WKUserContentController()
-        userContentController.add(self, name: DocumentWebView.actionButtonHandlerName)
+        userContentController.add(WeakScriptMessageHandler(self), name: DocumentWebView.actionButtonHandlerName)
         configuration.userContentController = userContentController
 
         let view = DocumentWebView(frame: view.bounds, configuration: configuration)
@@ -134,6 +134,22 @@ class TransitAlertDetailViewController: UIViewController, WKScriptMessageHandler
         decisionHandler(.cancel)
     }
 
+    // MARK: - Script message handler
+
+    /// `WKUserContentController` retains its `WKScriptMessageHandler` strongly;
+    /// forward through a weak target so it never retains this controller.
+    private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
+        weak var target: WKScriptMessageHandler?
+
+        init(_ target: WKScriptMessageHandler) {
+            self.target = target
+        }
+
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            target?.userContentController(userContentController, didReceive: message)
+        }
+    }
+
     // MARK: - Close
 
     private lazy var closeButton: UIButton = {
@@ -146,7 +162,10 @@ class TransitAlertDetailViewController: UIViewController, WKScriptMessageHandler
     @objc func close() {
         if let onClose {
             onClose()
-        } else if let navController = self.navigationController, navController.topViewController != self {
+        } else if let navController = self.navigationController,
+                  navController.topViewController == self,
+                  navController.viewControllers.count > 1 {
+            // Pushed onto an existing navigation stack: pop, don't dismiss.
             navController.popViewController(animated: true)
         } else {
             self.dismiss(animated: true, completion: nil)
