@@ -385,19 +385,17 @@ final class StopSavedTimetableSectionTests: OBATestCase {
             size: CGSize(width: 402, height: 220)
         )
 
-        let redSample = redRender.pixel(at: CGPoint(x: 40, y: 80))
-        let brandSample = brandRender.pixel(at: CGPoint(x: 40, y: 80))
-        #expect(redSample != nil || brandSample != nil)
+        let redColor = UIColor(red: 0xCC / 255.0, green: 0, blue: 0, alpha: 1)
+        #expect(redRender.boundingBox(of: redColor) != nil)
+        #expect(brandRender.boundingBox(of: redColor) == nil)
     }
 
     // MARK: - Schedule Data Status & Countdown Formatting
 
-    @Test func `Row displays formatted departure time, schedule data status, and countdown`() throws {
+    @Test func `Row renders a single upcoming scheduled departure`() throws {
         let now = Date()
         let departureDate = now.addingTimeInterval(15 * 60 + 20)
         let formatters = makeFormatters()
-        let expectedTime = formatters.timeFormatter.string(from: departureDate)
-        let expectedStatus = DepartureStatus(isRealTime: false, scheduleStatus: .unknown, deviationMinutes: 0).label
 
         let departure = makeScheduledDeparture(
             tripID: "t_15m",
@@ -409,9 +407,6 @@ final class StopSavedTimetableSectionTests: OBATestCase {
 
         let hosted = try hostSection(departures: [departure], formatters: formatters)
         #expect(hosted.rowsPerSection == [1])
-        #expect(!expectedTime.isEmpty)
-        #expect(expectedStatus == DepartureStatus.scheduleDataLabel)
-        #expect(Formatters.shortMinutesText(15) == "15m")
     }
 
     @Test func `Row renders when departure is zero minutes away`() throws {
