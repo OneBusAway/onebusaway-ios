@@ -639,6 +639,16 @@ final class UserDefaultsStore_BookmarksTests: OBATestCase {
         #expect(found.map(\.name) == ["Home"])
     }
 
+    @Test func `Find bookmarks matching finds custom bookmark names`() {
+        let regionID = Fixtures.pugetSoundRegion.regionIdentifier
+        userDefaultsStore.add(Bookmark(name: "Home", regionIdentifier: regionID, stop: stops[0]))
+        userDefaultsStore.add(Bookmark(name: "Work", regionIdentifier: regionID, stop: stops[2]))
+
+        #expect(userDefaultsStore.findBookmarks(matching: " \n WORK  ").map(\.name) == ["Work"])
+        #expect(userDefaultsStore.findBookmarks(matching: "ho").map(\.name) == ["Home"])
+        #expect(userDefaultsStore.findBookmarks(matching: "   ").isEmpty)
+    }
+
     @Test func `Find bookmarks in a region leaves out other regions and nil`() {
         let puget = Fixtures.pugetSoundRegion
         let tampa = Fixtures.tampaRegion
