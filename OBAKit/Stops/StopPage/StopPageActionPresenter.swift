@@ -617,6 +617,9 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
     func startLiveActivity(for departure: ArrivalDeparture, viewModel: StopViewModel) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 
+        // Keep the raw short name, not `routeDisplayName`: it's the identity that
+        // bookmark starts, arrival matching and the OBACloud push registration
+        // all compare against, and a bookmark can't derive the display name.
         let staticData = TripAttributes.StaticData(
             routeShortName: departure.routeShortName,
             routeHeadsign: departure.tripHeadsign ?? "",
