@@ -13,10 +13,13 @@ import OBAKitCore
 
 /// A UIHostingController wrapper for ScheduleForRouteView
 @MainActor
-class ScheduleForRouteViewController: UIHostingController<ScheduleForRouteView> {
+class ScheduleForRouteViewController: UIHostingController<ScheduleForRouteView>, ModalDismissNotifying {
 
     /// The route ID displayed by this controller.
     let routeID: RouteID
+
+    /// Invoked once after this modally presented controller finishes dismissing.
+    var onModalDismiss: (() -> Void)?
 
     /// Creates a new ScheduleForRouteViewController
     /// - Parameters:
@@ -34,17 +37,28 @@ class ScheduleForRouteViewController: UIHostingController<ScheduleForRouteView> 
     required init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isBeingDismissed, let onModalDismiss {
+            self.onModalDismiss = nil
+            onModalDismiss()
+        }
+    }
 }
 
 /// A UIHostingController wrapper for ScheduleForStopView
 @MainActor
-class ScheduleForStopViewController: UIHostingController<ScheduleForStopView> {
+class ScheduleForStopViewController: UIHostingController<ScheduleForStopView>, ModalDismissNotifying {
 
     /// The stop ID displayed by this controller.
     let stopID: StopID
 
     /// The route ID optionally pre-selected by this controller.
     let routeID: RouteID?
+
+    /// Invoked once after this modally presented controller finishes dismissing.
+    var onModalDismiss: (() -> Void)?
 
     /// Creates a new ScheduleForStopViewController
     /// - Parameters:
@@ -63,6 +77,14 @@ class ScheduleForStopViewController: UIHostingController<ScheduleForStopView> {
     @available(*, unavailable)
     required init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isBeingDismissed, let onModalDismiss {
+            self.onModalDismiss = nil
+            onModalDismiss()
+        }
     }
 }
 

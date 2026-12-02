@@ -76,8 +76,7 @@ class TransitAlertDetailViewController: UIViewController, WKScriptMessageHandler
     /// Returns `true` when `url` has an `http` or `https` scheme (case-insensitive).
     /// Exposed as `internal` so tests can assert on scheme-gating directly.
     static func isValidAlertURL(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased() else { return false }
-        return scheme == "https" || scheme == "http"
+        url.isHTTPOrHTTPS
     }
 
     // MARK: - Web View

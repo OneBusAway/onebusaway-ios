@@ -251,4 +251,115 @@ nonisolated final class AccessibilityDeviceTests: XCTestCase {
             "Departure row label should contain time/countdown context, got: \(departureRow.label)"
         )
     }
+
+    // MARK: - Header Traits, Cell Actions, Rotor Actions & Modal Dismissal
+
+    /// Verifies the stop header and Departures section header expose non-empty identity and status attributes.
+    @MainActor func test_stopHeader_hasNonEmptyAttributes() {
+        openStop1110()
+
+        let stopCollectionView = app.collectionViews.firstMatch
+        XCTAssertTrue(stopCollectionView.waitForExistence(timeout: 20), "Stop page collection view should appear")
+
+        let stopHeader = stopCollectionView.descendants(matching: .any)["stop_page_header"].firstMatch
+        assertAccessible(stopHeader, component: "Stop header (stop_page_header)")
+        XCTAssertTrue(stopHeader.label.hasPrefix("Pine St & 5th Ave;"), "Stop header should lead with stop name, got: '\(stopHeader.label)'")
+        XCTAssertTrue(stopHeader.label.contains("Routes"), "Stop header should include routes summary, got: '\(stopHeader.label)'")
+        XCTAssertGreaterThan(stopHeader.frame.height, 0, "Stop header should have non-zero rendered frame")
+
+        let headerValue = (stopHeader.value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        XCTAssertFalse(headerValue.isEmpty, "Stop header should expose non-empty status value")
+        XCTAssertTrue(headerValue.contains("Updated"), "Stop header value should contain update status, got: '\(headerValue)'")
+
+        let departuresHeader = stopCollectionView.descendants(matching: .any)
+            .matching(NSPredicate(format: "label == %@", "Departures"))
+            .firstMatch
+        assertAccessible(departuresHeader, component: "Departures section heading")
+    }
+
+    /// Verifies departure cells carry `.isButton` traits, non-empty labels, and interactive hit targets.
+    @MainActor func test_departureRows_haveButtonTraitsAndAttributes() {
+        openStop1110()
+
+        let stopCollectionView = app.collectionViews.firstMatch
+        XCTAssertTrue(stopCollectionView.waitForExistence(timeout: 20), "Stop page collection view should appear")
+
+        let departureButtons = stopCollectionView.buttons.matching(identifier: "departure_row")
+        let firstRow = departureButtons.firstMatch
+        assertAccessible(firstRow, component: "Departure row button")
+        XCTAssertTrue(firstRow.isEnabled, "Departure row should be enabled")
+        XCTAssertTrue(firstRow.isHittable, "Departure row should be hittable")
+        XCTAssertGreaterThan(departureButtons.count, 0, "Expected at least one departure row with button trait")
+
+        for index in 0..<min(departureButtons.count, 3) {
+            let row = departureButtons.element(boundBy: index)
+            guard row.exists else { continue }
+            let trimmed = row.label.trimmingCharacters(in: .whitespacesAndNewlines)
+            XCTAssertFalse(trimmed.isEmpty, "Departure row \(index) must not have an empty accessibility label")
+            XCTAssertTrue(trimmed.contains("Route"), "Departure row \(index) should name its route, got: '\(trimmed)'")
+        }
+    }
+
+    /// Verifies bookmark, alert, filter, and schedule accessibility controls expose non-empty labels and values.
+    @MainActor func test_stopPage_exposesBookmarkAndAlertActions() {
+        openStop1110()
+
+        let stopCollectionView = app.collectionViews.firstMatch
+        XCTAssertTrue(stopCollectionView.waitForExistence(timeout: 20), "Stop page collection view should appear")
+
+        let stopNavBar = app.navigationBars.firstMatch
+        XCTAssertTrue(stopNavBar.waitForExistence(timeout: 10), "Stop page navigation bar should exist")
+
+        let schedulesButton = stopNavBar.buttons["stop_page_schedules_button"].firstMatch
+        assertAccessible(schedulesButton, component: "Schedules nav bar button")
+
+        let filterButton = stopNavBar.buttons["stop_page_filter_button"].firstMatch
+        assertAccessible(filterButton, component: "Filter nav bar button")
+        let filterValue = (filterButton.value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        XCTAssertTrue(filterValue == "on" || filterValue == "off", "Filter button should expose 'on'/'off' accessibilityValue, got: '\(filterValue)'")
+
+        let moreButton = stopNavBar.buttons["stop_page_more_button"].firstMatch
+        assertAccessible(moreButton, component: "More menu nav bar button")
+        moreButton.tap()
+
+        let addBookmarkItem = app.buttons["Add Bookmark"].firstMatch
+        assertAccessible(addBookmarkItem, component: "More menu 'Add Bookmark' action", timeout: 10)
+
+        let serviceAlertsItem = app.buttons["Service Alerts"].firstMatch
+        assertAccessible(serviceAlertsItem, component: "More menu 'Service Alerts' action", timeout: 5)
+
+        let nearbyAlertItem = app.buttons.matching(
+            NSPredicate(format: "label == %@ OR label == %@", "Alert Me When Nearby", "Cancel Nearby Alert")
+        ).firstMatch
+        assertAccessible(nearbyAlertItem, component: "More menu proximity alert action", timeout: 5)
+
+        // Dismiss the open UIMenu cleanly so tearDown leaves the app idle.
+        stopCollectionView.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    /// Verifies presenting and dismissing a modal sheet from the stop page restores focusable stop header content.
+    @MainActor func test_stopPage_modalSheetDismissalRestoresStopPage() {
+        openStop1110()
+
+        let stopCollectionView = app.collectionViews.firstMatch
+        XCTAssertTrue(stopCollectionView.waitForExistence(timeout: 20), "Stop page collection view should appear")
+
+        let stopNavBar = app.navigationBars.firstMatch
+        XCTAssertTrue(stopNavBar.waitForExistence(timeout: 10), "Stop page navigation bar should exist")
+
+        let schedulesButton = stopNavBar.buttons["stop_page_schedules_button"].firstMatch
+        assertAccessible(schedulesButton, component: "Schedules nav bar button")
+        schedulesButton.tap()
+
+        // The Schedules modal presents inside its own navigation controller with a Close/Done dismiss button.
+        let dismissButton = app.navigationBars.buttons.matching(
+            NSPredicate(format: "label IN %@", ["Close", "Done", "Dismiss", "Cancel"])
+        ).firstMatch
+        assertAccessible(dismissButton, component: "Modal sheet dismiss button", timeout: 15)
+        dismissButton.tap()
+
+        let stopHeader = stopCollectionView.descendants(matching: .any)["stop_page_header"].firstMatch
+        assertAccessible(stopHeader, component: "Stop header after modal dismissal", timeout: 15)
+        XCTAssertTrue(stopHeader.label.contains("Pine St & 5th Ave"), "Stop header should remain intact after modal dismissal")
+    }
 }

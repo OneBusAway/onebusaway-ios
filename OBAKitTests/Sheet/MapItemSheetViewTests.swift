@@ -9,6 +9,7 @@
 
 import Foundation
 import MapKit
+import SafariServices
 import UIKit
 import Testing
 @testable import OBAKit
@@ -227,5 +228,17 @@ final class MapItemSheetViewTests: OBATestCase {
         } : nil
 
         #expect(planTripHandler == nil)
+    }
+
+    @Test @MainActor
+    func `SafariSheetView only constructs SFSafariViewController for HTTP(S) URLs`() throws {
+        let httpsURL = try #require(URL(string: "https://example.com/info"))
+        #expect(SafariSheetView.makeViewController(for: httpsURL) is SFSafariViewController)
+
+        for urlString in ["tel:+12065550100", "mailto:info@example.com", "javascript:alert(1)", "ftp://files.example.com"] {
+            let nonWebURL = try #require(URL(string: urlString))
+            let vc = SafariSheetView.makeViewController(for: nonWebURL)
+            #expect(!(vc is SFSafariViewController))
+        }
     }
 }

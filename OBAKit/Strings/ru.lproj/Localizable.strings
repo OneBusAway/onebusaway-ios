@@ -355,6 +355,12 @@
 /* Title of an alert shown when a bookmark cannot be saved because the current region is unavailable. */
 "edit_bookmark_controller.region_error.title" = "Не удалось сохранить";
 
+/* Body of an alert shown when a bookmark cannot be saved because the arrival's stop reference did not resolve. */
+"edit_bookmark_controller.stop_error.body" = "Остановка этого рейса недоступна. Повторите попытку.";
+
+/* Title of an alert shown when a bookmark cannot be saved because the arrival's stop is unavailable. */
+"edit_bookmark_controller.stop_error.title" = "Не удалось сохранить";
+
 /* Title next to the switch that toggles whether a bookmark will appear in the today view. */
 "edit_bookmark_controller.show_in_today_view_switch_title" = "Показывать в виджете «Сегодня»";
 
@@ -1992,6 +1998,8 @@
 "settings_controller.map_section.shows_points_of_interest" = "Объекты на карте";
 /* VoiceOver announcement posted when the Departure Type filter changes which departures are visible. */
 "stop_page.a11y.filter_changed" = "Фильтр отправлений изменён";
+/* VoiceOver announcement posted when a modal sheet presented from the stop page is dismissed. */
+"stop_page.a11y.modal_dismissed" = "Возврат к остановке";
 /* VoiceOver announcement when the Past disclosure is closed. */
 "stop_page.a11y.past_hidden" = "Прошедшие отправления скрыты";
 /* VoiceOver announcement when the Past disclosure is opened. %d is the count. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback. */
@@ -2002,6 +2010,8 @@
 "stop_page.a11y.routes_all" = "Показаны все маршруты";
 /* VoiceOver announcement posted when the route filter is turned on. */
 "stop_page.a11y.routes_filtered" = "Показаны отфильтрованные маршруты";
+/* VoiceOver announcement posted when the stop sheet is dismissed. */
+"stop_page.a11y.sheet_dismissed" = "Панель остановки закрыта";
 /* VoiceOver-only heading that anchors the departures list in the Headings rotor, and the title of the rotor itself; not shown on screen. */
 "stop_page.departures_heading" = "Отправления";
 /* Empty state shown when the server has no stop at the requested ID and there is no bookmark to repair — the rider arrived from a deep link, a search result or a map pin. */

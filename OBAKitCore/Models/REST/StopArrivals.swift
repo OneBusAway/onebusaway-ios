@@ -51,7 +51,7 @@ public class StopArrivals: NSObject, Identifiable, Decodable, HasReferences {
     let stopID: StopID
 
     /// The stop to which this object refers.
-    public private(set) var stop: Stop!
+    public private(set) var stop: Stop?
 
     public private(set) var regionIdentifier: Int?
 
@@ -81,7 +81,10 @@ public class StopArrivals: NSObject, Identifiable, Decodable, HasReferences {
     public func loadReferences(_ references: References, regionIdentifier: Int?) {
         nearbyStops = references.stopsWithIDs(nearbyStopIDs)
         _serviceAlerts = references.serviceAlertsWithIDs(situationIDs)
-        stop = references.stopWithID(stopID)!
+        // `stop` is an optional, so an API payload whose
+        // references omit it must leave it nil rather than trap here. Consumers
+        // coalesce it.
+        stop = references.stopWithID(stopID)
         arrivalsAndDepartures.loadReferences(references, regionIdentifier: regionIdentifier)
         self.regionIdentifier = regionIdentifier
     }

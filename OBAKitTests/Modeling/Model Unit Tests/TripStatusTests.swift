@@ -217,7 +217,7 @@ final class TripStatusTests: OBATestCase {
         expectClose(status.position?.coordinate.longitude, -122.654322, within: 0.000001)
     }
     
-    @Test func `Has references load references`() {
+    @Test func `Has references load references`() throws {
         let statusData: [String: Any] = [
             "activeTripId": "ref_trip",
             "blockTripSequence": 1,
@@ -309,9 +309,9 @@ final class TripStatusTests: OBATestCase {
         
         #expect(status.regionIdentifier == 888)
         #expect(status.activeTrip != nil)
-        #expect(status.activeTrip.id == "ref_trip")
+        #expect(try #require(status.activeTrip).id == "ref_trip")
         #expect(status.closestStop != nil)
-        #expect(status.closestStop.id == "ref_stop_closest")
+        #expect(try #require(status.closestStop).id == "ref_stop_closest")
         #expect(status.nextStop != nil)
         #expect(status.nextStop?.id == "ref_stop_next")
         #expect(status.serviceAlerts.count == 1)
@@ -402,4 +402,41 @@ final class TripStatusTests: OBATestCase {
             try Fixtures.dictionaryToModel(type: TripStatus.self, dictionary: incompleteData)
         }
     }
+    // MARK: - Unresolved References
+
+    /// Loading references that omit the active trip and stops must leave them nil
+    /// instead of trapping.
+    @Test func `Loading references without the active trip or stops leaves them unresolved`() throws {
+        let statusData: [String: Any] = [
+            "activeTripId": "missing_trip",
+            "blockTripSequence": 1,
+            "closestStop": "missing_stop",
+            "closestStopTimeOffset": 0,
+            "distanceAlongTrip": 100.0,
+            "lastLocationUpdateTime": 0,
+            "lastUpdateTime": 0,
+            "nextStop": "missing_next_stop",
+            "nextStopTimeOffset": 0,
+            "orientation": 0.0,
+            "phase": "IN_PROGRESS",
+            "predicted": false,
+            "scheduleDeviation": 0,
+            "scheduledDistanceAlongTrip": 100.0,
+            "serviceDate": 1000000000,
+            "situationIds": [],
+            "status": "default",
+            "totalDistanceAlongTrip": 1000.0,
+            "vehicleId": "ref_vehicle"
+        ]
+
+        let status = try Fixtures.dictionaryToModel(type: TripStatus.self, dictionary: statusData)
+
+        let references = try Fixtures.dictionaryToModel(type: References.self, dictionary: [:])
+        status.loadReferences(references, regionIdentifier: nil)
+
+        #expect(status.activeTrip == nil)
+        #expect(status.closestStop == nil)
+        #expect(status.nextStop == nil)
+    }
+
 }

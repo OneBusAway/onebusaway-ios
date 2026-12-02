@@ -160,7 +160,7 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         let app = createApplication(dataLoader: dataLoader, analytics: analyticsMock)
         let vm = ManageBookmarksViewModel(application: app)
 
-        let bookmark = Bookmark(name: "Route", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)
+        let bookmark = try #require(Bookmark(name: "Route", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
         app.userDataStore.add(bookmark, to: nil)
 
         vm.deleteBookmark(bookmark)
@@ -248,7 +248,7 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         let app = createApplication(dataLoader: dataLoader)
         let vm = ManageBookmarksViewModel(application: app)
 
-        let bookmark = Bookmark(name: "Custom", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)
+        let bookmark = try #require(Bookmark(name: "Custom", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
         app.userDataStore.add(bookmark, to: nil)
 
         vm.restoreTransitName(for: bookmark)

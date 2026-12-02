@@ -42,8 +42,8 @@ final class TripArrivalsModelOperationTests: OBATestCase {
 
         #expect(arrDep.arrivalDepartureDate == Date.fromComponents(year: 2018, month: 10, day: 24, hour: 03, minute: 10, second: 00))
 
-        #expect(arrDep.route.id == "MTS_10")
-        #expect(arrDep.route.shortName == "10")
+        #expect(try #require(arrDep.route).id == "MTS_10")
+        #expect(try #require(arrDep.route).shortName == "10")
 
         #expect(arrDep.routeLongName == "Old Town - University/College")
         #expect(arrDep.routeShortName == "10")
@@ -64,8 +64,8 @@ final class TripArrivalsModelOperationTests: OBATestCase {
 
         #expect(arrDep.status == "default")
 
-        #expect(arrDep.stop.id == "MTS_11589")
-        #expect(arrDep.stop.name == "Pacific Hwy & Sports Arena Bl")
+        #expect(try #require(arrDep.stop).id == "MTS_11589")
+        #expect(try #require(arrDep.stop).name == "Pacific Hwy & Sports Arena Bl")
 
         #expect(arrDep.stopSequence == 1)
 
@@ -73,12 +73,12 @@ final class TripArrivalsModelOperationTests: OBATestCase {
 
         #expect(arrDep.tripHeadsign == "University & College")
 
-        #expect(arrDep.trip.id == "MTS_13405160")
-        #expect(arrDep.trip.shortName == nil)
+        #expect(try #require(arrDep.trip).id == "MTS_13405160")
+        #expect(try #require(arrDep.trip).shortName == nil)
 
         #expect(arrDep.tripStatus != nil)
         let tripStatus = try #require(arrDep.tripStatus)
-        #expect(tripStatus.activeTrip.id == "MTS_13405160")
+        #expect(try #require(tripStatus.activeTrip).id == "MTS_13405160")
 
         #expect(arrDep.vehicleID == "MTS_806")
 

@@ -285,6 +285,18 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
         fromController.present(presentedController, animated: true, completion: nil)
     }
 
+    /// Opens `url` in `SFSafariViewController` for `http`/`https` schemes, or delegates
+    /// non-blocked external schemes (such as `tel:` and `mailto:`) to `application.open(_:)`.
+    /// Unsafe schemes (`javascript:`, `data:`, missing scheme, or the app's own URL scheme) are ignored.
+    public func openURL(_ url: URL, from fromController: UIViewController, isModal: Bool = false) {
+        if url.isHTTPOrHTTPS {
+            let safari = SFSafariViewController(url: url)
+            present(safari, from: fromController, isModal: isModal)
+        } else if !url.isBlockedExternalURL {
+            application.open(url, options: [:], completionHandler: nil)
+        }
+    }
+
     /// Navigates from `fromController` to `viewController`.
     /// - Note: Sets `hidesBottomBarWhenPushed` to `true`for `viewController`.
     ///

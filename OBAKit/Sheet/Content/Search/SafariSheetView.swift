@@ -15,9 +15,14 @@ import SafariServices
 struct SafariSheetView: UIViewControllerRepresentable {
     let url: URL
 
-    func makeUIViewController(context: Context) -> SFSafariViewController {
-        SFSafariViewController(url: url)
+    static func makeViewController(for url: URL) -> UIViewController {
+        guard url.isHTTPOrHTTPS else { return UIViewController() }
+        return SFSafariViewController(url: url)
     }
 
-    func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) { }
+    func makeUIViewController(context: Context) -> UIViewController {
+        Self.makeViewController(for: url)
+    }
+
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) { }
 }

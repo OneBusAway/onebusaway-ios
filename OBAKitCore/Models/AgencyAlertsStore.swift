@@ -16,8 +16,8 @@ import os.log
     @objc optional func agencyAlertsStore(_ store: AgencyAlertsStore, displayError error: Error)
 }
 
-// @unchecked Sendable: all mutable state (`agencies`, `alerts`, `readAlertIDs`,
-// the service references, and the test-only fetch-suppression flag) is guarded by
+// @unchecked Sendable: all mutable state (`agencies`, `alerts`, `_alertsRevision`,
+// `readAlertIDs`, the service references, and the test-only hooks/flags) is guarded by
 // `stateLock`; the delegate table is confined to the main actor (registration is
 // @MainActor and notification reads it from a main-actor task).
 public class AgencyAlertsStore: NSObject, @unchecked Sendable {
@@ -237,10 +237,23 @@ public class AgencyAlertsStore: NSObject, @unchecked Sendable {
         recentHighSeverityAlerts.filter { isAlertUnread($0) }
     }
 
+    #if DEBUG
+    /// Called each time `recentHighSeverityAlerts` computes its result, so tests
+    /// can assert that callers coalesce repeated per-pin lookups into one pass.
+    var onRecentHighSeverityAlertsEvaluatedForTesting: (@Sendable () -> Void)? {
+        get { stateLock.withLock { _onRecentHighSeverityAlertsEvaluatedForTesting } }
+        set { stateLock.withLock { _onRecentHighSeverityAlertsEvaluatedForTesting = newValue } }
+    }
+    private var _onRecentHighSeverityAlertsEvaluatedForTesting: (@Sendable () -> Void)?
+    #endif
+
     /// This property returns all currently active `AgencyAlert`s whose active
     /// period began within the last eight hours and that have a GTFS-RT
     /// `SeverityLevel` of `WARNING` or `SEVERE`.
     public var recentHighSeverityAlerts: [AgencyAlert] {
+        #if DEBUG
+        onRecentHighSeverityAlertsEvaluatedForTesting?()
+        #endif
         let now = Date()
         return agencyAlerts.filter { alert in
             guard
@@ -287,6 +300,16 @@ public class AgencyAlertsStore: NSObject, @unchecked Sendable {
 
     private var alerts: Set<AgencyAlert> = []
 
+    /// Monotonic counter incremented whenever `alerts` changes; guarded by `stateLock`.
+    private var _alertsRevision: UInt64 = 0
+
+    /// Monotonic revision incremented whenever stored alerts change.
+    /// Callers caching derived alert snapshots across a render pass can compare
+    /// this revision to detect mutations immediately.
+    public var alertsRevision: UInt64 {
+        stateLock.withLock { _alertsRevision }
+    }
+
     @MainActor
     private func storeAgencyAlerts(_ agencyAlerts: [AgencyAlert], generation: Int) {
         let didStoreAlerts = stateLock.withLock {
@@ -311,6 +334,7 @@ public class AgencyAlertsStore: NSObject, @unchecked Sendable {
             }
 
             self.alerts = Set(deduplicated.values)
+            self._alertsRevision &+= 1
             return true
         }
 
@@ -323,10 +347,12 @@ public class AgencyAlertsStore: NSObject, @unchecked Sendable {
     /// Internal so `@testable` imports can populate the store with fixtures.
     @MainActor
     func insertAlerts(_ newAlerts: [AgencyAlert]) {
+        guard !newAlerts.isEmpty else { return }
         stateLock.withLock {
             for alert in newAlerts {
                 alerts.insert(alert)
             }
+            _alertsRevision &+= 1
         }
     }
 
@@ -389,6 +415,7 @@ public class AgencyAlertsStore: NSObject, @unchecked Sendable {
 
         stateLock.withLock {
             _ = alerts.insert(agencyAlert)
+            _alertsRevision &+= 1
         }
         notifyDelegatesAlertsUpdated()
     }
@@ -436,6 +463,7 @@ extension AgencyAlertsStore: RegionsServiceDelegate {
             agencies.removeAll()
             readAlertIDs.removeAll()
             alerts.removeAll()
+            _alertsRevision &+= 1
             userDefaults.set([], forKey: UserDefaultKeys.readAgencyAlertIDs)
             return hadAlerts
         }

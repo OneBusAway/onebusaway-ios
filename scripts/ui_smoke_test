@@ -335,6 +335,15 @@ if [ -n "$result_bundle_arg" ]; then
 else
     result_bundle="$derived/ui_smoke.xcresult"
 fi
+# The bundle is deleted with rm -rf before each run, so a typo here must not
+# point at something like DerivedData.
+case "${result_bundle%/}" in
+    *.xcresult) ;;
+    *)
+        echo "error: --result-bundle must end in .xcresult (got '$result_bundle_arg')" >&2
+        exit 2
+        ;;
+esac
 if [ -n "$xctestrun_arg" ]; then
     xctestrun_arg=$(resolve_path "$xctestrun_arg")
 fi
@@ -403,12 +412,15 @@ find_xctestrun() {
         return 1
     fi
 
-    local match=""
-    match=$(ls -t "$products_dir"/${scheme}*.xctestrun 2>/dev/null | head -n 1 || true)
-    if [ -n "$match" ] && [ -f "$match" ]; then
-        printf '%s\n' "$match"
-        return 0
-    fi
+    # Xcode does not put the configuration in the .xctestrun filename, so pick
+    # the newest one whose products live under <configuration>-iphonesimulator.
+    local candidate=""
+    while IFS= read -r candidate; do
+        if [ -f "$candidate" ] && grep -q "/${configuration}-iphonesimulator/" "$candidate"; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done < <(ls -t "$products_dir"/${scheme}*.xctestrun 2>/dev/null || true)
     return 1
 }
 
@@ -480,7 +492,7 @@ if [ "$dry_run" -eq 1 ]; then
             exit 1
         fi
         if ! xctestrun_found=$(find_xctestrun); then
-            echo "error: --skip-build specified but no ${scheme}*.xctestrun found in '$derived/Build/Products'." >&2
+            echo "error: --skip-build specified but no ${configuration} ${scheme}*.xctestrun found in '$derived/Build/Products'." >&2
             exit 1
         fi
         echo "  ✔ Prebuilt host app found at '$expected_app'."
@@ -511,7 +523,7 @@ if [ ! -d "$expected_runner" ]; then
     exit 1
 fi
 if ! xctestrun_path=$(find_xctestrun); then
-    echo "error: could not locate ${scheme}*.xctestrun in $derived/Build/Products" >&2
+    echo "error: could not locate a ${configuration} ${scheme}*.xctestrun in $derived/Build/Products" >&2
     exit 1
 fi
 
@@ -579,15 +591,21 @@ for failure in data.get("testFailures", []):
 check_runner_crash_reports() {
     local diag_dir="$HOME/Library/Logs/DiagnosticReports"
     [ -d "$diag_dir" ] || return 0
-    local runner_crashes
-    runner_crashes=$(find "$diag_dir" -maxdepth 1 \( -name "OBAKitUITests-Runner*.ips" -o -name "OBAKitUITests-Runner*.crash" \) -mmin -10 2>/dev/null | sort -r | head -3 || true)
-    if [ -n "$runner_crashes" ]; then
-        echo "--- UI Test Runner Crash Reports ---" >&2
-        for cf in $runner_crashes; do
-            echo "Found runner crash report: $cf" >&2
-        done
-    fi
+    # Only reports written since this run started, however long it took.
+    local header_printed=0 cf
+    while IFS= read -r cf; do
+        [ -n "$cf" ] || continue
+        if [ "$header_printed" -eq 0 ]; then
+            echo "--- UI Test Runner Crash Reports ---" >&2
+            header_printed=1
+        fi
+        echo "Found runner crash report: $cf" >&2
+        smoke_print_crash_report "$cf"
+    done < <(find "$diag_dir" -maxdepth 1 \( -name "OBAKitUITests-Runner*.ips" -o -name "OBAKitUITests-Runner*.crash" \) -newer "$run_marker" 2>/dev/null | sort -r | head -3 || true)
 }
+
+run_marker="${log_path%.log}.start"
+touch "$run_marker"
 
 echo "Running UI smoke tests ($target_summary) on simulator $udid (timeout=${timeout}s)..."
 echo "Result bundle: $result_bundle"
@@ -636,14 +654,21 @@ with open(log_path, "w", encoding="utf-8", errors="replace") as log_file:
         sys.stderr.write(f"\nFAIL: UI smoke test execution timed out after {timeout_secs}s\n")
         sys.stderr.flush()
         if screenshot_path:
-            os.makedirs(os.path.dirname(screenshot_path), exist_ok=True)
-            res = subprocess.run(
-                ["xcrun", "simctl", "io", udid, "screenshot", screenshot_path],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
-            if res.returncode == 0 and os.path.isfile(screenshot_path):
-                sys.stderr.write(f"Saved timeout screenshot to: {screenshot_path}\n")
+            # A wedged simulator can hang the screenshot too, so bound it and
+            # always fall through to killing the test process group.
+            try:
+                os.makedirs(os.path.dirname(screenshot_path), exist_ok=True)
+                res = subprocess.run(
+                    ["xcrun", "simctl", "io", udid, "screenshot", screenshot_path],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=15,
+                )
+                if res.returncode == 0 and os.path.isfile(screenshot_path):
+                    sys.stderr.write(f"Saved timeout screenshot to: {screenshot_path}\n")
+                    sys.stderr.flush()
+            except (subprocess.TimeoutExpired, OSError):
+                sys.stderr.write("Timeout screenshot failed or hung; skipping it\n")
                 sys.stderr.flush()
         try:
             os.killpg(proc.pid, signal.SIGTERM)

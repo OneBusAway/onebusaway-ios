@@ -480,6 +480,23 @@ public extension URL {
     init?(phoneNumber: String) {
         self.init(string: "tel:\(phoneNumber)")
     }
+
+    /// `true` when the URL uses an `http` or `https` scheme (case-insensitive),
+    /// matching the schemes accepted by `SFSafariViewController`.
+    var isHTTPOrHTTPS: Bool {
+        guard let scheme = scheme?.lowercased() else { return false }
+        return scheme == "http" || scheme == "https"
+    }
+
+    /// `true` when the URL uses a scheme that must never be forwarded from untrusted
+    /// external content to `UIApplication.open(_:)` (`javascript:`, `data:`, missing
+    /// scheme, or this app's own deep-link scheme).
+    var isBlockedExternalURL: Bool {
+        guard let scheme = scheme?.lowercased() else { return true }
+        if scheme == "javascript" || scheme == "data" { return true }
+        if let own = Bundle.main.extensionURLScheme?.lowercased(), scheme == own { return true }
+        return false
+    }
 }
 
 // MARK: - URLComponents

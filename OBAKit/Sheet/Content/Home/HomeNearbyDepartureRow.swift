@@ -53,8 +53,8 @@ struct HomeNearbyDepartureRow: View {
         Button(action: onSelect) {
             HStack(alignment: .center, spacing: 12) {
                 RouteBadgeView(
-                    routeShortName: arrivalDeparture.routeShortName,
-                    routeColor: Color(uiColor: arrivalDeparture.route.color ?? ThemeColors.shared.brand),
+                    routeShortName: arrivalDeparture.routeDisplayName,
+                    routeColor: Color(uiColor: arrivalDeparture.route?.color ?? ThemeColors.shared.brand),
                     size: 36
                 )
                 VStack(alignment: .leading, spacing: 2) {

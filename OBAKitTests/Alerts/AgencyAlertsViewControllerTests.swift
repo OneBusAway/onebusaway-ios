@@ -105,6 +105,28 @@ final class AgencyAlertsViewControllerTests: OBATestCase {
         #expect(controller.previewingVC?.vc === previewController)
     }
 
+    @Test(arguments: [
+        "tel:2065550100",
+        "mailto:alerts@example.com",
+        "javascript:alert(1)",
+        "ftp://files.example.com/detour.pdf"
+    ])
+    func `Preview alert falls back to detail controller for non HTTP(S) URLs`(urlString: String) throws {
+        let controller = AgencyAlertsViewController(application: app)
+        let alert = MockAlert(
+            titleText: "Alert with Non-Web Link",
+            bodyText: "Body",
+            urlValue: try #require(URL(string: urlString))
+        )
+        let item = TransitAlertDataListViewModel(alert, forLocale: Locale(identifier: "en"))
+
+        let previewController = controller.previewAlert(item)
+
+        #expect(previewController is TransitAlertDetailViewController)
+        #expect(controller.previewingVC?.identifier == item.id)
+        #expect(controller.previewingVC?.vc === previewController)
+    }
+
     @Test func testContextMenuConfigurationForAlertItem() {
         let controller = AgencyAlertsViewController(application: app)
         let alert = MockAlert(

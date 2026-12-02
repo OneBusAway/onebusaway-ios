@@ -72,7 +72,13 @@ struct MapItemSheetView: View {
                 mapItem: mapItem,
                 application: application,
                 actions: MapItemActions(
-                    openWebsite: { website = WebsiteLink(url: $0) },
+                    openWebsite: { url in
+                        if url.isHTTPOrHTTPS {
+                            website = WebsiteLink(url: url)
+                        } else if !url.isBlockedExternalURL {
+                            application.open(url, options: [:], completionHandler: nil)
+                        }
+                    },
                     showNearbyStops: { coordinator.push(.nearbyStops(coordinate: $0)) },
                     dismiss: { dismiss() },
                     openOnDemandDetail: { match, check in

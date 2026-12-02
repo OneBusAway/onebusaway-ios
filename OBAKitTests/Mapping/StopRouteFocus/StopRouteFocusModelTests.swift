@@ -164,6 +164,14 @@ final class StopRouteFocusModelTests {
         #expect(model.routes.first?.shapeID == nil)
     }
 
+    @Test func `A route whose soonest departure has no shape falls back to a later resolved shape`() {
+        let model = StopRouteFocusModel.make(
+            departures: [dep("h1", route: "H", mins: 1, shape: nil), dep("h2", route: "H", mins: 12, shape: "late")],
+            routeCap: 6
+        )
+        #expect(model.routes.first?.shapeID == "late")
+    }
+
     // MARK: - Vehicles
 
     @Test func `Vehicles dedupe by vehicleID`() {

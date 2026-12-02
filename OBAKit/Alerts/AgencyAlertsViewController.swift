@@ -121,7 +121,7 @@ class AgencyAlertsViewController: UIViewController,
 
     func previewAlert(_ alert: TransitAlertDataListViewModel) -> UIViewController? {
         let viewController: UIViewController
-        if let url = alert.localizedURL {
+        if let url = alert.localizedURL, url.isHTTPOrHTTPS {
             viewController = SFSafariViewController(url: url)
         } else {
             viewController = TransitAlertDetailViewController(alert.transitAlert)

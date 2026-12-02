@@ -37,17 +37,17 @@ final class TripDetailsTests: OBATestCase {
 
         // References loaded
         #expect(tripDetails.trip != nil)
-        #expect(tripDetails.trip.id == "1_18196913")
-        #expect(tripDetails.trip.headsign == "LAKE CITY WEDGWOOD")
-        #expect(tripDetails.trip.routeID == "1_65")
-        #expect(tripDetails.trip.blockID == "1_2955396")
+        #expect(try #require(tripDetails.trip).id == "1_18196913")
+        #expect(try #require(tripDetails.trip).headsign == "LAKE CITY WEDGWOOD")
+        #expect(try #require(tripDetails.trip).routeID == "1_65")
+        #expect(try #require(tripDetails.trip).blockID == "1_2955396")
 
         // Stop times loaded and serviceDate distributed
         #expect(tripDetails.stopTimes.count == 53)
         let firstStopTime = try #require(tripDetails.stopTimes.first)
         #expect(firstStopTime.stopID == "1_9610")
         #expect(firstStopTime.stop != nil)
-        #expect(firstStopTime.stop.id == "1_9610")
+        #expect(try #require(firstStopTime.stop).id == "1_9610")
         #expect(firstStopTime.arrivalDate != nil)
         #expect(firstStopTime.departureDate != nil)
 
@@ -80,7 +80,7 @@ final class TripDetailsTests: OBATestCase {
         let (tripDetails, _) = try loadTripDetailsPayload(file: "trip_details_1_18196913.json")
 
         // In this specific fixture blockId is 1_2955396
-        #expect(tripDetails.trip.blockID == "1_2955396")
+        #expect(try #require(tripDetails.trip).blockID == "1_2955396")
         
         let previousTrip = try #require(tripDetails.previousTrip)
         #expect(previousTrip.id == "1_18196851")
@@ -111,4 +111,33 @@ final class TripDetailsTests: OBATestCase {
             #expect(stopTime.regionIdentifier == 42)
         }
     }
+    // MARK: - Unresolved References
+
+    /// Loading references that omit the trip must leave it nil instead of
+    /// trapping, and the stop times' stops must stay nil too.
+    @Test func `Loading references without the trip leaves it unresolved`() throws {
+        let details = try Fixtures.dictionaryToModel(
+            type: TripDetails.self,
+            dictionary: [
+                "tripId": "missing_trip",
+                "serviceDate": 1_700_000_000,
+                "schedule": [
+                    "timeZone": "America/Los_Angeles",
+                    "stopTimes": [[
+                        "arrivalTime": 3600,
+                        "departureTime": 3660,
+                        "stopId": "missing_stop"
+                    ]]
+                ],
+                "situationIds": []
+            ]
+        )
+
+        let references = try Fixtures.dictionaryToModel(type: References.self, dictionary: [:])
+        details.loadReferences(references, regionIdentifier: nil)
+
+        #expect(details.trip == nil)
+        #expect(details.stopTimes.first?.stop == nil)
+    }
+
 }

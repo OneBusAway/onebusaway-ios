@@ -34,10 +34,21 @@ class StopPageViewController: UIHostingController<StopPageRootView>,
     let viewModel: StopViewModel
     private var cancellables = Set<AnyCancellable>()
 
-    private lazy var actionPresenter = StopPageActionPresenter(
-        application: application,
-        presentingController: { [weak self] in self }
-    )
+    /// Test hook for observing VoiceOver notifications posted by the stop page.
+    var accessibilityPost: (UIAccessibility.Notification, Any?) -> Void = { notification, argument in
+        UIAccessibility.post(notification: notification, argument: argument)
+    }
+
+    private(set) lazy var actionPresenter: StopPageActionPresenter = {
+        let presenter = StopPageActionPresenter(
+            application: application,
+            presentingController: { [weak self] in self }
+        )
+        presenter.onModalDismiss = { [weak self] in
+            self?.postModalDismissedAnnouncement()
+        }
+        return presenter
+    }()
 
     /// Called when the user taps the sheet's close button. Set by the map view controller
     /// immediately after creating this controller; no-op when `showToolbarOnBottom` is false.
@@ -180,7 +191,9 @@ class StopPageViewController: UIHostingController<StopPageRootView>,
     override func viewDidLoad() {
         super.viewDidLoad()
         navigationItem.largeTitleDisplayMode = .never
+        view.accessibilityIdentifier = "stop_page_view"
         configureBarButtons()
+        configureAccessibilityActions()
         bindChrome()
         bindArrivalsFeedback()
         bindSurveyPresentation()
@@ -268,8 +281,54 @@ class StopPageViewController: UIHostingController<StopPageRootView>,
 
     private func makeNavigationHandler() -> StopPageNavigationHandler {
         actionPresenter.makeNavigationHandler(viewModel: viewModel, closeSheet: { [weak self] in
-            self?.onClose?()
+            self?.dismissSheetWithAnnouncement()
         })
+    }
+
+    static var modalDismissedAnnouncement: String {
+        OBALoc(
+            "stop_page.a11y.modal_dismissed",
+            value: "Returned to stop",
+            comment: "VoiceOver announcement posted when a modal sheet presented from the stop page is dismissed."
+        )
+    }
+
+    static var sheetDismissedAnnouncement: String {
+        OBALoc(
+            "stop_page.a11y.sheet_dismissed",
+            value: "Stop sheet closed",
+            comment: "VoiceOver announcement posted when the stop sheet is dismissed."
+        )
+    }
+
+    /// Announces modal sheet dismissal as part of the screen change so VoiceOver
+    /// speaks the return confirmation without cutting off focus restoration.
+    static func postModalDismissedAnnouncement(
+        using post: (UIAccessibility.Notification, Any?) -> Void = { UIAccessibility.post(notification: $0, argument: $1) }
+    ) {
+        post(.screenChanged, modalDismissedAnnouncement)
+    }
+
+    private func postModalDismissedAnnouncement() {
+        Self.postModalDismissedAnnouncement(using: accessibilityPost)
+    }
+
+    override func accessibilityPerformEscape() -> Bool {
+        if showsBottomToolbar {
+            dismissSheetWithAnnouncement()
+            return true
+        }
+        return super.accessibilityPerformEscape()
+    }
+
+    /// Closes the sheet-hosted stop page and posts a VoiceOver dismissal announcement.
+    private func dismissSheetWithAnnouncement() {
+        onClose?()
+        postScreenChangeAnnouncement(Self.sheetDismissedAnnouncement)
+    }
+
+    private func postScreenChangeAnnouncement(_ message: String) {
+        accessibilityPost(.screenChanged, message)
     }
 
     // MARK: - Combine Bindings
@@ -284,6 +343,7 @@ class StopPageViewController: UIHostingController<StopPageRootView>,
             .sink { [weak self] stop in
                 self?.navigationItem.backButtonTitle = stop?.name
                 self?.configureBarButtons()
+                self?.configureAccessibilityActions()
                 self?.beginUserActivity()
             }
             .store(in: &cancellables)
@@ -300,7 +360,10 @@ class StopPageViewController: UIHostingController<StopPageRootView>,
             .map { ($0?.serviceAlerts ?? []).isEmpty }
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.configureBarButtons() }
+            .sink { [weak self] _ in
+                self?.configureBarButtons()
+                self?.configureAccessibilityActions()
+            }
             .store(in: &cancellables)
 
         viewModel.$isListFiltered
@@ -320,7 +383,10 @@ class StopPageViewController: UIHostingController<StopPageRootView>,
         // `StopPageView` observes the view model and re-evaluates its `body`.
         viewModel.$proximityAlert
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.configureBarButtons() }
+            .sink { [weak self] _ in
+                self?.configureBarButtons()
+                self?.configureAccessibilityActions()
+            }
             .store(in: &cancellables)
     }
 
@@ -485,15 +551,66 @@ private extension StopPageViewController {
         let filterButtonImage = UIImage(systemName: filterIsOn ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
 
         let filterMenuButton = UIBarButtonItem(title: Strings.filter, image: filterButtonImage, menu: filterMenu())
+        filterMenuButton.accessibilityIdentifier = "stop_page_filter_button"
         filterMenuButton.accessibilityValue = filterIsOn
             ? OBALoc("stop_page.filter.a11y_on", value: "on", comment: "VoiceOver value of the route-filter bar button when the filter is active.")
             : OBALoc("stop_page.filter.a11y_off", value: "off", comment: "VoiceOver value of the route-filter bar button when the filter is inactive.")
         let moreMenuButton = UIBarButtonItem(title: Strings.more, image: UIImage(systemName: "ellipsis.circle"), menu: pulldownMenu())
         moreMenuButton.accessibilityIdentifier = "stop_page_more_button"
         let schedulesBtn = UIBarButtonItem(image: UIImage(systemName: "calendar"), style: .plain, target: self, action: #selector(showScheduleForStop))
+        schedulesBtn.accessibilityIdentifier = "stop_page_schedules_button"
         schedulesBtn.accessibilityLabel = Strings.schedules
 
         navigationItem.rightBarButtonItems = [moreMenuButton, filterMenuButton, schedulesBtn]
+    }
+
+    /// Exposes VoiceOver Actions rotor shortcuts for stop bookmarking and alerts
+    /// directly on the stop page view so assistive tech users do not need to dig
+    /// into nested navigation bar menus.
+    func configureAccessibilityActions() {
+        var actions: [UIAccessibilityCustomAction] = [
+            UIAccessibilityCustomAction(
+                name: Strings.addBookmark,
+                target: self,
+                selector: #selector(accessibilityAddBookmarkAction)
+            ),
+            UIAccessibilityCustomAction(
+                name: ProximityAlertMenuItem.title(isActive: viewModel.proximityAlert != nil),
+                target: self,
+                selector: #selector(accessibilityToggleProximityAlertAction)
+            ),
+        ]
+
+        if !(viewModel.stopArrivals?.serviceAlerts ?? []).isEmpty {
+            actions.insert(
+                UIAccessibilityCustomAction(
+                    name: Strings.serviceAlerts,
+                    target: self,
+                    selector: #selector(accessibilityShowServiceAlertsAction)
+                ),
+                at: 1
+            )
+        }
+
+        view.accessibilityCustomActions = actions
+    }
+
+    @objc private func accessibilityAddBookmarkAction() -> Bool {
+        guard viewModel.stop != nil else { return false }
+        showBookmarkEditor(for: nil)
+        return true
+    }
+
+    @objc private func accessibilityShowServiceAlertsAction() -> Bool {
+        guard !(viewModel.stopArrivals?.serviceAlerts ?? []).isEmpty else { return false }
+        showServiceAlerts()
+        return true
+    }
+
+    @objc private func accessibilityToggleProximityAlertAction() -> Bool {
+        guard viewModel.stop != nil else { return false }
+        actionPresenter.toggleProximityAlert(viewModel: viewModel)
+        return true
     }
 
     /// The "More" pulldown: File / Location / Help. No Sort submenu (the toggle

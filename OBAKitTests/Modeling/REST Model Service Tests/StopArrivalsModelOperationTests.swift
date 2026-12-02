@@ -78,8 +78,8 @@ final class StopArrivalsModelOperationTests: OBATestCase {
 
         #expect(arrivals.serviceAlerts.count == 0)
 
-        #expect(arrivals.stop.id == "1_10914")
-        #expect(arrivals.stop.name == "15th Ave NE & NE Campus Pkwy")
+        #expect(try #require(arrivals.stop).id == "1_10914")
+        #expect(try #require(arrivals.stop).name == "15th Ave NE & NE Campus Pkwy")
 
         #expect(arrivals.arrivalsAndDepartures.count == 1)
 
@@ -97,8 +97,8 @@ final class StopArrivalsModelOperationTests: OBATestCase {
 
         #expect(arrDep.arrivalDepartureDate == Date.fromComponents(year: 2018, month: 11, day: 02, hour: 07, minute: 02, second: 36))
 
-        #expect(arrDep.route.id == "1_100447")
-        #expect(arrDep.route.shortName == "49")
+        #expect(try #require(arrDep.route).id == "1_100447")
+        #expect(try #require(arrDep.route).shortName == "49")
 
         #expect(arrDep.routeLongName == nil)
         #expect(arrDep.routeShortName == "49")
@@ -111,8 +111,8 @@ final class StopArrivalsModelOperationTests: OBATestCase {
 
         #expect(arrDep.status == "default")
 
-        #expect(arrDep.stop.id == "1_10914")
-        #expect(arrDep.stop.name == "15th Ave NE & NE Campus Pkwy")
+        #expect(try #require(arrDep.stop).id == "1_10914")
+        #expect(try #require(arrDep.stop).name == "15th Ave NE & NE Campus Pkwy")
 
         #expect(arrDep.stopSequence == 3)
 
@@ -120,12 +120,12 @@ final class StopArrivalsModelOperationTests: OBATestCase {
 
         #expect(arrDep.tripHeadsign == "Downtown Seattle Broadway")
 
-        #expect(arrDep.trip.id == "1_40984902")
-        #expect(arrDep.trip.shortName == "LOCAL")
+        #expect(try #require(arrDep.trip).id == "1_40984902")
+        #expect(try #require(arrDep.trip).shortName == "LOCAL")
 
         #expect(arrDep.tripStatus != nil)
         let tripStatus = try #require(arrDep.tripStatus)
-        #expect(tripStatus.activeTrip.id == "1_40984840")
+        #expect(try #require(tripStatus.activeTrip).id == "1_40984840")
 
         #expect(arrDep.vehicleID == "1_4559")
     }
@@ -162,8 +162,8 @@ final class StopArrivalsModelOperationTests: OBATestCase {
         #expect(arrivals.nearbyStops.count == 3)
         #expect(arrivals.serviceAlerts.count == 0)
 
-        #expect(arrivals.stop.id == "1739_d1e8e68e-83f8-487f-baf5-f465fe70fc84")
-        #expect(arrivals.stop.name == "E Main St - West of Myrtle St")
+        #expect(try #require(arrivals.stop).id == "1739_d1e8e68e-83f8-487f-baf5-f465fe70fc84")
+        #expect(try #require(arrivals.stop).name == "E Main St - West of Myrtle St")
 
         #expect(arrivals.arrivalsAndDepartures.count == 1)
 

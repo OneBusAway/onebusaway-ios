@@ -11,7 +11,6 @@ import UIKit
 import CoreTelephony
 import CoreLocation
 import OBAKitCore
-import SafariServices
 import MapKit
 import SwiftUI
 import TipKit
@@ -468,18 +467,22 @@ public class Application: CoreApplication, PushServiceDelegate {
         alertsStore.markAlertRead(alert)
 
         alertBulletin = AgencyAlertBulletin(agencyAlert: alert, locale: locale)
-        alertBulletin?.showMoreInformationHandler = { url in
+        alertBulletin?.showMoreInformationHandler = { [weak self] url in
             Task { @MainActor in
-                if let topViewController = self.topViewController {
-                    let safari = SFSafariViewController(url: url)
-                    self.viewRouter.present(safari, from: topViewController, isModal: true)
-                }
-                else {
-                    self.open(url, options: [:], completionHandler: nil)
-                }
+                self?.openAgencyAlertURL(url)
             }
         }
         alertBulletin?.show(in: app)
+    }
+
+    /// Presents an agency alert URL safely (`SFSafariViewController` for `http`/`https`,
+    /// `open(_:)` for non-blocked external schemes, and ignoring blocked schemes).
+    func openAgencyAlertURL(_ url: URL) {
+        if let topViewController {
+            viewRouter.openURL(url, from: topViewController, isModal: true)
+        } else if !url.isBlockedExternalURL {
+            open(url, options: [:], completionHandler: nil)
+        }
     }
 
     func agencyAlertsStore(_ store: AgencyAlertsStore, displayError error: Error) {
