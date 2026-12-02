@@ -41,7 +41,10 @@ class VehiclesViewModel: ObservableObject {
 
     /// Whether all agencies are currently enabled
     var allAgenciesEnabled: Bool {
-        application.userDataStore.disabledVehicleFeedAgencyIDs.isEmpty
+        guard !allAgencyIDs.isEmpty else {
+            return application.userDataStore.disabledVehicleFeedAgencyIDs.isEmpty
+        }
+        return allAgencyIDs.allSatisfy { isAgencyEnabled($0) }
     }
 
     // MARK: - Internal Properties
@@ -51,6 +54,8 @@ class VehiclesViewModel: ObservableObject {
     // MARK: - Private Properties
 
     private var refreshTask: Task<Void, Never>?
+    private var scheduledFilterRefreshTask: Task<Void, Never>?
+    private var pendingFilterRefresh = false
     private var allAgencyIDs: [String] = []
 
     /// Auto-refresh interval in seconds
@@ -64,67 +69,51 @@ class VehiclesViewModel: ObservableObject {
 
     deinit {
         refreshTask?.cancel()
+        scheduledFilterRefreshTask?.cancel()
     }
 
     // MARK: - Public Methods
 
-    // swiftlint:disable function_body_length
-
     /// Fetches vehicle positions for all agencies in the current region
     func fetchVehicles() async {
         guard
-            let apiService = application.apiService,
-            let baseURL = application.currentRegion?.OBABaseURL,
-            !isLoading
+            application.apiService != nil,
+            application.currentRegion?.OBABaseURL != nil
         else {
+            pendingFilterRefresh = false
             return
         }
 
-        isLoading = true
-        error = nil
+        guard !isLoading else { return }
 
+        isLoading = true
+        defer { isLoading = false }
+
+        repeat {
+            guard
+                let apiService = application.apiService,
+                let baseURL = application.currentRegion?.OBABaseURL
+            else {
+                pendingFilterRefresh = false
+                break
+            }
+
+            pendingFilterRefresh = false
+            error = nil
+            await performVehicleFetch(apiService: apiService, baseURL: baseURL)
+        } while pendingFilterRefresh && !Task.isCancelled
+    }
+
+    private func performVehicleFetch(apiService: RESTAPIService, baseURL: URL) async {
         do {
             let agencies = try await apiService.getAgenciesWithCoverage().list
             self.allAgencyIDs = agencies.map { $0.agencyID }
 
-            typealias FetchResult = (vehicles: [RealtimeVehicle], status: AgencyFeedStatus)
-            var allStatuses: [AgencyFeedStatus] = []
-            var allVehicles: [RealtimeVehicle] = []
-
-            let results = await withTaskGroup(of: FetchResult?.self) { group -> [FetchResult] in
-                for agencyWithCoverage in agencies {
-                    let agencyID = agencyWithCoverage.agencyID
-                    let agencyName = agencyWithCoverage.agency?.name ?? "Unknown"
-
-                    if isAgencyEnabled(agencyID) {
-                        // Fetch vehicles for enabled agencies
-                        group.addTask {
-                            await self.fetchVehiclesForAgency(
-                                agencyID,
-                                agencyName: agencyName,
-                                agency: agencyWithCoverage.agency,
-                                baseURL: baseURL
-                            )
-                        }
-                    } else {
-                        // Create a skipped status for disabled agencies (no network call)
-                        var status = AgencyFeedStatus(id: agencyID, agencyName: agencyName)
-                        status.isSkipped = true
-                        allStatuses.append(status)
-                    }
-                }
-
-                var results: [FetchResult] = []
-                for await result in group {
-                    if let result = result {
-                        results.append(result)
-                    }
-                }
-                return results
-            }
-
-            allVehicles = results.flatMap { $0.vehicles }
-            allStatuses.append(contentsOf: results.map { $0.status })
+            let (allVehicles, allStatuses) = await fetchAgencyFeeds(
+                for: agencies,
+                baseURL: baseURL,
+                dataLoader: apiService.dataLoader
+            )
 
             withAnimation(.easeInOut(duration: 0.5)) {
                 self.vehicles = allVehicles
@@ -134,11 +123,53 @@ class VehiclesViewModel: ObservableObject {
         } catch {
             self.error = error
         }
-
-        isLoading = false
     }
 
-    // swiftlint:enable function_body_length
+    private func fetchAgencyFeeds(
+        for agencies: [AgencyWithCoverage],
+        baseURL: URL,
+        dataLoader: URLDataLoader
+    ) async -> ([RealtimeVehicle], [AgencyFeedStatus]) {
+        typealias FetchResult = (vehicles: [RealtimeVehicle], status: AgencyFeedStatus)
+        var allStatuses: [AgencyFeedStatus] = []
+
+        let results = await withTaskGroup(of: FetchResult?.self) { group -> [FetchResult] in
+            for agencyWithCoverage in agencies {
+                let agencyID = agencyWithCoverage.agencyID
+                let agencyName = agencyWithCoverage.agency?.name ?? "Unknown"
+
+                if isAgencyEnabled(agencyID) {
+                    // Fetch vehicles for enabled agencies
+                    group.addTask {
+                        await self.fetchVehiclesForAgency(
+                            agencyID,
+                            agencyName: agencyName,
+                            agency: agencyWithCoverage.agency,
+                            baseURL: baseURL,
+                            dataLoader: dataLoader
+                        )
+                    }
+                } else {
+                    // Create a skipped status for disabled agencies (no network call)
+                    var status = AgencyFeedStatus(id: agencyID, agencyName: agencyName)
+                    status.isSkipped = true
+                    allStatuses.append(status)
+                }
+            }
+
+            var results: [FetchResult] = []
+            for await result in group {
+                if let result {
+                    results.append(result)
+                }
+            }
+            return results
+        }
+
+        let allVehicles = results.flatMap { $0.vehicles }
+        allStatuses.append(contentsOf: results.map { $0.status })
+        return (allVehicles, allStatuses)
+    }
 
     /// Starts automatic refresh of vehicle positions
     func startAutoRefresh() {
@@ -181,10 +212,7 @@ class VehiclesViewModel: ObservableObject {
     func setAgencyEnabled(_ enabled: Bool, agencyID: String) {
         application.userDataStore.setAgencyEnabledForVehicleFeed(enabled, agencyID: agencyID)
         objectWillChange.send()
-        // Trigger refresh to update vehicle display
-        Task {
-            await fetchVehicles()
-        }
+        scheduleFilterRefresh()
     }
 
     /// Toggles all agencies on or off
@@ -192,15 +220,39 @@ class VehiclesViewModel: ObservableObject {
         let newState = !allAgenciesEnabled
         application.userDataStore.setAllAgenciesEnabledForVehicleFeed(newState, agencyIDs: allAgencyIDs)
         objectWillChange.send()
-        // Trigger refresh to update vehicle display
-        Task {
-            await fetchVehicles()
-        }
+        scheduleFilterRefresh()
     }
 
     // MARK: - Private Methods
 
-    private nonisolated func fetchVehiclesForAgency(_ agencyID: String, agencyName: String, agency: Agency?, baseURL: URL) async -> (vehicles: [RealtimeVehicle], status: AgencyFeedStatus) {
+    private func scheduleFilterRefresh() {
+        if isLoading {
+            pendingFilterRefresh = true
+            return
+        }
+
+        guard scheduledFilterRefreshTask == nil else {
+            return
+        }
+
+        scheduledFilterRefreshTask = Task { [weak self] in
+            guard let self else { return }
+            self.scheduledFilterRefreshTask = nil
+            if self.isLoading {
+                self.pendingFilterRefresh = true
+                return
+            }
+            await self.fetchVehicles()
+        }
+    }
+
+    private nonisolated func fetchVehiclesForAgency(
+        _ agencyID: String,
+        agencyName: String,
+        agency: Agency?,
+        baseURL: URL,
+        dataLoader: URLDataLoader
+    ) async -> (vehicles: [RealtimeVehicle], status: AgencyFeedStatus) {
         var status = AgencyFeedStatus(id: agencyID, agencyName: agencyName)
 
         let apiKey = Bundle.main.restServerAPIKey ?? "org.onebusaway.iphone"
@@ -214,7 +266,7 @@ class VehiclesViewModel: ObservableObject {
         }
 
         do {
-            let (data, response) = try await URLSession.shared.data(from: url)
+            let (data, response) = try await dataLoader.data(for: URLRequest(url: url))
 
             status.dataSize = data.count
             status.lastFetchedAt = Date()

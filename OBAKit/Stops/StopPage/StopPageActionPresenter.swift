@@ -621,7 +621,7 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
             routeShortName: departure.routeShortName,
             routeHeadsign: departure.tripHeadsign ?? "",
             stopID: departure.stopID,
-            routeColorHex: departure.route.color?.toHex(),
+            routeColorHex: departure.route?.color?.toHex(),
             regionID: application.currentRegion?.regionIdentifier ?? 0,
             tripID: departure.tripID
         )

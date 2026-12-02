@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import SafariServices
 import Testing
 import UIKit
 @testable import OBAKit
@@ -63,16 +64,21 @@ final class AgenciesViewControllerTests: OBATestCase {
     }
 
     /// The agencies in `agencies_with_coverage.json`, optionally rewriting one agency's
-    /// phone number in the payload's references.
-    private func agencies(phone: String? = nil, forAgencyID agencyID: String = "3") throws -> [AgencyWithCoverage] {
+    /// phone number or website URL in the payload's references.
+    private func agencies(phone: String? = nil, url: String? = nil, forAgencyID agencyID: String = "3") throws -> [AgencyWithCoverage] {
         var json = try JSONSerialization.jsonObject(with: Fixtures.loadData(file: "agencies_with_coverage.json")) as! [String: Any]
-        if let phone {
+        if phone != nil || url != nil {
             var data = json["data"] as! [String: Any]
             var references = data["references"] as! [String: Any]
             references["agencies"] = (references["agencies"] as! [[String: Any]]).map { agency in
                 guard agency["id"] as? String == agencyID else { return agency }
                 var agency = agency
-                agency["phone"] = phone
+                if let phone {
+                    agency["phone"] = phone
+                }
+                if let url {
+                    agency["url"] = url
+                }
                 return agency
             }
             data["references"] = references
@@ -82,8 +88,8 @@ final class AgenciesViewControllerTests: OBATestCase {
         return try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<[AgencyWithCoverage]>.self, from: payload).list
     }
 
-    private func agency(id: String, phone: String? = nil) throws -> AgencyWithCoverage {
-        try #require(try agencies(phone: phone, forAgencyID: id).first { $0.agencyID == id })
+    private func agency(id: String, phone: String? = nil, url: String? = nil) throws -> AgencyWithCoverage {
+        try #require(try agencies(phone: phone, url: url, forAgencyID: id).first { $0.agencyID == id })
     }
 
     /// Puts `controller` on screen so it can present.
@@ -168,6 +174,48 @@ final class AgenciesViewControllerTests: OBATestCase {
 
         #expect(navigation.viewControllers.count == 2)
         #expect(navigation.topViewController is OnDemandServicesListViewController)
+    }
+
+    @Test func `Opening an HTTP(S) agency website presents Safari`() throws {
+        let (controller, _) = buildController()
+        try show(controller)
+
+        let agencyWithHTTPS = try agency(id: "3", url: "https://www.piercetransit.org/")
+        controller.openAgencyWebsite(agencyWithHTTPS)
+
+        #expect(controller.presentedViewController is SFSafariViewController)
+    }
+
+    @Test(arguments: ["mailto:info@piercetransit.org", "tel:+12535818000"])
+    func `Opening a non-HTTP(S) external agency URL routes through application open`(urlString: String) throws {
+        let (controller, application) = buildController()
+        let delegate = DialRecordingApplicationDelegate()
+        application.delegate = delegate
+        try show(controller)
+
+        let externalAgency = try agency(id: "3", url: urlString)
+        withExtendedLifetime(delegate) {
+            controller.openAgencyWebsite(externalAgency)
+        }
+
+        #expect(controller.presentedViewController == nil)
+        #expect(delegate.openedURLs == [try #require(URL(string: urlString))])
+    }
+
+    @Test(arguments: ["javascript:alert(1)", "data:text/html,<script>evil()</script>"])
+    func `Opening a blocked agency website scheme is ignored without presenting Safari`(urlString: String) throws {
+        let (controller, application) = buildController()
+        let delegate = DialRecordingApplicationDelegate()
+        application.delegate = delegate
+        try show(controller)
+
+        let blockedAgency = try agency(id: "3", url: urlString)
+        withExtendedLifetime(delegate) {
+            controller.openAgencyWebsite(blockedAgency)
+        }
+
+        #expect(controller.presentedViewController == nil)
+        #expect(delegate.openedURLs.isEmpty)
     }
 
     // MARK: - List

@@ -38,12 +38,12 @@ final class BookmarkActionsTests: OBATestCase {
             fileName: "arrivals-and-departures-for-stop-1_10914.json"
         )
         let arrivalDeparture = try #require(stopArrivals.arrivalsAndDepartures.first)
-        let bookmark = Bookmark(
+        let bookmark = try #require(Bookmark(
             name: "Trip Bookmark",
             regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier,
             arrivalDeparture: arrivalDeparture,
             dateCreated: Self.seedEpoch
-        )
+        ))
         application.userDataStore.add(bookmark, to: nil)
         return bookmark
     }

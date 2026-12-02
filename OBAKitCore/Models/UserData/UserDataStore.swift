@@ -527,6 +527,9 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
     #if DEBUG
     /// Hook for unit tests to simulate persistence failure and verify rollback/atomic guarantees.
     public var simulatedPersistenceError: Error?
+    /// Optional key filter for `simulatedPersistenceError`. When `nil`, every encoded key fails;
+    /// when non-nil, only writes for that key throw so tests can exercise multi-key rollback.
+    public var simulatedPersistenceErrorKey: String?
     #endif
 
     public init(userDefaults: UserDefaults) {
@@ -850,16 +853,17 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
 
     // swiftlint:enable for_where
 
-    private func updatedGroupsForAdd(_ group: BookmarkGroup?) -> [BookmarkGroup]? {
-        guard let group = group else { return nil }
-        var allGroups = bookmarkGroups
-        if let existingIndex = allGroups.firstIndex(where: { $0.id == group.id }) {
-            guard allGroups[existingIndex] != group else { return nil }
-            allGroups[existingIndex] = group
-            return allGroups
+    private func groupUpdateForAdd(_ group: BookmarkGroup?) -> (original: [BookmarkGroup], updated: [BookmarkGroup])? {
+        guard let group else { return nil }
+        let original = bookmarkGroups
+        var updated = original
+        if let existingIndex = updated.firstIndex(where: { $0.id == group.id }) {
+            guard updated[existingIndex] != group else { return nil }
+            updated[existingIndex] = group
+            return (original, updated)
         }
-        allGroups.append(group)
-        return allGroups
+        updated.append(group)
+        return (original, updated)
     }
 
     private func isNoOpBookmarkAdd(_ bookmark: Bookmark, newGroupID: UUID?, index: Int, allExisting: [Bookmark]) -> Bool {
@@ -872,7 +876,8 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
             .filter { $0.groupID == newGroupID }
             .sorted { $0.sortOrder < $1.sortOrder }
         let currentIndex = currentGroup.firstIndex(where: { $0.id == bookmark.id })
-        let targetClampedIndex = min(index, currentGroup.count - 1)
+        let maxIndex = max(0, currentGroup.count - 1)
+        let targetClampedIndex = max(0, min(index, maxIndex))
         return currentIndex == targetClampedIndex
     }
 
@@ -887,7 +892,8 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
         var destination = all
             .filter { $0.groupID == newGroupID }
             .sorted { $0.sortOrder < $1.sortOrder }
-        destination.insert(bookmark, at: min(index, destination.count))
+        let clampedIndex = max(0, min(index, destination.count))
+        destination.insert(bookmark, at: clampedIndex)
         for (idx, elt) in destination.enumerated() {
             elt.sortOrder = idx
         }
@@ -910,10 +916,10 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
     public func add(_ bookmark: Bookmark, to group: BookmarkGroup?, index: Int) {
         let oldGroupID = bookmark.groupID
         let newGroupID = group?.id
-        let updatedGroups = updatedGroupsForAdd(group)
+        let groupUpdate = groupUpdateForAdd(group)
         let allExisting = bookmarks
 
-        if updatedGroups == nil && isNoOpBookmarkAdd(bookmark, newGroupID: newGroupID, index: index, allExisting: allExisting) {
+        if groupUpdate == nil && isNoOpBookmarkAdd(bookmark, newGroupID: newGroupID, index: index, allExisting: allExisting) {
             return
         }
 
@@ -929,19 +935,24 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
             index: index
         )
 
+        var wroteGroups = false
         do {
-            if let updatedGroups {
-                try encodeUserDefaultsObjects(updatedGroups, key: UserDefaultsKeys.bookmarkGroups)
+            if let groupUpdate {
+                try encodeUserDefaultsObjects(groupUpdate.updated, key: UserDefaultsKeys.bookmarkGroups)
+                wroteGroups = true
             }
             try encodeUserDefaultsObjects(all, key: UserDefaultsKeys.bookmarks)
         } catch {
+            if let groupUpdate, wroteGroups {
+                try? userDefaults.encodeUserDefaultsObjects(groupUpdate.original, key: UserDefaultsKeys.bookmarkGroups)
+            }
             bookmark.groupID = originalGroupID
             bookmark.sortOrder = originalSortOrder
             Logger.error("Failed to persist bookmark add: \(error)")
             return
         }
 
-        if updatedGroups != nil {
+        if groupUpdate != nil {
             NotificationCenter.default.post(name: .bookmarkGroupsDidChange, object: self)
         }
         NotificationCenter.default.post(name: .bookmarksDidChange, object: self)
@@ -1552,9 +1563,13 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
 
     public func setAllAgenciesEnabledForVehicleFeed(_ enabled: Bool, agencyIDs: [String]) {
         if enabled {
-            disabledVehicleFeedAgencyIDs = []
+            if agencyIDs.isEmpty {
+                disabledVehicleFeedAgencyIDs = []
+            } else {
+                disabledVehicleFeedAgencyIDs = disabledVehicleFeedAgencyIDs.subtracting(agencyIDs)
+            }
         } else {
-            disabledVehicleFeedAgencyIDs = Set(agencyIDs)
+            disabledVehicleFeedAgencyIDs = disabledVehicleFeedAgencyIDs.union(agencyIDs)
         }
     }
 
@@ -1651,7 +1666,8 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
     /// - Parameter key: The user defaults key that corresponds to the data being saved.
     private func encodeUserDefaultsObjects<T>(_ object: T, key: String) throws where T: Encodable {
         #if DEBUG
-        if let simulatedPersistenceError {
+        if let simulatedPersistenceError,
+           simulatedPersistenceErrorKey == nil || simulatedPersistenceErrorKey == key {
             throw simulatedPersistenceError
         }
         #endif

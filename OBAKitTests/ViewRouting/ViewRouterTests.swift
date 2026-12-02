@@ -8,10 +8,28 @@
 //
 
 import Foundation
+import SafariServices
 import Testing
 import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
+
+@MainActor
+private final class ViewRouterURLDelegate: NSObject, ApplicationDelegate {
+    var uiApplication: UIApplication?
+    var isIdleTimerDisabled: Bool = false
+    var isRegisteredForRemoteNotifications: Bool = false
+    var openedURLs: [URL] = []
+
+    func applicationReloadRootInterface(_ app: Application) {}
+
+    func canOpenURL(_ url: URL) -> Bool { true }
+
+    func open(_ url: URL, options: [UIApplication.OpenExternalURLOptionsKey: Any], completionHandler completion: ((Bool) -> Void)?) {
+        openedURLs.append(url)
+        completion?(true)
+    }
+}
 
 @Suite(.serialized)
 @MainActor
@@ -327,5 +345,38 @@ final class ViewRouterTests: OBATestCase {
         let handled = application.viewRouter.navigate(to: .stopDetails(stopID: "1_4321"), from: root)
         #expect(handled)
         #expect(nav.viewControllers.count == 2)
+    }
+
+    @Test func `openURL presents Safari only for HTTP(S), opens safe schemes, and drops blocked schemes`() throws {
+        let application = buildApplication(queue: OperationQueue(), dataLoader: MockDataLoader(testName: "ViewRouterTests"))
+        let delegate = ViewRouterURLDelegate()
+        application.delegate = delegate
+
+        let host = UIViewController()
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            host.dismiss(animated: false)
+            window.isHidden = true
+        }
+
+        withExtendedLifetime(delegate) {
+            let blockedURL = URL(string: "javascript:alert(1)")!
+            application.viewRouter.openURL(blockedURL, from: host)
+            application.openAgencyAlertURL(blockedURL)
+            #expect(host.presentedViewController == nil)
+            #expect(delegate.openedURLs.isEmpty)
+
+            let telURL = URL(string: "tel:+12065550100")!
+            application.viewRouter.openURL(telURL, from: host)
+            application.openAgencyAlertURL(telURL)
+            #expect(host.presentedViewController == nil)
+            #expect(delegate.openedURLs == [telURL, telURL])
+
+            let httpsURL = URL(string: "https://example.com/alerts/1")!
+            application.viewRouter.openURL(httpsURL, from: host)
+            #expect(host.presentedViewController is SFSafariViewController)
+        }
     }
 }

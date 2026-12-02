@@ -25,7 +25,7 @@ struct BookmarkControlCatalogTests {
     private func tripBookmark(_ name: String) throws -> Bookmark {
         let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: "arrivals-and-departures-for-stop-1_10914.json")
         let arrivalDeparture = try #require(arrivals.arrivalsAndDepartures.first)
-        return Bookmark(name: name, regionIdentifier: region, arrivalDeparture: arrivalDeparture)
+        return try #require(Bookmark(name: name, regionIdentifier: region, arrivalDeparture: arrivalDeparture))
     }
 
     // MARK: - Offered bookmarks

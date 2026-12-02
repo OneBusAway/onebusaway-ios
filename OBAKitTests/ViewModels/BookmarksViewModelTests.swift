@@ -108,11 +108,11 @@ final class BookmarksViewModelTests: OBATestCase {
             fileName: "arrivals-and-departures-for-stop-1_10914.json"
         )
         let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
-        let bookmark = Bookmark(
+        let bookmark = try #require(Bookmark(
             name: "Route 49",
             regionIdentifier: pugetSoundRegionIdentifier,
             arrivalDeparture: arrivalDep
-        )
+        ))
         app.userDataStore.add(bookmark, to: nil)
         return bookmark
     }
@@ -209,11 +209,11 @@ final class BookmarksViewModelTests: OBATestCase {
         let group = BookmarkGroup(name: "Work", sortOrder: 0)
         app.userDataStore.upsert(bookmarkGroup: group)
         app.userDataStore.add(
-            Bookmark(name: "Grouped", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep),
+            try #require(Bookmark(name: "Grouped", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)),
             to: group
         )
         app.userDataStore.add(
-            Bookmark(name: "Ungrouped", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep),
+            try #require(Bookmark(name: "Ungrouped", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)),
             to: nil
         )
 
@@ -242,7 +242,7 @@ final class BookmarksViewModelTests: OBATestCase {
         let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
 
         app.userDataStore.add(
-            Bookmark(name: "Ungrouped", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep),
+            try #require(Bookmark(name: "Ungrouped", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)),
             to: nil
         )
 
@@ -256,7 +256,7 @@ final class BookmarksViewModelTests: OBATestCase {
         let group = BookmarkGroup(name: "Work", sortOrder: 0)
         app.userDataStore.upsert(bookmarkGroup: group)
         app.userDataStore.add(
-            Bookmark(name: "Grouped", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep),
+            try #require(Bookmark(name: "Grouped", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)),
             to: group
         )
         viewModel.rebuildSections()
@@ -279,7 +279,7 @@ final class BookmarksViewModelTests: OBATestCase {
         let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
 
         app.userDataStore.add(
-            Bookmark(name: "Elsewhere", regionIdentifier: pugetSoundRegionIdentifier + 1, arrivalDeparture: arrivalDep),
+            try #require(Bookmark(name: "Elsewhere", regionIdentifier: pugetSoundRegionIdentifier + 1, arrivalDeparture: arrivalDep)),
             to: nil
         )
 
@@ -319,7 +319,7 @@ final class BookmarksViewModelTests: OBATestCase {
         )
         let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
         app.userDataStore.add(
-            Bookmark(name: "Route 49", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep),
+            try #require(Bookmark(name: "Route 49", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)),
             to: nil
         )
         dataLoader.mock(
@@ -373,7 +373,7 @@ final class BookmarksViewModelTests: OBATestCase {
             fileName: "arrivals-and-departures-for-stop-1_10914.json"
         )
         let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
-        let bookmark = Bookmark(name: "Route 49", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)
+        let bookmark = try #require(Bookmark(name: "Route 49", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
 
         let base = BookmarkRowViewModel(bookmark: bookmark, arrivalDepartures: [], highlightedTripIDs: [])
 
@@ -401,7 +401,7 @@ final class BookmarksViewModelTests: OBATestCase {
             fileName: "arrivals-and-departures-for-stop-1_10914.json"
         )
         let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
-        let stopBookmark = Bookmark(name: "Stop", regionIdentifier: pugetSoundRegionIdentifier, stop: arrivalDep.stop)
+        let stopBookmark = Bookmark(name: "Stop", regionIdentifier: pugetSoundRegionIdentifier, stop: try #require(arrivalDep.stop))
 
         let row = BookmarkRowViewModel(bookmark: stopBookmark, arrivalDepartures: [arrivalDep], highlightedTripIDs: [])
 
@@ -427,7 +427,7 @@ final class BookmarksViewModelTests: OBATestCase {
             fileName: "arrivals-and-departures-for-stop-1_10914.json"
         )
         let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
-        let bookmark = Bookmark(name: "Route 49", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)
+        let bookmark = try #require(Bookmark(name: "Route 49", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
         let row = BookmarkRowViewModel(bookmark: bookmark, arrivalDepartures: [arrivalDep], highlightedTripIDs: [])
 
         let value = try #require(formatters.accessibilityValue(for: row))
@@ -449,7 +449,7 @@ final class BookmarksViewModelTests: OBATestCase {
             fileName: "arrivals-and-departures-for-stop-1739-rvtd.json"
         )
         let unpredicted = try #require(stopArrivals.arrivalsAndDepartures.first)
-        let bookmark = Bookmark(name: "RVTD", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: unpredicted)
+        let bookmark = try #require(Bookmark(name: "RVTD", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: unpredicted))
         let row = BookmarkRowViewModel(bookmark: bookmark, arrivalDepartures: [unpredicted], highlightedTripIDs: [])
 
         let value = try #require(formatters.accessibilityValue(for: row))
@@ -470,7 +470,7 @@ final class BookmarksViewModelTests: OBATestCase {
         )
         let arrivals = Array(stopArrivals.arrivalsAndDepartures.prefix(2))
         let first = try #require(arrivals.first)
-        let bookmark = Bookmark(name: "Route 49", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: first)
+        let bookmark = try #require(Bookmark(name: "Route 49", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: first))
         let row = BookmarkRowViewModel(bookmark: bookmark, arrivalDepartures: arrivals, highlightedTripIDs: [])
 
         let value = try #require(formatters.accessibilityValue(for: row))
@@ -500,11 +500,11 @@ final class BookmarksViewModelTests: OBATestCase {
             fileName: "arrivals-and-departures-for-stop-1_10914.json"
         )
         let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
-        let bookmark = Bookmark(
+        let bookmark = try #require(Bookmark(
             name: "Route 49",
             regionIdentifier: pugetSoundRegionIdentifier,
             arrivalDeparture: arrivalDep
-        )
+        ))
         app.userDataStore.add(bookmark, to: nil)
 
         // Stub the arrivals endpoint to return an error.

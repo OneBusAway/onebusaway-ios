@@ -501,8 +501,12 @@ public final class Region: NSObject, Identifiable, Codable, Sendable {
     /// An internal array of region boundaries. Use `serviceRect` instead.
     let regionBounds: [RegionBound]
 
-    /// Returns a map rect that describes this region's boundaries.
+    /// Returns a map rect that describes this region's boundaries, or `.null` when `regionBounds` is empty.
     public var serviceRect: MKMapRect {
+        guard !regionBounds.isEmpty else {
+            return .null
+        }
+
         var minX: Double = .greatestFiniteMagnitude
         var minY: Double = .greatestFiniteMagnitude
         var maxX: Double = .leastNormalMagnitude
@@ -521,18 +525,25 @@ public final class Region: NSObject, Identifiable, Codable, Sendable {
         return MKMapRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
-    /// Returns the center coordinate of `serviceRect`.
+    /// Returns the center coordinate of `serviceRect`, or `kCLLocationCoordinate2DInvalid` when `serviceRect` is null.
     public var centerCoordinate: CLLocationCoordinate2D {
         let rect = serviceRect
+        guard !rect.isNull else {
+            return kCLLocationCoordinate2DInvalid
+        }
         return MKMapPoint(x: rect.midX, y: rect.midY).coordinate
     }
 
     /// Calculates the distance from the center of this region to the specified location.
     ///
     /// - Parameter location: The location to which we will calculate a distance.
-    /// - Returns: The distance in meters.
+    /// - Returns: The distance in meters, or `.greatestFiniteMagnitude` if the region has no valid bounds.
     public func distanceFrom(location: CLLocation) -> CLLocationDistance {
-        let centerLocation = CLLocation(latitude: centerCoordinate.latitude, longitude: centerCoordinate.longitude)
+        let center = centerCoordinate
+        guard CLLocationCoordinate2DIsValid(center) else {
+            return .greatestFiniteMagnitude
+        }
+        let centerLocation = CLLocation(latitude: center.latitude, longitude: center.longitude)
         return location.distance(from: centerLocation)
     }
 
