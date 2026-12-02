@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import Foundation
 import Testing
 @testable import OBAKitCore
 
@@ -123,5 +124,47 @@ final class TripAttributesIdentityTests {
     /// dedupe, pinned here so it can't change silently.
     @Test func `Does not match when one headsign is empty`() {
         #expect(!staticData(routeHeadsign: "").tracksSameTrip(as: staticData(routeHeadsign: "Downtown")))
+    }
+
+    // MARK: - Display name (#2094)
+
+    /// The display name is only what the card shows. A stop-page start fills
+    /// it from `routeDisplayName`, a bookmark start can't, so folding it into
+    /// identity would let the two paths start duplicate cards for one trip.
+    @Test func `Matches when only display name differs`() {
+        let fromStopPage = TripAttributes.StaticData(
+            routeShortName: "",
+            routeDisplayName: "1_100",
+            routeHeadsign: "Downtown",
+            stopID: "1_75403"
+        )
+        let fromBookmark = TripAttributes.StaticData(routeShortName: "", routeHeadsign: "Downtown", stopID: "1_75403")
+        #expect(fromStopPage.tracksSameTrip(as: fromBookmark))
+        #expect(fromBookmark.tracksSameTrip(as: fromStopPage))
+    }
+
+    @Test func `Display name defaults to the short name`() {
+        #expect(staticData().routeDisplayName == "49")
+    }
+
+    /// Activities already running were encoded before the field existed and
+    /// must still decode, showing the short name as before.
+    @Test func `Decodes static data without a display name`() throws {
+        let json = Data(#"{"routeShortName":"49","routeHeadsign":"Downtown","stopID":"1_75403","regionID":1,"tripID":"trip_1"}"#.utf8)
+        let decoded = try JSONDecoder().decode(TripAttributes.StaticData.self, from: json)
+        #expect(decoded.routeShortName == "49")
+        #expect(decoded.routeDisplayName == "49")
+    }
+
+    @Test func `Display name survives an encode and decode round trip`() throws {
+        let original = TripAttributes.StaticData(
+            routeShortName: "",
+            routeDisplayName: "Link Light Rail",
+            routeHeadsign: "Downtown",
+            stopID: "1_75403"
+        )
+        let decoded = try JSONDecoder().decode(TripAttributes.StaticData.self, from: JSONEncoder().encode(original))
+        #expect(decoded.routeShortName == "")
+        #expect(decoded.routeDisplayName == "Link Light Rail")
     }
 }
