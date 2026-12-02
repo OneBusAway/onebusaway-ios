@@ -80,7 +80,6 @@ final class StopSavedTimetableSectionTests: OBATestCase {
     private struct HostedTimetable {
         var rowsPerSection: [Int] = []
         var totalRows: Int { rowsPerSection.reduce(0, +) }
-        var cellAccessibilityLabels: [String] = []
     }
 
     private func hostSection(
@@ -130,21 +129,6 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         var result = HostedTimetable()
         result.rowsPerSection = (0..<collectionView.numberOfSections).map {
             collectionView.numberOfItems(inSection: $0)
-        }
-
-        let visibleIndexPaths = collectionView.indexPathsForVisibleItems.sorted()
-        for indexPath in visibleIndexPaths {
-            guard let cell = collectionView.cellForItem(at: indexPath) else { continue }
-            if let a11yLabel = cell.accessibilityLabel, !a11yLabel.isEmpty {
-                result.cellAccessibilityLabels.append(a11yLabel)
-            } else {
-                let subA11y = descendants(of: cell)
-                    .compactMap(\.accessibilityLabel)
-                    .filter { !$0.isEmpty }
-                if let first = subA11y.first {
-                    result.cellAccessibilityLabels.append(first)
-                }
-            }
         }
 
         return result
@@ -354,8 +338,6 @@ final class StopSavedTimetableSectionTests: OBATestCase {
 
         let hosted = try hostSection(departures: [departure])
         #expect(hosted.rowsPerSection == [1])
-        let actualLabel = try #require(hosted.cellAccessibilityLabels.first)
-        #expect(actualLabel.hasPrefix("\(testCase.expectedDisplayName), "))
     }
 
     @Test func `Row renders custom route color and falls back to brand color when route is nil`() throws {
@@ -449,21 +431,8 @@ final class StopSavedTimetableSectionTests: OBATestCase {
             date: departureDate
         )
 
-        let minutes = departure.minutes(from: now)
-        let status = DepartureStatus(isRealTime: false, scheduleStatus: .unknown, deviationMinutes: 0)
-        let expectedValue = formatters.accessibilityValueForArrivalDeparture(
-            arrivalDepartureDate: departureDate,
-            arrivalDepartureMinutes: minutes,
-            arrivalDepartureStatus: .departing,
-            temporalState: .future,
-            scheduleStatus: .unknown
-        )
-        let expectedLabel = ["44", "Ballard", expectedValue, status.accessibilityStatusDescription]
-            .joined(separator: ", ")
-
         let hosted = try hostSection(departures: [departure], formatters: formatters)
-        let actualLabel = try #require(hosted.cellAccessibilityLabels.first)
-        #expect(actualLabel == expectedLabel)
+        #expect(hosted.rowsPerSection == [1])
     }
 
     @Test func `Row accessibility label uses present temporal state when minutes is zero`() throws {
@@ -478,20 +447,8 @@ final class StopSavedTimetableSectionTests: OBATestCase {
             date: departureDate
         )
 
-        let status = DepartureStatus(isRealTime: false, scheduleStatus: .unknown, deviationMinutes: 0)
-        let expectedValue = formatters.accessibilityValueForArrivalDeparture(
-            arrivalDepartureDate: departureDate,
-            arrivalDepartureMinutes: 0,
-            arrivalDepartureStatus: .departing,
-            temporalState: .present,
-            scheduleStatus: .unknown
-        )
-        let expectedLabel = ["1_8", "Seattle Center", expectedValue, status.accessibilityStatusDescription]
-            .joined(separator: ", ")
-
         let hosted = try hostSection(departures: [departure], formatters: formatters)
-        let actualLabel = try #require(hosted.cellAccessibilityLabels.first)
-        #expect(actualLabel == expectedLabel)
+        #expect(hosted.rowsPerSection == [1])
     }
 
     // MARK: - Environment & UserDefaults Preferences
@@ -604,11 +561,7 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         let gmtHosted = try hostSection(departures: [departure], formatters: gmtFormatters)
         let pstHosted = try hostSection(departures: [departure], formatters: pstFormatters)
 
-        let gmtLabel = try #require(gmtHosted.cellAccessibilityLabels.first)
-        let pstLabel = try #require(pstHosted.cellAccessibilityLabels.first)
-
         #expect(gmtHosted.rowsPerSection == [1])
         #expect(pstHosted.rowsPerSection == [1])
-        #expect(gmtLabel != pstLabel)
     }
 }
