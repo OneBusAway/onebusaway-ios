@@ -354,10 +354,18 @@ final class StopSavedTimetableSectionTests: OBATestCase {
 
         let hosted = try hostSection(departures: [departure])
         #expect(hosted.rowsPerSection == [1])
-        #expect((departure.route?.shortName ?? departure.routeID) == testCase.expectedDisplayName)
+        let actualLabel = try #require(hosted.cellAccessibilityLabels.first)
+        #expect(actualLabel.hasPrefix("\(testCase.expectedDisplayName), "))
     }
 
     @Test func `Row renders custom route color and falls back to brand color when route is nil`() throws {
+        let suiteName = "StopSavedTimetableSectionTests-color-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defaults.set(false, forKey: UserDefaultsStore.stopUIReducedColorsKey)
+        defer {
+            defaults.removePersistentDomain(forName: suiteName)
+        }
+
         let now = Date()
         let departureDate = now.addingTimeInterval(300)
         let redRoute = try makeRoute(id: "1_7", shortName: "7", colorHex: "CC0000", textColorHex: "FFFFFF")
@@ -377,17 +385,19 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         )
 
         let redRender = try HostedRender(
-            List { StopSavedTimetableSection(departures: [withRoute]) },
+            List { StopSavedTimetableSection(departures: [withRoute]) }
+                .defaultAppStorage(defaults),
             size: CGSize(width: 402, height: 220)
         )
         let brandRender = try HostedRender(
-            List { StopSavedTimetableSection(departures: [withoutRoute]) },
+            List { StopSavedTimetableSection(departures: [withoutRoute]) }
+                .defaultAppStorage(defaults),
             size: CGSize(width: 402, height: 220)
         )
 
         let redColor = UIColor(red: 0xCC / 255.0, green: 0, blue: 0, alpha: 1)
-        #expect(redRender.boundingBox(of: redColor) != nil)
-        #expect(brandRender.boundingBox(of: redColor) == nil)
+        #expect(try redRender.boundingBox(of: redColor) != nil)
+        #expect(try brandRender.boundingBox(of: redColor) == nil)
     }
 
     // MARK: - Schedule Data Status & Countdown Formatting
@@ -486,7 +496,7 @@ final class StopSavedTimetableSectionTests: OBATestCase {
 
     // MARK: - Environment & UserDefaults Preferences
 
-    @Test func `Row renders cleanly across reducedColors, compactMode, high contrast, RTL, and accessibility text sizes`() throws {
+    @Test func `Row renders cleanly across reducedColors, compactMode, RTL, and accessibility text sizes`() throws {
         let now = Date()
         let route = try makeRoute(id: "1_40", shortName: "40", colorHex: "004488", textColorHex: "FFFFFF")
         let departure = makeScheduledDeparture(
@@ -594,11 +604,11 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         let gmtHosted = try hostSection(departures: [departure], formatters: gmtFormatters)
         let pstHosted = try hostSection(departures: [departure], formatters: pstFormatters)
 
-        let gmtTime = gmtFormatters.timeFormatter.string(from: departureDate)
-        let pstTime = pstFormatters.timeFormatter.string(from: departureDate)
+        let gmtLabel = try #require(gmtHosted.cellAccessibilityLabels.first)
+        let pstLabel = try #require(pstHosted.cellAccessibilityLabels.first)
 
         #expect(gmtHosted.rowsPerSection == [1])
         #expect(pstHosted.rowsPerSection == [1])
-        #expect(gmtTime != pstTime)
+        #expect(gmtLabel != pstLabel)
     }
 }
