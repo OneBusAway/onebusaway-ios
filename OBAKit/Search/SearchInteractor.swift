@@ -201,7 +201,12 @@ class SearchInteractor: NSObject {
             ? userDataStore.recentStops
             : userDataStore.findRecentStops(matching: searchText)
         let recentStops = matchingStops.map { stop in
-            SearchListRow(kind: .recentStop(id: stop.id), title: stop.name, accessory: .disclosureIndicator) { [weak self] in
+            SearchListRow(
+                kind: .recentStop(id: stop.id),
+                title: stop.name,
+                icon: .system(Icons.recentTabSymbolName),
+                accessory: .disclosureIndicator
+            ) { [weak self] in
                 guard let self else { return }
                 self.delegate?.searchInteractor(self, showStop: stop)
             }
@@ -220,7 +225,12 @@ class SearchInteractor: NSObject {
             ? userDataStore.bookmarks
             : userDataStore.findBookmarks(matching: searchText)
         let bookmarks = matchingBookmarks.map { bookmark in
-            SearchListRow(kind: .bookmark(id: bookmark.id.uuidString), title: bookmark.name, accessory: .disclosureIndicator) { [weak self] in
+            SearchListRow(
+                kind: .bookmark(id: bookmark.id.uuidString),
+                title: bookmark.name,
+                icon: .system(Icons.bookmarksTabSymbolName),
+                accessory: .disclosureIndicator
+            ) { [weak self] in
                 guard let self else { return }
                 self.delegate?.searchInteractor(self, showStop: bookmark.stop)
             }
