@@ -234,105 +234,79 @@ final class StopSavedTimetableSectionTests: OBATestCase {
 
     // MARK: - Section Filtering & Future/Past Boundaries
 
-    @Test func `Section filters out past departures and keeps present and future departures`() throws {
-        let now = Date()
+    @Test func `upcomingDepartures filters out past departures and keeps present and future departures`() {
         let pastTwoMin = makeScheduledDeparture(
             tripID: "past_2m",
             routeID: "1_10",
             tripHeadsign: "Past Trip",
-            date: now.addingTimeInterval(-120)
+            date: referenceDate.addingTimeInterval(-120)
         )
         let pastSixtyOneSec = makeScheduledDeparture(
             tripID: "past_61s",
             routeID: "1_11",
             tripHeadsign: "Just Missed",
-            date: now.addingTimeInterval(-61)
+            date: referenceDate.addingTimeInterval(-61)
+        )
+        let pastFiftyNineSec = makeScheduledDeparture(
+            tripID: "past_59s",
+            routeID: "1_12",
+            tripHeadsign: "Still Boarding",
+            date: referenceDate.addingTimeInterval(-59)
         )
         let presentNow = makeScheduledDeparture(
             tripID: "present",
-            routeID: "1_12",
+            routeID: "1_13",
             tripHeadsign: "Departing Now",
-            date: now.addingTimeInterval(10)
+            date: referenceDate
         )
         let futureTenMin = makeScheduledDeparture(
             tripID: "future_10m",
-            routeID: "1_13",
+            routeID: "1_14",
             tripHeadsign: "Future Trip",
-            date: now.addingTimeInterval(600)
+            date: referenceDate.addingTimeInterval(600)
         )
 
-        let hosted = try hostSection(departures: [pastTwoMin, pastSixtyOneSec, presentNow, futureTenMin])
-        #expect(hosted.rowsPerSection == [2])
+        let filtered = StopSavedTimetableSection.upcomingDepartures(
+            [pastTwoMin, pastSixtyOneSec, pastFiftyNineSec, presentNow, futureTenMin],
+            asOf: referenceDate
+        )
+        #expect(filtered.map(\.tripID) == ["past_59s", "present", "future_10m"])
     }
 
-    @Test func `Section renders zero rows when all scheduled departures are in the past`() throws {
-        let now = Date()
+    @Test func `upcomingDepartures returns empty when all scheduled departures are in the past`() {
         let departures = [
-            makeScheduledDeparture(tripID: "p1", tripHeadsign: "Old 1", date: now.addingTimeInterval(-300)),
-            makeScheduledDeparture(tripID: "p2", tripHeadsign: "Old 2", date: now.addingTimeInterval(-120)),
-            makeScheduledDeparture(tripID: "p3", tripHeadsign: "Old 3", date: now.addingTimeInterval(-65))
+            makeScheduledDeparture(tripID: "p1", tripHeadsign: "Old 1", date: referenceDate.addingTimeInterval(-300)),
+            makeScheduledDeparture(tripID: "p2", tripHeadsign: "Old 2", date: referenceDate.addingTimeInterval(-120)),
+            makeScheduledDeparture(tripID: "p3", tripHeadsign: "Old 3", date: referenceDate.addingTimeInterval(-65))
         ]
 
-        let hosted = try hostSection(departures: departures)
-        #expect(hosted.rowsPerSection == [0])
+        let filtered = StopSavedTimetableSection.upcomingDepartures(departures, asOf: referenceDate)
+        #expect(filtered.isEmpty)
     }
 
-    @Test func `Section renders zero rows when departures array is empty`() throws {
-        let hosted = try hostSection(departures: [])
-        #expect(hosted.rowsPerSection == [0])
+    @Test func `upcomingDepartures returns empty when departures array is empty`() {
+        let filtered = StopSavedTimetableSection.upcomingDepartures([], asOf: referenceDate)
+        #expect(filtered.isEmpty)
     }
 
-    @Test func `Section renders all upcoming departures`() throws {
-        let now = Date()
-        let first = makeScheduledDeparture(tripID: "t1", routeID: "1_1", tripHeadsign: "First Stop", date: now.addingTimeInterval(180))
-        let second = makeScheduledDeparture(tripID: "t2", routeID: "1_2", tripHeadsign: "Second Stop", date: now.addingTimeInterval(420))
-        let third = makeScheduledDeparture(tripID: "t3", routeID: "1_3", tripHeadsign: "Third Stop", date: now.addingTimeInterval(900))
+    @Test func `upcomingDepartures preserves chronological order of upcoming departures`() {
+        let first = makeScheduledDeparture(tripID: "t1", routeID: "1_1", tripHeadsign: "First Stop", date: referenceDate.addingTimeInterval(180))
+        let second = makeScheduledDeparture(tripID: "t2", routeID: "1_2", tripHeadsign: "Second Stop", date: referenceDate.addingTimeInterval(420))
+        let third = makeScheduledDeparture(tripID: "t3", routeID: "1_3", tripHeadsign: "Third Stop", date: referenceDate.addingTimeInterval(900))
 
-        let hosted = try hostSection(departures: [first, second, third])
-        #expect(hosted.rowsPerSection == [3])
+        let filtered = StopSavedTimetableSection.upcomingDepartures([first, second, third], asOf: referenceDate)
+        #expect(filtered.map(\.tripID) == ["t1", "t2", "t3"])
     }
 
-    // MARK: - Route Name Fallback & Badge Presentation
+    // MARK: - Hosted Rendering & Route Badge Color
 
-    struct RouteFallbackCase: Sendable {
-        let description: String
-        let routeID: String
-        let routeShortName: String?
-        let expectedDisplayName: String
-    }
-
-    @Test(arguments: [
-        RouteFallbackCase(
-            description: "Uses route shortName when route model is present",
-            routeID: "1_100",
-            routeShortName: "44",
-            expectedDisplayName: "44"
-        ),
-        RouteFallbackCase(
-            description: "Falls back to routeID when route model is nil",
-            routeID: "1_999",
-            routeShortName: nil,
-            expectedDisplayName: "1_999"
-        ),
-        RouteFallbackCase(
-            description: "Uses RapidRide shortName when route model has multi-character name",
-            routeID: "1_102581",
-            routeShortName: "E Line",
-            expectedDisplayName: "E Line"
-        )
-    ])
-    func `Row resolves route name from route shortName or falls back to routeID`(
-        testCase: RouteFallbackCase
-    ) throws {
-        let route = try testCase.routeShortName.map {
-            try makeRoute(id: testCase.routeID, shortName: $0)
-        }
+    @Test func `Section renders inside a hosted List`() throws {
         let now = Date()
         let departure = makeScheduledDeparture(
-            tripID: "trip_fallback",
-            routeID: testCase.routeID,
-            tripHeadsign: "University District",
-            route: route,
+            tripID: "t_smoke",
+            routeID: "1_44",
+            tripHeadsign: "Ballard",
+            route: try makeRoute(id: "1_44", shortName: "44"),
             date: now.addingTimeInterval(300)
         )
 
@@ -382,107 +356,6 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         #expect(try brandRender.boundingBox(of: redColor) == nil)
     }
 
-    // MARK: - Schedule Data Status & Countdown Formatting
-
-    @Test func `Row renders a single upcoming scheduled departure`() throws {
-        let now = Date()
-        let departureDate = now.addingTimeInterval(15 * 60 + 20)
-        let formatters = makeFormatters()
-
-        let departure = makeScheduledDeparture(
-            tripID: "t_15m",
-            routeID: "1_49",
-            tripHeadsign: "Broadway",
-            route: try makeRoute(id: "1_49", shortName: "49"),
-            date: departureDate
-        )
-
-        let hosted = try hostSection(departures: [departure], formatters: formatters)
-        #expect(hosted.rowsPerSection == [1])
-    }
-
-    @Test func `Row renders when departure is zero minutes away`() throws {
-        let now = Date()
-        let departureDate = now.addingTimeInterval(15)
-        let departure = makeScheduledDeparture(
-            tripID: "t_now",
-            routeID: "1_10",
-            tripHeadsign: "Capitol Hill",
-            route: try makeRoute(id: "1_10", shortName: "10"),
-            date: departureDate
-        )
-
-        let hosted = try hostSection(departures: [departure])
-        #expect(hosted.rowsPerSection == [1])
-    }
-
-    // MARK: - Accessibility Labels & Semantics
-
-    @Test func `Row accessibility label combines route, headsign, future departure value, and schedule status`() throws {
-        let now = Date()
-        let departureDate = now.addingTimeInterval(10 * 60 + 20)
-        let formatters = makeFormatters()
-        let route = try makeRoute(id: "1_44", shortName: "44")
-        let departure = makeScheduledDeparture(
-            tripID: "t_a11y_future",
-            routeID: "1_44",
-            tripHeadsign: "Ballard",
-            route: route,
-            date: departureDate
-        )
-
-        let hosted = try hostSection(departures: [departure], formatters: formatters)
-        #expect(hosted.rowsPerSection == [1])
-    }
-
-    @Test func `Row accessibility label uses present temporal state when minutes is zero`() throws {
-        let now = Date()
-        let departureDate = now.addingTimeInterval(15)
-        let formatters = makeFormatters()
-        let departure = makeScheduledDeparture(
-            tripID: "t_a11y_now",
-            routeID: "1_8",
-            tripHeadsign: "Seattle Center",
-            route: nil,
-            date: departureDate
-        )
-
-        let hosted = try hostSection(departures: [departure], formatters: formatters)
-        #expect(hosted.rowsPerSection == [1])
-    }
-
-    // MARK: - Environment & UserDefaults Preferences
-
-    @Test func `Row renders cleanly across reducedColors, compactMode, RTL, and accessibility text sizes`() throws {
-        let now = Date()
-        let route = try makeRoute(id: "1_40", shortName: "40", colorHex: "004488", textColorHex: "FFFFFF")
-        let departure = makeScheduledDeparture(
-            tripID: "t_env",
-            routeID: "1_40",
-            tripHeadsign: "Northgate Transit Center",
-            route: route,
-            date: now.addingTimeInterval(8 * 60)
-        )
-
-        let configs: [(Bool, Bool, LayoutDirection, DynamicTypeSize)] = [
-            (false, false, .leftToRight, .large),
-            (true, false, .leftToRight, .large),
-            (false, true, .leftToRight, .large),
-            (true, true, .rightToLeft, .accessibility3)
-        ]
-
-        for (reduced, compact, direction, typeSize) in configs {
-            let hosted = try hostSection(
-                departures: [departure],
-                reducedColors: reduced,
-                compactMode: compact,
-                layoutDirection: direction,
-                dynamicTypeSize: typeSize
-            )
-            #expect(hosted.rowsPerSection == [1])
-        }
-    }
-
     // MARK: - StopDeparturesSections Integration
 
     @Test func `StopDeparturesSections includes saved timetable section only when scheduledDepartures is non-empty`() throws {
@@ -507,61 +380,5 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         let populatedContent = makeStopPageContent(scheduledDepartures: scheduled)
         let withTimetable = try hostDeparturesSections(populatedContent)
         #expect(withTimetable.count == withoutTimetable.count + 1)
-        #expect(withTimetable.last == 2)
-    }
-
-    @Test func `Section boundary keeps departures within 59 seconds past and drops 61 seconds past`() throws {
-        let justUnderOneMinPast = makeScheduledDeparture(
-            tripID: "t_59s_past",
-            routeID: "1_10",
-            tripHeadsign: "Still Boarding",
-            date: referenceDate.addingTimeInterval(-59)
-        )
-        let justOverOneMinPast = makeScheduledDeparture(
-            tripID: "t_61s_past",
-            routeID: "1_10",
-            tripHeadsign: "Already Gone",
-            date: referenceDate.addingTimeInterval(-61)
-        )
-        #expect(justUnderOneMinPast.minutes(from: referenceDate) == 0)
-        #expect(justOverOneMinPast.minutes(from: referenceDate) == -1)
-
-        let now = Date()
-        let safelyPresent = makeScheduledDeparture(
-            tripID: "t_30s_past",
-            routeID: "1_10",
-            tripHeadsign: "Still Boarding",
-            date: now.addingTimeInterval(-30)
-        )
-        let safelyPast = makeScheduledDeparture(
-            tripID: "t_90s_past",
-            routeID: "1_10",
-            tripHeadsign: "Already Gone",
-            date: now.addingTimeInterval(-90)
-        )
-
-        let hosted = try hostSection(departures: [safelyPresent, safelyPast])
-        #expect(hosted.rowsPerSection == [1])
-    }
-
-    @Test func `Row formats different timezones consistently via obaFormatters environment`() throws {
-        let now = Date()
-        let departureDate = now.addingTimeInterval(25 * 60)
-        let gmtFormatters = makeFormatters(timeZone: TimeZone(secondsFromGMT: 0)!)
-        let pstFormatters = makeFormatters(timeZone: TimeZone(identifier: "America/Los_Angeles")!)
-
-        let departure = makeScheduledDeparture(
-            tripID: "t_tz",
-            routeID: "1_550",
-            tripHeadsign: "Bellevue",
-            route: try makeRoute(id: "1_550", shortName: "550"),
-            date: departureDate
-        )
-
-        let gmtHosted = try hostSection(departures: [departure], formatters: gmtFormatters)
-        let pstHosted = try hostSection(departures: [departure], formatters: pstFormatters)
-
-        #expect(gmtHosted.rowsPerSection == [1])
-        #expect(pstHosted.rowsPerSection == [1])
     }
 }

@@ -23,12 +23,16 @@ struct StopSavedTimetableSection: View {
     /// A timetable time has no prediction, so it reads as schedule data.
     private static let status = DepartureStatus(isRealTime: false, scheduleStatus: .unknown, deviationMinutes: 0)
 
+    static func upcomingDepartures(_ departures: [ScheduledDeparture], asOf date: Date) -> [ScheduledDeparture] {
+        departures.filter { $0.minutes(from: date) >= 0 }
+    }
+
     var body: some View {
         Section {
             // Offline, every refresh brings back the same timetable, so nothing
             // else redraws these rows as their minutes count down.
             TimelineView(.periodic(from: .now, by: 15)) { context in
-                ForEach(departures.filter { $0.minutes(from: context.date) >= 0 }, id: \.self) { departure in
+                ForEach(Self.upcomingDepartures(departures, asOf: context.date), id: \.self) { departure in
                     StopSavedTimetableRow(
                         departure: departure,
                         minutes: departure.minutes(from: context.date),
