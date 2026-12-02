@@ -23,6 +23,9 @@ class ReportProblemViewController: TaskController<StopArrivals>,
 
     private let stop: Stop
 
+    /// Invoked after the report flow dismisses programmatically.
+    var onModalDismiss: (() -> Void)?
+
     // MARK: - Init
 
     /// This is the default initializer for `ReportProblemViewController`.
@@ -189,12 +192,16 @@ class ReportProblemViewController: TaskController<StopArrivals>,
     /// A report went through: confirm it and close the whole report flow.
     private func finishReporting() {
         ProgressHUD.showSuccessAndDismiss()
-        dismiss(animated: true)
+        dismiss(animated: true) { [weak self] in
+            self?.onModalDismiss?()
+        }
     }
 
     // MARK: - Actions
 
     @objc private func cancel() {
-        dismiss(animated: true, completion: nil)
+        dismiss(animated: true) { [weak self] in
+            self?.onModalDismiss?()
+        }
     }
 }

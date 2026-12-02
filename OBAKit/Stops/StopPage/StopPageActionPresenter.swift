@@ -36,10 +36,27 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
     let application: Application
     let presentingController: () -> UIViewController?
 
+    /// Invoked after a modal sheet presented from this page finishes dismissing.
+    var onModalDismiss: (() -> Void)?
+
     init(application: Application, presentingController: @escaping () -> UIViewController?) {
         self.application = application
         self.presentingController = presentingController
         super.init()
+    }
+
+    private func notifyModalDismissed() {
+        onModalDismiss?()
+    }
+
+    private func prepareModalDismissal(for controller: UIViewController) {
+        if let notifying = controller as? any ModalDismissNotifying {
+            notifying.onModalDismiss = { [weak self] in
+                self?.notifyModalDismissed()
+            }
+        } else if controller.presentationController?.delegate == nil {
+            controller.presentationController?.delegate = self
+        }
     }
 
     /// Resolves the controller to present from, logging when it cannot.
@@ -347,6 +364,7 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
 
     func showScheduleForStop(stopID: StopID) {
         let controller = ScheduleForStopViewController(stopID: stopID, application: application)
+        prepareModalDismissal(for: controller)
         presentationHost(for: "schedule for stop")?.present(controller, animated: true)
     }
 
@@ -359,6 +377,7 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
             stopID: arrivalDeparture.stopID,
             application: application
         ) else { return }
+        prepareModalDismissal(for: controller)
         presentationHost(for: "schedule for route")?.present(controller, animated: true)
     }
 
@@ -377,11 +396,13 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
             let controller = EditBookmarkViewController(application: application, arrivalDeparture: arrivalDeparture, bookmark: nil, delegate: self)
             let navigation = UINavigationController(rootViewController: controller)
             application.viewRouter.present(navigation, from: host)
+            prepareModalDismissal(for: navigation)
         } else {
             guard let stop else { return }
             let controller = AddBookmarkViewController(application: application, stop: stop, preloadedArrivals: preloadedArrivals, delegate: self)
             let navigation = application.viewRouter.buildNavigation(controller: controller)
             application.viewRouter.present(navigation, from: host, isModal: true)
+            prepareModalDismissal(for: navigation)
         }
     }
 
@@ -391,7 +412,9 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
         stopPreferencesUpdate = onUpdate
         let view = StopPreferencesWrappedView(stop, initialHiddenRoutes: hiddenRoutes, delegate: self)
             .environment(\.coreApplication, application)
-        presentationHost(for: "route filter")?.present(SheetHostingController(rootView: view), animated: true)
+        let controller = SheetHostingController(rootView: view)
+        prepareModalDismissal(for: controller)
+        presentationHost(for: "route filter")?.present(controller, animated: true)
     }
 
     private var stopPreferencesUpdate: ((StopPreferences) -> Void)?
@@ -444,19 +467,26 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
     private func presentWrappedInNavigation(_ controller: UIViewController, from host: UIViewController) {
         controller.navigationItem.leftBarButtonItem = UIBarButtonItem(
             systemItem: .done,
-            primaryAction: UIAction { [weak controller] _ in
-                controller?.dismiss(animated: true)
+            primaryAction: UIAction { [weak self, weak controller] _ in
+                controller?.dismiss(animated: true) {
+                    self?.notifyModalDismissed()
+                }
             }
         )
         let navigation = application.viewRouter.buildNavigation(controller: controller)
         application.viewRouter.present(navigation, from: host, isModal: true)
+        prepareModalDismissal(for: navigation)
     }
 
     func showReportProblem(stop: Stop) {
         guard let host = presentationHost(for: "report a problem") else { return }
         let controller = ReportProblemViewController(application: application, stop: stop)
+        controller.onModalDismiss = { [weak self] in
+            self?.notifyModalDismissed()
+        }
         let navigation = application.viewRouter.buildNavigation(controller: controller)
         application.viewRouter.present(navigation, from: host, isModal: true)
+        prepareModalDismissal(for: navigation)
     }
 
     /// An unanchored action sheet is a hard crash on a regular-width device.
@@ -834,16 +864,27 @@ extension StopPageActionPresenter: AlarmBuilderDelegate {
 
 extension StopPageActionPresenter: BookmarkEditorDelegate {
     func bookmarkEditorCancelled(_ viewController: UIViewController) {
-        viewController.dismiss(animated: true, completion: nil)
+        viewController.dismiss(animated: true) { [weak self] in
+            self?.notifyModalDismissed()
+        }
     }
 
     func bookmarkEditor(_ viewController: UIViewController, editedBookmark bookmark: Bookmark, isNewBookmark: Bool) {
-        viewController.dismiss(animated: true) {
+        viewController.dismiss(animated: true) { [weak self] in
             let msg = isNewBookmark
                 ? OBALoc("stops_controller.created_new_bookmark", value: "Added Bookmark", comment: "Message displayed when a new bookmark is created.")
                 : OBALoc("stops_controller.updated_bookmark", value: "Updated Bookmark", comment: "Message displayed an existing bookmark is updated.")
             ProgressHUD.showSuccessAndDismiss(message: msg, dismissAfter: 1.0)
+            self?.notifyModalDismissed()
         }
+    }
+}
+
+// MARK: - UIAdaptivePresentationControllerDelegate
+
+extension StopPageActionPresenter: UIAdaptivePresentationControllerDelegate {
+    func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+        notifyModalDismissed()
     }
 }
 
