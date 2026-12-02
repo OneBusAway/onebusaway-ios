@@ -130,11 +130,11 @@ final class SearchableTests: OBATestCase {
             fileName: "arrivals-and-departures-for-stop-1_10914.json"
         )
         let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
-        let tripBookmark = Bookmark(
+        let tripBookmark = try #require(Bookmark(
             name: "Evening Express Home",
             regionIdentifier: pugetSoundRegionIdentifier,
             arrivalDeparture: arrivalDep
-        )
+        ))
 
         #expect(tripBookmark.matchesQuery("evening"))
         #expect(tripBookmark.matchesQuery("Home"))
