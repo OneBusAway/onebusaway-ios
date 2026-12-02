@@ -121,6 +121,8 @@ class MapFloatingPanelController: VisualEffectViewController,
 
     public private(set) var inSearchMode = false {
         didSet {
+            guard inSearchMode != oldValue else { return }
+
             if inSearchMode {
                 application.analytics?.reportEvent(pageURL: "app://localhost/map", label: AnalyticsLabels.searchSelected, value: nil)
                 viewModel.enterSearchMode()
@@ -287,8 +289,8 @@ class MapFloatingPanelController: VisualEffectViewController,
         // Save to recent map items
         application.userDataStore.addRecentMapItem(mapItem)
 
-        searchBar.resignFirstResponder()
         mapPanelDelegate?.mapPanelController(self, didSelectMapItem: mapItem)
+        exitSearchMode()
     }
 
     func searchInteractor(_ searchInteractor: SearchInteractor, showStop stop: Stop) {
@@ -323,15 +325,14 @@ class MapFloatingPanelController: VisualEffectViewController,
         exitSearchMode()
     }
 
-    /// Cancels searching and exits search mode
+    /// Cancels searching and exits search mode.
+    /// Keyboard dismissal alone (for example via interactive list scrolling or
+    /// `searchBar.resignFirstResponder()` in `performSearch`) intentionally stays
+    /// in search mode until an explicit exit (`exitSearchMode()`).
     public func exitSearchMode() {
         searchBar.text = nil
         searchBar.resignFirstResponder()
         searchBar.showsCancelButton = false
-        inSearchMode = false
-    }
-
-    public func searchBarTextDidEndEditing(_ searchBar: UISearchBar) {
         inSearchMode = false
     }
 
