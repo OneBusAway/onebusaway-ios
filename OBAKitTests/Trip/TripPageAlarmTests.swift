@@ -9,7 +9,7 @@
 
 import Testing
 import UIKit
-import OBAKitCore
+@testable import OBAKitCore
 @testable import OBAKit
 
 /// The trip page always said "Add alarm", even with one set, so activating it
