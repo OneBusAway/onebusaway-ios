@@ -201,6 +201,6 @@ final class TripPageAlarmTests: OBATestCase {
         )
         #expect(app.userDataStore.alarms.count == 1)
         let alert = try #require(page.presentedViewController as? UIAlertController)
-        #expect(alert.title == OBALoc("live_activity.error.title", value: "Unable to Start Tracking", comment: "Alert title when Live Activity fails to start"))
+        #expect(alert.title == OBAKit.OBALoc("live_activity.error.title", value: "Unable to Start Tracking", comment: "Alert title when Live Activity fails to start"))
     }
 }
