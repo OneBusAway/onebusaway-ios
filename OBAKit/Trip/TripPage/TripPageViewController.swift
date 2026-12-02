@@ -699,7 +699,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         let trip = viewModel.tripConvertible.trip
 
         let context = GhostBusReportContext(
-            routeAndHeadsign: [departure?.routeShortName ?? trip?.route?.shortName, departure?.tripHeadsign ?? trip?.headsign]
+            routeAndHeadsign: [departure?.routeDisplayName ?? trip?.route?.shortName, departure?.tripHeadsign ?? trip?.headsign]
                 .compactMap { $0 }
                 .joined(separator: " — "),
             stopName: departure?.stop?.name,
@@ -887,7 +887,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         guard let departure, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 
         let staticData = TripAttributes.StaticData(
-            routeShortName: departure.routeShortName,
+            routeShortName: departure.routeDisplayName,
             routeHeadsign: departure.tripHeadsign ?? "",
             stopID: departure.stopID,
             routeColorHex: departure.route?.color?.toHex(),

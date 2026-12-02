@@ -618,7 +618,7 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 
         let staticData = TripAttributes.StaticData(
-            routeShortName: departure.routeShortName,
+            routeShortName: departure.routeDisplayName,
             routeHeadsign: departure.tripHeadsign ?? "",
             stopID: departure.stopID,
             routeColorHex: departure.route?.color?.toHex(),
