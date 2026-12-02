@@ -647,11 +647,13 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
     func startLiveActivity(for departure: ArrivalDeparture, viewModel: StopViewModel) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 
-        // Keep the raw short name, not `routeDisplayName`: it's the identity that
-        // bookmark starts, arrival matching and the OBACloud push registration
-        // all compare against, and a bookmark can't derive the display name.
+        // `routeShortName` stays raw: it's the identity that bookmark starts,
+        // arrival matching and the OBACloud push registration all compare
+        // against, and a bookmark can't derive the display name. The card
+        // shows `routeDisplayName` so an unresolved route isn't a blank badge.
         let staticData = TripAttributes.StaticData(
             routeShortName: departure.routeShortName,
+            routeDisplayName: departure.routeDisplayName,
             routeHeadsign: departure.tripHeadsign ?? "",
             stopID: departure.stopID,
             routeColorHex: departure.route?.color?.toHex(),

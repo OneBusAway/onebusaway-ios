@@ -145,7 +145,7 @@ public struct TripLiveActivityCardView<Controls: View>: View {
     private func primaryRow(primary: TripAttributes.ContentState.ArrivalInfo?, now: Date) -> some View {
         HStack(alignment: .center, spacing: 13) {
             RouteBadgeView(
-                routeShortName: staticData.routeShortName,
+                routeShortName: staticData.routeDisplayName,
                 routeColor: resolvedRouteColor,
                 size: 48
             )

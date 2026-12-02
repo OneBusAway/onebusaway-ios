@@ -26,7 +26,15 @@ import ActivityKit
 /// mirrored in the obacloud repo.
 public struct TripAttributes: ActivityAttributes, Sendable {
     public struct StaticData: Codable, Hashable, Sendable {
+        /// The raw route short name. Part of the trip's identity: duplicate
+        /// guards, arrival matching and the OBACloud registration compare it,
+        /// so it can be blank when the route reference didn't resolve. Show
+        /// `routeDisplayName` instead.
         public let routeShortName: String
+        /// The route name to show on the card. Never used for identity.
+        /// Falls back to `routeShortName` for activities started before this
+        /// field existed.
+        public let routeDisplayName: String
         public let routeHeadsign: String
         public let stopID: String
         public let routeColorHex: String?
@@ -39,12 +47,13 @@ public struct TripAttributes: ActivityAttributes, Sendable {
         public let tripID: String
 
         enum CodingKeys: String, CodingKey {
-            case routeShortName, routeHeadsign, stopID, routeColorHex, regionID, tripID
+            case routeShortName, routeDisplayName, routeHeadsign, stopID, routeColorHex, regionID, tripID
         }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             routeShortName = try c.decode(String.self, forKey: .routeShortName)
+            routeDisplayName = try c.decodeIfPresent(String.self, forKey: .routeDisplayName) ?? routeShortName
             routeHeadsign = try c.decode(String.self, forKey: .routeHeadsign)
             stopID = try c.decode(String.self, forKey: .stopID)
             routeColorHex = try c.decodeIfPresent(String.self, forKey: .routeColorHex)
@@ -54,6 +63,7 @@ public struct TripAttributes: ActivityAttributes, Sendable {
 
         public init(
             routeShortName: String,
+            routeDisplayName: String? = nil,
             routeHeadsign: String,
             stopID: String,
             routeColorHex: String? = nil,
@@ -61,6 +71,7 @@ public struct TripAttributes: ActivityAttributes, Sendable {
             tripID: String = ""
         ) {
             self.routeShortName = routeShortName
+            self.routeDisplayName = routeDisplayName ?? routeShortName
             self.routeHeadsign = routeHeadsign
             self.stopID = stopID
             self.routeColorHex = routeColorHex
