@@ -355,6 +355,12 @@
 /* Title of an alert shown when a bookmark cannot be saved because the current region is unavailable. */
 "edit_bookmark_controller.region_error.title" = "Không thể lưu";
 
+/* Body of an alert shown when a bookmark cannot be saved because the arrival's stop reference did not resolve. */
+"edit_bookmark_controller.stop_error.body" = "Điểm dừng của chuyến này không khả dụng. Vui lòng thử lại.";
+
+/* Title of an alert shown when a bookmark cannot be saved because the arrival's stop is unavailable. */
+"edit_bookmark_controller.stop_error.title" = "Không thể lưu";
+
 /* Title next to the switch that toggles whether a bookmark will appear in the today view. */
 "edit_bookmark_controller.show_in_today_view_switch_title" = "Hiển thị trong tiện ích Chế độ xem Hôm nay";
 
