@@ -1562,12 +1562,11 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
     }
 
     public func setAllAgenciesEnabledForVehicleFeed(_ enabled: Bool, agencyIDs: [String]) {
+        // An empty agency list is a no-op: it means the agencies for the
+        // current region never loaded, and the old "clear all" behaviour wiped
+        // every region's choices.
         if enabled {
-            if agencyIDs.isEmpty {
-                disabledVehicleFeedAgencyIDs = []
-            } else {
-                disabledVehicleFeedAgencyIDs = disabledVehicleFeedAgencyIDs.subtracting(agencyIDs)
-            }
+            disabledVehicleFeedAgencyIDs = disabledVehicleFeedAgencyIDs.subtracting(agencyIDs)
         } else {
             disabledVehicleFeedAgencyIDs = disabledVehicleFeedAgencyIDs.union(agencyIDs)
         }

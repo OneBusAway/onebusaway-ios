@@ -282,6 +282,112 @@ final class VehiclesViewModelTests: OBATestCase {
         await poll(until: { !viewModel.isLoading && viewModel.feedStatuses.allSatisfy { !$0.isSkipped } }, "toggleAllAgencies never finished re-enabling current region agencies")
     }
 
+    // MARK: - Bulk Toggle Without Loaded Agencies
+
+    @Test @MainActor
+    func `Toggle all agencies with no loaded agencies is a no op`() {
+        // No fetch has run, so no agency IDs have loaded — the agencies
+        // request never completed (offline, server error). The toggle must
+        // not wipe the disabled set, whatever the button label says.
+        let app = createApplication(dataLoader: MockDataLoader(testName: name), withRegion: false)
+        app.userDataStore.setAgencyEnabledForVehicleFeed(false, agencyID: "40")
+        let viewModel = VehiclesViewModel(application: app)
+
+        #expect(!viewModel.hasLoadedAgencies)
+        #expect(!viewModel.allAgenciesEnabled)
+
+        viewModel.toggleAllAgencies()
+
+        #expect(app.userDataStore.disabledVehicleFeedAgencyIDs == ["40"])
+        #expect(!viewModel.hasLoadedAgencies)
+    }
+
+    @Test @MainActor
+    func `Agencies count as loaded after a fetch`() async throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        try disableAllAgencies(in: app)
+        let viewModel = VehiclesViewModel(application: app)
+
+        #expect(!viewModel.hasLoadedAgencies)
+
+        await viewModel.fetchVehicles()
+
+        #expect(viewModel.hasLoadedAgencies)
+    }
+
+    // MARK: - Region Change
+
+    @Test @MainActor
+    func `Region change clears stale agency IDs`() async throws {
+        // The Tampa refetch the region change triggers has no stubbed backend
+        // here, so it must fail cleanly instead of taking the suite down with
+        // the mock's default fatalError on unmatched requests.
+        let dataLoader = MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+        let app = createApplication(dataLoader: dataLoader)
+        try disableAllAgencies(in: app)
+        let viewModel = VehiclesViewModel(application: app)
+
+        await viewModel.fetchVehicles()
+
+        #expect(viewModel.hasLoadedAgencies)
+        #expect(!viewModel.feedStatuses.isEmpty)
+
+        let disabledBefore = app.userDataStore.disabledVehicleFeedAgencyIDs
+
+        // The region changes while the vehicles screen is open. The previous
+        // region's IDs must go immediately — a bulk toggle in the window
+        // before the next fetch completes must not act on them.
+        app.regionsService.currentRegion = Fixtures.tampaRegion
+
+        #expect(viewModel.feedStatuses.isEmpty)
+        #expect(!viewModel.hasLoadedAgencies)
+
+        viewModel.toggleAllAgencies()
+
+        #expect(app.userDataStore.disabledVehicleFeedAgencyIDs == disabledBefore)
+
+        // Let the triggered refetch settle: it fails for Tampa here, and the
+        // cleared state must survive it.
+        await poll(until: { viewModel.error != nil }, "region-change refetch never settled")
+        #expect(viewModel.feedStatuses.isEmpty)
+        #expect(!viewModel.hasLoadedAgencies)
+        #expect(app.userDataStore.disabledVehicleFeedAgencyIDs == disabledBefore)
+    }
+
+    @Test @MainActor
+    func `Region change during an active fetch discards the stale fetch results`() async throws {
+        let dataLoader = MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+        try stubVehicleFeeds(on: dataLoader)
+        let gateEnabled = SendableBox(true)
+        let gate = GatedDataLoader(dataLoader) { [gateEnabled] request in
+            guard gateEnabled.value else { return false }
+            return request.url?.path.contains("agencies-with-coverage.json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        try disableAllAgencies(in: app)
+        let viewModel = VehiclesViewModel(application: app)
+        dataLoader.resetRecordedRequestURLs()
+
+        let initialFetch = Task { await viewModel.fetchVehicles() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        // The region changes while the coverage request is still in flight.
+        app.regionsService.currentRegion = Fixtures.tampaRegion
+        #expect(viewModel.feedStatuses.isEmpty)
+        #expect(!viewModel.hasLoadedAgencies)
+
+        gateEnabled.value = false
+        gate.releaseRequest()
+
+        await initialFetch.value
+
+        // The stale Puget Sound fetch must not repopulate the cleared IDs,
+        // and neither must the follow-up refetch for Tampa.
+        #expect(!viewModel.hasLoadedAgencies)
+        #expect(viewModel.feedStatuses.isEmpty)
+    }
+
     // MARK: - Auto-Refresh Lifecycle
 
     @Test @MainActor
