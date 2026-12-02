@@ -47,6 +47,11 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     private var alarmBuilderDeparture: ArrivalDeparture?
     private var isTrackingLiveActivity = false
 
+    /// Test seams for driving Live Activity authorization and failure paths without
+    /// requiring ActivityKit entitlements in the test host.
+    var liveActivitiesEnabled: () -> Bool = { ActivityAuthorizationInfo().areActivitiesEnabled }
+    var startProminentLiveActivity: ((TripAttributes.StaticData, TripAttributes.ContentState) throws -> Void)?
+
     /// `true` while the sheet showing this page sits at its `.tip` detent. Stored rather than
     /// derived so every `render()` — the 30s refresh drives one — rebuilds the page with the
     /// detent the sheet is actually at instead of resetting it to expanded.
@@ -583,7 +588,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         actions.canAlarm = existingAlarm != nil || (departure.map(canCreateAlarm) ?? false)
         // A Live Activity reports a countdown to a stop. Without a departure
         // there is no stop and nothing to count down to.
-        actions.canStartLiveActivity = departure != nil && ActivityAuthorizationInfo().areActivitiesEnabled
+        actions.canStartLiveActivity = departure != nil && liveActivitiesEnabled()
         // Only offer the report when a draft can actually be built: a
         // details-backed page whose trip reference did not resolve has no
         // departure and no trip to report, so the action would silently no-op.
@@ -856,7 +861,15 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         application.userDataStore.add(alarm: alarm)
 
         if alarmBuilder.trackOnLockScreen {
-            startLiveActivity()
+            // Wait until the alarm bulletin finishes dismissing before starting the
+            // Live Activity, because a failed request presents an error alert on
+            // `self` that UIKit drops if the bulletin is still presented. The
+            // activity now starts after the bulletin goes away, not immediately;
+            // `self` is weak, so if it's released in that window no activity starts.
+            Task { @MainActor [weak self] in
+                await alarmBuilder.waitForBulletinDismissal()
+                self?.startLiveActivity()
+            }
         }
 
         let message = OBALoc("stop_controller.alarm_created_message", value: "Alarm created", comment: "A message that appears when a user's alarm is created.")
@@ -866,7 +879,12 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
 
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, error: Error) {
         ProgressHUD.dismiss()
-        Task { @MainActor in
+        // Wait until the alarm bulletin finishes dismissing (`defer` runs after
+        // calling this delegate) so presenting the error alert on `self` does
+        // not collide with the bulletin's modal dismissal.
+        Task { @MainActor [weak self] in
+            await alarmBuilder.waitForBulletinDismissal()
+            guard let self else { return }
             await AlertPresenter.show(error: error, presentingController: self)
         }
     }
@@ -884,7 +902,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     // MARK: - Live Activity
 
     private func startLiveActivity() {
-        guard let departure, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        guard let departure, liveActivitiesEnabled() else { return }
 
         // Keep the raw short name, not `routeDisplayName`: it's the identity that
         // bookmark starts, arrival matching and the OBACloud push registration
@@ -915,28 +933,27 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         // promote, as the other two paths do: after tracking A then B the Island
         // is on B with A demoted to `demotedScore`, so tapping Track on A again
         // must bump A back rather than only re-rendering this screen.
-        if let existing = Activity<TripAttributes>.running(matching: staticData) {
-            Logger.info("Live Activity already running for stop \(staticData.stopID) route \(staticData.routeShortName); promoting instead of duplicating.")
-            let existingID = existing.id
-            Task {
-                await Activity<TripAttributes>.promoteToDynamicIsland(
-                    activityID: existingID,
-                    state: contentState
-                )
-            }
-            isTrackingLiveActivity = true
-            render()
-            return
-        }
-
         do {
-            let activity = try Activity<TripAttributes>.requestProminent(
-                staticData: staticData,
-                state: contentState,
-                userDefaults: application.userDefaults
-            )
-            application.liveActivityTracker.track(activity: activity, metadata: .init(departure))
-            Logger.info("Started Live Activity with ID: \(activity.id)")
+            if let startProminentLiveActivity {
+                try startProminentLiveActivity(staticData, contentState)
+            } else if let existing = Activity<TripAttributes>.running(matching: staticData) {
+                Logger.info("Live Activity already running for stop \(staticData.stopID) route \(staticData.routeShortName); promoting instead of duplicating.")
+                let existingID = existing.id
+                Task {
+                    await Activity<TripAttributes>.promoteToDynamicIsland(
+                        activityID: existingID,
+                        state: contentState
+                    )
+                }
+            } else {
+                let activity = try Activity<TripAttributes>.requestProminent(
+                    staticData: staticData,
+                    state: contentState,
+                    userDefaults: application.userDefaults
+                )
+                application.liveActivityTracker.track(activity: activity, metadata: .init(departure))
+                Logger.info("Started Live Activity with ID: \(activity.id)")
+            }
             isTrackingLiveActivity = true
             render()
         } catch {
