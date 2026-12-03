@@ -355,6 +355,12 @@
 /* Title of an alert shown when a bookmark cannot be saved because the current region is unavailable. */
 "edit_bookmark_controller.region_error.title" = "Nie można zapisać";
 
+/* Body of an alert shown when a bookmark cannot be saved because the arrival's stop reference did not resolve. */
+"edit_bookmark_controller.stop_error.body" = "Przystanek tego kursu jest niedostępny. Spróbuj ponownie.";
+
+/* Title of an alert shown when a bookmark cannot be saved because the arrival's stop is unavailable. */
+"edit_bookmark_controller.stop_error.title" = "Nie można zapisać";
+
 /* Title next to the switch that toggles whether a bookmark will appear in the today view. */
 "edit_bookmark_controller.show_in_today_view_switch_title" = "Pokaż w widgecie Widok dnia";
 
@@ -1992,6 +1998,8 @@
 "settings_controller.map_section.shows_points_of_interest" = "Ciekawe miejsca";
 /* VoiceOver announcement posted when the Departure Type filter changes which departures are visible. */
 "stop_page.a11y.filter_changed" = "Zmieniono filtr odjazdów";
+/* VoiceOver announcement posted when a modal sheet presented from the stop page is dismissed. */
+"stop_page.a11y.modal_dismissed" = "Powrócono do przystanku";
 /* VoiceOver announcement when the Past disclosure is closed. */
 "stop_page.a11y.past_hidden" = "Ukryto minione odjazdy";
 /* VoiceOver announcement when the Past disclosure is opened. %d is the count. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback. */
@@ -2002,6 +2010,8 @@
 "stop_page.a11y.routes_all" = "Pokazano wszystkie linie";
 /* VoiceOver announcement posted when the route filter is turned on. */
 "stop_page.a11y.routes_filtered" = "Pokazano filtrowane linie";
+/* VoiceOver announcement posted when the stop sheet is dismissed. */
+"stop_page.a11y.sheet_dismissed" = "Zamknięto panel przystanku";
 /* VoiceOver-only heading that anchors the departures list in the Headings rotor, and the title of the rotor itself; not shown on screen. */
 "stop_page.departures_heading" = "Odjazdy";
 /* Empty state shown when the server has no stop at the requested ID and there is no bookmark to repair — the rider arrived from a deep link, a search result or a map pin. */
@@ -2347,52 +2357,52 @@
 /* Map item line when the place is outside the nearest zone. %@ is the service name */
 "on_demand.address.outside" = "Poza strefą %@";
 /* Explanation when a service is currently eligible for booking */
-"on_demand.eligibility.eligible" = "Eligible to book";
+"on_demand.eligibility.eligible" = "Można zarezerwować";
 
 /* Explanation when a service is eligible until a cutoff deadline. %@ is a relative date/time */
-"on_demand.eligibility.eligible_until_fmt" = "Eligible to book · by %@";
+"on_demand.eligibility.eligible_until_fmt" = "Można zarezerwować · do %@";
 
 /* Explanation when booking is too early. %@ is a relative date/time */
-"on_demand.eligibility.too_early_fmt" = "Booking not open yet · opens %@";
+"on_demand.eligibility.too_early_fmt" = "Rezerwacje jeszcze nieotwarte · otwierają się %@";
 
 /* Explanation when booking is too late. %@ is a relative date/time */
-"on_demand.eligibility.too_late_fmt" = "Booking deadline passed · was %@";
+"on_demand.eligibility.too_late_fmt" = "Termin rezerwacji minął · upłynął %@";
 
 /* Explanation when trip origin is outside service zone */
-"on_demand.eligibility.outside_zone_origin" = "Trip origin is outside the service area";
+"on_demand.eligibility.outside_zone_origin" = "Początek podróży znajduje się poza obszarem obsługi";
 
 /* Explanation when trip destination is outside service zone */
-"on_demand.eligibility.outside_zone_destination" = "Trip destination is outside the service area";
+"on_demand.eligibility.outside_zone_destination" = "Cel podróży znajduje się poza obszarem obsługi";
 
 /* Explanation when service rules do not connect origin and destination zones */
-"on_demand.eligibility.outside_zone_disconnected" = "Service does not connect these zones";
+"on_demand.eligibility.outside_zone_disconnected" = "Usługa nie łączy tych stref";
 
 /* Explanation when location point is outside service zone */
-"on_demand.eligibility.outside_zone_point" = "Location is outside the service area";
+"on_demand.eligibility.outside_zone_point" = "Lokalizacja znajduje się poza obszarem obsługi";
 
 /* Explanation when origin is missing */
-"on_demand.eligibility.missing_endpoint_origin" = "Trip origin location is required";
+"on_demand.eligibility.missing_endpoint_origin" = "Wymagana jest lokalizacja początkowa podróży";
 
 /* Explanation when destination is missing */
-"on_demand.eligibility.missing_endpoint_destination" = "Trip destination location is required";
+"on_demand.eligibility.missing_endpoint_destination" = "Wymagana jest lokalizacja docelowa podróży";
 
 /* Explanation when both endpoints are missing */
-"on_demand.eligibility.missing_endpoint_both" = "Origin and destination locations are required";
+"on_demand.eligibility.missing_endpoint_both" = "Wymagane są lokalizacje początkowa i docelowa";
 
 /* Explanation when service timezone is missing */
-"on_demand.eligibility.unavailable_timezone" = "Schedule unavailable";
+"on_demand.eligibility.unavailable_timezone" = "Rozkład niedostępny";
 
 /* Explanation when service does not run on selected date */
-"on_demand.eligibility.unavailable_no_service_date" = "No service scheduled for this date";
+"on_demand.eligibility.unavailable_no_service_date" = "Brak kursów zaplanowanych na ten dzień";
 
 /* Explanation when service calendar period has expired */
-"on_demand.eligibility.unavailable_service_ended" = "Service has ended";
+"on_demand.eligibility.unavailable_service_ended" = "Usługa została zakończona";
 
 /* Explanation when service requires rider eligibility certification */
-"on_demand.eligibility.unavailable_certification" = "Rider certification required";
+"on_demand.eligibility.unavailable_certification" = "Wymagane potwierdzenie uprawnień pasażera";
 
 /* Explanation when booking rules cannot be resolved or service cannot be booked */
-"on_demand.eligibility.unavailable_general" = "Booking unavailable";
+"on_demand.eligibility.unavailable_general" = "Rezerwacja niedostępna";
 
 /* Layers sheet group header */
 "map_layers.group.transit" = "Transport publiczny";

@@ -33,11 +33,12 @@ enum BookmarkSource {
     }
 
     /// The default bookmark name once a destination is chosen, e.g.
-    /// "Pine St → Main St (10)". Falls back to `dataObjectName` without one.
+    /// "Pine St → Main St (10)". Falls back to `dataObjectName` without one,
+    /// or when the boarding stop did not resolve.
     func dataObjectName(destination: Stop?) -> String {
-        guard let destination, let arrival = arrivalDeparture else { return dataObjectName }
+        guard let destination, let arrival = arrivalDeparture, let boardingStop = arrival.stop else { return dataObjectName }
         let format = OBALoc("edit_bookmark_controller.destination_default_name_fmt", value: "%1$@ → %2$@ (%3$@)", comment: "Default name for a trip bookmark with a destination stop. 1st placeholder is the boarding stop's name, 2nd is the destination stop's name, 3rd is the route's short name, e.g. 'Pine St → Main St (10)'.")
-        return String(format: format, arrival.stop.name, destination.name, arrival.routeShortName)
+        return String(format: format, boardingStop.name, destination.name, arrival.routeShortName)
     }
 
     /// Stop ID the bookmark will (or already does) request arrivals for.
@@ -55,6 +56,7 @@ enum BookmarkSource {
 /// `(bookmark, isNew)` pair can never disagree (#1145).
 enum SaveOutcome {
     case regionUnavailable
+    case stopUnavailable
     case readyToSaveNew(Bookmark)
     case readyToSaveExisting(Bookmark)
     case duplicateRequiresConfirmation(Bookmark)
@@ -215,7 +217,8 @@ final class EditBookmarkViewModel {
             case .stop(let stop):
                 bookmark = Bookmark(name: resolvedName, regionIdentifier: region.regionIdentifier, stop: stop)
             case .arrivalDeparture(let ad):
-                bookmark = Bookmark(name: resolvedName, regionIdentifier: region.regionIdentifier, arrivalDeparture: ad, stop: ad.stop, destinationStop: destinationStop)
+                guard let stop = ad.stop else { return .stopUnavailable }
+                bookmark = Bookmark(name: resolvedName, regionIdentifier: region.regionIdentifier, arrivalDeparture: ad, stop: stop, destinationStop: destinationStop)
             }
             if application.userDataStore.checkForDuplicates(bookmark: bookmark) {
                 return .duplicateRequiresConfirmation(bookmark)

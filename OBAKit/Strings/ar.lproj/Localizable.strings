@@ -355,6 +355,12 @@
 /* Title of an alert shown when a bookmark cannot be saved because the current region is unavailable. */
 "edit_bookmark_controller.region_error.title" = "تعذّر الحفظ";
 
+/* Body of an alert shown when a bookmark cannot be saved because the arrival's stop reference did not resolve. */
+"edit_bookmark_controller.stop_error.body" = "محطة هذه الرحلة غير متاحة. يُرجى المحاولة مرة أخرى.";
+
+/* Title of an alert shown when a bookmark cannot be saved because the arrival's stop is unavailable. */
+"edit_bookmark_controller.stop_error.title" = "تعذّر الحفظ";
+
 /* Title next to the switch that toggles whether a bookmark will appear in the today view. */
 "edit_bookmark_controller.show_in_today_view_switch_title" = "الإظهار في أداة «عرض اليوم»";
 
@@ -1992,6 +1998,8 @@
 "settings_controller.map_section.shows_points_of_interest" = "نقاط الاهتمام";
 /* VoiceOver announcement posted when the Departure Type filter changes which departures are visible. */
 "stop_page.a11y.filter_changed" = "تم تغيير فلتر المغادرات";
+/* VoiceOver announcement posted when a modal sheet presented from the stop page is dismissed. */
+"stop_page.a11y.modal_dismissed" = "تمت العودة إلى المحطة";
 /* VoiceOver announcement when the Past disclosure is closed. */
 "stop_page.a11y.past_hidden" = "تم إخفاء المغادرات السابقة";
 /* VoiceOver announcement when the Past disclosure is opened. %d is the count. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback. */
@@ -2002,6 +2010,8 @@
 "stop_page.a11y.routes_all" = "يتم عرض جميع الخطوط";
 /* VoiceOver announcement posted when the route filter is turned on. */
 "stop_page.a11y.routes_filtered" = "يتم عرض الخطوط المصفّاة";
+/* VoiceOver announcement posted when the stop sheet is dismissed. */
+"stop_page.a11y.sheet_dismissed" = "تم إغلاق لوحة المحطة";
 /* VoiceOver-only heading that anchors the departures list in the Headings rotor, and the title of the rotor itself; not shown on screen. */
 "stop_page.departures_heading" = "المغادرات";
 /* Empty state shown when the server has no stop at the requested ID and there is no bookmark to repair — the rider arrived from a deep link, a search result or a map pin. */
@@ -2347,52 +2357,52 @@
 /* Map item line when the place is outside the nearest zone. %@ is the service name */
 "on_demand.address.outside" = "خارج %@";
 /* Explanation when a service is currently eligible for booking */
-"on_demand.eligibility.eligible" = "Eligible to book";
+"on_demand.eligibility.eligible" = "متاح للحجز";
 
 /* Explanation when a service is eligible until a cutoff deadline. %@ is a relative date/time */
-"on_demand.eligibility.eligible_until_fmt" = "Eligible to book · by %@";
+"on_demand.eligibility.eligible_until_fmt" = "متاح للحجز · قبل %@";
 
 /* Explanation when booking is too early. %@ is a relative date/time */
-"on_demand.eligibility.too_early_fmt" = "Booking not open yet · opens %@";
+"on_demand.eligibility.too_early_fmt" = "لم يُفتح الحجز بعد · يفتح %@";
 
 /* Explanation when booking is too late. %@ is a relative date/time */
-"on_demand.eligibility.too_late_fmt" = "Booking deadline passed · was %@";
+"on_demand.eligibility.too_late_fmt" = "انقضى الموعد النهائي للحجز · كان %@";
 
 /* Explanation when trip origin is outside service zone */
-"on_demand.eligibility.outside_zone_origin" = "Trip origin is outside the service area";
+"on_demand.eligibility.outside_zone_origin" = "نقطة بداية الرحلة خارج منطقة الخدمة";
 
 /* Explanation when trip destination is outside service zone */
-"on_demand.eligibility.outside_zone_destination" = "Trip destination is outside the service area";
+"on_demand.eligibility.outside_zone_destination" = "وجهة الرحلة خارج منطقة الخدمة";
 
 /* Explanation when service rules do not connect origin and destination zones */
-"on_demand.eligibility.outside_zone_disconnected" = "Service does not connect these zones";
+"on_demand.eligibility.outside_zone_disconnected" = "لا تربط الخدمة بين هاتين المنطقتين";
 
 /* Explanation when location point is outside service zone */
-"on_demand.eligibility.outside_zone_point" = "Location is outside the service area";
+"on_demand.eligibility.outside_zone_point" = "الموقع خارج منطقة الخدمة";
 
 /* Explanation when origin is missing */
-"on_demand.eligibility.missing_endpoint_origin" = "Trip origin location is required";
+"on_demand.eligibility.missing_endpoint_origin" = "موقع بداية الرحلة مطلوب";
 
 /* Explanation when destination is missing */
-"on_demand.eligibility.missing_endpoint_destination" = "Trip destination location is required";
+"on_demand.eligibility.missing_endpoint_destination" = "موقع وجهة الرحلة مطلوب";
 
 /* Explanation when both endpoints are missing */
-"on_demand.eligibility.missing_endpoint_both" = "Origin and destination locations are required";
+"on_demand.eligibility.missing_endpoint_both" = "موقعا البداية والوجهة مطلوبان";
 
 /* Explanation when service timezone is missing */
-"on_demand.eligibility.unavailable_timezone" = "Schedule unavailable";
+"on_demand.eligibility.unavailable_timezone" = "الجدول الزمني غير متاح";
 
 /* Explanation when service does not run on selected date */
-"on_demand.eligibility.unavailable_no_service_date" = "No service scheduled for this date";
+"on_demand.eligibility.unavailable_no_service_date" = "لا توجد خدمة مجدولة في هذا التاريخ";
 
 /* Explanation when service calendar period has expired */
-"on_demand.eligibility.unavailable_service_ended" = "Service has ended";
+"on_demand.eligibility.unavailable_service_ended" = "انتهت الخدمة";
 
 /* Explanation when service requires rider eligibility certification */
-"on_demand.eligibility.unavailable_certification" = "Rider certification required";
+"on_demand.eligibility.unavailable_certification" = "يلزم اعتماد أهلية الراكب";
 
 /* Explanation when booking rules cannot be resolved or service cannot be booked */
-"on_demand.eligibility.unavailable_general" = "Booking unavailable";
+"on_demand.eligibility.unavailable_general" = "الحجز غير متاح";
 
 /* Layers sheet group header */
 "map_layers.group.transit" = "النقل العام";

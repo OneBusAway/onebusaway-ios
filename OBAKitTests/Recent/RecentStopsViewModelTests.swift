@@ -526,11 +526,11 @@ final class RecentStopsViewModelTests: OBATestCase {
         let stop = try #require(arrivalDeparture.stop)
         stop.regionIdentifier = Fixtures.pugetSoundRegion.regionIdentifier
 
-        let tripBookmark = Bookmark(
+        let tripBookmark = try #require(Bookmark(
             name: "My Commute",
             regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier,
             arrivalDeparture: arrivalDeparture
-        )
+        ))
         app.userDataStore.add(tripBookmark, to: nil)
         app.userDataStore.addRecentStop(stop, region: Fixtures.pugetSoundRegion)
 

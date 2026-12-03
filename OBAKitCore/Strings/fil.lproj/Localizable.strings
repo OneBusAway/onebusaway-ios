@@ -436,6 +436,9 @@
 /* Shown under the arrivals on a rider's first Live Activity on the Lock Screen, explaining how to remove it. The direction is the Lock Screen's swipe; in right-to-left languages it is mirrored. */
 "live_activity.dismiss_hint" = "Mag-swipe pakaliwa para i-dismiss";
 
+/* Shown on a Live Activity Dynamic Island when all tracked departures have passed and no upcoming departure is available yet. */
+"live_activity.no_upcoming_departures" = "Walang paparating na byahe";
+
 /* Error shown when a location request is made without authorization */
 "location_service.error.not_authorized" = "Hindi pinapayagan ang access sa lokasyon.";
 
@@ -597,6 +600,9 @@
 
 /* Weather condition label for windy conditions. */
 "weather.condition.wind" = "Mahangin";
+
+/* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
+"widget.control.choose_bookmark" = "Pumili ng Bookmark";
 
 /* Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical. */
 "widget.empty_state" = "I-on ang “Ipakita sa Today View widget” para sa isang bookmark para makita ito rito.";
@@ -783,3 +789,12 @@
 
 /* An error shown when an SSL/TLS handshake or secure connection fails. */
 "api_error.tls_handshake_failed" = "Hindi maitatag ang ligtas na koneksyon sa server. Pakisuri ang iyong koneksyon sa network, i-disable ang anumang aktibong VPN o proxy, at subukang muli.";
+
+/* Button on a Live Activity Lock Screen card that stops tracking and dismisses the Live Activity. */
+"live_activity.end" = "Tapusin";
+
+/* VoiceOver accessibility label for the Refresh button on a Live Activity card. */
+"live_activity.a11y_refresh" = "I-refresh ang mga pagdating";
+
+/* VoiceOver accessibility label for the End button on a Live Activity card. */
+"live_activity.a11y_end" = "Tapusin ang Live Activity";

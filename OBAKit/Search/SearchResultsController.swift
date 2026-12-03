@@ -97,7 +97,7 @@ public class SearchResultsController: UIViewController, AppContext, OBAListViewD
     }
 
     private func row(for route: Route, tapHandler: VoidBlock?) -> AnyOBAListViewItem? {
-        return OBAListRowView.SubtitleViewModel(title: route.shortName, subtitle: route.agency.name, accessoryType: .none) { _ in
+        return OBAListRowView.SubtitleViewModel(title: route.shortName, subtitle: route.agency?.name, accessoryType: .none) { _ in
             tapHandler?()
         }.typeErased
     }

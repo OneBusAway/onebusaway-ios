@@ -16,8 +16,8 @@ import os.log
     @objc optional func agencyAlertsStore(_ store: AgencyAlertsStore, displayError error: Error)
 }
 
-// @unchecked Sendable: all mutable state (`agencies`, `alerts`, `readAlertIDs`,
-// the service references, and the test-only fetch-suppression flag) is guarded by
+// @unchecked Sendable: all mutable state (`agencies`, `alerts`, `_alertsRevision`,
+// `readAlertIDs`, the service references, and the test-only hooks/flags) is guarded by
 // `stateLock`; the delegate table is confined to the main actor (registration is
 // @MainActor and notification reads it from a main-actor task).
 public class AgencyAlertsStore: NSObject, @unchecked Sendable {
@@ -72,7 +72,9 @@ public class AgencyAlertsStore: NSObject, @unchecked Sendable {
     }
 
     deinit {
-        cancelAllOperations()
+        stateLock.withLock {
+            invalidateInFlightUpdateLocked()
+        }
     }
 
     // MARK: - Regions Service
@@ -81,14 +83,13 @@ public class AgencyAlertsStore: NSObject, @unchecked Sendable {
 
     // MARK: - Updates
 
-    /// Cancels all pending data operations.
-    private func cancelAllOperations() {
-        stateLock.withLock {
-            updateTask?.cancel()
-            updateTask = nil
-            updateGeneration += 1
-        }
-        queue.cancelAllOperations()
+    /// Cancels any in-flight update task and bumps `updateGeneration` so a late
+    /// response from a previous update (whether started by `checkForUpdates()` or
+    /// `update()`) cannot overwrite state. Caller must hold `stateLock`.
+    private func invalidateInFlightUpdateLocked() {
+        updateTask?.cancel()
+        updateTask = nil
+        updateGeneration += 1
     }
 
     private var agencies = [AgencyWithCoverage]()
@@ -96,9 +97,8 @@ public class AgencyAlertsStore: NSObject, @unchecked Sendable {
     /// Serializes access to this store's mutable state (`agencies`, `alerts`,
     /// `readAlertIDs`). Those are touched from several execution contexts that don't
     /// coordinate on their own: `update()` is `async` and inherits its caller's
-    /// context, `deleteAgencyAlerts()` runs on the serial `queue`, and the
-    /// `@MainActor` storage methods / UI reads run on the main thread.
-    /// Never hold this lock across an `await`.
+    /// context, while region-change clears, `@MainActor` storage methods, and UI
+    /// reads run on the main thread. Never hold this lock across an `await`.
     private let stateLock = NSLock()
     /// Monotonically identifies the refresh whose result may update `alerts`.
     /// Guarded by `stateLock`; a cancelled transport may still deliver a late
@@ -237,10 +237,23 @@ public class AgencyAlertsStore: NSObject, @unchecked Sendable {
         recentHighSeverityAlerts.filter { isAlertUnread($0) }
     }
 
+    #if DEBUG
+    /// Called each time `recentHighSeverityAlerts` computes its result, so tests
+    /// can assert that callers coalesce repeated per-pin lookups into one pass.
+    var onRecentHighSeverityAlertsEvaluatedForTesting: (@Sendable () -> Void)? {
+        get { stateLock.withLock { _onRecentHighSeverityAlertsEvaluatedForTesting } }
+        set { stateLock.withLock { _onRecentHighSeverityAlertsEvaluatedForTesting = newValue } }
+    }
+    private var _onRecentHighSeverityAlertsEvaluatedForTesting: (@Sendable () -> Void)?
+    #endif
+
     /// This property returns all currently active `AgencyAlert`s whose active
     /// period began within the last eight hours and that have a GTFS-RT
     /// `SeverityLevel` of `WARNING` or `SEVERE`.
     public var recentHighSeverityAlerts: [AgencyAlert] {
+        #if DEBUG
+        onRecentHighSeverityAlertsEvaluatedForTesting?()
+        #endif
         let now = Date()
         return agencyAlerts.filter { alert in
             guard
@@ -287,6 +300,16 @@ public class AgencyAlertsStore: NSObject, @unchecked Sendable {
 
     private var alerts: Set<AgencyAlert> = []
 
+    /// Monotonic counter incremented whenever `alerts` changes; guarded by `stateLock`.
+    private var _alertsRevision: UInt64 = 0
+
+    /// Monotonic revision incremented whenever stored alerts change.
+    /// Callers caching derived alert snapshots across a render pass can compare
+    /// this revision to detect mutations immediately.
+    public var alertsRevision: UInt64 {
+        stateLock.withLock { _alertsRevision }
+    }
+
     @MainActor
     private func storeAgencyAlerts(_ agencyAlerts: [AgencyAlert], generation: Int) {
         let didStoreAlerts = stateLock.withLock {
@@ -311,6 +334,7 @@ public class AgencyAlertsStore: NSObject, @unchecked Sendable {
             }
 
             self.alerts = Set(deduplicated.values)
+            self._alertsRevision &+= 1
             return true
         }
 
@@ -323,10 +347,12 @@ public class AgencyAlertsStore: NSObject, @unchecked Sendable {
     /// Internal so `@testable` imports can populate the store with fixtures.
     @MainActor
     func insertAlerts(_ newAlerts: [AgencyAlert]) {
+        guard !newAlerts.isEmpty else { return }
         stateLock.withLock {
             for alert in newAlerts {
                 alerts.insert(alert)
             }
+            _alertsRevision &+= 1
         }
     }
 
@@ -337,17 +363,9 @@ public class AgencyAlertsStore: NSObject, @unchecked Sendable {
     private var suppressLiveFetchesForTesting = false
 
     /// Stops ``checkForUpdates()`` from refilling the store after a test-driven
-    /// region change. Without this, a delete is immediately overwritten and a
-    /// test cannot tell whether `removeAll()` ran.
+    /// region change, so tests can observe the cleared state directly.
     func suppressLiveAlertFetchesForTesting() {
         stateLock.withLock { suppressLiveFetchesForTesting = true }
-    }
-
-    /// Blocks until queued deletes have run. `updatedRegion` cancels a
-    /// still-pending delete; tests must wait so the next change does not
-    /// cancel the one they just queued.
-    func finishQueuedMutationsForTesting() {
-        queue.waitUntilAllOperationsAreFinished()
     }
 
     /// Seeds a synthetic, unread, high-severity region-wide alert and notifies delegates,
@@ -397,29 +415,11 @@ public class AgencyAlertsStore: NSObject, @unchecked Sendable {
 
         stateLock.withLock {
             _ = alerts.insert(agencyAlert)
+            _alertsRevision &+= 1
         }
         notifyDelegatesAlertsUpdated()
     }
     #endif
-
-    /// Deletes all local data. Useful in preparation for changing the region.
-    private func deleteAgencyAlerts() {
-        queue.addOperation { [weak self] in
-            guard let self = self else { return }
-            self.stateLock.withLock {
-                self.agencies.removeAll()
-                self.readAlertIDs.removeAll()
-                self.alerts.removeAll()
-                self.userDefaults.set([], forKey: UserDefaultKeys.readAgencyAlertIDs)
-            }
-        }
-    }
-
-    private let queue: OperationQueue = {
-        let queue = OperationQueue()
-        queue.maxConcurrentOperationCount = 1
-        return queue
-    }()
 
     // MARK: - Delegates
 
@@ -456,8 +456,21 @@ public class AgencyAlertsStore: NSObject, @unchecked Sendable {
 // to this witness only, not (via inference) to the whole class.
 extension AgencyAlertsStore: RegionsServiceDelegate {
     public func regionsService(_ service: RegionsService, updatedRegion region: Region) {
-        cancelAllOperations()
-        deleteAgencyAlerts()
+        let hadAlerts = stateLock.withLock { () -> Bool in
+            invalidateInFlightUpdateLocked()
+
+            let hadAlerts = !alerts.isEmpty
+            agencies.removeAll()
+            readAlertIDs.removeAll()
+            alerts.removeAll()
+            _alertsRevision &+= 1
+            userDefaults.set([], forKey: UserDefaultKeys.readAgencyAlertIDs)
+            return hadAlerts
+        }
+
+        if hadAlerts {
+            notifyDelegatesAlertsUpdated()
+        }
         checkForUpdates()
     }
 }

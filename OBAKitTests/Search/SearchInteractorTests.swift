@@ -226,4 +226,42 @@ final class SearchInteractorTests: OBATestCase {
 
         #expect(interactor.sections.isEmpty)
     }
+
+    // MARK: - Row Icons
+
+    private func systemImageName(_ icon: SearchListRow.Icon?) -> String? {
+        guard case .system(let name) = icon else { return nil }
+        return name
+    }
+
+    @Test @MainActor
+    func `Recent stops rows include the recent leading icon`() throws {
+        let (interactor, application) = makeInteractor()
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        application.userDataStore.addRecentStop(stop, region: Fixtures.pugetSoundRegion)
+
+        interactor.searchModeObjects(text: stop.name)
+        let typedSection = try #require(interactor.sections.first { $0.id == .recentStops })
+        #expect(typedSection.content.map { systemImageName($0.icon) } == [Icons.recentTabSymbolName])
+
+        interactor.searchModeObjects(text: "", scope: .stops)
+        let emptySection = try #require(interactor.sections.first { $0.id == .recentStops })
+        #expect(emptySection.content.map { systemImageName($0.icon) } == [Icons.recentTabSymbolName])
+    }
+
+    @Test @MainActor
+    func `Bookmark rows include the bookmark leading icon`() throws {
+        let (interactor, application) = makeInteractor()
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let bookmark = Bookmark(name: "Work", regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier, stop: stop)
+        application.userDataStore.add(bookmark, to: nil)
+
+        interactor.searchModeObjects(text: "Work")
+        let typedSection = try #require(interactor.sections.first { $0.id == .bookmarks })
+        #expect(typedSection.content.map { systemImageName($0.icon) } == [Icons.bookmarksTabSymbolName])
+
+        interactor.searchModeObjects(text: "", scope: .stops)
+        let emptySection = try #require(interactor.sections.first { $0.id == .bookmarks })
+        #expect(emptySection.content.map { systemImageName($0.icon) } == [Icons.bookmarksTabSymbolName])
+    }
 }

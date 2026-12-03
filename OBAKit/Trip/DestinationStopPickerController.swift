@@ -207,7 +207,11 @@ class DestinationStopPickerController: UIViewController, AppContext, OBAListView
         }
 
         let forwardStops = Array(allStopTimes.suffix(from: allStopTimes.index(after: boardingSequence)))
-        state = forwardStops.isEmpty ? .empty : .data(forwardStops)
+        // A stop time whose stop reference did not resolve has no name to offer,
+        // so it is left out before choosing the state — otherwise the list can
+        // end up in `.data` with nothing to show and no empty-state escape.
+        let resolvedStops = forwardStops.filter { $0.stop?.name != nil }
+        state = resolvedStops.isEmpty ? .empty : .data(resolvedStops)
     }
 
     // MARK: - Actions
@@ -304,7 +308,10 @@ class DestinationStopPickerController: UIViewController, AppContext, OBAListView
             return []
         }
 
-        let items: [AnyOBAListViewItem] = stopTimes.map { stopTime in
+        // A stop time whose stop reference did not resolve has no name and no
+        // destination to offer, so it is left out rather than trapping on it.
+        let items: [AnyOBAListViewItem] = stopTimes.compactMap { stopTime in
+            guard let stopName = stopTime.stop?.name else { return nil }
             let timeString = application.formatters.timeFormatter.string(from: stopTime.arrivalDate)
 
             let action: OBAListViewAction<OBAListRowView.ValueViewModel> = { [weak self] _ in
@@ -313,7 +320,7 @@ class DestinationStopPickerController: UIViewController, AppContext, OBAListView
             }
 
             return OBAListRowView.ValueViewModel(
-                title: stopTime.stop.name,
+                title: stopName,
                 subtitle: timeString,
                 accessoryType: .disclosureIndicator,
                 onSelectAction: action

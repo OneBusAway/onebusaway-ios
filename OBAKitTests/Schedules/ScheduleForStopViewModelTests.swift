@@ -32,7 +32,7 @@ final class ScheduleForStopViewModelTests: OBATestCase {
 
     // MARK: - Helper Methods
 
-    func createApplication(dataLoader: MockDataLoader) -> Application {
+    func createApplication(dataLoader: MockDataLoader, transport: URLDataLoader? = nil) -> Application {
         stubRegions(dataLoader: dataLoader)
 
         let locManager = MockAuthorizedLocationManager(
@@ -52,7 +52,7 @@ final class ScheduleForStopViewModelTests: OBATestCase {
             locationService: locationService,
             bundledRegionsFilePath: bundledRegionsPath,
             regionsAPIPath: regionsAPIPath,
-            dataLoader: dataLoader
+            dataLoader: transport ?? dataLoader
         )
 
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
@@ -232,8 +232,151 @@ final class ScheduleForStopViewModelTests: OBATestCase {
         task.cancel()
         await task.value
 
+        #expect(!viewModel.isLoading)
         #expect(viewModel.error == nil)
         #expect(viewModel.scheduleData == nil)
+        guard case .empty = viewModel.contentState else {
+            Issue.record("Expected .empty after cancellation, got \(viewModel.contentState)")
+            return
+        }
+    }
+
+    @Test @MainActor
+    func `Cancelling an in-flight fetch clears isLoading`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader)
+        let gate = GatedDataLoader(dataLoader) { [stopID] request in
+            request.url?.path.contains("/schedule-for-stop/\(stopID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app)
+
+        let task = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+        guard case .loading = viewModel.contentState else {
+            Issue.record("Expected .loading while in flight, got \(viewModel.contentState)")
+            return
+        }
+
+        task.cancel()
+        gate.releaseRequest()
+        await task.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error == nil)
+        #expect(viewModel.scheduleData == nil)
+        guard case .empty = viewModel.contentState else {
+            Issue.record("Expected .empty after cancellation, got \(viewModel.contentState)")
+            return
+        }
+    }
+
+    @Test @MainActor
+    func `Cancelling after server reply clears isLoading and discards response`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader)
+        let gate = GatedDataLoader(
+            dataLoader,
+            gating: { [stopID] request in
+                request.url?.path.contains("/schedule-for-stop/\(stopID).json") ?? false
+            },
+            holdsAfterResponse: true
+        )
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app)
+
+        let task = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        task.cancel()
+        gate.releaseRequest()
+        await task.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error == nil)
+        #expect(viewModel.scheduleData == nil)
+        guard case .empty = viewModel.contentState else {
+            Issue.record("Expected .empty after late cancellation, got \(viewModel.contentState)")
+            return
+        }
+    }
+
+    @Test @MainActor
+    func `Cancelling a reload clears isLoading and preserves existing schedule`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader)
+        let gateReloads = SendableBox(false)
+        let gate = GatedDataLoader(dataLoader) { [stopID, gateReloads] request in
+            gateReloads.value && (request.url?.path.contains("/schedule-for-stop/\(stopID).json") ?? false)
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app)
+
+        await viewModel.fetchSchedule()
+        try #require(viewModel.scheduleData != nil)
+        #expect(!viewModel.isLoading)
+
+        gateReloads.value = true
+        let reload = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        reload.cancel()
+        gate.releaseRequest()
+        await reload.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error == nil)
+        #expect(viewModel.scheduleData != nil)
+        guard case .content = viewModel.contentState else {
+            Issue.record("Expected .content when reload cancels, got \(viewModel.contentState)")
+            return
+        }
+    }
+
+    @Test @MainActor
+    func `Cancelling a superseded fetch keeps isLoading true until newer fetch finishes`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader)
+
+        let isStopSchedule: @Sendable (URLRequest) -> Bool = { [stopID] request in
+            request.url?.path.contains("/schedule-for-stop/\(stopID).json") ?? false
+        }
+        let firstGate = GatedDataLoader(dataLoader, gating: isStopSchedule)
+        let secondGate = GatedDataLoader(dataLoader, gating: isStopSchedule)
+        let splitLoader = StopScheduleDateSplitLoader(firstDateParam: "2025-12-05", firstGate: firstGate, secondGate: secondGate)
+
+        let app = createApplication(dataLoader: dataLoader, transport: splitLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+
+        let day1 = Date(timeIntervalSince1970: 1_764_950_400) // 2025-12-05 UTC
+        let day2 = Date(timeIntervalSince1970: 1_765_036_800) // 2025-12-06 UTC
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app, initialDate: day1)
+
+        let firstFetch = Task { await viewModel.fetchSchedule() }
+        await firstGate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        viewModel.selectedDate = day2
+        let secondFetch = Task { await viewModel.fetchSchedule() }
+        await secondGate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        firstFetch.cancel()
+        firstGate.releaseRequest()
+        await firstFetch.value
+
+        #expect(viewModel.isLoading, "Superseded cancellation must not clear loading while newer fetch is active")
+        #expect(viewModel.error == nil)
+
+        secondGate.releaseRequest()
+        await secondFetch.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.scheduleData != nil)
+        #expect(viewModel.error == nil)
     }
 
     // MARK: - Content State
@@ -339,5 +482,56 @@ final class ScheduleForStopViewModelTests: OBATestCase {
         app.formatters.timeZone = newZone
         try await Task.sleep(for: .milliseconds(100))
         #expect(viewModel.formattersTimeZoneGeneration == 1)
+    }
+
+    @Test @MainActor
+    func `Format time uses formatters timeZone and updates when zone changes`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader)
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeFormatter.locale = Locale(identifier: "en_US")
+
+        let losAngeles = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        let utc = try #require(TimeZone(identifier: "UTC"))
+
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app)
+
+        // 2025-12-05 16:00:00 UTC → 8:00 AM PST / 11:00 AM EST / 4:00 PM UTC
+        let morningUTC = Date(timeIntervalSince1970: 1_764_950_400)
+        // 2025-12-06 05:30:00 UTC → 9:30 PM PST / 12:30 AM EST (crosses midnight between zones)
+        let eveningPST = Date(timeIntervalSince1970: 1_764_999_000)
+
+        let normalize: (String) -> String = { $0.replacingOccurrences(of: "\u{202F}", with: " ") }
+
+        app.formatters.timeZone = losAngeles
+        #expect(normalize(viewModel.formatTime(morningUTC)) == "8:00 AM")
+        #expect(normalize(viewModel.formatTime(eveningPST)) == "9:30 PM")
+
+        app.formatters.timeZone = newYork
+        #expect(normalize(viewModel.formatTime(morningUTC)) == "11:00 AM")
+        #expect(normalize(viewModel.formatTime(eveningPST)) == "12:30 AM")
+
+        app.formatters.timeZone = utc
+        #expect(normalize(viewModel.formatTime(morningUTC)) == "4:00 PM")
+    }
+}
+
+private nonisolated final class StopScheduleDateSplitLoader: NSObject, URLDataLoader, @unchecked Sendable {
+    private let firstDateParam: String
+    private let firstGate: GatedDataLoader
+    private let secondGate: GatedDataLoader
+
+    init(firstDateParam: String, firstGate: GatedDataLoader, secondGate: GatedDataLoader) {
+        self.firstDateParam = firstDateParam
+        self.firstGate = firstGate
+        self.secondGate = secondGate
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        if request.url?.query?.contains("date=\(firstDateParam)") == true {
+            return try await firstGate.data(for: request)
+        }
+        return try await secondGate.data(for: request)
     }
 }

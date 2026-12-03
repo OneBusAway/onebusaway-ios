@@ -10,16 +10,15 @@
 import Foundation
 import Testing
 import CoreLocation
+import SwiftProtobuf
 @testable import OBAKit
 @testable import OBAKitCore
 
 /// Tests for `VehiclesViewModel`: fetch guards, feed status generation, agency
 /// enable/disable filtering, and the auto-refresh lifecycle.
 ///
-/// The per-agency GTFS-RT vehicle fetch uses `URLSession.shared` directly and cannot
-/// be stubbed, so every test that performs a fetch first disables all agencies from
-/// the fixture. That exercises the full pipeline — stubbed agencies-with-coverage
-/// request, task group, skipped-status generation, published state transitions —
+/// The per-agency GTFS-RT vehicle fetch uses `apiService.dataLoader`, so tests can
+/// stub `.pb` responses or gate requests through `MockDataLoader` and `GatedDataLoader`
 /// without any live network traffic.
 @Suite(.serialized)
 final class VehiclesViewModelTests: OBATestCase {
@@ -43,7 +42,7 @@ final class VehiclesViewModelTests: OBATestCase {
     /// With `withRegion: false`, no region can ever resolve: the fixed region name
     /// matches nothing and the location manager is unauthorized, so location-based
     /// auto-selection cannot kick in asynchronously and re-enable network fetches.
-    private func createApplication(dataLoader: MockDataLoader, withRegion: Bool = true) -> Application {
+    private func createApplication(dataLoader: MockDataLoader, transport: URLDataLoader? = nil, withRegion: Bool = true) -> Application {
         stubRegions(dataLoader: dataLoader)
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
         Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
@@ -63,11 +62,20 @@ final class VehiclesViewModelTests: OBATestCase {
             locationService: locationService,
             bundledRegionsFilePath: bundledRegionsPath,
             regionsAPIPath: regionsAPIPath,
-            dataLoader: dataLoader,
+            dataLoader: transport ?? dataLoader,
             fixedRegionName: withRegion ? Fixtures.pugetSoundRegion.name : "Nonexistent Region Name"
         )
 
         return Application(config: config)
+    }
+
+    private func stubVehicleFeeds(on dataLoader: MockDataLoader) throws {
+        var message = TransitRealtime_FeedMessage()
+        message.header.gtfsRealtimeVersion = "2.0"
+        let feedData = try message.serializedData()
+        dataLoader.mock(data: feedData, contentType: "application/x-protobuf") { request in
+            request.url?.path.contains("vehicle-positions-for-agency/") ?? false
+        }
     }
 
     /// Agency IDs from the agencies_with_coverage.json fixture.
@@ -185,6 +193,199 @@ final class VehiclesViewModelTests: OBATestCase {
         #expect(viewModel.isAgencyEnabled("40"))
         #expect(viewModel.allAgenciesEnabled)
         #expect(app.userDataStore.disabledVehicleFeedAgencyIDs.isEmpty)
+    }
+
+    @MainActor
+    private func runFilterActionDuringActiveFetch(
+        _ action: (VehiclesViewModel) -> Void
+    ) async throws -> (viewModel: VehiclesViewModel, dataLoader: MockDataLoader) {
+        let dataLoader = MockDataLoader(testName: name)
+        try stubVehicleFeeds(on: dataLoader)
+        let gateEnabled = SendableBox(true)
+        let gate = GatedDataLoader(dataLoader) { [gateEnabled] request in
+            guard gateEnabled.value else { return false }
+            return request.url?.path.contains("vehicle-positions-for-agency/1.pb") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        try disableAllAgencies(in: app)
+        app.userDataStore.setAgencyEnabledForVehicleFeed(true, agencyID: "1")
+        let viewModel = VehiclesViewModel(application: app)
+        dataLoader.resetRecordedRequestURLs()
+
+        let initialFetch = Task { await viewModel.fetchVehicles() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        gateEnabled.value = false
+        action(viewModel)
+        gate.releaseRequest()
+
+        await initialFetch.value
+        return (viewModel, dataLoader)
+    }
+
+    @Test @MainActor
+    func `Toggling an agency during an active fetch schedules a follow up refresh`() async throws {
+        let (viewModel, dataLoader) = try await runFilterActionDuringActiveFetch { viewModel in
+            viewModel.setAgencyEnabled(false, agencyID: "1")
+        }
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.enabledAgencyCount == 0)
+        #expect(viewModel.feedStatuses.first { $0.id == "1" }?.isSkipped == true)
+        let coverageRequests = dataLoader.recordedRequestURLs.filter { $0.path.contains("agencies-with-coverage.json") }
+        #expect(coverageRequests.count == 2)
+        let vehicleFeedRequests = dataLoader.recordedRequestURLs.filter { $0.path.contains("vehicle-positions-for-agency/") }
+        #expect(vehicleFeedRequests.count == 1)
+    }
+
+    @Test @MainActor
+    func `Toggling all agencies during an active fetch schedules a follow up refresh`() async throws {
+        let (viewModel, dataLoader) = try await runFilterActionDuringActiveFetch { viewModel in
+            viewModel.toggleAllAgencies()
+        }
+
+        let agencyCount = try fixtureAgencyIDs().count
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.allAgenciesEnabled)
+        #expect(viewModel.enabledAgencyCount == agencyCount)
+        #expect(viewModel.feedStatuses.allSatisfy { !$0.isSkipped })
+        let coverageRequests = dataLoader.recordedRequestURLs.filter { $0.path.contains("agencies-with-coverage.json") }
+        #expect(coverageRequests.count == 2)
+    }
+
+    @Test @MainActor
+    func `All agencies enabled and toggle all agencies ignore disabled IDs from other regions`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        try stubVehicleFeeds(on: dataLoader)
+        let app = createApplication(dataLoader: dataLoader)
+        app.userDataStore.setAgencyEnabledForVehicleFeed(false, agencyID: "other_region_agency")
+        let viewModel = VehiclesViewModel(application: app)
+
+        await viewModel.fetchVehicles()
+
+        let agencyCount = try fixtureAgencyIDs().count
+        #expect(viewModel.totalAgencyCount == agencyCount)
+        #expect(viewModel.enabledAgencyCount == agencyCount)
+        #expect(viewModel.allAgenciesEnabled)
+
+        viewModel.toggleAllAgencies()
+
+        #expect(!viewModel.allAgenciesEnabled)
+        #expect(app.userDataStore.disabledVehicleFeedAgencyIDs.contains("other_region_agency"))
+        await poll(until: { !viewModel.isLoading && viewModel.feedStatuses.allSatisfy { $0.isSkipped } }, "toggleAllAgencies never finished disabling current region agencies")
+
+        viewModel.toggleAllAgencies()
+
+        #expect(viewModel.allAgenciesEnabled)
+        #expect(app.userDataStore.disabledVehicleFeedAgencyIDs == ["other_region_agency"])
+        await poll(until: { !viewModel.isLoading && viewModel.feedStatuses.allSatisfy { !$0.isSkipped } }, "toggleAllAgencies never finished re-enabling current region agencies")
+    }
+
+    // MARK: - Bulk Toggle Without Loaded Agencies
+
+    @Test @MainActor
+    func `Toggle all agencies with no loaded agencies is a no op`() {
+        // No fetch has run, so no agency IDs have loaded — the agencies
+        // request never completed (offline, server error). The toggle must
+        // not wipe the disabled set, whatever the button label says.
+        let app = createApplication(dataLoader: MockDataLoader(testName: name), withRegion: false)
+        app.userDataStore.setAgencyEnabledForVehicleFeed(false, agencyID: "40")
+        let viewModel = VehiclesViewModel(application: app)
+
+        #expect(!viewModel.hasLoadedAgencies)
+        #expect(!viewModel.allAgenciesEnabled)
+
+        viewModel.toggleAllAgencies()
+
+        #expect(app.userDataStore.disabledVehicleFeedAgencyIDs == ["40"])
+        #expect(!viewModel.hasLoadedAgencies)
+    }
+
+    @Test @MainActor
+    func `Agencies count as loaded after a fetch`() async throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        try disableAllAgencies(in: app)
+        let viewModel = VehiclesViewModel(application: app)
+
+        #expect(!viewModel.hasLoadedAgencies)
+
+        await viewModel.fetchVehicles()
+
+        #expect(viewModel.hasLoadedAgencies)
+    }
+
+    // MARK: - Region Change
+
+    @Test @MainActor
+    func `Region change clears stale agency IDs`() async throws {
+        // The Tampa refetch the region change triggers has no stubbed backend
+        // here, so it must fail cleanly instead of taking the suite down with
+        // the mock's default fatalError on unmatched requests.
+        let dataLoader = MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+        let app = createApplication(dataLoader: dataLoader)
+        try disableAllAgencies(in: app)
+        let viewModel = VehiclesViewModel(application: app)
+
+        await viewModel.fetchVehicles()
+
+        #expect(viewModel.hasLoadedAgencies)
+        #expect(!viewModel.feedStatuses.isEmpty)
+
+        let disabledBefore = app.userDataStore.disabledVehicleFeedAgencyIDs
+
+        // The region changes while the vehicles screen is open. The previous
+        // region's IDs must go immediately — a bulk toggle in the window
+        // before the next fetch completes must not act on them.
+        app.regionsService.currentRegion = Fixtures.tampaRegion
+
+        #expect(viewModel.feedStatuses.isEmpty)
+        #expect(!viewModel.hasLoadedAgencies)
+
+        viewModel.toggleAllAgencies()
+
+        #expect(app.userDataStore.disabledVehicleFeedAgencyIDs == disabledBefore)
+
+        // Let the triggered refetch settle: it fails for Tampa here, and the
+        // cleared state must survive it.
+        await poll(until: { viewModel.error != nil }, "region-change refetch never settled")
+        #expect(viewModel.feedStatuses.isEmpty)
+        #expect(!viewModel.hasLoadedAgencies)
+        #expect(app.userDataStore.disabledVehicleFeedAgencyIDs == disabledBefore)
+    }
+
+    @Test @MainActor
+    func `Region change during an active fetch discards the stale fetch results`() async throws {
+        let dataLoader = MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+        try stubVehicleFeeds(on: dataLoader)
+        let gateEnabled = SendableBox(true)
+        let gate = GatedDataLoader(dataLoader) { [gateEnabled] request in
+            guard gateEnabled.value else { return false }
+            return request.url?.path.contains("agencies-with-coverage.json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        try disableAllAgencies(in: app)
+        let viewModel = VehiclesViewModel(application: app)
+        dataLoader.resetRecordedRequestURLs()
+
+        let initialFetch = Task { await viewModel.fetchVehicles() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        // The region changes while the coverage request is still in flight.
+        app.regionsService.currentRegion = Fixtures.tampaRegion
+        #expect(viewModel.feedStatuses.isEmpty)
+        #expect(!viewModel.hasLoadedAgencies)
+
+        gateEnabled.value = false
+        gate.releaseRequest()
+
+        await initialFetch.value
+
+        // The stale Puget Sound fetch must not repopulate the cleared IDs,
+        // and neither must the follow-up refetch for Tampa.
+        #expect(!viewModel.hasLoadedAgencies)
+        #expect(viewModel.feedStatuses.isEmpty)
     }
 
     // MARK: - Auto-Refresh Lifecycle

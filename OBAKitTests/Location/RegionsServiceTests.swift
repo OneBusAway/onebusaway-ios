@@ -1343,4 +1343,119 @@ final class RegionsServiceTests: OBATestCase {
         #expect(!testDelegate.unableToSelectRegion.didCall)
         #expect(regionsService.currentRegion == nil)
     }
+
+    // MARK: - Custom Region Coverage Probe (#2056)
+
+    @Test func `fetchAgenciesWithCoverage uses probe configuration and stable UUID when apiService is nil`() async throws {
+        let probeLoader = MockDataLoader(testName: name)
+        let customURL = try #require(URL(string: "https://custom-probe.example.com/"))
+        probeLoader.mock(
+            URLString: "https://custom-probe.example.com/api/where/agencies-with-coverage.json",
+            with: Fixtures.loadData(file: "agencies_with_coverage.json")
+        )
+
+        let regionsService = RegionsService(
+            apiService: nil,
+            locationService: locationService,
+            userDefaults: userDefaults,
+            bundledRegionsFilePath: bundledRegionsPath,
+            apiPath: nil,
+            fileStorage: mockFileStorage,
+            customRegionProbeConfiguration: RegionsService.CustomRegionProbeConfiguration(
+                apiKey: "probe-api-key",
+                appVersion: "9.8.7",
+                dataLoader: probeLoader
+            )
+        )
+
+        let firstAgencies = try await regionsService.fetchAgenciesWithCoverage(baseURL: customURL)
+        let secondAgencies = try await regionsService.fetchAgenciesWithCoverage(baseURL: customURL)
+        #expect(!firstAgencies.isEmpty)
+        #expect(!secondAgencies.isEmpty)
+
+        let requests = probeLoader.recordedRequestURLs.filter {
+            $0.host == "custom-probe.example.com" && $0.path == "/api/where/agencies-with-coverage.json"
+        }
+        #expect(requests.count == 2)
+
+        let expectedUUID = UserUUID.value(in: userDefaults)
+        let queryMaps = requests.map { url -> [String: String?] in
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            return Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value) })
+        }
+
+        for query in queryMaps {
+            #expect(query["key"] == "probe-api-key")
+            #expect(query["app_ver"] == "9.8.7")
+            #expect(query["app_uid"] == expectedUUID)
+            #expect(query["version"] == "2")
+        }
+        #expect(queryMaps[0]["app_uid"] == queryMaps[1]["app_uid"])
+    }
+
+    @Test func `fetchAgenciesWithCoverage prefers apiService configuration and dataLoader over probe fallback`() async throws {
+        let regionsLoader = MockDataLoader(testName: "\(name)-regions")
+        let probeLoader = MockDataLoader(testName: "\(name)-probe")
+        let customURL = try #require(URL(string: "https://custom-precedence.example.com/"))
+        regionsLoader.mock(
+            URLString: "https://custom-precedence.example.com/api/where/agencies-with-coverage.json",
+            with: Fixtures.loadData(file: "agencies_with_coverage.json")
+        )
+
+        let regionsAPIService = RegionsAPIService.standalone(
+            baseURL: regionsURL,
+            apiKey: "regions-service-key",
+            appVersion: "1.0.0",
+            uuid: "regions-service-uuid",
+            dataLoader: regionsLoader
+        )
+
+        let regionsService = RegionsService(
+            apiService: regionsAPIService,
+            locationService: locationService,
+            userDefaults: userDefaults,
+            bundledRegionsFilePath: bundledRegionsPath,
+            apiPath: regionsPath,
+            fileStorage: mockFileStorage,
+            customRegionProbeConfiguration: RegionsService.CustomRegionProbeConfiguration(
+                apiKey: "probe-fallback-key",
+                appVersion: "9.9.9",
+                dataLoader: probeLoader
+            )
+        )
+
+        let agencies = try await regionsService.fetchAgenciesWithCoverage(baseURL: customURL)
+        #expect(!agencies.isEmpty)
+        #expect(probeLoader.recordedRequestURLs.isEmpty)
+
+        let requestURL = try #require(regionsLoader.recordedRequestURLs.first {
+            $0.host == "custom-precedence.example.com" && $0.path == "/api/where/agencies-with-coverage.json"
+        })
+        let items = URLComponents(url: requestURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let query = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value) })
+        #expect(query["key"] == "regions-service-key")
+        #expect(query["app_ver"] == "1.0.0")
+        #expect(query["app_uid"] == "regions-service-uuid")
+        #expect(query["version"] == "2")
+    }
+
+    @Test func `makeCoverageService legacy fallback uses stable UserUUID when neither apiService nor probe configuration is set`() async throws {
+        let customURL = try #require(URL(string: "https://custom-legacy.example.com/"))
+        let regionsService = RegionsService(
+            apiService: nil,
+            locationService: locationService,
+            userDefaults: userDefaults,
+            bundledRegionsFilePath: bundledRegionsPath,
+            apiPath: nil,
+            fileStorage: mockFileStorage
+        )
+
+        let firstService = regionsService.makeCoverageService(baseURL: customURL)
+        let secondService = regionsService.makeCoverageService(baseURL: customURL)
+        let expectedUUID = UserUUID.value(in: userDefaults)
+
+        #expect(await firstService.configuration.uuid == expectedUUID)
+        #expect(await secondService.configuration.uuid == expectedUUID)
+        #expect(firstService.dataLoader === URLSession.shared)
+    }
 }

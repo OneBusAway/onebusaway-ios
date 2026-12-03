@@ -11,7 +11,6 @@ import UIKit
 import CoreTelephony
 import CoreLocation
 import OBAKitCore
-import SafariServices
 import MapKit
 import SwiftUI
 import TipKit
@@ -120,6 +119,13 @@ public class Application: CoreApplication, PushServiceDelegate {
 
     @objc lazy var userActivityBuilder = UserActivityBuilder(application: self)
 
+    /// See `donateOpenStop(_:publishing:replacing:)`. Internal so tests can install a fake.
+    var intentDonor: any IntentDonor = SystemIntentDonor()
+
+    /// The stop `OpenStopIntent` last asked to open, until that stop's page takes
+    /// it. See `donateOpenStop(_:publishing:replacing:)`.
+    var stopOpenedByIntent: AppLinksRouter.StopDestination?
+
     /// Handles all deep-linking into the app.
     @objc public private(set) lazy var appLinksRouter: AppLinksRouter? = makeAppLinksRouter()
 
@@ -222,7 +228,10 @@ public class Application: CoreApplication, PushServiceDelegate {
 
         resolvedRegionPersister = ResolvedRegionPersister(
             regionsService: regionsService,
-            store: ResolvedRegionStore(userDefaults: userDefaults)
+            store: ResolvedRegionStore(userDefaults: userDefaults),
+            onRegionIdentifierChanged: { [bookmarkWidgetRefresher] in
+                bookmarkWidgetRefresher.reloadBookmarkControls()
+            }
         )
 
         // Force the proximity alert manager now instead of leaving it to a first
@@ -458,18 +467,22 @@ public class Application: CoreApplication, PushServiceDelegate {
         alertsStore.markAlertRead(alert)
 
         alertBulletin = AgencyAlertBulletin(agencyAlert: alert, locale: locale)
-        alertBulletin?.showMoreInformationHandler = { url in
+        alertBulletin?.showMoreInformationHandler = { [weak self] url in
             Task { @MainActor in
-                if let topViewController = self.topViewController {
-                    let safari = SFSafariViewController(url: url)
-                    self.viewRouter.present(safari, from: topViewController, isModal: true)
-                }
-                else {
-                    self.open(url, options: [:], completionHandler: nil)
-                }
+                self?.openAgencyAlertURL(url)
             }
         }
         alertBulletin?.show(in: app)
+    }
+
+    /// Presents an agency alert URL safely (`SFSafariViewController` for `http`/`https`,
+    /// `open(_:)` for non-blocked external schemes, and ignoring blocked schemes).
+    func openAgencyAlertURL(_ url: URL) {
+        if let topViewController {
+            viewRouter.openURL(url, from: topViewController, isModal: true)
+        } else if !url.isBlockedExternalURL {
+            open(url, options: [:], completionHandler: nil)
+        }
     }
 
     func agencyAlertsStore(_ store: AgencyAlertsStore, displayError error: Error) {
@@ -710,7 +723,26 @@ public class Application: CoreApplication, PushServiceDelegate {
                 return
             }
             MainActor.assumeIsolated {
+                self.stopOpenedByIntent = destination
                 self.queueOrOpenStop(destination)
+            }
+        }
+
+        // The Bookmark control's tap runs `OpenBookmarkControlIntent` in the
+        // app, which hands its stop over here the same way as Open Stop.
+        notificationCenter.addObserver(
+            forName: .bookmarkControlOpenRequested,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let self else { return }
+            guard let stopID = notification.userInfo?[BookmarkControlOpenRequest.stopIDUserInfoKey] as? StopID,
+                  let regionID = notification.userInfo?[BookmarkControlOpenRequest.regionIDUserInfoKey] as? Int else {
+                Logger.warn("Bookmark control request has no stop; nothing to open.")
+                return
+            }
+            MainActor.assumeIsolated {
+                self.queueOrOpenStop(AppLinksRouter.StopDestination(stopID: stopID, regionID: regionID))
             }
         }
     }
@@ -772,6 +804,8 @@ public class Application: CoreApplication, PushServiceDelegate {
                     comment: "Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one."
                 )))
             }
+            // Nothing opens now, so there's no open for `donateOpenStop` to skip.
+            stopOpenedByIntent = nil
             return
         }
 
@@ -851,12 +885,14 @@ public class Application: CoreApplication, PushServiceDelegate {
                 do {
                     guard let regionData else {
                         presentAddRegionAlertOnActive = true
+                        drainPendingUIPresentations()
                         return
                     }
 
                     try await addCustomRegion(from: regionData)
                 } catch {
                     presentAddRegionAlertOnActive = true
+                    drainPendingUIPresentations()
                     return
                 }
             }

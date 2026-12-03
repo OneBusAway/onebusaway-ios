@@ -20,7 +20,7 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
     let activeTripID: String
 
     /// the trip the vehicle is actively serving. All trip-specific values will be in reference to this active trip
-    public private(set) var activeTrip: Trip!
+    public private(set) var activeTrip: Trip?
 
     /// the index of the active trip into the sequence of trips for the active block. Compare to `blockTripSequence`
     /// in `ArrivalAndDeparture` to determine where the active block location is relative to an arrival-and-departure.
@@ -32,7 +32,7 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
 
     /// The closest stop to the current location of the transit vehicle, whether from schedule or
     /// real-time predicted location data
-    public private(set) var closestStop: Stop!
+    public private(set) var closestStop: Stop?
 
     /// the time offset, in seconds, from the closest stop to the current position of the transit vehicle
     /// among the stop times of the current trip. If the number is positive, the stop is coming up.
@@ -304,8 +304,11 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
     }
 
     public func loadReferences(_ references: References, regionIdentifier: Int?) {
-        activeTrip = references.tripWithID(activeTripID)!
-        closestStop = references.stopWithID(closestStopID)!
+        // `activeTrip` and `closestStop` are optionals, so an
+        // API payload whose references omit either one must leave it nil rather
+        // than trap here. Consumers coalesce them.
+        activeTrip = references.tripWithID(activeTripID)
+        closestStop = references.stopWithID(closestStopID)
         nextStop = references.stopWithID(nextStopID)
         serviceAlerts = references.serviceAlertsWithIDs(situationIDs)
         self.regionIdentifier = regionIdentifier

@@ -96,6 +96,64 @@ final class StopsForRouteTests: OBATestCase {
         #expect(!group1.polylines.isEmpty)
     }
 
+    // MARK: - Unresolved References
+
+    /// Decoding `StopsForRoute` directly (as a cache entry or a test fixture) does
+    /// not run `HasReferences`. Loading sparse references afterwards must leave the
+    /// implicitly-unwrapped `route`/`stops` nil instead of trapping on the missing
+    /// route.
+    @Test func `Loading references without the route or stops leaves them unresolved`() throws {
+        let entry = try Fixtures.dictionaryToModel(
+            type: StopsForRoute.self,
+            dictionary: [
+                "routeId": "missing_route",
+                "polylines": [],
+                "stopIds": ["missing_stop"],
+                "stopGroupings": []
+            ]
+        )
+
+        #expect(entry.route == nil)
+        #expect(entry.stops == nil)
+
+        let references = try Fixtures.dictionaryToModel(type: References.self, dictionary: [:])
+        entry.loadReferences(references, regionIdentifier: nil)
+
+        #expect(entry.route == nil)
+        #expect(entry.stops?.isEmpty == true)
+    }
+
+    /// A route reference can resolve while its agency does not. `Route.agency` is an
+    /// implicitly-unwrapped optional, so consumers must treat it as optional.
+    @Test func `Loading references without the agency leaves route agency nil`() throws {
+        let entry = try Fixtures.dictionaryToModel(
+            type: StopsForRoute.self,
+            dictionary: [
+                "routeId": "route_without_agency",
+                "polylines": [],
+                "stopIds": [],
+                "stopGroupings": []
+            ]
+        )
+        let references = try Fixtures.dictionaryToModel(
+            type: References.self,
+            dictionary: [
+                "routes": [[
+                    "agencyId": "missing_agency",
+                    "id": "route_without_agency",
+                    "shortName": "44",
+                    "type": 3
+                ]]
+            ]
+        )
+
+        entry.loadReferences(references, regionIdentifier: nil)
+
+        let route = try #require(entry.route)
+        #expect(route.id == "route_without_agency")
+        #expect(route.agency == nil)
+    }
+
     // MARK: - Region Identifier Propagation
 
     @Test func `Region identifier propagates to nested stop groupings and groups`() throws {

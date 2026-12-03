@@ -355,6 +355,12 @@
 /* Title of an alert shown when a bookmark cannot be saved because the current region is unavailable. */
 "edit_bookmark_controller.region_error.title" = "无法保存";
 
+/* Body of an alert shown when a bookmark cannot be saved because the arrival's stop reference did not resolve. */
+"edit_bookmark_controller.stop_error.body" = "此行程的站点不可用。请重试。";
+
+/* Title of an alert shown when a bookmark cannot be saved because the arrival's stop is unavailable. */
+"edit_bookmark_controller.stop_error.title" = "无法保存";
+
 /* Title next to the switch that toggles whether a bookmark will appear in the today view. */
 "edit_bookmark_controller.show_in_today_view_switch_title" = "在“今天”视图小组件中显示";
 
@@ -1992,6 +1998,8 @@
 "settings_controller.map_section.shows_points_of_interest" = "兴趣点";
 /* VoiceOver announcement posted when the Departure Type filter changes which departures are visible. */
 "stop_page.a11y.filter_changed" = "班次筛选条件已更改";
+/* VoiceOver announcement posted when a modal sheet presented from the stop page is dismissed. */
+"stop_page.a11y.modal_dismissed" = "已返回站点";
 /* VoiceOver announcement when the Past disclosure is closed. */
 "stop_page.a11y.past_hidden" = "已离站的班次已隐藏";
 /* VoiceOver announcement when the Past disclosure is opened. %d is the count. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback. */
@@ -2002,6 +2010,8 @@
 "stop_page.a11y.routes_all" = "正在显示所有线路";
 /* VoiceOver announcement posted when the route filter is turned on. */
 "stop_page.a11y.routes_filtered" = "正在显示已筛选的线路";
+/* VoiceOver announcement posted when the stop sheet is dismissed. */
+"stop_page.a11y.sheet_dismissed" = "站点面板已关闭";
 /* VoiceOver-only heading that anchors the departures list in the Headings rotor, and the title of the rotor itself; not shown on screen. */
 "stop_page.departures_heading" = "班次";
 /* Empty state shown when the server has no stop at the requested ID and there is no bookmark to repair — the rider arrived from a deep link, a search result or a map pin. */
@@ -2347,52 +2357,52 @@
 /* Map item line when the place is outside the nearest zone. %@ is the service name */
 "on_demand.address.outside" = "位于%@外";
 /* Explanation when a service is currently eligible for booking */
-"on_demand.eligibility.eligible" = "Eligible to book";
+"on_demand.eligibility.eligible" = "可预约";
 
 /* Explanation when a service is eligible until a cutoff deadline. %@ is a relative date/time */
-"on_demand.eligibility.eligible_until_fmt" = "Eligible to book · by %@";
+"on_demand.eligibility.eligible_until_fmt" = "可预约 · %@前";
 
 /* Explanation when booking is too early. %@ is a relative date/time */
-"on_demand.eligibility.too_early_fmt" = "Booking not open yet · opens %@";
+"on_demand.eligibility.too_early_fmt" = "尚未开放预约 · %@开放";
 
 /* Explanation when booking is too late. %@ is a relative date/time */
-"on_demand.eligibility.too_late_fmt" = "Booking deadline passed · was %@";
+"on_demand.eligibility.too_late_fmt" = "预约截止时间已过 · 截止于%@";
 
 /* Explanation when trip origin is outside service zone */
-"on_demand.eligibility.outside_zone_origin" = "Trip origin is outside the service area";
+"on_demand.eligibility.outside_zone_origin" = "行程起点不在服务区域内";
 
 /* Explanation when trip destination is outside service zone */
-"on_demand.eligibility.outside_zone_destination" = "Trip destination is outside the service area";
+"on_demand.eligibility.outside_zone_destination" = "行程终点不在服务区域内";
 
 /* Explanation when service rules do not connect origin and destination zones */
-"on_demand.eligibility.outside_zone_disconnected" = "Service does not connect these zones";
+"on_demand.eligibility.outside_zone_disconnected" = "该服务不连接这些区域";
 
 /* Explanation when location point is outside service zone */
-"on_demand.eligibility.outside_zone_point" = "Location is outside the service area";
+"on_demand.eligibility.outside_zone_point" = "位置不在服务区域内";
 
 /* Explanation when origin is missing */
-"on_demand.eligibility.missing_endpoint_origin" = "Trip origin location is required";
+"on_demand.eligibility.missing_endpoint_origin" = "需要行程起点位置";
 
 /* Explanation when destination is missing */
-"on_demand.eligibility.missing_endpoint_destination" = "Trip destination location is required";
+"on_demand.eligibility.missing_endpoint_destination" = "需要行程终点位置";
 
 /* Explanation when both endpoints are missing */
-"on_demand.eligibility.missing_endpoint_both" = "Origin and destination locations are required";
+"on_demand.eligibility.missing_endpoint_both" = "需要起点和终点位置";
 
 /* Explanation when service timezone is missing */
-"on_demand.eligibility.unavailable_timezone" = "Schedule unavailable";
+"on_demand.eligibility.unavailable_timezone" = "时刻表不可用";
 
 /* Explanation when service does not run on selected date */
-"on_demand.eligibility.unavailable_no_service_date" = "No service scheduled for this date";
+"on_demand.eligibility.unavailable_no_service_date" = "该日期无服务安排";
 
 /* Explanation when service calendar period has expired */
-"on_demand.eligibility.unavailable_service_ended" = "Service has ended";
+"on_demand.eligibility.unavailable_service_ended" = "服务已结束";
 
 /* Explanation when service requires rider eligibility certification */
-"on_demand.eligibility.unavailable_certification" = "Rider certification required";
+"on_demand.eligibility.unavailable_certification" = "需要乘客资格认证";
 
 /* Explanation when booking rules cannot be resolved or service cannot be booked */
-"on_demand.eligibility.unavailable_general" = "Booking unavailable";
+"on_demand.eligibility.unavailable_general" = "无法预约";
 
 /* Layers sheet group header */
 "map_layers.group.transit" = "公交";

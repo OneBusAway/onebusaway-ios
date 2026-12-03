@@ -158,14 +158,24 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
     /// Leaves search and returns the base sheet to home.
     func close() {
         stopVoiceSearch()
-        searchTask?.cancel()
-        searchTask = nil
+        cancelSearch()
         // A resolving stop or map item has to go too. Without this it lands after the
         // user has already backed out of search and pushes a detail sheet they
         // dismissed. The handle is kept rather than cleared so callers can still await
         // the cancelled task's completion.
         pendingPresentation?.cancel()
         coordinator.pop()
+    }
+
+    /// Cancels any in-flight search without starting a replacement.
+    ///
+    /// `performSearchAndWait` leaves `isSearching` alone when cancelled so a
+    /// superseded search doesn't dismiss the HUD for its replacement, so callers
+    /// abandoning search have to clear it here.
+    private func cancelSearch() {
+        searchTask?.cancel()
+        searchTask = nil
+        isSearching = false
     }
 
     // MARK: - Voice search (#1129)
@@ -247,8 +257,10 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
         // A quick-search row leaves through this path. Stop before the fetch so
         // a later `.final` cannot search a sheet the rider already left.
         stopVoiceSearch()
+        pendingPresentation?.cancel()
         searchTask?.cancel()
         searchTask = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             await self?.performSearchAndWait(request: request)
         }
     }
@@ -376,19 +388,31 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
 
     func showMapItem(_ mapItem: MKMapItem) {
         application.userDataStore.addRecentMapItem(mapItem)
-        pendingPresentation = Task { [weak self] in await self?.leaveSearchAndPresent(mapItem) }
+        startPresentation(mapItem)
     }
 
     func searchInteractor(_ searchInteractor: SearchInteractor, showStop stop: Stop) {
-        pendingPresentation = Task { [weak self] in await self?.leaveSearchAndPresent(stop) }
+        startPresentation(stop)
+    }
+
+    /// Cancels any in-flight search or queued presentation before presenting `result`,
+    /// so a stale search finishing after the tap cannot pop or cover the sheet the
+    /// rider just opened.
+    private func startPresentation(_ result: Any) {
+        // Tap-to-leave. Stop before the detached task starts so a `.final` in flight
+        // cannot `performSearch` onto the sheet the rider just opened.
+        stopVoiceSearch()
+        cancelSearch()
+        pendingPresentation?.cancel()
+        pendingPresentation = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            await self?.leaveSearchAndPresent(result)
+        }
     }
 
     /// Same order as the single-result path: resolve, then unwind, then present — so
     /// search is only left once there's something to show.
     private func leaveSearchAndPresent(_ result: Any) async {
-        // Tap-to-leave. Stop before the resolve await so a `.final` in flight
-        // cannot `performSearch` onto the sheet the rider just opened.
-        stopVoiceSearch()
         let resolved = await router.resolve(result: result)
         // Cancelling the task doesn't stop the resolve already in flight, so check
         // before touching the screen: `close()` has already popped search, and

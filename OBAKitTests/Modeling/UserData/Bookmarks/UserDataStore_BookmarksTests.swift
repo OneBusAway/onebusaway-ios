@@ -639,6 +639,16 @@ final class UserDefaultsStore_BookmarksTests: OBATestCase {
         #expect(found.map(\.name) == ["Home"])
     }
 
+    @Test func `Find bookmarks matching finds custom bookmark names`() {
+        let regionID = Fixtures.pugetSoundRegion.regionIdentifier
+        userDefaultsStore.add(Bookmark(name: "Home", regionIdentifier: regionID, stop: stops[0]))
+        userDefaultsStore.add(Bookmark(name: "Work", regionIdentifier: regionID, stop: stops[2]))
+
+        #expect(userDefaultsStore.findBookmarks(matching: " \n WORK  ").map(\.name) == ["Work"])
+        #expect(userDefaultsStore.findBookmarks(matching: "ho").map(\.name) == ["Home"])
+        #expect(userDefaultsStore.findBookmarks(matching: "   ").isEmpty)
+    }
+
     @Test func `Find bookmarks in a region leaves out other regions and nil`() {
         let puget = Fixtures.pugetSoundRegion
         let tampa = Fixtures.tampaRegion
@@ -840,6 +850,104 @@ final class UserDefaultsStore_BookmarksTests: OBATestCase {
 
         #expect(bm.groupID == group1.id)
         #expect(userDefaultsStore.findBookmark(id: bm.id)?.groupID == group1.id)
+    }
+
+    @Test func `Adding bookmark with new group rolls back bookmarkGroups when bookmark write fails`() {
+        let existingGroup = BookmarkGroup(name: "G1", sortOrder: 0)
+        userDefaultsStore.upsert(bookmarkGroup: existingGroup)
+
+        let bm = Bookmark(name: "BM", regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier, stop: stops[0])
+        userDefaultsStore.add(bm, to: existingGroup, index: 0)
+
+        let groupsNotifications = SendableBox(0)
+        let groupsToken = NotificationCenter.default.addObserver(
+            forName: .bookmarkGroupsDidChange,
+            object: userDefaultsStore,
+            queue: nil
+        ) { _ in groupsNotifications.value += 1 }
+        defer { NotificationCenter.default.removeObserver(groupsToken) }
+
+        let bookmarksNotifications = SendableBox(0)
+        let bookmarksToken = NotificationCenter.default.addObserver(
+            forName: .bookmarksDidChange,
+            object: userDefaultsStore,
+            queue: nil
+        ) { _ in bookmarksNotifications.value += 1 }
+        defer { NotificationCenter.default.removeObserver(bookmarksToken) }
+
+        let newGroup = BookmarkGroup(name: "Unsaved Group", sortOrder: 1)
+        userDefaultsStore.simulatedPersistenceError = NSError(domain: "test.persistence", code: 500)
+        userDefaultsStore.simulatedPersistenceErrorKey = "UserDataStore.bookmarks"
+        defer {
+            userDefaultsStore.simulatedPersistenceError = nil
+            userDefaultsStore.simulatedPersistenceErrorKey = nil
+        }
+
+        userDefaultsStore.add(bm, to: newGroup, index: 0)
+
+        #expect(userDefaultsStore.bookmarkGroups == [existingGroup])
+        #expect(userDefaultsStore.findGroup(id: newGroup.id) == nil)
+        #expect(bm.groupID == existingGroup.id)
+        #expect(bm.sortOrder == 0)
+        #expect(userDefaultsStore.findBookmark(id: bm.id)?.groupID == existingGroup.id)
+        #expect(groupsNotifications.value == 0)
+        #expect(bookmarksNotifications.value == 0)
+    }
+
+    @Test func `Adding bookmark with modified group rolls back group edit when bookmark write fails`() {
+        let originalGroup = BookmarkGroup(name: "Original Name", sortOrder: 0)
+        userDefaultsStore.upsert(bookmarkGroup: originalGroup)
+
+        let bm = Bookmark(name: "BM", regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier, stop: stops[0])
+        userDefaultsStore.add(bm, to: originalGroup, index: 0)
+
+        let editedGroup = BookmarkGroup(name: "Edited Name", id: originalGroup.id, sortOrder: 0)
+        userDefaultsStore.simulatedPersistenceError = NSError(domain: "test.persistence", code: 500)
+        userDefaultsStore.simulatedPersistenceErrorKey = "UserDataStore.bookmarks"
+        defer {
+            userDefaultsStore.simulatedPersistenceError = nil
+            userDefaultsStore.simulatedPersistenceErrorKey = nil
+        }
+
+        userDefaultsStore.add(bm, to: editedGroup, index: 0)
+
+        #expect(userDefaultsStore.findGroup(id: originalGroup.id)?.name == "Original Name")
+        #expect(bm.groupID == originalGroup.id)
+        #expect(bm.sortOrder == 0)
+    }
+
+    @Test func `Adding and reordering bookmarks with negative index clamps to zero`() throws {
+        let suiteName = "bookmark-writes-negative-\(UUID().uuidString)"
+        let defaults = try #require(BookmarkWriteCountingDefaults(suiteName: suiteName))
+        defer { UserDefaults.standard.removePersistentDomain(forName: suiteName) }
+        let store = UserDefaultsStore(userDefaults: defaults)
+
+        let group = BookmarkGroup(name: "Commute", sortOrder: 0)
+        let first = Bookmark(name: "First", regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier, stop: stops[0])
+        let second = Bookmark(name: "Second", regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier, stop: stops[1])
+
+        // Inserting into an empty destination with negative index clamps to 0.
+        store.add(first, to: group, index: -1)
+        #expect(store.bookmarksInGroup(group).map(\.id) == [first.id])
+        #expect(store.findBookmark(id: first.id)?.sortOrder == 0)
+
+        // Adding another bookmark at index -5 places it at the front (index 0).
+        store.add(second, to: group, index: -5)
+        let afterInsert = store.bookmarksInGroup(group)
+        #expect(afterInsert.map(\.id) == [second.id, first.id])
+        #expect(afterInsert.map(\.sortOrder) == [0, 1])
+
+        // Re-adding index 0 item with negative index clamps target to 0 and acts as a no-op.
+        defaults.bookmarkWrites = 0
+        store.add(second, to: group, index: -3)
+        #expect(defaults.bookmarkWrites == 0)
+        #expect(store.bookmarksInGroup(group).map(\.id) == [second.id, first.id])
+
+        // Re-adding index 1 item with negative index moves it to index 0.
+        store.add(first, to: group, index: -2)
+        let reordered = store.bookmarksInGroup(group)
+        #expect(reordered.map(\.id) == [first.id, second.id])
+        #expect(reordered.map(\.sortOrder) == [0, 1])
     }
 }
 

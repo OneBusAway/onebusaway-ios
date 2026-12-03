@@ -18,7 +18,14 @@ class ScheduleForRouteViewModel: ObservableObject {
 
     // MARK: - Published Properties
 
-    @Published var scheduleData: ScheduleForRoute?
+    @Published var scheduleData: ScheduleForRoute? {
+        didSet {
+            let resolvedIndex = resolvedDirectionIndex(afterReplacing: oldValue?.stopTripGroupings ?? [])
+            if selectedDirectionIndex != resolvedIndex {
+                selectedDirectionIndex = resolvedIndex
+            }
+        }
+    }
     @Published var selectedDate: Date
     @Published var selectedDirectionIndex: Int = 0
     @Published var isLoading: Bool = false
@@ -58,10 +65,37 @@ class ScheduleForRouteViewModel: ObservableObject {
 
     /// The currently selected direction
     var currentDirection: ScheduleForRoute.StopTripGrouping? {
-        guard !directions.isEmpty, selectedDirectionIndex < directions.count else {
+        guard directions.indices.contains(selectedDirectionIndex) else {
             return nil
         }
         return directions[selectedDirectionIndex]
+    }
+
+    /// Reconciles `selectedDirectionIndex` after `scheduleData` is replaced.
+    ///
+    /// When the previously selected grouping has a non-empty, unique `directionID`,
+    /// follow that direction into the new schedule (so reordered directions keep the
+    /// same selection, and a removed direction resets to `0`). When `directionID` is
+    /// empty or duplicated across groupings, fall back to keeping the index if it is
+    /// still in bounds, otherwise reset to `0`.
+    private func resolvedDirectionIndex(
+        afterReplacing previousGroupings: [ScheduleForRoute.StopTripGrouping]
+    ) -> Int {
+        if previousGroupings.indices.contains(selectedDirectionIndex) {
+            let previousDirectionID = previousGroupings[selectedDirectionIndex].directionID
+            if !previousDirectionID.isEmpty,
+               previousGroupings.filter({ $0.directionID == previousDirectionID }).count == 1 {
+                let matchingIndices = directions.indices.filter { directions[$0].directionID == previousDirectionID }
+                if matchingIndices.count == 1 {
+                    return matchingIndices[0]
+                }
+                if matchingIndices.isEmpty {
+                    return 0
+                }
+            }
+        }
+
+        return directions.indices.contains(selectedDirectionIndex) ? selectedDirectionIndex : 0
     }
 
     /// The headsign for the current direction
@@ -138,13 +172,9 @@ class ScheduleForRouteViewModel: ObservableObject {
     /// Calculates the actual start time for a trip by finding the earliest departure across all stops.
     /// This is used for sorting trips chronologically, since some trips may not serve the first stop.
     private func actualStartTime(for trip: ScheduleForRoute.TripWithStopTimes, scheduleDate: Date) -> Date? {
-        guard let minDepartureSeconds = trip.stopTimes.map({ $0.departureTime }).min() else {
-            return nil
-        }
-        var calendar = Calendar.current
-        calendar.timeZone = application.formatters.timeZone
-        let startOfDay = calendar.startOfDay(for: scheduleDate)
-        return startOfDay.addingTimeInterval(TimeInterval(minDepartureSeconds))
+        trip.stopTimes
+            .min(by: { $0.departureTime < $1.departureTime })?
+            .departureDate(for: scheduleDate, timeZone: application.formatters.timeZone)
     }
 
     // MARK: - Time Formatters
@@ -198,6 +228,11 @@ class ScheduleForRouteViewModel: ObservableObject {
         let generation = fetchGeneration
         isLoading = true
         error = nil
+        defer {
+            if generation == fetchGeneration {
+                isLoading = false
+            }
+        }
 
         do {
             let response = try await apiService.getScheduleForRoute(
@@ -207,9 +242,8 @@ class ScheduleForRouteViewModel: ObservableObject {
             )
             guard generation == fetchGeneration, !Task.isCancelled else { return }
             scheduleData = response.entry
-            isLoading = false
         } catch let apiError as APIError {
-            guard generation == fetchGeneration else { return }
+            guard generation == fetchGeneration, !Task.isCancelled else { return }
             if case .requestNotFound = apiError {
                 if application.currentRegion?.supportsScheduleForRoute == false {
                     self.error = UnstructuredError(
@@ -225,12 +259,10 @@ class ScheduleForRouteViewModel: ObservableObject {
             } else {
                 self.error = apiError
             }
-            isLoading = false
         } catch {
             guard generation == fetchGeneration else { return }
-            guard !error.isCancellation else { return }
+            guard !Task.isCancelled, !error.isCancellation else { return }
             self.error = error
-            isLoading = false
         }
     }
 

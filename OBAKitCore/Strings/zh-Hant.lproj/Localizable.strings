@@ -436,6 +436,9 @@
 /* Shown under the arrivals on a rider's first Live Activity on the Lock Screen, explaining how to remove it. The direction is the Lock Screen's swipe; in right-to-left languages it is mirrored. */
 "live_activity.dismiss_hint" = "向左滑動即可關閉";
 
+/* Shown on a Live Activity Dynamic Island when all tracked departures have passed and no upcoming departure is available yet. */
+"live_activity.no_upcoming_departures" = "暫無即將發車的班次";
+
 /* Error shown when a location request is made without authorization */
 "location_service.error.not_authorized" = "未獲得位置存取授權。";
 
@@ -597,6 +600,9 @@
 
 /* Weather condition label for windy conditions. */
 "weather.condition.wind" = "有風";
+
+/* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
+"widget.control.choose_bookmark" = "選擇書籤";
 
 /* Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical. */
 "widget.empty_state" = "為書籤開啟「顯示於『今天』小工具」，即可在此看到它。";
@@ -783,3 +789,12 @@
 
 /* An error shown when an SSL/TLS handshake or secure connection fails. */
 "api_error.tls_handshake_failed" = "無法與伺服器建立安全連線。請檢查您的網路連線，關閉任何已啟用的 VPN 或代理伺服器後再試一次。";
+
+/* Button on a Live Activity Lock Screen card that stops tracking and dismisses the Live Activity. */
+"live_activity.end" = "結束";
+
+/* VoiceOver accessibility label for the Refresh button on a Live Activity card. */
+"live_activity.a11y_refresh" = "重新整理到站時間";
+
+/* VoiceOver accessibility label for the End button on a Live Activity card. */
+"live_activity.a11y_end" = "結束即時動態";

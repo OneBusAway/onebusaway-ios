@@ -483,9 +483,11 @@ extension TripStopListModel {
 /// instead of hiding it behind an implicit unwrap that traps on a feed that
 /// omits the time.
 extension TripStopTime: TripStopListEntry {
-    /// Reads through the resolved `stop` reference, which `loadReferences`
-    /// populates before any of this renders.
-    var stopName: String { stop.name }
+    /// Reads through the resolved `stop` reference. A feed that omits the stop
+    /// leaves it nil; the row falls back to the stop ID for the name and shows
+    /// no marker rather than trapping, mirroring how a missing location costs
+    /// one marker.
+    var stopName: String { stop?.name ?? stopID }
     var scheduledArrival: Date? { arrivalDate }
-    var stopCoordinate: CLLocationCoordinate2D? { stop.location.coordinate }
+    var stopCoordinate: CLLocationCoordinate2D? { stop?.location.coordinate }
 }

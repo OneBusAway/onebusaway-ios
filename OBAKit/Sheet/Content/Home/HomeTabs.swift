@@ -333,6 +333,9 @@ struct HomeTabBar: View {
     })
     private let tint = Color(uiColor: ThemeColors.shared.brand).opacity(0.16)
 
+    /// The largest text size the tab labels grow to; see `tabButton(_:)`.
+    static let maximumDynamicTypeSize = DynamicTypeSize.xxxLarge
+
     var body: some View {
         HStack(spacing: 6) {
             ForEach(HomeTab.allCases, id: \.self) { tab in
@@ -368,6 +371,11 @@ struct HomeTabBar: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            // Capped like a system tab bar: at accessibility sizes the labels
+            // broke mid-word ("Re-cent", "Book-marks") and the bar took a large
+            // share of the collapsed sheet. Riders using those sizes get the
+            // large content viewer instead, by touching and holding a tab.
+            .dynamicTypeSize(...Self.maximumDynamicTypeSize)
             .foregroundStyle(isSelected ? accent : Color(uiColor: .label))
             .frame(maxWidth: .infinity, minHeight: Self.minimumHeight)
             .padding(.vertical, 6)
@@ -380,6 +388,10 @@ struct HomeTabBar: View {
                     highlight(in: proxy.frame(in: .named(Self.coordinateSpace)))
                 }
             }
+        }
+        .accessibilityShowsLargeContentViewer {
+            Image(systemName: isSelected ? "\(tab.systemImage).fill" : tab.systemImage)
+            Text(tab.title)
         }
         // Read as a tab, "selected" or not, inside the tab bar container above.
         .accessibilityLabel(tab.title)

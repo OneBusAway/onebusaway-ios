@@ -90,7 +90,7 @@ final class TripTests: OBATestCase {
         #expect(trip.timeZone == nil)
     }
     
-    @Test func `Has references load references`() {
+    @Test func `Has references load references`() throws {
         let tripData: [String: Any] = [
             "id": "test_trip",
             "blockId": "test_block",
@@ -129,7 +129,7 @@ final class TripTests: OBATestCase {
         trip.loadReferences(references, regionIdentifier: 456)
         
         #expect(trip.route != nil)
-        #expect(trip.route.id == "1_100002")
+        #expect(try #require(trip.route).id == "1_100002")
         #expect(trip.regionIdentifier == 456)
     }
     

@@ -370,6 +370,90 @@ final class MapRegionManagerTests: OBATestCase {
         #expect(mgr.stops.isEmpty)
     }
 
+    /// A street-level view with no stops in it looks 3× wider before giving up,
+    /// so a rider ~150 m from the nearest stop doesn't get an empty map.
+    @Test func `Schedule stops request widens the search when the view has no stops`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = makeSeattleApplication(dataLoader: dataLoader)
+        let mgr = MapRegionManager(application: application)
+
+        let center = CLLocationCoordinate2D(latitude: 47.653, longitude: -122.308)
+        let view = MKCoordinateRegion(center: center, latitudinalMeters: 300, longitudinalMeters: 300)
+        // Anything wider than the default 1.1× load is the widened request.
+        let defaultLatSpan = view.span.latitudeDelta * MapRegionManager.DefaultLoadDataRegionFudgeFactor
+        let latSpan: @Sendable (URLRequest) -> Double? = { request in
+            URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "latSpan" }?.value.flatMap(Double.init)
+        }
+
+        dataLoader.replaceMappedResponses { loader in
+            self.stubRegions(dataLoader: loader)
+            self.stubAgenciesWithCoverage(dataLoader: loader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+            Fixtures.stubAllAgencyAlerts(dataLoader: loader)
+            loader.mock(data: Fixtures.loadData(file: "stops_for_location_outofrange.json")) { request in
+                guard request.url?.path.contains("/api/where/stops-for-location.json") ?? false,
+                      let span = latSpan(request) else { return false }
+                return span <= defaultLatSpan * 1.01
+            }
+            loader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
+                guard request.url?.path.contains("/api/where/stops-for-location.json") ?? false,
+                      let span = latSpan(request) else { return false }
+                return span > defaultLatSpan * 1.01
+            }
+        }
+
+        mgr.scheduleStopsRequest(in: view)
+
+        await poll(until: { !mgr.stops.isEmpty }, "an empty street-level view never widened its search")
+        #expect(!mgr.stops.isEmpty)
+    }
+
+    /// The wider search is best effort: when it fails, the empty result of the
+    /// normal search is still published, so the previous view's stops don't stay.
+    @Test func `A failed widened search still publishes the empty result`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = makeSeattleApplication(dataLoader: dataLoader)
+        let mgr = MapRegionManager(application: application)
+
+        await mgr.requestStops(in: MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.653, longitude: -122.308),
+            latitudinalMeters: 8000,
+            longitudinalMeters: 8000
+        ))
+        #expect(!mgr.stops.isEmpty)
+
+        let view = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 46.5, longitude: -123.5),
+            latitudinalMeters: 300,
+            longitudinalMeters: 300
+        )
+        let defaultLatSpan = view.span.latitudeDelta * MapRegionManager.DefaultLoadDataRegionFudgeFactor
+        let latSpan: @Sendable (URLRequest) -> Double? = { request in
+            URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?
+                .queryItems?.first { $0.name == "latSpan" }?.value.flatMap(Double.init)
+        }
+        dataLoader.replaceMappedResponses { loader in
+            self.stubRegions(dataLoader: loader)
+            self.stubAgenciesWithCoverage(dataLoader: loader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+            Fixtures.stubAllAgencyAlerts(dataLoader: loader)
+            loader.mock(data: Fixtures.loadData(file: "stops_for_location_outofrange.json")) { request in
+                guard request.url?.path.contains("/api/where/stops-for-location.json") ?? false,
+                      let span = latSpan(request) else { return false }
+                return span <= defaultLatSpan * 1.01
+            }
+            loader.mock(data: Data(), statusCode: 500) { request in
+                guard request.url?.path.contains("/api/where/stops-for-location.json") ?? false,
+                      let span = latSpan(request) else { return false }
+                return span > defaultLatSpan * 1.01
+            }
+        }
+
+        mgr.scheduleStopsRequest(in: view)
+
+        await poll(until: { mgr.stops.isEmpty }, "a failed widened search left the previous stops in place")
+        #expect(mgr.stops.isEmpty)
+    }
+
     /// A settle over a recently-viewed area serves persisted stops immediately
     /// (before the debounce), then the network response refreshes them — so the
     /// first delivery is the cached subset and the last is the full network set.
@@ -554,6 +638,58 @@ final class MapRegionManagerTests: OBATestCase {
         #expect(MapRegionManager.shouldShowExtraStopData(forVisibleMapRectHeight: 5_000) == true)
         // Zoomed out past it → hide.
         #expect(MapRegionManager.shouldShowExtraStopData(forVisibleMapRectHeight: 5_001) == false)
+    }
+
+    // MARK: - Unresolved route search results
+
+    /// A `StopsForRoute` decoded without `HasReferences` has no stops and a null
+    /// `mapRect` (it has no polylines either). Presenting it used to trap on the
+    /// implicitly-unwrapped stop list and then ask MapKit to fit a null rect.
+    @Test @MainActor
+    func `Displaying an unresolved route search result does not trap`() throws {
+        let manager = makeSizedManager()
+        let stopsForRoute = try Fixtures.dictionaryToModel(
+            type: StopsForRoute.self,
+            dictionary: [
+                "routeId": "missing_route",
+                "polylines": [],
+                "stopIds": ["missing_stop"],
+                "stopGroupings": []
+            ]
+        )
+
+        manager.searchResponse = SearchResponse(
+            request: SearchRequest(query: "missing_route", type: .route),
+            results: [stopsForRoute],
+            boundingRegion: nil,
+            error: nil
+        )
+
+        #expect(manager.mapView.annotations.compactMap { $0 as? Stop }.isEmpty)
+        #expect(manager.mapView.overlays.isEmpty)
+    }
+
+    /// The resolved path still adds the route's stops and fits its bounding rect.
+    @Test @MainActor
+    func `Displaying a resolved route search result adds its stops`() throws {
+        let manager = makeSizedManager()
+        let stopsForRoute = try Fixtures.loadRESTAPIPayload(
+            type: StopsForRoute.self,
+            fileName: "stops_for_route_1_44.json"
+        )
+        let stops = stopsForRoute.stops ?? []
+        try #require(!stops.isEmpty)
+
+        manager.searchResponse = SearchResponse(
+            request: SearchRequest(query: stopsForRoute.id, type: .route),
+            results: [stopsForRoute],
+            boundingRegion: nil,
+            error: nil
+        )
+
+        let plottedStopIDs = Set(manager.mapView.annotations.compactMap { ($0 as? Stop)?.id })
+        #expect(plottedStopIDs == Set(stops.map(\.id)))
+        #expect(manager.mapView.overlays.count == stopsForRoute.polylines.count)
     }
 
     // MARK: - Bookmark selection preservation

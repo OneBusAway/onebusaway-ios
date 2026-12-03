@@ -436,6 +436,9 @@
 /* Shown under the arrivals on a rider's first Live Activity on the Lock Screen, explaining how to remove it. The direction is the Lock Screen's swipe; in right-to-left languages it is mirrored. */
 "live_activity.dismiss_hint" = "Смахните влево, чтобы закрыть";
 
+/* Shown on a Live Activity Dynamic Island when all tracked departures have passed and no upcoming departure is available yet. */
+"live_activity.no_upcoming_departures" = "Нет ближайших рейсов";
+
 /* Error shown when a location request is made without authorization */
 "location_service.error.not_authorized" = "Доступ к геопозиции не разрешён.";
 
@@ -597,6 +600,9 @@
 
 /* Weather condition label for windy conditions. */
 "weather.condition.wind" = "Ветрено";
+
+/* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
+"widget.control.choose_bookmark" = "Выбрать закладку";
 
 /* Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical. */
 "widget.empty_state" = "Включите для закладки параметр «Показывать в виджете „Сегодня“», чтобы она появилась здесь.";
@@ -783,3 +789,12 @@
 
 /* An error shown when an SSL/TLS handshake or secure connection fails. */
 "api_error.tls_handshake_failed" = "Не удалось установить безопасное соединение с сервером. Проверьте подключение к сети, отключите активный VPN или прокси-сервер и повторите попытку.";
+
+/* Button on a Live Activity Lock Screen card that stops tracking and dismisses the Live Activity. */
+"live_activity.end" = "Завершить";
+
+/* VoiceOver accessibility label for the Refresh button on a Live Activity card. */
+"live_activity.a11y_refresh" = "Обновить прибытия";
+
+/* VoiceOver accessibility label for the End button on a Live Activity card. */
+"live_activity.a11y_end" = "Завершить живую активность";

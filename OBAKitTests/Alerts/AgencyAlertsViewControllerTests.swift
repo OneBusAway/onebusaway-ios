@@ -105,6 +105,28 @@ final class AgencyAlertsViewControllerTests: OBATestCase {
         #expect(controller.previewingVC?.vc === previewController)
     }
 
+    @Test(arguments: [
+        "tel:2065550100",
+        "mailto:alerts@example.com",
+        "javascript:alert(1)",
+        "ftp://files.example.com/detour.pdf"
+    ])
+    func `Preview alert falls back to detail controller for non HTTP(S) URLs`(urlString: String) throws {
+        let controller = AgencyAlertsViewController(application: app)
+        let alert = MockAlert(
+            titleText: "Alert with Non-Web Link",
+            bodyText: "Body",
+            urlValue: try #require(URL(string: urlString))
+        )
+        let item = TransitAlertDataListViewModel(alert, forLocale: Locale(identifier: "en"))
+
+        let previewController = controller.previewAlert(item)
+
+        #expect(previewController is TransitAlertDetailViewController)
+        #expect(controller.previewingVC?.identifier == item.id)
+        #expect(controller.previewingVC?.vc === previewController)
+    }
+
     @Test func testContextMenuConfigurationForAlertItem() {
         let controller = AgencyAlertsViewController(application: app)
         let alert = MockAlert(
@@ -150,5 +172,69 @@ final class AgencyAlertsViewControllerTests: OBATestCase {
 
         controller.collapsedSections.remove("agency_1")
         #expect(controller.collapsedSections == ["agency_2"])
+    }
+
+    // MARK: - Context Menu Lifetime
+
+    @Test func `Context menu closures do not retain AgencyAlertsViewController`() {
+        let item = TransitAlertDataListViewModel(
+            MockAlert(titleText: "Detour", bodyText: "Detour description", urlValue: URL(string: "https://example.com/detour")),
+            forLocale: Locale(identifier: "en")
+        )
+
+        weak var weakController: AgencyAlertsViewController?
+        let menuActions: OBAListViewMenuActions?
+        do {
+            let controller = AgencyAlertsViewController(application: app)
+            weakController = controller
+            menuActions = controller.contextMenu(controller.listView, for: item.typeErased)
+        }
+
+        #expect(weakController == nil)
+        #expect(menuActions?.previewProvider?() == nil)
+        menuActions?.performPreviewAction?()
+        #expect(menuActions?.contextMenuProvider?([]) == nil)
+    }
+
+    @Test func `Triggering listView context menu does not leak AgencyAlertsViewController`() throws {
+        let agencies = try Fixtures.loadRESTAPIPayload(type: [AgencyWithCoverage].self, fileName: "agencies_with_coverage.json")
+        let agency = try #require(agencies.first)
+
+        var entitySelector = TransitRealtime_EntitySelector()
+        entitySelector.agencyID = agency.agencyID
+
+        var titleTranslation = TransitRealtime_TranslatedString.Translation()
+        titleTranslation.language = "en"
+        titleTranslation.text = "Service Disruption"
+
+        var transitAlert = TransitRealtime_Alert()
+        transitAlert.severityLevel = .warning
+        transitAlert.informedEntity = [entitySelector]
+        transitAlert.headerText.translation = [titleTranslation]
+
+        var feedEntity = TransitRealtime_FeedEntity()
+        feedEntity.id = "retain-cycle-alert"
+        feedEntity.alert = transitAlert
+
+        let agencyAlert = try AgencyAlert(feedEntity: feedEntity, agency: agency)
+        app.alertsStore.insertAlerts([agencyAlert])
+
+        weak var weakController: AgencyAlertsViewController?
+        try autoreleasepool {
+            let controller = AgencyAlertsViewController(application: app)
+            weakController = controller
+            controller.loadViewIfNeeded()
+            controller.listView.applyData(animated: false)
+
+            _ = try #require(
+                controller.listView.collectionView(
+                    controller.listView,
+                    contextMenuConfigurationForItemAt: IndexPath(item: 1, section: 0),
+                    point: .zero
+                )
+            )
+        }
+
+        #expect(weakController == nil)
     }
 }

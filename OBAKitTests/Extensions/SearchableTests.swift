@@ -73,17 +73,35 @@ final class SearchableTests: OBATestCase {
         #expect(!stop.matchesQuery("Pike Place"))
     }
 
+    @Test func `Stop matchesQuery safely handles nil routes without trapping`() throws {
+        let route = try makeRoute(shortName: "49", longName: "Broadway")
+        let hydratedStop = try makeStop(code: "10914", name: "15th Ave E & E Thomas St", routes: [route])
+
+        // Reproduces schema-v3+ CachedStop blobs where `routes` is omitted on encode
+        // and remains `nil` until `CachedRoute` lookup attaches them.
+        let encoder = JSONEncoder()
+        encoder.userInfo[Stop.omitsRoutesUserInfoKey] = true
+        let cachedBlob = try encoder.encode(hydratedStop)
+        let stop = try JSONDecoder().decode(Stop.self, from: cachedBlob)
+
+        #expect(stop.routes == nil)
+        #expect(stop.matchesQuery(nil))
+        #expect(stop.matchesQuery("15th"))
+        #expect(!stop.matchesQuery("49"))
+        #expect(!stop.matchesQuery(""))
+    }
+
     @Test func `Bookmark matchesQuery matches routeShortName, tripHeadsign, or underlying stop`() throws {
         let stopArrivals = try Fixtures.loadRESTAPIPayload(
             type: StopArrivals.self,
             fileName: "arrivals-and-departures-for-stop-1_10914.json"
         )
         let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
-        let tripBookmark = Bookmark(
+        let tripBookmark = try #require(Bookmark(
             name: "49 to Downtown",
             regionIdentifier: pugetSoundRegionIdentifier,
             arrivalDeparture: arrivalDep
-        )
+        ))
 
         #expect(tripBookmark.matchesQuery(nil))
         #expect(tripBookmark.matchesQuery("49"))
@@ -91,5 +109,35 @@ final class SearchableTests: OBATestCase {
         #expect(tripBookmark.matchesQuery(headsign))
         #expect(tripBookmark.matchesQuery(tripBookmark.stop.name))
         #expect(!tripBookmark.matchesQuery("Nonexistent"))
+    }
+
+    @Test func `Bookmark matchesQuery matches custom bookmark name for stop and trip bookmarks`() throws {
+        let stop = try makeStop(code: "75403", name: "3rd Ave & Pike St")
+        let stopBookmark = Bookmark(
+            name: "Morning Commute",
+            regionIdentifier: pugetSoundRegionIdentifier,
+            stop: stop
+        )
+
+        #expect(stopBookmark.matchesQuery("Morning"))
+        #expect(stopBookmark.matchesQuery("commute"))
+        #expect(stopBookmark.matchesQuery("Pike"))
+        #expect(!stopBookmark.matchesQuery(""))
+        #expect(!stopBookmark.matchesQuery("Gym"))
+
+        let stopArrivals = try Fixtures.loadRESTAPIPayload(
+            type: StopArrivals.self,
+            fileName: "arrivals-and-departures-for-stop-1_10914.json"
+        )
+        let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
+        let tripBookmark = try #require(Bookmark(
+            name: "Evening Express Home",
+            regionIdentifier: pugetSoundRegionIdentifier,
+            arrivalDeparture: arrivalDep
+        ))
+
+        #expect(tripBookmark.matchesQuery("evening"))
+        #expect(tripBookmark.matchesQuery("Home"))
+        #expect(!tripBookmark.matchesQuery(""))
     }
 }

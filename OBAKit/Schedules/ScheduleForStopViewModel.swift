@@ -24,7 +24,7 @@ class ScheduleForStopViewModel: ObservableObject {
     @Published var isLoading: Bool = false
     @Published var error: Error?
 
-    /// Bumped when `formatters.timeZone` changes so date controls stay aligned.
+    /// Bumped when `formatters.timeZone` changes so date controls and departure times stay aligned.
     @Published private(set) var formattersTimeZoneGeneration = 0
 
     private var formattersTimeZoneCancellable: AnyCancellable?
@@ -137,6 +137,11 @@ class ScheduleForStopViewModel: ObservableObject {
         let generation = fetchGeneration
         isLoading = true
         error = nil
+        defer {
+            if generation == fetchGeneration {
+                isLoading = false
+            }
+        }
 
         do {
             let response = try await apiService.getScheduleForStop(
@@ -154,17 +159,20 @@ class ScheduleForStopViewModel: ObservableObject {
             } else if selectedRouteID == nil {
                 selectedRouteID = response.entry.stopRouteSchedules.first?.routeID
             }
-            isLoading = false
         } catch {
             guard generation == fetchGeneration else { return }
-            guard !error.isCancellation else { return }
+            guard !Task.isCancelled, !error.isCancellation else { return }
             self.error = error
-            isLoading = false
         }
     }
 
     /// Select a specific route
     func selectRoute(_ routeID: RouteID) {
         selectedRouteID = routeID
+    }
+
+    /// Formats a departure time using the application's configured time zone.
+    func formatTime(_ date: Date) -> String {
+        application.formatters.timeFormatter.string(from: date)
     }
 }

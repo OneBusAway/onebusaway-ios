@@ -17,7 +17,7 @@ import Testing
 /// The store's mutable state (`agencies`, `alerts`, `readAlertIDs`, and the mirrored
 /// `readAgencyAlertIDs` UserDefaults key) is touched from several contexts at once:
 /// `update()` from a background `Task`, `markAlertRead`/UI reads from `@MainActor`,
-/// and `deleteAgencyAlerts` from the store's serial queue. Removing the lock or
+/// and region-change clears from `@MainActor`. Removing the lock or
 /// hoisting a mutation out of its critical section should surface here under Thread
 /// Sanitizer (preferred CI run) — and without TSan, an unhandled race typically
 /// still manifests as a crash or a count mismatch when the fanout is wide enough.
@@ -147,11 +147,9 @@ final class AgencyAlertsStoreConcurrencyTests: OBATestCase {
         }
     }
 
-    /// #1145: `deleteAgencyAlerts()`'s `removeAll()` is the mutation most likely to
-    /// corrupt state during a concurrent read. Region change drives that path,
-    /// but it cancels a still-pending delete — so this waits for each delete to
-    /// finish before queuing the next. Emptiness after that wait fails if the
-    /// delete never ran. A missing lock is still only proven under TSan (#1145).
+    /// #1145: Clearing state on region change is the mutation most likely to
+    /// corrupt state during a concurrent read. A missing lock is still only
+    /// proven under TSan (#1145).
     @Test @MainActor
     func `Concurrent delete-via-region-change and reads do not corrupt state`() async throws {
         let dataLoader = MockDataLoader(testName: name)
@@ -169,11 +167,8 @@ final class AgencyAlertsStoreConcurrencyTests: OBATestCase {
                 for _ in 0..<iterations {
                     store.insertAlerts(alerts)
                     #expect(store.recentHighSeverityAlerts.count == alerts.count)
-                    // `regionsService(_:updatedRegion:)` → `deleteAgencyAlerts()`.
-                    // Wait before the next call so `cancelAllOperations()` does not
-                    // drop the delete that just queued.
+                    // `regionsService(_:updatedRegion:)` clears state synchronously under `stateLock`.
                     store.regionsService(app.regionsService, updatedRegion: Fixtures.tampaRegion)
-                    store.finishQueuedMutationsForTesting()
                     #expect(store.agencyAlerts.isEmpty)
                     #expect(store.recentHighSeverityAlerts.isEmpty)
                 }
@@ -197,7 +192,6 @@ final class AgencyAlertsStoreConcurrencyTests: OBATestCase {
             }
         }
 
-        store.finishQueuedMutationsForTesting()
         #expect(store.recentHighSeverityAlerts.count == alerts.count)
         #expect(store.agencyAlerts.count == alerts.count)
         for alert in alerts {

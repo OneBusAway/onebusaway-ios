@@ -533,4 +533,21 @@ final class UserDefaultsStoreTests: OBATestCase {
         #expect(relaunched.isAgencyEnabledForVehicleFeed(agencyID: "96"))
         #expect(relaunched.disabledVehicleFeedAgencyIDs == ["40"])
     }
+
+    @Test func `setAllAgenciesEnabledForVehicleFeed scopes updates to the given agency IDs`() {
+        userDefaultsStore.setAgencyEnabledForVehicleFeed(false, agencyID: "other_region_agency")
+        userDefaultsStore.setAllAgenciesEnabledForVehicleFeed(false, agencyIDs: ["1", "40"])
+
+        #expect(userDefaultsStore.disabledVehicleFeedAgencyIDs == ["other_region_agency", "1", "40"])
+
+        userDefaultsStore.setAllAgenciesEnabledForVehicleFeed(true, agencyIDs: ["1", "40"])
+
+        #expect(userDefaultsStore.disabledVehicleFeedAgencyIDs == ["other_region_agency"])
+
+        // Enabling with no loaded agencies must not touch the disabled set:
+        // an empty list means the fetch never completed, not "everything".
+        userDefaultsStore.setAllAgenciesEnabledForVehicleFeed(true, agencyIDs: [])
+
+        #expect(userDefaultsStore.disabledVehicleFeedAgencyIDs == ["other_region_agency"])
+    }
 }

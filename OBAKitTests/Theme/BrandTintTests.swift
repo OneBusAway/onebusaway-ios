@@ -61,6 +61,21 @@ final class BrandTintTests: OBATestCase {
         }
     }
 
+    /// Early and late are small text in departure rows and countdowns, on plain
+    /// and grouped backgrounds alike.
+    @Test func `Early and late text meet AA contrast on the app's backgrounds`() {
+        let colors = ThemeColors.shared
+        for (name, traits) in Self.appearances {
+            for (token, color) in [("departureEarly", colors.departureEarly), ("departureLate", colors.departureLate)] {
+                let resolved = color.resolvedColor(with: traits)
+                for background in [UIColor.systemBackground, .systemGroupedBackground, .secondarySystemGroupedBackground] {
+                    let ratio = resolved.wcagContrastRatio(against: background.resolvedColor(with: traits))
+                    #expect(ratio >= 4.5, "\(token), \(name): \(ratio):1")
+                }
+            }
+        }
+    }
+
     /// White-label apps keep their own colour: the tint is the brand, darkened
     /// or lightened only as far as it has to be.
     @Test func `The tint is the brand's hue`() {

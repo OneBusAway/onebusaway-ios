@@ -67,6 +67,14 @@ private actor UpdateFinishWaiter {
             }
         }
     }
+
+    func waitForCount(_ expectedCount: Int) async {
+        while finishedGenerations.count < expectedCount {
+            _ = await withCheckedContinuation { continuation in
+                waiters.append(continuation)
+            }
+        }
+    }
 }
 
 private actor ReleaseGate {
@@ -533,5 +541,226 @@ final class AgencyAlertsStoreTests: OBATestCase {
         store.insertAlerts([olderSingle, newerActiveMulti])
 
         #expect(store.agencyAlerts.map(\.id) == ["newer-active-multi", "older-single"])
+    }
+
+    // MARK: - Region Change Clearing & Invalidation
+
+    @MainActor
+    private final class UpdateCountingDelegate: NSObject, AgencyAlertsDelegate {
+        var updateCount = 0
+        private var updateWaiter: CheckedContinuation<Void, Never>?
+
+        func agencyAlertsUpdated() {
+            updateCount += 1
+            updateWaiter?.resume()
+            updateWaiter = nil
+        }
+
+        func waitForUpdate() async {
+            if updateCount > 0 { return }
+            await withCheckedContinuation { continuation in
+                updateWaiter = continuation
+            }
+        }
+    }
+
+    @Test @MainActor
+    func `Region change clears stored alerts and read state synchronously`() throws {
+        let now = floor(Date().timeIntervalSince1970)
+        let alert = try makeHighSeverityAlert(id: "region-a-alert", periods: [(now - 1800, now + 3600)])
+        store.insertAlerts([alert])
+        store.markAlertRead(alert)
+        store.suppressLiveAlertFetchesForTesting()
+
+        #expect(store.agencyAlerts.map(\.id) == ["region-a-alert"])
+        #expect(!store.isAlertUnread(alert))
+
+        store.regionsService(regionsService, updatedRegion: Fixtures.tampaRegion)
+
+        #expect(store.agencyAlerts.isEmpty)
+        #expect(store.recentHighSeverityAlerts.isEmpty)
+        #expect(store.isAlertUnread(alert))
+        let persistedReadIDs = userDefaults.array(forKey: AgencyAlertsStore.UserDefaultKeys.readAgencyAlertIDs) as? [String]
+        #expect(persistedReadIDs == [])
+    }
+
+    @Test @MainActor
+    func `Region change notifies delegates and clears cached HomeAlertsSectionModel when new fetch fails`() async throws {
+        let now = floor(Date().timeIntervalSince1970)
+        let alert = try makeHighSeverityAlert(id: "region-a-alert", periods: [(now - 1800, now + 3600)])
+        store.insertAlerts([alert])
+
+        let spy = UpdateCountingDelegate()
+        store.addDelegate(spy)
+
+        let homeAlerts = HomeAlertsSectionModel(alertsStore: store)
+        #expect(homeAlerts.alerts.map(\.id) == ["region-a-alert"])
+
+        let failingLoader = MockDataLoader(testName: "\(name)-failing")
+        failingLoader.mock(data: Data(), statusCode: 404) { _ in true }
+        store.apiService = makeRESTService(dataLoader: failingLoader)
+        store.obacoService = nil
+
+        let finishWaiter = UpdateFinishWaiter()
+        store.onUpdateFinishedForTesting = { gen in
+            Task { await finishWaiter.recordFinished(gen) }
+        }
+
+        store.regionsService(regionsService, updatedRegion: Fixtures.tampaRegion)
+
+        await spy.waitForUpdate()
+        _ = await finishWaiter.waitForFinish()
+
+        #expect(spy.updateCount == 1)
+        #expect(store.agencyAlerts.isEmpty)
+        #expect(homeAlerts.alerts.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Region change does not notify delegates when store was already empty`() async throws {
+        let spy = UpdateCountingDelegate()
+        store.addDelegate(spy)
+        store.suppressLiveAlertFetchesForTesting()
+
+        #expect(store.agencyAlerts.isEmpty)
+
+        store.regionsService(regionsService, updatedRegion: Fixtures.tampaRegion)
+        // Allow any async Task { @MainActor in } notification to run if one were scheduled.
+        await Task.yield()
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(spy.updateCount == 0)
+    }
+
+    @Test @MainActor
+    func `Region change invalidates cached agencies so next fetch queries the new region`() async throws {
+        let loaderA = MockDataLoader(testName: "\(name)-regionA")
+        stubAgenciesWithCoverage(dataLoader: loaderA)
+        loaderA.mock(data: try feed(alertIDs: ["region-a-alert"])) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        loaderA.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+
+        store.apiService = makeRESTService(dataLoader: loaderA)
+        store.obacoService = nil
+
+        try await store.update()
+        #expect(store.agencyAlerts.map(\.id) == ["region-a-alert"])
+        #expect(loaderA.recordedRequestURLs.contains { $0.path.contains("agencies-with-coverage") })
+
+        let loaderB = MockDataLoader(testName: "\(name)-regionB")
+        stubAgenciesWithCoverage(dataLoader: loaderB)
+        loaderB.mock(data: try feed(alertIDs: ["region-b-alert"])) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        loaderB.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+
+        let finishWaiter = UpdateFinishWaiter()
+        store.onUpdateFinishedForTesting = { gen in
+            Task { await finishWaiter.recordFinished(gen) }
+        }
+
+        store.apiService = makeRESTService(dataLoader: loaderB)
+        store.regionsService(regionsService, updatedRegion: Fixtures.tampaRegion)
+        _ = await finishWaiter.waitForFinish()
+
+        #expect(loaderB.recordedRequestURLs.contains { $0.path.contains("agencies-with-coverage") })
+        #expect(store.agencyAlerts.map(\.id) == ["region-b-alert"])
+    }
+
+    @Test @MainActor
+    func `In-flight update completing late after region change cannot repopulate alerts`() async throws {
+        let gateA = ReleaseGate()
+        let loaderA = try makeAgencyAlertsDataLoader(alertID: "stale-update-alert", gate: gateA)
+        store.apiService = makeRESTService(dataLoader: loaderA)
+        store.obacoService = nil
+
+        let finishWaiter = UpdateFinishWaiter()
+        store.onUpdateFinishedForTesting = { gen in
+            Task { await finishWaiter.recordFinished(gen) }
+        }
+
+        let inFlightUpdate = Task { try await store.update() }
+        await gateA.waitUntilBlocked()
+
+        store.suppressLiveAlertFetchesForTesting()
+        store.regionsService(regionsService, updatedRegion: Fixtures.tampaRegion)
+
+        await gateA.release()
+        _ = await finishWaiter.waitForFinish()
+        _ = try? await inFlightUpdate.value
+
+        #expect(store.agencyAlerts.isEmpty)
+
+        // Verify the stale update also did not repopulate the cached agencies list.
+        let freshLoader = MockDataLoader(testName: "\(name)-fresh")
+        stubAgenciesWithCoverage(dataLoader: freshLoader)
+        freshLoader.mock(data: try feed(alertIDs: ["fresh-alert"])) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        freshLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        store.apiService = makeRESTService(dataLoader: freshLoader)
+
+        try await store.update()
+        #expect(freshLoader.recordedRequestURLs.contains { $0.path.contains("agencies-with-coverage") })
+        #expect(store.agencyAlerts.map(\.id) == ["fresh-alert"])
+    }
+
+    @Test @MainActor
+    func `In-flight checkForUpdates completing late after region change cannot repopulate alerts`() async throws {
+        let gateA = ReleaseGate()
+        let loaderA = try makeAgencyAlertsDataLoader(alertID: "stale-check-alert", gate: gateA)
+        store.apiService = makeRESTService(dataLoader: loaderA)
+        store.obacoService = nil
+
+        let finishWaiter = UpdateFinishWaiter()
+        store.onUpdateFinishedForTesting = { gen in
+            Task { await finishWaiter.recordFinished(gen) }
+        }
+
+        store.checkForUpdates()
+        await gateA.waitUntilBlocked()
+
+        store.suppressLiveAlertFetchesForTesting()
+        store.regionsService(regionsService, updatedRegion: Fixtures.tampaRegion)
+
+        await gateA.release()
+        _ = await finishWaiter.waitForFinish()
+
+        #expect(store.agencyAlerts.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Rapid A to B to C region switches end with only region C alerts`() async throws {
+        let gateA = ReleaseGate()
+        let gateB = ReleaseGate()
+        let loaderA = try makeAgencyAlertsDataLoader(alertID: "region-a-alert", gate: gateA)
+        let loaderB = try makeAgencyAlertsDataLoader(alertID: "region-b-alert", gate: gateB)
+        let loaderC = try makeAgencyAlertsDataLoader(alertID: "region-c-alert")
+
+        store.obacoService = nil
+
+        let finishWaiter = UpdateFinishWaiter()
+        store.onUpdateFinishedForTesting = { gen in
+            Task { await finishWaiter.recordFinished(gen) }
+        }
+
+        // Start Region A fetch and pause it mid-flight.
+        store.apiService = makeRESTService(dataLoader: loaderA)
+        store.checkForUpdates()
+        await gateA.waitUntilBlocked()
+
+        // Switch to Region B and pause its fetch mid-flight.
+        store.apiService = makeRESTService(dataLoader: loaderB)
+        store.regionsService(regionsService, updatedRegion: Fixtures.tampaRegion)
+        await gateB.waitUntilBlocked()
+
+        // Switch to Region C and let it complete.
+        store.apiService = makeRESTService(dataLoader: loaderC)
+        store.regionsService(regionsService, updatedRegion: Fixtures.pugetSoundRegion)
+        _ = await finishWaiter.waitForFinish()
+
+        #expect(store.agencyAlerts.map(\.id) == ["region-c-alert"])
+
+        // Release both earlier fetches and wait for all 3 generations to finish.
+        await gateA.release()
+        await gateB.release()
+        await finishWaiter.waitForCount(3)
+
+        #expect(store.agencyAlerts.map(\.id) == ["region-c-alert"])
     }
 }

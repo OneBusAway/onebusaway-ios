@@ -14,9 +14,10 @@ Static compiles (`xcodebuild build`) and unit tests (`xcodebuild test`) do not v
 
 are only caught when the app bundle is installed and launched on a simulator.
 
-Two dedicated smoke test scripts automate this validation deterministically, backed by shared routines in `scripts/lib/smoke_common.sh`:
+Three dedicated smoke test scripts automate this validation deterministically, backed by shared routines in `scripts/lib/smoke_common.sh`:
 1. `scripts/app_smoke_test` — Smoke tests the main iOS app shell (`App.app` built for `OneBusAway` or `KiedyBus`).
 2. `scripts/watch_smoke_test` — Smoke tests the watchOS app shell (`WatchApp.app`).
+3. `scripts/ui_smoke_test` — Runs headless UI smoke tests (`OBAKitUITests`, defaulting to `MainFlowUITests`) with automatic simulator boot, execution timeout detection, `.xcresult` collection, and failure diagnostics.
 
 ---
 
@@ -112,31 +113,61 @@ scripts/watch_smoke_test --screenshot-on-failure
 scripts/watch_smoke_test --dry-run
 ```
 
+### iOS UI Smoke Test (`scripts/ui_smoke_test`)
+
+```bash
+# Basic run: builds OBAKitUITests, boots simulator, runs MainFlowUITests, collects .xcresult
+scripts/ui_smoke_test
+
+# Specify custom DerivedData path and output .xcresult bundle
+scripts/ui_smoke_test DerivedData --result-bundle DerivedData/ui_smoke.xcresult
+
+# Reuse prebuilt test products (from an earlier build-for-testing)
+scripts/ui_smoke_test --skip-build
+
+# Run a specific UI test class, method, or the full OBAKitUITests suite
+scripts/ui_smoke_test --only-testing OBAKitUITests/MainFlowUITests/test_appLaunches_withTabBar_andOnboardingIsSkipped
+scripts/ui_smoke_test --all
+
+# Override timeout (seconds) or target simulator
+scripts/ui_smoke_test --timeout 300 --name "iPhone 18 Pro"
+
+# Customize or disable automatic failure screenshot capture
+scripts/ui_smoke_test --screenshot-dir ./artifacts/smoke_screenshots
+scripts/ui_smoke_test --no-screenshot-on-failure
+
+# Dry run preflight checks (validates flags, target filter, simulator, and paths)
+scripts/ui_smoke_test --dry-run
+```
+
 ---
 
 ## Failure Diagnostics
 
-When an app crashes or fails to stay alive during the smoke test verification window, the smoke test scripts output actionable diagnostics:
+When an app crashes, times out, or fails during the smoke test verification window, the smoke test scripts output actionable diagnostics:
 
-1. **Host Crash Reports (`~/Library/Logs/DiagnosticReports/`)**:
-   Scans the local macOS DiagnosticReports directory for crash logs (`.ips` / `.crash`) generated during the smoke run. Extracts:
+1. **Test Result Bundles (`.xcresult` in `ui_smoke_test`)**:
+   Collects the full Xcode result bundle and prints a test summary via `xcrun xcresulttool get test-results summary` listing passed/failed counts and failing test assertions. On timeout, `ui_smoke_test` captures a screenshot of the hung simulator before terminating the runner process group and cleaning up simulator processes.
+
+2. **Host Crash Reports (`~/Library/Logs/DiagnosticReports/`)**:
+   Scans the local macOS DiagnosticReports directory for crash logs (`.ips` / `.crash`) generated during the smoke run (including `OBAKitUITests-Runner` crashes in `ui_smoke_test`). Extracts:
    - `Termination Reason` and `Termination Signal`
    - `Exception Type` and `Exception Codes`
    - `Dyld Error Message` and `Application Specific Information`
    - Crashed thread backtrace
 
-2. **Targeted dyld & Simulator System Logs**:
+3. **Targeted dyld & Simulator System Logs**:
    Queries `xcrun simctl spawn <UDID> log show` using compact filtering predicates:
    ```bash
    eventMessage CONTAINS "Library not loaded" OR eventMessage CONTAINS "OS_REASON_DYLD" OR eventMessage CONTAINS "dyld"
    ```
    This isolates the exact missing symbol or image before it is buried by system launch daemons.
 
-3. **Process Logs**:
+4. **Process Logs**:
    Captures recent system log entries filtered by process name or bundle identifier.
 
-4. **Diagnostic Screenshot Capture**:
-   When `--screenshot-on-failure` or `--screenshot-dir <DIR>` (or `SMOKE_SCREENSHOT_ON_FAILURE=1` / `SMOKE_SCREENSHOT_DIR`) is enabled, a full-resolution PNG of the simulator screen is captured via `xcrun simctl io <UDID> screenshot <PATH>` and saved for headless debugging.
+5. **Diagnostic Screenshot Capture**:
+   When `--screenshot-on-failure` or `--screenshot-dir <DIR>` (or `SMOKE_SCREENSHOT_ON_FAILURE=1` / `SMOKE_SCREENSHOT_DIR`) is enabled — which is on by default in `ui_smoke_test` unless `--no-screenshot-on-failure` or `SMOKE_SCREENSHOT_ON_FAILURE=0` is set — a full-resolution PNG of the simulator screen is captured via `xcrun simctl io <UDID> screenshot <PATH>` and saved for headless debugging.
 
 ---
 

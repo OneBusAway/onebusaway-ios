@@ -139,9 +139,9 @@ public final class Stop: NSObject, Identifiable, Codable, HasReferences, @unchec
     public var routes: [Route]!
 
     /// All unique route types at this Stop.
-    public lazy var routeTypes: Set<Route.RouteType> = {
-        return Set(routes.map { $0.routeType })
-    }()
+    public var routeTypes: Set<Route.RouteType> {
+        Set((routes ?? []).map { $0.routeType })
+    }
 
     /// The route type that should be used to represent this Stop on a map.
     public var prioritizedRouteTypeForDisplay: Route.RouteType {

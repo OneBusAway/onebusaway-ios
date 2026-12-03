@@ -153,9 +153,9 @@ final class TripPageAdjacentTripTests: OBATestCase {
     @Test func `The rows name the trips the vehicle runs before and after this one`() throws {
         let trips = TripAdjacentTrips(details: try Self.decodeTripDetails(Self.tripDetailsPayload()))
 
-        #expect(trips.previous?.trip.id == Self.previousTripID)
+        #expect(try #require(trips.previous?.trip).id == Self.previousTripID)
         #expect(trips.previous?.title == "Starts as 67 - UNIVERSITY DISTRICT ROOSEVELT")
-        #expect(trips.next?.trip.id == Self.nextTripID)
+        #expect(try #require(trips.next?.trip).id == Self.nextTripID)
         #expect(trips.next?.title == "Continues as 65 - UNIVERSITY DISTRICT WEDGWOOD")
     }
 
@@ -175,7 +175,7 @@ final class TripPageAdjacentTripTests: OBATestCase {
         })
         let trips = TripAdjacentTrips(details: details)
         #expect(trips.previous == nil)
-        #expect(trips.next?.trip.id == Self.nextTripID)
+        #expect(try #require(trips.next?.trip).id == Self.nextTripID)
         #expect(trips.next?.title == "Continues as 65 - UNIVERSITY DISTRICT WEDGWOOD")
     }
 

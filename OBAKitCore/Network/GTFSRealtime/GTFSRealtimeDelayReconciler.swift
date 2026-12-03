@@ -192,11 +192,17 @@ public struct GTFSRealtimeDelayReconciler: Sendable {
         if let order = stopOrder ?? schedule.reconcilableTripStopIDs,
            let myStopID = schedule.reconcilableStopID,
            let myIdx = order.firstIndex(where: { Self.stopIDsMatch(feedStopID: $0, restStopID: myStopID, agencyID: agencyID) }) {
-            return tripUpdate.stopTimeUpdates.filter { update in
-                guard let uStopID = update.stopID,
-                      let uIdx = order.firstIndex(where: { Self.stopIDsMatch(feedStopID: uStopID, restStopID: $0, agencyID: agencyID) }) else { return false }
-                return uIdx < myIdx
-            }
+            return tripUpdate.stopTimeUpdates
+                .compactMap { update -> (index: Int, update: GTFSRTStopTimeUpdate)? in
+                    guard let uStopID = update.stopID,
+                          let uIdx = order.firstIndex(where: { Self.stopIDsMatch(feedStopID: uStopID, restStopID: $0, agencyID: agencyID) }),
+                          uIdx < myIdx else {
+                        return nil
+                    }
+                    return (uIdx, update)
+                }
+                .sorted { $0.index < $1.index }
+                .map(\.update)
         }
 
         if let matched = matchedStop, let idx = tripUpdate.stopTimeUpdates.firstIndex(where: { $0 == matched }) {

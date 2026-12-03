@@ -197,6 +197,12 @@ class StopViewModel: ObservableObject {
     /// so a plain `Set` needs no further synchronization).
     private var alarmSetsInFlight: Set<String> = []
 
+    /// The notification permission `setAlarm` checks before asking for a push ID.
+    /// Tests replace it, since the simulator remembers the test host's real answer.
+    var notificationAuthorizationStatus: () async -> UNAuthorizationStatus = {
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+
     /// Cache for trip-panel approach timelines, invalidated on each refresh.
 
     private var alarmFiredCancellable: AnyCancellable?
@@ -263,8 +269,10 @@ class StopViewModel: ObservableObject {
         self.transferContext = transferContext
         self.minutesAfter = StopViewModel.defaultMinutesAfter
         self.arrivalDepartureFilter = environment.effectiveArrivalDepartureFilter
+        // Resolve `surveyService` lazily: `CoreApplication.refreshServices()`
+        // replaces it on region refresh/change; don't pin a stale instance.
         self.surveyOrchestrator = SurveyOrchestrator(
-            surveyService: environment.surveyService,
+            surveyServiceProvider: { [environment] in environment.surveyService },
             promptCoordinator: environment.promptCoordinator
         )
 
@@ -924,20 +932,24 @@ class StopViewModel: ObservableObject {
         // alarms: pushID() can't yield a deliverable id. Surface Settings
         // guidance instead. (.notDetermined falls through so pushID() triggers
         // the first-time system prompt.)
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
-        if settings.authorizationStatus == .denied {
+        if await notificationAuthorizationStatus() == .denied {
             alarmPermissionDenied = true
             return
         }
 
         do {
-            let userPushID = await pushService.pushID()
+            let userPushID = try await pushService.pushID()
             let alarm = try await obacoService.postAlarm(minutesBefore: minutes, arrivalDeparture: arrivalDeparture, userPushID: userPushID)
             alarm.deepLink = ArrivalDepartureDeepLink(arrivalDeparture: arrivalDeparture, regionID: region.regionIdentifier)
             alarm.set(tripDate: arrivalDeparture.arrivalDepartureDate, alarmOffset: minutes)
             recordAlarmCreated(alarm)
             alarmsByDepartureID[arrivalDeparture.id] = alarm
             alarmError = nil
+        } catch PushErrors.authorizationDenied {
+            // The rider answered "Don't Allow" to the first-time prompt that
+            // `pushID()` raised. Same dead end as the `.denied` pre-check above,
+            // so surface Settings guidance instead of a generic alarm error.
+            alarmPermissionDenied = true
         } catch {
             Logger.error("Alarm create failed for \(arrivalDeparture.id): \(error)")
             alarmError = error

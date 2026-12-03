@@ -92,6 +92,28 @@ class AlarmBuilder: NSObject {
         bulletinManager.showBulletin(above: viewController)
     }
 
+    private static let defaultDismissalTimeout: Duration = .seconds(2)
+    private static let defaultDismissalPollInterval: Duration = .milliseconds(50)
+
+    /// Waits until `bulletinManager` finishes dismissing, bounded by `timeout`
+    /// so a lingering bulletin cannot swallow a follow-up alert.
+    func waitForBulletinDismissal(
+        timeout: Duration = AlarmBuilder.defaultDismissalTimeout,
+        pollInterval: Duration = AlarmBuilder.defaultDismissalPollInterval
+    ) async {
+        let deadline = ContinuousClock.now + timeout
+        while bulletinManager.isShowingBulletin, ContinuousClock.now < deadline {
+            try? await Task.sleep(for: pollInterval)
+        }
+
+        // Falling through on the deadline is deliberate — better a stacked alert
+        // than a swallowed one — though when it fires the follow-up alert may
+        // appear over a bulletin that never finished dismissing.
+        if bulletinManager.isShowingBulletin {
+            Logger.error("AlarmBuilder: alarm bulletin still showing after \(timeout); reporting over it.")
+        }
+    }
+
     // MARK: - Alarm Creation
 
     /// `true` from the moment a request starts until it finishes and the card starts dismissing.
@@ -133,9 +155,11 @@ class AlarmBuilder: NSObject {
             }
         }
 
-        let userPushID = await pushService.pushID()
         let alarm: Alarm
         do {
+            // Throws when notification permission is denied or APNs
+            // registration fails, rather than suspending here forever.
+            let userPushID = try await pushService.pushID()
             alarm = try await modelService.postAlarm(minutesBefore: minutes, arrivalDeparture: arrivalDeparture, userPushID: userPushID)
         } catch {
             // No actor hop needed: OBAKit builds with

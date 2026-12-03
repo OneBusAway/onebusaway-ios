@@ -14,9 +14,22 @@ struct SearchListRowView: View {
 
     private let brandColor = Color(uiColor: ThemeColors.shared.brandTint)
 
-    /// Icon sizes below are design points at the default text size; this scales
-    /// them with Dynamic Type so the glyphs keep pace with the row's text.
+    /// Icon sizes below are design points at the default text size; growth scales
+    /// with Dynamic Type and is capped by `effectiveIconScale`.
     @ScaledMetric(relativeTo: .body) private var iconScale: CGFloat = 1
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// Caps icon growth at accessibility sizes so icons stay legible without
+    /// crowding wrapped text into a narrow column.
+    private var effectiveIconScale: CGFloat {
+        min(iconScale, 2.0)
+    }
+
+    /// Ensures a 44pt tap target floor at accessibility text sizes without inflating
+    /// standard single-line `List` rows at default sizes.
+    private var accessibilityMinRowHeight: CGFloat? {
+        dynamicTypeSize.isAccessibilitySize ? 44 : nil
+    }
 
     init(row: SearchListRow, onActivate: (() -> Void)? = nil) {
         self.row = row
@@ -48,7 +61,7 @@ struct SearchListRowView: View {
             }
             row.action?()
         } label: {
-            HStack(spacing: 12) {
+            HStack(alignment: dynamicTypeSize.isAccessibilitySize ? .top : .center, spacing: 12) {
                 leadingIcon
                 labelStack()
                 Spacer()
@@ -60,6 +73,7 @@ struct SearchListRowView: View {
                         .accessibilityHidden(true) // the button trait already says it acts
                 }
             }
+            .frame(minHeight: accessibilityMinRowHeight)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -99,6 +113,7 @@ struct SearchListRowView: View {
             }
             .padding(.vertical, 8)
             .padding(.horizontal, 4)
+            .frame(minHeight: accessibilityMinRowHeight)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -110,7 +125,7 @@ struct SearchListRowView: View {
 
     private var retryBadge: some View {
         Image(systemName: "arrow.clockwise")
-            .font(.system(size: 14 * iconScale, weight: .bold))
+            .font(.system(size: 14 * effectiveIconScale, weight: .bold))
             .foregroundStyle(brandColor)
             .padding(8)
             .background(brandColor.opacity(0.1))
@@ -126,8 +141,10 @@ struct SearchListRowView: View {
             if let title = row.title {
                 Text(title)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .frame(minHeight: accessibilityMinRowHeight)
     }
 
     /// Destructive clear recents row.
@@ -142,8 +159,10 @@ struct SearchListRowView: View {
                 }
                 if let title = row.title {
                     Text(title)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .frame(minHeight: accessibilityMinRowHeight)
             .contentShape(.rect)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(row.accessibilityLabel))
@@ -184,17 +203,23 @@ struct SearchListRowView: View {
             if let attributed = row.attributedTitle {
                 Text(AttributedString(attributed))
                     .foregroundStyle(titleColor)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             } else if let title = row.title {
                 Text(title)
                     .font(titleFont)
                     .fontWeight(row.kind.isPlacemark ? .semibold : .regular)
                     .foregroundStyle(titleColor)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if let subtitle = row.subtitle {
                 Text(subtitle)
                     .font(subtitleFont)
                     .foregroundStyle(subtitleColor)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -203,14 +228,14 @@ struct SearchListRowView: View {
     private func badgedIcon(_ icon: SearchListRow.Icon, size: CGFloat, imagePadding: CGFloat = 0) -> some View {
         iconImage(icon, size: size, padding: imagePadding)
             .foregroundStyle(.white)
-            .frame(width: size * iconScale, height: size * iconScale)
+            .frame(width: size * effectiveIconScale, height: size * effectiveIconScale)
             .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8))
     }
 
     /// Plain icon — status rows, loading, and error.
     @ViewBuilder
     private func plainIcon(_ icon: SearchListRow.Icon, size: CGFloat = 16, tint: Color = .secondary) -> some View {
-        let frameSize = max(size, 32) * iconScale
+        let frameSize = max(size, 32) * effectiveIconScale
         iconImage(icon, size: size)
             .frame(width: frameSize, height: frameSize)
             .foregroundStyle(tint)
@@ -222,11 +247,11 @@ struct SearchListRowView: View {
         switch icon {
         case .system(let name):
             Image(systemName: name)
-                .font(.system(size: (size - padding) * iconScale, weight: .medium))
+                .font(.system(size: (size - padding) * effectiveIconScale, weight: .medium))
         case .uiImage(let image):
             Image(uiImage: image)
                 .resizable()
-                .frame(width: (size - padding) * iconScale, height: (size - padding) * iconScale)
+                .frame(width: (size - padding) * effectiveIconScale, height: (size - padding) * effectiveIconScale)
                 .scaledToFit()
         }
     }

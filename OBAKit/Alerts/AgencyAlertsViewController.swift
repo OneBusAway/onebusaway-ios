@@ -100,15 +100,16 @@ class AgencyAlertsViewController: UIViewController,
     func contextMenu(_ listView: OBAListView, for item: AnyOBAListViewItem) -> OBAListViewMenuActions? {
         guard let alert = item.as(TransitAlertDataListViewModel.self) else { return nil }
 
-        let preview: OBAListViewMenuActions.PreviewProvider = {
-            return self.previewAlert(alert)
+        let preview: OBAListViewMenuActions.PreviewProvider = { [weak self] in
+            return self?.previewAlert(alert)
         }
 
-        let performPreview: VoidBlock = {
-            self.performPreviewActionAlert(alert)
+        let performPreview: VoidBlock = { [weak self] in
+            self?.performPreviewActionAlert(alert)
         }
 
-        let menuProvider: OBAListViewMenuActions.MenuProvider = { _ in
+        let menuProvider: OBAListViewMenuActions.MenuProvider = { [weak self] _ in
+            guard let self else { return nil }
             return UIMenu(title: "", image: nil, identifier: nil, options: [], children: [self.shareAlertAction(alert)])
         }
 
@@ -121,7 +122,7 @@ class AgencyAlertsViewController: UIViewController,
 
     func previewAlert(_ alert: TransitAlertDataListViewModel) -> UIViewController? {
         let viewController: UIViewController
-        if let url = alert.localizedURL {
+        if let url = alert.localizedURL, url.isHTTPOrHTTPS {
             viewController = SFSafariViewController(url: url)
         } else {
             viewController = TransitAlertDetailViewController(alert.transitAlert)
@@ -133,6 +134,7 @@ class AgencyAlertsViewController: UIViewController,
 
     func performPreviewActionAlert(_ alert: TransitAlertDataListViewModel) {
         if let previewingVC = self.previewingVC, previewingVC.identifier == alert.id {
+            self.previewingVC = nil
             if previewingVC.vc is TransitAlertDetailViewController {
                 application.viewRouter.navigate(to: previewingVC.vc, from: self)
             } else {

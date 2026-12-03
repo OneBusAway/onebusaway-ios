@@ -72,6 +72,17 @@ public class MapRegionManager: NSObject,
     /// Stops load wider under VoiceOver, which reads the map's pins one by one.
     static let VoiceOverLoadDataRegionFudgeFactor: Double = 1.5
 
+    /// How much wider the map panel looks when the visible area has no stops.
+    ///
+    /// The panel opens on the rider at street zoom (`zoomLevelForCurrentLocation`),
+    /// about 300 m across with the sheet covering half of it. Standing farther
+    /// than ~150 m from a stop, the 1.1× load found nothing, so a new rider's
+    /// first map after onboarding or a region change had no pins and no Nearby
+    /// section, and recentring couldn't help because the camera was already
+    /// there. The classic map's Nearby list offers "Expand search" for this,
+    /// at the same 3×.
+    static let expandedSearchFudgeFactor: Double = 3.0
+
     /// The 'fudge factor' around the current size of the map's
     /// visible region when loading map data. This will mean that we load some
     /// stops that are just outside of the visible bounds of the screen, which mean
@@ -961,11 +972,18 @@ public class MapRegionManager: NSObject,
         notifyMapLayersAnnotationsCleared()
 
         mapView.addOverlays(stopsForRoute.polylines)
-        mapView.addAnnotations(stopsForRoute.stops)
+        // `StopsForRoute.stops` is filled in by `HasReferences`; an unresolved
+        // payload has no stops to add, and force-unwrapping it here would trap.
+        mapView.addAnnotations(stopsForRoute.stops ?? [])
         notifyMapLayersStopMarkersChanged()
 
+        // An unresolved route has no polylines, so its bounding rect is null.
+        // Fitting that rect would move the camera to nowhere.
+        let mapRect = stopsForRoute.mapRect
+        guard !mapRect.isNull else { return }
+
         let inset: CGFloat = 40.0
-        mapView.visibleMapRect = self.mapView.mapRectThatFits(stopsForRoute.mapRect, edgePadding: mapView.edgePadding(top: inset, horizontal: inset, bottom: 200))
+        mapView.visibleMapRect = self.mapView.mapRectThatFits(mapRect, edgePadding: mapView.edgePadding(top: inset, horizontal: inset, bottom: 200))
     }
 
     private func displaySearchResult(stop: Stop) {
@@ -1006,6 +1024,35 @@ public class MapRegionManager: NSObject,
 
     // MARK: - Stop Annotation Delegate
 
+    private struct RecentHighSeverityAlertsCache {
+        let revision: UInt64
+        let alerts: [AgencyAlert]
+    }
+
+    private var recentHighSeverityAlertsCache: RecentHighSeverityAlertsCache?
+
+    private func currentRecentHighSeverityAlerts() -> [AgencyAlert] {
+        // Read `alertsRevision` before `recentHighSeverityAlerts` so a concurrent
+        // store update can never tag stale alerts with a newer revision.
+        let revision = application.alertsStore.alertsRevision
+        if let cached = recentHighSeverityAlertsCache, cached.revision == revision {
+            return cached.alerts
+        }
+
+        let wasEmpty = recentHighSeverityAlertsCache == nil
+        let alerts = application.alertsStore.recentHighSeverityAlerts
+        recentHighSeverityAlertsCache = RecentHighSeverityAlertsCache(revision: revision, alerts: alerts)
+        if wasEmpty {
+            // Drop the snapshot once the current main-runloop pass finishes so
+            // pins rendered in the same burst share one evaluation while later
+            // passes re-check time-based active periods and the 8-hour window.
+            DispatchQueue.main.async { [weak self] in
+                self?.recentHighSeverityAlertsCache = nil
+            }
+        }
+        return alerts
+    }
+
     func isStopBookmarked(_ stop: Stop) -> Bool {
         application.userDataStore.findBookmark(stopID: stop.id) != nil
     }
@@ -1019,7 +1066,7 @@ public class MapRegionManager: NSObject,
     }
 
     func hasAlert(for stop: Stop) -> Bool {
-        return application.alertsStore.recentHighSeverityAlerts.contains { $0.applies(to: stop) }
+        return currentRecentHighSeverityAlerts().contains { $0.applies(to: stop) }
     }
 
     /// Above this visible-map-rect height (map points), stop pins are too
@@ -1675,7 +1722,7 @@ extension MapRegionManager {
     /// Returns `nil` when no API service is configured — callers must be able to
     /// tell "nothing was attempted" from "the fetch succeeded and this region
     /// genuinely has no stops", because only the latter should be published.
-    private func fetchStops(in region: MKCoordinateRegion) async throws -> [Stop]? {
+    private func fetchStops(in region: MKCoordinateRegion, fudgeFactor: Double? = nil) async throws -> [Stop]? {
         guard let apiService = application.apiService else { return nil }
 
         await MainActor.run {
@@ -1687,7 +1734,7 @@ extension MapRegionManager {
             }
         }
 
-        let mapRegion = fudgedRegion(for: region, factor: preferredLoadDataRegionFudgeFactor)
+        let mapRegion = fudgedRegion(for: region, factor: fudgeFactor ?? preferredLoadDataRegionFudgeFactor)
         return try await apiService.getStops(region: mapRegion).list
     }
 
@@ -1770,8 +1817,12 @@ extension MapRegionManager {
                 // already has pins. An *empty* result is different: the fetch
                 // succeeded and this region really has no stops, so it must be
                 // published so `stops` stops describing the region we left.
-                guard let fetched = try await self.refreshStopCache(in: region) else { return }
-                guard !Task.isCancelled else { return }
+                guard let fetched = try await self.refreshStopCache(in: region), !Task.isCancelled else { return }
+
+                // Nothing in view: look wider once before showing an empty map.
+                if await self.publishWidenedStopsIfEmpty(fetched, in: region) {
+                    return
+                }
 
                 if self.application.stopCacheRepository == nil {
                     // No cache to round-trip through, so publish directly —
@@ -1808,6 +1859,33 @@ extension MapRegionManager {
                 }
             }
         }
+    }
+
+    /// When `fetched` is empty, fetches stops `expandedSearchFudgeFactor` times
+    /// wider than `region` and publishes them.
+    ///
+    /// Returns `true` when the caller has nothing left to do: the wider stops
+    /// were published, or the request was superseded while fetching them.
+    /// Returns `false` when `fetched` had stops, or the wider search found
+    /// none or failed, so the caller publishes `fetched` as usual. The wider
+    /// search is best effort, so its failure is never surfaced.
+    ///
+    /// Published as fetched: the cache band read only covers the default
+    /// fudge factor, so re-serving from the cache would drop the wider stops.
+    private func publishWidenedStopsIfEmpty(_ fetched: [Stop], in region: MKCoordinateRegion) async -> Bool {
+        guard fetched.isEmpty else { return false }
+        let widened: [Stop]
+        do {
+            widened = try await fetchStops(in: region, fudgeFactor: Self.expandedSearchFudgeFactor) ?? []
+        } catch {
+            return Task.isCancelled || error.isCancellation
+        }
+        guard !Task.isCancelled else { return true }
+        guard !widened.isEmpty else { return false }
+        await saveStopsToCache(widened)
+        guard !Task.isCancelled else { return true }
+        await MainActor.run { publishStopsToDelegates(widened) }
+        return true
     }
 
     /// Cancels any stops request scheduled via `scheduleStopsRequest(in:)` that

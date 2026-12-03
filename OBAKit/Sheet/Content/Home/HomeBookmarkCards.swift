@@ -141,7 +141,7 @@ struct HomeBookmarkCard: View {
         if row.isTripBookmark {
             RouteBadgeView(
                 routeShortName: row.routeShortName ?? row.name,
-                routeColor: Color(uiColor: primary?.route.color ?? scheduledPrimary?.route?.color ?? ThemeColors.shared.brand),
+                routeColor: Color(uiColor: primary?.route?.color ?? scheduledPrimary?.route?.color ?? ThemeColors.shared.brand),
                 size: 32
             )
         } else {
@@ -164,7 +164,9 @@ struct HomeBookmarkCard: View {
                 CountdownView(
                     minutes: max(0, primary.arrivalDepartureMinutes),
                     isRealTime: status.isRealTime && row.savedArrivalsDate == nil,
-                    color: Color(uiColor: status.color)
+                    color: Color(uiColor: status.color),
+                    // Saved arrivals aren't live, so they get no adherence glyph.
+                    status: row.savedArrivalsDate == nil ? status : nil
                 )
                 if let laterMinutes {
                     Text(laterMinutes)
