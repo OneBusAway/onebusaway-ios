@@ -226,13 +226,15 @@ final class StopAnnotationViewTests: OBATestCase {
 
     @Test func `Title label attributed string applies stroke width for legibility`() throws {
         let stop = try makeStop(name: "Montlake")
+        let bookmark = makeBookmark(name: "Montlake", stop: stop)
         let delegate = MockStopAnnotationDelegate()
-        let view = StopAnnotationView(annotation: stop, reuseIdentifier: "stop")
+        let view = StopAnnotationView(annotation: bookmark, reuseIdentifier: "bookmark")
         view.delegate = delegate
-        view.annotation = stop
+        view.annotation = bookmark
         view.prepareForDisplay()
 
         let attributed = try #require(view.titleLabel.attributedText)
+        try #require(attributed.length > 0)
         let strokeWidth = attributed.attribute(.strokeWidth, at: 0, effectiveRange: nil) as? NSNumber
 
         #expect(strokeWidth?.doubleValue == Double(StopAnnotationView.LabelTypography.strokeWidth))
