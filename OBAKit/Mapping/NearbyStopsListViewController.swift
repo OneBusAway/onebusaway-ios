@@ -121,6 +121,7 @@ class NearbyStopsListViewController: UIViewController, UICollectionViewDelegate,
     private var diffableDataSource: UICollectionViewDiffableDataSource<Section, ItemType>!
     private var headerCellRegistration: UICollectionView.CellRegistration<UICollectionViewListCell, ItemType>!
     private var cellRegistration: UICollectionView.CellRegistration<UICollectionViewListCell, ItemType>!
+    private var stopAccessibilityByID: [Stop.ID: (label: String, value: String?)] = [:]
     private var emptyStateHostingController: UIViewController?
 
     // MARK: - UIViewController lifecycle
@@ -135,7 +136,7 @@ class NearbyStopsListViewController: UIViewController, UICollectionViewDelegate,
             cell.accessibilityTraits.insert(.header)
         }
 
-        self.cellRegistration = UICollectionView.CellRegistration<UICollectionViewListCell, ItemType> { cell, _, item in
+        self.cellRegistration = UICollectionView.CellRegistration<UICollectionViewListCell, ItemType> { [weak self] cell, _, item in
             var config = cell.defaultContentConfiguration()
             config.text = item.title
             config.secondaryText = item.subtitle
@@ -145,8 +146,13 @@ class NearbyStopsListViewController: UIViewController, UICollectionViewDelegate,
 
             cell.contentConfiguration = config
             // The title abbreviates the direction, "(W)", which VoiceOver reads as a letter.
-            cell.accessibilityLabel = item.accessibilityLabel
-            cell.accessibilityValue = item.accessibilityValue
+            if case let .stop(stopID) = item.type, let accessibility = self?.stopAccessibilityByID[stopID] {
+                cell.accessibilityLabel = accessibility.label
+                cell.accessibilityValue = accessibility.value
+            } else {
+                cell.accessibilityLabel = item.accessibilityLabel
+                cell.accessibilityValue = item.accessibilityValue
+            }
             // Activating a row opens the stop or the alert.
             cell.accessibilityTraits.insert(.button)
             if case .stop = item.type {
@@ -241,61 +247,65 @@ class NearbyStopsListViewController: UIViewController, UICollectionViewDelegate,
             #endif
         }
 
-        var sections: [SectionType] = []
+        var snapshot = NSDiffableDataSourceSnapshot<SectionType, ItemType>()
+        var nextStopAccessibilityByID: [Stop.ID: (label: String, value: String?)] = [:]
 
         // Add alerts, if any.
-        var alertSectionSnapshot: NSDiffableDataSourceSectionSnapshot<ItemType>?
         let alerts = dataSource.highSeverityAlerts
         if !alerts.isEmpty {
-            var sectionSnapshot = NSDiffableDataSourceSectionSnapshot<ItemType>()
             let alertHeader = Item(headerForSection: .alert)
-            sectionSnapshot.append([alertHeader])
-
             let items = alerts.map(Item.init)
-            sectionSnapshot.append(items)
-
-            alertSectionSnapshot = sectionSnapshot
-            sections.append(.alert)
+            snapshot.appendSections([.alert])
+            snapshot.appendItems([alertHeader] + items, toSection: .alert)
         }
 
         // Add nearby stops.
-        var stopsSectionSnapshot: NSDiffableDataSourceSectionSnapshot<ItemType>?
         let stops = dataSource.stops
         if !stops.isEmpty {
-            var sectionSnapshot = NSDiffableDataSourceSectionSnapshot<ItemType>()
-
             let nearbyStopsHeader = Item(headerForSection: .nearbyStops)
-            sectionSnapshot.append([nearbyStopsHeader])
-
             let userLocation = dataSource.userLocation
-            let nearbyStops = dataSource.stops.map {
-                Item($0, accessibilityLabel: Self.accessibilityLabel(for: $0, from: userLocation), accessibilityValue: self.dataSourceHasAlert(for: $0) ? Strings.serviceAlert : nil)
+            var nearbyStops: [ItemType] = []
+            nearbyStops.reserveCapacity(stops.count)
+            for stop in stops {
+                let label = Self.accessibilityLabel(for: stop, from: userLocation)
+                let value = self.dataSourceHasAlert(for: stop) ? Strings.serviceAlert : nil
+                nextStopAccessibilityByID[stop.id] = (label, value)
+                nearbyStops.append(Item(stop, accessibilityLabel: label, accessibilityValue: value))
             }
-            sectionSnapshot.append(nearbyStops)
 
-            stopsSectionSnapshot = sectionSnapshot
-
-            sections.append(.nearbyStops)
+            snapshot.appendSections([.nearbyStops])
+            snapshot.appendItems([nearbyStopsHeader] + nearbyStops, toSection: .nearbyStops)
         }
 
-        var snapshot = NSDiffableDataSourceSnapshot<SectionType, ItemType>()
-        snapshot.appendSections(sections)
-        self.diffableDataSource.apply(snapshot)
+        self.stopAccessibilityByID = nextStopAccessibilityByID
 
-        if let alertSectionSnapshot {
-            self.diffableDataSource.apply(alertSectionSnapshot, to: .alert, animatingDifferences: true)
-        }
+        let currentSnapshot = self.diffableDataSource.snapshot()
+        let existingNearbyItems: Set<ItemType> = currentSnapshot.sectionIdentifiers.contains(.nearbyStops)
+            ? Set(currentSnapshot.itemIdentifiers(inSection: .nearbyStops))
+            : []
 
-        if let stopsSectionSnapshot {
-            self.diffableDataSource.apply(stopsSectionSnapshot, to: .nearbyStops, animatingDifferences: true)
+        if snapshot.sectionIdentifiers.contains(.nearbyStops), !existingNearbyItems.isEmpty {
             // Rows whose identity didn't change aren't redrawn, so their VoiceOver
-            // distance would stay at whatever it was when they first appeared.
-            var refreshed = self.diffableDataSource.snapshot()
-            refreshed.reconfigureItems(refreshed.itemIdentifiers(inSection: .nearbyStops))
-            self.diffableDataSource.apply(refreshed, animatingDifferences: false)
+            // distance or alert value would stay at whatever it was when they first appeared.
+            let survivingStops = snapshot.itemIdentifiers(inSection: .nearbyStops).filter {
+                if case .stop = $0.type {
+                    return existingNearbyItems.contains($0)
+                }
+                return false
+            }
+            if !survivingStops.isEmpty {
+                snapshot.reconfigureItems(survivingStops)
+            }
         }
 
-        toggleEmptyDataView(isShowing: sections.isEmpty)
+        let hasStructuralChange =
+            currentSnapshot.sectionIdentifiers != snapshot.sectionIdentifiers ||
+            currentSnapshot.itemIdentifiers != snapshot.itemIdentifiers
+        let animatingDifferences = !currentSnapshot.itemIdentifiers.isEmpty && hasStructuralChange
+
+        self.diffableDataSource.apply(snapshot, animatingDifferences: animatingDifferences)
+
+        toggleEmptyDataView(isShowing: snapshot.sectionIdentifiers.isEmpty)
     }
 
     // MARK: - Accessibility

@@ -125,6 +125,107 @@ final class NearbyStopsListAccessibilityTests {
         #expect(alertRow.accessibilityHint == nil)
     }
 
+    private func makeRenderedList() throws -> (controller: NearbyStopsListViewController, collectionView: UICollectionView) {
+        let controller = NearbyStopsListViewController()
+        controller.dataSource = dataSource
+        controller.view.frame = CGRect(x: 0, y: 0, width: 390, height: 2000)
+        controller.updateList()
+        controller.view.layoutIfNeeded()
+
+        let collectionView = try #require(controller.scrollView as? UICollectionView)
+        return (controller, collectionView)
+    }
+
+    @Test func `updateList reconfigures existing stop cells in place when user location changes`() throws {
+        dataSource.stops = [stops[0]]
+
+        let (controller, collectionView) = try makeRenderedList()
+        let initialCell = try #require(collectionView.cellForItem(at: IndexPath(item: 1, section: 0)))
+        let initialLabel = try #require(initialCell.accessibilityLabel)
+
+        let nearbyLocation = CLLocation(
+            latitude: stops[0].location.coordinate.latitude + 0.01,
+            longitude: stops[0].location.coordinate.longitude
+        )
+        dataSource.userLocation = nearbyLocation
+        controller.updateList()
+        controller.view.layoutIfNeeded()
+
+        let reconfiguredCell = try #require(collectionView.cellForItem(at: IndexPath(item: 1, section: 0)))
+        let updatedLabel = try #require(reconfiguredCell.accessibilityLabel)
+        #expect(reconfiguredCell === initialCell)
+        #expect(updatedLabel != initialLabel)
+
+        let fartherLocation = CLLocation(
+            latitude: stops[0].location.coordinate.latitude + 0.05,
+            longitude: stops[0].location.coordinate.longitude
+        )
+        dataSource.userLocation = fartherLocation
+        controller.updateList()
+        controller.view.layoutIfNeeded()
+
+        let movedCell = try #require(collectionView.cellForItem(at: IndexPath(item: 1, section: 0)))
+        #expect(movedCell === initialCell)
+        #expect(movedCell.accessibilityLabel != updatedLabel)
+    }
+
+    @Test func `updateList inserts and removes stops incrementally without recreating surviving cells`() throws {
+        try #require(stops.count >= 2)
+        dataSource.stops = [stops[0]]
+
+        let (controller, collectionView) = try makeRenderedList()
+        let firstStopCell = try #require(collectionView.cellForItem(at: IndexPath(item: 1, section: 0)))
+        #expect(collectionView.numberOfItems(inSection: 0) == 2)
+
+        dataSource.stops = [stops[0], stops[1]]
+        controller.updateList()
+        controller.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date())
+
+        let survivingStopCell = try #require(collectionView.cellForItem(at: IndexPath(item: 1, section: 0)))
+        let insertedStopCell = try #require(collectionView.cellForItem(at: IndexPath(item: 2, section: 0)))
+        let insertedLabel = try #require(insertedStopCell.accessibilityLabel)
+        #expect(collectionView.numberOfItems(inSection: 0) == 3)
+        #expect(survivingStopCell === firstStopCell)
+        #expect(!insertedLabel.isEmpty)
+        #expect(insertedStopCell.accessibilityHint == StopAnnotationView.accessibilityHint)
+
+        dataSource.stops = []
+        controller.updateList()
+        controller.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date())
+
+        #expect(collectionView.numberOfSections == 0)
+    }
+
+    @Test func `updateList updates stop alert accessibilityValue when high severity alerts change`() throws {
+        let alert = try makeAgencyAlert(id: "alert_1", title: "Snow route active")
+        dataSource.stops = [stops[0]]
+
+        let (controller, collectionView) = try makeRenderedList()
+        #expect(collectionView.numberOfSections == 1)
+        let initialStopCell = try #require(collectionView.cellForItem(at: IndexPath(item: 1, section: 0)))
+        #expect(initialStopCell.accessibilityValue == nil)
+
+        dataSource.highSeverityAlerts = [alert]
+        controller.updateList()
+        controller.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date())
+
+        #expect(collectionView.numberOfSections == 2)
+        let alertedStopCell = try #require(collectionView.cellForItem(at: IndexPath(item: 1, section: 1)))
+        #expect(alertedStopCell.accessibilityValue == Strings.serviceAlert)
+
+        dataSource.highSeverityAlerts = []
+        controller.updateList()
+        controller.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date())
+
+        #expect(collectionView.numberOfSections == 1)
+        let clearedStopCell = try #require(collectionView.cellForItem(at: IndexPath(item: 1, section: 0)))
+        #expect(clearedStopCell.accessibilityValue == nil)
+    }
+
     // MARK: - StopAnnotationView Dynamic Type
 
     private final class AnnotationDelegateStub: NSObject, StopAnnotationDelegate {
