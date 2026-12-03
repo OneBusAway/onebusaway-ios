@@ -563,6 +563,76 @@ struct OBAListViewItemTests {
         #expect(actions.performPreviewAction == nil)
     }
 
+    /// Tests that `OBAListView` clears `lastUsedContextMenu` when a menu interaction ends
+    /// or when a later context-menu query has no menu actions.
+    @Test func testListViewClearsCachedContextMenuActions() throws {
+        final class ContextMenuOwner: OBAListViewDataSource, OBAListViewContextMenuDelegate {
+            var returnsNilAfterFirst = false
+
+            func items(for listView: OBAListView) -> [OBAListViewSection] {
+                [OBAListViewSection(id: "sec", contents: [
+                    MockListItem(id: "0", title: "Row 0"),
+                    MockListItem(id: "1", title: "Row 1")
+                ])]
+            }
+
+            func contextMenu(_ listView: OBAListView, for item: AnyOBAListViewItem) -> OBAListViewMenuActions? {
+                if returnsNilAfterFirst { return nil }
+                returnsNilAfterFirst = true
+                return OBAListViewMenuActions(
+                    previewProvider: {
+                        _ = self
+                        return nil
+                    },
+                    performPreviewAction: {
+                        _ = self
+                    },
+                    contextMenuProvider: { _ in
+                        _ = self
+                        return nil
+                    }
+                )
+            }
+        }
+
+        let listView = OBAListView()
+
+        weak var weakFirstOwner: ContextMenuOwner?
+        try autoreleasepool {
+            let configuration: UIContextMenuConfiguration
+            do {
+                let owner = ContextMenuOwner()
+                weakFirstOwner = owner
+                listView.obaDataSource = owner
+                listView.contextMenuDelegate = owner
+                listView.applyData(animated: false)
+
+                configuration = try #require(
+                    listView.collectionView(listView, contextMenuConfigurationForItemAt: IndexPath(item: 0, section: 0), point: .zero)
+                )
+            }
+
+            #expect(weakFirstOwner != nil)
+            listView.collectionView(listView, willEndContextMenuInteraction: configuration, animator: nil)
+        }
+        #expect(weakFirstOwner == nil)
+
+        weak var weakSecondOwner: ContextMenuOwner?
+        try autoreleasepool {
+            let owner = ContextMenuOwner()
+            weakSecondOwner = owner
+            listView.obaDataSource = owner
+            listView.contextMenuDelegate = owner
+            listView.applyData(animated: false)
+
+            autoreleasepool {
+                _ = listView.collectionView(listView, contextMenuConfigurationForItemAt: IndexPath(item: 0, section: 0), point: .zero)
+            }
+            #expect(listView.collectionView(listView, contextMenuConfigurationForItemAt: IndexPath(item: 1, section: 0), point: .zero) == nil)
+        }
+        #expect(weakSecondOwner == nil)
+    }
+
     // MARK: - ReuseIdentifierProviding & OBAListViewCell
 
     /// Tests default reuse identifier generation for cells conforming to ReuseIdentifierProviding.

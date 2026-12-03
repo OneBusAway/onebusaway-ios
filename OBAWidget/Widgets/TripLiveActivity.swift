@@ -53,7 +53,7 @@ struct TripLiveActivity: Widget {
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundColor(primaryColor)
                         }
-                        Text(context.attributes.staticData.routeShortName)
+                        Text(context.attributes.staticData.routeDisplayName)
                             .font(.system(.title3, design: .rounded))
                             .fontWeight(.heavy)
                             .foregroundColor(.white)
@@ -157,7 +157,7 @@ struct TripLiveActivity: Widget {
                             .foregroundColor(.orange)
                             .accessibilityLabel(LiveActivityStaleChrome.warningText)
                     } else {
-                        Text(context.attributes.staticData.routeShortName)
+                        Text(context.attributes.staticData.routeDisplayName)
                             .font(.system(.body, design: .rounded))
                             .fontWeight(.bold)
                             .foregroundColor(primaryColor)
@@ -246,7 +246,7 @@ private struct ExpandedIslandAccessibility: ViewModifier {
 /// nothing to say what it counts.
 private func routeLabel(_ staticData: TripAttributes.StaticData) -> String {
     Formatters(locale: .autoupdatingCurrent, calendar: .autoupdatingCurrent, themeColors: ThemeColors.shared)
-        .accessibilityLabelForArrivalDeparture(routeAndHeadsign: staticData.routeShortName)
+        .accessibilityLabelForArrivalDeparture(routeAndHeadsign: staticData.routeDisplayName)
 }
 
 /// The Lock Screen card on iPhone; a smaller layout in the Watch Smart Stack
@@ -340,7 +340,7 @@ private struct TripLiveActivitySmallView: View {
             // Dim arrival content only; the warning stays full opacity (#1376).
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(staticData.routeShortName)
+                    Text(staticData.routeDisplayName)
                         .font(.system(.headline, design: .rounded, weight: .heavy))
                         .lineLimit(1)
                     Spacer(minLength: 4)

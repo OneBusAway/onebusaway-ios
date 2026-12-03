@@ -549,11 +549,23 @@ jobs:
         fi
         echo "All focused test slices (Core, App, Widget, Watch) passed with verified 100% test execution."
 
-    # Launch smoke tests of the built App.app on devices the slices never use:
-    # an iPad, and the iOS 18 deployment target (Apps/Shared/app_shared.yml).
-    # Last in the job, so their simulators' first boots cannot slow the tests.
-    # They reuse `build`'s products (--skip-build), laid out where
-    # scripts/app_smoke_test looks for them, rather than building again.
+    # Publish raw .xcresult bundles only on failure so contributors can download
+    # full Xcode test hierarchies and UI/layout attachments locally without
+    # adding artifact overhead to green runs.
+    - name: Upload test result bundles on failure
+      if: failure() && hashFiles('OBAKitTests-*.xcresult/**') != ''
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: test-results-${{ github.run_attempt }}
+        path: OBAKitTests-*.xcresult
+        retention-days: 7
+
+    # Launch smoke tests of the built App.app: first on the already-booted
+    # iPhone simulator, then on devices the slices never use (an iPad and
+    # the iOS 18 deployment target in Apps/Shared/app_shared.yml). Last in the
+    # job so extra simulator boots cannot slow the unit slices. They reuse
+    # `build`'s products (--skip-build), laid out where scripts/app_smoke_test
+    # looks for them, rather than building again.
     - name: Lay out the built app for the smoke tests
       id: smoke_layout
       if: (success() || failure()) && steps.products.outcome == 'success'
@@ -562,8 +574,18 @@ jobs:
         mkdir -p "$RUNNER_TEMP/smoke/Build"
         ln -sfn "$RUNNER_TEMP/products" "$RUNNER_TEMP/smoke/Build/Products"
         test -d "$RUNNER_TEMP/smoke/Build/Products/Debug-iphonesimulator/App.app"
-        # The iPhone is done; its services would compete with the next boots.
-        xcrun simctl shutdown "$SIMULATOR_UDID" || true
+
+    # Primary iPhone launch check on the already-booted simulator: asserts the
+    # bundled App.app launches and stays alive (catching dyld, Info.plist, or
+    # missing-rpath crashes) before shutting the iPhone down ahead of iPad boot.
+    - name: App launch smoke test
+      if: (success() || failure()) && steps.smoke_layout.outcome == 'success'
+      timeout-minutes: 10
+      run: |
+        set -euo pipefail
+        trap 'xcrun simctl shutdown "${SIMULATOR_UDID}" >/dev/null 2>&1 || true' EXIT
+        scripts/app_smoke_test "$RUNNER_TEMP/smoke" --skip-build -u "${SIMULATOR_UDID}" \
+          --screenshot-dir "$GITHUB_WORKSPACE/smoke_screenshots"
 
     # iPad: a multi-scene layout the iPhone slices cannot reach.
     - name: iPad app launch smoke test

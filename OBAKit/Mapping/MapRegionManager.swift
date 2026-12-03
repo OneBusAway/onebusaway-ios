@@ -1024,6 +1024,35 @@ public class MapRegionManager: NSObject,
 
     // MARK: - Stop Annotation Delegate
 
+    private struct RecentHighSeverityAlertsCache {
+        let revision: UInt64
+        let alerts: [AgencyAlert]
+    }
+
+    private var recentHighSeverityAlertsCache: RecentHighSeverityAlertsCache?
+
+    private func currentRecentHighSeverityAlerts() -> [AgencyAlert] {
+        // Read `alertsRevision` before `recentHighSeverityAlerts` so a concurrent
+        // store update can never tag stale alerts with a newer revision.
+        let revision = application.alertsStore.alertsRevision
+        if let cached = recentHighSeverityAlertsCache, cached.revision == revision {
+            return cached.alerts
+        }
+
+        let wasEmpty = recentHighSeverityAlertsCache == nil
+        let alerts = application.alertsStore.recentHighSeverityAlerts
+        recentHighSeverityAlertsCache = RecentHighSeverityAlertsCache(revision: revision, alerts: alerts)
+        if wasEmpty {
+            // Drop the snapshot once the current main-runloop pass finishes so
+            // pins rendered in the same burst share one evaluation while later
+            // passes re-check time-based active periods and the 8-hour window.
+            DispatchQueue.main.async { [weak self] in
+                self?.recentHighSeverityAlertsCache = nil
+            }
+        }
+        return alerts
+    }
+
     func isStopBookmarked(_ stop: Stop) -> Bool {
         application.userDataStore.findBookmark(stopID: stop.id) != nil
     }
@@ -1037,7 +1066,7 @@ public class MapRegionManager: NSObject,
     }
 
     func hasAlert(for stop: Stop) -> Bool {
-        return application.alertsStore.recentHighSeverityAlerts.contains { $0.applies(to: stop) }
+        return currentRecentHighSeverityAlerts().contains { $0.applies(to: stop) }
     }
 
     /// Above this visible-map-rect height (map points), stop pins are too

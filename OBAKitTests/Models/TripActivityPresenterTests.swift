@@ -213,6 +213,24 @@ final class TripActivityPresenterTests {
         #expect(label == "Route 49, Downtown Seattle")
     }
 
+    /// An unresolved route has a blank short name. The card reads the display
+    /// name instead so VoiceOver doesn't say just "Route" (#2094).
+    @Test func `Card label reads the display name, not the raw short name`() {
+        let unresolved = TripAttributes.StaticData(
+            routeShortName: "",
+            routeDisplayName: "Link Light Rail",
+            routeHeadsign: "Downtown Seattle",
+            stopID: "1_75403"
+        )
+        let segments = presenter.accessibilitySegments(
+            staticData: unresolved,
+            contentState: TripAttributes.ContentState(arrivals: [arrival(offsetSeconds: -120, now: now)]),
+            isStale: false,
+            now: now
+        )
+        #expect(TripActivityPresenter.spokenString(segments, now: now) == "Route Link Light Rail, Downtown Seattle")
+    }
+
     @Test func `Card label for a schedule-only trip says so`() {
         let label = spokenLabel(arrivals: [arrival(offsetSeconds: 300, status: .unknown, now: now)])
         #expect(label.contains(Strings.scheduledNotRealTime))

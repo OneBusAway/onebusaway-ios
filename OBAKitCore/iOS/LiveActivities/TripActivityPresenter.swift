@@ -236,7 +236,7 @@ public struct TripActivityPresenter {
     ) -> [SpokenSegment] {
         let upcoming = contentState.upcomingArrivals(now: now)
         var segments: [SpokenSegment] = [
-            .text(formatters.accessibilityLabelForArrivalDeparture(routeAndHeadsign: staticData.routeShortName)),
+            .text(formatters.accessibilityLabelForArrivalDeparture(routeAndHeadsign: staticData.routeDisplayName)),
             .text(staticData.routeHeadsign)
         ]
 
