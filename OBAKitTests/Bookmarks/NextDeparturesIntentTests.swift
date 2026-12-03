@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import AppIntents
 import CoreLocation
 import Foundation
 import Testing
@@ -15,6 +16,55 @@ import Testing
 
 @Suite
 struct NextDeparturesIntentTests {
+
+    // MARK: - Execution Modes (#1557)
+
+    @Test func `App intents declare supportedModes matching their execution mode`() {
+        if #available(iOS 26.0, *) {
+            #expect(NextDeparturesIntent.supportedModes == .background)
+            #expect(NextDeparturesAtStopIntent.supportedModes == .background)
+            #expect(TrackBookmarkIntent.supportedModes == .foreground(.immediate))
+        }
+    }
+
+    @Test func `Extracted AppIntents metadata records background and immediate-foreground modes`() throws {
+        let appActionsDataURL = Bundle.main.bundleURL.appendingPathComponent("Metadata.appintents/extract.actionsdata")
+        let widgetPluginURL = try #require(
+            Bundle.main.builtInPlugInsURL?.appendingPathComponent("OBAWidget.appex"),
+            "Expected embedded OBAWidget.appex in test host bundle"
+        )
+        let widgetActionsDataURL = widgetPluginURL.appendingPathComponent("Metadata.appintents/extract.actionsdata")
+
+        let appActions = try loadExtractedActions(at: appActionsDataURL, label: "App")
+        for intentName in ["NextDeparturesIntent", "NextDeparturesAtStopIntent"] {
+            let metadata = try #require(appActions[intentName] as? [String: Any], "Missing \(intentName) in App metadata")
+            #expect((metadata["openAppWhenRun"] as? Bool ?? false) == false)
+            #expect(metadata["supportedModes"] as? Int == 1)
+        }
+        for intentName in ["TrackBookmarkIntent", "OpenBookmarkControlIntent"] {
+            let metadata = try #require(appActions[intentName] as? [String: Any], "Missing \(intentName) in App metadata")
+            #expect(metadata["openAppWhenRun"] as? Bool == true)
+            #expect(metadata["supportedModes"] as? Int == 2)
+        }
+
+        let widgetActions = try loadExtractedActions(at: widgetActionsDataURL, label: "OBAWidget")
+        let controlMetadata = try #require(
+            widgetActions["OpenBookmarkControlIntent"] as? [String: Any],
+            "Missing OpenBookmarkControlIntent in OBAWidget metadata"
+        )
+        #expect(controlMetadata["openAppWhenRun"] as? Bool == true)
+        #expect(controlMetadata["supportedModes"] as? Int == 2)
+    }
+
+    private func loadExtractedActions(at url: URL, label: String) throws -> [String: Any] {
+        try #require(
+            FileManager.default.fileExists(atPath: url.path),
+            "Missing \(label) Metadata.appintents/extract.actionsdata at \(url.path)"
+        )
+        let data = try Data(contentsOf: url)
+        let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        return json["actions"] as? [String: Any] ?? [:]
+    }
 
     // MARK: - Candidate Resolution
 

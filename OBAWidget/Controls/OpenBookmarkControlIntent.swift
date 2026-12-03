@@ -16,9 +16,9 @@ import OBAKitCore
 ///
 /// This file is compiled into both the widget extension and the app
 /// (`Apps/Shared/app_shared.yml`). A control can only bring its app forward
-/// with an intent both define: with `openAppWhenRun`, the system launches the
-/// app and performs the intent there. (`OpenURLIntent` from the extension does
-/// not open the app's custom URL scheme.)
+/// with an intent both define: foreground execution (`openAppWhenRun` < iOS 26,
+/// `.foreground(.immediate)` ≥ 26) launches the app and performs the intent there.
+/// (`OpenURLIntent` from the extension does not open the app's custom URL scheme.)
 ///
 /// In the app it can't reach `Application`, so `perform` hands the stop over
 /// with `BookmarkControlOpenRequest`, like Open Stop does. Strings come from
@@ -26,7 +26,11 @@ import OBAKitCore
 /// the widget's tables both carry them.
 struct OpenBookmarkControlIntent: AppIntent {
     static let title = LocalizedStringResource("open_bookmark_control_intent.title", defaultValue: "Open Bookmark", table: "AppIntents", bundle: #bundle)
+    // iOS 18–25. Deprecated in iOS 26, where `supportedModes` takes precedence.
     static let openAppWhenRun = true
+
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { .foreground(.immediate) }
     static let isDiscoverable = false
 
     /// A string rather than an entity, so a deleted bookmark still opens the app.

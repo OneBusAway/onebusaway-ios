@@ -12,15 +12,16 @@
 import Foundation
 
 public extension Notification.Name {
-    /// Posted after `store` writes a still-valid request. `openAppWhenRun`
-    /// brings the app forward *before* `perform()`, so lifecycle hooks have
-    /// already peeked an empty queue. The app observes this to start the
-    /// Live Activity after the write.
+    /// Posted after `store` writes a still-valid request. Foreground execution
+    /// (`openAppWhenRun` < iOS 26, `.foreground(.immediate)` ≥ 26) brings the app
+    /// forward *before* `perform()`, so lifecycle hooks have already peeked an
+    /// empty queue. The app observes this to start the Live Activity after the write.
     static let liveActivityShortcutRequestDidStore = Notification.Name("LiveActivityShortcutRequest.didStore")
 }
 
 /// Queues a bookmark Live Activity request from an App Intent so the main app
-/// can start it after `openAppWhenRun` brings the process up. ActivityKit
+/// can start it after foreground execution (`openAppWhenRun` < iOS 26,
+/// `.foreground(.immediate)` ≥ 26) brings the process up. ActivityKit
 /// `request` lives on the in-app Track path (`BookmarkActions.startLiveActivity`);
 /// the intent must not capture an `Activity` across a `Task` hop. See #1222.
 public enum LiveActivityShortcutRequest {
