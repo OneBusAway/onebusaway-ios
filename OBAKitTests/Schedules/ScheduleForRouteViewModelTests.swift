@@ -815,6 +815,179 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
 
         #expect(viewModel.currentDirection == nil)
     }
+
+    // MARK: - Circular / Loop Routes
+
+    private func makeStopTimeJSON(
+        stopID: String,
+        tripID: String,
+        departureSeconds: Int
+    ) -> [String: Any] {
+        [
+            "stopId": stopID,
+            "tripId": tripID,
+            "arrivalTime": departureSeconds,
+            "departureTime": departureSeconds,
+            "arrivalEnabled": true,
+            "departureEnabled": true,
+            "serviceId": "",
+            "stopHeadsign": ""
+        ]
+    }
+
+    private func makeScheduleData(
+        stopIDs: [String],
+        trips: [(tripID: String, stopTimes: [(stopID: String, departureSeconds: Int)])]
+    ) throws -> Data {
+        try fixtureScheduleData { groupings in
+            var first = groupings[0]
+            first["stopIds"] = stopIDs
+            first["tripIds"] = trips.map(\.tripID)
+            first["tripHeadsigns"] = Array(repeating: "Loop", count: trips.count)
+            first["tripsWithStopTimes"] = trips.map { trip in
+                [
+                    "tripId": trip.tripID,
+                    "stopTimes": trip.stopTimes.map { entry in
+                        makeStopTimeJSON(
+                            stopID: entry.stopID,
+                            tripID: trip.tripID,
+                            departureSeconds: entry.departureSeconds
+                        )
+                    }
+                ] as [String: Any]
+            }
+            return [first]
+        }
+    }
+
+    @Test @MainActor
+    func `Circular route preserves distinct departure times for repeated stop columns`() async throws {
+        let stopA = "1_41902"
+        let stopB = "1_41904"
+        let stopC = "1_41908"
+        let responseData = try makeScheduleData(
+            stopIDs: [stopA, stopB, stopC, stopA],
+            trips: [
+                (
+                    tripID: "loop_trip_1",
+                    stopTimes: [
+                        (stopA, 28_800), // 08:00
+                        (stopB, 29_700), // 08:15
+                        (stopC, 30_600), // 08:30
+                        (stopA, 31_500)  // 08:45
+                    ]
+                )
+            ]
+        )
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: responseData) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        let row = try #require(viewModel.departureTimes.first)
+        #expect(row.count == 4)
+        let scheduleDate = try #require(viewModel.scheduleData?.scheduleDate)
+        let stopTimes = try #require(viewModel.currentDirection?.tripsWithStopTimes.first?.stopTimes)
+        let expected = stopTimes.map { $0.departureDate(for: scheduleDate, timeZone: app.formatters.timeZone) }
+        #expect(row == expected)
+        #expect(row[0] != row[3])
+    }
+
+    @Test @MainActor
+    func `Short-turn trips on circular route align departure times to visited columns only`() async throws {
+        let stopA = "1_41902"
+        let stopB = "1_41904"
+        let stopC = "1_41908"
+        let responseData = try makeScheduleData(
+            stopIDs: [stopA, stopB, stopC, stopA],
+            trips: [
+                (
+                    tripID: "mid_loop_to_terminus",
+                    stopTimes: [
+                        (stopB, 29_700), // 08:15
+                        (stopC, 30_600), // 08:30
+                        (stopA, 31_500)  // 08:45 (second stopA column, not first)
+                    ]
+                ),
+                (
+                    tripID: "start_to_mid_loop",
+                    stopTimes: [
+                        (stopA, 32_400), // 09:00 (first stopA column, not second)
+                        (stopB, 33_300)  // 09:15
+                    ]
+                )
+            ]
+        )
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: responseData) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        let rows = viewModel.departureTimes
+        try #require(rows.count == 2)
+        let scheduleDate = try #require(viewModel.scheduleData?.scheduleDate)
+        let trips = try #require(viewModel.currentDirection?.tripsWithStopTimes)
+
+        let firstTripTimes = trips[0].stopTimes.map { $0.departureDate(for: scheduleDate, timeZone: app.formatters.timeZone) }
+        #expect(rows[0] == [nil, firstTripTimes[0], firstTripTimes[1], firstTripTimes[2]])
+
+        let secondTripTimes = trips[1].stopTimes.map { $0.departureDate(for: scheduleDate, timeZone: app.formatters.timeZone) }
+        #expect(rows[1] == [secondTripTimes[0], secondTripTimes[1], nil, nil])
+    }
+
+    @Test @MainActor
+    func `Out-of-order and unknown stop times map cleanly without duplicating columns`() async throws {
+        let stopA = "1_41902"
+        let stopB = "1_41904"
+        let stopC = "1_41908"
+        let responseData = try makeScheduleData(
+            stopIDs: [stopA, stopB, stopC, stopA],
+            trips: [
+                (
+                    tripID: "out_of_order_loop_trip",
+                    stopTimes: [
+                        (stopB, 29_700),      // 08:15
+                        ("1_unknown", 29_100),
+                        (stopA, 28_800),      // 08:00 (must land in first stopA column)
+                        (stopC, 30_600),      // 08:30
+                        (stopA, 31_500)       // 08:45 (must land in second stopA column)
+                    ]
+                )
+            ]
+        )
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: responseData) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        let row = try #require(viewModel.departureTimes.first)
+        let scheduleDate = try #require(viewModel.scheduleData?.scheduleDate)
+        let stopTimes = try #require(viewModel.currentDirection?.tripsWithStopTimes.first?.stopTimes)
+        #expect(row == [
+            stopTimes[2].departureDate(for: scheduleDate, timeZone: app.formatters.timeZone),
+            stopTimes[0].departureDate(for: scheduleDate, timeZone: app.formatters.timeZone),
+            stopTimes[3].departureDate(for: scheduleDate, timeZone: app.formatters.timeZone),
+            stopTimes[4].departureDate(for: scheduleDate, timeZone: app.formatters.timeZone)
+        ])
+    }
 }
 
 private nonisolated final class DateSplitLoader: NSObject, URLDataLoader, @unchecked Sendable {
