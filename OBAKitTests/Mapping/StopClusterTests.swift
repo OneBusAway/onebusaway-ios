@@ -710,6 +710,7 @@ final class StopClusterPresentationTests: OBATestCase {
         while !condition() && ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(25))
         }
+        try #require(condition(), "Timed out waiting for the condition")
     }
 
     @Test func `Cluster of 5 or fewer stops presents action sheet and not StopClusterPickerViewController`() throws {
