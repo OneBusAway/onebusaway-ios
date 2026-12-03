@@ -72,7 +72,8 @@ final class MapFloatingPanelControllerTests: OBATestCase {
             delegate: delegate
         )
         controller.loadViewIfNeeded()
-        controller.viewWillAppear(false)
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
 
         let searchBar = try #require(findSearchBar(in: controller.view))
         return (application, controller, searchBar)
@@ -200,5 +201,44 @@ final class MapFloatingPanelControllerTests: OBATestCase {
         #expect((searchBar.text ?? "").isEmpty)
         #expect(!searchBar.showsCancelButton)
         #expect(controller.viewModel.requestedPanelDetent == .tip)
+    }
+
+    private func reappear(_ controller: UIViewController) {
+        controller.beginAppearanceTransition(false, animated: false)
+        controller.endAppearanceTransition()
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
+    }
+
+    @Test func `Disappearing and reappearing in search mode keeps search list visible`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let delegate = SpyMapPanelDelegate()
+        let (_, controller, searchBar) = try makeController(dataLoader: dataLoader, delegate: delegate)
+
+        controller.searchBarTextDidBeginEditing(searchBar)
+        searchBar.text = "49"
+        #expect(controller.inSearchMode)
+        #expect(controller.currentScrollView == nil)
+
+        let childChangesBeforeDisappear = delegate.childChangeCount
+
+        reappear(controller)
+
+        #expect(controller.inSearchMode)
+        #expect(searchBar.text == "49")
+        #expect(searchBar.showsCancelButton)
+        #expect(controller.currentScrollView == nil)
+        #expect(delegate.childChangeCount == childChangesBeforeDisappear)
+
+        // Refocusing and later canceling still behave cleanly.
+        controller.searchBarTextDidBeginEditing(searchBar)
+        #expect(controller.inSearchMode)
+        #expect(controller.currentScrollView == nil)
+
+        controller.searchBarCancelButtonClicked(searchBar)
+        #expect(!controller.inSearchMode)
+        #expect((searchBar.text ?? "").isEmpty)
+        #expect(!searchBar.showsCancelButton)
+        #expect(controller.currentScrollView != nil)
     }
 }

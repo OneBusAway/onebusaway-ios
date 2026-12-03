@@ -97,6 +97,10 @@ class MapFloatingPanelController: VisualEffectViewController,
         let oldViewController: UIViewController = showingSearch ? nearbyStopsListViewController : searchListViewController
         let newViewController: UIViewController = showingSearch ? searchListViewController : nearbyStopsListViewController
 
+        if newViewController.parent === self, newViewController.view.superview === childContentContainerView {
+            return
+        }
+
         oldViewController.willMove(toParent: nil)
         oldViewController.view.removeFromSuperview()
         oldViewController.removeFromParent()
@@ -213,7 +217,7 @@ class MapFloatingPanelController: VisualEffectViewController,
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
 
-        toggleSearch(showingSearch: false)
+        toggleSearch(showingSearch: inSearchMode)
         updateSearchBarPlaceholderText()
     }
 
