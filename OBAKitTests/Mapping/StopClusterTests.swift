@@ -703,6 +703,16 @@ final class StopClusterPresentationTests: OBATestCase {
         return window
     }
 
+    /// Polls until `condition` holds. Generous by default: a loaded CI runner can
+    /// take several seconds to finish one animated sheet transition.
+    private func waitUntil(timeout: Duration = .seconds(15), _ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + timeout
+        while !condition() && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try #require(condition(), "Timed out waiting for the condition")
+    }
+
     @Test func `Cluster of 5 or fewer stops presents action sheet and not StopClusterPickerViewController`() throws {
         let stops = try (0 ..< 5).map { try makeCoLocatedStop(index: $0) }
         let cluster = MKClusterAnnotation(memberAnnotations: stops)
@@ -806,6 +816,8 @@ final class StopClusterPresentationTests: OBATestCase {
         let picker = try #require(nav.topViewController as? StopClusterPickerViewController)
         picker.loadViewIfNeeded()
         picker.view.layoutIfNeeded()
+        // Dismissing while the sheet is still animating in is what a slow runner hits.
+        try await waitUntil { !nav.isBeingPresented && nav.transitionCoordinator == nil }
 
         var selectedStop: Stop?
         var presenterAtCallback: UIViewController?
@@ -816,16 +828,14 @@ final class StopClusterPresentationTests: OBATestCase {
 
         let searchController = try #require(picker.navigationItem.searchController)
         searchController.isActive = true
+        try await waitUntil { !searchController.isBeingPresented && searchController.transitionCoordinator == nil }
         searchController.searchBar.text = "Co-located Stop 7"
         picker.updateSearchResults(for: searchController)
         #expect(picker.tableView.numberOfRows(inSection: 0) == 1)
 
         picker.tableView(picker.tableView, didSelectRowAt: IndexPath(row: 0, section: 0))
 
-        let deadline = ContinuousClock.now + .seconds(3)
-        while selectedStop == nil && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(25))
-        }
+        try await waitUntil { selectedStop != nil && controller.presentedViewController == nil }
 
         #expect(selectedStop?.id == "1_coloc_7")
         #expect(presenterAtCallback == nil)
