@@ -1,6 +1,28 @@
 #!/usr/bin/env ruby
+# frozen_string_literal: true
 
-app = ARGV[0]
+require "fileutils"
+
+args = ARGV.dup
+
+if args.delete("-h") || args.delete("--help")
+  display_usage_information
+  exit 0
+end
+
+sync_all = args.delete("--all")
+no_watch = args.delete("--no-watch")
+app = args.shift
+abort "Unknown argument(s): #{args.join(' ')}.\n#{usage_line}" unless args.empty?
+abort "Cannot combine --all with an app name.\n#{usage_line}" if sync_all && app
+abort "--no-watch is only valid with --all.\n#{usage_line}" if no_watch && !sync_all
+
+if sync_all
+  available_apps.each { |target_app| resolve_and_sync_app(target_app, no_watch: no_watch) }
+  restore_default_project(no_watch: no_watch)
+  puts "Synchronized Package.resolved for apps: #{available_apps.join(', ')}."
+  exit 0
+end
 
 if app.nil?
   display_usage_information
@@ -10,19 +32,69 @@ if app.nil?
   puts ""
 end
 
-puts `cp OBAKit.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved #{package_resolved_path(app)}`
+validate_app!(app)
+copy_workspace_resolved!(app)
 
 BEGIN {
+  WORKSPACE_RESOLVED_PATH = "OBAKit.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+
+  def usage_line
+    "Usage: scripts/update_package_resolved [<APP NAME> | --all [--no-watch]]"
+  end
+
+  def available_apps
+    (Dir.glob("Apps/*") - ["Apps/Shared"])
+      .select { |path| File.directory?(path) }
+      .map { |path| File.basename(path) }
+      .sort
+  end
+
   def display_usage_information
-    puts "Usage: scripts/generate_project <APP NAME>"
+    puts usage_line
     puts "Available Apps:"
-    apps = (Dir.glob("Apps/*") - ["Apps/Shared"]).sort
-    apps.each do |app|
-      puts "  #{app.split("/").last}"
-    end
+    available_apps.each { |name| puts "  #{name}" }
+    puts "  --all       Resolve and synchronize all app Package.resolved manifests"
+    puts "  --no-watch  Pass --no-watch when regenerating projects for --all"
   end
 
   def package_resolved_path(app)
     "Apps/#{app}/Package.resolved"
+  end
+
+  def validate_app!(app)
+    return if available_apps.include?(app)
+
+    abort "Unknown app '#{app}'. Expected one of: #{available_apps.join(', ')}."
+  end
+
+  def copy_workspace_resolved!(app)
+    unless File.exist?(WORKSPACE_RESOLVED_PATH)
+      abort "Missing #{WORKSPACE_RESOLVED_PATH}. Run scripts/generate_project #{app} and resolve packages first."
+    end
+
+    dest = package_resolved_path(app)
+    FileUtils.cp(WORKSPACE_RESOLVED_PATH, dest)
+    puts "Updated #{dest}"
+  end
+
+  def generate_project_for(app, no_watch: false)
+    generate_args = ["scripts/generate_project", app]
+    generate_args << "--no-watch" if no_watch
+    system(*generate_args)
+    $?.success?
+  end
+
+  def resolve_and_sync_app(app, no_watch: false)
+    puts "Resolving packages for #{app}..."
+    abort "Failed to generate project for #{app}." unless generate_project_for(app, no_watch: no_watch)
+
+    system("xcodebuild", "-resolvePackageDependencies", "-project", "OBAKit.xcodeproj", "-scheme", "App", "-quiet")
+    abort "Failed to resolve package dependencies for #{app}." unless $?.success?
+
+    copy_workspace_resolved!(app)
+  end
+
+  def restore_default_project(no_watch: false)
+    abort "Failed to restore OneBusAway workspace project." unless generate_project_for("OneBusAway", no_watch: no_watch)
   end
 }
