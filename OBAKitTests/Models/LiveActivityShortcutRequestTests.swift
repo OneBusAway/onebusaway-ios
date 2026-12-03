@@ -30,9 +30,10 @@ struct LiveActivityShortcutRequestTests {
         await body(userDefaults)
     }
 
-    /// `openAppWhenRun` brings the app forward *before* `perform()` stores.
-    /// Lifecycle hooks have already peeked an empty queue. `store` must post
-    /// so a warm app can select Bookmarks after the write.
+    /// Foreground execution (`openAppWhenRun` < iOS 26, `.foreground(.immediate)` ≥ 26)
+    /// brings the app forward *before* `perform()` stores. Lifecycle hooks have
+    /// already peeked an empty queue. `store` must post so a warm app can select
+    /// Bookmarks after the write.
     @Test func `Store posts so a warm app can drain after perform`() async {
         await withDefaults { userDefaults in
             await confirmation("didStore") { confirm in

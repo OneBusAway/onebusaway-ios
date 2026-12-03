@@ -23,7 +23,9 @@ import OBAKitCore
 public struct NextDeparturesAtStopIntent: AppIntent {
     public static let title = LocalizedStringResource("next_departures_at_stop_intent.title", defaultValue: "Next Departures at Stop", table: "AppIntents")
     public static let description = IntentDescription(LocalizedStringResource("next_departures_at_stop_intent.description", defaultValue: "Hear the next departures from a stop.", table: "AppIntents"))
-    public static let openAppWhenRun = false
+
+    @available(iOS 26.0, *)
+    public static var supportedModes: IntentModes { .background }
 
     public init() {}
 

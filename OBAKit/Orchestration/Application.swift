@@ -694,9 +694,10 @@ public class Application: CoreApplication, PushServiceDelegate {
         LiveActivityShortcutDrain.consume(application: self, presentingFrom: topViewController)
     }
 
-    /// `openAppWhenRun` activates the app before `perform()` stores, so
-    /// `applicationDidBecomeActive` / `rootUserInterfaceDidLoad` peek an empty
-    /// queue. Observe the store notification (warm launch).
+    /// Foreground execution (`openAppWhenRun` < iOS 26, `.foreground(.immediate)` ≥ 26)
+    /// activates the app before `perform()` stores, so `applicationDidBecomeActive`
+    /// / `rootUserInterfaceDidLoad` peek an empty queue. Observe the store
+    /// notification (warm launch).
     private func observeShortcutLifecycle() {
         notificationCenter.addObserver(
             forName: .liveActivityShortcutRequestDidStore,

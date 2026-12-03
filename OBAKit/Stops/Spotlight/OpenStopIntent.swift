@@ -13,7 +13,7 @@ import OBAKitCore
 /// Opens a stop from Shortcuts, and from Spotlight once stops are indexed (#1555).
 ///
 /// Declares neither `openAppWhenRun` nor `supportedModes`: `OpenIntent`
-/// supplies the first, and moving the app's intents to `supportedModes` is #1557.
+/// supplies the foreground execution mode directly.
 ///
 /// Not `nonisolated`, for the same `@Parameter` reason as `TrackBookmarkIntent`.
 /// Strings come from `AppIntents.strings`; see `TrackBookmarkIntent` for why.

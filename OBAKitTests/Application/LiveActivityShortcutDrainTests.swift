@@ -33,7 +33,8 @@ final class LiveActivityShortcutDrainTests: OBATestCase {
     }
 
     /// A missing bookmark is dropped without ActivityKit. The store
-    /// notification must consume it — `openAppWhenRun` already fired
+    /// notification must consume it — foreground execution (`openAppWhenRun`
+    /// < iOS 26, `.foreground(.immediate)` ≥ 26) already fired
     /// `applicationDidBecomeActive` against an empty queue.
     @Test func `store notification consumes a pending shortcut without the Bookmarks tab`() {
         let dataLoader = MockDataLoader(testName: name)
