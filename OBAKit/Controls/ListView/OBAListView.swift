@@ -187,6 +187,7 @@ public class OBAListView: UICollectionView, UICollectionViewDelegate {
 
     // MARK: - Context menu configuration
     public func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
+        self.lastUsedContextMenu = nil
         guard let item = itemForIndexPath(indexPath),
               let config = self.contextMenuDelegate?.contextMenu(self, for: item) else { return nil }
 
@@ -200,8 +201,21 @@ public class OBAListView: UICollectionView, UICollectionViewDelegate {
 
     public func collectionView(_ collectionView: UICollectionView, willPerformPreviewActionForMenuWith configuration: UIContextMenuConfiguration, animator: UIContextMenuInteractionCommitAnimating) {
         guard let menuAction = self.lastUsedContextMenu, menuAction.identifier == configuration.identifier as? String else { return }
+        self.lastUsedContextMenu = nil
         animator.addCompletion {
             menuAction.actions.performPreviewAction?()
+        }
+    }
+
+    public func collectionView(_ collectionView: UICollectionView, willEndContextMenuInteraction configuration: UIContextMenuConfiguration, animator: UIContextMenuInteractionAnimating?) {
+        guard let identifier = configuration.identifier as? String else { return }
+        if let animator {
+            animator.addCompletion { [weak self] in
+                guard let self, self.lastUsedContextMenu?.identifier == identifier else { return }
+                self.lastUsedContextMenu = nil
+            }
+        } else if self.lastUsedContextMenu?.identifier == identifier {
+            self.lastUsedContextMenu = nil
         }
     }
 
