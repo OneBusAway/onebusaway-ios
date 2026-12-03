@@ -549,6 +549,17 @@ jobs:
         fi
         echo "All focused test slices (Core, App, Widget, Watch) passed with verified 100% test execution."
 
+    # Publish raw .xcresult bundles only on failure so contributors can download
+    # full Xcode test hierarchies and UI/layout attachments locally without
+    # adding artifact overhead to green runs.
+    - name: Upload test result bundles on failure
+      if: failure() && hashFiles('OBAKitTests-*.xcresult/**') != ''
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: test-results-${{ github.run_attempt }}
+        path: OBAKitTests-*.xcresult
+        retention-days: 7
+
     # Launch smoke tests of the built App.app on devices the slices never use:
     # an iPad, and the iOS 18 deployment target (Apps/Shared/app_shared.yml).
     # Last in the job, so their simulators' first boots cannot slow the tests.
