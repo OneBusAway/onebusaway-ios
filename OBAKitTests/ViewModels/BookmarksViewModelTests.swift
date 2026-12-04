@@ -748,4 +748,61 @@ final class BookmarksViewModelTests: OBATestCase {
         #expect(row.hasLoadedArrivalData)
         #expect(row.arrivalDepartures.isEmpty)
     }
+
+    // MARK: - Store Change Observation (#2132)
+
+    @Test @MainActor
+    func `Toggling pin rebuilds sections immediately`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let bookmark = Bookmark(name: "Work Stop", regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
+        app.userDataStore.add(bookmark, to: nil)
+
+        let viewModel = BookmarksViewModel(application: app)
+        viewModel.rebuildSections()
+
+        let initialRow = try #require(viewModel.sections.first?.rows.first)
+        #expect(!initialRow.isPinned)
+
+        let actions = BookmarkActions(application: app)
+        actions.togglePin(for: initialRow.bookmark)
+
+        let pinnedRow = try #require(viewModel.sections.first?.rows.first)
+        #expect(pinnedRow.isPinned)
+
+        actions.togglePin(for: pinnedRow.bookmark)
+
+        let unpinnedRow = try #require(viewModel.sections.first?.rows.first)
+        #expect(!unpinnedRow.isPinned)
+    }
+
+    @Test @MainActor
+    func `Bookmark and group store mutations rebuild sections`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let bookmark = Bookmark(name: "Morning Stop", regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
+        app.userDataStore.add(bookmark, to: nil)
+
+        let viewModel = BookmarksViewModel(application: app)
+        viewModel.rebuildSections()
+
+        let initialRow = try #require(viewModel.sections.first?.rows.first)
+        #expect(initialRow.name == "Morning Stop")
+
+        bookmark.name = "Evening Stop"
+        app.userDataStore.update(bookmark)
+
+        let renamedRow = try #require(viewModel.sections.first?.rows.first)
+        #expect(renamedRow.name == "Evening Stop")
+
+        let group = BookmarkGroup(name: "Commute", sortOrder: 0)
+        app.userDataStore.upsert(bookmarkGroup: group)
+        app.userDataStore.add(bookmark, to: group)
+
+        let groupedSection = try #require(viewModel.sections.first)
+        #expect(groupedSection.title == "Commute")
+        #expect(groupedSection.rows.first?.id == bookmark.id)
+    }
 }

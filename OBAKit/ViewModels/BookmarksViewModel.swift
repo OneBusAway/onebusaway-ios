@@ -108,9 +108,27 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
         // fire `dataLoaderDidUpdate`, so without this the group-sort fallback
         // would persist until the next manual refresh.
         application.locationService.addDelegate(self)
+
+        // Rebuild sections when bookmarks or groups change (e.g. Pin/Unpin,
+        // edit, or mutations from another surface). Scoped to this
+        // application's own store so concurrently-running test stores cannot
+        // drive this view model.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(bookmarksDidChange),
+            name: .bookmarksDidChange,
+            object: application.userDataStore
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(bookmarksDidChange),
+            name: .bookmarkGroupsDidChange,
+            object: application.userDataStore
+        )
     }
 
     isolated deinit {
+        NotificationCenter.default.removeObserver(self)
         application.locationService.removeDelegate(self)
         dataLoader?.cancelUpdates()
     }
@@ -186,8 +204,26 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
     // MARK: - Bookmark Management
 
     func deleteBookmark(_ bookmark: Bookmark) {
+        // No explicit `rebuildSections()`: `userDataStore.delete(bookmark:)`
+        // posts `.bookmarksDidChange`, which this view model observes.
         application.userDataStore.delete(bookmark: bookmark)
-        rebuildSections()
+    }
+
+    /// `.bookmarksDidChange` / `.bookmarkGroupsDidChange` may be posted off
+    /// the main actor, so hop when needed; run synchronously when already on
+    /// the main thread so UI actions (such as Pin/Unpin) update `sections`
+    /// immediately without a stale frame.
+    @objc
+    private nonisolated func bookmarksDidChange() {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                rebuildSections()
+            }
+        } else {
+            Task { @MainActor [weak self] in
+                self?.rebuildSections()
+            }
+        }
     }
 
     // MARK: - Section Building

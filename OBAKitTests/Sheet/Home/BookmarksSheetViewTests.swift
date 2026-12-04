@@ -96,6 +96,33 @@ final class BookmarksSheetViewTests: OBATestCase {
         #expect(!unpinned.isPinned)
     }
 
+    @Test @MainActor func `Toggling a pin updates the sheet view model sections`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let bookmark = try seedBookmark(application: application)
+        let viewModel = BookmarksViewModel(application: application)
+        viewModel.rebuildSections()
+        try #require(viewModel.sections.first?.rows.first?.isPinned == false)
+
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let handler = BookmarksSheetView.makeNavigationHandler(
+            application: application,
+            viewModel: viewModel,
+            actions: BookmarkActions(application: application),
+            coordinator: coordinator,
+            feedback: DataLoadFeedbackGenerator(application: application),
+            onEdit: { _ in },
+            onTrackFailure: {}
+        )
+
+        handler.togglePin(bookmark)
+        #expect(viewModel.sections.first?.rows.first?.isPinned == true)
+
+        let updatedBookmark = try #require(viewModel.sections.first?.rows.first?.bookmark)
+        handler.togglePin(updatedBookmark)
+        #expect(viewModel.sections.first?.rows.first?.isPinned == false)
+    }
+
     /// Deleting removes the bookmark from the store.
     @Test @MainActor func `Deleting a bookmark removes it from the store`() throws {
         let dataLoader = MockDataLoader(testName: name)
