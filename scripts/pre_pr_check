@@ -277,11 +277,6 @@ run_localization_checks() {
 run_docc_checks() {
   log_info "[4/6] Validating DocC catalogs and documentation links..."
 
-  if [ ! -x "scripts/docs" ]; then
-    log_error "scripts/docs not found or not executable."
-    exit 1
-  fi
-
   if ! command -v python3 >/dev/null 2>&1; then
     log_error "python3 not found; required for DocC catalog validation."
     exit 1
@@ -299,6 +294,7 @@ catalogs = [
 
 errors = []
 doc_link_re = re.compile(r"<doc:([^>#]+)(?:#[^>]+)?>")
+fenced_block_re = re.compile(r"^[ \t]*(```|~~~)[^`\n]*$.*?^[ \t]*\1[ \t]*$", re.MULTILINE | re.DOTALL)
 
 for catalog_dir, landing_name in catalogs:
     if not catalog_dir.is_dir():
@@ -311,9 +307,10 @@ for catalog_dir, landing_name in catalogs:
 
     available_articles = {p.stem for p in catalog_dir.rglob("*.md")}
     for md_file in sorted(catalog_dir.rglob("*.md")):
-        content = md_file.read_text(encoding="utf-8")
+        content = fenced_block_re.sub("", md_file.read_text(encoding="utf-8"))
         for match in doc_link_re.finditer(content):
-            target = match.group(1).strip()
+            # Qualified links like <doc:OBAKit/Article> point at the last path component.
+            target = match.group(1).strip().rsplit("/", 1)[-1]
             if target not in available_articles:
                 errors.append(f"{md_file}: broken <doc:{target}> reference (no matching .md article in {catalog_dir})")
 
@@ -328,7 +325,7 @@ PYEOF
   log_success "DocC catalog checks passed."
 }
 
-# Step 3: Project generation matrix validation
+# Step 5: Project generation matrix validation
 # Backs up the developer's active project configuration and derived files, restoring them on completion or failure.
 BACKUP_DIR=""
 HAD_PROJECT=false
