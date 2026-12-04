@@ -263,19 +263,24 @@ final class AppSheetRouteTests {
         #expect(SheetBackground.custom.opaqueColor == nil)
     }
 
-    @Test func `All routes show drag indicator`() throws {
-        // No route currently opts out of the drag indicator; this guards against
-        // an accidental flip when adding a new case.
+    @Test func `Drag indicator visibility follows dismiss lock unless explicitly enabled`() throws {
         let trip = try tripRoute()
-        let routes: [AppSheetRoute] = [
-            .home, .search, .nearbyAll, .recentStopsAll, .bookmarksAll,
-            .stopDetails(stopID: "1"), .tripPlanner(TripPlannerRequest()), trip,
+        let dismissibleRoutes: [AppSheetRoute] = [
+            .nearbyAll, .recentStopsAll, .bookmarksAll,
+            .tripPlanner(TripPlannerRequest()), trip,
             .transitAlert(alertID: "a"),
             .more, .settings
         ]
-        for route in routes {
+        for route in dismissibleRoutes {
             #expect(route.detentConfiguration.showDragIndicator == true)
         }
+
+        // Home is dismiss-disabled but explicitly enables its grabber across its three detents.
+        #expect(AppSheetRoute.home.detentConfiguration.showDragIndicator == true)
+
+        // Dismiss-locked routes without an explicit override hide the grabber.
+        #expect(AppSheetRoute.search.detentConfiguration.showDragIndicator == false)
+        #expect(AppSheetRoute.stopDetails(stopID: "1").detentConfiguration.showDragIndicator == false)
     }
 
     @Test func `Large detent is fractioned just below full screen`() {
@@ -288,16 +293,49 @@ final class AppSheetRouteTests {
         #expect(AppSheetRoute.homeCollapsedHeight == 135)
     }
 
-    // MARK: - SheetDetentConfiguration defaults
+    // MARK: - SheetDetentConfiguration defaults & drag indicator visibility
 
     @Test func `Sheet detent configuration applies defaults for optional fields`() {
-        let config = SheetDetentConfiguration(
+        let dismissible = SheetDetentConfiguration(
             detents: [.medium],
             initialDetent: .medium,
             isDismissDisabled: false
         )
-        #expect(config.showDragIndicator == true)
-        #expect(config.fullScreenDetent == nil)
+        #expect(dismissible.showDragIndicator == true)
+        #expect(dismissible.fullScreenDetent == nil)
+        #expect(dismissible.dragIndicatorVisibility(interactiveDismissDisabled: false) == .visible)
+
+        let dismissLocked = SheetDetentConfiguration(
+            detents: [.medium, .large],
+            initialDetent: .medium,
+            isDismissDisabled: true
+        )
+        #expect(dismissLocked.showDragIndicator == false)
+        #expect(dismissLocked.dragIndicatorVisibility(interactiveDismissDisabled: true) == .hidden)
+        #expect(dismissLocked.dragIndicatorVisibility(interactiveDismissDisabled: false) == .hidden)
+
+        // Covered stacked sheet hides drag indicator even if route itself allows dismiss.
+        #expect(dismissible.dragIndicatorVisibility(interactiveDismissDisabled: true) == .hidden)
+
+        // Explicit override preserves visible grabber even when dismiss is disabled.
+        let explicitVisible = SheetDetentConfiguration(
+            detents: [.medium, .large],
+            initialDetent: .medium,
+            showDragIndicator: true,
+            isDismissDisabled: true
+        )
+        #expect(explicitVisible.showDragIndicator == true)
+        #expect(explicitVisible.dragIndicatorVisibility(interactiveDismissDisabled: true) == .visible)
+
+        // Explicit false hides grabber even when dismiss is enabled.
+        let explicitHidden = SheetDetentConfiguration(
+            detents: [.medium, .large],
+            initialDetent: .medium,
+            showDragIndicator: false,
+            isDismissDisabled: false
+        )
+        #expect(explicitHidden.showDragIndicator == false)
+        #expect(explicitHidden.dragIndicatorVisibility(interactiveDismissDisabled: false) == .hidden)
     }
 
     // MARK: - fullScreenDetent override

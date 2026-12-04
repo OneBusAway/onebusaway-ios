@@ -116,6 +116,7 @@ nonisolated struct SheetDetentConfiguration {
     let detents: Set<PresentationDetent>
     let initialDetent: PresentationDetent
     let showDragIndicator: Bool
+    let explicitShowDragIndicator: Bool?
     let isDismissDisabled: Bool
     let backgroundInteraction: PresentationBackgroundInteraction
 
@@ -129,7 +130,7 @@ nonisolated struct SheetDetentConfiguration {
     init(
         detents: Set<PresentationDetent>,
         initialDetent: PresentationDetent,
-        showDragIndicator: Bool = true,
+        showDragIndicator: Bool? = nil,
         isDismissDisabled: Bool,
         backgroundInteraction: PresentationBackgroundInteraction = .enabled(upThrough: .medium),
         fullScreenDetent: PresentationDetent? = nil
@@ -145,7 +146,8 @@ nonisolated struct SheetDetentConfiguration {
 
         self.detents = detents
         self.initialDetent = initialDetent
-        self.showDragIndicator = showDragIndicator
+        self.explicitShowDragIndicator = showDragIndicator
+        self.showDragIndicator = showDragIndicator ?? !isDismissDisabled
         self.isDismissDisabled = isDismissDisabled
         self.backgroundInteraction = backgroundInteraction
         self.fullScreenDetent = fullScreenDetent
@@ -447,6 +449,7 @@ nonisolated extension AppSheetRoute {
             return SheetDetentConfiguration(
                 detents: [AppSheetRoute.homeCollapsedDetent, .medium, AppSheetRoute.largeDetent],
                 initialDetent: AppSheetRoute.homeCollapsedDetent,
+                showDragIndicator: true,
                 isDismissDisabled: true,
                 backgroundInteraction: .enabled,
                 fullScreenDetent: AppSheetRoute.largeDetent
