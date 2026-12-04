@@ -88,9 +88,12 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-if ! devices_json=$(xcrun simctl list devices available -j 2>&1); then
+simctl_err=$(mktemp)
+trap 'rm -f "$simctl_err"' EXIT
+
+if ! devices_json=$(xcrun simctl list -j devices 2>"$simctl_err"); then
     echo "error: \`xcrun simctl\` failed:" >&2
-    echo "$devices_json" >&2
+    cat "$simctl_err" >&2
     exit 1
 fi
 
@@ -98,50 +101,114 @@ udid=$(printf '%s' "$devices_json" | python3 -c '
 import json, re, sys
 
 try:
-    devices = json.load(sys.stdin)["devices"]
+    payload = json.load(sys.stdin)
+    devices = payload["devices"]
+    if not isinstance(devices, dict):
+        raise TypeError("devices field is not a JSON object")
 except (json.JSONDecodeError, KeyError, TypeError) as error:
-    sys.exit("error: could not parse the device list: " + str(error))
+    sys.exit("error: could not parse the device list from "
+             "xcrun simctl list -j devices: " + str(error))
 
 family = sys.argv[1]
 udid_override = sys.argv[2] if len(sys.argv) > 2 else ""
 name_override = sys.argv[3] if len(sys.argv) > 3 else ""
 
-def version(runtime):
-    match = re.search(r"watchOS-(\d+)-(\d+)", runtime)
-    return (int(match.group(1)), int(match.group(2))) if match else (0, 0)
+
+def is_device_available(device):
+    if not isinstance(device, dict):
+        return False
+    udid = device.get("udid")
+    if not isinstance(udid, str) or not udid.strip():
+        return False
+    if "isAvailable" in device:
+        val = device["isAvailable"]
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, str):
+            return val.strip().lower() in ("true", "yes", "1")
+        return bool(val)
+    avail = str(device.get("availability", "")).strip().lower()
+    if avail:
+        return avail in ("(available)", "available")
+    return "availabilityError" not in device
+
+
+def parse_watch_runtime(runtime):
+    """Returns (has_valid_version, version_tuple, runtime_str) or None if not watchOS."""
+    if not isinstance(runtime, str):
+        return None
+    match = re.search(r"(?:^|\.)watchOS(?:[-.\s]+(.*))?$", runtime, re.IGNORECASE)
+    if not match:
+        return None
+    suffix = (match.group(1) or "").strip()
+    nums = []
+    for part in re.split(r"[-.\s]+", suffix):
+        if not part:
+            continue
+        if part.isdigit():
+            nums.append(int(part))
+        else:
+            break
+    has_version = len(nums) > 0
+    padded = tuple(nums + [0] * max(0, 4 - len(nums))) if has_version else ()
+    return (has_version, padded, runtime)
+
+
+def device_sort_key(device):
+    return (
+        1 if device.get("state") == "Booted" else 0,
+        str(device.get("name", "")),
+        str(device.get("udid", "")),
+    )
+
+
+watch_runtimes = []
+for runtime, runtime_devices in devices.items():
+    parsed = parse_watch_runtime(runtime)
+    if parsed is None or not isinstance(runtime_devices, list):
+        continue
+    avail = [d for d in runtime_devices if is_device_available(d)]
+    if avail:
+        watch_runtimes.append((parsed, runtime, sorted(avail, key=device_sort_key, reverse=True)))
+
+# Sort deterministically: valid parsed runtime versions first, newest version first, then runtime string.
+watch_runtimes.sort(key=lambda item: item[0], reverse=True)
 
 if udid_override:
-    for runtime, runtime_devices in devices.items():
-        if not re.search(r"watchOS-\d+-\d+", runtime):
-            continue
-        for d in runtime_devices:
-            if d.get("udid", "").lower() == udid_override.lower():
+    target = udid_override.strip().lower()
+    for _, _, avail in watch_runtimes:
+        for d in avail:
+            if d["udid"].strip().lower() == target:
                 print(d["udid"])
                 sys.exit(0)
     sys.exit("error: watch simulator with UDID \"" + udid_override + "\" not found among available watchOS devices.")
 
 if name_override:
-    sorted_runtimes = sorted([r for r in devices.keys() if re.search(r"watchOS-\d+-\d+", r)], key=version, reverse=True)
-    for r in sorted_runtimes:
-        for d in devices[r]:
-            if d.get("name", "").strip().lower() == name_override.strip().lower():
+    wanted = name_override.strip().lower()
+    for _, _, avail in watch_runtimes:
+        for d in avail:
+            if str(d.get("name", "")).strip().lower() == wanted:
                 print(d["udid"])
                 sys.exit(0)
-    for r in sorted_runtimes:
-        for d in devices[r]:
-            if name_override.strip().lower() in d.get("name", "").strip().lower():
+    for _, _, avail in watch_runtimes:
+        for d in avail:
+            if wanted in str(d.get("name", "")).strip().lower():
                 print(d["udid"])
                 sys.exit(0)
     sys.exit("error: no available watch simulator matching name \"" + name_override + "\" found.")
 
-for runtime in sorted(devices, key=version, reverse=True):
-    if not re.search(r"watchOS-\d+-\d+", runtime):
-        continue
-    watches = [d for d in devices[runtime] if family + "-" in d.get("deviceTypeIdentifier", "")]
+for _, _, avail in watch_runtimes:
+    watches = [d for d in avail if family + "-" in str(d.get("deviceTypeIdentifier", ""))]
     if watches:
         # Newest model first, e.g. "Ultra-4" over "Ultra-3".
-        if family != "Apple-Watch":  # the default keeps its first-listed choice
-            watches.sort(key=lambda d: [int(n) for n in re.findall(r"-(\d+)-", d["deviceTypeIdentifier"])], reverse=True)
+        if family != "Apple-Watch":  # the default keeps its deterministic device_sort_key choice
+            watches.sort(
+                key=lambda d: (
+                    tuple(int(n) for n in re.findall(r"-(\d+)-", str(d.get("deviceTypeIdentifier", "")))),
+                    device_sort_key(d),
+                ),
+                reverse=True,
+            )
         print(watches[0]["udid"])
         break
 ' "$family" "$explicit_udid" "$explicit_name")
@@ -149,21 +216,65 @@ for runtime in sorted(devices, key=version, reverse=True):
 if [ -z "$udid" ]; then
     # No device on any watchOS runtime: create one from the newest runtime and
     # a device type of the requested family (the newest, with --ultra).
-    runtime=$(xcrun simctl list runtimes -j | python3 -c '
+    if ! runtimes_json=$(xcrun simctl list runtimes -j 2>"$simctl_err"); then
+        echo "error: \`xcrun simctl list runtimes -j\` failed:" >&2
+        cat "$simctl_err" >&2
+        exit 1
+    fi
+    runtime=$(printf '%s' "$runtimes_json" | python3 -c '
 import json, re, sys
-runtimes = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "watchOS" and r["isAvailable"]]
-if not runtimes:
+
+try:
+    runtimes = json.load(sys.stdin)["runtimes"]
+except (json.JSONDecodeError, KeyError, TypeError) as error:
+    sys.exit("error: could not parse runtimes list: " + str(error))
+
+watch_runtimes = [
+    r for r in runtimes
+    if isinstance(r, dict) and r.get("platform") == "watchOS" and r.get("isAvailable") and r.get("identifier")
+]
+if not watch_runtimes:
     sys.exit("error: no watchOS runtime is installed. Run: xcodebuild -downloadPlatform watchOS")
-runtimes.sort(key=lambda r: [int(x) for x in r["version"].split(".")], reverse=True)
-print(runtimes[0]["identifier"])
+
+def runtime_sort_key(r):
+    ver = str(r.get("version", ""))
+    nums = [int(n) for n in re.findall(r"\d+", ver)]
+    if not nums:
+        nums = [int(n) for n in re.findall(r"\d+", str(r.get("identifier", "")))]
+    padded = tuple(nums + [0] * max(0, 4 - len(nums))) if nums else ()
+    return (len(nums) > 0, padded, str(r.get("identifier", "")))
+
+watch_runtimes.sort(key=runtime_sort_key, reverse=True)
+print(watch_runtimes[0]["identifier"])
 ')
-    devicetype=$(xcrun simctl list devicetypes -j | python3 -c '
+    if ! devicetypes_json=$(xcrun simctl list devicetypes -j 2>"$simctl_err"); then
+        echo "error: \`xcrun simctl list devicetypes -j\` failed:" >&2
+        cat "$simctl_err" >&2
+        exit 1
+    fi
+    devicetype=$(printf '%s' "$devicetypes_json" | python3 -c '
 import json, re, sys
-types = [t for t in json.load(sys.stdin)["devicetypes"] if (sys.argv[1] + "-") in t["identifier"]]
+
+try:
+    devicetypes = json.load(sys.stdin)["devicetypes"]
+except (json.JSONDecodeError, KeyError, TypeError) as error:
+    sys.exit("error: could not parse device types list: " + str(error))
+
+family = sys.argv[1]
+types = [
+    t for t in devicetypes
+    if isinstance(t, dict) and (family + "-") in str(t.get("identifier", ""))
+]
 if not types:
-    sys.exit("error: no " + sys.argv[1] + " device types are installed.")
-if sys.argv[1] != "Apple-Watch":  # the default keeps its first-listed choice
-    types.sort(key=lambda t: [int(n) for n in re.findall(r"-(\d+)-", t["identifier"])], reverse=True)
+    sys.exit("error: no " + family + " device types are installed.")
+if family != "Apple-Watch":  # the default keeps its first-listed choice
+    types.sort(
+        key=lambda t: (
+            tuple(int(n) for n in re.findall(r"-(\d+)-", str(t.get("identifier", "")))),
+            str(t.get("identifier", "")),
+        ),
+        reverse=True,
+    )
 print(types[0]["identifier"])
 ' "$family")
     udid=$(xcrun simctl create "$name" "$devicetype" "$runtime")

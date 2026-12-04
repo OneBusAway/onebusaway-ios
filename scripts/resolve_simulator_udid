@@ -144,9 +144,12 @@ if [[ -n "$os_major" && ! "$os_major" =~ ^[0-9]+$ ]]; then
     exit 2
 fi
 
-if ! devices_json=$(xcrun simctl list devices available -j 2>&1); then
+simctl_err=$(mktemp)
+trap 'rm -f "$simctl_err"' EXIT
+
+if ! devices_json=$(xcrun simctl list -j devices 2>"$simctl_err"); then
     echo "error: \`xcrun simctl\` failed:" >&2
-    echo "$devices_json" >&2
+    cat "$simctl_err" >&2
     echo "If it reports a missing developer directory, point xcode-select at a full" >&2
     echo "Xcode install: sudo xcode-select -s /Applications/Xcode.app" >&2
     exit 1
@@ -159,76 +162,137 @@ import json, re, sys
 # report that as itself rather than letting a traceback reach the caller and be
 # mistaken for "no simulator installed".
 try:
-    devices = json.load(sys.stdin)["devices"]
+    payload = json.load(sys.stdin)
+    devices = payload["devices"]
+    if not isinstance(devices, dict):
+        raise TypeError("devices field is not a JSON object")
 except (json.JSONDecodeError, KeyError, TypeError) as error:
     sys.exit("error: could not parse the device list from "
-             "xcrun simctl list devices available -j: " + str(error))
+             "xcrun simctl list -j devices: " + str(error))
 
 kind = sys.argv[1]
 udid_override = sys.argv[2] if len(sys.argv) > 2 else ""
 name_override = sys.argv[3] if len(sys.argv) > 3 else ""
 os_major = sys.argv[4] if len(sys.argv) > 4 else ""
 
-def ios_version(runtime):
-    match = re.search(r"iOS-(\d+)-(\d+)", runtime)
-    return (int(match.group(1)), int(match.group(2))) if match else (0, 0)
+
+def is_device_available(device):
+    if not isinstance(device, dict):
+        return False
+    udid = device.get("udid")
+    if not isinstance(udid, str) or not udid.strip():
+        return False
+    if "isAvailable" in device:
+        val = device["isAvailable"]
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, str):
+            return val.strip().lower() in ("true", "yes", "1")
+        return bool(val)
+    avail = str(device.get("availability", "")).strip().lower()
+    if avail:
+        return avail in ("(available)", "available")
+    return "availabilityError" not in device
+
+
+def parse_ios_runtime(runtime):
+    """Returns (has_valid_version, version_tuple, runtime_str) or None if not iOS."""
+    if not isinstance(runtime, str):
+        return None
+    match = re.search(r"(?:^|\.)iOS(?:[-.\s]+(.*))?$", runtime, re.IGNORECASE)
+    if not match:
+        return None
+    suffix = (match.group(1) or "").strip()
+    nums = []
+    for part in re.split(r"[-.\s]+", suffix):
+        if not part:
+            continue
+        if part.isdigit():
+            nums.append(int(part))
+        else:
+            break
+    has_version = len(nums) > 0
+    padded = tuple(nums + [0] * max(0, 4 - len(nums))) if has_version else ()
+    return (has_version, padded, runtime)
+
+
+def device_sort_key(device):
+    return (
+        1 if device.get("state") == "Booted" else 0,
+        str(device.get("name", "")),
+        str(device.get("udid", "")),
+    )
+
+
+ios_runtimes = []
+for runtime, runtime_devices in devices.items():
+    parsed = parse_ios_runtime(runtime)
+    if parsed is None or not isinstance(runtime_devices, list):
+        continue
+    avail = [d for d in runtime_devices if is_device_available(d)]
+    if avail:
+        ios_runtimes.append((parsed, runtime, sorted(avail, key=device_sort_key, reverse=True)))
+
+# Sort deterministically: valid parsed runtime versions first, newest version first, then runtime string.
+ios_runtimes.sort(key=lambda item: item[0], reverse=True)
 
 if udid_override:
-    for runtime, runtime_devices in devices.items():
-        if not re.search(r"iOS-\d+-\d+", runtime):
-            continue
-        for d in runtime_devices:
-            if d.get("udid", "").lower() == udid_override.lower():
+    target = udid_override.strip().lower()
+    for _, _, avail in ios_runtimes:
+        for d in avail:
+            if d["udid"].strip().lower() == target:
                 print(d["udid"])
                 sys.exit(0)
     sys.exit("error: iOS simulator with UDID \"" + udid_override + "\" not found among available devices.")
 
 # --os keeps only the runtimes of that major version; without it, none is dropped.
 if os_major:
-    devices = {r: v for r, v in devices.items() if ios_version(r)[0] == int(os_major)}
+    major_int = int(os_major)
+    ios_runtimes = [
+        item for item in ios_runtimes
+        if item[0][0] and item[0][1][0] == major_int
+    ]
 
 if name_override:
-    sorted_runtimes = sorted([r for r in devices.keys() if re.search(r"iOS-\d+-\d+", r)], key=ios_version, reverse=True)
-    for r in sorted_runtimes:
-        for d in devices[r]:
-            if d.get("name", "").strip().lower() == name_override.strip().lower():
+    wanted = name_override.strip().lower()
+    for _, _, avail in ios_runtimes:
+        for d in avail:
+            if str(d.get("name", "")).strip().lower() == wanted:
                 print(d["udid"])
                 sys.exit(0)
-    for r in sorted_runtimes:
-        for d in devices[r]:
-            if name_override.strip().lower() in d.get("name", "").strip().lower():
+    for _, _, avail in ios_runtimes:
+        for d in avail:
+            if wanted in str(d.get("name", "")).strip().lower():
                 print(d["udid"])
                 sys.exit(0)
     sys.exit("error: no available iOS simulator matching name \"" + name_override + "\" found.")
 
-for runtime in sorted(devices, key=ios_version, reverse=True):
-    if not re.search(r"iOS-\d+-\d+", runtime):
-        continue
+for _, _, avail in ios_runtimes:
     if kind == "duo":
-        duos = [d["udid"] for d in devices[runtime]
-                if d.get("deviceTypeIdentifier", "").endswith(".iPhone-Duo")]
+        duos = [d for d in avail
+                if str(d.get("deviceTypeIdentifier", "")).endswith(".iPhone-Duo")]
         if duos:
-            print(duos[0])
+            print(duos[0]["udid"])
             break
         continue
     if kind == "ipad":
-        ipads = [d["udid"] for d in devices[runtime]
-                 if ".iPad" in d.get("deviceTypeIdentifier", "")]
-        pros = [d["udid"] for d in devices[runtime]
-                if ".iPad-Pro-" in d.get("deviceTypeIdentifier", "")]
+        ipads = [d for d in avail
+                 if ".iPad" in str(d.get("deviceTypeIdentifier", ""))]
+        pros = [d for d in avail
+                if ".iPad-Pro-" in str(d.get("deviceTypeIdentifier", ""))]
         if pros or ipads:
-            print((pros or ipads)[0])
+            print((pros or ipads)[0]["udid"])
             break
         continue
     if kind == "pro":
         # Highest model number wins: "iPhone-18-Pro" over "iPhone-17-Pro".
-        pros = [(int(match.group(1)), d["udid"]) for d in devices[runtime]
-                if (match := re.search(r"iPhone-(\d+)-Pro$", d.get("deviceTypeIdentifier", "")))]
+        pros = [((int(match.group(1)),) + device_sort_key(d), d["udid"]) for d in avail
+                if (match := re.search(r"iPhone-(\d+)-Pro$", str(d.get("deviceTypeIdentifier", ""))))]
         if pros:
             print(max(pros)[1])
             break
         continue
-    phones = [d for d in devices[runtime] if d["name"].startswith("iPhone")]
+    phones = [d for d in avail if str(d.get("name", "")).startswith("iPhone")]
     if phones:
         print(phones[0]["udid"])
         break
