@@ -1138,8 +1138,7 @@ class MapViewController: UIViewController,
 
     public func dismissModalController(_ controller: UIViewController) {
         // Check if it's the map item controller
-        if controller == semiModalMapItemController?.contentViewController,
-           let panel = semiModalMapItemController {
+        if controller == semiModalMapItemController?.contentViewController {
             // Only deselect user-dropped pin annotations — other annotation types
             // (stops, bookmarks) manage their own selection state.
             mapRegionManager.mapView.selectedAnnotations.forEach { annotation in
@@ -1152,7 +1151,6 @@ class MapViewController: UIViewController,
         }
         // Check if it's the semi modal panel
         else if controller == semiModalPanel?.contentViewController {
-            mapRegionManager.cancelSearch()
             dismissExistingSemiModalPanel(animated: true)
         }
         else {
@@ -1177,6 +1175,13 @@ class MapViewController: UIViewController,
     /// - Parameter animated: Whether to animate the dismissal. Use `false` for immediate replacement,
     ///   `true` for user-initiated actions.
     func dismissExistingSemiModalPanel(animated: Bool = false) {
+        // A new search may have published its result before replacing this panel.
+        if let routeController = semiModalPanel?.contentViewController as? RouteStopsViewController,
+           let activeRoute = mapRegionManager.searchResponse?.results.first as? StopsForRoute,
+           routeController.stopsForRoute === activeRoute {
+            mapRegionManager.cancelSearch()
+        }
+
         dismissSemiModalPanel(semiModalPanel, animated: animated) {
             semiModalPanel = nil
         }

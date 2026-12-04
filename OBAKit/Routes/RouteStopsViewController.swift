@@ -22,7 +22,7 @@ class RouteStopsViewController: VisualEffectViewController,
     let application: Application
 
     weak var delegate: ModalDelegate?
-    private let stopsForRoute: StopsForRoute
+    let stopsForRoute: StopsForRoute
 
     private let titleView = FloatingPanelTitleView.autolayoutNew()
     private let listView = OBAListView()

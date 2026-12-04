@@ -69,6 +69,26 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         return try #require(application.regionsService.currentRegion)
     }
 
+    private func showRouteSearch(on controller: MapViewController) async throws -> FloatingPanelController {
+        let result = try Fixtures.loadRESTAPIPayload(type: StopsForRoute.self, fileName: "stops_for_route_1_44.json")
+        let request = SearchRequest(query: "44", type: .route)
+        controller.mapRegionManager.searchResponse = SearchResponse(request: request, results: [result], boundingRegion: nil, error: nil)
+
+        // The search callback presents the route panel in a main-actor task.
+        for _ in 0..<40 {
+            if let panel = controller.semiModalPanel,
+               let routeController = panel.contentViewController as? RouteStopsViewController,
+               routeController.stopsForRoute === result {
+                return panel
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let panel = try #require(controller.semiModalPanel)
+        let routeController = try #require(panel.contentViewController as? RouteStopsViewController)
+        try #require(routeController.stopsForRoute === result)
+        return panel
+    }
+
     @Test func `Dismissing semiModalPanel clears panel reference and rider activity state`() throws {
         let (controller, window) = makeHostedMapController()
         defer { window.isHidden = true }
@@ -88,19 +108,50 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         #expect(!controller.hasSemiModalPanelPresented)
     }
 
-    @Test func `Presenting map item controller dismisses an active semiModalPanel`() throws {
+    @Test func `Presenting a map item dismisses the route panel and clears its search`() async throws {
         let (controller, window) = makeHostedMapController()
         defer { window.isHidden = true }
 
-        controller.showSemiModalPanel(childController: UIViewController())
-        let initialPanel = try #require(controller.semiModalPanel)
+        let initialPanel = try await showRouteSearch(on: controller)
+        try #require(controller.mapRegionManager.searchResponse != nil)
 
         controller.displayMapItemController(makeMapItem())
 
         #expect(controller.semiModalPanel == nil)
+        #expect(controller.mapRegionManager.searchResponse == nil)
         #expect(initialPanel.state == .hidden)
         #expect(controller.semiModalMapItemController != nil)
         #expect(controller.isShowingRiderActivityPanel)
+    }
+
+    @Test func `Replacing the route panel preserves the new place search`() async throws {
+        let (controller, window) = makeHostedMapController()
+        defer { window.isHidden = true }
+
+        _ = try await showRouteSearch(on: controller)
+        let mapItem = makeMapItem()
+        let request = SearchRequest(query: "Pike Place Market", type: .address)
+        let response = SearchResponse(request: request, results: [mapItem], boundingRegion: nil, error: nil)
+        controller.mapRegionManager.searchResponse = response
+
+        // Exercise panel replacement before the manager clears the place search on the next run loop.
+        controller.displayMapItemController(mapItem)
+
+        #expect(controller.semiModalPanel == nil)
+        #expect(controller.mapRegionManager.searchResponse === response)
+    }
+
+    @Test func `Replacing the route panel preserves a newer route search`() async throws {
+        let (controller, window) = makeHostedMapController()
+        defer { window.isHidden = true }
+
+        let firstPanel = try await showRouteSearch(on: controller)
+        let secondPanel = try await showRouteSearch(on: controller)
+        let routeController = try #require(secondPanel.contentViewController as? RouteStopsViewController)
+        let activeRoute = controller.mapRegionManager.searchResponse?.results.first as? StopsForRoute
+
+        #expect(firstPanel.state == .hidden)
+        #expect(activeRoute === routeController.stopsForRoute)
     }
 
     @Test func `Presenting semiModalPanel dismisses an active map item controller`() throws {
@@ -118,7 +169,7 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         #expect(controller.isShowingRiderActivityPanel)
     }
 
-    @Test func `Showing trip planner dismisses lingering semiModalPanel without moving planner to tip`() async throws {
+    @Test func `Showing the trip planner dismisses the route panel and clears its search`() async throws {
         let region = try await ensureCurrentRegionLoaded()
         try #require(region.supportsOTP)
         try #require(application.userDataStore.isTripPlanningEnabled(for: region))
@@ -129,16 +180,15 @@ final class MapViewControllerSemiModalTests: OBATestCase {
             window.isHidden = true
         }
 
-        controller.showSemiModalPanel(childController: UIViewController())
-        let initialPanel = try #require(controller.semiModalPanel)
+        let initialPanel = try await showRouteSearch(on: controller)
 
         controller.showTripPlanner(destination: makeMapItem())
 
         let plannerPanel = try #require(controller.semiModalTripPlannerController)
         #expect(controller.semiModalPanel == nil)
         #expect(controller.semiModalMapItemController == nil)
+        #expect(controller.mapRegionManager.searchResponse == nil)
         #expect(initialPanel.state == .hidden)
-        #expect(plannerPanel.state != .tip)
         #expect(plannerPanel.state != .hidden)
     }
 
@@ -165,7 +215,6 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         #expect(controller.semiModalMapItemController == nil)
         #expect(controller.semiModalPanel == nil)
         #expect(itemPanel.state == .hidden)
-        #expect(plannerPanel.state != .tip)
         #expect(plannerPanel.state != .hidden)
     }
 }
