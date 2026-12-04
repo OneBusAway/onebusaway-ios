@@ -72,6 +72,7 @@ RUN_DOCC=true
 RUN_PROJECT=true
 RUN_TARGETS=true
 REQUIRE_CLEAN=false
+INSTALL_HOOK=false
 
 display_usage() {
   cat <<EOF
@@ -94,6 +95,7 @@ Options:
   --skip-docc           Skip DocC catalog check
   --skip-project        Skip project generation check
   --require-clean       Fail if git working copy has uncommitted changes (honored in all modes)
+  --install-hook        Install .git/hooks/pre-push for boundary & target checks (scans working tree)
   -h, --help            Show this help message
 EOF
 }
@@ -176,6 +178,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --require-clean)
       REQUIRE_CLEAN=true
+      shift
+      ;;
+    --install-hook)
+      INSTALL_HOOK=true
       shift
       ;;
     -h|--help)
@@ -655,7 +661,62 @@ require_clean_tree() {
   fi
 }
 
+install_pre_push_hook() {
+  local hooks_dir
+  if ! hooks_dir="$(git rev-parse --git-path hooks 2>/dev/null)"; then
+    log_error "Failed to locate git hooks directory. Run inside a git repository."
+    exit 1
+  fi
+
+  mkdir -p "$hooks_dir"
+  local hook_path="${hooks_dir}/pre-push"
+  local marker="# Managed by scripts/pre_pr_check --install-hook"
+
+  if [ -e "$hook_path" ] && ! grep -qF "$marker" "$hook_path" 2>/dev/null; then
+    local backup_path="${hook_path}.backup.$(date +%Y%m%d%H%M%S)"
+    cp "$hook_path" "$backup_path"
+    log_warn "Backed up existing pre-push hook to ${backup_path}"
+  fi
+
+  cat > "$hook_path" <<'EOF'
+#!/usr/bin/env bash
+# Managed by scripts/pre_pr_check --install-hook
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+if [ -z "$REPO_ROOT" ] || [ ! -x "$REPO_ROOT/scripts/pre_pr_check" ]; then
+  exit 0
+fi
+
+# Skip checks on branch-delete-only pushes (all-zero local SHA)
+has_non_delete=false
+has_stdin=false
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+  has_stdin=true
+  if [ "$local_sha" != "0000000000000000000000000000000000000000" ]; then
+    has_non_delete=true
+    break
+  fi
+done
+
+if [ "$has_stdin" = true ] && [ "$has_non_delete" = false ]; then
+  exit 0
+fi
+
+exec "$REPO_ROOT/scripts/pre_pr_check" --skip-lint --skip-localizations --skip-docc --skip-project
+EOF
+
+  chmod +x "$hook_path"
+  log_success "Installed executable pre-push hook at ${hook_path}"
+  echo "It runs 'scripts/pre_pr_check --skip-lint --skip-localizations --skip-docc --skip-project' (boundaries + target checks) before pushing."
+}
+
 main() {
+  if [ "$INSTALL_HOOK" = true ]; then
+    install_pre_push_hook
+    exit 0
+  fi
+
   # Fail fast on a dirty tree instead of after the slow generation matrix
   if [ "$REQUIRE_CLEAN" = true ]; then
     require_clean_tree
