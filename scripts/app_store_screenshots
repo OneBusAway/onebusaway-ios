@@ -8,7 +8,7 @@
 #   compose  caption + background, at the App Store size
 #
 # Usage:
-#   scripts/app_store_screenshots [all|capture|export|frame|compose] [--duo|--watch|--all-sets] [--size WxH] [--only test05Alarm]
+#   scripts/app_store_screenshots [all|capture|export|frame|compose] [--duo|--watch|--all-sets] [--size WxH] [--only test05Alarm] [--watch-state offline|empty|route] [--direction-key ROUTE:DIR] [--offline] [--empty-arrivals]
 #
 # Run from the repo root after scripts/generate_project. Output goes to
 # build/app-store-screenshots/{raw,framed,slides}. --size defaults to 1206x2622
@@ -41,6 +41,8 @@ only=""
 duo=0
 watch=0
 all_sets=0
+watch_state=""
+direction_key=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         all|capture|export|frame|compose) step="$1" ;;
@@ -49,10 +51,26 @@ while [[ $# -gt 0 ]]; do
         --all-sets) all_sets=1 ;;
         --size) size="$2"; shift ;;
         --only) only="$2"; shift ;;
+        --watch-state) watch_state="$2"; shift ;;
+        --direction-key) direction_key="$2"; shift ;;
+        --offline) watch=1; watch_state="offline" ;;
+        --empty-arrivals) watch=1; watch_state="empty" ;;
         *) echo "error: unknown argument: $1" >&2; exit 2 ;;
     esac
     shift
 done
+
+if [[ -n "$watch_state" ]]; then
+    case "$watch_state" in
+        offline|empty|empty_arrivals|route|route_direction) ;;
+        *) echo "error: unknown --watch-state '$watch_state' (expected offline, empty, or route)" >&2; exit 2 ;;
+    esac
+fi
+
+if [[ ( -n "$watch_state" || -n "$direction_key" ) && "$watch" == 0 ]]; then
+    echo "error: --watch-state and --direction-key require --watch" >&2
+    exit 2
+fi
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 out="$repo/build/app-store-screenshots"
@@ -61,8 +79,8 @@ bundle_id="org.onebusaway.iphone"
 suite="OBAKitUITests/AppStoreScreenshotUITests"
 
 if [[ "$all_sets" == 1 ]]; then
-    if [[ "$duo" == 1 || "$watch" == 1 || -n "$size" || -n "$only" || -n "${SCREENSHOT_UDID:-}" ]]; then
-        echo "error: --all-sets takes a step only; run one set for --duo, --watch, --size, --only or SCREENSHOT_UDID" >&2
+    if [[ "$duo" == 1 || "$watch" == 1 || -n "$size" || -n "$only" || -n "${SCREENSHOT_UDID:-}" || -n "$watch_state" || -n "$direction_key" ]]; then
+        echo "error: --all-sets takes a step only; run one set for --duo, --watch, --size, --only, --watch-state, --direction-key or SCREENSHOT_UDID" >&2
         exit 2
     fi
     # A set that fails stops the run: each already warns and carries on past
@@ -85,7 +103,7 @@ if [[ "$watch" == 1 ]]; then
         echo "The watch set has no $step step: its captures are the slides."
         exit 0
     fi
-    if [[ -n "$only" ]] && ! python3 -c 'import json, sys; sys.exit(sys.argv[2] not in [s["name"] for s in json.load(open(sys.argv[1]))["slides"]])' \
+    if [[ -n "$only" && -z "$watch_state" && -z "$direction_key" ]] && ! python3 -c 'import json, sys; sys.exit(sys.argv[2] not in [s["name"] for s in json.load(open(sys.argv[1]))["slides"]])' \
             "$repo/docs/app-store/watch-screenshots.json" "$only"; then
         echo "error: no watch slide named $only (see docs/app-store/watch-screenshots.json)" >&2
         exit 2
@@ -101,6 +119,22 @@ if [[ "$watch" == 1 ]]; then
     xcrun simctl install "$udid" "$app"
     # Nearby needs location; granted up front so no alert covers a capture.
     xcrun simctl privacy "$udid" grant location "$watch_bundle_id"
+    if [[ -n "$watch_state" || -n "$direction_key" ]]; then
+        mkdir -p "$out/watch"
+        slide_name="${only:-${watch_state:-direction}}"
+        launch_env=()
+        [[ -n "$watch_state" ]] && launch_env+=("SIMCTL_CHILD_TEST_SCREENSHOT_STATE=$watch_state")
+        if [[ -n "$direction_key" ]]; then
+            launch_env+=("SIMCTL_CHILD_TEST_SCREENSHOT_DIRECTION_KEY=$direction_key")
+            [[ -n "$watch_state" ]] || launch_env+=("SIMCTL_CHILD_TEST_SCREENSHOT_TAB=nearby")
+        fi
+        env "${launch_env[@]}" xcrun simctl launch --terminate-running-process "$udid" "$watch_bundle_id"
+        sleep "${WATCH_SCREENSHOT_SETTLE:-4}"
+        target="$out/watch/$slide_name.png"
+        xcrun simctl io "$udid" screenshot "$target"
+        echo "$target"
+        exit 0
+    fi
     [[ -n "$only" ]] || rm -rf "$out/watch"
     python3 "$repo/scripts/app_store/capture_watch_screenshots.py" "$udid" "$watch_bundle_id" "$out/watch" ${only:+--only "$only"}
     exit 0
