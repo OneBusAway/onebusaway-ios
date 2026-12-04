@@ -128,7 +128,12 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         let (controller, window) = makeHostedMapController()
         defer { window.isHidden = true }
 
-        _ = try await showRouteSearch(on: controller)
+        let initialPanel = try await showRouteSearch(on: controller)
+        let routeController = try #require(initialPanel.contentViewController as? RouteStopsViewController)
+        let routeStops = routeController.stopsForRoute
+        let routePolylines = routeStops.polylines
+        let routeStopAnnotations = routeStops.stops ?? []
+
         let mapItem = makeMapItem()
         let request = SearchRequest(query: "Pike Place Market", type: .address)
         let response = SearchResponse(request: request, results: [mapItem], boundingRegion: nil, error: nil)
@@ -137,8 +142,12 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         // Exercise panel replacement before the manager clears the place search on the next run loop.
         controller.displayMapItemController(mapItem)
 
+        let mapView = controller.mapRegionManager.mapView
         #expect(controller.semiModalPanel == nil)
         #expect(controller.mapRegionManager.searchResponse === response)
+        #expect(mapView.annotations.contains { $0 === mapItem.placemark })
+        #expect(!mapView.overlays.contains(where: { overlay in routePolylines.contains { $0 === overlay } }))
+        #expect(!mapView.annotations.contains(where: { annotation in routeStopAnnotations.contains { $0 === annotation } }))
     }
 
     @Test func `Replacing the route panel preserves a newer route search`() async throws {

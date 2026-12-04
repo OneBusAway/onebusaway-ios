@@ -1176,10 +1176,27 @@ class MapViewController: UIViewController,
     ///   `true` for user-initiated actions.
     func dismissExistingSemiModalPanel(animated: Bool = false) {
         // A new search may have published its result before replacing this panel.
-        if let routeController = semiModalPanel?.contentViewController as? RouteStopsViewController,
-           let activeRoute = mapRegionManager.searchResponse?.results.first as? StopsForRoute,
-           routeController.stopsForRoute === activeRoute {
-            mapRegionManager.cancelSearch()
+        if let routeController = semiModalPanel?.contentViewController as? RouteStopsViewController {
+            let routeStops = routeController.stopsForRoute
+            let activeRoute = mapRegionManager.searchResponse?.results.first as? StopsForRoute
+
+            if routeStops === activeRoute {
+                // No newer search has replaced this route; use the full cleanup
+                // (`cancelSearch` clears `searchResponse`, reloads stop
+                // annotations, and notifies map layers).
+                mapRegionManager.cancelSearch()
+            } else {
+                // Do not call `cancelSearch()` here: `searchResponse` may now
+                // hold a newer place search (or already be cleared on the next
+                // run loop), and `cancelSearch()` would erase that result. But
+                // `displaySearchResult(mapItem:)` does not remove this route's
+                // overlays, and route mode removed
+                // its stop annotations when it appeared. Remove only route-owned
+                // content while preserving the newly presented search.
+                let mapView = mapRegionManager.mapView
+                mapView.removeOverlays(routeStops.polylines)
+                mapView.removeAnnotations(routeStops.stops ?? [])
+            }
         }
 
         dismissSemiModalPanel(semiModalPanel, animated: animated) {
