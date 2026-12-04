@@ -69,7 +69,8 @@ public struct CountdownView: View {
                 Text(.currentDate, format: style)
             }
         } else {
-            Text(minutes == 0 ? OBALoc("stop_page.countdown.now", value: "NOW", comment: "Shown in place of the minutes countdown when the vehicle is departing now") : Formatters.shortMinutesText(minutes))
+            let now = OBALoc("stop_page.countdown.now", value: "NOW", comment: "Shown in place of the minutes countdown when the vehicle is departing now")
+            Text(minutes == 0 ? Formatters.isolateRTLString(now, locale: .autoupdatingCurrent) : Formatters.shortMinutesText(minutes))
         }
     }
 }

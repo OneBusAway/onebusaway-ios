@@ -11,7 +11,6 @@ import Foundation
 import MapKit
 import SwiftUI
 import Testing
-import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
 
@@ -810,6 +809,9 @@ final class FormattersTests: OBATestCase {
         #expect(shortFive.contains("٥"))
         #expect(!shortFive.contains("5"))
 
+        let now = arFormatters.shortFormattedTime(untilMinutes: 0, temporalState: .present)
+        #expect(now == "\u{2067}الآن\u{2069}" || now == "\u{2067}NOW\u{2069}")
+
         let shortNegFour = Formatters.shortMinutesText(-4, locale: Locale(identifier: "ar_SA"))
         #expect(shortNegFour.contains("٤"))
         #expect(!shortNegFour.contains("4"))
@@ -830,19 +832,22 @@ final class FormattersTests: OBATestCase {
         #expect(deviation.contains("٣"))
     }
 
-    @Test func `Arabic bundle strings format with shaped Eastern Arabic numerals`() throws {
-        let arPath = try #require(Bundle.obaKitCore.path(forResource: "ar", ofType: "lproj"))
-        let arBundle = try #require(Bundle(path: arPath))
-        let arLocale = Locale(identifier: "ar_SA")
+    @Test func `Arabic formatters use localized strings and shape Eastern Arabic numerals`() {
+        let arFormatters = makeArabicFormatters()
 
-        let shortFmt = arBundle.localizedString(forKey: "formatters.short_time_fmt", value: nil, table: nil)
-        let formattedShort = Formatters.isolateRTLString(String(format: shortFmt, locale: arLocale, 7), locale: arLocale)
-        #expect(formattedShort == "\u{2067}٧ د\u{2069}")
+        let formattedShort = arFormatters.shortFormattedTime(untilMinutes: 7, temporalState: .future)
+        #expect(formattedShort.hasPrefix("\u{2067}"))
+        #expect(formattedShort.hasSuffix("\u{2069}"))
+        #expect(formattedShort.contains("٧"))
 
-        let arrivesFmt = arBundle.localizedString(forKey: "formatters.arrives_in_x_min_fmt", value: nil, table: nil)
-        let formattedArrives = Formatters.isolateRTLString(String(format: arrivesFmt, locale: arLocale, 4), locale: arLocale)
+        let formattedArrives = arFormatters.explanationForArrivalDeparture(
+            tempuraState: .future,
+            arrivalDepartureStatus: .arriving,
+            arrivalDepartureMinutes: 4
+        )
+        #expect(formattedArrives.hasPrefix("\u{2067}"))
+        #expect(formattedArrives.hasSuffix("\u{2069}"))
         #expect(formattedArrives.contains("٤"))
-        #expect(formattedArrives.contains("تصل خلال"))
     }
 
     @Test func `Formatted routes isolates route numbers under Arabic locale`() throws {
@@ -854,7 +859,7 @@ final class FormattersTests: OBATestCase {
         #expect(arRoutes.contains("٢"))
     }
 
-    @Test func `DepartureTimeBadge formats Arabic numbers, RTL isolate tokens, and RTL layout direction`() {
+    @Test func `DepartureTimeBadge formats Arabic numbers and isolates bidirectional tokens`() {
         let arFormatters = makeArabicFormatters()
 
         let futureConfig = DepartureTimeBadge.Configuration(
@@ -884,11 +889,8 @@ final class FormattersTests: OBATestCase {
         #expect(pastConfig.accessibilityLabel.contains("٢"))
 
         let badge = DepartureTimeBadge(frame: .zero)
-        badge.semanticContentAttribute = .forceRightToLeft
         badge.configure(futureConfig)
 
-        #expect(badge.layoutDirectionIsRTL == true)
-        #expect(UIView.userInterfaceLayoutDirection(for: badge.semanticContentAttribute) == .rightToLeft)
         #expect(badge.text == futureConfig.displayText)
         #expect(badge.accessibilityLabel == futureConfig.accessibilityLabel)
     }

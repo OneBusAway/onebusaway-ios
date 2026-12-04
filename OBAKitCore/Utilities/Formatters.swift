@@ -78,6 +78,11 @@ public class Formatters: NSObject {
         return "\u{2067}\(text)\u{2069}"
     }
 
+    /// Applies RTL isolation using this formatter's locale.
+    public func isolateRTLString(_ text: String) -> String {
+        Self.isolateRTLString(text, locale: locale)
+    }
+
     /// Passes `locale` to `String(format:)` only for RTL locales so Arabic numerals shape
     /// while LTR `%d` counts keep ungrouped digits (e.g. `Arrived 12345 min ago`).
     private static func formattingLocale(for locale: Locale) -> Locale? {
@@ -832,6 +837,7 @@ public class Formatters: NSObject {
 
         if routeNames.count > limit {
             let fmt = OBALoc("formatters.routes_label_plus_more_fmt", value: "Routes: %@, + %d more", comment: "A format string used to denote the overflowing list of routes served by this stop. e.g. 'Routes: 10, 12, 49, + 3 more")
+            // Route short names are identifiers; keep their Latin digits while localizing the overflow count.
             let shortList = isolateBidirectionalSegment(routeNames.prefix(limit).joined(separator: ", "), locale: locale)
             let overflowCount = routeNames.count - limit
             return isolateRTLString(String(format: fmt, locale: formattingLocale(for: locale), shortList, overflowCount), locale: locale)
