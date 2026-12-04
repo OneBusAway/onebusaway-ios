@@ -933,8 +933,11 @@ struct MapPanelRootView: View {
 
     /// The search display to draw. A stop sheet opened over a drawn route takes
     /// the map, as it does over a trip, and draws its own routes in place of it.
+    /// Only while the ambient stops show, though: they draw the open stop's pin,
+    /// so with the stops layer off or the map zoomed out the route's own pins
+    /// stay, and the open stop keeps one.
     private var drawnSearchDisplay: MapSearchDisplayModel.Display {
-        if stopTakesMap, case .route = searchDisplay.display { return .none }
+        if stopTakesMap, showsAmbientStops, case .route = searchDisplay.display { return .none }
         return searchDisplay.display
     }
 
