@@ -385,7 +385,7 @@ final class StopDeparturesBuilderTests: OBATestCase {
 
     @Test func `Changing the mode collapses the open route, saves the choice and re-sorts`() {
         let viewModel = makeViewModel()
-        state.expandedGroupID = "1_100"
+        state.expandedGroupID = StopPageListBuilder.groupID(routeID: "1_100", headsign: "Downtown")
         #expect(viewModel.stopPreferences.sortType == .time)
 
         sections(viewModel).onChangeMode(.route)
@@ -397,14 +397,16 @@ final class StopDeparturesBuilderTests: OBATestCase {
 
     @Test func `Tapping a route opens it, another route switches, and the open route closes`() {
         let list = sections(makeViewModel())
+        let downtown = StopPageListBuilder.groupID(routeID: "1_100", headsign: "Downtown")
+        let northgate = StopPageListBuilder.groupID(routeID: "1_100", headsign: "Northgate")
 
-        list.onToggleGroup("1_100")
-        #expect(state.expandedGroupID == "1_100")
+        list.onToggleGroup(downtown)
+        #expect(state.expandedGroupID == downtown)
 
-        list.onToggleGroup("1_200")
-        #expect(state.expandedGroupID == "1_200")
+        list.onToggleGroup(northgate)
+        #expect(state.expandedGroupID == northgate)
 
-        list.onToggleGroup("1_200")
+        list.onToggleGroup(northgate)
         #expect(state.expandedGroupID == nil)
     }
 
