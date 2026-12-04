@@ -278,6 +278,26 @@ final class StopFocusMapDisplayModelTests {
         #expect(model.openStop == nil)
     }
 
+    /// #2119: the stop the sheet already knows is pinned before its arrivals load.
+    @Test func `The open stop is published at once when the sheet already knows it`() throws {
+        let model = makeModel()
+        let stop = try #require(try StopArrivalsFixture.upcoming().stop)
+        model.show(focus: StopMapFocus(), owner: Self.stop, stop: stop)
+        #expect(model.openStop?.id == stop.id)
+
+        model.clearIfOwnerAbsent(from: [.home])
+        #expect(model.openStop == nil)
+    }
+
+    @Test func `The open stop stays pinned when its arrivals fail to load`() throws {
+        let model = makeModel()
+        let stop = try #require(try StopArrivalsFixture.upcoming().stop)
+        model.show(focus: StopMapFocus(), owner: Self.stop, stop: stop)
+
+        model.apply(arrivals: nil, isListFiltered: false, preferences: StopPreferences(), owner: Self.stop)
+        #expect(model.openStop?.id == stop.id)
+    }
+
     // MARK: - Ambient stops
 
     @Test func `A drawn route or an open trip hides the ambient stops`() {

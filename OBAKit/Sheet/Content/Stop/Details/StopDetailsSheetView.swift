@@ -34,14 +34,15 @@ import ActivityKit
 /// Closures rather than the display model itself, so the factory decides which
 /// sheet route owns the drawing and the sheet doesn't need to know.
 struct StopSheetMapLink {
-    let show: (StopMapFocus) -> Void
+    /// The stop is the one the sheet already knows, if any.
+    let show: (StopMapFocus, Stop?) -> Void
     /// `serverClock` is the arrivals response's, for estimating where its vehicles are now.
     let apply: (
         _ arrivals: StopArrivals?, _ isListFiltered: Bool, _ preferences: StopPreferences, _ serverClock: ServerClockSample?
     ) -> Void
 
     /// For a sheet over no map. Its chips render plain; see `StopMapFocus`.
-    static let none = StopSheetMapLink(show: { _ in }, apply: { _, _, _, _ in })
+    static let none = StopSheetMapLink(show: { _, _ in }, apply: { _, _, _, _ in })
 }
 
 struct StopDetailsSheetRootView: View {
@@ -258,7 +259,7 @@ struct StopDetailsSheetView: View {
             )
             .onReceive(viewModel.$stop.compactMap { $0 }, perform: publishUserActivity(for:))
             .onReceive(viewModel.$stopArrivals.compactMap { $0 }) { _ in signalFirstLoad() }
-            .onAppear { mapLink.show(mapFocus) }
+            .onAppear { mapLink.show(mapFocus, viewModel.stop) }
             // The emitted values, never `viewModel`'s properties read back:
             // `@Published` emits in `willSet`, so those still hold the old ones.
             .onReceive(
