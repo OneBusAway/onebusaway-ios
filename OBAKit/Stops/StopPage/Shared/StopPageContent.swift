@@ -31,10 +31,10 @@ struct StopPageContent {
     /// collapsed.
     let departures: [ArrivalDeparture]
     let departureIDs: Set<String>
-    let routeIDs: Set<RouteID>
 
     let isGrouped: Bool
     let routeGroups: [StopPageListBuilder.RouteGroup<ArrivalDeparture>]
+    let routeGroupIDs: Set<String>
     let listIsEmpty: Bool
 
     let hasLoadedArrivals: Bool
@@ -102,12 +102,12 @@ struct StopPageContent {
         self.routeVisibleDepartures = routeVisible
         self.departures = departures
         self.departureIDs = Set(departures.map(\.id))
-        self.routeIDs = Set(departures.map(\.routeID))
 
         let isGrouped = preferences.sortType == .route
         let routeGroups = isGrouped ? StopPageListBuilder.routeGroups(departures) : []
         self.isGrouped = isGrouped
         self.routeGroups = routeGroups
+        self.routeGroupIDs = Set(routeGroups.map(\.id))
 
         // Grouped mode drops past departures, so it can have nothing to render
         // while `departures` is non-empty (the last bus of the evening has

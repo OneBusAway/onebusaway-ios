@@ -46,7 +46,7 @@ struct StopDeparturesSections: View {
     let isLoading: Bool
 
     let pastCollapsed: Bool
-    let expandedRouteID: RouteID?
+    let expandedGroupID: String?
 
     /// Trip ID of the rider's inbound transfer trip, when this stop was opened
     /// as a transfer destination. Matching departure rows receive a highlight.
@@ -67,7 +67,7 @@ struct StopDeparturesSections: View {
     let onSelectOnDemandService: (OnDemandService) -> Void
     let onChangeMode: (StopSort) -> Void
     let onTogglePast: () -> Void
-    let onToggleRoute: (RouteID) -> Void
+    let onToggleGroup: (String) -> Void
     let onSelectDeparture: (ArrivalDeparture) -> Void
     let onAlarmToggle: (ArrivalDeparture) -> Void
     let onRetry: () -> Void
@@ -258,14 +258,14 @@ struct StopDeparturesSections: View {
         } else {
             GroupedListView(
                 groups: content.routeGroups,
-                expandedRouteID: expandedRouteID,
+                expandedGroupID: expandedGroupID,
                 highlightedTripID: highlightedTripID,
                 statusProvider: statusProvider,
                 alarmLookup: alarmLookup,
                 alarmLeadTime: alarmLeadTime,
                 canAlarm: canAlarm,
                 actionsProvider: actionsProvider,
-                onToggleRoute: onToggleRoute,
+                onToggleGroup: onToggleGroup,
                 onSelectDeparture: onSelectDeparture,
                 onAlarmToggle: onAlarmToggle
             )

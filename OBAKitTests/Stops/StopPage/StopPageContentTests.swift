@@ -69,7 +69,7 @@ final class StopPageContentTests: OBATestCase {
     @Test func `Unfiltered content keeps every route`() throws {
         let content = makeContent(allDepartures: try departures())
         #expect(content.departures.count == 3)
-        #expect(content.routeIDs == ["route_1", "route_2"])
+        #expect(Set(content.departures.map(\.routeID)) == ["route_1", "route_2"])
     }
 
     @Test func `Filtering drops hidden routes only when the filter is on`() throws {
@@ -77,7 +77,7 @@ final class StopPageContentTests: OBATestCase {
 
         let filtered = makeContent(allDepartures: try departures(), preferences: prefs, isListFiltered: true)
         #expect(filtered.departures.count == 1)
-        #expect(filtered.routeIDs == ["route_1"])
+        #expect(Set(filtered.departures.map(\.routeID)) == ["route_1"])
 
         let unfiltered = makeContent(allDepartures: try departures(), preferences: prefs, isListFiltered: false)
         #expect(unfiltered.departures.count == 3)

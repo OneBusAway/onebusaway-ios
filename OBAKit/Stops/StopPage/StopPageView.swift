@@ -171,7 +171,7 @@ struct StopPageView: View {
     /// VoiceOver on invalidates the body instead of waiting for an incidental one.
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
-    @State private var expandedRouteID: RouteID?
+    @State private var expandedGroupID: String?
     /// Set when the user explicitly dismisses the donation card, so it disappears
     /// immediately instead of waiting for the next view-model refresh to re-read
     /// `shouldRequestDonations`.
@@ -266,16 +266,16 @@ struct StopPageView: View {
             transientToast: viewModel.transientToast
         )
         // Reconcile the open route card against the live feed: when a refresh
-        // drops the expanded route from the list, clear the stale expansion.
-        .onChange(of: content.routeIDs) { _, ids in
-            if let rid = expandedRouteID, !ids.contains(rid) { expandedRouteID = nil }
+        // drops the expanded card from the list, clear the stale expansion.
+        .onChange(of: content.routeGroupIDs) { _, ids in
+            if let rid = expandedGroupID, !ids.contains(rid) { expandedGroupID = nil }
         }
         // A custom rotor so a VoiceOver user can spin to "Departures" and flick
         // straight through the buses, skipping the header, status line, survey,
         // donation, service-alerts card, and the mode/Past controls above them —
         // the "so much information … hard to get bus schedules" complaint. Entries
         // bind to the rows by the same id the ForEach uses (departure id in
-        // chronological mode, route id in grouped mode).
+        // chronological mode, group id in grouped mode).
         .accessibilityRotor(Text(Self.departuresRotorTitle)) {
             ForEach(rotorEntries, id: \.id) { entry in
                 AccessibilityRotorEntry(entry.label, id: entry.id)
@@ -334,7 +334,7 @@ struct StopPageView: View {
             navigation: navigation,
             userDefaults: userDefaults,
             onRetry: { Task { await viewModel.refresh() } },
-            expandedRouteID: $expandedRouteID,
+            expandedGroupID: $expandedGroupID,
             donationHidden: $donationHidden,
             pastCollapsed: $pastCollapsed
         )
@@ -344,7 +344,7 @@ struct StopPageView: View {
 
     /// The rows the custom "Departures" rotor steps through, in the order the
     /// list renders them. Each `id` matches the row's `ForEach` identity —
-    /// departure id in chronological mode, route id in grouped mode, both
+    /// departure id in chronological mode, group id in grouped mode, both
     /// `String` — so the rotor lands on the real rows. Collapsed Past rows are
     /// left out; there is nothing rendered for the rotor to focus.
     ///
@@ -358,7 +358,7 @@ struct StopPageView: View {
     /// concatenation reproduces.
     private func departuresRotorEntries(content: StopPageContent, walkMinutes: Int?) -> [(label: String, id: String)] {
         if content.isGrouped {
-            return content.routeGroups.map { (rotorLabel(for: $0.next), $0.routeID) }
+            return content.routeGroups.map { (rotorLabel(for: $0.next), $0.id) }
         }
         let partition = StopPageListBuilder.chronologicalPartition(content.departures, walkMinutes: walkMinutes)
         let rendered = (pastCollapsed ? [] : partition.past) + partition.missed + partition.reachable

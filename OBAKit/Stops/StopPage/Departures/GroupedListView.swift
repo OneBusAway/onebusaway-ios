@@ -19,7 +19,7 @@ import OBAKitCore
 /// observer of the view model.
 struct GroupedListView: View {
     let groups: [StopPageListBuilder.RouteGroup<ArrivalDeparture>]
-    let expandedRouteID: RouteID?
+    let expandedGroupID: String?
     let highlightedTripID: TripIdentifier?
     let statusProvider: (ArrivalDeparture) -> DepartureStatus
     let alarmLookup: (ArrivalDeparture) -> Alarm?
@@ -33,7 +33,7 @@ struct GroupedListView: View {
     /// renders its own rows rather than reusing `DepartureRowView`, so without
     /// this the menu simply wasn't there — see `departureRowActions(_:)`.
     let actionsProvider: (ArrivalDeparture) -> DepartureRowActions
-    let onToggleRoute: (RouteID) -> Void
+    let onToggleGroup: (String) -> Void
     let onSelectDeparture: (ArrivalDeparture) -> Void
     let onAlarmToggle: (ArrivalDeparture) -> Void
 
@@ -68,13 +68,13 @@ struct GroupedListView: View {
     }
 
     var body: some View {
-        // One Section per route — the Section IS the card. Identity is the
-        // stable RouteID; the accordion toggle lives INSIDE the Section so the
-        // ForEach row stays a single top-level view.
-        ForEach(groups, id: \.routeID) { group in
+        // One Section per route and destination — the Section IS the card.
+        // Identity is the stable group ID; the accordion toggle lives INSIDE
+        // the Section so the ForEach row stays a single top-level view.
+        ForEach(groups, id: \.id) { group in
             Section {
                 cardHeader(group)
-                if expandedRouteID == group.routeID {
+                if expandedGroupID == group.id {
                     expandedRows(group)
                 }
             }
@@ -105,7 +105,7 @@ struct GroupedListView: View {
         }
         .departureRowBackground(isHighlighted: isTransferTrip(next))
         .contentShape(Rectangle())
-        .onTapGesture { onToggleRoute(group.routeID) }
+        .onTapGesture { onToggleGroup(group.id) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(groupAccessibilityLabel(group, status: status))
         // `.updatesFrequently` so a focused card re-speaks its changing countdown,
@@ -113,10 +113,10 @@ struct GroupedListView: View {
         .accessibilityAddTraits([.isButton, .updatesFrequently])
         // Activation expands the card. See `DepartureRowView` for why a tap-driven
         // row needs this on top of `.isButton`.
-        .accessibilityAction { onToggleRoute(group.routeID) }
+        .accessibilityAction { onToggleGroup(group.id) }
         // Disclosure state: the card header's activation toggles the list of
         // departures beneath it, so announce which way it will go.
-        .accessibilityValue(expandedRouteID == group.routeID
+        .accessibilityValue(expandedGroupID == group.id
             ? OBALoc("stop_page.grouped.a11y_expanded", value: "expanded", comment: "VoiceOver value of a collapsible header or grouped route card whose contents are showing.")
             : OBALoc("stop_page.grouped.a11y_collapsed", value: "collapsed", comment: "VoiceOver value of a collapsible header or grouped route card whose contents are hidden."))
         // The combined element above (`children: .ignore`) swallows the alarm
@@ -250,7 +250,7 @@ struct GroupedListView: View {
         Image(systemName: "chevron.down")
             .font(.footnote.weight(.bold))
             .foregroundStyle(.tertiary)
-            .rotationEffect(.degrees(expandedRouteID == group.routeID ? 180 : 0))
+            .rotationEffect(.degrees(expandedGroupID == group.id ? 180 : 0))
     }
 
     @ViewBuilder
