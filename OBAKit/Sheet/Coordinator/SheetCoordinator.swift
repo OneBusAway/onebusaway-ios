@@ -40,11 +40,19 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
 
     // MARK: - Stacked layer
 
-    /// A route paired with its currently-selected detent. One entry per
-    /// physical sheet in the stacked pile, index 0 closest to the base sheet.
+    /// A route paired with its currently-selected detent and a unique per-presentation
+    /// identity. One entry per physical sheet in the stacked pile, index 0 closest
+    /// to the base sheet.
     struct StackedEntry: Equatable {
+        let id: UUID
         let route: Route
         var detent: PresentationDetent
+
+        init(id: UUID = UUID(), route: Route, detent: PresentationDetent) {
+            self.id = id
+            self.route = route
+            self.detent = detent
+        }
     }
 
     /// Stacked-sheet pile. Empty when no stacked sheets are presented.
@@ -124,6 +132,9 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
         lastChangeWasPopToRoot = false
         if !stackedEntries.isEmpty {
             stackedEntries.removeLast()
+            if let pendingUnwind = unwindFocusDepth, stackedEntries.count < pendingUnwind {
+                unwindFocusDepth = nil
+            }
             restoreBaseSheetIfUncovered()
             return
         }
@@ -206,8 +217,24 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
     func truncateStacked(toDepth depth: Int) {
         lastChangeWasPopToRoot = false
         guard depth >= 0, depth < stackedEntries.count else { return }
+        if let pendingUnwind = unwindFocusDepth, depth < pendingUnwind {
+            unwindFocusDepth = nil
+        }
         stackedEntries.removeSubrange(depth...)
         restoreBaseSheetIfUncovered()
+    }
+
+    /// Dismisses the stacked sheet at `depth` (and everything above it) only when
+    /// the entry at `depth` still matches `expectedEntryID`, ignoring stale or
+    /// out-of-order dismissal callbacks from covered or already-replaced sheets.
+    func dismissStackedLayer(atDepth depth: Int, expectedEntryID: UUID?) {
+        if let expectedEntryID {
+            guard stackedEntries.indices.contains(depth),
+                  stackedEntries[depth].id == expectedEntryID else {
+                return
+            }
+        }
+        truncateStacked(toDepth: depth)
     }
 
     /// Moves the base sheet to its initial detent for a stacked sheet opening
@@ -287,6 +314,12 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
     /// Returns `nil` when `depth` is past the current pile.
     func stackedRoute(at depth: Int) -> Route? {
         stackedEntries.indices.contains(depth) ? stackedEntries[depth].route : nil
+    }
+
+    /// Bounds-checked accessor for the presentation identity of the stacked
+    /// sheet at `depth`. Returns `nil` when `depth` is past the current pile.
+    func stackedEntryID(at depth: Int) -> UUID? {
+        stackedEntries.indices.contains(depth) ? stackedEntries[depth].id : nil
     }
 
     /// Bounds-checked accessor for the detent at `depth`. Returns `fallback`
