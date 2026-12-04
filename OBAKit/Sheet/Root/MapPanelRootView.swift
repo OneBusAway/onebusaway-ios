@@ -462,7 +462,7 @@ struct MapPanelRootView: View {
                 rentalAnnotations
             }
 
-            searchResultMapContent(for: searchDisplay.display) { stop in
+            searchResultMapContent(for: drawnSearchDisplay) { stop in
                 application.stopIconFactory.buildSquircleIcon(
                     for: stop,
                     isBookmarked: false,
@@ -539,9 +539,7 @@ struct MapPanelRootView: View {
             // directly — and `updateViewport` is the observer's prune step.
             // Only rendering is gated, in the `ForEach` above.
             stopsObserver.updateViewport(context.region)
-            guard !searchDisplay.suppressesAmbientStops,
-                  !tripPlannerDisplay.isShowingTrip,
-                  !tripFocusDisplay.isShowingTrip else { return }
+            guard !overlayHidesAmbientStops else { return }
             application.mapRegionManager.scheduleStopsRequest(in: context.region)
         }
         // Stops arrive after the camera settles, and selection and text size
@@ -920,9 +918,24 @@ struct MapPanelRootView: View {
     private var showsAmbientStops: Bool {
         isZoomedInForStops
             && layersModel.isStopsLayerEnabled
-            && !searchDisplay.suppressesAmbientStops
-            && !tripPlannerDisplay.isShowingTrip
-            && !tripFocusDisplay.isShowingTrip
+            && !overlayHidesAmbientStops
+    }
+
+    /// See `StopFocusMapDisplayModel.hidesAmbientStops(stopTakesMap:showsRoute:showsTrip:showsPlannedTrip:)`.
+    private var overlayHidesAmbientStops: Bool {
+        StopFocusMapDisplayModel.hidesAmbientStops(
+            stopTakesMap: stopTakesMap,
+            showsRoute: searchDisplay.suppressesAmbientStops,
+            showsTrip: tripFocusDisplay.isShowingTrip,
+            showsPlannedTrip: tripPlannerDisplay.isShowingTrip
+        )
+    }
+
+    /// The search display to draw. A stop sheet opened over a drawn route takes
+    /// the map, as it does over a trip, and draws its own routes in place of it.
+    private var drawnSearchDisplay: MapSearchDisplayModel.Display {
+        if stopTakesMap, case .route = searchDisplay.display { return .none }
+        return searchDisplay.display
     }
 
     /// Finds each on-screen stop with `proxy` and decides where its label goes,

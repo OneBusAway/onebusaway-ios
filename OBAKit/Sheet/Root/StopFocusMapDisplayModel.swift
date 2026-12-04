@@ -175,6 +175,22 @@ final class StopFocusMapDisplayModel: ObservableObject {
         return stopIndex > tripIndex
     }
 
+    /// Whether the panel hides its ambient stops, and stops loading them. A drawn
+    /// route, a planned trip or an open trip takes over the map, but a stop sheet
+    /// opened over a route or a trip takes it back: the open stop's pin, with the
+    /// stops around it as dots, comes from the ambient layer, so hiding it left
+    /// a stop picked from a route's or a trip's stop list with no marker.
+    static func hidesAmbientStops(
+        stopTakesMap: Bool,
+        showsRoute: Bool,
+        showsTrip: Bool,
+        showsPlannedTrip: Bool
+    ) -> Bool {
+        if showsPlannedTrip { return true }
+        if stopTakesMap { return false }
+        return showsRoute || showsTrip
+    }
+
     // MARK: - Lifetime
 
     /// Draws the stop `owner` shows for as long as it is on the sheet stack. A stop
