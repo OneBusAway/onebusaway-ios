@@ -16,6 +16,8 @@ OneBusAway iOS is built as a set of modular, white-label Swift package targets a
 ├──────────────────────────┼─────────────────────────────┤
 │   OBAKit (iOS UIKit UI)  │   OBAKitWatch (watchOS UI)  │
 ├──────────────────────────┴─────────────────────────────┤
+│   OBAWidget (iOS extension: widgets, Live Activities)  │
+├────────────────────────────────────────────────────────┤
 │             OBAKitCore (Swift Package Target)          │
 │  ┌────────────────────────┬─────────────────────────┐  │
 │  │ OBAKitCore/ (Portable) │ OBAKitCore/iOS/ (iOS)   │  │
@@ -83,6 +85,8 @@ OneBusAway iOS is built as a set of modular, white-label Swift package targets a
   - **Extension Safe (No `UIApplication`):** Must not reference `UIApplication` or `UIApplication.shared`.
   - **No Interactive UIKit Controllers:** WidgetKit renders non-interactive SwiftUI timelines; must not reference `UIViewController`, `UINavigationController`, `UITabBarController`, `UIAlertController`, `UIHostingController`, or `UIWindow`.
   - **Target Isolation:** Must not `import OBAKit`, `import OBAKitWatch`, or `import WatchKit`; depends only on `OBAKitCore` and Apple extension frameworks (`SwiftUI`, `WidgetKit`, `AppIntents`, `ActivityKit`).
+  - **No `CoreApplication`:** Extensions do not build a `CoreApplication` or read `\.coreApplication`.
+  - **Shared sources are checked too:** The checker also scans Swift files the widget compiles from outside `OBAWidget/`, read from the `sources:` list in `OBAWidget/project.yml` (for example `Apps/Shared/CommonClient/LiveActivityIntents.swift`).
 
 ---
 
@@ -96,7 +100,7 @@ The repository includes an executable Python checker that enforces these invaria
 # Run boundary check across all targets (OBAKitCore, OBAKitWatch, OBAKit, OBAWidget)
 scripts/check_module_boundaries
 
-# Run self-test suite (validates current tree + 40 intentional violating fixtures)
+# Run self-test suite (validates current tree + 41 intentional violating fixtures)
 scripts/check_module_boundaries --test
 
 # Run with verbose scan reporting
@@ -142,5 +146,6 @@ The module boundary check is integrated into `.github/workflows/tests.yml`:
 | `WATCH_FORBIDDEN_UIAPPLICATION` | `OBAKitWatch/` | Use of `UIApplication` | Target is watchOS and extension-safe; use `WKApplication` or SwiftUI scenes. |
 | `OBAKIT_FORBIDDEN_IMPORT_*` | `OBAKit/` | Importing `OBAKitWatch` or `WatchKit` | OBAKit is iOS-only and must not depend on watchOS targets. |
 | `WIDGET_FORBIDDEN_IMPORT_*` | `OBAWidget/` | Importing `OBAKit`, `OBAKitWatch`, or `WatchKit` | OBAWidget must depend only on `OBAKitCore` and Apple extension frameworks. |
+| `WIDGET_FORBIDDEN_CORE_APPLICATION` | `OBAWidget/` and widget sources listed in `OBAWidget/project.yml` | Building a `CoreApplication` or reading `\.coreApplication` | Extensions never build a `CoreApplication`; use `OBAKitCore` services directly. |
 | `WIDGET_FORBIDDEN_UIAPPLICATION` | `OBAWidget/` | Use of `UIApplication` | OBAWidget compiles with `APPLICATION_EXTENSION_API_ONLY=YES`; use AppIntents or extension APIs. |
 | `WIDGET_FORBIDDEN_UIKIT_CONTROLLER` | `OBAWidget/` | Use of `UIViewController`, `UINavigationController`, `UIHostingController`, etc. | WidgetKit renders SwiftUI views only; move interactive UIKit controllers to `OBAKit/`. |
