@@ -115,7 +115,7 @@ private final class NavigationRecorder {
 /// The `@State` a stop page presentation owns and hands the builder as bindings.
 @MainActor
 private final class PageState {
-    var expandedRouteID: RouteID?
+    var expandedGroupID: String?
     var donationHidden = false
     var pastCollapsed = false
 }
@@ -152,7 +152,7 @@ final class StopDeparturesBuilderTests: OBATestCase {
             navigation: recorder.handler,
             userDefaults: userDefaults,
             onRetry: {},
-            expandedRouteID: Binding(get: { state.expandedRouteID }, set: { state.expandedRouteID = $0 }),
+            expandedGroupID: Binding(get: { state.expandedGroupID }, set: { state.expandedGroupID = $0 }),
             donationHidden: Binding(get: { state.donationHidden }, set: { state.donationHidden = $0 }),
             pastCollapsed: Binding(get: { state.pastCollapsed }, set: { state.pastCollapsed = $0 }),
             showsFreshnessInStaleNotice: showsFreshnessInStaleNotice
@@ -385,12 +385,12 @@ final class StopDeparturesBuilderTests: OBATestCase {
 
     @Test func `Changing the mode collapses the open route, saves the choice and re-sorts`() {
         let viewModel = makeViewModel()
-        state.expandedRouteID = "1_100"
+        state.expandedGroupID = "1_100"
         #expect(viewModel.stopPreferences.sortType == .time)
 
         sections(viewModel).onChangeMode(.route)
 
-        #expect(state.expandedRouteID == nil)
+        #expect(state.expandedGroupID == nil)
         #expect(userDefaults.string(forKey: StopPageLifecycleKeys.lastUsedStopSort) == "route")
         #expect(viewModel.stopPreferences.sortType == .route)
     }
@@ -398,14 +398,14 @@ final class StopDeparturesBuilderTests: OBATestCase {
     @Test func `Tapping a route opens it, another route switches, and the open route closes`() {
         let list = sections(makeViewModel())
 
-        list.onToggleRoute("1_100")
-        #expect(state.expandedRouteID == "1_100")
+        list.onToggleGroup("1_100")
+        #expect(state.expandedGroupID == "1_100")
 
-        list.onToggleRoute("1_200")
-        #expect(state.expandedRouteID == "1_200")
+        list.onToggleGroup("1_200")
+        #expect(state.expandedGroupID == "1_200")
 
-        list.onToggleRoute("1_200")
-        #expect(state.expandedRouteID == nil)
+        list.onToggleGroup("1_200")
+        #expect(state.expandedGroupID == nil)
     }
 
     /// The rider can cancel the dismiss sheet, so the card stays until they

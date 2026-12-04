@@ -34,7 +34,7 @@ struct StopDeparturesBuilder {
     /// duration so the tap has a visible result.
     let onRetry: () -> Void
 
-    @Binding var expandedRouteID: RouteID?
+    @Binding var expandedGroupID: String?
     @Binding var donationHidden: Bool
     @Binding var pastCollapsed: Bool
 
@@ -69,7 +69,7 @@ struct StopDeparturesBuilder {
             isLoadMoreExhausted: viewModel.isLoadMoreExhausted,
             isLoading: viewModel.isLoading,
             pastCollapsed: pastCollapsed,
-            expandedRouteID: expandedRouteID,
+            expandedGroupID: expandedGroupID,
             highlightedTripID: TransferTripHighlight.tripID(from: viewModel.transferContext),
             statusProvider: statusProvider,
             alarmLookup: { viewModel.alarm(for: $0) },
@@ -85,7 +85,7 @@ struct StopDeparturesBuilder {
             onSelectOnDemandService: navigation.showOnDemandService,
             onChangeMode: change(sortType:),
             onTogglePast: togglePast,
-            onToggleRoute: toggleExpandedRoute(_:),
+            onToggleGroup: toggleExpandedGroup(_:),
             onSelectDeparture: navigation.showTrip,
             onAlarmToggle: toggleAlarm(for:),
             onRetry: onRetry,
@@ -115,7 +115,7 @@ struct StopDeparturesBuilder {
     /// as the app-wide "last used" seed.
     private func change(sortType: StopSort) {
         withAnimation {
-            expandedRouteID = nil
+            expandedGroupID = nil
             userDefaults.set(sortType.rawValue, forKey: StopPageLifecycleKeys.lastUsedStopSort)
             viewModel.updateSortType(sortType)
         }
@@ -125,9 +125,9 @@ struct StopDeparturesBuilder {
         withAnimation { pastCollapsed.toggle() }
     }
 
-    private func toggleExpandedRoute(_ routeID: RouteID) {
+    private func toggleExpandedGroup(_ groupID: String) {
         withAnimation(.snappy) {
-            expandedRouteID = expandedRouteID == routeID ? nil : routeID
+            expandedGroupID = expandedGroupID == groupID ? nil : groupID
         }
     }
 

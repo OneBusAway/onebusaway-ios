@@ -122,7 +122,7 @@ struct StopDetailsSheetView: View {
     private let formatters: Formatters
     private let userDefaults: UserDefaults
 
-    @State private var expandedRouteID: RouteID?
+    @State private var expandedGroupID: String?
     @State private var donationHidden = false
     /// How far the title has faded into the pinned bar, 0...1. Drives opacity
     /// ONLY — never layout. See the note on `titleFadeDistance`.
@@ -250,7 +250,7 @@ struct StopDetailsSheetView: View {
             )
             .keepsScreenAwake()
             .environment(\.obaFormatters, formatters)
-            .onChange(of: content.routeIDs) { _, ids in reconcileExpandedRoute(against: ids) }
+            .onChange(of: content.routeGroupIDs) { _, ids in reconcileExpandedGroup(against: ids) }
             .refreshesOnForeground(
                 // A covered sheet starts when it's uncovered instead.
                 onForeground: { if !isCoveredBySheet { Task { await viewModel.start() } } },
@@ -297,7 +297,7 @@ struct StopDetailsSheetView: View {
             navigation: navigation,
             userDefaults: userDefaults,
             onRetry: refresh,
-            expandedRouteID: $expandedRouteID,
+            expandedGroupID: $expandedGroupID,
             donationHidden: $donationHidden,
             pastCollapsed: $pastCollapsed,
             showsFreshnessInStaleNotice: true
@@ -358,8 +358,8 @@ struct StopDetailsSheetView: View {
         StopCollapsedDetent.measured.withLock { $0 = measurements }
     }
 
-    private func reconcileExpandedRoute(against ids: Set<RouteID>) {
-        if let rid = expandedRouteID, !ids.contains(rid) { expandedRouteID = nil }
+    private func reconcileExpandedGroup(against ids: Set<String>) {
+        if let rid = expandedGroupID, !ids.contains(rid) { expandedGroupID = nil }
     }
 
     private func publishUserActivity(for stop: Stop) {

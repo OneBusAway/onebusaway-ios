@@ -139,7 +139,7 @@ final class StopDeparturesSectionsTests: OBATestCase {
             isLoadMoreExhausted: false,
             isLoading: false,
             pastCollapsed: false,
-            expandedRouteID: nil,
+            expandedGroupID: nil,
             highlightedTripID: nil,
             statusProvider: { DepartureStatus(arrivalDeparture: $0) },
             alarmLookup: { _ in nil },
@@ -151,7 +151,7 @@ final class StopDeparturesSectionsTests: OBATestCase {
             onSurveyNext: { _ in }, onSurveyDismiss: {}, onSurveyExternal: {},
             onDonate: {}, onDonationClose: {},
             onSelectAlert: { _ in }, onSelectOnDemandService: { _ in },
-            onChangeMode: { _ in }, onTogglePast: {}, onToggleRoute: { _ in },
+            onChangeMode: { _ in }, onTogglePast: {}, onToggleGroup: { _ in },
             onSelectDeparture: { _ in }, onAlarmToggle: { _ in },
             onRetry: {}, onShowAllRoutes: {}, onShowAllDepartureTypes: {}, onLoadMore: {}
         )

@@ -171,7 +171,7 @@ struct StopPageView: View {
     /// VoiceOver on invalidates the body instead of waiting for an incidental one.
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
-    @State private var expandedRouteID: RouteID?
+    @State private var expandedGroupID: String?
     /// Set when the user explicitly dismisses the donation card, so it disappears
     /// immediately instead of waiting for the next view-model refresh to re-read
     /// `shouldRequestDonations`.
@@ -266,9 +266,9 @@ struct StopPageView: View {
             transientToast: viewModel.transientToast
         )
         // Reconcile the open route card against the live feed: when a refresh
-        // drops the expanded route from the list, clear the stale expansion.
-        .onChange(of: content.routeIDs) { _, ids in
-            if let rid = expandedRouteID, !ids.contains(rid) { expandedRouteID = nil }
+        // drops the expanded card from the list, clear the stale expansion.
+        .onChange(of: content.routeGroupIDs) { _, ids in
+            if let rid = expandedGroupID, !ids.contains(rid) { expandedGroupID = nil }
         }
         // A custom rotor so a VoiceOver user can spin to "Departures" and flick
         // straight through the buses, skipping the header, status line, survey,
@@ -334,7 +334,7 @@ struct StopPageView: View {
             navigation: navigation,
             userDefaults: userDefaults,
             onRetry: { Task { await viewModel.refresh() } },
-            expandedRouteID: $expandedRouteID,
+            expandedGroupID: $expandedGroupID,
             donationHidden: $donationHidden,
             pastCollapsed: $pastCollapsed
         )
