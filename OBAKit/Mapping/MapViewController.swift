@@ -753,8 +753,7 @@ class MapViewController: UIViewController,
 
         // Only one sheet at a time: clear whatever else is occupying this space first.
         dismissExistingMapItemController()
-        semiModalPanel?.removePanelFromParent(animated: false)
-        semiModalPanel = nil
+        dismissExistingSemiModalPanel()
 
         floatingPanel.move(to: .tip, animated: true)
 
@@ -1011,7 +1010,7 @@ class MapViewController: UIViewController,
 
     // MARK: - Semi Modals
 
-    private var semiModalPanel: FloatingPanelController?
+    private(set) var semiModalPanel: FloatingPanelController?
 
     /// A search, map item, or trip planner panel the rider opened over the map.
     var isShowingRiderActivityPanel: Bool {
@@ -1059,9 +1058,10 @@ class MapViewController: UIViewController,
         }
     }
 
-    private func showSemiModalPanel(childController: UIViewController) {
+    func showSemiModalPanel(childController: UIViewController) {
         dismissStopSheetForReplacement()
-        semiModalPanel?.removePanelFromParent(animated: false)
+        dismissExistingMapItemController()
+        dismissExistingSemiModalPanel()
 
         let panel = createSemiModalPanel(childController: childController)
         addSemiModalPanel(panel)
@@ -1148,43 +1148,58 @@ class MapViewController: UIViewController,
                 }
             }
 
-            removeSemiModalPanel(panel, animated: true)
-            semiModalMapItemController = nil
+            dismissExistingMapItemController(animated: true)
         }
         // Check if it's the semi modal panel
         else if controller == semiModalPanel?.contentViewController {
             mapRegionManager.cancelSearch()
-            semiModalPanel?.removePanelFromParent(animated: true)
+            dismissExistingSemiModalPanel(animated: true)
         }
         else {
             controller.dismiss(animated: true, completion: nil)
+            updateOnDemandDockContext()
         }
-        updateOnDemandDockContext()
     }
 
     // MARK: - Map Item Controller
 
-    private var semiModalMapItemController: FloatingPanelController?
+    private(set) var semiModalMapItemController: FloatingPanelController?
+
+    private func dismissSemiModalPanel(_ panel: FloatingPanelController?, animated: Bool, clear: () -> Void) {
+        if let panel {
+            removeSemiModalPanel(panel, animated: animated)
+            clear()
+        }
+        updateOnDemandDockContext()
+    }
+
+    /// Dismisses the currently displayed route-stops semi-modal panel, if one exists.
+    /// - Parameter animated: Whether to animate the dismissal. Use `false` for immediate replacement,
+    ///   `true` for user-initiated actions.
+    func dismissExistingSemiModalPanel(animated: Bool = false) {
+        dismissSemiModalPanel(semiModalPanel, animated: animated) {
+            semiModalPanel = nil
+        }
+    }
 
     /// Dismisses the currently displayed map item controller panel, if one exists.
     /// Ensures proper cleanup before displaying a new map item or when the associated pin is removed.
     /// - Parameter animated: Whether to animate the dismissal. Use `false` for immediate replacement,
     ///   `true` for user-initiated actions like pin removal.
-    private func dismissExistingMapItemController(animated: Bool = false) {
-        if let existingController = semiModalMapItemController {
-            removeSemiModalPanel(existingController, animated: animated)
+    func dismissExistingMapItemController(animated: Bool = false) {
+        dismissSemiModalPanel(semiModalMapItemController, animated: animated) {
             semiModalMapItemController = nil
         }
-        updateOnDemandDockContext()
     }
 
     /// Presents a `MapItemController` with the provided `MKMapItem` as a semi-modal panel.
     /// - Parameters:
     ///   - mapItem: The map item to display
     ///   - userPin: Optional user-dropped pin associated with this map item (for removal functionality)
-    private func displayMapItemController(_ mapItem: MKMapItem, userPin: UserDroppedPin? = nil) {
+    func displayMapItemController(_ mapItem: MKMapItem, userPin: UserDroppedPin? = nil) {
         dismissStopSheetForReplacement()
         dismissExistingMapItemController()
+        dismissExistingSemiModalPanel()
         // Create remove pin handler if this is a user-dropped pin
         let removePinHandler: (() -> Void)?
         if let pin = userPin {
@@ -1206,7 +1221,6 @@ class MapViewController: UIViewController,
                 guard let self else { return }
                 self.dismissExistingMapItemController(animated: true)
                 self.showTripPlanner(destination: mapItem)
-                self.semiModalPanel?.move(to: .tip, animated: false)
             },
             coverageProbe: onDemandCoverageProbe,
             openOnDemandDetail: { [weak self] match, check in self?.openOnDemandDetail(match, check: check) }
