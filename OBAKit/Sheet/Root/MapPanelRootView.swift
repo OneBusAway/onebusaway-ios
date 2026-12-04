@@ -567,6 +567,7 @@ struct MapPanelRootView: View {
             showsAmbientStops: showsAmbientStops,
             routeFocusedStopID: routeFocusedStopID,
             undrawnOpenStopID: undrawnOpenStop?.id,
+            undrawnOpenStopPosition: undrawnOpenStop.map { [$0.coordinate.latitude, $0.coordinate.longitude] },
             dynamicTypeSize: dynamicTypeSize
         )) {
             layoutStopLabels(using: proxy)
@@ -1733,6 +1734,8 @@ private struct StopLabelLayoutTriggers: ViewModifier {
         let routeFocusedStopID: StopID?
         /// The pin the panel draws itself; see `undrawnOpenStop`.
         let undrawnOpenStopID: StopID?
+        /// The response can move the same stop, so its coordinate counts too.
+        let undrawnOpenStopPosition: [Double]?
         let dynamicTypeSize: DynamicTypeSize
     }
 
