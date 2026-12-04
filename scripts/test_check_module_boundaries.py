@@ -433,6 +433,46 @@ class ModuleBoundaryCheckerTests(unittest.TestCase):
             files = [p.relative_to(root.resolve()).as_posix() for p in checker.widget_external_sources(root)]
             self.assertEqual(files, ["Other/Keep.swift"])
 
+    def test_widget_bare_typed_and_commented_entries_are_scanned(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._widget_tree(root, (
+                "      - path: \".\"\n"
+                "# column-0 comment inside the list\n"
+                "      - ../Apps/Shared/CommonClient/Bare.swift  # trailing comment\n"
+                "      - \"../Apps/Shared/CommonClient/Quoted.swift\"\n"
+                "      - type: file\n"
+                "        path: ../Apps/Shared/CommonClient/Typed.swift\n"
+            ))
+            for name in ("Bare", "Quoted", "Typed"):
+                (root / f"Apps/Shared/CommonClient/{name}.swift").write_text("let a = UIApplication.shared\n", encoding="utf-8")
+            files = sorted(p.name for p in checker.widget_external_sources(root))
+            self.assertEqual(files, ["Bare.swift", "Quoted.swift", "Typed.swift"])
+
+    def test_widget_block_style_excludes_are_honored(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._widget_tree(root, (
+                "      - path: \"../Other\"\n"
+                "        excludes:\n"
+                "          - \"Skip.swift\"\n"
+                "          - Sub/  # trailing comment\n"
+            ))
+            (root / "Other" / "Sub").mkdir(parents=True)
+            for rel in ("Skip.swift", "Sub/Inner.swift", "Keep.swift"):
+                (root / "Other" / rel).write_text("let a = 1\n", encoding="utf-8")
+            files = [p.relative_to(root.resolve()).as_posix() for p in checker.widget_external_sources(root)]
+            self.assertEqual(files, ["Other/Keep.swift"])
+
+    def test_widget_unrecognized_entry_warns(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._widget_tree(root, "      - path: \".\"\n      - {glob: \"../Shared/*.swift\"}\n")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                checker.widget_external_sources(root)
+            self.assertIn("Skipping unrecognized widget source entry", err.getvalue())
+
     def test_widget_unparseable_sources_warns(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)

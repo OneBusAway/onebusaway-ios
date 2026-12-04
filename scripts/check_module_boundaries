@@ -553,10 +553,33 @@ def check_widget_file(rel_path: str, raw_content: str, sanitized: str) -> List[V
     return violations
 
 
-WIDGET_SOURCE_ITEM_REGEX = re.compile(r"^[ \t]*-[ \t]*path:[ \t]*[\"']?([^\"'#\n]+?)[\"']?[ \t]*(?:#.*)?$", re.MULTILINE)
+WIDGET_SOURCE_ITEM_REGEX = re.compile(r"^[ \t]*(?:-[ \t]*)?path:[ \t]*[\"']?([^\"'#\n]+?)[\"']?[ \t]*(?:#.*)?$", re.MULTILINE)
+# A bare string entry such as `- ../Foo.swift`, and the start of a `key: value` or flow-style entry.
+WIDGET_SOURCE_BARE_REGEX = re.compile(r"^[\"']?([^\"'#{\[]+?)[\"']?[ \t]*(?:#.*)?$")
+WIDGET_SOURCE_KEY_REGEX = re.compile(r"^(?:[\w.-]+:(?:[ \t]|$)|[{\[])")
 WIDGET_SOURCES_KEY_REGEX = re.compile(r"^([ \t]*)sources:[ \t]*\n", re.MULTILINE)
 # Targets that scan_tree already checks under their own rules.
 SCANNED_TARGET_PREFIXES = ("OBAKitCore/", "OBAKitWatch/", "OBAKit/", "OBAWidget/")
+
+
+def widget_item_excludes(item: str) -> List[str]:
+    """Returns the `excludes:` entries of one `sources:` item, in flow (`["a"]`) or block (`- a`) style."""
+    flow = re.search(r"excludes:[ \t]*\[([^\]]*)\]", item)
+    if flow:
+        return re.findall(r"[\"']([^\"']+)[\"']", flow.group(1))
+    excludes: List[str] = []
+    lines = item.splitlines()
+    for i, line in enumerate(lines):
+        if not re.match(r"^[ \t]*(?:-[ \t]*)?excludes:[ \t]*(?:#.*)?$", line):
+            continue
+        indent = len(line) - len(line.lstrip())
+        for entry in lines[i + 1:]:
+            entry_indent = len(entry) - len(entry.lstrip())
+            match = re.match(r"^[ \t]*-[ \t]*[\"']?([^\"'#]+?)[\"']?[ \t]*(?:#.*)?$", entry)
+            if not match or entry_indent < indent:
+                break
+            excludes.append(match.group(1))
+    return excludes
 
 
 def widget_external_sources(root_dir: Path) -> List[Path]:
@@ -577,27 +600,44 @@ def widget_external_sources(root_dir: Path) -> List[Path]:
         return []
 
     # The list is every following line that is indented deeper than the key or is a list item at its indent.
+    # Comment lines are dropped so a column-0 comment inside the list doesn't end it.
     key_indent = len(key.group(1))
     block_lines: List[str] = []
     for line in text[key.end():].splitlines():
         stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
         indent = len(line) - len(line.lstrip())
-        if stripped and indent <= key_indent and not stripped.startswith("-"):
+        if indent <= key_indent and not stripped.startswith("-"):
             break
         block_lines.append(line)
-    block = "\n".join(block_lines)
 
-    items = [chunk for chunk in re.split(r"(?m)^(?=[ \t]*-[ \t]*path:)", block) if WIDGET_SOURCE_ITEM_REGEX.search(chunk)]
+    # Split into list items at the first item's indent, whatever key the item starts with.
+    items: List[Tuple[str, str]] = []  # (path value, item text)
+    chunks: List[List[str]] = []
+    item_indent = len(block_lines[0]) - len(block_lines[0].lstrip()) if block_lines else 0
+    for line in block_lines:
+        if len(line) - len(line.lstrip()) == item_indent and line.lstrip().startswith("-"):
+            chunks.append([line])
+        elif chunks:
+            chunks[-1].append(line)
+    for chunk in chunks:
+        item = "\n".join(chunk)
+        first = chunk[0].lstrip()[1:].strip()
+        bare = WIDGET_SOURCE_BARE_REGEX.match(first) if not WIDGET_SOURCE_KEY_REGEX.match(first) else None
+        path_match = bare or WIDGET_SOURCE_ITEM_REGEX.search(item)
+        if path_match:
+            items.append((path_match.group(1).strip(), item))
+        else:
+            print(f"[WARN] Skipping unrecognized widget source entry in {project_yml}: {chunk[0].strip()}", file=sys.stderr)
     if not items:
-        print(f"[WARN] 'sources:' in {project_yml} has no 'path:' entries; widget sources outside OBAWidget/ were not checked.", file=sys.stderr)
+        print(f"[WARN] 'sources:' in {project_yml} has no recognizable entries; widget sources outside OBAWidget/ were not checked.", file=sys.stderr)
         return []
 
     repo_root = root_dir.resolve()
     found: List[Path] = []
-    for item in items:
-        path_value = WIDGET_SOURCE_ITEM_REGEX.search(item).group(1).strip()
-        excludes_match = re.search(r"excludes:[ \t]*\[([^\]]*)\]", item)
-        excludes = re.findall(r"[\"']([^\"']+)[\"']", excludes_match.group(1)) if excludes_match else []
+    for path_value, item in items:
+        excludes = widget_item_excludes(item)
         entry = (project_yml.parent / path_value).resolve()
         candidates = [entry] if entry.is_file() else sorted(entry.rglob("*.swift")) if entry.is_dir() else []
         for candidate in candidates:
@@ -1017,6 +1057,22 @@ def run_self_tests(repo_root: Path) -> bool:
                 print(v.format_diagnostic())
             return False
         print("  ✔ Benign comments & spaced guards: no false positives.")
+
+        # Widget sources listed in OBAWidget/project.yml but outside OBAWidget/ must be scanned.
+        ext_root = tmppath / "external_widget_sources"
+        (ext_root / "OBAWidget").mkdir(parents=True)
+        (ext_root / "Shared").mkdir()
+        (ext_root / "OBAWidget" / "project.yml").write_text(
+            "targets:\n  OBAWidget:\n    sources:\n      - path: \".\"\n      - ../Shared/Bare.swift\n      - type: file\n        path: ../Shared/Typed.swift\n",
+            encoding="utf-8",
+        )
+        for name in ("Bare.swift", "Typed.swift"):
+            (ext_root / "Shared" / name).write_text("let app = UIApplication.shared\n", encoding="utf-8")
+        ext_files = sorted(v.file_path for v in scan_tree(ext_root) if v.rule_id == "WIDGET_FORBIDDEN_UIAPPLICATION")
+        if ext_files != ["Shared/Bare.swift", "Shared/Typed.swift"]:
+            print(f"\033[31m✘ External widget sources were not scanned. Got: {ext_files}\033[0m")
+            return False
+        print("  ✔ External widget sources (bare and typed entries) are scanned.")
 
         # 2. Test each violating case
         all_passed = True
