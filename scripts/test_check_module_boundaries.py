@@ -44,7 +44,7 @@ class ModuleBoundaryCheckerTests(unittest.TestCase):
         script_path = REPO_ROOT / "scripts" / "check_module_boundaries"
         res = subprocess.run([sys.executable, str(script_path), "--test"], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, f"CLI --test failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
-        self.assertIn("All 34 intentional violation fixtures caught", res.stdout)
+        self.assertIn("All 40 intentional violation fixtures caught", res.stdout)
 
     def test_sanitizer_removes_comments_and_strings_accurately(self):
         """Tests that comments and string literals are sanitized without shifting lines or columns."""
@@ -319,6 +319,65 @@ class ModuleBoundaryCheckerTests(unittest.TestCase):
             violations = checker.check_obakit_file("OBAKit/UI/Cont.swift", fixture, sanitized)
             rule = f"OBAKIT_FORBIDDEN_IMPORT_{mod.upper()}"
             self.assertTrue(any(v.rule_id == rule for v in violations), f"Failed for {mod}")
+
+    def test_widget_violating_uiapplication(self):
+        fixture = "import WidgetKit\nfunc open() { UIApplication.shared.open(url) }"
+        sanitized = checker.sanitize_code(fixture)
+        violations = checker.check_widget_file("OBAWidget/Widgets/Bad.swift", fixture, sanitized)
+        self.assertTrue(any(v.rule_id == "WIDGET_FORBIDDEN_UIAPPLICATION" for v in violations))
+        v = next(v for v in violations if v.rule_id == "WIDGET_FORBIDDEN_UIAPPLICATION")
+        self.assertIn("APPLICATION_EXTENSION_API_ONLY", v.remediation)
+
+    def test_widget_violating_uikit_controllers(self):
+        for ctrl in ("UIViewController", "UINavigationController", "UITabBarController", "UIAlertController", "UIHostingController"):
+            fixture = f"import SwiftUI\nfunc present() {{ _ = {ctrl}() }}"
+            sanitized = checker.sanitize_code(fixture)
+            violations = checker.check_widget_file("OBAWidget/Views/Bad.swift", fixture, sanitized)
+            self.assertTrue(any(v.rule_id == "WIDGET_FORBIDDEN_UIKIT_CONTROLLER" for v in violations), f"Failed for {ctrl}")
+
+    def test_widget_violating_imports(self):
+        for mod in ("OBAKit", "OBAKitWatch", "WatchKit"):
+            fixture = f"import {mod}\nstruct WidgetView {{}}"
+            sanitized = checker.sanitize_code(fixture)
+            violations = checker.check_widget_file("OBAWidget/Widgets/Bad.swift", fixture, sanitized)
+            rule = f"WIDGET_FORBIDDEN_IMPORT_{mod.upper()}"
+            self.assertTrue(any(v.rule_id == rule for v in violations), f"Failed for {mod}")
+
+    def test_widget_benign_swiftui_and_color_passes(self):
+        fixture = (
+            "import SwiftUI\n"
+            "import WidgetKit\n"
+            "import OBAKitCore\n"
+            "struct Badge: View {\n"
+            "    var color: UIColor { .systemBackground }\n"
+            "    var body: some View { Text(\"Next\") }\n"
+            "}"
+        )
+        sanitized = checker.sanitize_code(fixture)
+        violations = checker.check_widget_file("OBAWidget/Views/Badge.swift", fixture, sanitized)
+        self.assertEqual(violations, [])
+
+    def test_widget_comments_and_strings_ignored(self):
+        fixture = (
+            "// Do not use UIApplication.shared or UIViewController in widgets\n"
+            'let note = "import OBAKit; UINavigationController"\n'
+            "struct SafeWidget {}"
+        )
+        sanitized = checker.sanitize_code(fixture)
+        violations = checker.check_widget_file("OBAWidget/Widgets/Safe.swift", fixture, sanitized)
+        self.assertEqual(violations, [])
+
+    def test_widget_planted_violation_scan_tree_fails_actionably(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            for d in ("OBAKitCore", "OBAKitWatch", "OBAKit", "OBAWidget/Widgets"):
+                (root / d).mkdir(parents=True, exist_ok=True)
+            bad_file = root / "OBAWidget" / "Widgets" / "PlantedBadWidget.swift"
+            bad_file.write_text("import WidgetKit\nfunc bad() { _ = UIApplication.shared }\n", encoding="utf-8")
+            violations = checker.scan_tree(root, verbose=False)
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].rule_id, "WIDGET_FORBIDDEN_UIAPPLICATION")
+            self.assertIn("PlantedBadWidget.swift", violations[0].format_diagnostic())
 
 
 if __name__ == "__main__":
