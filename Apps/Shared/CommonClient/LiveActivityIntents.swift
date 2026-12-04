@@ -37,7 +37,9 @@ struct RefreshLiveActivityIntent: LiveActivityIntent {
         bundle: #bundle
     )
     static let isDiscoverable = false
-    static let openAppWhenRun = false
+
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { .background }
 
     @Parameter(title: LocalizedStringResource(
         "live_activity_intent.activity_id_parameter_title",
@@ -72,7 +74,9 @@ struct EndLiveActivityIntent: LiveActivityIntent {
         bundle: #bundle
     )
     static let isDiscoverable = false
-    static let openAppWhenRun = false
+
+    @available(iOS 26.0, *)
+    static var supportedModes: IntentModes { .background }
 
     @Parameter(title: LocalizedStringResource(
         "live_activity_intent.activity_id_parameter_title",
