@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Synchronization
 import Testing
 import WatchConnectivity
 @testable import OBAKitCore
@@ -15,9 +16,13 @@ import WatchConnectivity
 @Suite(.serialized)
 struct WatchSessionBridgeTests {
 
-    private func makePayload(name: String) throws -> WatchSyncPayload {
+    private func makePayload(
+        name: String,
+        sequenceNumber: Int64 = 0,
+        epoch: UUID? = nil
+    ) throws -> WatchSyncPayload {
         let bookmark = WatchBookmark(
-            id: UUID(),
+            id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
             name: name,
             regionIdentifier: 1,
             stopID: "stop_\(name)",
@@ -28,6 +33,8 @@ struct WatchSessionBridgeTests {
         )
         return try WatchSyncPayload(
             schemaVersion: 1,
+            sequenceNumber: sequenceNumber,
+            epoch: epoch,
             bookmarks: [bookmark],
             groups: [],
             region: nil
@@ -84,5 +91,130 @@ struct WatchSessionBridgeTests {
         #expect(throws: Never.self) {
             try bridge.send(payload: dummyPayload)
         }
+    }
+
+    @Test func `Session activation state transitions update connectionState and emit on stream`() async {
+        let bridge = WatchSessionBridge()
+        #expect(bridge.connectionState == WatchSessionConnectionState(activationStatus: .notActivated, isReachable: false))
+
+        var iterator = bridge.connectionStates.makeAsyncIterator()
+
+        bridge.handleActivationDidComplete(state: .activated, isReachable: true)
+        let activated = await iterator.next()
+        #expect(activated == WatchSessionConnectionState(activationStatus: .activated, isReachable: true))
+        #expect(bridge.activationStatus == .activated)
+        #expect(bridge.isReachable)
+
+        bridge.handleActivationDidComplete(state: .inactive, isReachable: true)
+        let inactive = await iterator.next()
+        #expect(inactive == WatchSessionConnectionState(activationStatus: .inactive, isReachable: false))
+        #expect(!bridge.isReachable)
+
+        bridge.handleActivationDidComplete(state: .activated, isReachable: false)
+        let reactivatedUnreachable = await iterator.next()
+        #expect(reactivatedUnreachable == WatchSessionConnectionState(activationStatus: .activated, isReachable: false))
+    }
+
+    @Test func `Reachability toggle emits connection state changes and posts notification`() async {
+        let bridge = WatchSessionBridge()
+        bridge.handleActivationDidComplete(state: .activated, isReachable: false)
+
+        let notificationCount = Mutex(0)
+        let observer = NotificationCenter.default.addObserver(
+            forName: .watchSessionStateDidChange,
+            object: bridge,
+            queue: nil
+        ) { _ in
+            notificationCount.withLock { $0 += 1 }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        var iterator = bridge.connectionStates.makeAsyncIterator()
+        _ = await iterator.next() // drain initial activation state
+
+        bridge.handleReachabilityChange(isReachable: true)
+        let becameReachable = await iterator.next()
+        #expect(becameReachable == WatchSessionConnectionState(activationStatus: .activated, isReachable: true))
+
+        // Duplicate identical reachability update does not emit again.
+        bridge.handleReachabilityChange(isReachable: true)
+
+        bridge.handleReachabilityChange(isReachable: false)
+        let becameUnreachable = await iterator.next()
+        #expect(becameUnreachable == WatchSessionConnectionState(activationStatus: .activated, isReachable: false))
+
+        #expect(notificationCount.withLock { $0 } == 2)
+    }
+
+    @Test func `Prolonged disconnection triggers companion payload refresh ping and emits request`() async {
+        let clock = Mutex(Date(timeIntervalSince1970: 1_000))
+        let sentMessages = Mutex<[[String: Bool]]>([])
+
+        let bridge = WatchSessionBridge(
+            prolongedDisconnectionInterval: 300,
+            now: { clock.withLock { $0 } },
+            messageSender: { message in
+                sentMessages.withLock { $0.append(message) }
+            }
+        )
+
+        bridge.handleActivationDidComplete(state: .activated, isReachable: true)
+
+        // Brief disconnection (60s < 300s) should not ping companion.
+        bridge.handleReachabilityChange(isReachable: false)
+        clock.withLock { $0 = $0.addingTimeInterval(60) }
+        bridge.handleReachabilityChange(isReachable: true)
+        #expect(sentMessages.withLock { $0 }.isEmpty)
+
+        // Prolonged disconnection (301s >= 300s) should ping companion and emit on stream.
+        bridge.handleReachabilityChange(isReachable: false)
+        clock.withLock { $0 = $0.addingTimeInterval(301) }
+        bridge.handleReachabilityChange(isReachable: true)
+
+        var requestIterator = bridge.companionPayloadRequests.makeAsyncIterator()
+        let request = await requestIterator.next()
+        #expect(request?.reason == .prolongedDisconnection)
+        #expect(request?.requestedAt == Date(timeIntervalSince1970: 1_361))
+        #expect(sentMessages.withLock { $0 } == [[WatchSessionBridge.payloadRefreshRequestMessageKey: true]])
+    }
+
+    @Test func `Incoming companion refresh message emits on companionPayloadRequests`() async {
+        let bridge = WatchSessionBridge()
+        bridge.handleReceivedMessage([WatchSessionBridge.payloadRefreshRequestMessageKey: true])
+
+        var iterator = bridge.companionPayloadRequests.makeAsyncIterator()
+        let request = await iterator.next()
+        #expect(request?.reason == .companionMessage)
+    }
+
+    @Test func `Duplicate and stale out-of-order payloads are filtered while newer payloads pass`() async throws {
+        let bridge = WatchSessionBridge()
+        let epoch1 = UUID()
+        let epoch2 = UUID()
+
+        let p1 = try makePayload(name: "StopOne", sequenceNumber: 2, epoch: epoch1)
+        let p1Duplicate = try makePayload(name: "StopOne", sequenceNumber: 2, epoch: epoch1)
+        let p1Older = try makePayload(name: "StopOld", sequenceNumber: 1, epoch: epoch1)
+        let p2 = try makePayload(name: "StopTwo", sequenceNumber: 3, epoch: epoch1)
+        let p3NewEpoch = try makePayload(name: "StopOne", sequenceNumber: 1, epoch: epoch2)
+
+        bridge.handleReceivedApplicationContext(["payload": try p1.encodeToBinaryPlist()])
+        bridge.handleReceivedApplicationContext(["payload": try p1Duplicate.encodeToBinaryPlist()])
+        bridge.handleReceivedApplicationContext(["payload": try p1Older.encodeToBinaryPlist()])
+        bridge.handleReceivedApplicationContext(["payload": try p2.encodeToBinaryPlist()])
+        bridge.handleReceivedApplicationContext(["payload": try p3NewEpoch.encodeToBinaryPlist()])
+
+        var iterator = bridge.payloads.makeAsyncIterator()
+        var delivered: [(String, Int64)] = []
+        for _ in 0..<3 {
+            if let next = await iterator.next() {
+                delivered.append((next.bookmarks.first?.name ?? "", next.sequenceNumber))
+            }
+        }
+
+        #expect(delivered.count == 3)
+        #expect(delivered[0] == ("StopOne", 2))
+        #expect(delivered[1] == ("StopTwo", 3))
+        #expect(delivered[2] == ("StopOne", 1))
     }
 }
