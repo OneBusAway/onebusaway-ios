@@ -12,6 +12,9 @@ and CLAUDE.md:
   3. OBAKitWatch is free of UIKit, ActivityKit, WidgetKit, OBAKit, UIApplication,
      and never instantiates or reads CoreApplication.
   4. OBAKit does not import OBAKitWatch or WatchKit.
+  5. OBAWidget is extension-safe (APPLICATION_EXTENSION_API_ONLY: no UIApplication
+     or interactive UIKit controllers) and does not import OBAKit, OBAKitWatch,
+     or WatchKit.
 
 Usage:
   scripts/check_module_boundaries [ROOT_DIR]
@@ -80,6 +83,18 @@ UIKIT_VIEW_TYPES = (
     r")\b"
 )
 UIKIT_VIEW_REGEX = re.compile(UIKIT_VIEW_TYPES)
+
+# Interactive UIKit view controllers and window types prohibited in app extensions (OBAWidget)
+UIKIT_CONTROLLER_TYPES = (
+    r"\b("
+    r"UIViewController|UINavigationController|UITabBarController|"
+    r"UIAlertController|UIHostingController|UITableViewController|"
+    r"UICollectionViewController|UIPageViewController|UISplitViewController|"
+    r"UISearchController|UIActivityViewController|UIImagePickerController|"
+    r"UIDocumentPickerViewController|UIActionSheet|UIAlertView|UIWindow"
+    r")\b"
+)
+UIKIT_CONTROLLER_REGEX = re.compile(UIKIT_CONTROLLER_TYPES)
 
 UIAPPLICATION_REGEX = re.compile(r"\bUIApplication\b")
 REGION_MONITORING_REGEX = re.compile(r"\b(startMonitoring|stopMonitoring)\s*\(\s*for:")
@@ -479,6 +494,52 @@ def check_obakit_file(rel_path: str, raw_content: str, sanitized: str) -> List[V
     return violations
 
 
+def check_widget_file(rel_path: str, raw_content: str, sanitized: str) -> List[Violation]:
+    """Validates extension safety (APPLICATION_EXTENSION_API_ONLY) and target isolation for OBAWidget/."""
+    violations: List[Violation] = []
+
+    # 1. Target isolation: forbid app UI and watchOS framework imports
+    for match in IMPORT_REGEX.finditer(sanitized):
+        module = match.group(1)
+        line, col = get_line_and_col(sanitized, match.start(1))
+        if module in ("OBAKit", "OBAKitWatch", "WatchKit"):
+            violations.append(Violation(
+                file_path=rel_path,
+                line=line,
+                column=col,
+                rule_id=f"WIDGET_FORBIDDEN_IMPORT_{module.upper()}",
+                message=f"Prohibited import '{module}' in OBAWidget.",
+                remediation=f"OBAWidget is an isolated WidgetKit extension and must not depend on '{module}'. Depend only on OBAKitCore and Apple extension frameworks."
+            ))
+
+    # 2. Extension safety: forbid UIApplication / UIApplication.shared
+    for match in UIAPPLICATION_REGEX.finditer(sanitized):
+        line, col = get_line_and_col(sanitized, match.start())
+        violations.append(Violation(
+            file_path=rel_path,
+            line=line,
+            column=col,
+            rule_id="WIDGET_FORBIDDEN_UIAPPLICATION",
+            message="Forbidden API 'UIApplication' in OBAWidget.",
+            remediation="OBAWidget compiles with APPLICATION_EXTENSION_API_ONLY=YES. Do not call UIApplication or UIApplication.shared; use AppIntents or extension APIs instead."
+        ))
+
+    # 3. Interactive UIKit controllers and windows are unsupported in WidgetKit extensions
+    for match in UIKIT_CONTROLLER_REGEX.finditer(sanitized):
+        ctrl_type = match.group(1)
+        line, col = get_line_and_col(sanitized, match.start(1))
+        violations.append(Violation(
+            file_path=rel_path,
+            line=line,
+            column=col,
+            rule_id="WIDGET_FORBIDDEN_UIKIT_CONTROLLER",
+            message=f"Forbidden interactive UIKit controller '{ctrl_type}' in OBAWidget.",
+            remediation="WidgetKit extensions render non-interactive SwiftUI timelines and cannot present UIKit view controllers or windows. Move interactive UI to OBAKit/."
+        ))
+
+    return violations
+
+
 def scan_tree(root_dir: Path, verbose: bool = False) -> List[Violation]:
     """Scans all Swift source files under root_dir for module boundary violations."""
     all_violations: List[Violation] = []
@@ -488,6 +549,7 @@ def scan_tree(root_dir: Path, verbose: bool = False) -> List[Violation]:
         ("OBAKitCore", True),
         ("OBAKitWatch", True),
         ("OBAKit", True),
+        ("OBAWidget", True),
     ]
 
     for target_name, is_mandatory in scan_targets:
@@ -522,6 +584,8 @@ def scan_tree(root_dir: Path, verbose: bool = False) -> List[Violation]:
                     v = check_watch_file(rel_file, content, sanitized)
                 elif rel_file.startswith("OBAKit/"):
                     v = check_obakit_file(rel_file, content, sanitized)
+                elif rel_file.startswith("OBAWidget/"):
+                    v = check_widget_file(rel_file, content, sanitized)
                 else:
                     v = []
 
@@ -763,6 +827,42 @@ def run_self_tests(repo_root: Path) -> bool:
             "OBAKIT_FORBIDDEN_IMPORT_WATCHKIT",
             "import WatchKit in OBAKit"
         ),
+        (
+            "OBAWidget/Widgets/BadApp.swift",
+            "import WidgetKit\nfunc openApp() { _ = UIApplication.shared }",
+            "WIDGET_FORBIDDEN_UIAPPLICATION",
+            "UIApplication.shared in OBAWidget"
+        ),
+        (
+            "OBAWidget/Views/BadController.swift",
+            "import SwiftUI\nclass BadVC: UIViewController {}",
+            "WIDGET_FORBIDDEN_UIKIT_CONTROLLER",
+            "UIViewController in OBAWidget"
+        ),
+        (
+            "OBAWidget/Views/BadNavController.swift",
+            "func makeNav() { _ = UINavigationController() }",
+            "WIDGET_FORBIDDEN_UIKIT_CONTROLLER",
+            "UINavigationController in OBAWidget"
+        ),
+        (
+            "OBAWidget/Widgets/BadOBAKitImport.swift",
+            "import OBAKit\nstruct BadWidget {}",
+            "WIDGET_FORBIDDEN_IMPORT_OBAKIT",
+            "import OBAKit in OBAWidget"
+        ),
+        (
+            "OBAWidget/Widgets/BadWatchImport.swift",
+            "import OBAKitWatch\nstruct BadWidget {}",
+            "WIDGET_FORBIDDEN_IMPORT_OBAKITWATCH",
+            "import OBAKitWatch in OBAWidget"
+        ),
+        (
+            "OBAWidget/Widgets/BadWatchKitImport.swift",
+            "import WatchKit\nstruct BadWidget {}",
+            "WIDGET_FORBIDDEN_IMPORT_WATCHKIT",
+            "import WatchKit in OBAWidget"
+        ),
     ]
 
     # Also verify that comments, strings, and spaced guards do NOT produce false positives
@@ -842,6 +942,8 @@ def run_self_tests(repo_root: Path) -> bool:
                 violations = check_watch_file(rel_path, code, sanitized)
             elif rel_path.startswith("OBAKit/"):
                 violations = check_obakit_file(rel_path, code, sanitized)
+            elif rel_path.startswith("OBAWidget/"):
+                violations = check_widget_file(rel_path, code, sanitized)
             else:
                 violations = []
 
