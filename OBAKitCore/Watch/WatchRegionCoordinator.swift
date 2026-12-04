@@ -61,10 +61,32 @@ public final class WatchRegionCoordinator: NSObject, RegionsServiceDelegate {
     /// currently selected or the active selection already originated from sync.
     @discardableResult
     public func applySyncedRegionIfNeeded(_ region: Region) -> Bool {
-        guard currentRegion == nil || isRegionFromSync else {
+        guard currentRegion == nil || isRegionFromSync,
+              isValidSyncedRegion(region, in: regionsService) else {
             return false
         }
         return applySyncedRegion(region)
+    }
+
+    private func isValidSyncedRegion(_ region: Region, in service: RegionsService) -> Bool {
+        if region.isCustom == true {
+            return true
+        }
+        if RegionsService.isDroppedRegionIdentifier(region.regionIdentifier, userDefaults: userDefaults) {
+            return false
+        }
+        if service.canTrustRegionsList {
+            return service.regions.contains { $0.regionIdentifier == region.regionIdentifier }
+        }
+        return true
+    }
+
+    private func validSyncedFallback(in service: RegionsService) -> Region? {
+        guard let syncedRegion = bookmarkStore.syncedRegion,
+              isValidSyncedRegion(syncedRegion, in: service) else {
+            return nil
+        }
+        return syncedRegion
     }
 
     @discardableResult
@@ -108,7 +130,7 @@ public final class WatchRegionCoordinator: NSObject, RegionsServiceDelegate {
     }
 
     public func regionsServiceUnableToSelectRegion(_ service: RegionsService) {
-        if let syncedRegion = bookmarkStore.syncedRegion, applySyncedRegion(syncedRegion) {
+        if let syncedRegion = validSyncedFallback(in: service), applySyncedRegion(syncedRegion) {
             return
         }
         setRegionState(nil, isFromSync: isApplyingSyncedRegion ? isRegionFromSync : false)
@@ -134,9 +156,7 @@ public final class WatchRegionCoordinator: NSObject, RegionsServiceDelegate {
 
         if let serviceRegion = service.currentRegion {
             setRegionState(serviceRegion, isFromSync: isRegionFromSync)
-        } else if let syncedRegion = bookmarkStore.syncedRegion,
-                  syncedRegion.isCustom == true || regions.contains(where: { $0.regionIdentifier == syncedRegion.regionIdentifier }),
-                  applySyncedRegion(syncedRegion) {
+        } else if let syncedRegion = validSyncedFallback(in: service), applySyncedRegion(syncedRegion) {
             return
         } else {
             setRegionState(nil, isFromSync: false)

@@ -226,7 +226,7 @@ final class WatchRegionCoordinatorTests: OBATestCase {
         #expect(coordinator.isRegionFromSync)
     }
 
-    @Test func `updatedRegionsList retiring active region clears currentRegion and apiService`() async throws {
+    private func makeRefreshFixture() -> (regionsService: RegionsService, provider: StandaloneAPIServiceProvider, loader: MockDataLoader) {
         let refreshLoader = MockDataLoader(testName: name)
         let regionsService = makeRegionsService(dataLoader: refreshLoader)
         let provider = StandaloneAPIServiceProvider(
@@ -236,6 +236,17 @@ final class WatchRegionCoordinatorTests: OBATestCase {
             uuid: uuid,
             dataLoader: refreshLoader
         )
+        return (regionsService, provider, refreshLoader)
+    }
+
+    private func mockRefreshResponse(_ regions: [Region], on loader: MockDataLoader) throws {
+        let responseData = try JSONEncoder.RESTEncoder().encode(TestRegionsListResponse(regions: regions))
+        let path = regionsAPIPath
+        loader.mock(data: responseData, statusCode: 200) { $0.url?.path == path }
+    }
+
+    @Test func `updatedRegionsList retiring active region clears currentRegion and apiService`() async throws {
+        let (regionsService, provider, refreshLoader) = makeRefreshFixture()
         let tampa = try #require(regionsService.regions.first { $0.name == "Tampa Bay" })
         let mtaNewYork = try #require(regionsService.regions.first { $0.name == "MTA New York" })
 
@@ -245,13 +256,53 @@ final class WatchRegionCoordinatorTests: OBATestCase {
         #expect(coordinator.currentRegion?.regionIdentifier == tampa.regionIdentifier)
         #expect(provider.apiService != nil)
 
-        let responseData = try JSONEncoder.RESTEncoder().encode(TestRegionsListResponse(regions: [mtaNewYork]))
-        let path = regionsAPIPath
-        refreshLoader.mock(data: responseData, statusCode: 200) { $0.url?.path == path }
+        try mockRefreshResponse([mtaNewYork], on: refreshLoader)
         await regionsService.updateRegionsList(forceUpdate: true)
 
         #expect(regionsService.currentRegion == nil)
         #expect(coordinator.currentRegion == nil)
         #expect(provider.apiService == nil)
+    }
+
+    @Test func `unableToSelectRegion keeps currentRegion and apiService nil when syncedRegion is retired after trusted refresh`() async throws {
+        let (regionsService, provider, refreshLoader) = makeRefreshFixture()
+        let tampa = try #require(regionsService.regions.first { $0.name == "Tampa Bay" })
+        let mtaNewYork = try #require(regionsService.regions.first { $0.name == "MTA New York" })
+
+        #expect(bookmarkStore.update(payload: try makePayload(sequenceNumber: 1, region: tampa)))
+        locationManager.location = outsideAllRegionsLocation()
+
+        let coordinator = makeCoordinator(regionsService: regionsService, provider: provider)
+        #expect(coordinator.applySyncedRegionIfNeeded(tampa))
+        #expect(coordinator.currentRegion?.regionIdentifier == tampa.regionIdentifier)
+        #expect(provider.apiService?.regionIdentifier == tampa.regionIdentifier)
+
+        try mockRefreshResponse([mtaNewYork], on: refreshLoader)
+        await regionsService.updateRegionsList(forceUpdate: true)
+
+        #expect(regionsService.currentRegion == nil)
+        #expect(coordinator.currentRegion == nil)
+        #expect(provider.apiService == nil)
+        #expect(!coordinator.isRegionFromSync)
+        #expect(!coordinator.applySyncedRegionIfNeeded(tampa))
+    }
+
+    @Test func `unableToSelectRegion preserves syncedRegion fallback when region remains listed after trusted refresh`() async throws {
+        let (regionsService, provider, refreshLoader) = makeRefreshFixture()
+        let tampa = try #require(regionsService.regions.first { $0.name == "Tampa Bay" })
+        let pugetSound = Fixtures.pugetSoundRegion
+
+        #expect(bookmarkStore.update(payload: try makePayload(sequenceNumber: 1, region: tampa)))
+        locationManager.location = outsideAllRegionsLocation()
+
+        let coordinator = makeCoordinator(regionsService: regionsService, provider: provider)
+        #expect(coordinator.applySyncedRegionIfNeeded(tampa))
+
+        try mockRefreshResponse([tampa, pugetSound], on: refreshLoader)
+        await regionsService.updateRegionsList(forceUpdate: true)
+
+        #expect(coordinator.currentRegion?.regionIdentifier == tampa.regionIdentifier)
+        #expect(provider.apiService?.regionIdentifier == tampa.regionIdentifier)
+        #expect(coordinator.isRegionFromSync)
     }
 }
