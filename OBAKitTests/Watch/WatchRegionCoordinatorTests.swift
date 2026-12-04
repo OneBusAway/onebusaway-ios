@@ -66,7 +66,8 @@ final class WatchRegionCoordinatorTests: OBATestCase {
             apiKey: apiKey,
             appVersion: appVersion,
             uuid: uuid,
-            dataLoader: dataLoader
+            dataLoader: dataLoader,
+            observesRegionChanges: false
         )
     }
 
@@ -234,7 +235,8 @@ final class WatchRegionCoordinatorTests: OBATestCase {
             apiKey: apiKey,
             appVersion: appVersion,
             uuid: uuid,
-            dataLoader: refreshLoader
+            dataLoader: refreshLoader,
+            observesRegionChanges: false
         )
         return (regionsService, provider, refreshLoader)
     }
@@ -304,5 +306,34 @@ final class WatchRegionCoordinatorTests: OBATestCase {
         #expect(coordinator.currentRegion?.regionIdentifier == tampa.regionIdentifier)
         #expect(provider.apiService?.regionIdentifier == tampa.regionIdentifier)
         #expect(coordinator.isRegionFromSync)
+    }
+
+    @Test func `unableToSelectRegion then forced updatedRegionsList keeps apiService nil`() async throws {
+        let (regionsService, provider, refreshLoader) = makeRefreshFixture()
+        let tampa = try #require(regionsService.regions.first { $0.name == "Tampa Bay" })
+        let mtaNewYork = try #require(regionsService.regions.first { $0.name == "MTA New York" })
+
+        userDefaults.set(true, forKey: RegionsService.automaticallySelectRegionUserDefaultsKey)
+        locationManager.location = outsideAllRegionsLocation()
+
+        let coordinator = makeCoordinator(regionsService: regionsService, provider: provider)
+        regionsService.currentRegion = tampa
+        #expect(provider.apiService != nil)
+
+        // `unableToSelectRegion` clears the watch-side selection without
+        // clearing `RegionsService.currentRegion`'s stored identifier.
+        regionsService.updateCurrentRegionFromLocation()
+        #expect(coordinator.currentRegion == nil)
+        #expect(provider.apiService == nil)
+        #expect(regionsService.currentRegion?.regionIdentifier == tampa.regionIdentifier)
+
+        // A later forced refresh must not let the provider independently
+        // rebuild `apiService` for the stale stored region. Only the
+        // coordinator calls `sync(with:)`, and it keeps the provider cleared.
+        try mockRefreshResponse([tampa, mtaNewYork], on: refreshLoader)
+        await regionsService.updateRegionsList(forceUpdate: true)
+
+        #expect(coordinator.currentRegion == nil)
+        #expect(provider.apiService == nil)
     }
 }

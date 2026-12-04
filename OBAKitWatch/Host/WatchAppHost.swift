@@ -22,7 +22,7 @@ import OBAKitCore
 /// default value builds one.
 @MainActor
 @Observable
-public final class WatchAppHost: NSObject, LocationServiceDelegate, RegionsServiceDelegate {
+public final class WatchAppHost: NSObject, LocationServiceDelegate {
     public let locationService: LocationService
     public let regionsService: RegionsService
     public let formatters: Formatters
@@ -88,7 +88,9 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate, RegionsServi
             apiKey: apiKey,
             appVersion: appVersion,
             uuid: uuid,
-            dataLoader: dataLoader
+            dataLoader: dataLoader,
+            // `WatchRegionCoordinator` is the single owner of provider state.
+            observesRegionChanges: false
         )
         self.apiServiceProvider = provider
 
@@ -190,23 +192,5 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate, RegionsServi
 
     public func locationService(_ service: LocationService, authorizationStatusChanged status: CLAuthorizationStatus) {
         authorizationStatus = status
-    }
-
-    // MARK: - RegionsServiceDelegate
-
-    public func regionsService(_ service: RegionsService, updatedRegion region: Region) {
-        regionCoordinator.regionsService(service, updatedRegion: region)
-    }
-
-    public func regionsServiceUnableToSelectRegion(_ service: RegionsService) {
-        regionCoordinator.regionsServiceUnableToSelectRegion(service)
-    }
-
-    public func regionsService(_ service: RegionsService, updatedLocation location: CLLocation) {
-        regionCoordinator.regionsService(service, updatedLocation: location)
-    }
-
-    public func regionsService(_ service: RegionsService, updatedRegionsList regions: [Region]) {
-        regionCoordinator.regionsService(service, updatedRegionsList: regions)
     }
 }
