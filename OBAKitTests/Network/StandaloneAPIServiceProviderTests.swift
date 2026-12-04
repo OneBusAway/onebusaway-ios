@@ -104,6 +104,49 @@ final class StandaloneAPIServiceProviderTests: OBATestCase {
         #expect(provider.apiService != nil)
     }
 
+    @Test func `sync(with:) clears apiService when region is nil even if RegionsService retains a prior region`() {
+        userDefaults.set(pugetSoundRegionIdentifier, forKey: RegionsService.currentRegionIdentifierUserDefaultsKey)
+        let regionsService = makeRegionsService()
+        let provider = makeProvider(regionsService)
+        #expect(provider.apiService != nil)
+
+        locationManager.location = CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: 0, longitude: 0),
+            altitude: 0,
+            horizontalAccuracy: 10,
+            verticalAccuracy: 10,
+            timestamp: Date()
+        )
+        #expect(regionsService.currentRegion != nil)
+
+        provider.sync(with: nil)
+
+        #expect(provider.apiService == nil)
+    }
+
+    @Test func `sync(with:) reuses unchanged service and rebuilds when cleared or switched`() throws {
+        userDefaults.set(pugetSoundRegionIdentifier, forKey: RegionsService.currentRegionIdentifierUserDefaultsKey)
+        let regionsService = makeRegionsService()
+        let provider = makeProvider(regionsService)
+        let initial = try #require(provider.apiService)
+        let pugetSound = try #require(regionsService.currentRegion)
+
+        provider.sync(with: pugetSound)
+        #expect(provider.apiService === initial)
+
+        provider.sync(with: nil)
+        #expect(provider.apiService == nil)
+
+        provider.sync(with: pugetSound)
+        let restored = try #require(provider.apiService)
+        #expect(restored !== initial)
+        #expect(restored.regionIdentifier == pugetSound.regionIdentifier)
+
+        let tampa = try #require(regionsService.regions.first { $0.name == "Tampa Bay" })
+        provider.sync(with: tampa)
+        #expect(provider.apiService?.regionIdentifier == tampa.regionIdentifier)
+    }
+
     @Test func `Is retained by nothing but its owner`() {
         let regionsService = makeRegionsService()
         weak var weakProvider: StandaloneAPIServiceProvider?

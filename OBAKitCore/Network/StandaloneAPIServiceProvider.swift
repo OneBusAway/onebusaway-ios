@@ -46,6 +46,20 @@ public final class StandaloneAPIServiceProvider: NSObject, RegionsServiceDelegat
         regionsService.addDelegate(self)
     }
 
+    /// Aligns `apiService` with `region`, clearing it when `region` is `nil` and
+    /// avoiding redundant reconstruction when the endpoint and identifier already match.
+    public func sync(with region: Region?) {
+        guard let region else {
+            apiService = nil
+            return
+        }
+        if apiService?.regionIdentifier == region.regionIdentifier,
+           apiService?.baseURL == region.OBABaseURL {
+            return
+        }
+        rebuild(for: region)
+    }
+
     private func rebuild(for region: Region?) {
         if let region {
             apiService = RESTAPIService.standalone(

@@ -45,13 +45,9 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate, RegionsServi
 
     // `RegionsService` holds its delegates weakly; the host retains both.
     @ObservationIgnored private let apiServiceProvider: StandaloneAPIServiceProvider
+    @ObservationIgnored private let regionCoordinator: WatchRegionCoordinator
     @ObservationIgnored private let resolvedRegionPersister: ResolvedRegionPersister
-    @ObservationIgnored private let userDefaults: UserDefaults
-    @ObservationIgnored private var isRegionFromSync: Bool
-    @ObservationIgnored private var isApplyingSyncedRegion = false
     @ObservationIgnored private var syncObserverTask: Task<Void, Never>?
-
-    private static let isRegionFromSyncUserDefaultsKey = "WatchAppHost.isRegionFromSync"
 
     public init(
         userDefaults: UserDefaults,
@@ -104,24 +100,23 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate, RegionsServi
 
         let bookmarkStore = WatchBookmarkStore(userDefaults: userDefaults)
         self.bookmarkStore = bookmarkStore
-        self.userDefaults = userDefaults
-        self.isRegionFromSync = userDefaults.bool(forKey: Self.isRegionFromSyncUserDefaultsKey)
+        let coordinator = WatchRegionCoordinator(
+            regionsService: regionsService,
+            apiServiceProvider: provider,
+            bookmarkStore: bookmarkStore,
+            userDefaults: userDefaults
+        )
+        self.regionCoordinator = coordinator
 
-        if let syncedRegion = bookmarkStore.syncedRegion, syncedRegion.isCustom == true {
-            do {
-                try regionsService.registerCustomRegionIfNeeded(syncedRegion)
-            } catch {
-                Logger.error("WatchAppHost: Failed to register synced custom region: \(error)")
-            }
-        }
-
-        self.currentRegion = regionsService.currentRegion
+        self.currentRegion = coordinator.currentRegion
         self.authorizationStatus = locationService.authorizationStatus
 
         super.init()
 
+        coordinator.onCurrentRegionChanged = { [weak self] region in
+            self?.currentRegion = region
+        }
         locationService.addDelegate(self)
-        regionsService.addDelegate(self)
 
         startWatchSessionSync()
     }
@@ -132,42 +127,21 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate, RegionsServi
 
         if let latest = WatchSessionBridge.shared.latestReceivedPayload {
             bookmarkStore.update(payload: latest)
-            if regionsService.currentRegion == nil || isRegionFromSync, let region = latest.region {
-                applySyncedRegion(region)
-            }
         }
 
-        if regionsService.currentRegion == nil, let region = bookmarkStore.syncedRegion {
-            applySyncedRegion(region)
+        if let region = bookmarkStore.syncedRegion {
+            regionCoordinator.applySyncedRegionIfNeeded(region)
         }
 
         self.syncObserverTask = Task { @MainActor [weak self] in
             for await payload in WatchSessionBridge.shared.payloads {
                 guard let self else { break }
                 self.bookmarkStore.update(payload: payload)
-                if let syncedRegion = payload.region, self.regionsService.currentRegion == nil || self.isRegionFromSync {
-                    self.applySyncedRegion(syncedRegion)
+                if let syncedRegion = payload.region {
+                    self.regionCoordinator.applySyncedRegionIfNeeded(syncedRegion)
                 }
             }
         }
-    }
-
-    private func applySyncedRegion(_ region: Region) {
-        isApplyingSyncedRegion = true
-        defer { isApplyingSyncedRegion = false }
-
-        if region.isCustom == true {
-            do {
-                try regionsService.registerCustomRegionIfNeeded(region)
-            } catch {
-                Logger.error("WatchAppHost: Failed to register custom region during sync: \(error)")
-                return
-            }
-        }
-        regionsService.currentRegion = region
-        currentRegion = region
-        isRegionFromSync = true
-        userDefaults.set(true, forKey: Self.isRegionFromSyncUserDefaultsKey)
     }
 
     /// Builds the host from `Bundle.main`'s `OBAKitConfig`, the way an app's
@@ -221,21 +195,18 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate, RegionsServi
     // MARK: - RegionsServiceDelegate
 
     public func regionsService(_ service: RegionsService, updatedRegion region: Region) {
-        currentRegion = region
-        if !isApplyingSyncedRegion {
-            isRegionFromSync = false
-            userDefaults.set(false, forKey: Self.isRegionFromSyncUserDefaultsKey)
-        }
+        regionCoordinator.regionsService(service, updatedRegion: region)
     }
 
     public func regionsServiceUnableToSelectRegion(_ service: RegionsService) {
-        currentRegion = nil
-        if !isApplyingSyncedRegion {
-            isRegionFromSync = false
-            userDefaults.set(false, forKey: Self.isRegionFromSyncUserDefaultsKey)
-        }
-        if let region = bookmarkStore.syncedRegion {
-            applySyncedRegion(region)
-        }
+        regionCoordinator.regionsServiceUnableToSelectRegion(service)
+    }
+
+    public func regionsService(_ service: RegionsService, updatedLocation location: CLLocation) {
+        regionCoordinator.regionsService(service, updatedLocation: location)
+    }
+
+    public func regionsService(_ service: RegionsService, updatedRegionsList regions: [Region]) {
+        regionCoordinator.regionsService(service, updatedRegionsList: regions)
     }
 }
