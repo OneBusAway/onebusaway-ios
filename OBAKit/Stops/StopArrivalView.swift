@@ -63,16 +63,12 @@ class StopArrivalView: UIView {
     /// First line in the view; contains route and headsign information.
     ///
     /// For example, this might contain the text `10 - Downtown Seattle`.
+    /// Capped at 2 lines for standard text sizes and unlimited in accessibility sizes.
     let routeHeadsignLabel: UILabel = {
         let label = buildLabel(textStyle: .headline)
         label.numberOfLines = 2
         label.allowsDefaultTighteningForTruncation = true
         label.setContentHuggingPriority(.defaultHigh, for: .vertical)
-
-        // Re: limiting number of lines to 2 -- there is a weird layout bug I
-        // can't trace that is always setting a fixed height constraint to
-        // StopArrivalCell, which inherits SwipeCollectionViewCell. If we can
-        // get rid of the height constraint, set the label to have infinite lines.
 
         return label
     }()
@@ -189,6 +185,11 @@ class StopArrivalView: UIView {
         minutesLabel.font = .preferredFont(forTextStyle: .headline)
         configureView(for: traitCollection)
 
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in
+            self.layoutAccessibilityElements()
+            self.invalidateIntrinsicContentSize()
+        }
+
         if kUseDebugColors {
             routeHeadsignLabel.backgroundColor = .red
             fullExplanationLabel.backgroundColor = .orange
@@ -300,6 +301,10 @@ class StopArrivalView: UIView {
     }
 
     private func layoutAccessibilityElements() {
+        routeHeadsignLabel.numberOfLines = isAccessibility ? 0 : 2
+        routeHeadsignLabel.lineBreakMode = isAccessibility ? .byWordWrapping : .byTruncatingTail
+        routeHeadsignLabel.allowsDefaultTighteningForTruncation = !isAccessibility
+
         normalInfoStack.forEach { $0.isHidden = isAccessibility }
         accessibilityInfoStack.forEach { $0.isHidden = !isAccessibility }
 
