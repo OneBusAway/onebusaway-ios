@@ -118,7 +118,8 @@ final class MapSearchDisplayModel: ObservableObject {
     }
 
     /// Moves the camera without changing what's displayed — used when the user picks
-    /// a stop out of a route's list and the polyline should stay on screen.
+    /// a stop out of a route's list, so the route is still drawn when they come back.
+    /// While the stop's sheet is open, the stop draws in its place.
     func focus(coordinate: CLLocationCoordinate2D) {
         cameraTarget = .coordinate(coordinate, animated: true)
     }

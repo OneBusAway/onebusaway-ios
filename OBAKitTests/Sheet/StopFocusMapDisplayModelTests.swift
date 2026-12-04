@@ -259,4 +259,41 @@ final class StopFocusMapDisplayModelTests {
     @Test func `No stop sheet, nothing to draw`() {
         #expect(!StopFocusMapDisplayModel.stopTakesMap(stopOwner: nil, tripOwner: nil, routes: [.home]))
     }
+
+    // MARK: - The open stop
+
+    /// #2115: the panel pins the open stop itself when no stop layer draws it.
+    @Test func `The open stop is published once its arrivals load, and cleared when its sheet closes`() async throws {
+        let model = makeModel()
+        let fixture = try StopArrivalsFixture.upcoming()
+        let focus = StopMapFocus()
+        model.show(focus: focus, owner: Self.stop)
+        #expect(model.openStop == nil)
+
+        model.apply(arrivals: fixture, isListFiltered: false, preferences: StopPreferences(), owner: Self.stop)
+        let stop = try #require(fixture.stop)
+        #expect(model.openStop?.id == stop.id)
+
+        model.clearIfOwnerAbsent(from: [.home])
+        #expect(model.openStop == nil)
+    }
+
+    // MARK: - Ambient stops
+
+    @Test func `A drawn route or an open trip hides the ambient stops`() {
+        #expect(StopFocusMapDisplayModel.hidesAmbientStops(stopTakesMap: false, showsRoute: true, showsTrip: false, showsPlannedTrip: false))
+        #expect(StopFocusMapDisplayModel.hidesAmbientStops(stopTakesMap: false, showsRoute: false, showsTrip: true, showsPlannedTrip: false))
+        #expect(!StopFocusMapDisplayModel.hidesAmbientStops(stopTakesMap: false, showsRoute: false, showsTrip: false, showsPlannedTrip: false))
+    }
+
+    /// #2115: a stop picked from a route's or a trip's stop list needs the ambient
+    /// layer for its pin.
+    @Test func `A stop opened over a route or a trip brings the ambient stops back`() {
+        #expect(!StopFocusMapDisplayModel.hidesAmbientStops(stopTakesMap: true, showsRoute: true, showsTrip: false, showsPlannedTrip: false))
+        #expect(!StopFocusMapDisplayModel.hidesAmbientStops(stopTakesMap: true, showsRoute: false, showsTrip: true, showsPlannedTrip: false))
+    }
+
+    @Test func `A planned trip hides the ambient stops even with a stop open`() {
+        #expect(StopFocusMapDisplayModel.hidesAmbientStops(stopTakesMap: true, showsRoute: false, showsTrip: false, showsPlannedTrip: true))
+    }
 }
