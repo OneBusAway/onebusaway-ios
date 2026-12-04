@@ -145,7 +145,7 @@ The module boundary check is integrated into `.github/workflows/tests.yml`:
 | `WATCH_FORBIDDEN_CORE_APPLICATION` | `OBAKitWatch/` | Instantiating or accessing `CoreApplication` | Use `WatchAppHost` as composition root; never instantiate `CoreApplication`. |
 | `WATCH_FORBIDDEN_UIAPPLICATION` | `OBAKitWatch/` | Use of `UIApplication` | Target is watchOS and extension-safe; use `WKApplication` or SwiftUI scenes. |
 | `OBAKIT_FORBIDDEN_IMPORT_*` | `OBAKit/` | Importing `OBAKitWatch` or `WatchKit` | OBAKit is iOS-only and must not depend on watchOS targets. |
-| `WIDGET_FORBIDDEN_IMPORT_*` | `OBAWidget/` | Importing `OBAKit`, `OBAKitWatch`, or `WatchKit` | OBAWidget must depend only on `OBAKitCore` and Apple extension frameworks. |
+| `WIDGET_FORBIDDEN_IMPORT_*` | `OBAWidget/` and widget sources listed in `OBAWidget/project.yml` | Importing `OBAKit`, `OBAKitWatch`, or `WatchKit` | OBAWidget must depend only on `OBAKitCore` and Apple extension frameworks. |
 | `WIDGET_FORBIDDEN_CORE_APPLICATION` | `OBAWidget/` and widget sources listed in `OBAWidget/project.yml` | Building a `CoreApplication` or reading `\.coreApplication` | Extensions never build a `CoreApplication`; use `OBAKitCore` services directly. |
-| `WIDGET_FORBIDDEN_UIAPPLICATION` | `OBAWidget/` | Use of `UIApplication` | OBAWidget compiles with `APPLICATION_EXTENSION_API_ONLY=YES`; use AppIntents or extension APIs. |
-| `WIDGET_FORBIDDEN_UIKIT_CONTROLLER` | `OBAWidget/` | Use of `UIViewController`, `UINavigationController`, `UIHostingController`, etc. | WidgetKit renders SwiftUI views only; move interactive UIKit controllers to `OBAKit/`. |
+| `WIDGET_FORBIDDEN_UIAPPLICATION` | `OBAWidget/` and widget sources listed in `OBAWidget/project.yml` | Use of `UIApplication` | OBAWidget compiles with `APPLICATION_EXTENSION_API_ONLY=YES`; use AppIntents or extension APIs. |
+| `WIDGET_FORBIDDEN_UIKIT_CONTROLLER` | `OBAWidget/` and widget sources listed in `OBAWidget/project.yml` | Use of `UIViewController`, `UINavigationController`, `UIHostingController`, etc. | WidgetKit renders SwiftUI views only; move interactive UIKit controllers to `OBAKit/`. |
