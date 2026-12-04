@@ -145,7 +145,7 @@ def parse_watch_runtime(runtime):
     for part in re.split(r"[-.\s]+", suffix):
         if not part:
             continue
-        if part.isdigit():
+        if re.fullmatch(r"\d+", part, re.ASCII):
             nums.append(int(part))
         else:
             break
@@ -154,12 +154,8 @@ def parse_watch_runtime(runtime):
     return (has_version, padded, runtime)
 
 
-def device_sort_key(device):
-    return (
-        1 if device.get("state") == "Booted" else 0,
-        str(device.get("name", "")),
-        str(device.get("udid", "")),
-    )
+def booted_first(device):
+    return device.get("state") != "Booted"
 
 
 watch_runtimes = []
@@ -169,7 +165,8 @@ for runtime, runtime_devices in devices.items():
         continue
     avail = [d for d in runtime_devices if is_device_available(d)]
     if avail:
-        watch_runtimes.append((parsed, runtime, sorted(avail, key=device_sort_key, reverse=True)))
+        # Keep simctl list order; only move booted devices to the front.
+        watch_runtimes.append((parsed, runtime, sorted(avail, key=booted_first)))
 
 # Sort deterministically: valid parsed runtime versions first, newest version first, then runtime string.
 watch_runtimes.sort(key=lambda item: item[0], reverse=True)
@@ -201,12 +198,9 @@ for _, _, avail in watch_runtimes:
     watches = [d for d in avail if family + "-" in str(d.get("deviceTypeIdentifier", ""))]
     if watches:
         # Newest model first, e.g. "Ultra-4" over "Ultra-3".
-        if family != "Apple-Watch":  # the default keeps its deterministic device_sort_key choice
+        if family != "Apple-Watch":  # the default keeps simctl first-listed choice
             watches.sort(
-                key=lambda d: (
-                    tuple(int(n) for n in re.findall(r"-(\d+)-", str(d.get("deviceTypeIdentifier", "")))),
-                    device_sort_key(d),
-                ),
+                key=lambda d: tuple(int(n) for n in re.findall(r"-(\d+)-", str(d.get("deviceTypeIdentifier", "")))),
                 reverse=True,
             )
         print(watches[0]["udid"])
@@ -238,6 +232,9 @@ if not watch_runtimes:
 
 def runtime_sort_key(r):
     ver = str(r.get("version", ""))
+    # Beta build numbers are not part of the release version: 11.0 beta 2
+    # must sort below 11.0.1.
+    ver = re.split(r"\s+beta\b", ver, maxsplit=1, flags=re.IGNORECASE)[0]
     nums = [int(n) for n in re.findall(r"\d+", ver)]
     if not nums:
         nums = [int(n) for n in re.findall(r"\d+", str(r.get("identifier", "")))]

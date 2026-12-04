@@ -207,7 +207,7 @@ def parse_ios_runtime(runtime):
     for part in re.split(r"[-.\s]+", suffix):
         if not part:
             continue
-        if part.isdigit():
+        if re.fullmatch(r"\d+", part, re.ASCII):
             nums.append(int(part))
         else:
             break
@@ -216,12 +216,8 @@ def parse_ios_runtime(runtime):
     return (has_version, padded, runtime)
 
 
-def device_sort_key(device):
-    return (
-        1 if device.get("state") == "Booted" else 0,
-        str(device.get("name", "")),
-        str(device.get("udid", "")),
-    )
+def booted_first(device):
+    return device.get("state") != "Booted"
 
 
 ios_runtimes = []
@@ -231,7 +227,8 @@ for runtime, runtime_devices in devices.items():
         continue
     avail = [d for d in runtime_devices if is_device_available(d)]
     if avail:
-        ios_runtimes.append((parsed, runtime, sorted(avail, key=device_sort_key, reverse=True)))
+        # Keep simctl list order; only move booted devices to the front.
+        ios_runtimes.append((parsed, runtime, sorted(avail, key=booted_first)))
 
 # Sort deterministically: valid parsed runtime versions first, newest version first, then runtime string.
 ios_runtimes.sort(key=lambda item: item[0], reverse=True)
@@ -286,10 +283,10 @@ for _, _, avail in ios_runtimes:
         continue
     if kind == "pro":
         # Highest model number wins: "iPhone-18-Pro" over "iPhone-17-Pro".
-        pros = [((int(match.group(1)),) + device_sort_key(d), d["udid"]) for d in avail
+        pros = [(int(match.group(1)), d["udid"]) for d in avail
                 if (match := re.search(r"iPhone-(\d+)-Pro$", str(d.get("deviceTypeIdentifier", ""))))]
         if pros:
-            print(max(pros)[1])
+            print(max(pros, key=lambda item: item[0])[1])
             break
         continue
     phones = [d for d in avail if str(d.get("name", "")).startswith("iPhone")]
