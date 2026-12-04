@@ -98,6 +98,10 @@ final class StopFocusMapDisplayModel: ObservableObject {
 
     @Published private(set) var display: Display?
 
+    /// The drawn sheet's stop, once its arrivals have loaded. The panel marks it
+    /// with its own pin when nothing else does.
+    @Published private(set) var openStop: Stop?
+
     /// The stop sheet whose routes are drawn.
     var owner: AppSheetRoute? { entries.last?.owner }
 
@@ -118,6 +122,7 @@ final class StopFocusMapDisplayModel: ObservableObject {
 
     /// One arrivals emission, with everything drawing needs from it.
     private struct Arrivals {
+        let stop: Stop?
         let model: StopRouteFocusModel
         let departures: [String: ArrivalDeparture]
         /// The response's, for estimating where its vehicles are now.
@@ -224,6 +229,7 @@ final class StopFocusMapDisplayModel: ObservableObject {
         let visible = StopRouteFocusModel.visibleDepartures(all, isListFiltered: isListFiltered, preferences: preferences)
         let model = StopRouteFocusModel.make(departures: visible, routeCap: StopRouteFocusMapLayer.routeCap)
         entries[index].arrivals = Arrivals(
+            stop: arrivals?.stop,
             model: model,
             departures: Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
             serverClock: serverClock
@@ -232,6 +238,7 @@ final class StopFocusMapDisplayModel: ObservableObject {
         entries[index].focus?.apply(routes: model.routes)
 
         guard index == entries.indices.last else { return }
+        openStop = entries[index].arrivals?.stop
         loadShapes()
         render()
         refreshEstimation()
@@ -299,6 +306,7 @@ final class StopFocusMapDisplayModel: ObservableObject {
         focusCancellable = nil
         // The last stop's vehicles; the new one's start on its next refresh.
         vehicleEstimation?.stop()
+        openStop = entries.last?.arrivals?.stop
 
         guard let focus = entries.last?.focus else {
             display = nil

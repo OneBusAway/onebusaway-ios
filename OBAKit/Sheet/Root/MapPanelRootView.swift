@@ -457,6 +457,18 @@ struct MapPanelRootView: View {
                 }
             }
 
+            // The open stop always gets a pin while its sheet has the map, even
+            // when no layer above draws it: the stops layer is off, the map is
+            // zoomed out, or its stop hasn't loaded around the camera yet.
+            if let openStop = undrawnOpenStop {
+                stopAnnotation(
+                    for: openStop,
+                    isBookmarked: false,
+                    label: .routes(nil),
+                    accessibilityLabel: Formatters.formattedAccessibilityLabel(stop: openStop)
+                )
+            }
+
             // Bikes and scooters step aside too while a stop's routes are drawn.
             if focusedStopID == nil {
                 rentalAnnotations
@@ -933,12 +945,19 @@ struct MapPanelRootView: View {
 
     /// The search display to draw. A stop sheet opened over a drawn route takes
     /// the map, as it does over a trip, and draws its own routes in place of it.
-    /// Only while the ambient stops show, though: they draw the open stop's pin,
-    /// so with the stops layer off or the map zoomed out the route's own pins
-    /// stay, and the open stop keeps one.
+    /// The open stop keeps a pin either way; see `undrawnOpenStop`.
     private var drawnSearchDisplay: MapSearchDisplayModel.Display {
-        if stopTakesMap, showsAmbientStops, case .route = searchDisplay.display { return .none }
+        if stopTakesMap, case .route = searchDisplay.display { return .none }
         return searchDisplay.display
+    }
+
+    /// The open stop, when its sheet has the map and neither the bookmarks nor
+    /// the ambient stops already draw it.
+    private var undrawnOpenStop: Stop? {
+        guard stopTakesMap, let stop = stopFocusDisplay.openStop else { return nil }
+        if stopsObserver.bookmarks.contains(where: { $0.stop.id == stop.id }) { return nil }
+        if showsAmbientStops, stopsObserver.renderStops.contains(where: { $0.id == stop.id }) { return nil }
+        return stop
     }
 
     /// Finds each on-screen stop with `proxy` and decides where its label goes,

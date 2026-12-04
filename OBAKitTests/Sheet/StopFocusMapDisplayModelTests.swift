@@ -260,6 +260,24 @@ final class StopFocusMapDisplayModelTests {
         #expect(!StopFocusMapDisplayModel.stopTakesMap(stopOwner: nil, tripOwner: nil, routes: [.home]))
     }
 
+    // MARK: - The open stop
+
+    /// #2115: the panel pins the open stop itself when no stop layer draws it.
+    @Test func `The open stop is published once its arrivals load, and cleared when its sheet closes`() async throws {
+        let model = makeModel()
+        let fixture = try StopArrivalsFixture.upcoming()
+        let focus = StopMapFocus()
+        model.show(focus: focus, owner: Self.stop)
+        #expect(model.openStop == nil)
+
+        model.apply(arrivals: fixture, isListFiltered: false, preferences: StopPreferences(), owner: Self.stop)
+        let stop = try #require(fixture.stop)
+        #expect(model.openStop?.id == stop.id)
+
+        model.clearIfOwnerAbsent(from: [.home])
+        #expect(model.openStop == nil)
+    }
+
     // MARK: - Ambient stops
 
     @Test func `A drawn route or an open trip hides the ambient stops`() {
