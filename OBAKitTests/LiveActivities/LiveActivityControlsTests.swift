@@ -403,6 +403,7 @@ final class LiveActivityControlsTests: OBATestCase {
                 #expect(!isDiscoverable, "\(intentName) in \(label) should not be discoverable in Shortcuts")
                 let openAppWhenRun = metadata["openAppWhenRun"] as? Bool ?? false
                 #expect(!openAppWhenRun, "\(intentName) in \(label) must keep openAppWhenRun == false")
+                #expect(metadata["supportedModes"] as? Int == 1, "\(intentName) in \(label) must declare supportedModes == .background")
             }
         }
     }
