@@ -277,11 +277,6 @@ run_localization_checks() {
 run_docc_checks() {
   log_info "[4/6] Validating DocC catalogs and documentation links..."
 
-  if [ ! -x "scripts/docs" ]; then
-    log_error "scripts/docs not found or not executable."
-    exit 1
-  fi
-
   if ! command -v python3 >/dev/null 2>&1; then
     log_error "python3 not found; required for DocC catalog validation."
     exit 1
@@ -299,6 +294,25 @@ catalogs = [
 
 errors = []
 doc_link_re = re.compile(r"<doc:([^>#]+)(?:#[^>]+)?>")
+fence_open_re = re.compile(r"^[ \t]*(`{3,}|~{3,})")
+fence_close_re = re.compile(r"^[ \t]*(`+|~+)[ \t]*$")
+
+def strip_fenced_code(text):
+    """Drop fenced code. A fence closes on the same marker with at least as many characters, or at EOF."""
+    kept = []
+    fence = None
+    for line in text.splitlines(keepends=True):
+        if fence is None:
+            opener = fence_open_re.match(line)
+            if opener:
+                fence = opener.group(1)
+            else:
+                kept.append(line)
+            continue
+        closer = fence_close_re.match(line)
+        if closer and closer.group(1)[0] == fence[0] and len(closer.group(1)) >= len(fence):
+            fence = None
+    return "".join(kept)
 
 for catalog_dir, landing_name in catalogs:
     if not catalog_dir.is_dir():
@@ -311,11 +325,13 @@ for catalog_dir, landing_name in catalogs:
 
     available_articles = {p.stem for p in catalog_dir.rglob("*.md")}
     for md_file in sorted(catalog_dir.rglob("*.md")):
-        content = md_file.read_text(encoding="utf-8")
+        content = strip_fenced_code(md_file.read_text(encoding="utf-8"))
         for match in doc_link_re.finditer(content):
-            target = match.group(1).strip()
-            if target not in available_articles:
-                errors.append(f"{md_file}: broken <doc:{target}> reference (no matching .md article in {catalog_dir})")
+            # Qualified links like <doc:OBAKit/Article> need this catalog's name as the prefix.
+            parts = match.group(1).strip().split("/")
+            target = parts[-1]
+            if (len(parts) > 1 and parts[0] != catalog_dir.stem) or target not in available_articles:
+                errors.append(f"{md_file}: broken <doc:{match.group(1).strip()}> reference (no matching .md article in {catalog_dir})")
 
 if errors:
     for err in errors:
@@ -328,7 +344,7 @@ PYEOF
   log_success "DocC catalog checks passed."
 }
 
-# Step 3: Project generation matrix validation
+# Step 5: Project generation matrix validation
 # Backs up the developer's active project configuration and derived files, restoring them on completion or failure.
 BACKUP_DIR=""
 HAD_PROJECT=false
