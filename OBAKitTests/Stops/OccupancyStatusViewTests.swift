@@ -138,4 +138,168 @@ struct OccupancyStatusViewTests {
         #expect(!unknown.isHidden)
         #expect(personCount(unknown) == 1)
     }
+
+    // MARK: - VoiceOver Accessibility
+
+    @Test func `Combines person glyphs and status label into a single accessibility element`() throws {
+        let view = configured(.manySeatsAvailable, realtime: true)
+
+        #expect(view.isAccessibilityElement)
+        #expect(view.accessibilityLabel == "Occupancy: Many seats available, real-time")
+        #expect(view.accessibilityTraits.contains(.staticText))
+
+        let children = descendants(of: view)
+        #expect(children.allSatisfy { !$0.isAccessibilityElement })
+        let outerStack = try #require(view.subviews.first)
+        #expect(outerStack.accessibilityElementsHidden)
+    }
+
+    @Test func `Composite accessibility label reflects real-time vs historical occupancy`() {
+        let cases: [(ArrivalDeparture.OccupancyStatus, String)] = [
+            (.empty, "Empty"),
+            (.manySeatsAvailable, "Many seats available"),
+            (.fewSeatsAvailable, "Few seats available"),
+            (.standingRoomOnly, "Standing room only"),
+            (.crushedStandingRoomOnly, "Crushed standing room only"),
+            (.full, "Full"),
+            (.notAcceptingPassengers, "Not accepting passengers"),
+            (.notBoardable, "Not accepting passengers")
+        ]
+
+        for (status, expectedDescription) in cases {
+            let realtimeView = configured(status, realtime: true)
+            #expect(realtimeView.accessibilityLabel == "Occupancy: \(expectedDescription), real-time")
+
+            let historicalView = configured(status, realtime: false)
+            #expect(historicalView.accessibilityLabel == "Occupancy: \(expectedDescription), historical")
+        }
+    }
+
+    @Test func `Unknown status and prepareForReuse clear accessibility element state`() {
+        let unknown = configured(.unknown)
+        #expect(!unknown.isAccessibilityElement)
+        #expect(unknown.accessibilityLabel == nil)
+
+        let view = configured(.full, realtime: true)
+        #expect(view.isAccessibilityElement)
+        #expect(view.accessibilityLabel != nil)
+
+        view.prepareForReuse()
+        #expect(!view.isAccessibilityElement)
+        #expect(view.accessibilityLabel == nil)
+    }
+
+    @Test func `StopArrivalView exposes occupancy composite label in its accessibility value`() throws {
+        let epoch = 1_700_000_480
+        let departure = try Fixtures.dictionaryToModel(
+            type: ArrivalDeparture.self,
+            dictionary: [
+                "arrivalEnabled": true,
+                "blockTripSequence": 1,
+                "departureEnabled": true,
+                "distanceFromStop": 100.0,
+                "lastUpdateTime": epoch,
+                "numberOfStopsAway": 1,
+                "predicted": true,
+                "predictedArrivalTime": epoch,
+                "predictedDepartureTime": epoch,
+                "routeId": "40_100479",
+                "routeShortName": "1 Line",
+                "scheduledArrivalTime": epoch,
+                "scheduledDepartureTime": epoch,
+                "serviceDate": epoch,
+                "situationIds": [] as [String],
+                "status": "default",
+                "stopId": "stop_1",
+                "stopSequence": 10,
+                "totalStopsInTrip": 20,
+                "tripHeadsign": "Downtown",
+                "tripId": "trip_1",
+                "vehicleId": "vehicle_1",
+                "occupancyStatus": "MANY_SEATS_AVAILABLE"
+            ]
+        )
+
+        let formatters = Formatters(
+            locale: Locale(identifier: "en_US"),
+            calendar: Calendar(identifier: .gregorian),
+            themeColors: ThemeColors()
+        )
+        let config = ArrivalDepartureContentConfiguration(
+            viewModel: ArrivalDepartureItem(arrivalDeparture: departure),
+            formatters: formatters,
+            deviceTimeZone: try #require(TimeZone(identifier: "GMT"))
+        )
+
+        let arrivalView = StopArrivalView()
+        arrivalView.configureView(for: config)
+
+        let value = try #require(arrivalView.accessibilityValue)
+        #expect(value.contains("Occupancy: Many seats available, real-time"))
+    }
+
+    // MARK: - Dynamic Type Scaling
+
+    @Test func `Person glyph stack and no-passengers badge scale under accessibility Dynamic Type categories`() throws {
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.frame = CGRect(x: 0, y: 0, width: 360, height: 400)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        let view = OccupancyStatusView.autolayoutNew()
+        view.configure(occupancyStatus: .full, realtimeData: true)
+        window.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: window.leadingAnchor, constant: 16),
+            view.trailingAnchor.constraint(equalTo: window.trailingAnchor, constant: -16),
+            view.topAnchor.constraint(equalTo: window.topAnchor, constant: 16)
+        ])
+
+        view.traitOverrides.preferredContentSizeCategory = .large
+        view.updateTraitsIfNeeded()
+        window.layoutIfNeeded()
+
+        let standardIcons = shownImageViews(in: view, showing: Self.personImage)
+        #expect(standardIcons.count == 3)
+        let standardIconWidth = standardIcons[0].bounds.width
+        let standardHeight = view.bounds.height
+        #expect(abs(standardIconWidth - 20.0) <= 1.0)
+
+        let accessibilityCategories: [UIContentSizeCategory] = [
+            .accessibilityMedium,
+            .accessibilityLarge,
+            .accessibilityExtraLarge,
+            .accessibilityExtraExtraLarge,
+            .accessibilityExtraExtraExtraLarge
+        ]
+
+        var previousWidth = standardIconWidth
+        for category in accessibilityCategories {
+            view.traitOverrides.preferredContentSizeCategory = category
+            view.updateTraitsIfNeeded()
+            window.layoutIfNeeded()
+
+            let scaledIcons = shownImageViews(in: view, showing: Self.personImage)
+            #expect(scaledIcons.count == 3)
+            let expectedWidth = UIFontMetrics(forTextStyle: .footnote).scaledValue(for: 20.0, compatibleWith: view.traitCollection)
+            for icon in scaledIcons {
+                #expect(abs(icon.bounds.width - expectedWidth) <= 0.5)
+                #expect(icon.bounds.width >= previousWidth)
+            }
+            #expect(scaledIcons[0].bounds.width > standardIconWidth)
+            #expect(view.bounds.height >= standardHeight)
+
+            let label = try #require(descendants(of: view).compactMap { $0 as? UILabel }.first)
+            #expect(label.frame.maxX <= view.bounds.width + 0.5)
+            previousWidth = scaledIcons[0].bounds.width
+        }
+
+        // Also verify the no-passengers badge scales at AX5.
+        view.prepareForReuse()
+        view.configure(occupancyStatus: .notAcceptingPassengers, realtimeData: true)
+        window.layoutIfNeeded()
+        let noPassengersIcons = shownImageViews(in: view, showing: Self.noPassengersImage)
+        #expect(noPassengersIcons.count == 1)
+        #expect(noPassengersIcons[0].bounds.width > 20.0)
+    }
 }

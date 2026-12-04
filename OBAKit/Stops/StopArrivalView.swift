@@ -251,19 +251,13 @@ class StopArrivalView: UIView {
         accessibilityScheduleDeviationLabel.text = contentConfiguration.accessibilityScheduleDeviationText
         accessibilityRelativeTimeBadge.configure(contentConfiguration.departureTimeBadgeConfiguration)
 
-        if let occupancy = contentConfiguration.viewModel.occupancyStatus, occupancy != .unknown {
-            occupancyStatusView.configure(occupancyStatus: occupancy, realtimeData: true)
-            infoStack.setCustomSpacing(ThemeMetrics.compactPadding, after: fullExplanationLabel)
-        } else if let historicalOccupancy = contentConfiguration.viewModel.historicalOccupancyStatus, historicalOccupancy != .unknown {
-            occupancyStatusView.configure(occupancyStatus: historicalOccupancy, realtimeData: false)
-            infoStack.setCustomSpacing(ThemeMetrics.compactPadding, after: fullExplanationLabel)
-        }
-        else {
-            infoStack.setCustomSpacing(0, after: fullExplanationLabel)
-        }
+        configureOccupancy(
+            realtime: contentConfiguration.viewModel.occupancyStatus,
+            historical: contentConfiguration.viewModel.historicalOccupancyStatus
+        )
 
         accessibilityLabel = contentConfiguration.accessibilityLabel
-        accessibilityValue = contentConfiguration.accessibilityValue
+        accessibilityValue = combinedAccessibilityValue(base: contentConfiguration.accessibilityValue)
         accessibilityTraits = [.button, .updatesFrequently]
         isAccessibilityElement = true
 
@@ -291,12 +285,39 @@ class StopArrivalView: UIView {
         accessibilityScheduleDeviationLabel.textColor = formatters.colorForScheduleStatus(arrivalDeparture.scheduleStatus)
         accessibilityRelativeTimeBadge.configure(with: arrivalDeparture, formatters: formatters)
 
+        configureOccupancy(
+            realtime: arrivalDeparture.occupancyStatus,
+            historical: arrivalDeparture.historicalOccupancyStatus
+        )
+
         accessibilityLabel = formatters.accessibilityLabel(for: arrivalDeparture)
-        accessibilityValue = formatters.accessibilityValue(for: arrivalDeparture)
+        accessibilityValue = combinedAccessibilityValue(base: formatters.accessibilityValue(for: arrivalDeparture))
         accessibilityTraits = [.button, .updatesFrequently]
         isAccessibilityElement = true
 
         layoutAccessibilityElements()
+    }
+
+    private func configureOccupancy(
+        realtime: ArrivalDeparture.OccupancyStatus?,
+        historical: ArrivalDeparture.OccupancyStatus?
+    ) {
+        if let occupancy = realtime, occupancy != .unknown {
+            occupancyStatusView.configure(occupancyStatus: occupancy, realtimeData: true)
+            infoStack.setCustomSpacing(ThemeMetrics.compactPadding, after: fullExplanationLabel)
+        } else if let historicalOccupancy = historical, historicalOccupancy != .unknown {
+            occupancyStatusView.configure(occupancyStatus: historicalOccupancy, realtimeData: false)
+            infoStack.setCustomSpacing(ThemeMetrics.compactPadding, after: fullExplanationLabel)
+        } else {
+            occupancyStatusView.configure(occupancyStatus: .unknown, realtimeData: false)
+            infoStack.setCustomSpacing(0, after: fullExplanationLabel)
+        }
+    }
+
+    private func combinedAccessibilityValue(base: String?) -> String? {
+        let occupancyLabel = occupancyStatusView.isHidden ? nil : occupancyStatusView.accessibilityLabel
+        let parts = [base, occupancyLabel].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
     private func layoutAccessibilityElements() {
