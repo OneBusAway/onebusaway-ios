@@ -441,7 +441,8 @@ struct MapPanelRootView: View {
             // Regular stops show only zoomed in; `renderStops` already excludes
             // bookmarked stops and precomputes labels. Suppress them if a search
             // result, a planned trip or an open trip is drawn, as those take over
-            // the map.
+            // the map, unless a stop sheet has taken it back (see
+            // `StopFocusMapDisplayModel.hidesAmbientStops`).
             if showsAmbientStops {
                 ForEach(stopsObserver.renderStops) { renderStop in
                     if Self.isDeemphasized(renderStop.id, focusedStopID: focusedStopID) {
@@ -565,6 +566,8 @@ struct MapPanelRootView: View {
             showsLabels: showStopLabels,
             showsAmbientStops: showsAmbientStops,
             routeFocusedStopID: routeFocusedStopID,
+            undrawnOpenStopID: undrawnOpenStop?.id,
+            undrawnOpenStopPosition: undrawnOpenStop.map { [$0.coordinate.latitude, $0.coordinate.longitude] },
             dynamicTypeSize: dynamicTypeSize
         )) {
             layoutStopLabels(using: proxy)
@@ -926,7 +929,8 @@ struct MapPanelRootView: View {
     }
 
     /// Whether ambient (non-bookmarked) stops draw. Hidden while a search
-    /// result, a planned trip or an open trip takes over the map.
+    /// result, a planned trip or an open trip takes over the map, except for a
+    /// stop sheet that has taken the map over a route or a trip.
     private var showsAmbientStops: Bool {
         isZoomedInForStops
             && layersModel.isStopsLayerEnabled
@@ -986,6 +990,10 @@ struct MapPanelRootView: View {
                 isRequired: true
             )
         }
+        // Its pin has no label, but a route pill still stays off it.
+        pins += undrawnOpenStop.map {
+            [LabeledPin(stop: $0, labelSize: nil, direction: $0.direction, isRequired: false)]
+        } ?? []
         if showsAmbientStops {
             pins += stopsObserver.renderStops.map { renderStop in
                 let size = renderStop.routeLabel.map {
@@ -1724,6 +1732,10 @@ private struct StopLabelLayoutTriggers: ViewModifier {
         let showsAmbientStops: Bool
         /// Its routes drawn, every other stop is a dot, with no label.
         let routeFocusedStopID: StopID?
+        /// The pin the panel draws itself; see `undrawnOpenStop`.
+        let undrawnOpenStopID: StopID?
+        /// The response can move the same stop, so its coordinate counts too.
+        let undrawnOpenStopPosition: [Double]?
         let dynamicTypeSize: DynamicTypeSize
     }
 

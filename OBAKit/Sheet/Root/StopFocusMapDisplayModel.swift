@@ -98,8 +98,9 @@ final class StopFocusMapDisplayModel: ObservableObject {
 
     @Published private(set) var display: Display?
 
-    /// The drawn sheet's stop, once its arrivals have loaded. The panel marks it
-    /// with its own pin when nothing else does.
+    /// The drawn sheet's stop: the one the sheet already knew when it opened, then
+    /// the one its arrivals carry. The panel marks it with its own pin when
+    /// nothing else does.
     @Published private(set) var openStop: Stop?
 
     /// The stop sheet whose routes are drawn.
@@ -118,6 +119,11 @@ final class StopFocusMapDisplayModel: ObservableObject {
         /// Weak because the sheet owns it.
         weak var focus: StopMapFocus?
         var arrivals: Arrivals?
+        /// The cached stop the sheet opened with. Pins the stop while its first
+        /// arrivals load, or when they fail.
+        let stop: Stop?
+
+        var openStop: Stop? { arrivals?.stop ?? stop }
     }
 
     /// One arrivals emission, with everything drawing needs from it.
@@ -183,8 +189,9 @@ final class StopFocusMapDisplayModel: ObservableObject {
     /// Whether the panel hides its ambient stops, and stops loading them. A drawn
     /// route, a planned trip or an open trip takes over the map, but a stop sheet
     /// opened over a route or a trip takes it back: the open stop's pin, with the
-    /// stops around it as dots, comes from the ambient layer, so hiding it left
-    /// a stop picked from a route's or a trip's stop list with no marker.
+    /// stops around it as dots, usually comes from the ambient layer, so hiding it
+    /// left a stop picked from a route's or a trip's stop list with no marker. When
+    /// the ambient layer doesn't draw it, the panel pins `openStop` itself.
     static func hidesAmbientStops(
         stopTakesMap: Bool,
         showsRoute: Bool,
@@ -200,14 +207,16 @@ final class StopFocusMapDisplayModel: ObservableObject {
 
     /// Draws the stop `owner` shows for as long as it is on the sheet stack. A stop
     /// sheet opened over it takes the map until that one closes.
-    func show(focus: StopMapFocus, owner: AppSheetRoute) {
+    ///
+    /// - Parameter stop: The stop the sheet already knows, if any.
+    func show(focus: StopMapFocus, owner: AppSheetRoute, stop: Stop? = nil) {
         // The sheet reports its focus each time it appears, including on the way
         // back from a sheet it opened over itself.
         guard focus !== entries.last?.focus else { return }
 
-        let arrivals = entries.first { $0.owner == owner }?.arrivals
+        let previous = entries.first { $0.owner == owner }
         entries.removeAll { $0.owner == owner }
-        entries.append(Entry(owner: owner, focus: focus, arrivals: arrivals))
+        entries.append(Entry(owner: owner, focus: focus, arrivals: previous?.arrivals, stop: stop ?? previous?.stop))
         beginDrawingTop()
     }
 
@@ -238,7 +247,7 @@ final class StopFocusMapDisplayModel: ObservableObject {
         entries[index].focus?.apply(routes: model.routes)
 
         guard index == entries.indices.last else { return }
-        openStop = entries[index].arrivals?.stop
+        openStop = entries[index].openStop
         loadShapes()
         render()
         refreshEstimation()
@@ -306,7 +315,7 @@ final class StopFocusMapDisplayModel: ObservableObject {
         focusCancellable = nil
         // The last stop's vehicles; the new one's start on its next refresh.
         vehicleEstimation?.stop()
-        openStop = entries.last?.arrivals?.stop
+        openStop = entries.last?.openStop
 
         guard let focus = entries.last?.focus else {
             display = nil
