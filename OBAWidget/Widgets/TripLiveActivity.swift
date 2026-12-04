@@ -262,7 +262,11 @@ private struct TripLiveActivityContentView: View {
             // The phone resolves colors in its own appearance, so a light-mode
             // phone tinted the Smart Stack card white while the watch drew the
             // text for its dark face: illegible once the wrist was raised.
-            TripLiveActivitySmallView(context: context)
+            TripLiveActivitySmallCardView(
+                staticData: context.attributes.staticData,
+                contentState: context.state,
+                isStale: context.isStale
+            )
                 .environment(\.colorScheme, .dark)
                 .activityBackgroundTint(.black)
         default:
@@ -319,71 +323,5 @@ private struct TripLiveActivityControls: View {
             .fixedSize(horizontal: true, vertical: false)
             .accessibilityLabel(LiveActivityControlHandler.endAccessibilityLabel)
         }
-    }
-}
-
-/// Route and minutes on the first line, then the headsign and how the bus is
-/// running — what the rider glances at on their wrist.
-private struct TripLiveActivitySmallView: View {
-    let context: ActivityViewContext<TripAttributes>
-
-    private let presenter = TripActivityPresenter()
-
-    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
-
-    var body: some View {
-        let staticData = context.attributes.staticData
-        let now = Date()
-        let primary = context.state.upcomingArrivals(now: now).first
-
-        VStack(alignment: .leading, spacing: 2) {
-            // Dim arrival content only; the warning stays full opacity (#1376).
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(staticData.routeDisplayName)
-                        .font(.system(.headline, design: .rounded, weight: .heavy))
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    if let primary {
-                        CountdownView(
-                            departure: primary.departureDate,
-                            isRealTime: primary.scheduleStatus != .unknown,
-                            color: Color(presenter.color(for: primary)),
-                            isLiveActivity: true
-                        )
-                    }
-                }
-                Text(staticData.routeHeadsign)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            .opacity(LiveActivityStaleChrome.contentOpacity(isStale: context.isStale))
-
-            if context.isStale {
-                Label(LiveActivityStaleChrome.warningText, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(LiveActivityStaleChrome.warningColor)
-                    .lineLimit(1)
-            } else if let primary {
-                Text(presenter.statusText(for: primary, now: now))
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Color(presenter.color(for: primary)))
-                    .lineLimit(1)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        // The Lock Screen card's label, so every surface speaks the same words.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(TripLiveActivityCardView<EmptyView>.accessibilityLabel(
-            staticData: staticData,
-            contentState: context.state,
-            isStale: context.isStale,
-            isLuminanceReduced: isLuminanceReduced,
-            now: now,
-            presenter: presenter
-        ))
-        .accessibilityAddTraits(.updatesFrequently)
     }
 }
