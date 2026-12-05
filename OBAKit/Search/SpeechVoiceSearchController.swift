@@ -11,7 +11,7 @@ import AVFoundation
 import Foundation
 import Speech
 
-enum SpeechRecognitionUpdate: Sendable, Equatable {
+nonisolated enum SpeechRecognitionUpdate: Sendable, Equatable {
     case partial(String)
     case final(String)
     case cancelled
@@ -59,12 +59,13 @@ final class SpeechVoiceSearchController: VoiceSearchControlling {
 
         sessionGeneration &+= 1
         let generation = sessionGeneration
+        let terminate = makeStreamTerminationHandler()
 
         return AsyncStream { continuation in
             self.continuation = continuation
-            continuation.onTermination = { [weak self] _ in
+            continuation.onTermination = { _ in
                 Task { @MainActor in
-                    self?.handleStreamTermination(for: generation)
+                    terminate()
                 }
             }
             self.beginRecognitionTask = Task { @MainActor [weak self] in
@@ -78,13 +79,17 @@ final class SpeechVoiceSearchController: VoiceSearchControlling {
         endCurrentSession()
     }
 
-    // MARK: - Private
-
-    private func handleStreamTermination(for generation: UInt64) {
-        guard generation == sessionGeneration else { return }
-        sessionGeneration &+= 1
-        endCurrentSession()
+    /// Captures this session so deferred stream cleanup can only end that session.
+    func makeStreamTerminationHandler() -> @MainActor @Sendable () -> Void {
+        let generation = sessionGeneration
+        return { [weak self] in
+            guard let self, generation == sessionGeneration else { return }
+            sessionGeneration &+= 1
+            endCurrentSession()
+        }
     }
+
+    // MARK: - Private
 
     private func beginRecognition(generation: UInt64) async {
         let speechAuthorized = await driver.requestSpeechAuthorization()

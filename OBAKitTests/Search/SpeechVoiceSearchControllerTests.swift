@@ -76,20 +76,16 @@ struct SpeechVoiceSearchControllerTests {
         let driver = MockSpeechSessionDriver()
         let controller = SpeechVoiceSearchController(driver: driver)
 
-        let firstTask = Task { @MainActor in
-            for await _ in controller.start() {
-                break
-            }
-        }
+        let firstStream = controller.start()
         try await waitUntil { driver.captureCallbacks.count == 1 }
-        driver.captureCallbacks[0](.partial("route 40"))
-        _ = await firstTask.value
+        let terminateFirstStream = controller.makeStreamTerminationHandler()
 
-        // Start a second session right as the first stream terminates; a queued
-        // `onTermination` task from session 1 must not stop session 2's capture.
-        let secondStream = controller.start()
+        let secondStream = withExtendedLifetime(firstStream) {
+            controller.start()
+        }
         try await waitUntil { driver.captureCallbacks.count == 2 }
-        await drainMainActorTurns()
+        // Deliver the first stream's deferred cleanup after the restart is capturing.
+        terminateFirstStream()
 
         #expect(driver.startCaptureCount == 2)
         #expect(driver.stopCaptureCount == 1)
