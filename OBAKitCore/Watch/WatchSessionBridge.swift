@@ -112,7 +112,9 @@ public final class WatchSessionBridge: NSObject, WCSessionDelegate, @unchecked S
     ) {
         let (payloadStream, payloadContinuation) = AsyncStream<WatchSyncPayload>.makeStream()
         let (connectionStream, connectionStateContinuation) = AsyncStream<WatchSessionConnectionState>.makeStream()
-        let (requestStream, companionPayloadRequestContinuation) = AsyncStream<CompanionPayloadRequest>.makeStream()
+        let (requestStream, companionPayloadRequestContinuation) = AsyncStream<CompanionPayloadRequest>.makeStream(
+            bufferingPolicy: .bufferingNewest(1)
+        )
 
         self.payloads = payloadStream
         self.payloadContinuation = payloadContinuation
@@ -302,13 +304,14 @@ public final class WatchSessionBridge: NSObject, WCSessionDelegate, @unchecked S
             companionPayloadRequestContinuation.yield(
                 CompanionPayloadRequest(reason: .companionMessage, requestedAt: now())
             )
+            // The iPhone sender already observes this notification and performs
+            // the forced resend. Keep the request stream for diagnostics and
+            // tests, but make the message actionable for the app.
+            notifySessionStateDidChange()
         }
     }
 
     private nonisolated func dispatchCompanionPayloadRefresh(reason: CompanionPayloadRequest.Reason, at timestamp: Date) {
-        let request = CompanionPayloadRequest(reason: reason, requestedAt: timestamp)
-        companionPayloadRequestContinuation.yield(request)
-
         let message = [Self.payloadRefreshRequestMessageKey: true]
         if let messageSender {
             messageSender(message)

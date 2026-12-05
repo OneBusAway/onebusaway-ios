@@ -166,25 +166,32 @@ struct WatchSessionBridgeTests {
         bridge.handleReachabilityChange(isReachable: true)
         #expect(sentMessages.withLock { $0 }.isEmpty)
 
-        // Prolonged disconnection (301s >= 300s) should ping companion and emit on stream.
+        // Prolonged disconnection (301s >= 300s) should ping companion.
         bridge.handleReachabilityChange(isReachable: false)
         clock.withLock { $0 = $0.addingTimeInterval(301) }
         bridge.handleReachabilityChange(isReachable: true)
 
-        var requestIterator = bridge.companionPayloadRequests.makeAsyncIterator()
-        let request = await requestIterator.next()
-        #expect(request?.reason == .prolongedDisconnection)
-        #expect(request?.requestedAt == Date(timeIntervalSince1970: 1_361))
         #expect(sentMessages.withLock { $0 } == [[WatchSessionBridge.payloadRefreshRequestMessageKey: true]])
     }
 
-    @Test func `Incoming companion refresh message emits on companionPayloadRequests`() async {
+    @Test func `Incoming companion refresh message notifies the local sync sender`() async {
         let bridge = WatchSessionBridge()
+        let notificationCount = Mutex(0)
+        let observer = NotificationCenter.default.addObserver(
+            forName: .watchSessionStateDidChange,
+            object: bridge,
+            queue: nil
+        ) { _ in
+            notificationCount.withLock { $0 += 1 }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
         bridge.handleReceivedMessage([WatchSessionBridge.payloadRefreshRequestMessageKey: true])
 
         var iterator = bridge.companionPayloadRequests.makeAsyncIterator()
         let request = await iterator.next()
         #expect(request?.reason == .companionMessage)
+        #expect(notificationCount.withLock { $0 } == 1)
     }
 
     @Test func `Duplicate and stale out-of-order payloads are filtered while newer payloads pass`() async throws {
