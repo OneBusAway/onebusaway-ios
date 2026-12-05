@@ -808,6 +808,10 @@
 
 /* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
 "occupancy_status.historical_fmt" = "Historyczny: %@";
+/* VoiceOver label for historical vehicle occupancy status */
+"occupancy_status.accessibility_historical_fmt" = "Zajętość: %@, historyczna";
+/* VoiceOver label for real-time vehicle occupancy status */
+"occupancy_status.accessibility_realtime_fmt" = "Zajętość: %@, w czasie rzeczywistym";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "Wiele dostępnych miejsc siedzących";
