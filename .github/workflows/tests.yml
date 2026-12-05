@@ -245,8 +245,11 @@ jobs:
   test:
     runs-on: xcode-27
     # Every step that can hang has its own timeout; this caps the whole job
-    # well under GitHub's 6-hour default in case one is missed.
-    timeout-minutes: 180
+    # well under GitHub's 6-hour default in case one is missed. It has to fit
+    # the wait step's 150 minute backstop plus the steps after it (about 140
+    # minutes of step timeouts), or a long `build` queue cancels a run whose
+    # build succeeded.
+    timeout-minutes: 300
     permissions:
       actions: read
       checks: write
