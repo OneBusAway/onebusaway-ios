@@ -808,6 +808,10 @@
 
 /* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
 "occupancy_status.historical_fmt" = "과거 기록: %@";
+/* VoiceOver label for historical vehicle occupancy status */
+"occupancy_status.accessibility_historical_fmt" = "혼잡도: %@, 과거 데이터";
+/* VoiceOver label for real-time vehicle occupancy status */
+"occupancy_status.accessibility_realtime_fmt" = "혼잡도: %@, 실시간";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "좌석 여유 많음";

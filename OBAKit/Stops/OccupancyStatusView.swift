@@ -54,7 +54,7 @@ class OccupancyStatusView: UIView {
         self.occupancyStatus = occupancyStatus
         self.realtimeData = realtimeData
 
-        guard occupancyStatus != .unknown else {
+        guard occupancyStatus != .unknown, occupancyStatus != .noDataAvailable else {
             isHidden = true
             isAccessibilityElement = false
             accessibilityLabel = nil

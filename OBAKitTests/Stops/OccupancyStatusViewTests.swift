@@ -90,6 +90,7 @@ struct OccupancyStatusViewTests {
 
     @Test func `An unknown occupancy hides the whole row`() {
         #expect(configured(.unknown).isHidden)
+        #expect(configured(.noDataAvailable).isHidden)
     }
 
     // MARK: - Historical data
@@ -236,6 +237,7 @@ struct OccupancyStatusViewTests {
 
         let value = try #require(arrivalView.accessibilityValue)
         #expect(value.contains("Occupancy: Many seats available, real-time"))
+        #expect(!value.contains(".,"))
     }
 
     // MARK: - Dynamic Type Scaling

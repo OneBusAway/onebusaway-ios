@@ -302,10 +302,10 @@ class StopArrivalView: UIView {
         realtime: ArrivalDeparture.OccupancyStatus?,
         historical: ArrivalDeparture.OccupancyStatus?
     ) {
-        if let occupancy = realtime, occupancy != .unknown {
+        if let occupancy = realtime, occupancy != .unknown, occupancy != .noDataAvailable {
             occupancyStatusView.configure(occupancyStatus: occupancy, realtimeData: true)
             infoStack.setCustomSpacing(ThemeMetrics.compactPadding, after: fullExplanationLabel)
-        } else if let historicalOccupancy = historical, historicalOccupancy != .unknown {
+        } else if let historicalOccupancy = historical, historicalOccupancy != .unknown, historicalOccupancy != .noDataAvailable {
             occupancyStatusView.configure(occupancyStatus: historicalOccupancy, realtimeData: false)
             infoStack.setCustomSpacing(ThemeMetrics.compactPadding, after: fullExplanationLabel)
         } else {
@@ -317,7 +317,7 @@ class StopArrivalView: UIView {
     private func combinedAccessibilityValue(base: String?) -> String? {
         let occupancyLabel = occupancyStatusView.isHidden ? nil : occupancyStatusView.accessibilityLabel
         let parts = [base, occupancyLabel].compactMap { $0 }.filter { !$0.isEmpty }
-        return parts.isEmpty ? nil : parts.joined(separator: ", ")
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
     }
 
     private func layoutAccessibilityElements() {
