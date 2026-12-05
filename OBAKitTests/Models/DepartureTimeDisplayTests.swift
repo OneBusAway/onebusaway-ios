@@ -61,6 +61,23 @@ final class DepartureTimeDisplayTests {
         #expect(display.scheduledTimeText == formatted(0))
     }
 
+    @Test func `Arabic scheduled time is wrapped in RTL isolates`() {
+        let arabic = Formatters(
+            locale: Locale(identifier: "ar_SA"),
+            calendar: Calendar(identifier: .gregorian),
+            themeColors: ThemeColors.shared
+        )
+        let display = DepartureTimeDisplay(
+            scheduledDate: scheduled,
+            expectedDate: scheduled.addingTimeInterval(3 * 60),
+            isRealTime: true,
+            formatters: arabic
+        )
+        let text = try? #require(display.scheduledTimeText)
+        #expect(text?.hasPrefix("\u{2067}") == true)
+        #expect(text?.hasSuffix("\u{2069}") == true)
+    }
+
     // MARK: - The "on time" band
 
     @Test func `Same minute shows one time only`() {
