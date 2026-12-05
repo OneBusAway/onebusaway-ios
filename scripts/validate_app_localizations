@@ -36,6 +36,11 @@ REQUIRED_PLURAL_CATEGORIES = {
     "zh-Hant": {"other"},
 }
 
+# Locales whose `one` category also covers numbers other than 1 (ru: 21, 31, 41...),
+# so the `one` template must keep the count specifier. Polish `one` is only 1, so a
+# literal "1" is correct there and `pl` is intentionally not listed.
+ONE_COVERS_MORE_THAN_ONE = {"ru"}
+
 LOCALES = ["ar", "en", "es", "fil", "fr", "it", "ko", "pl", "pt-BR", "ru", "vi", "zh-Hans", "zh-Hant"]
 TABLES = [
     ("OBAKit/Strings", "Localizable"),
@@ -109,6 +114,11 @@ def validate_stringsdict_tables(repo_root: Path, failures: list) -> int:
             failures.append(f"File: {en_rel}: Base English stringsdict missing or empty")
             continue
 
+        for key in sorted(en_dict.keys()):
+            en_entry = en_dict[key]
+            if isinstance(en_entry, dict) and not isinstance(en_entry.get("NSStringLocalizedFormatKey"), str):
+                failures.append(f"File: {en_rel}, Key: '{key}': Missing NSStringLocalizedFormatKey in English base stringsdict")
+
         for locale in LOCALES:
             rel_file = f"{directory}/{locale}.lproj/{table_name}.stringsdict"
             loc_path = repo_root / directory / f"{locale}.lproj" / f"{table_name}.stringsdict"
@@ -132,12 +142,14 @@ def validate_stringsdict_tables(repo_root: Path, failures: list) -> int:
                     continue
 
                 en_fmt = en_entry.get("NSStringLocalizedFormatKey")
+                if not isinstance(en_fmt, str):
+                    continue
                 loc_fmt = loc_entry.get("NSStringLocalizedFormatKey")
                 if not isinstance(loc_fmt, str) or not loc_fmt.strip():
                     failures.append(f"File: {rel_file}, Locale: {locale}, Key: '{key}': Missing or empty NSStringLocalizedFormatKey")
                     continue
 
-                en_vars = sorted(STRINGSDICT_VAR_REGEX.findall(en_fmt if isinstance(en_fmt, str) else ""))
+                en_vars = sorted(STRINGSDICT_VAR_REGEX.findall(en_fmt))
                 loc_vars = sorted(STRINGSDICT_VAR_REGEX.findall(loc_fmt))
                 if en_vars != loc_vars:
                     failures.append(f"File: {rel_file}, Locale: {locale}, Key: '{key}': Plural variable placeholders differ (expected {en_vars}, got {loc_vars})")
@@ -186,6 +198,12 @@ def validate_stringsdict_tables(repo_root: Path, failures: list) -> int:
                                 failures.append(
                                     f"File: {rel_file}, Locale: {locale}, Key: '{key}': Format arguments differ in '{var_name}.{cat}' "
                                     f"(expected {en_other_specs}, got {loc_specs})"
+                                )
+                        elif cat == "one" and locale in ONE_COVERS_MORE_THAN_ONE:
+                            if loc_specs != en_other_specs:
+                                failures.append(
+                                    f"File: {rel_file}, Locale: {locale}, Key: '{key}': Format arguments differ in '{var_name}.{cat}' "
+                                    f"(expected {en_other_specs}, got {loc_specs}); '{cat}' also covers numbers other than 1 in '{locale}'"
                                 )
                         else:
                             if loc_specs and loc_specs != en_other_specs:
