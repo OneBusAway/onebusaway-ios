@@ -297,13 +297,19 @@ jobs:
     # test-products artifact. Newest rather than this attempt's: re-running
     # only the failed jobs re-runs `test` without `build`.
     #
+    # The 40 minute budget starts when `build` starts running, not when this
+    # step does. macOS runners are capped per org, so `build` can sit queued
+    # for an hour or more behind other runs while this job already has its
+    # runner; counting that queue time failed runs whose build then succeeded.
+    # The step's own timeout is only a backstop for a build that never starts.
+    #
     # This step and the next two raise their own priority (`renice` on the
     # step's shell; what it starts inherits it, still as the runner user):
     # beside the booting simulator's services, each poll and the download
     # and unpack were several times slower.
     - name: Wait for the test products
       id: products
-      timeout-minutes: 40
+      timeout-minutes: 150
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
@@ -312,12 +318,20 @@ jobs:
         jobs_url="repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs"
         # A failed poll is retried, not fatal: one transient API error would
         # otherwise fail the job while `build` is still compiling.
+        build_running_since=
         while :; do
           if out=$(curl -fsS --max-time 30 -H "Authorization: Bearer $GH_TOKEN" \
                 "https://api.github.com/$jobs_url" \
                 | jq -r '.jobs[] | select(.name == "build") | "\(.status) \(.conclusion // "-")"' 2>&1); then
             read -r status conclusion <<< "$out" || true
             [ "${status:-}" = completed ] && break
+            if [ "${status:-}" = in_progress ]; then
+              build_running_since=${build_running_since:-$SECONDS}
+              if [ $((SECONDS - build_running_since)) -gt 2400 ]; then
+                echo "::error::the build job has been running for over 40 minutes"
+                exit 1
+              fi
+            fi
           else
             echo "polling the build job failed, retrying: $out"
           fi
