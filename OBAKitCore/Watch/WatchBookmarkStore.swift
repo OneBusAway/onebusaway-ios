@@ -56,6 +56,18 @@ public final class WatchBookmarkStore {
         payload?.region
     }
 
+    /// Filters stored bookmarks for the active watch region.
+    ///
+    /// Returns `nil` when either `currentRegion` or `apiService` is unavailable so
+    /// callers show a no-region state instead of dropping the filter and querying
+    /// every region's bookmarks against an unrelated server.
+    public func bookmarks(for currentRegion: Region?, apiService: RESTAPIService?) -> [WatchBookmark]? {
+        guard let currentRegion, apiService != nil else {
+            return nil
+        }
+        return bookmarks.filter { Int($0.regionIdentifier) == currentRegion.regionIdentifier }
+    }
+
     public convenience init(userDefaults: UserDefaults) {
         self.init(userDefaults: userDefaults, quarantineLogger: nil)
     }

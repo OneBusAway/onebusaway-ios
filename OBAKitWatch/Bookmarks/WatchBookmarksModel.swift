@@ -104,16 +104,10 @@ public final class WatchBookmarksModel {
             return
         }
 
-        guard let apiService = host.apiService else {
+        guard let apiService = host.apiService,
+              let bookmarks = host.bookmarkStore.bookmarks(for: host.currentRegion, apiService: apiService) else {
             self.phase = .noRegion
             return
-        }
-
-        let bookmarks: [WatchBookmark]
-        if let currentRegionID = host.currentRegion?.regionIdentifier {
-            bookmarks = allBookmarks.filter { Int($0.regionIdentifier) == currentRegionID }
-        } else {
-            bookmarks = allBookmarks
         }
 
         guard !bookmarks.isEmpty else {

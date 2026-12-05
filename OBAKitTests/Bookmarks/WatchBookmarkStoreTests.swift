@@ -270,4 +270,55 @@ final class WatchBookmarkStoreTests {
         #expect(reloadedStore.payload == validPayload)
         #expect(!reloadedStore.didQuarantineCorruptedPayload)
     }
+
+    @Test @MainActor func `bookmarks(for:apiService:) returns nil when region or apiService is nil and filters strictly by region`() throws {
+        let defaults = makeUserDefaults()
+        let store = WatchBookmarkStore(userDefaults: defaults)
+        let pugetSound = Fixtures.pugetSoundRegion
+        let tampa = try #require(Fixtures.loadSomeRegions().first { $0.name == "Tampa Bay" })
+
+        let pugetBookmark = WatchBookmark(
+            id: UUID(),
+            name: "Seattle Stop",
+            regionIdentifier: Int32(pugetSound.regionIdentifier),
+            stopID: "1_75403",
+            stopName: "Seattle Stop",
+            latitude: 47.6,
+            longitude: -122.3,
+            isFavorite: false
+        )
+        let tampaBookmark = WatchBookmark(
+            id: UUID(),
+            name: "Tampa Stop",
+            regionIdentifier: Int32(tampa.regionIdentifier),
+            stopID: "2_100",
+            stopName: "Tampa Stop",
+            latitude: 27.95,
+            longitude: -82.45,
+            isFavorite: false
+        )
+        let payload = try WatchSyncPayload(
+            schemaVersion: 1,
+            sequenceNumber: 1,
+            epoch: UUID(),
+            bookmarks: [pugetBookmark, tampaBookmark],
+            groups: [],
+            region: nil
+        )
+        #expect(store.update(payload: payload))
+
+        let apiService = RESTAPIService.standalone(
+            region: pugetSound,
+            apiKey: "test-key",
+            appVersion: "1.0",
+            uuid: "test-uuid",
+            dataLoader: MockDataLoader(testName: "WatchBookmarkStoreTests")
+        )
+
+        #expect(store.bookmarks(for: nil, apiService: apiService) == nil)
+        #expect(store.bookmarks(for: pugetSound, apiService: nil) == nil)
+
+        let filtered = try #require(store.bookmarks(for: pugetSound, apiService: apiService))
+        #expect(filtered == [pugetBookmark])
+    }
 }
