@@ -6,6 +6,8 @@ Unit test suite verifying scripts/check_module_boundaries.
 Asserts clean run on current tree and actionable failures on intentional violating fixtures.
 """
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -44,7 +46,7 @@ class ModuleBoundaryCheckerTests(unittest.TestCase):
         script_path = REPO_ROOT / "scripts" / "check_module_boundaries"
         res = subprocess.run([sys.executable, str(script_path), "--test"], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, f"CLI --test failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
-        self.assertIn("All 34 intentional violation fixtures caught", res.stdout)
+        self.assertIn("All 41 intentional violation fixtures caught", res.stdout)
 
     def test_sanitizer_removes_comments_and_strings_accurately(self):
         """Tests that comments and string literals are sanitized without shifting lines or columns."""
@@ -319,6 +321,167 @@ class ModuleBoundaryCheckerTests(unittest.TestCase):
             violations = checker.check_obakit_file("OBAKit/UI/Cont.swift", fixture, sanitized)
             rule = f"OBAKIT_FORBIDDEN_IMPORT_{mod.upper()}"
             self.assertTrue(any(v.rule_id == rule for v in violations), f"Failed for {mod}")
+
+    def test_widget_violating_uiapplication(self):
+        fixture = "import WidgetKit\nfunc open() { UIApplication.shared.open(url) }"
+        sanitized = checker.sanitize_code(fixture)
+        violations = checker.check_widget_file("OBAWidget/Widgets/Bad.swift", fixture, sanitized)
+        self.assertTrue(any(v.rule_id == "WIDGET_FORBIDDEN_UIAPPLICATION" for v in violations))
+        v = next(v for v in violations if v.rule_id == "WIDGET_FORBIDDEN_UIAPPLICATION")
+        self.assertIn("APPLICATION_EXTENSION_API_ONLY", v.remediation)
+
+    def test_widget_violating_uikit_controllers(self):
+        for ctrl in ("UIViewController", "UINavigationController", "UITabBarController", "UIAlertController", "UIHostingController"):
+            fixture = f"import SwiftUI\nfunc present() {{ _ = {ctrl}() }}"
+            sanitized = checker.sanitize_code(fixture)
+            violations = checker.check_widget_file("OBAWidget/Views/Bad.swift", fixture, sanitized)
+            self.assertTrue(any(v.rule_id == "WIDGET_FORBIDDEN_UIKIT_CONTROLLER" for v in violations), f"Failed for {ctrl}")
+
+    def test_widget_violating_imports(self):
+        for mod in ("OBAKit", "OBAKitWatch", "WatchKit"):
+            fixture = f"import {mod}\nstruct WidgetView {{}}"
+            sanitized = checker.sanitize_code(fixture)
+            violations = checker.check_widget_file("OBAWidget/Widgets/Bad.swift", fixture, sanitized)
+            rule = f"WIDGET_FORBIDDEN_IMPORT_{mod.upper()}"
+            self.assertTrue(any(v.rule_id == rule for v in violations), f"Failed for {mod}")
+
+    def test_widget_benign_swiftui_and_color_passes(self):
+        fixture = (
+            "import SwiftUI\n"
+            "import WidgetKit\n"
+            "import OBAKitCore\n"
+            "struct Badge: View {\n"
+            "    var color: UIColor { .systemBackground }\n"
+            "    var body: some View { Text(\"Next\") }\n"
+            "}"
+        )
+        sanitized = checker.sanitize_code(fixture)
+        violations = checker.check_widget_file("OBAWidget/Views/Badge.swift", fixture, sanitized)
+        self.assertEqual(violations, [])
+
+    def test_widget_comments_and_strings_ignored(self):
+        fixture = (
+            "// Do not use UIApplication.shared or UIViewController in widgets\n"
+            'let note = "import OBAKit; UINavigationController"\n'
+            "struct SafeWidget {}"
+        )
+        sanitized = checker.sanitize_code(fixture)
+        violations = checker.check_widget_file("OBAWidget/Widgets/Safe.swift", fixture, sanitized)
+        self.assertEqual(violations, [])
+
+    def test_widget_planted_violation_scan_tree_fails_actionably(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            for d in ("OBAKitCore", "OBAKitWatch", "OBAKit", "OBAWidget/Widgets"):
+                (root / d).mkdir(parents=True, exist_ok=True)
+            bad_file = root / "OBAWidget" / "Widgets" / "PlantedBadWidget.swift"
+            bad_file.write_text("import WidgetKit\nfunc bad() { _ = UIApplication.shared }\n", encoding="utf-8")
+            violations = checker.scan_tree(root, verbose=False)
+            self.assertEqual(len(violations), 1)
+            self.assertEqual(violations[0].rule_id, "WIDGET_FORBIDDEN_UIAPPLICATION")
+            self.assertIn("PlantedBadWidget.swift", violations[0].format_diagnostic())
+
+    def test_widget_violating_core_application(self):
+        for fixture in ("let app = CoreApplication(config: config)", "let app = env[keyPath: \\.coreApplication]"):
+            sanitized = checker.sanitize_code(fixture)
+            violations = checker.check_widget_file("OBAWidget/Widgets/Bad.swift", fixture, sanitized)
+            self.assertTrue(any(v.rule_id == "WIDGET_FORBIDDEN_CORE_APPLICATION" for v in violations), fixture)
+
+    def _widget_tree(self, root, sources_yaml):
+        for d in ("OBAKitCore", "OBAKitWatch", "OBAKit", "OBAWidget", "Apps/Shared/CommonClient"):
+            (root / d).mkdir(parents=True, exist_ok=True)
+        (root / "OBAWidget" / "project.yml").write_text(
+            "targets:\n  OBAWidget:\n    type: app-extension\n    sources:\n" + sources_yaml + "    dependencies:\n      - sdk: SwiftUI.framework\n",
+            encoding="utf-8",
+        )
+
+    def test_widget_external_source_is_scanned(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._widget_tree(root, (
+                "      - path: \".\"\n"
+                "        excludes: [\"project.yml\"]\n"
+                "      - path: \"../Apps/Shared/CommonClient/Shared.swift\"\n"
+                "        type: file\n"
+            ))
+            (root / "Apps/Shared/CommonClient/Shared.swift").write_text("func bad() { _ = UIApplication.shared }\n", encoding="utf-8")
+            violations = checker.scan_tree(root, verbose=False)
+            self.assertEqual([v.rule_id for v in violations], ["WIDGET_FORBIDDEN_UIAPPLICATION"])
+            self.assertIn("Apps/Shared/CommonClient/Shared.swift", violations[0].file_path)
+
+    def test_widget_external_source_not_listed_is_ignored(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._widget_tree(root, "      - path: \".\"\n")
+            (root / "Apps/Shared/CommonClient/Other.swift").write_text("func bad() { _ = UIApplication.shared }\n", encoding="utf-8")
+            self.assertEqual(checker.scan_tree(root, verbose=False), [])
+
+    def test_widget_external_sources_edge_cases(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "repo"
+            self._widget_tree(root, (
+                "      - path: '../Other'\n"
+                "        excludes: [\"Skip.swift\"]\n"
+                "      - path: \"../OBAKitCore/Listed.swift\"\n"
+                "      - path: \"../../outside.swift\"\n"
+            ))
+            (root / "Other").mkdir()
+            (root / "Other" / "Skip.swift").write_text("let a = UIApplication.shared\n", encoding="utf-8")
+            (root / "Other" / "Keep.swift").write_text("let a = UIApplication.shared\n", encoding="utf-8")
+            (root / "OBAKitCore" / "Listed.swift").write_text("let a = 1\n", encoding="utf-8")
+            (Path(tmpdir) / "outside.swift").write_text("let a = UIApplication.shared\n", encoding="utf-8")
+            files = [p.relative_to(root.resolve()).as_posix() for p in checker.widget_external_sources(root)]
+            self.assertEqual(files, ["Other/Keep.swift"])
+
+    def test_widget_bare_typed_and_commented_entries_are_scanned(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._widget_tree(root, (
+                "      - path: \".\"\n"
+                "# column-0 comment inside the list\n"
+                "      - ../Apps/Shared/CommonClient/Bare.swift  # trailing comment\n"
+                "      - \"../Apps/Shared/CommonClient/Quoted.swift\"\n"
+                "      - type: file\n"
+                "        path: ../Apps/Shared/CommonClient/Typed.swift\n"
+            ))
+            for name in ("Bare", "Quoted", "Typed"):
+                (root / f"Apps/Shared/CommonClient/{name}.swift").write_text("let a = UIApplication.shared\n", encoding="utf-8")
+            files = sorted(p.name for p in checker.widget_external_sources(root))
+            self.assertEqual(files, ["Bare.swift", "Quoted.swift", "Typed.swift"])
+
+    def test_widget_block_style_excludes_are_honored(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._widget_tree(root, (
+                "      - path: \"../Other\"\n"
+                "        excludes:\n"
+                "          - \"Skip.swift\"\n"
+                "          - Sub/  # trailing comment\n"
+            ))
+            (root / "Other" / "Sub").mkdir(parents=True)
+            for rel in ("Skip.swift", "Sub/Inner.swift", "Keep.swift"):
+                (root / "Other" / rel).write_text("let a = 1\n", encoding="utf-8")
+            files = [p.relative_to(root.resolve()).as_posix() for p in checker.widget_external_sources(root)]
+            self.assertEqual(files, ["Other/Keep.swift"])
+
+    def test_widget_unrecognized_entry_warns(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._widget_tree(root, "      - path: \".\"\n      - {glob: \"../Shared/*.swift\"}\n")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                checker.widget_external_sources(root)
+            self.assertIn("Skipping unrecognized widget source entry", err.getvalue())
+
+    def test_widget_unparseable_sources_warns(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "OBAWidget").mkdir()
+            (root / "OBAWidget" / "project.yml").write_text("targets:\n  OBAWidget:\n    sources: [{path: .}]\n", encoding="utf-8")
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(checker.widget_external_sources(root), [])
+            self.assertIn("[WARN]", err.getvalue())
 
 
 if __name__ == "__main__":

@@ -14,11 +14,35 @@ import Observation
 @MainActor
 @Observable
 public final class WatchBookmarkStore {
+    public struct QuarantineMetadata: Codable, Sendable, Equatable {
+        public let quarantinedAt: Date
+        public let byteCount: Int
+        public let errorDescription: String
+
+        public init(quarantinedAt: Date, byteCount: Int, errorDescription: String) {
+            self.quarantinedAt = quarantinedAt
+            self.byteCount = byteCount
+            self.errorDescription = errorDescription
+        }
+    }
+
     public static let payloadKey = "watch_sync_payload"
+    public static let quarantinedPayloadKey = "watch_sync_payload_quarantine"
+    public static let quarantineMetadataKey = "watch_sync_payload_quarantine_metadata"
 
     @ObservationIgnored private let userDefaults: UserDefaults
 
     public private(set) var payload: WatchSyncPayload?
+    public private(set) var didQuarantineCorruptedPayload = false
+
+    public var quarantinedPayloadData: Data? {
+        userDefaults.data(forKey: Self.quarantinedPayloadKey)
+    }
+
+    public var quarantineMetadata: QuarantineMetadata? {
+        guard let data = userDefaults.data(forKey: Self.quarantineMetadataKey) else { return nil }
+        return try? JSONDecoder().decode(QuarantineMetadata.self, from: data)
+    }
 
     public var bookmarks: [WatchBookmark] {
         payload?.bookmarks ?? []
@@ -44,10 +68,18 @@ public final class WatchBookmarkStore {
         return bookmarks.filter { Int($0.regionIdentifier) == currentRegion.regionIdentifier }
     }
 
-    public init(userDefaults: UserDefaults) {
+    public convenience init(userDefaults: UserDefaults) {
+        self.init(userDefaults: userDefaults, quarantineLogger: nil)
+    }
+
+    init(userDefaults: UserDefaults, quarantineLogger: ((String) -> Void)?) {
         self.userDefaults = userDefaults
         if let data = userDefaults.data(forKey: Self.payloadKey) {
-            self.payload = try? WatchSyncPayload.decode(fromBinaryPlist: data)
+            do {
+                self.payload = try WatchSyncPayload.decode(fromBinaryPlist: data)
+            } catch {
+                quarantineCorruptedPayload(data, error: error, quarantineLogger: quarantineLogger)
+            }
         }
     }
 
@@ -98,16 +130,52 @@ public final class WatchBookmarkStore {
             }
         }
 
-        self.payload = payload
-        if let data = try? payload.encodeToBinaryPlist() {
+        do {
+            let data = try payload.encodeToBinaryPlist()
+            self.payload = payload
             userDefaults.set(data, forKey: Self.payloadKey)
+            clearQuarantine()
+            return true
+        } catch {
+            Logger.error("WatchBookmarkStore: Failed to encode WatchSyncPayload: \(error.localizedDescription)")
+            return false
         }
-        return true
     }
 
     /// Clears the stored payload and removes it from UserDefaults.
     public func clear() {
         self.payload = nil
         userDefaults.removeObject(forKey: Self.payloadKey)
+        clearQuarantine()
+    }
+
+    private func quarantineCorruptedPayload(
+        _ data: Data,
+        error: Error,
+        quarantineLogger: ((String) -> Void)?
+    ) {
+        self.payload = nil
+        self.didQuarantineCorruptedPayload = true
+
+        userDefaults.set(data, forKey: Self.quarantinedPayloadKey)
+        let metadata = QuarantineMetadata(
+            quarantinedAt: Date(),
+            byteCount: data.count,
+            errorDescription: error.localizedDescription
+        )
+        if let metadataData = try? JSONEncoder().encode(metadata) {
+            userDefaults.set(metadataData, forKey: Self.quarantineMetadataKey)
+        }
+        userDefaults.removeObject(forKey: Self.payloadKey)
+
+        let message = "WatchBookmarkStore: Quarantined malformed payload (\(data.count) bytes): \(error.localizedDescription)"
+        Logger.error(message)
+        quarantineLogger?(message)
+    }
+
+    private func clearQuarantine() {
+        didQuarantineCorruptedPayload = false
+        userDefaults.removeObject(forKey: Self.quarantinedPayloadKey)
+        userDefaults.removeObject(forKey: Self.quarantineMetadataKey)
     }
 }

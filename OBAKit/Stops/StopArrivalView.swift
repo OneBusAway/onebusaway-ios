@@ -63,16 +63,12 @@ class StopArrivalView: UIView {
     /// First line in the view; contains route and headsign information.
     ///
     /// For example, this might contain the text `10 - Downtown Seattle`.
+    /// Capped at 2 lines for standard text sizes and unlimited in accessibility sizes.
     let routeHeadsignLabel: UILabel = {
         let label = buildLabel(textStyle: .headline)
         label.numberOfLines = 2
         label.allowsDefaultTighteningForTruncation = true
         label.setContentHuggingPriority(.defaultHigh, for: .vertical)
-
-        // Re: limiting number of lines to 2 -- there is a weird layout bug I
-        // can't trace that is always setting a fixed height constraint to
-        // StopArrivalCell, which inherits SwipeCollectionViewCell. If we can
-        // get rid of the height constraint, set the label to have infinite lines.
 
         return label
     }()
@@ -189,6 +185,11 @@ class StopArrivalView: UIView {
         minutesLabel.font = .preferredFont(forTextStyle: .headline)
         configureView(for: traitCollection)
 
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in
+            self.layoutAccessibilityElements()
+            self.invalidateIntrinsicContentSize()
+        }
+
         if kUseDebugColors {
             routeHeadsignLabel.backgroundColor = .red
             fullExplanationLabel.backgroundColor = .orange
@@ -251,19 +252,13 @@ class StopArrivalView: UIView {
         accessibilityScheduleDeviationLabel.text = contentConfiguration.accessibilityScheduleDeviationText
         accessibilityRelativeTimeBadge.configure(contentConfiguration.departureTimeBadgeConfiguration)
 
-        if let occupancy = contentConfiguration.viewModel.occupancyStatus, occupancy != .unknown {
-            occupancyStatusView.configure(occupancyStatus: occupancy, realtimeData: true)
-            infoStack.setCustomSpacing(ThemeMetrics.compactPadding, after: fullExplanationLabel)
-        } else if let historicalOccupancy = contentConfiguration.viewModel.historicalOccupancyStatus, historicalOccupancy != .unknown {
-            occupancyStatusView.configure(occupancyStatus: historicalOccupancy, realtimeData: false)
-            infoStack.setCustomSpacing(ThemeMetrics.compactPadding, after: fullExplanationLabel)
-        }
-        else {
-            infoStack.setCustomSpacing(0, after: fullExplanationLabel)
-        }
+        configureOccupancy(
+            realtime: contentConfiguration.viewModel.occupancyStatus,
+            historical: contentConfiguration.viewModel.historicalOccupancyStatus
+        )
 
         accessibilityLabel = contentConfiguration.accessibilityLabel
-        accessibilityValue = contentConfiguration.accessibilityValue
+        accessibilityValue = combinedAccessibilityValue(base: contentConfiguration.accessibilityValue)
         accessibilityTraits = [.button, .updatesFrequently]
         isAccessibilityElement = true
 
@@ -291,15 +286,46 @@ class StopArrivalView: UIView {
         accessibilityScheduleDeviationLabel.textColor = formatters.colorForScheduleStatus(arrivalDeparture.scheduleStatus)
         accessibilityRelativeTimeBadge.configure(with: arrivalDeparture, formatters: formatters)
 
+        configureOccupancy(
+            realtime: arrivalDeparture.occupancyStatus,
+            historical: arrivalDeparture.historicalOccupancyStatus
+        )
+
         accessibilityLabel = formatters.accessibilityLabel(for: arrivalDeparture)
-        accessibilityValue = formatters.accessibilityValue(for: arrivalDeparture)
+        accessibilityValue = combinedAccessibilityValue(base: formatters.accessibilityValue(for: arrivalDeparture))
         accessibilityTraits = [.button, .updatesFrequently]
         isAccessibilityElement = true
 
         layoutAccessibilityElements()
     }
 
+    private func configureOccupancy(
+        realtime: ArrivalDeparture.OccupancyStatus?,
+        historical: ArrivalDeparture.OccupancyStatus?
+    ) {
+        if let occupancy = realtime, occupancy != .unknown, occupancy != .noDataAvailable {
+            occupancyStatusView.configure(occupancyStatus: occupancy, realtimeData: true)
+            infoStack.setCustomSpacing(ThemeMetrics.compactPadding, after: fullExplanationLabel)
+        } else if let historicalOccupancy = historical, historicalOccupancy != .unknown, historicalOccupancy != .noDataAvailable {
+            occupancyStatusView.configure(occupancyStatus: historicalOccupancy, realtimeData: false)
+            infoStack.setCustomSpacing(ThemeMetrics.compactPadding, after: fullExplanationLabel)
+        } else {
+            occupancyStatusView.configure(occupancyStatus: .unknown, realtimeData: false)
+            infoStack.setCustomSpacing(0, after: fullExplanationLabel)
+        }
+    }
+
+    private func combinedAccessibilityValue(base: String?) -> String? {
+        let occupancyLabel = occupancyStatusView.isHidden ? nil : occupancyStatusView.accessibilityLabel
+        let parts = [base, occupancyLabel].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
     private func layoutAccessibilityElements() {
+        routeHeadsignLabel.numberOfLines = isAccessibility ? 0 : 2
+        routeHeadsignLabel.lineBreakMode = isAccessibility ? .byWordWrapping : .byTruncatingTail
+        routeHeadsignLabel.allowsDefaultTighteningForTruncation = !isAccessibility
+
         normalInfoStack.forEach { $0.isHidden = isAccessibility }
         accessibilityInfoStack.forEach { $0.isHidden = !isAccessibility }
 

@@ -157,6 +157,35 @@ final class BookmarkWatchSyncSenderTests: OBATestCase {
         #expect(sendCount == 1)
     }
 
+    @Test @MainActor func `Companion refresh notification forces a resend`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let (defaults, suiteName) = try makeUserDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let bridge = FakeWatchSyncBridge()
+        var sendCount = 0
+        let sender = BookmarkWatchSyncSender(
+            userDataStore: application.userDataStore,
+            regionsService: application.regionsService,
+            bridge: bridge,
+            userDefaults: defaults,
+            epochDirectory: epochDirectory,
+            transport: { _ in
+                sendCount += 1
+            }
+        )
+
+        // The sender starts while the watch is unavailable, so the refresh
+        // notification below is the only send this test observes.
+        bridge.canSendToWatch = true
+        NotificationCenter.default.post(name: .watchSessionStateDidChange, object: bridge)
+
+        await poll(until: { sendCount == 1 })
+        #expect(sendCount == 1)
+        _ = sender
+    }
+
     @Test @MainActor func `Failed transport triggers bounded retry and recovers`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         let application = buildApplication(queue: queue, dataLoader: dataLoader)

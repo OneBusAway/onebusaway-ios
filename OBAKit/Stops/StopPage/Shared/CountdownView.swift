@@ -35,7 +35,7 @@ struct CountdownView: View {
                         .foregroundStyle(color)
                         .padding(.top, emphasized ? 6 : 3)
                 }
-                Text(minutes == 0 ? OBALoc("stop_page.countdown.now", value: "NOW", comment: "Shown in place of the minutes countdown when the vehicle is departing now") : Formatters.shortMinutesText(minutes))
+                Text(minutes == 0 ? Formatters.isolateRTLString(OBALoc("stop_page.countdown.now", value: "NOW", comment: "Shown in place of the minutes countdown when the vehicle is departing now"), locale: .autoupdatingCurrent) : Formatters.shortMinutesText(minutes))
                     .font(emphasized ? .system(.title2, design: .rounded, weight: .heavy) : .system(.callout, design: .rounded, weight: .heavy))
                     .monospacedDigit()
                     .foregroundStyle(color)

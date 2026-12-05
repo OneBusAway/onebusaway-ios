@@ -18,7 +18,7 @@ protocol StopPreferencesViewDelegate: AnyObject {
 /// that is compatible with the current `OBAKitCore.StopPreferences`.
 struct StopPreferencesView: View {
     @Environment(\.coreApplication) var application
-    @Environment(\.presentationMode) var presentationMode
+    @Environment(\.dismiss) private var dismiss
 
     @Binding var viewModel: StopPreferencesViewModel
 
@@ -33,9 +33,21 @@ struct StopPreferencesView: View {
         .environment(\.editMode, .constant(.active))
         .navigationTitle(OBALoc("stop_preferences_controller.title", value: "Filter Routes", comment: "Title of the Edit Stop preferences controller"))
         .toolbar {
-            ToolbarItemGroup {
-                Button(Strings.done) {
-                    presentationMode.wrappedValue.dismiss()
+            ToolbarItemGroup(placement: .topBarLeading) {
+                Button(OBALoc("stop_preferences_controller.select_all", value: "Select All", comment: "Button title to select all routes at a stop")) {
+                    viewModel.selectAllRoutes()
+                }
+                .disabled(viewModel.availableRoutes.isEmpty || viewModel.areAllRoutesSelected)
+
+                Button(OBALoc("stop_preferences_controller.deselect_all", value: "Deselect All", comment: "Button title to deselect all routes at a stop")) {
+                    viewModel.deselectAllRoutes()
+                }
+                .disabled(viewModel.areNoRoutesSelected)
+            }
+
+            ToolbarItem(placement: .topBarTrailing) {
+                SheetDismissButton(.done) {
+                    dismiss()
                 }
             }
         }
@@ -58,10 +70,9 @@ struct StopPreferencesWrappedView: View {
     }
 
     var body: some View {
-        NavigationView {
+        NavigationStack {
             StopPreferencesView(viewModel: $viewModel)
         }
-        .navigationViewStyle(.stack)
         .onReceive(Just(viewModel.selectedRoutes), perform: { _ in
             guard let delegate = delegate else {
                 return
@@ -86,7 +97,7 @@ struct StopPreferencesView_Previews: PreviewProvider {
         .init(id: "0_550", displayName: "550", agencyName: "Sound Transit")])
 
     static var previews: some View {
-        NavigationView {
+        NavigationStack {
             StopPreferencesView(viewModel: $preferences)
         }
     }

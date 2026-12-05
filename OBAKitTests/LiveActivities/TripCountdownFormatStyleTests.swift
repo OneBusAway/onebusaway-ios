@@ -26,8 +26,8 @@ struct TripCountdownFormatStyleTests {
         #expect(style.format(now) == "8m")
     }
 
-    /// Same `formatters.short_time_fmt` key as `Formatters.shortFormattedTime`,
-    /// so ar/fr/ko/ru/vi/zh don't fall back to a hardcoded English `m`.
+    /// Same `formatters.short_time_fmt` path as `Formatters.shortFormattedTime`,
+    /// so ar/fr/ko/ru/vi/zh keep localized suffixes and RTL isolation.
     @Test func `Future minutes match Formatters.shortFormattedTime`() {
         let now = departure.addingTimeInterval(-510)
         let formatters = Formatters(
@@ -42,6 +42,19 @@ struct TripCountdownFormatStyleTests {
         #expect(style.format(departure.addingTimeInterval(-30)) == "NOW")
         #expect(style.format(departure) == "NOW")
         #expect(style.format(departure.addingTimeInterval(90)) == "NOW")
+    }
+
+    @Test func `Arabic NOW is wrapped in RTL isolates`() {
+        let style = TripCountdownFormatStyle(departure: departure, locale: Locale(identifier: "ar_SA"))
+        let text = style.format(departure)
+        #expect(text.hasPrefix("\u{2067}"))
+        #expect(text.hasSuffix("\u{2069}"))
+    }
+
+    @Test func `Arabic minutes match Formatters.shortMinutesText`() {
+        let arabic = Locale(identifier: "ar_SA")
+        let style = TripCountdownFormatStyle(departure: departure, locale: arabic)
+        #expect(style.format(departure.addingTimeInterval(-510)) == Formatters.shortMinutesText(8, locale: arabic))
     }
 
     /// Next redraw is the instant `Int(remaining/60)` drops, i.e. remaining == 8*60.

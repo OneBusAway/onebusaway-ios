@@ -45,6 +45,22 @@ struct StopPreferencesViewModel {
         }
     }
 
+    var areAllRoutesSelected: Bool {
+        !availableRoutes.isEmpty && availableRouteIDs.isSubset(of: selectedRoutes)
+    }
+
+    var areNoRoutesSelected: Bool {
+        selectedRoutes.isEmpty
+    }
+
+    mutating func selectAllRoutes() {
+        selectedRoutes = availableRouteIDs
+    }
+
+    mutating func deselectAllRoutes() {
+        selectedRoutes.removeAll()
+    }
+
     init(stopID: StopID, availableRoutes: [StopPreferencesRouteViewModel], selectedRoutes: Set<RouteID> = []) {
         self.stopID = stopID
         self.availableRoutes = availableRoutes

@@ -5,9 +5,11 @@
 # Unified pre-PR gate for OneBusAway iOS:
 # 1. Module boundary and architectural invariants check + self-tests.
 # 2. SwiftLint error & custom rules checks (matching CI linux/swiftlint checks).
-# 3. Project generation validation matrix (OneBusAway, OneBusAway --no-watch, KiedyBus).
+# 3. App and watchOS localization completeness & format specifier validation.
+# 4. DocC catalog and link integrity validation.
+# 5. Project generation validation matrix (OneBusAway, OneBusAway --no-watch, KiedyBus).
 #    Preserves the developer's exact active project configuration upon exit.
-# 4. Changed-target classification and working copy verification.
+# 6. Changed-target classification and working copy verification.
 #
 
 set -euo pipefail
@@ -65,28 +67,36 @@ git_status_porcelain() {
 # Mode flags
 RUN_BOUNDARIES=true
 RUN_LINT=true
+RUN_LOCALIZATIONS=true
+RUN_DOCC=true
 RUN_PROJECT=true
 RUN_TARGETS=true
 REQUIRE_CLEAN=false
+INSTALL_HOOK=false
 
 display_usage() {
   cat <<EOF
 Usage: scripts/pre_pr_check [OPTIONS]
 
 Unified pre-PR check: validates module boundaries, lints code,
-validates project generation matrix, and checks changed targets and
-working copy cleanliness.
+checks app/watch localizations and DocC catalogs, validates the project
+generation matrix, and checks changed targets and working copy cleanliness.
 
 Options:
-  --boundaries-only   Run only module boundary checks
-  --lint-only         Run only SwiftLint errors and custom rules check
-  --project-only      Run only project generation matrix validation
-  --targets-only      Run only changed-target and working copy checks
-  --skip-boundaries   Skip module boundary checks
-  --skip-lint         Skip SwiftLint check
-  --skip-project      Skip project generation check
-  --require-clean     Fail if git working copy has uncommitted changes (honored in all modes)
-  -h, --help          Show this help message
+  --boundaries-only     Run only module boundary checks
+  --lint-only           Run only SwiftLint errors and custom rules check
+  --localizations-only  Run only app and watch localization validation
+  --docc-only           Run only DocC catalog integrity checks
+  --project-only        Run only project generation matrix validation
+  --targets-only        Run only changed-target and working copy checks
+  --skip-boundaries     Skip module boundary checks
+  --skip-lint           Skip SwiftLint check
+  --skip-localizations  Skip localization validation
+  --skip-docc           Skip DocC catalog check
+  --skip-project        Skip project generation check
+  --require-clean       Fail if git working copy has uncommitted changes (honored in all modes)
+  --install-hook        Install .git/hooks/pre-push for boundary & target checks (scans working tree)
+  -h, --help            Show this help message
 EOF
 }
 
@@ -95,6 +105,8 @@ while [[ $# -gt 0 ]]; do
     --boundaries-only)
       RUN_BOUNDARIES=true
       RUN_LINT=false
+      RUN_LOCALIZATIONS=false
+      RUN_DOCC=false
       RUN_PROJECT=false
       RUN_TARGETS=false
       shift
@@ -102,6 +114,26 @@ while [[ $# -gt 0 ]]; do
     --lint-only)
       RUN_BOUNDARIES=false
       RUN_LINT=true
+      RUN_LOCALIZATIONS=false
+      RUN_DOCC=false
+      RUN_PROJECT=false
+      RUN_TARGETS=false
+      shift
+      ;;
+    --localizations-only)
+      RUN_BOUNDARIES=false
+      RUN_LINT=false
+      RUN_LOCALIZATIONS=true
+      RUN_DOCC=false
+      RUN_PROJECT=false
+      RUN_TARGETS=false
+      shift
+      ;;
+    --docc-only)
+      RUN_BOUNDARIES=false
+      RUN_LINT=false
+      RUN_LOCALIZATIONS=false
+      RUN_DOCC=true
       RUN_PROJECT=false
       RUN_TARGETS=false
       shift
@@ -109,6 +141,8 @@ while [[ $# -gt 0 ]]; do
     --project-only)
       RUN_BOUNDARIES=false
       RUN_LINT=false
+      RUN_LOCALIZATIONS=false
+      RUN_DOCC=false
       RUN_PROJECT=true
       RUN_TARGETS=false
       shift
@@ -116,6 +150,8 @@ while [[ $# -gt 0 ]]; do
     --targets-only)
       RUN_BOUNDARIES=false
       RUN_LINT=false
+      RUN_LOCALIZATIONS=false
+      RUN_DOCC=false
       RUN_PROJECT=false
       RUN_TARGETS=true
       shift
@@ -128,12 +164,24 @@ while [[ $# -gt 0 ]]; do
       RUN_LINT=false
       shift
       ;;
+    --skip-localizations)
+      RUN_LOCALIZATIONS=false
+      shift
+      ;;
+    --skip-docc)
+      RUN_DOCC=false
+      shift
+      ;;
     --skip-project)
       RUN_PROJECT=false
       shift
       ;;
     --require-clean)
       REQUIRE_CLEAN=true
+      shift
+      ;;
+    --install-hook)
+      INSTALL_HOOK=true
       shift
       ;;
     -h|--help)
@@ -150,7 +198,7 @@ done
 
 # Step 1: Module boundary checks
 run_boundary_checks() {
-  log_info "[1/4] Checking module boundaries and architectural invariants..."
+  log_info "[1/6] Checking module boundaries and architectural invariants..."
 
   if [ ! -x "scripts/check_module_boundaries" ]; then
     log_error "scripts/check_module_boundaries not found or not executable."
@@ -165,7 +213,7 @@ run_boundary_checks() {
 
 # Step 2: SwiftLint checks
 run_lint_checks() {
-  log_info "[2/4] Running SwiftLint (errors and custom rules)..."
+  log_info "[2/6] Running SwiftLint (errors and custom rules)..."
 
   if ! command -v swiftlint >/dev/null 2>&1; then
     log_error "SwiftLint not found. Install via Homebrew: brew install swiftlint"
@@ -206,7 +254,103 @@ run_lint_checks() {
   fi
 }
 
-# Step 3: Project generation matrix validation
+# Step 3: Localization completeness & format specifier validation
+run_localization_checks() {
+  log_info "[3/6] Validating app and watch localization completeness..."
+
+  local validator
+  for validator in scripts/validate_app_localizations scripts/validate_watch_localizations; do
+    if [ ! -x "$validator" ]; then
+      log_error "${validator} not found or not executable."
+      exit 1
+    fi
+  done
+
+  if ! scripts/validate_app_localizations; then
+    log_error "App localization validation failed. Resolve missing keys, extra keys, or format specifier mismatches."
+    exit 1
+  fi
+
+  if ! scripts/validate_watch_localizations; then
+    log_error "Watch localization validation failed. Resolve missing keys, extra keys, or format specifier mismatches."
+    exit 1
+  fi
+
+  log_success "App and watch localization validation passed."
+}
+
+# Step 4: DocC catalog integrity checks
+run_docc_checks() {
+  log_info "[4/6] Validating DocC catalogs and documentation links..."
+
+  if ! command -v python3 >/dev/null 2>&1; then
+    log_error "python3 not found; required for DocC catalog validation."
+    exit 1
+  fi
+
+  python3 - <<'PYEOF'
+import re
+import sys
+from pathlib import Path
+
+catalogs = [
+    (Path("OBAKitCore/OBAKitCore.docc"), "OBAKitCore.md"),
+    (Path("OBAKit/OBAKit.docc"), "OBAKit.md"),
+]
+
+errors = []
+doc_link_re = re.compile(r"<doc:([^>#]+)(?:#[^>]+)?>")
+fence_open_re = re.compile(r"^[ \t]*(`{3,}|~{3,})")
+fence_close_re = re.compile(r"^[ \t]*(`+|~+)[ \t]*$")
+
+def strip_fenced_code(text):
+    """Drop fenced code. A fence closes on the same marker with at least as many characters, or at EOF."""
+    kept = []
+    fence = None
+    for line in text.splitlines(keepends=True):
+        if fence is None:
+            opener = fence_open_re.match(line)
+            if opener:
+                fence = opener.group(1)
+            else:
+                kept.append(line)
+            continue
+        closer = fence_close_re.match(line)
+        if closer and closer.group(1)[0] == fence[0] and len(closer.group(1)) >= len(fence):
+            fence = None
+    return "".join(kept)
+
+for catalog_dir, landing_name in catalogs:
+    if not catalog_dir.is_dir():
+        errors.append(f"Missing DocC catalog directory: {catalog_dir}")
+        continue
+    landing_file = catalog_dir / landing_name
+    if not landing_file.is_file():
+        errors.append(f"Missing DocC landing page: {landing_file}")
+        continue
+
+    available_articles = {p.stem for p in catalog_dir.rglob("*.md")}
+    for md_file in sorted(catalog_dir.rglob("*.md")):
+        content = strip_fenced_code(md_file.read_text(encoding="utf-8"))
+        for match in doc_link_re.finditer(content):
+            # Qualified links like <doc:OBAKit/Article> need this catalog's name as the prefix.
+            parts = match.group(1).strip().split("/")
+            target = parts[-1]
+            if (len(parts) > 1 and parts[0] != catalog_dir.stem) or target not in available_articles:
+                errors.append(f"{md_file}: broken <doc:{match.group(1).strip()}> reference (no matching .md article in {catalog_dir})")
+
+if errors:
+    for err in errors:
+        print(f"ERROR: {err}", file=sys.stderr)
+    sys.exit(1)
+
+print("Verified OBAKitCore.docc and OBAKit.docc catalog structure and article links.")
+PYEOF
+
+  log_success "DocC catalog checks passed."
+}
+
+# Step 5: Project generation matrix validation
 # Backs up the developer's active project configuration and derived files, restoring them on completion or failure.
 BACKUP_DIR=""
 HAD_PROJECT=false
@@ -286,7 +430,7 @@ run_matrix_step() {
 }
 
 run_project_generation_checks() {
-  log_info "[3/4] Validating project generation matrix..."
+  log_info "[5/6] Validating project generation matrix..."
 
   if ! command -v xcodegen >/dev/null 2>&1; then
     log_error "XcodeGen not found. Install via Homebrew: brew install xcodegen"
@@ -419,9 +563,9 @@ run_project_generation_checks() {
   log_success "Project generation matrix passed and original state restored."
 }
 
-# Step 4: Changed-target classification & working copy checks
+# Step 6: Changed-target classification & working copy checks
 run_target_and_cleanliness_checks() {
-  log_info "[4/4] Inspecting changed targets and working copy status..."
+  log_info "[6/6] Inspecting changed targets and working copy status..."
 
   local base_ref="HEAD"
   if git rev-parse --verify upstream/main >/dev/null 2>&1; then
@@ -517,7 +661,62 @@ require_clean_tree() {
   fi
 }
 
+install_pre_push_hook() {
+  local hooks_dir
+  if ! hooks_dir="$(git rev-parse --git-path hooks 2>/dev/null)"; then
+    log_error "Failed to locate git hooks directory. Run inside a git repository."
+    exit 1
+  fi
+
+  mkdir -p "$hooks_dir"
+  local hook_path="${hooks_dir}/pre-push"
+  local marker="# Managed by scripts/pre_pr_check --install-hook"
+
+  if [ -e "$hook_path" ] && ! grep -qF "$marker" "$hook_path" 2>/dev/null; then
+    local backup_path="${hook_path}.backup.$(date +%Y%m%d%H%M%S)"
+    cp "$hook_path" "$backup_path"
+    log_warn "Backed up existing pre-push hook to ${backup_path}"
+  fi
+
+  cat > "$hook_path" <<'EOF'
+#!/usr/bin/env bash
+# Managed by scripts/pre_pr_check --install-hook
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+if [ -z "$REPO_ROOT" ] || [ ! -x "$REPO_ROOT/scripts/pre_pr_check" ]; then
+  exit 0
+fi
+
+# Skip checks on branch-delete-only pushes (all-zero local SHA)
+has_non_delete=false
+has_stdin=false
+while read -r _local_ref local_sha _remote_ref _remote_sha; do
+  has_stdin=true
+  if [ "$local_sha" != "0000000000000000000000000000000000000000" ]; then
+    has_non_delete=true
+    break
+  fi
+done
+
+if [ "$has_stdin" = true ] && [ "$has_non_delete" = false ]; then
+  exit 0
+fi
+
+exec "$REPO_ROOT/scripts/pre_pr_check" --skip-lint --skip-localizations --skip-docc --skip-project
+EOF
+
+  chmod +x "$hook_path"
+  log_success "Installed executable pre-push hook at ${hook_path}"
+  echo "It runs 'scripts/pre_pr_check --skip-lint --skip-localizations --skip-docc --skip-project' (boundaries + target checks) before pushing."
+}
+
 main() {
+  if [ "$INSTALL_HOOK" = true ]; then
+    install_pre_push_hook
+    exit 0
+  fi
+
   # Fail fast on a dirty tree instead of after the slow generation matrix
   if [ "$REQUIRE_CLEAN" = true ]; then
     require_clean_tree
@@ -530,6 +729,16 @@ main() {
 
   if [ "$RUN_LINT" = true ]; then
     run_lint_checks
+    echo ""
+  fi
+
+  if [ "$RUN_LOCALIZATIONS" = true ]; then
+    run_localization_checks
+    echo ""
+  fi
+
+  if [ "$RUN_DOCC" = true ]; then
+    run_docc_checks
     echo ""
   fi
 

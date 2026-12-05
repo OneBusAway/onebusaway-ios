@@ -34,14 +34,15 @@ import ActivityKit
 /// Closures rather than the display model itself, so the factory decides which
 /// sheet route owns the drawing and the sheet doesn't need to know.
 struct StopSheetMapLink {
-    let show: (StopMapFocus) -> Void
+    /// The stop is the one the sheet already knows, if any.
+    let show: (StopMapFocus, Stop?) -> Void
     /// `serverClock` is the arrivals response's, for estimating where its vehicles are now.
     let apply: (
         _ arrivals: StopArrivals?, _ isListFiltered: Bool, _ preferences: StopPreferences, _ serverClock: ServerClockSample?
     ) -> Void
 
     /// For a sheet over no map. Its chips render plain; see `StopMapFocus`.
-    static let none = StopSheetMapLink(show: { _ in }, apply: { _, _, _, _ in })
+    static let none = StopSheetMapLink(show: { _, _ in }, apply: { _, _, _, _ in })
 }
 
 struct StopDetailsSheetRootView: View {
@@ -122,7 +123,7 @@ struct StopDetailsSheetView: View {
     private let formatters: Formatters
     private let userDefaults: UserDefaults
 
-    @State private var expandedRouteID: RouteID?
+    @State private var expandedGroupID: String?
     @State private var donationHidden = false
     /// How far the title has faded into the pinned bar, 0...1. Drives opacity
     /// ONLY — never layout. See the note on `titleFadeDistance`.
@@ -250,7 +251,7 @@ struct StopDetailsSheetView: View {
             )
             .keepsScreenAwake()
             .environment(\.obaFormatters, formatters)
-            .onChange(of: content.routeIDs) { _, ids in reconcileExpandedRoute(against: ids) }
+            .onChange(of: content.routeGroupIDs) { _, ids in reconcileExpandedGroup(against: ids) }
             .refreshesOnForeground(
                 // A covered sheet starts when it's uncovered instead.
                 onForeground: { if !isCoveredBySheet { Task { await viewModel.start() } } },
@@ -258,7 +259,7 @@ struct StopDetailsSheetView: View {
             )
             .onReceive(viewModel.$stop.compactMap { $0 }, perform: publishUserActivity(for:))
             .onReceive(viewModel.$stopArrivals.compactMap { $0 }) { _ in signalFirstLoad() }
-            .onAppear { mapLink.show(mapFocus) }
+            .onAppear { mapLink.show(mapFocus, viewModel.stop) }
             // The emitted values, never `viewModel`'s properties read back:
             // `@Published` emits in `willSet`, so those still hold the old ones.
             .onReceive(
@@ -297,7 +298,7 @@ struct StopDetailsSheetView: View {
             navigation: navigation,
             userDefaults: userDefaults,
             onRetry: refresh,
-            expandedRouteID: $expandedRouteID,
+            expandedGroupID: $expandedGroupID,
             donationHidden: $donationHidden,
             pastCollapsed: $pastCollapsed,
             showsFreshnessInStaleNotice: true
@@ -358,8 +359,8 @@ struct StopDetailsSheetView: View {
         StopCollapsedDetent.measured.withLock { $0 = measurements }
     }
 
-    private func reconcileExpandedRoute(against ids: Set<RouteID>) {
-        if let rid = expandedRouteID, !ids.contains(rid) { expandedRouteID = nil }
+    private func reconcileExpandedGroup(against ids: Set<String>) {
+        if let rid = expandedGroupID, !ids.contains(rid) { expandedGroupID = nil }
     }
 
     private func publishUserActivity(for stop: Stop) {

@@ -808,6 +808,10 @@
 
 /* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
 "occupancy_status.historical_fmt" = "Disponibilità media: %@";
+/* VoiceOver label for historical vehicle occupancy status */
+"occupancy_status.accessibility_historical_fmt" = "Occupazione: %@, storico";
+/* VoiceOver label for real-time vehicle occupancy status */
+"occupancy_status.accessibility_realtime_fmt" = "Occupazione: %@, in tempo reale";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "Molti posti a sedere";
@@ -1574,6 +1578,10 @@
 
 /* Title of the Edit Stop preferences controller */
 "stop_preferences_controller.title" = "Filtra linee";
+/* Button title to select all routes at a stop */
+"stop_preferences_controller.select_all" = "Seleziona tutto";
+/* Button title to deselect all routes at a stop */
+"stop_preferences_controller.deselect_all" = "Deseleziona tutto";
 
 /* The section header to a free-form comments field that the user does not have to add text to in order to submit this form. */
 "stop_problem_controller.comments_section.section_title" = "Altri commenti (facoltativo)";

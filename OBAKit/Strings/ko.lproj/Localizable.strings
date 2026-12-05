@@ -808,6 +808,10 @@
 
 /* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
 "occupancy_status.historical_fmt" = "과거 기록: %@";
+/* VoiceOver label for historical vehicle occupancy status */
+"occupancy_status.accessibility_historical_fmt" = "혼잡도: %@, 과거 데이터";
+/* VoiceOver label for real-time vehicle occupancy status */
+"occupancy_status.accessibility_realtime_fmt" = "혼잡도: %@, 실시간";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "좌석 여유 많음";
@@ -1574,6 +1578,10 @@
 
 /* Title of the Edit Stop preferences controller */
 "stop_preferences_controller.title" = "노선 필터";
+/* Button title to select all routes at a stop */
+"stop_preferences_controller.select_all" = "모두 선택";
+/* Button title to deselect all routes at a stop */
+"stop_preferences_controller.deselect_all" = "모두 선택 해제";
 
 /* The section header to a free-form comments field that the user does not have to add text to in order to submit this form. */
 "stop_problem_controller.comments_section.section_title" = "추가 의견 (선택 사항)";

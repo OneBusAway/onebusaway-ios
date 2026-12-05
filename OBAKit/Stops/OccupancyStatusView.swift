@@ -16,11 +16,25 @@ import OBAKitCore
 /// transit vehicle either is or is likely to be.
 class OccupancyStatusView: UIView {
 
+    private static let baseIconWidth: CGFloat = 20.0
+    private var iconWidthConstraints: [NSLayoutConstraint] = []
+
+    private var scaledIconWidth: CGFloat {
+        UIFontMetrics(forTextStyle: .footnote).scaledValue(for: Self.baseIconWidth, compatibleWith: traitCollection)
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
 
         addSubview(outerStack)
         outerStack.pinToSuperview(.edges)
+        outerStack.accessibilityElementsHidden = true
+
+        accessibilityTraits = .staticText
+
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in
+            self.updateScaledMetrics()
+        }
 
         prepareForReuse()
     }
@@ -40,11 +54,15 @@ class OccupancyStatusView: UIView {
         self.occupancyStatus = occupancyStatus
         self.realtimeData = realtimeData
 
-        guard occupancyStatus != .unknown else {
+        guard occupancyStatus != .unknown, occupancyStatus != .noDataAvailable else {
             isHidden = true
+            isAccessibilityElement = false
+            accessibilityLabel = nil
             return
         }
 
+        isHidden = false
+        resetIconViews()
         configureImageViews()
         configureDescriptionLabel()
         tintColor = realtimeData ? .label : .secondaryLabel
@@ -81,6 +99,12 @@ class OccupancyStatusView: UIView {
             let historicalFmt = OBALoc("occupancy_status.historical_fmt", value: "Historical: %@", comment: "A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only'")
             descriptionLabel.text = String(format: historicalFmt, humanReadable)
         }
+
+        let accessibilityFmt = realtimeData
+            ? OBALoc("occupancy_status.accessibility_realtime_fmt", value: "Occupancy: %@, real-time", comment: "VoiceOver label for real-time vehicle occupancy status, e.g. 'Occupancy: Many seats available, real-time'")
+            : OBALoc("occupancy_status.accessibility_historical_fmt", value: "Occupancy: %@, historical", comment: "VoiceOver label for historical vehicle occupancy status, e.g. 'Occupancy: Standing room only, historical'")
+        accessibilityLabel = String(format: accessibilityFmt, humanReadable)
+        isAccessibilityElement = true
     }
 
     /// Populates the passenger image stack or, in the case of a vehicle that is not
@@ -118,6 +142,16 @@ class OccupancyStatusView: UIView {
 
     /// Prepares the view to be displayed anew. This should be called by parent views' `prepareForReuse` methods.
     func prepareForReuse() {
+        resetIconViews()
+
+        descriptionLabel.text = nil
+        accessibilityLabel = nil
+        isAccessibilityElement = false
+
+        isHidden = false
+    }
+
+    private func resetIconViews() {
         for v in personImageViews {
             v.isHidden = true
             imageStackView.removeArrangedSubview(v)
@@ -128,16 +162,22 @@ class OccupancyStatusView: UIView {
 
         noPassengersWrapper.isHidden = true
         outerStack.removeArrangedSubview(noPassengersWrapper)
+    }
 
-        descriptionLabel.text = nil
-
-        isHidden = false
+    private func updateScaledMetrics() {
+        let width = scaledIconWidth
+        for constraint in iconWidthConstraints {
+            constraint.constant = width
+        }
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
     }
 
     // MARK: - Outer Views
 
     private lazy var outerStack: UIStackView = {
         let stack = UIStackView.horizontalStack(arrangedSubviews: [imageStackWrapper, descriptionLabel, outerSpacer])
+        stack.alignment = .center
         stack.spacing = ThemeMetrics.padding
         return stack
     }()
@@ -155,7 +195,10 @@ class OccupancyStatusView: UIView {
     private lazy var descriptionLabel: UILabel = {
         let label = UILabel.autolayoutNew()
         label.font = UIFont.preferredFont(forTextStyle: .footnote)
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 0
         label.textColor = .secondaryLabel
+        label.isAccessibilityElement = false
         label.setHugging(horizontal: .defaultLow, vertical: .defaultLow)
         return label
     }()
@@ -205,12 +248,14 @@ class OccupancyStatusView: UIView {
     private func buildPersonImageView() -> UIImageView {
         let imageView = UIImageView.autolayoutNew()
         imageView.contentMode = .scaleAspectFit
-        NSLayoutConstraint.activate([
-            imageView.widthAnchor.constraint(equalToConstant: 20.0)
-        ])
+        imageView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .footnote)
+        let widthConstraint = imageView.widthAnchor.constraint(equalToConstant: scaledIconWidth)
+        iconWidthConstraints.append(widthConstraint)
+        NSLayoutConstraint.activate([widthConstraint])
         imageView.image = UIImage(systemName: "person.fill")
         imageView.setHugging(horizontal: .required, vertical: .defaultHigh)
         imageView.setCompressionResistance(horizontal: .defaultHigh, vertical: .defaultHigh)
+        imageView.isAccessibilityElement = false
         return imageView
     }
 

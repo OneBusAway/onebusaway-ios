@@ -62,19 +62,39 @@ struct SheetRouteItem<Route: SheetRouteable>: Identifiable {
     var id: Route { route }
 }
 
-private struct StackedSheetLayer<Route: SheetRouteable, SheetContent: View>: ViewModifier {
+struct StackedSheetLayer<Route: SheetRouteable, SheetContent: View>: ViewModifier {
     @ObservedObject var coordinator: SheetCoordinator<Route>
     let depth: Int
     let sheetContent: (Route) -> SheetContent
 
-    private var routeBinding: Binding<SheetRouteItem<Route>?> {
-        Binding(
-            get: { coordinator.stackedRoute(at: depth).map(SheetRouteItem.init) },
-            set: { newValue in
-                if newValue == nil {
-                    coordinator.truncateStacked(toDepth: depth)
+    @State private var presentedEntryID: UUID?
+
+    static func makeRouteBinding(
+        coordinator: SheetCoordinator<Route>,
+        depth: Int,
+        presentedEntryID: UUID?
+    ) -> Binding<SheetRouteItem<Route>?> {
+        let activeEntryID = coordinator.stackedEntryID(at: depth)
+        return Binding(
+            get: {
+                if depth > 0, coordinator.stackedRoute(at: depth - 1) == nil {
+                    return nil
                 }
+                return coordinator.stackedRoute(at: depth).map(SheetRouteItem.init)
+            },
+            set: { newValue in
+                guard newValue == nil else { return }
+                guard let expectedID = presentedEntryID ?? activeEntryID else { return }
+                coordinator.dismissStackedLayer(atDepth: depth, expectedEntryID: expectedID)
             }
+        )
+    }
+
+    private var routeBinding: Binding<SheetRouteItem<Route>?> {
+        Self.makeRouteBinding(
+            coordinator: coordinator,
+            depth: depth,
+            presentedEntryID: presentedEntryID
         )
     }
 
@@ -90,13 +110,14 @@ private struct StackedSheetLayer<Route: SheetRouteable, SheetContent: View>: Vie
     /// Runs once the dismissal has finished, so the sheet revealed — the one hosting
     /// this layer — is frontmost, and a `nil` argument puts VoiceOver on its first
     /// element. See `SheetCoordinator.claimUnwindFocus(atDepth:)`.
-    private func moveFocusAfterUnwind() {
+    private func handleDismiss() {
+        presentedEntryID = nil
         guard coordinator.claimUnwindFocus(atDepth: depth) else { return }
         UIAccessibility.post(notification: .screenChanged, argument: nil)
     }
 
     func body(content: Content) -> some View {
-        content.sheet(item: routeBinding, onDismiss: moveFocusAfterUnwind) { item in
+        content.sheet(item: routeBinding, onDismiss: handleDismiss) { item in
             let route = item.route
             sheetContent(route)
                 .sheetBackground(route.sheetBackground)
@@ -109,6 +130,12 @@ private struct StackedSheetLayer<Route: SheetRouteable, SheetContent: View>: Vie
                 )
                 .environmentObject(coordinator)
                 .environment(\.isCoveredBySheet, coordinator.isStackedSheetCovered(atDepth: depth))
+                .onAppear {
+                    presentedEntryID = coordinator.stackedEntryID(at: depth)
+                }
+                .onChange(of: item.route) { _, _ in
+                    presentedEntryID = coordinator.stackedEntryID(at: depth)
+                }
                 .modifier(StackedSheetLayer(
                     coordinator: coordinator,
                     depth: depth + 1,
@@ -189,6 +216,16 @@ extension SheetDetentConfiguration {
         guard let fullScreen = fullScreenDetent else { return false }
         return currentDetent == fullScreen
     }
+
+    /// Evaluates presentation drag indicator visibility for `applyDetentConfig`,
+    /// hiding the grabber when interactive dismissal is disabled unless
+    /// `showDragIndicator` was explicitly configured.
+    func dragIndicatorVisibility(interactiveDismissDisabled: Bool) -> Visibility {
+        if let explicitShowDragIndicator {
+            return explicitShowDragIndicator ? .visible : .hidden
+        }
+        return (interactiveDismissDisabled || isDismissDisabled) ? .hidden : .visible
+    }
 }
 
 private extension View {
@@ -201,10 +238,11 @@ private extension View {
             config.shouldDisableBackgroundForFullScreen(at: selection.wrappedValue)
                 ? .disabled
                 : config.backgroundInteraction
+        let dragIndicator = config.dragIndicatorVisibility(interactiveDismissDisabled: interactiveDismissDisabled)
 
         return self
             .presentationDetents(config.detents, selection: selection)
-            .presentationDragIndicator(config.showDragIndicator ? .visible : .hidden)
+            .presentationDragIndicator(dragIndicator)
             .interactiveDismissDisabled(interactiveDismissDisabled)
             .presentationBackgroundInteraction(effectiveBackgroundInteraction)
             // On iPad / regular size class, force the sheet shape instead of

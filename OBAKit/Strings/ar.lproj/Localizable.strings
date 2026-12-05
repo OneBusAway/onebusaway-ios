@@ -808,6 +808,10 @@
 
 /* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
 "occupancy_status.historical_fmt" = "بيانات سابقة: %@";
+/* VoiceOver label for historical vehicle occupancy status */
+"occupancy_status.accessibility_historical_fmt" = "الإشغال: %@، سابق";
+/* VoiceOver label for real-time vehicle occupancy status */
+"occupancy_status.accessibility_realtime_fmt" = "الإشغال: %@، مباشر";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "مقاعد كثيرة متاحة";
@@ -1574,6 +1578,10 @@
 
 /* Title of the Edit Stop preferences controller */
 "stop_preferences_controller.title" = "تصفية الخطوط";
+/* Button title to select all routes at a stop */
+"stop_preferences_controller.select_all" = "تحديد الكل";
+/* Button title to deselect all routes at a stop */
+"stop_preferences_controller.deselect_all" = "إلغاء تحديد الكل";
 
 /* The section header to a free-form comments field that the user does not have to add text to in order to submit this form. */
 "stop_problem_controller.comments_section.section_title" = "تعليقات إضافية (اختياري)";

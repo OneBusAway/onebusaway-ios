@@ -12,6 +12,10 @@ and CLAUDE.md:
   3. OBAKitWatch is free of UIKit, ActivityKit, WidgetKit, OBAKit, UIApplication,
      and never instantiates or reads CoreApplication.
   4. OBAKit does not import OBAKitWatch or WatchKit.
+  5. OBAWidget is extension-safe (APPLICATION_EXTENSION_API_ONLY: no UIApplication
+     or interactive UIKit controllers), does not import OBAKit, OBAKitWatch,
+     or WatchKit, and never builds a CoreApplication. Swift files the widget
+     compiles from outside OBAWidget/ (listed in OBAWidget/project.yml) are checked too.
 
 Usage:
   scripts/check_module_boundaries [ROOT_DIR]
@@ -80,6 +84,18 @@ UIKIT_VIEW_TYPES = (
     r")\b"
 )
 UIKIT_VIEW_REGEX = re.compile(UIKIT_VIEW_TYPES)
+
+# Interactive UIKit view controllers and window types prohibited in app extensions (OBAWidget)
+UIKIT_CONTROLLER_TYPES = (
+    r"\b("
+    r"UIViewController|UINavigationController|UITabBarController|"
+    r"UIAlertController|UIHostingController|UITableViewController|"
+    r"UICollectionViewController|UIPageViewController|UISplitViewController|"
+    r"UISearchController|UIActivityViewController|UIImagePickerController|"
+    r"UIDocumentPickerViewController|UIActionSheet|UIAlertView|UIWindow"
+    r")\b"
+)
+UIKIT_CONTROLLER_REGEX = re.compile(UIKIT_CONTROLLER_TYPES)
 
 UIAPPLICATION_REGEX = re.compile(r"\bUIApplication\b")
 REGION_MONITORING_REGEX = re.compile(r"\b(startMonitoring|stopMonitoring)\s*\(\s*for:")
@@ -479,6 +495,167 @@ def check_obakit_file(rel_path: str, raw_content: str, sanitized: str) -> List[V
     return violations
 
 
+def check_widget_file(rel_path: str, raw_content: str, sanitized: str) -> List[Violation]:
+    """Validates extension safety (APPLICATION_EXTENSION_API_ONLY) and target isolation for OBAWidget/."""
+    violations: List[Violation] = []
+
+    # 1. Target isolation: forbid app UI and watchOS framework imports
+    for match in IMPORT_REGEX.finditer(sanitized):
+        module = match.group(1)
+        line, col = get_line_and_col(sanitized, match.start(1))
+        if module in ("OBAKit", "OBAKitWatch", "WatchKit"):
+            violations.append(Violation(
+                file_path=rel_path,
+                line=line,
+                column=col,
+                rule_id=f"WIDGET_FORBIDDEN_IMPORT_{module.upper()}",
+                message=f"Prohibited import '{module}' in OBAWidget.",
+                remediation=f"OBAWidget is an isolated WidgetKit extension and must not depend on '{module}'. Depend only on OBAKitCore and Apple extension frameworks."
+            ))
+
+    # 2. Extension safety: forbid UIApplication / UIApplication.shared
+    for match in UIAPPLICATION_REGEX.finditer(sanitized):
+        line, col = get_line_and_col(sanitized, match.start())
+        violations.append(Violation(
+            file_path=rel_path,
+            line=line,
+            column=col,
+            rule_id="WIDGET_FORBIDDEN_UIAPPLICATION",
+            message="Forbidden API 'UIApplication' in OBAWidget.",
+            remediation="OBAWidget compiles with APPLICATION_EXTENSION_API_ONLY=YES. Do not call UIApplication or UIApplication.shared; use AppIntents or extension APIs instead."
+        ))
+
+    # 3. Extensions never build a CoreApplication
+    for match in CORE_APPLICATION_REGEX.finditer(sanitized):
+        line, col = get_line_and_col(sanitized, match.start(1))
+        violations.append(Violation(
+            file_path=rel_path,
+            line=line,
+            column=col,
+            rule_id="WIDGET_FORBIDDEN_CORE_APPLICATION",
+            message="Forbidden usage of 'CoreApplication' in OBAWidget.",
+            remediation="Extensions never build a CoreApplication and never read \\.coreApplication. Configure the services you need from OBAKitCore directly."
+        ))
+
+    # 4. Interactive UIKit controllers and windows are unsupported in WidgetKit extensions
+    for match in UIKIT_CONTROLLER_REGEX.finditer(sanitized):
+        ctrl_type = match.group(1)
+        line, col = get_line_and_col(sanitized, match.start(1))
+        violations.append(Violation(
+            file_path=rel_path,
+            line=line,
+            column=col,
+            rule_id="WIDGET_FORBIDDEN_UIKIT_CONTROLLER",
+            message=f"Forbidden interactive UIKit controller '{ctrl_type}' in OBAWidget.",
+            remediation="WidgetKit extensions render non-interactive SwiftUI timelines and cannot present UIKit view controllers or windows. Move interactive UI to OBAKit/."
+        ))
+
+    return violations
+
+
+WIDGET_SOURCE_ITEM_REGEX = re.compile(r"^[ \t]*(?:-[ \t]*)?path:[ \t]*[\"']?([^\"'#\n]+?)[\"']?[ \t]*(?:#.*)?$", re.MULTILINE)
+# A bare string entry such as `- ../Foo.swift`, and the start of a `key: value` or flow-style entry.
+WIDGET_SOURCE_BARE_REGEX = re.compile(r"^[\"']?([^\"'#{\[]+?)[\"']?[ \t]*(?:#.*)?$")
+WIDGET_SOURCE_KEY_REGEX = re.compile(r"^(?:[\w.-]+:(?:[ \t]|$)|[{\[])")
+WIDGET_SOURCES_KEY_REGEX = re.compile(r"^([ \t]*)sources:[ \t]*\n", re.MULTILINE)
+# Targets that scan_tree already checks under their own rules.
+SCANNED_TARGET_PREFIXES = ("OBAKitCore/", "OBAKitWatch/", "OBAKit/", "OBAWidget/")
+
+
+def widget_item_excludes(item: str) -> List[str]:
+    """Returns the `excludes:` entries of one `sources:` item, in flow (`["a"]`) or block (`- a`) style."""
+    flow = re.search(r"excludes:[ \t]*\[([^\]]*)\]", item)
+    if flow:
+        return re.findall(r"[\"']([^\"']+)[\"']", flow.group(1))
+    excludes: List[str] = []
+    lines = item.splitlines()
+    for i, line in enumerate(lines):
+        if not re.match(r"^[ \t]*(?:-[ \t]*)?excludes:[ \t]*(?:#.*)?$", line):
+            continue
+        indent = len(line) - len(line.lstrip())
+        for entry in lines[i + 1:]:
+            entry_indent = len(entry) - len(entry.lstrip())
+            match = re.match(r"^[ \t]*-[ \t]*[\"']?([^\"'#]+?)[\"']?[ \t]*(?:#.*)?$", entry)
+            if not match or entry_indent < indent:
+                break
+            excludes.append(match.group(1))
+    return excludes
+
+
+def widget_external_sources(root_dir: Path) -> List[Path]:
+    """Returns Swift files the widget target compiles from outside the directories scan_tree walks.
+
+    Reads the `sources:` list in OBAWidget/project.yml so files such as
+    Apps/Shared/CommonClient/LiveActivityIntents.swift are checked too.
+    `excludes:` entries are honored. Warns on stderr if the list can't be parsed.
+    """
+    project_yml = root_dir / "OBAWidget" / "project.yml"
+    if not project_yml.is_file():
+        return []
+
+    text = project_yml.read_text(encoding="utf-8")
+    key = WIDGET_SOURCES_KEY_REGEX.search(text)
+    if not key:
+        print(f"[WARN] No block-style 'sources:' list found in {project_yml}; widget sources outside OBAWidget/ were not checked.", file=sys.stderr)
+        return []
+
+    # The list is every following line that is indented deeper than the key or is a list item at its indent.
+    # Comment lines are dropped so a column-0 comment inside the list doesn't end it.
+    key_indent = len(key.group(1))
+    block_lines: List[str] = []
+    for line in text[key.end():].splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indent <= key_indent and not stripped.startswith("-"):
+            break
+        block_lines.append(line)
+
+    # Split into list items at the first item's indent, whatever key the item starts with.
+    items: List[Tuple[str, str]] = []  # (path value, item text)
+    chunks: List[List[str]] = []
+    item_indent = len(block_lines[0]) - len(block_lines[0].lstrip()) if block_lines else 0
+    for line in block_lines:
+        if len(line) - len(line.lstrip()) == item_indent and line.lstrip().startswith("-"):
+            chunks.append([line])
+        elif chunks:
+            chunks[-1].append(line)
+    for chunk in chunks:
+        item = "\n".join(chunk)
+        first = chunk[0].lstrip()[1:].strip()
+        bare = WIDGET_SOURCE_BARE_REGEX.match(first) if not WIDGET_SOURCE_KEY_REGEX.match(first) else None
+        path_match = bare or WIDGET_SOURCE_ITEM_REGEX.search(item)
+        if path_match:
+            items.append((path_match.group(1).strip(), item))
+        else:
+            print(f"[WARN] Skipping unrecognized widget source entry in {project_yml}: {chunk[0].strip()}", file=sys.stderr)
+    if not items:
+        print(f"[WARN] 'sources:' in {project_yml} has no recognizable entries; widget sources outside OBAWidget/ were not checked.", file=sys.stderr)
+        return []
+
+    repo_root = root_dir.resolve()
+    found: List[Path] = []
+    for path_value, item in items:
+        excludes = widget_item_excludes(item)
+        entry = (project_yml.parent / path_value).resolve()
+        candidates = [entry] if entry.is_file() else sorted(entry.rglob("*.swift")) if entry.is_dir() else []
+        for candidate in candidates:
+            if candidate.suffix != ".swift":
+                continue
+            try:
+                rel = candidate.relative_to(repo_root).as_posix()
+            except ValueError:
+                print(f"[WARN] Skipping widget source outside the repository: {candidate}", file=sys.stderr)
+                continue
+            if rel.startswith(SCANNED_TARGET_PREFIXES):
+                continue  # already scanned under its own target's rules
+            if entry.is_dir() and any(candidate.relative_to(entry).as_posix() == e.rstrip("/") or candidate.relative_to(entry).as_posix().startswith(e.rstrip("/") + "/") for e in excludes):
+                continue
+            found.append(candidate)
+    return found
+
+
 def scan_tree(root_dir: Path, verbose: bool = False) -> List[Violation]:
     """Scans all Swift source files under root_dir for module boundary violations."""
     all_violations: List[Violation] = []
@@ -488,6 +665,7 @@ def scan_tree(root_dir: Path, verbose: bool = False) -> List[Violation]:
         ("OBAKitCore", True),
         ("OBAKitWatch", True),
         ("OBAKit", True),
+        ("OBAWidget", True),
     ]
 
     for target_name, is_mandatory in scan_targets:
@@ -522,10 +700,22 @@ def scan_tree(root_dir: Path, verbose: bool = False) -> List[Violation]:
                     v = check_watch_file(rel_file, content, sanitized)
                 elif rel_file.startswith("OBAKit/"):
                     v = check_obakit_file(rel_file, content, sanitized)
+                elif rel_file.startswith("OBAWidget/"):
+                    v = check_widget_file(rel_file, content, sanitized)
                 else:
                     v = []
 
                 all_violations.extend(v)
+
+    for abs_file in widget_external_sources(root_dir):
+        rel_file = str(abs_file.relative_to(root_dir.resolve())).replace("\\", "/")
+        scanned_count += 1
+        try:
+            content = abs_file.read_text(encoding="utf-8")
+        except Exception as e:
+            print(f"Error reading {rel_file}: {e}", file=sys.stderr)
+            continue
+        all_violations.extend(check_widget_file(rel_file, content, sanitize_code(content)))
 
     if verbose:
         # stderr, so `--json --verbose` still prints only JSON on stdout.
@@ -763,6 +953,48 @@ def run_self_tests(repo_root: Path) -> bool:
             "OBAKIT_FORBIDDEN_IMPORT_WATCHKIT",
             "import WatchKit in OBAKit"
         ),
+        (
+            "OBAWidget/Widgets/BadApp.swift",
+            "import WidgetKit\nfunc openApp() { _ = UIApplication.shared }",
+            "WIDGET_FORBIDDEN_UIAPPLICATION",
+            "UIApplication.shared in OBAWidget"
+        ),
+        (
+            "OBAWidget/Views/BadController.swift",
+            "import SwiftUI\nclass BadVC: UIViewController {}",
+            "WIDGET_FORBIDDEN_UIKIT_CONTROLLER",
+            "UIViewController in OBAWidget"
+        ),
+        (
+            "OBAWidget/Views/BadNavController.swift",
+            "func makeNav() { _ = UINavigationController() }",
+            "WIDGET_FORBIDDEN_UIKIT_CONTROLLER",
+            "UINavigationController in OBAWidget"
+        ),
+        (
+            "OBAWidget/Widgets/BadCoreApplication.swift",
+            "import OBAKitCore\nfunc bad() { _ = CoreApplication(config: config) }",
+            "WIDGET_FORBIDDEN_CORE_APPLICATION",
+            "CoreApplication() in OBAWidget"
+        ),
+        (
+            "OBAWidget/Widgets/BadOBAKitImport.swift",
+            "import OBAKit\nstruct BadWidget {}",
+            "WIDGET_FORBIDDEN_IMPORT_OBAKIT",
+            "import OBAKit in OBAWidget"
+        ),
+        (
+            "OBAWidget/Widgets/BadWatchImport.swift",
+            "import OBAKitWatch\nstruct BadWidget {}",
+            "WIDGET_FORBIDDEN_IMPORT_OBAKITWATCH",
+            "import OBAKitWatch in OBAWidget"
+        ),
+        (
+            "OBAWidget/Widgets/BadWatchKitImport.swift",
+            "import WatchKit\nstruct BadWidget {}",
+            "WIDGET_FORBIDDEN_IMPORT_WATCHKIT",
+            "import WatchKit in OBAWidget"
+        ),
     ]
 
     # Also verify that comments, strings, and spaced guards do NOT produce false positives
@@ -826,6 +1058,22 @@ def run_self_tests(repo_root: Path) -> bool:
             return False
         print("  ✔ Benign comments & spaced guards: no false positives.")
 
+        # Widget sources listed in OBAWidget/project.yml but outside OBAWidget/ must be scanned.
+        ext_root = tmppath / "external_widget_sources"
+        (ext_root / "OBAWidget").mkdir(parents=True)
+        (ext_root / "Shared").mkdir()
+        (ext_root / "OBAWidget" / "project.yml").write_text(
+            "targets:\n  OBAWidget:\n    sources:\n      - path: \".\"\n      - ../Shared/Bare.swift\n      - type: file\n        path: ../Shared/Typed.swift\n",
+            encoding="utf-8",
+        )
+        for name in ("Bare.swift", "Typed.swift"):
+            (ext_root / "Shared" / name).write_text("let app = UIApplication.shared\n", encoding="utf-8")
+        ext_files = sorted(v.file_path for v in scan_tree(ext_root) if v.rule_id == "WIDGET_FORBIDDEN_UIAPPLICATION")
+        if ext_files != ["Shared/Bare.swift", "Shared/Typed.swift"]:
+            print(f"\033[31m✘ External widget sources were not scanned. Got: {ext_files}\033[0m")
+            return False
+        print("  ✔ External widget sources (bare and typed entries) are scanned.")
+
         # 2. Test each violating case
         all_passed = True
         for rel_path, code, expected_rule, desc in test_cases:
@@ -842,6 +1090,8 @@ def run_self_tests(repo_root: Path) -> bool:
                 violations = check_watch_file(rel_path, code, sanitized)
             elif rel_path.startswith("OBAKit/"):
                 violations = check_obakit_file(rel_path, code, sanitized)
+            elif rel_path.startswith("OBAWidget/"):
+                violations = check_widget_file(rel_path, code, sanitized)
             else:
                 violations = []
 

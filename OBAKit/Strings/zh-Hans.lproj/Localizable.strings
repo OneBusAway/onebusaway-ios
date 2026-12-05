@@ -808,6 +808,10 @@
 
 /* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
 "occupancy_status.historical_fmt" = "历史数据：%@";
+/* VoiceOver label for historical vehicle occupancy status */
+"occupancy_status.accessibility_historical_fmt" = "拥挤程度：%@，历史数据";
+/* VoiceOver label for real-time vehicle occupancy status */
+"occupancy_status.accessibility_realtime_fmt" = "拥挤程度：%@，实时";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "剩余座位充足";
@@ -1574,6 +1578,10 @@
 
 /* Title of the Edit Stop preferences controller */
 "stop_preferences_controller.title" = "筛选线路";
+/* Button title to select all routes at a stop */
+"stop_preferences_controller.select_all" = "全选";
+/* Button title to deselect all routes at a stop */
+"stop_preferences_controller.deselect_all" = "取消全选";
 
 /* The section header to a free-form comments field that the user does not have to add text to in order to submit this form. */
 "stop_problem_controller.comments_section.section_title" = "更多意见（非必填）";

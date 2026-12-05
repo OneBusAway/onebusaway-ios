@@ -441,7 +441,8 @@ struct MapPanelRootView: View {
             // Regular stops show only zoomed in; `renderStops` already excludes
             // bookmarked stops and precomputes labels. Suppress them if a search
             // result, a planned trip or an open trip is drawn, as those take over
-            // the map.
+            // the map, unless a stop sheet has taken it back (see
+            // `StopFocusMapDisplayModel.hidesAmbientStops`).
             if showsAmbientStops {
                 ForEach(stopsObserver.renderStops) { renderStop in
                     if Self.isDeemphasized(renderStop.id, focusedStopID: focusedStopID) {
@@ -457,12 +458,24 @@ struct MapPanelRootView: View {
                 }
             }
 
+            // The open stop always gets a pin while its sheet has the map, even
+            // when no layer above draws it: the stops layer is off, the map is
+            // zoomed out, or its stop hasn't loaded around the camera yet.
+            if let openStop = undrawnOpenStop {
+                stopAnnotation(
+                    for: openStop,
+                    isBookmarked: false,
+                    label: .routes(nil),
+                    accessibilityLabel: Formatters.formattedAccessibilityLabel(stop: openStop)
+                )
+            }
+
             // Bikes and scooters step aside too while a stop's routes are drawn.
             if focusedStopID == nil {
                 rentalAnnotations
             }
 
-            searchResultMapContent(for: searchDisplay.display) { stop in
+            searchResultMapContent(for: drawnSearchDisplay) { stop in
                 application.stopIconFactory.buildSquircleIcon(
                     for: stop,
                     isBookmarked: false,
@@ -539,9 +552,7 @@ struct MapPanelRootView: View {
             // directly — and `updateViewport` is the observer's prune step.
             // Only rendering is gated, in the `ForEach` above.
             stopsObserver.updateViewport(context.region)
-            guard !searchDisplay.suppressesAmbientStops,
-                  !tripPlannerDisplay.isShowingTrip,
-                  !tripFocusDisplay.isShowingTrip else { return }
+            guard !overlayHidesAmbientStops else { return }
             application.mapRegionManager.scheduleStopsRequest(in: context.region)
         }
         // Stops arrive after the camera settles, and selection and text size
@@ -555,6 +566,8 @@ struct MapPanelRootView: View {
             showsLabels: showStopLabels,
             showsAmbientStops: showsAmbientStops,
             routeFocusedStopID: routeFocusedStopID,
+            undrawnOpenStopID: undrawnOpenStop?.id,
+            undrawnOpenStopPosition: undrawnOpenStop.map { [$0.coordinate.latitude, $0.coordinate.longitude] },
             dynamicTypeSize: dynamicTypeSize
         )) {
             layoutStopLabels(using: proxy)
@@ -916,13 +929,39 @@ struct MapPanelRootView: View {
     }
 
     /// Whether ambient (non-bookmarked) stops draw. Hidden while a search
-    /// result, a planned trip or an open trip takes over the map.
+    /// result, a planned trip or an open trip takes over the map, except for a
+    /// stop sheet that has taken the map over a route or a trip.
     private var showsAmbientStops: Bool {
         isZoomedInForStops
             && layersModel.isStopsLayerEnabled
-            && !searchDisplay.suppressesAmbientStops
-            && !tripPlannerDisplay.isShowingTrip
-            && !tripFocusDisplay.isShowingTrip
+            && !overlayHidesAmbientStops
+    }
+
+    /// See `StopFocusMapDisplayModel.hidesAmbientStops(stopTakesMap:showsRoute:showsTrip:showsPlannedTrip:)`.
+    private var overlayHidesAmbientStops: Bool {
+        StopFocusMapDisplayModel.hidesAmbientStops(
+            stopTakesMap: stopTakesMap,
+            showsRoute: searchDisplay.suppressesAmbientStops,
+            showsTrip: tripFocusDisplay.isShowingTrip,
+            showsPlannedTrip: tripPlannerDisplay.isShowingTrip
+        )
+    }
+
+    /// The search display to draw. A stop sheet opened over a drawn route takes
+    /// the map, as it does over a trip, and draws its own routes in place of it.
+    /// The open stop keeps a pin either way; see `undrawnOpenStop`.
+    private var drawnSearchDisplay: MapSearchDisplayModel.Display {
+        if stopTakesMap, case .route = searchDisplay.display { return .none }
+        return searchDisplay.display
+    }
+
+    /// The open stop, when its sheet has the map and neither the bookmarks nor
+    /// the ambient stops already draw it.
+    private var undrawnOpenStop: Stop? {
+        guard stopTakesMap, let stop = stopFocusDisplay.openStop else { return nil }
+        if stopsObserver.bookmarks.contains(where: { $0.stop.id == stop.id }) { return nil }
+        if showsAmbientStops, stopsObserver.renderStops.contains(where: { $0.id == stop.id }) { return nil }
+        return stop
     }
 
     /// Finds each on-screen stop with `proxy` and decides where its label goes,
@@ -951,6 +990,10 @@ struct MapPanelRootView: View {
                 isRequired: true
             )
         }
+        // Its pin has no label, but a route pill still stays off it.
+        pins += undrawnOpenStop.map {
+            [LabeledPin(stop: $0, labelSize: nil, direction: $0.direction, isRequired: false)]
+        } ?? []
         if showsAmbientStops {
             pins += stopsObserver.renderStops.map { renderStop in
                 let size = renderStop.routeLabel.map {
@@ -1689,6 +1732,10 @@ private struct StopLabelLayoutTriggers: ViewModifier {
         let showsAmbientStops: Bool
         /// Its routes drawn, every other stop is a dot, with no label.
         let routeFocusedStopID: StopID?
+        /// The pin the panel draws itself; see `undrawnOpenStop`.
+        let undrawnOpenStopID: StopID?
+        /// The response can move the same stop, so its coordinate counts too.
+        let undrawnOpenStopPosition: [Double]?
         let dynamicTypeSize: DynamicTypeSize
     }
 

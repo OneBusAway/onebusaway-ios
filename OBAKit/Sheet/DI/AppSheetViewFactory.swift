@@ -325,14 +325,14 @@ final class AppSheetViewFactory {
     private func stopMapLink(stopID: StopID) -> StopSheetMapLink {
         let owner = AppSheetRoute.stopDetails(stopID: stopID)
         return StopSheetMapLink(
-            show: { [stopFocusMapDisplayModel, coordinator] focus in
+            show: { [stopFocusMapDisplayModel, coordinator] focus, stop in
                 // Same wait, and the same check after it, as the trip page's focus
                 // in `tripDetailsView`: publishing the map's state from inside a
                 // view update is undefined behaviour, and the sheet can close
                 // during the wait.
                 Task { @MainActor in
                     guard coordinator.allRoutes.contains(owner) else { return }
-                    stopFocusMapDisplayModel.show(focus: focus, owner: owner)
+                    stopFocusMapDisplayModel.show(focus: focus, owner: owner, stop: stop)
                 }
             },
             apply: { [stopFocusMapDisplayModel] arrivals, isListFiltered, preferences, serverClock in

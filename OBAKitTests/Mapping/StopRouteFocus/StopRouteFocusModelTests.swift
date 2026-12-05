@@ -24,6 +24,7 @@ private nonisolated struct StubMapDeparture: MapDepartureEntry {
     let vehicleID: String?
     let vehicleCoordinate: CLLocationCoordinate2D?
     let orientation: CLLocationDirection
+    var tripHeadsign: String? { nil }
 
     var temporalState: TemporalState {
         arrivalDepartureMinutes < 0 ? .past : (arrivalDepartureMinutes == 0 ? .present : .future)

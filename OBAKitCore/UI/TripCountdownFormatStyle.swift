@@ -28,29 +28,27 @@ public struct TripCountdownFormatStyle: DiscreteFormatStyle, Sendable {
     public typealias FormatOutput = String
 
     public var departure: Date
+    public var locale: Locale
 
-    public init(departure: Date) {
+    public init(departure: Date, locale: Locale = .autoupdatingCurrent) {
         self.departure = departure
+        self.locale = locale
     }
 
     public func format(_ now: Date) -> String {
         let minutes = Int(departure.timeIntervalSince(now) / 60.0)
         if minutes <= 0 {
-            return OBALoc(
+            let now = OBALoc(
                 "stop_page.countdown.now",
                 value: "NOW",
                 comment: "Shown in place of the minutes countdown when the vehicle is departing now"
             )
+            return Formatters.isolateRTLString(now, locale: locale)
         }
 
-        // Same key as `Formatters.shortFormattedTime` so it keeps the
-        // ar/fr/ko/ru/vi/zh suffixes instead of a hardcoded English `m`.
-        let formatString = OBALoc(
-            "formatters.short_time_fmt",
-            value: "%dm",
-            comment: "Short formatted time text for arrivals/departures. Example: 7m means that this event happens 7 minutes in the future. -7m means 7 minutes in the past."
-        )
-        return String(format: formatString, minutes)
+        // Same key as `Formatters.shortFormattedTime` so it keeps localized
+        // suffixes and RTL isolation instead of a hardcoded English `m`.
+        return Formatters.shortMinutesText(minutes, locale: locale)
     }
 
     public func discreteInput(after date: Date) -> Date? {
