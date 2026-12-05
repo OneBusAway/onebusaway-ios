@@ -26,8 +26,8 @@ struct TripCountdownFormatStyleTests {
         #expect(style.format(now) == "8m")
     }
 
-    /// Same `formatters.short_time_fmt` key as `Formatters.shortFormattedTime`,
-    /// so ar/fr/ko/ru/vi/zh don't fall back to a hardcoded English `m`.
+    /// Same `formatters.short_time_fmt` path as `Formatters.shortFormattedTime`,
+    /// so ar/fr/ko/ru/vi/zh keep localized suffixes and RTL isolation.
     @Test func `Future minutes match Formatters.shortFormattedTime`() {
         let now = departure.addingTimeInterval(-510)
         let formatters = Formatters(

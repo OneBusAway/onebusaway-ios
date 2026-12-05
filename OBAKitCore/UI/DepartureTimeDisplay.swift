@@ -52,7 +52,7 @@ public struct DepartureTimeDisplay: Equatable {
         let scheduledClock = formatters.timeFormatter.string(from: scheduledDate)
 
         self.expectedTimeText = formatters.appendingScheduleBadge(to: expectedClock, at: expectedDate)
-        self.scheduledTimeText = scheduledClock == expectedClock ? nil : scheduledClock
+        self.scheduledTimeText = scheduledClock == expectedClock ? nil : formatters.isolateRTLString(scheduledClock)
     }
 
     public init(arrivalDeparture: ArrivalDeparture, formatters: Formatters) {
