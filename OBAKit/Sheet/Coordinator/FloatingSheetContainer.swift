@@ -216,6 +216,16 @@ extension SheetDetentConfiguration {
         guard let fullScreen = fullScreenDetent else { return false }
         return currentDetent == fullScreen
     }
+
+    /// Evaluates presentation drag indicator visibility for `applyDetentConfig`,
+    /// hiding the grabber when interactive dismissal is disabled unless
+    /// `showDragIndicator` was explicitly configured.
+    func dragIndicatorVisibility(interactiveDismissDisabled: Bool) -> Visibility {
+        if let explicitShowDragIndicator {
+            return explicitShowDragIndicator ? .visible : .hidden
+        }
+        return (interactiveDismissDisabled || isDismissDisabled) ? .hidden : .visible
+    }
 }
 
 private extension View {
@@ -228,10 +238,11 @@ private extension View {
             config.shouldDisableBackgroundForFullScreen(at: selection.wrappedValue)
                 ? .disabled
                 : config.backgroundInteraction
+        let dragIndicator = config.dragIndicatorVisibility(interactiveDismissDisabled: interactiveDismissDisabled)
 
         return self
             .presentationDetents(config.detents, selection: selection)
-            .presentationDragIndicator(config.showDragIndicator ? .visible : .hidden)
+            .presentationDragIndicator(dragIndicator)
             .interactiveDismissDisabled(interactiveDismissDisabled)
             .presentationBackgroundInteraction(effectiveBackgroundInteraction)
             // On iPad / regular size class, force the sheet shape instead of
