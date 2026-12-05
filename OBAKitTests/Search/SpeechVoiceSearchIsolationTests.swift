@@ -42,4 +42,17 @@ struct SpeechVoiceSearchIsolationTests {
 
         #expect(authorized)
     }
+
+    @Test nonisolated func `Speech recognition handler forwards cancellation off the main actor`() async {
+        let received = await Task.detached {
+            await withCheckedContinuation { (continuation: CheckedContinuation<SpeechRecognitionUpdate, Never>) in
+                let handler = SpeechVoiceSearchController.recognitionTaskHandler { update in
+                    continuation.resume(returning: update)
+                }
+                handler(nil, NSError(domain: "kAFAssistantErrorDomain", code: 216))
+            }
+        }.value
+
+        #expect(received == .cancelled)
+    }
 }
