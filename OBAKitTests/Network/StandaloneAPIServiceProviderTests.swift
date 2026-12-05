@@ -41,8 +41,18 @@ final class StandaloneAPIServiceProviderTests: OBATestCase {
         )
     }
 
-    private func makeProvider(_ regionsService: RegionsService) -> StandaloneAPIServiceProvider {
-        StandaloneAPIServiceProvider(regionsService: regionsService, apiKey: apiKey, appVersion: appVersion, uuid: uuid, dataLoader: dataLoader)
+    private func makeProvider(
+        _ regionsService: RegionsService,
+        observesRegionChanges: Bool = true
+    ) -> StandaloneAPIServiceProvider {
+        StandaloneAPIServiceProvider(
+            regionsService: regionsService,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            uuid: uuid,
+            dataLoader: dataLoader,
+            observesRegionChanges: observesRegionChanges
+        )
     }
 
     @Test func `Seeds from the current region at init`() {
@@ -84,6 +94,45 @@ final class StandaloneAPIServiceProviderTests: OBATestCase {
 
         let after = try #require(provider.apiService)
         #expect(before !== after)
+    }
+
+    /// Pins the property `WatchAppHost` relies on: a provider that does not
+    /// observe region changes is owned exclusively by `WatchRegionCoordinator`,
+    /// so a `RegionsService` list update must not revive a service for the stale
+    /// `RegionsService.currentRegion` after `unableToSelectRegion` cleared it.
+    @Test func `Non-observing provider stays cleared when RegionsService publishes a regions list update`() async throws {
+        userDefaults.set(pugetSoundRegionIdentifier, forKey: RegionsService.currentRegionIdentifierUserDefaultsKey)
+        let regionsService = makeRegionsService()
+        let provider = makeProvider(regionsService, observesRegionChanges: false)
+        #expect(provider.apiService != nil)
+
+        // The coordinator clears the service on `unableToSelectRegion` while
+        // `RegionsService` keeps its stored region identifier.
+        provider.sync(with: nil)
+        #expect(provider.apiService == nil)
+        #expect(regionsService.currentRegion != nil)
+
+        try await regionsService.refreshRegions()
+
+        #expect(regionsService.currentRegion != nil)
+        #expect(provider.apiService == nil)
+    }
+
+    /// The counterpart to the test above: `observesRegionChanges: true` keeps
+    /// the original delegate-driven behavior, so the flag is shown to matter.
+    @Test func `Observing provider rebuilds when RegionsService publishes a regions list update`() async throws {
+        userDefaults.set(pugetSoundRegionIdentifier, forKey: RegionsService.currentRegionIdentifierUserDefaultsKey)
+        let regionsService = makeRegionsService()
+        let provider = makeProvider(regionsService, observesRegionChanges: true)
+        #expect(provider.apiService != nil)
+
+        provider.sync(with: nil)
+        #expect(provider.apiService == nil)
+        #expect(regionsService.currentRegion != nil)
+
+        try await regionsService.refreshRegions()
+
+        #expect(provider.apiService != nil)
     }
 
     @Test func `Rebuilds on updatedRegion when region matches stored identifier but was previously nil`() throws {
