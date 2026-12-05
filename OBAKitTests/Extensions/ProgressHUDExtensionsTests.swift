@@ -106,7 +106,7 @@ final class ProgressHUDExtensionsTests {
 
         #expect(hud.alpha == 1)
         #expect(hud.viewBackground != nil)
-        #expect(hud.toolbarHUD != nil)
+        #expect(hud.toolbarHUD?.alpha == 1)
         #expect(hud.labelStatus?.text == "Second")
     }
 }

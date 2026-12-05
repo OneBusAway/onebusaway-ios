@@ -1196,7 +1196,7 @@ public class ProgressHUD: UIView {
 
 // MARK: - ProgressView
 //-------------------------------------------------------------------------------------------------------------------------------------------------
-private class ProgressView: UIView {
+internal class ProgressView: UIView {
 
 	var color: UIColor = .systemBackground {
 		didSet { setupLayers() }
