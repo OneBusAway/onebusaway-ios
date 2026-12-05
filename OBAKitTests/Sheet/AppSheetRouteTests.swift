@@ -280,7 +280,8 @@ final class AppSheetRouteTests {
 
         // Dismiss-locked routes without an explicit override hide the grabber.
         #expect(AppSheetRoute.search.detentConfiguration.showDragIndicator == false)
-        #expect(AppSheetRoute.stopDetails(stopID: "1").detentConfiguration.showDragIndicator == false)
+        // Stop details remains resizable between its collapsed, medium, and large detents.
+        #expect(AppSheetRoute.stopDetails(stopID: "1").detentConfiguration.showDragIndicator == true)
     }
 
     @Test func `Large detent is fractioned just below full screen`() {

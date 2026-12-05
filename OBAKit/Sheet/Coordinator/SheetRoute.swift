@@ -491,6 +491,7 @@ nonisolated extension AppSheetRoute {
             return SheetDetentConfiguration(
                 detents: [AppSheetRoute.stopCollapsedDetent, .medium, .large],
                 initialDetent: .medium,
+                showDragIndicator: true,
                 isDismissDisabled: true
             )
         case .tripPlanner:
