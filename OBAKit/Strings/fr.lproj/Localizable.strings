@@ -1574,6 +1574,10 @@
 
 /* Title of the Edit Stop preferences controller */
 "stop_preferences_controller.title" = "Filtrer les lignes";
+/* Button title to select all routes at a stop */
+"stop_preferences_controller.select_all" = "Tout sélectionner";
+/* Button title to deselect all routes at a stop */
+"stop_preferences_controller.deselect_all" = "Tout désélectionner";
 
 /* The section header to a free-form comments field that the user does not have to add text to in order to submit this form. */
 "stop_problem_controller.comments_section.section_title" = "Commentaires supplémentaires (facultatif)";
