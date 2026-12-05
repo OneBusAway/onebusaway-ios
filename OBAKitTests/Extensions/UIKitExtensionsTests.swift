@@ -172,4 +172,53 @@ final class UIKitExtensionsTests {
 
         expectComponents(translucentRed.blended(with: .black, amount: 1), [0, 0, 0, 0.4])
     }
+
+    // MARK: - UIFont.withTraits
+
+    @Test func `UIFont withTraits falls back to original font when requested traits have no descriptor`() throws {
+        let base = UIFont.systemFont(ofSize: 17)
+        let candidates: [(font: UIFont, traits: UIFontDescriptor.SymbolicTraits)] = [
+            (base, [.traitCondensed, .traitExpanded]),
+            UIFont(name: "AppleColorEmoji", size: 17).map { ($0, .traitItalic) },
+            UIFont(name: "ZapfDingbatsITC", size: 17).map { ($0, .traitItalic) },
+            (UIFont.monospacedSystemFont(ofSize: 17, weight: .regular), .traitExpanded),
+        ].compactMap { $0 }
+
+        let unsupported = try #require(candidates.first { $0.font.fontDescriptor.withSymbolicTraits($0.traits) == nil })
+
+        let derived = unsupported.font.withTraits(traits: unsupported.traits)
+        #expect(derived == unsupported.font)
+        #expect(base.bold.fontDescriptor.symbolicTraits.contains(.traitBold))
+    }
+
+    // MARK: - UIImage rendering fallbacks
+
+    @Test func `UIImage rendering helpers safely return source image when size is zero`() {
+        let empty = UIImage()
+
+        #expect(UIImage.draw(image: empty, onto: empty, at: .zero) === empty)
+        #expect(empty.darkened() === empty)
+        #expect(empty.tinted(color: .red) === empty)
+    }
+
+    @Test func `UIImage rendering helpers preserve image dimensions for non-empty images`() {
+        let baseSize = CGSize(width: 10, height: 10)
+        let baseImage = UIGraphicsImageRenderer(size: baseSize).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: baseSize))
+        }
+        let overlaySize = CGSize(width: 4, height: 4)
+        let overlayImage = UIGraphicsImageRenderer(size: overlaySize).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(origin: .zero, size: overlaySize))
+        }
+
+        let composited = UIImage.draw(image: overlayImage, onto: baseImage, at: .zero)
+        let darkened = baseImage.darkened()
+        let tinted = baseImage.tinted(color: .systemBlue)
+
+        #expect(composited.size == baseSize)
+        #expect(darkened.size == baseSize)
+        #expect(tinted.size == baseSize)
+    }
 }
