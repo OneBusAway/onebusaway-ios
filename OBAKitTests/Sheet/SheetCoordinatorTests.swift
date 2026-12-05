@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import SwiftUI
 import Testing
 import MapKit
 @testable import OBAKit
@@ -924,6 +925,98 @@ final class SheetCoordinatorTests {
             #expect(coordinator.stackedRoutes == [stop1])
             #expect(coordinator.stackedDetents.count == 1)
         }
+    }
+
+    // MARK: - Rapid and parent stacked dismissal synchronization
+
+    @Test func `Dismissing stacked sheet at depth 0 while depth 1 is presented truncates atomically and restores base detent`() throws {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        coordinator.currentDetent = AppSheetRoute.largeDetent
+
+        let first = AppSheetRoute.recentStopsAll
+        let second = AppSheetRoute.tripDetails(try Fixtures.tripConvertible(tripID: "t1"))
+        coordinator.push(first)
+        coordinator.push(second)
+
+        let depth0ID = try #require(coordinator.stackedEntryID(at: 0))
+        let depth1ID = try #require(coordinator.stackedEntryID(at: 1))
+
+        let depth0Binding = StackedSheetLayer<AppSheetRoute, EmptyView>.makeRouteBinding(
+            coordinator: coordinator,
+            depth: 0,
+            presentedEntryID: depth0ID
+        )
+        let depth1Binding = StackedSheetLayer<AppSheetRoute, EmptyView>.makeRouteBinding(
+            coordinator: coordinator,
+            depth: 1,
+            presentedEntryID: depth1ID
+        )
+
+        #expect(depth0Binding.wrappedValue?.route == first)
+        #expect(depth1Binding.wrappedValue?.route == second)
+
+        // Simulate dismissing depth 0 while depth 1 is still mounted.
+        depth0Binding.wrappedValue = nil
+
+        #expect(coordinator.stackedRoutes.isEmpty)
+        #expect(coordinator.stackedDetents.isEmpty)
+        #expect(coordinator.baseDetentBeforeStacking == nil)
+        #expect(coordinator.currentDetent == AppSheetRoute.largeDetent)
+        #expect(depth1Binding.wrappedValue?.route == nil)
+    }
+
+    @Test func `Stale out-of-order dismissal callbacks do not truncate newly pushed stacked sheets`() throws {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let oldFirst = AppSheetRoute.recentStopsAll
+        let oldSecond = AppSheetRoute.tripDetails(try Fixtures.tripConvertible(tripID: "t_old"))
+        coordinator.push(oldFirst)
+        coordinator.push(oldSecond)
+
+        let staleDepth0ID = try #require(coordinator.stackedEntryID(at: 0))
+        let staleDepth1ID = try #require(coordinator.stackedEntryID(at: 1))
+
+        let staleDepth0Binding = StackedSheetLayer<AppSheetRoute, EmptyView>.makeRouteBinding(
+            coordinator: coordinator,
+            depth: 0,
+            presentedEntryID: staleDepth0ID
+        )
+        let staleDepth1Binding = StackedSheetLayer<AppSheetRoute, EmptyView>.makeRouteBinding(
+            coordinator: coordinator,
+            depth: 1,
+            presentedEntryID: staleDepth1ID
+        )
+
+        // Parent sheet at depth 0 dismisses, then user immediately pushes fresh sheets.
+        staleDepth0Binding.wrappedValue = nil
+        let newFirst = AppSheetRoute.bookmarksAll
+        let newSecond = AppSheetRoute.tripDetails(try Fixtures.tripConvertible(tripID: "t_new"))
+        coordinator.push(newFirst)
+        coordinator.push(newSecond)
+
+        // Delayed teardown callbacks from the old layers arrive out of order.
+        staleDepth1Binding.wrappedValue = nil
+        staleDepth0Binding.wrappedValue = nil
+
+        #expect(coordinator.stackedRoutes == [newFirst, newSecond])
+        #expect(coordinator.stackedDetents.count == 2)
+    }
+
+    @Test func `Dismissing a lower stacked sheet clears pending unwind focus on higher layers`() throws {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let stop = AppSheetRoute.stopDetails(stopID: "1_75403")
+        let trip1 = AppSheetRoute.tripDetails(try Fixtures.tripConvertible(tripID: "t1"))
+        let stop2 = AppSheetRoute.stopDetails(stopID: "1_10914")
+        coordinator.push(stop)
+        coordinator.push(trip1)
+        coordinator.push(stop2)
+
+        coordinator.open(stop, from: stop2)
+        #expect(coordinator.unwindFocusDepth == 1)
+
+        coordinator.truncateStacked(toDepth: 0)
+        #expect(coordinator.stackedRoutes.isEmpty)
+        #expect(coordinator.unwindFocusDepth == nil)
+        #expect(coordinator.claimUnwindFocus(atDepth: 1) == false)
     }
 }
 
