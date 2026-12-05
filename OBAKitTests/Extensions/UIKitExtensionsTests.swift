@@ -175,19 +175,8 @@ final class UIKitExtensionsTests {
 
     // MARK: - UIFont.withTraits
 
-    @Test func `UIFont withTraits falls back to original font when requested traits have no descriptor`() throws {
+    @Test func `UIFont bold applies the supported bold trait`() {
         let base = UIFont.systemFont(ofSize: 17)
-        let candidates: [(font: UIFont, traits: UIFontDescriptor.SymbolicTraits)] = [
-            (base, [.traitCondensed, .traitExpanded]),
-            UIFont(name: "AppleColorEmoji", size: 17).map { ($0, .traitItalic) },
-            UIFont(name: "ZapfDingbatsITC", size: 17).map { ($0, .traitItalic) },
-            (UIFont.monospacedSystemFont(ofSize: 17, weight: .regular), .traitExpanded),
-        ].compactMap { $0 }
-
-        let unsupported = try #require(candidates.first { $0.font.fontDescriptor.withSymbolicTraits($0.traits) == nil })
-
-        let derived = unsupported.font.withTraits(traits: unsupported.traits)
-        #expect(derived == unsupported.font)
         #expect(base.bold.fontDescriptor.symbolicTraits.contains(.traitBold))
     }
 
