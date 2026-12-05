@@ -9,6 +9,7 @@
 
 import Foundation
 import Testing
+import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
 
@@ -122,5 +123,109 @@ final class AddBookmarkViewControllerTests: OBATestCase {
 
         #expect(!result.isEmpty)
         #expect(self.arrivalsRequestCount(dataLoader) == 1)
+    }
+
+    // MARK: - Trip bookmark section
+
+    @Test @MainActor
+    func `Trip bookmark rows skip missing or empty grouped arrivals without crashing`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        let stop = try makeStop()
+        let arrDep = try makeArrivalDeparture()
+        let validKey = TripBookmarkKey(arrivalDeparture: arrDep)
+        let missingKey = TripBookmarkKey(stopID: stop.id, routeShortName: "99", routeID: "1_99", tripHeadsign: "Missing")
+        let emptyKey = TripBookmarkKey(stopID: stop.id, routeShortName: "88", routeID: "1_88", tripHeadsign: "Empty")
+
+        let vc = AddBookmarkViewController(application: app, stop: stop, preloadedArrivals: [arrDep], delegate: nil)
+        let nav = UINavigationController(rootViewController: vc)
+
+        let grouped: [TripBookmarkKey: [ArrivalDeparture]] = [
+            emptyKey: [],
+            validKey: [arrDep]
+        ]
+        let rows = vc.tripBookmarkRows(for: [missingKey, emptyKey, validKey], groupedElements: grouped)
+
+        #expect(rows.count == 1)
+        let row = try #require(rows.first)
+        #expect(row.title == .string(validKey.routeAndHeadsign))
+        row.onSelectAction?(row)
+
+        #expect(nav.topViewController is EditBookmarkViewController)
+    }
+
+    @Test @MainActor
+    func `Trip bookmark section builds selectable row from arrivals data`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        let stop = try makeStop()
+        let arrDep = try makeArrivalDeparture()
+
+        let vc = AddBookmarkViewController(application: app, stop: stop, preloadedArrivals: [arrDep], delegate: nil)
+        let nav = UINavigationController(rootViewController: vc)
+        vc.loadViewIfNeeded()
+
+        for _ in 0..<40 where vc.data == nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try #require(vc.data != nil)
+
+        let section = vc.tripBookmarkSection
+        #expect(section.contents.count == 1)
+        let row = try #require(section.contents.first?.as(OBAListRowView.DefaultViewModel.self))
+        #expect(row.accessoryType == .disclosureIndicator)
+
+        row.onSelectAction?(row)
+
+        #expect(nav.topViewController is EditBookmarkViewController)
+    }
+
+    @Test @MainActor
+    func `Trip bookmark section shows unavailable row when arrivals are nil or empty`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        let stop = try makeStop()
+        let vc = AddBookmarkViewController(application: app, stop: stop, preloadedArrivals: [], delegate: nil)
+
+        func expectUnavailable(_ section: OBAListViewSection) throws {
+            #expect(section.contents.count == 1)
+            let row = try #require(section.contents.first?.as(OBAListRowView.DefaultViewModel.self))
+            #expect(row.accessoryType == .none)
+            #expect(row.onSelectAction == nil)
+        }
+
+        try expectUnavailable(vc.tripBookmarkSection)
+
+        vc.loadViewIfNeeded()
+        for _ in 0..<40 where vc.data == nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try #require(vc.data?.isEmpty == true)
+
+        try expectUnavailable(vc.tripBookmarkSection)
+    }
+
+    @Test @MainActor
+    func `Bookmark row selection closures capture self weakly`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        let stop = try makeStop()
+        let arrDep = try makeArrivalDeparture()
+        let key = TripBookmarkKey(arrivalDeparture: arrDep)
+
+        weak var weakVC: AddBookmarkViewController?
+        let capturedRows: ([OBAListRowView.DefaultViewModel], OBAListRowView.DefaultViewModel?) = autoreleasepool {
+            let vc = AddBookmarkViewController(application: app, stop: stop, preloadedArrivals: [arrDep], delegate: nil)
+            weakVC = vc
+            let tripRows = vc.tripBookmarkRows(for: [key], groupedElements: [key: [arrDep]])
+            let stopRow = vc.wholeStopBookmarkSection.contents.first?.as(OBAListRowView.DefaultViewModel.self)
+            return (tripRows, stopRow)
+        }
+
+        withExtendedLifetime(capturedRows) {
+            #expect(!capturedRows.0.isEmpty)
+            #expect(capturedRows.1 != nil)
+            #expect(weakVC == nil)
+        }
     }
 }
