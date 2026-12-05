@@ -113,7 +113,126 @@ final class StopPreferencesViewTests: OBATestCase {
         #expect(viewModel.hiddenRoutes == ["1_100228", "40_100511", "1_100059"])
     }
 
+    @Test func `Deselect All hides every route and Select All unhides them`() throws {
+        var viewModel = StopPreferencesViewModel(try stop())
+        #expect(viewModel.areAllRoutesSelected)
+        #expect(!viewModel.areNoRoutesSelected)
+
+        viewModel.deselectAllRoutes()
+        #expect(viewModel.selectedRoutes.isEmpty)
+        #expect(viewModel.hiddenRoutes == allRouteIDs)
+        #expect(!viewModel.areAllRoutesSelected)
+        #expect(viewModel.areNoRoutesSelected)
+
+        viewModel.selectAllRoutes()
+        #expect(viewModel.selectedRoutes == allRouteIDs)
+        #expect(viewModel.hiddenRoutes.isEmpty)
+        #expect(viewModel.areAllRoutesSelected)
+        #expect(!viewModel.areNoRoutesSelected)
+    }
+
+    @Test func `Select All and Deselect All handle a stop with no routes`() {
+        var viewModel = StopPreferencesViewModel(stopID: "empty_stop", availableRoutes: [])
+        #expect(!viewModel.areAllRoutesSelected)
+        #expect(viewModel.areNoRoutesSelected)
+
+        viewModel.selectAllRoutes()
+        #expect(viewModel.selectedRoutes.isEmpty)
+        #expect(viewModel.hiddenRoutes.isEmpty)
+        #expect(!viewModel.areAllRoutesSelected)
+
+        viewModel.deselectAllRoutes()
+        #expect(viewModel.selectedRoutes.isEmpty)
+        #expect(viewModel.areNoRoutesSelected)
+    }
+
     // MARK: - Hosted sheet
+
+    private func allBarButtonItems(in navItem: UINavigationItem) -> [UIBarButtonItem] {
+        let leading = navItem.leadingItemGroups.flatMap(\.barButtonItems)
+        let trailing = navItem.trailingItemGroups.flatMap(\.barButtonItems)
+        let center = navItem.centerItemGroups.flatMap(\.barButtonItems)
+        let legacyLeft = navItem.leftBarButtonItems ?? []
+        let legacyRight = navItem.rightBarButtonItems ?? []
+        return leading + center + trailing + legacyLeft + legacyRight
+    }
+
+    private func triggerBarButtonItem(_ item: UIBarButtonItem) -> Bool {
+        if let primaryAction = item.primaryAction {
+            primaryAction.performWithSender(item, target: nil)
+            return true
+        }
+        if let action = item.action {
+            return UIApplication.shared.sendAction(action, to: item.target, from: item, for: nil)
+        }
+        return false
+    }
+
+    @Test func `Hosted NavigationStack exposes Select All, Deselect All, and dismisses via Done`() async throws {
+        let loader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: loader)
+        let application = buildApplication(queue: queue, dataLoader: loader)
+        let region = try #require(application.currentRegion)
+        let stop = try stop()
+        application.stopPreferencesDataStore.set(
+            stopPreferences: StopPreferences(sortType: .route, hiddenRoutes: []),
+            stop: stop,
+            region: region
+        )
+
+        let recorder = PreferencesRecorder()
+        let rootVC = UIViewController()
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        window.rootViewController = rootVC
+        window.isHidden = false
+        self.window = window
+
+        let wrapped = StopPreferencesWrappedView(stop, initialHiddenRoutes: ["1_100228"], delegate: recorder)
+            .environment(\.coreApplication, application)
+        let host = UIHostingController(rootView: wrapped)
+        rootVC.present(host, animated: false)
+        host.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(150))
+
+        let navController = try #require(host.children.compactMap { $0 as? UINavigationController }.first)
+        let navItem = try #require(navController.topViewController?.navigationItem)
+        #expect(navItem.title == OBAKit.OBALoc("stop_preferences_controller.title", value: "Filter Routes", comment: ""))
+
+        let items = allBarButtonItems(in: navItem)
+        let selectAllItem = try #require(items.first { $0.title == "Select All" })
+        let deselectAllItem = try #require(items.first { $0.title == "Deselect All" })
+        let doneItem = try #require(
+            navItem.trailingItemGroups.flatMap(\.barButtonItems).first
+                ?? navItem.rightBarButtonItems?.first
+        )
+
+        #expect(selectAllItem.isEnabled)
+        #expect(deselectAllItem.isEnabled)
+
+        if triggerBarButtonItem(deselectAllItem) {
+            try await Task.sleep(for: .milliseconds(100))
+            let deselectUpdate = try #require(recorder.updates.last)
+            #expect(Set(deselectUpdate.preferences.hiddenRoutes) == allRouteIDs)
+            #expect(selectAllItem.isEnabled)
+            #expect(!deselectAllItem.isEnabled)
+
+            #expect(triggerBarButtonItem(selectAllItem))
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(recorder.updates.last?.preferences.hiddenRoutes.isEmpty == true)
+            #expect(!selectAllItem.isEnabled)
+            #expect(deselectAllItem.isEnabled)
+        } else {
+            Issue.record("Select All / Deselect All bar button item has no triggerable action: \(String(describing: selectAllItem.action)) \(String(describing: selectAllItem.primaryAction))")
+        }
+
+        #expect(rootVC.presentedViewController === host)
+        #expect(triggerBarButtonItem(doneItem))
+        for _ in 0..<20 where rootVC.presentedViewController != nil {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(rootVC.presentedViewController == nil)
+    }
 
     private func host(_ view: StopPreferencesWrappedView, application: CoreApplication) throws {
         let host = UIHostingController(rootView: view.environment(\.coreApplication, application))
