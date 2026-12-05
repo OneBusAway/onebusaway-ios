@@ -126,6 +126,7 @@ final class ManageBookmarksViewModel {
         guard
             source.count == 1,
             let sourceIndex = source.first,
+            rows.indices.contains(sourceIndex),
             case .bookmark(let moving) = rows[sourceIndex],
             let bookmark = findBookmark(id: moving.id)
         else { return }
