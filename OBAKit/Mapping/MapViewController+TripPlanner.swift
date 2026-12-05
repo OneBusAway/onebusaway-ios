@@ -162,6 +162,8 @@ extension MapViewController {
         // references to it, so closing the top one stranded the bottom one with no
         // way to dismiss it, and the notification observers were registered twice.
         dismissTripPlannerController()
+        dismissExistingMapItemController(animated: true)
+        dismissExistingSemiModalPanel(animated: true)
 
         subscribeToTripPlannerNotifications()
         tripPlanEmptyFallback.start(origin: originLocation?.coordinate, destination: destinationLocation?.coordinate)
