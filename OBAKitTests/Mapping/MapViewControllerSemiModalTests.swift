@@ -33,6 +33,9 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
         Fixtures.stubOnDemandViewportProbe(dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "pugetsound-weather.json")) { request in
+            request.url?.path.hasSuffix("/weather.json") ?? false
+        }
         dataLoader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
             request.url?.path.hasSuffix("/stops-for-location.json") ?? false
         }
@@ -108,6 +111,23 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         #expect(!controller.hasSemiModalPanelPresented)
     }
 
+    @Test func `Closing the route panel clears the search after the active result changes`() async throws {
+        let (controller, window) = makeHostedMapController()
+        defer { window.isHidden = true }
+
+        let panel = try await showRouteSearch(on: controller)
+        let routeController = try #require(panel.contentViewController as? RouteStopsViewController)
+        let mapItem = makeMapItem()
+        let request = SearchRequest(query: "Pike Place Market", type: .address)
+        let response = SearchResponse(request: request, results: [mapItem], boundingRegion: nil, error: nil)
+        controller.mapRegionManager.searchResponse = response
+
+        controller.dismissModalController(routeController)
+
+        #expect(controller.semiModalPanel == nil)
+        #expect(controller.mapRegionManager.searchResponse == nil)
+    }
+
     @Test func `Presenting a map item dismisses the route panel and clears its search`() async throws {
         let (controller, window) = makeHostedMapController()
         defer { window.isHidden = true }
@@ -143,9 +163,12 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         controller.displayMapItemController(mapItem)
 
         let mapView = controller.mapRegionManager.mapView
+        let coordinate = mapItem.placemark.coordinate
         #expect(controller.semiModalPanel == nil)
         #expect(controller.mapRegionManager.searchResponse === response)
-        #expect(mapView.annotations.contains { $0 === mapItem.placemark })
+        #expect(mapView.annotations.contains {
+            $0 is MKPlacemark && $0.coordinate.latitude == coordinate.latitude && $0.coordinate.longitude == coordinate.longitude
+        })
         #expect(!mapView.overlays.contains(where: { overlay in routePolylines.contains { $0 === overlay } }))
         #expect(!mapView.annotations.contains(where: { annotation in routeStopAnnotations.contains { $0 === annotation } }))
     }

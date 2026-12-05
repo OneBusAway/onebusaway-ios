@@ -1151,7 +1151,7 @@ class MapViewController: UIViewController,
         }
         // Check if it's the semi modal panel
         else if controller == semiModalPanel?.contentViewController {
-            dismissExistingSemiModalPanel(animated: true)
+            dismissExistingSemiModalPanel(animated: true, forceCancelRouteSearch: true)
         }
         else {
             controller.dismiss(animated: true, completion: nil)
@@ -1172,18 +1172,16 @@ class MapViewController: UIViewController,
     }
 
     /// Dismisses the currently displayed route-stops semi-modal panel, if one exists.
-    /// - Parameter animated: Whether to animate the dismissal. Use `false` for immediate replacement,
-    ///   `true` for user-initiated actions.
-    func dismissExistingSemiModalPanel(animated: Bool = false) {
+    /// - Parameters:
+    ///   - animated: Whether to animate the dismissal.
+    ///   - forceCancelRouteSearch: Clear the search when the rider presses Close, even if the active result has changed.
+    func dismissExistingSemiModalPanel(animated: Bool = false, forceCancelRouteSearch: Bool = false) {
         // A new search may have published its result before replacing this panel.
         if let routeController = semiModalPanel?.contentViewController as? RouteStopsViewController {
             let routeStops = routeController.stopsForRoute
             let activeRoute = mapRegionManager.searchResponse?.results.first as? StopsForRoute
 
-            if routeStops === activeRoute {
-                // No newer search has replaced this route; use the full cleanup
-                // (`cancelSearch` clears `searchResponse`, reloads stop
-                // annotations, and notifies map layers).
+            if forceCancelRouteSearch || routeStops === activeRoute {
                 mapRegionManager.cancelSearch()
             } else {
                 // Do not call `cancelSearch()` here: `searchResponse` may now
