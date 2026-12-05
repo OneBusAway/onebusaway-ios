@@ -44,4 +44,69 @@ final class ProgressHUDExtensionsTests {
         #expect(ProgressHUD.successAnnouncement(for: nil) == Strings.done)
         #expect(ProgressHUD.successAnnouncement(for: "") == Strings.done)
     }
+
+    // MARK: - Subview lifecycle & dismissal synchronization
+
+    private func waitUntilDismissed(_ hud: ProgressHUD) async throws {
+        for _ in 0..<80 {
+            if hud.viewBackground == nil, hud.alpha == 0 {
+                return
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(hud.viewBackground == nil)
+        #expect(hud.alpha == 0)
+    }
+
+    @Test func `Switching HUD modes replaces subviews without trapping and cleans up on dismiss`() async throws {
+        let hud = ProgressHUD()
+        defer { hud.hudDestroy() }
+
+        hud.setup(status: "Loading", hide: false, interaction: true)
+        #expect(hud.viewBackground != nil)
+        #expect(hud.toolbarHUD != nil)
+        #expect(hud.labelStatus?.text == "Loading")
+        #expect(hud.viewAnimation?.superview != nil)
+
+        hud.setup(status: "Progress", progress: 0.5, hide: false, interaction: true)
+        #expect(hud.viewProgress?.superview != nil)
+        #expect(hud.viewAnimation?.superview == nil)
+
+        hud.setup(status: "Done", animatedIcon: .succeed, hide: false, interaction: true)
+        #expect(hud.viewAnimatedIcon?.superview != nil)
+        #expect(hud.viewProgress?.superview == nil)
+
+        hud.setup(status: "Bookmark", staticImage: UIImage(systemName: "bookmark.fill"), hide: false, interaction: true)
+        #expect(hud.staticImageView?.superview != nil)
+        #expect(hud.viewAnimatedIcon?.superview == nil)
+
+        hud.hudHide()
+        try await waitUntilDismissed(hud)
+
+        #expect(hud.toolbarHUD == nil)
+        #expect(hud.labelStatus == nil)
+        #expect(hud.viewProgress == nil)
+        #expect(hud.viewAnimation == nil)
+        #expect(hud.viewAnimatedIcon == nil)
+        #expect(hud.staticImageView == nil)
+    }
+
+    @Test func `Showing HUD during dismiss animation keeps the new HUD active`() async throws {
+        let hud = ProgressHUD()
+        defer { hud.hudDestroy() }
+
+        hud.setup(status: "First", hide: false, interaction: true)
+        #expect(hud.alpha == 1)
+
+        hud.hudHide()
+        hud.setup(status: "Second", hide: false, interaction: true)
+
+        // Allow the superseded 0.15s dismiss animation completion block to execute.
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(hud.alpha == 1)
+        #expect(hud.viewBackground != nil)
+        #expect(hud.toolbarHUD != nil)
+        #expect(hud.labelStatus?.text == "Second")
+    }
 }
