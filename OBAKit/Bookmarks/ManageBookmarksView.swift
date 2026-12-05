@@ -23,9 +23,15 @@ struct ManageBookmarksView: View {
                     case .header(_, let title):
                         GroupHeaderRow(title: title)
                     case .bookmark(let bookmark):
-                        BookmarkNameRow(bookmark: bookmark) { name in
-                            viewModel.saveNameChange(bookmarkID: bookmark.id, newName: name)
-                        }
+                        BookmarkNameRow(
+                            bookmark: bookmark,
+                            onNameChange: { name in
+                                viewModel.scheduleNameChange(bookmarkID: bookmark.id, newName: name)
+                            },
+                            onCommit: {
+                                viewModel.commitNameEdit(bookmarkID: bookmark.id)
+                            }
+                        )
                     }
                 }
                 .onMove(perform: viewModel.moveRows)
@@ -35,6 +41,10 @@ struct ManageBookmarksView: View {
             }
         }
         .environment(\.editMode, .constant(.active))
+        .onDisappear {
+            viewModel.flushPendingNameChanges()
+            viewModel.restoreEmptyBookmarkNames()
+        }
     }
 }
 
@@ -57,13 +67,29 @@ private struct GroupHeaderRow: View {
 
 private struct BookmarkNameRow: View {
     @Bindable var bookmark: ManageBookmarksViewModel.EditableBookmark
-    let save: (_ name: String) -> Void
+    @FocusState private var isFocused: Bool
+    let onNameChange: (_ name: String) -> Void
+    let onCommit: () -> Void
 
     var body: some View {
         TextField("", text: $bookmark.name)
             .accessibilityLabel(OBALoc("edit_bookmark_controller.name_section.header_title", value: "Bookmark Name", comment: "Title of the Bookmark Name header."))
+            .focused($isFocused)
             .onChange(of: bookmark.name) { _, name in
-                save(name)
+                let clamped = ManageBookmarksViewModel.clampedBookmarkName(name)
+                if clamped != name {
+                    bookmark.name = clamped
+                    return
+                }
+                onNameChange(clamped)
+            }
+            .onChange(of: isFocused) { _, focused in
+                if !focused {
+                    onCommit()
+                }
+            }
+            .onSubmit {
+                onCommit()
             }
     }
 }

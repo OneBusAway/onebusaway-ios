@@ -457,4 +457,86 @@ final class ManageBookmarksViewModelTests: OBATestCase {
 
         #expect(vm.bookmarksInGroup(fixture.work).map(\.name) == ["Renamed", "B"])
     }
+
+    // MARK: - Debounce, Limits, and Blur
+
+    @Test @MainActor
+    func `Typing a 20-character name triggers one deferred persistence save`() async throws {
+        let stop = try makeStop()
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let bookmark = Bookmark(name: "Original", regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
+        app.userDataStore.add(bookmark, to: nil)
+
+        var saveCount = 0
+        let observer = NotificationCenter.default.addObserver(
+            forName: .bookmarksDidChange,
+            object: app.userDataStore,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                saveCount += 1
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        let vm = ManageBookmarksViewModel(application: app, nameSaveDebounceInterval: .milliseconds(50))
+        let targetName = "12345678901234567890"
+        #expect(targetName.count == 20)
+
+        for count in 1...targetName.count {
+            vm.scheduleNameChange(bookmarkID: bookmark.id, newName: String(targetName.prefix(count)))
+        }
+
+        #expect(saveCount == 0)
+        #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == "Original")
+
+        try await Task.sleep(for: .milliseconds(150))
+
+        #expect(saveCount == 1)
+        #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == targetName)
+    }
+
+    @Test @MainActor
+    func `Clearing bookmark name restores original transit name on blur`() async throws {
+        let stop = try makeStop()
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let bookmark = Bookmark(name: "Custom", regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
+        app.userDataStore.add(bookmark, to: nil)
+
+        let vm = ManageBookmarksViewModel(application: app, nameSaveDebounceInterval: .milliseconds(50))
+        guard case .bookmark(let editable) = vm.rows.first(where: {
+            if case .bookmark(let b) = $0 { b.id == bookmark.id } else { false }
+        }) else {
+            Issue.record("expected editable bookmark row")
+            return
+        }
+
+        vm.scheduleNameChange(bookmarkID: bookmark.id, newName: "Temporary")
+        editable.name = "   "
+        vm.scheduleNameChange(bookmarkID: bookmark.id, newName: editable.name)
+        vm.commitNameEdit(bookmarkID: bookmark.id)
+
+        try await Task.sleep(for: .milliseconds(100))
+
+        let expected = Formatters.formattedTitle(stop: stop)
+        #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == expected)
+        #expect(editable.name == expected)
+    }
+
+    @Test @MainActor
+    func `Bookmark name input enforces maximum character limit`() throws {
+        let stop = try makeStop()
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let bookmark = Bookmark(name: "Start", regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
+        app.userDataStore.add(bookmark, to: nil)
+
+        let vm = ManageBookmarksViewModel(application: app)
+        let oversized = String(repeating: "A", count: ManageBookmarksViewModel.maxBookmarkNameLength + 25)
+
+        vm.saveNameChange(bookmarkID: bookmark.id, newName: oversized)
+
+        let saved = try #require(app.userDataStore.findBookmark(id: bookmark.id)?.name)
+        #expect(saved.count == ManageBookmarksViewModel.maxBookmarkNameLength)
+        #expect(saved == String(repeating: "A", count: ManageBookmarksViewModel.maxBookmarkNameLength))
+    }
 }
