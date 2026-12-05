@@ -44,6 +44,19 @@ struct TripCountdownFormatStyleTests {
         #expect(style.format(departure.addingTimeInterval(90)) == "NOW")
     }
 
+    @Test func `Arabic NOW is wrapped in RTL isolates`() {
+        let style = TripCountdownFormatStyle(departure: departure, locale: Locale(identifier: "ar_SA"))
+        let text = style.format(departure)
+        #expect(text.hasPrefix("\u{2067}"))
+        #expect(text.hasSuffix("\u{2069}"))
+    }
+
+    @Test func `Arabic minutes match Formatters.shortMinutesText`() {
+        let arabic = Locale(identifier: "ar_SA")
+        let style = TripCountdownFormatStyle(departure: departure, locale: arabic)
+        #expect(style.format(departure.addingTimeInterval(-510)) == Formatters.shortMinutesText(8, locale: arabic))
+    }
+
     /// Next redraw is the instant `Int(remaining/60)` drops, i.e. remaining == 8*60.
     @Test func `discreteInput after a city-block wait is the next whole minute before departure`() {
         let now = departure.addingTimeInterval(-510)

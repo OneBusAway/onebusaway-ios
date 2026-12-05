@@ -350,7 +350,7 @@ struct BookmarkCardView: View {
         let color = Color(uiColor: status.color)
         return StatusGlyphLabel(
             text: minutes == 0
-                ? OBALoc("stop_page.countdown.now", value: "NOW", comment: "Shown in place of the minutes countdown when the vehicle is departing now")
+                ? Formatters.isolateRTLString(OBALoc("stop_page.countdown.now", value: "NOW", comment: "Shown in place of the minutes countdown when the vehicle is departing now"), locale: .autoupdatingCurrent)
                 : Formatters.shortMinutesText(minutes),
             status: status
         )

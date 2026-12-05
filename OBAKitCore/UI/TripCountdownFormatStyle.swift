@@ -28,9 +28,11 @@ public struct TripCountdownFormatStyle: DiscreteFormatStyle, Sendable {
     public typealias FormatOutput = String
 
     public var departure: Date
+    public var locale: Locale
 
-    public init(departure: Date) {
+    public init(departure: Date, locale: Locale = .autoupdatingCurrent) {
         self.departure = departure
+        self.locale = locale
     }
 
     public func format(_ now: Date) -> String {
@@ -41,12 +43,12 @@ public struct TripCountdownFormatStyle: DiscreteFormatStyle, Sendable {
                 value: "NOW",
                 comment: "Shown in place of the minutes countdown when the vehicle is departing now"
             )
-            return Formatters.isolateRTLString(now, locale: .autoupdatingCurrent)
+            return Formatters.isolateRTLString(now, locale: locale)
         }
 
         // Same key as `Formatters.shortFormattedTime` so it keeps localized
         // suffixes and RTL isolation instead of a hardcoded English `m`.
-        return Formatters.shortMinutesText(minutes)
+        return Formatters.shortMinutesText(minutes, locale: locale)
     }
 
     public func discreteInput(after date: Date) -> Date? {
