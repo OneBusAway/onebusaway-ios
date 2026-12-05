@@ -37,6 +37,12 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate, RegionsServi
     /// Mirrors `locationService.authorizationStatus` so views can react to a grant.
     public private(set) var authorizationStatus: CLAuthorizationStatus
 
+    /// Mirrors the WatchConnectivity session activation and companion reachability state.
+    public private(set) var sessionConnectionState: WatchSessionConnectionState
+
+    /// Whether the companion iPhone app is currently reachable via WatchConnectivity.
+    public var isCompanionReachable: Bool { sessionConnectionState.isReachable }
+
     /// Cached bookmarks received from the companion iPhone app.
     public var bookmarks: [WatchBookmark] { bookmarkStore.bookmarks }
 
@@ -47,9 +53,11 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate, RegionsServi
     @ObservationIgnored private let apiServiceProvider: StandaloneAPIServiceProvider
     @ObservationIgnored private let resolvedRegionPersister: ResolvedRegionPersister
     @ObservationIgnored private let userDefaults: UserDefaults
+    @ObservationIgnored private let sessionBridge: WatchSessionBridge
     @ObservationIgnored private var isRegionFromSync: Bool
     @ObservationIgnored private var isApplyingSyncedRegion = false
     @ObservationIgnored private var syncObserverTask: Task<Void, Never>?
+    @ObservationIgnored private var sessionObserverTask: Task<Void, Never>?
 
     private static let isRegionFromSyncUserDefaultsKey = "WatchAppHost.isRegionFromSync"
 
@@ -61,7 +69,8 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate, RegionsServi
         regionsAPIPath: String?,
         apiKey: String,
         appVersion: String,
-        dataLoader: URLDataLoader = URLSession.shared
+        dataLoader: URLDataLoader = URLSession.shared,
+        sessionBridge: WatchSessionBridge = .shared
     ) {
         self.locationService = locationService
         self.formatters = Formatters(locale: .current, calendar: .current, themeColors: .shared)
@@ -105,6 +114,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate, RegionsServi
         let bookmarkStore = WatchBookmarkStore(userDefaults: userDefaults)
         self.bookmarkStore = bookmarkStore
         self.userDefaults = userDefaults
+        self.sessionBridge = sessionBridge
         self.isRegionFromSync = userDefaults.bool(forKey: Self.isRegionFromSyncUserDefaultsKey)
 
         if let syncedRegion = bookmarkStore.syncedRegion, syncedRegion.isCustom == true {
@@ -117,6 +127,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate, RegionsServi
 
         self.currentRegion = regionsService.currentRegion
         self.authorizationStatus = locationService.authorizationStatus
+        self.sessionConnectionState = sessionBridge.connectionState
 
         super.init()
 
@@ -126,29 +137,51 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate, RegionsServi
         startWatchSessionSync()
     }
 
-    /// Applies the latest payload synced from the phone, then follows later ones.
-    private func startWatchSessionSync() {
-        WatchSessionBridge.shared.activate()
+    deinit {
+        syncObserverTask?.cancel()
+        sessionObserverTask?.cancel()
+    }
 
-        if let latest = WatchSessionBridge.shared.latestReceivedPayload {
-            bookmarkStore.update(payload: latest)
-            if regionsService.currentRegion == nil || isRegionFromSync, let region = latest.region {
-                applySyncedRegion(region)
-            }
+    /// Applies the latest payload synced from the phone, then follows later ones
+    /// and recovers state as the WatchConnectivity session activates or reconnects.
+    private func startWatchSessionSync() {
+        sessionBridge.activate()
+
+        if let latest = sessionBridge.latestReceivedPayload {
+            applySyncedPayload(latest)
         }
 
         if regionsService.currentRegion == nil, let region = bookmarkStore.syncedRegion {
             applySyncedRegion(region)
         }
 
-        self.syncObserverTask = Task { @MainActor [weak self] in
-            for await payload in WatchSessionBridge.shared.payloads {
+        self.syncObserverTask = Task { @MainActor [weak self, sessionBridge] in
+            for await payload in sessionBridge.payloads {
                 guard let self else { break }
-                self.bookmarkStore.update(payload: payload)
-                if let syncedRegion = payload.region, self.regionsService.currentRegion == nil || self.isRegionFromSync {
-                    self.applySyncedRegion(syncedRegion)
+                self.applySyncedPayload(payload)
+            }
+        }
+
+        self.sessionObserverTask = Task { @MainActor [weak self, sessionBridge] in
+            for await state in sessionBridge.connectionStates {
+                guard let self else { break }
+                self.sessionConnectionState = state
+                if state.isActivated, let latest = sessionBridge.latestReceivedPayload {
+                    self.applySyncedPayload(latest)
                 }
             }
+        }
+    }
+
+    /// Requests a payload refresh from the companion iPhone app when reachable.
+    public func requestCompanionPayloadRefresh() {
+        sessionBridge.requestCompanionPayloadRefresh(reason: .manual)
+    }
+
+    private func applySyncedPayload(_ payload: WatchSyncPayload) {
+        bookmarkStore.update(payload: payload)
+        if let syncedRegion = payload.region, regionsService.currentRegion == nil || isRegionFromSync {
+            applySyncedRegion(syncedRegion)
         }
     }
 
