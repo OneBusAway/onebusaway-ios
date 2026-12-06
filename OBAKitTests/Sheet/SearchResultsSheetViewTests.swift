@@ -348,4 +348,335 @@ final class SearchResultsSheetViewTests: OBATestCase {
         #expect(coordinator.currentRoute == .home)
         #expect(coordinator.stackedRoutes.contains { if case .routeStops = $0 { return true } else { return false } })
     }
+
+    // MARK: - Concurrent selection races (#2172)
+
+    /// Tapping Route A and then Route B on the same results sheet leaves
+    /// `coordinator.allRoutes` unchanged across both taps. If the abandoned
+    /// Route A request resolves first, it must not unwind or present Route A
+    /// over the newer tap for Route B.
+    @Test @MainActor
+    func `Superseded route tap resolving first does not open over the newer tap`() async throws {
+        let routeA = try Fixtures.createRoute(id: "1_100002")
+        let routeB = try Fixtures.createRoute(id: "1_44")
+        let gateA = SelectionRequestGate()
+        let gateB = SelectionRequestGate()
+        defer {
+            gateA.release()
+            gateB.release()
+        }
+
+        let dataLoader = PerPathGatedMockDataLoader(testName: name, gates: [
+            "/api/where/stops-for-route/1_100002": gateA,
+            "/api/where/stops-for-route/1_44": gateB
+        ])
+        dataLoader.mock(data: Fixtures.loadData(file: "stops-for-route-1_100002.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-route/1_100002") ?? false
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_route_1_44.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-route/1_44") ?? false
+        }
+
+        let (selection, coordinator, displayModel) = makeSelection(dataLoader: dataLoader)
+        coordinator.push(.search)
+        let resultsRoute = AppSheetRoute.searchResults(SearchResponse(
+            request: SearchRequest(query: "4", type: .route),
+            results: [routeA, routeB],
+            boundingRegion: nil,
+            error: nil
+        ))
+        coordinator.push(resultsRoute)
+
+        let taskA = Task { await selection.select(routeA, coordinator: coordinator) }
+        await gateA.waitUntilEntered()
+
+        let taskB = Task { await selection.select(routeB, coordinator: coordinator) }
+        await gateB.waitUntilEntered()
+
+        // Abandoned tap A finishes first; it must be ignored while B is in flight.
+        gateA.release()
+        await taskA.value
+
+        #expect(coordinator.currentRoute == .search)
+        #expect(coordinator.stackedRoutes == [resultsRoute])
+        #expect(displayModel.owner == nil)
+        #expect(selection.error == nil)
+
+        // Newer tap B finishes and presents Route B.
+        gateB.release()
+        await taskB.value
+
+        #expect(selection.error == nil)
+        #expect(coordinator.currentRoute == .home)
+        if case .routeStops(let stopsForRoute) = coordinator.stackedRoutes.first {
+            #expect(stopsForRoute.id == "1_44")
+        } else {
+            Issue.record("Expected Route B (.routeStops) to be presented, got \(coordinator.stackedRoutes)")
+        }
+        if case .routeStops(let stopsForRoute) = displayModel.owner {
+            #expect(stopsForRoute.id == "1_44")
+        } else {
+            Issue.record("Expected displayModel.owner to be Route B, got \(String(describing: displayModel.owner))")
+        }
+    }
+
+    /// If the newer tap fails (keeping the results sheet up with the same
+    /// route stack), the abandoned earlier tap succeeding later must not
+    /// unwind the sheet or replace the error with the abandoned route.
+    @Test @MainActor
+    func `Superseded route tap succeeding later cannot dismiss a newer tap's error`() async throws {
+        let routeA = try Fixtures.createRoute(id: "1_100002")
+        let routeB = try Fixtures.createRoute(id: "1_44")
+        let gateA = SelectionRequestGate()
+        let gateB = SelectionRequestGate()
+        defer {
+            gateA.release()
+            gateB.release()
+        }
+
+        let dataLoader = PerPathGatedMockDataLoader(testName: name, gates: [
+            "/api/where/stops-for-route/1_100002": gateA,
+            "/api/where/stops-for-route/1_44": gateB
+        ])
+        dataLoader.mock(data: Fixtures.loadData(file: "stops-for-route-1_100002.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-route/1_100002") ?? false
+        }
+        dataLoader.mock(data: Data("not json".utf8)) { request in
+            request.url?.path.contains("/api/where/stops-for-route/1_44") ?? false
+        }
+
+        let (selection, coordinator, displayModel) = makeSelection(dataLoader: dataLoader)
+        coordinator.push(.search)
+        let resultsRoute = AppSheetRoute.searchResults(SearchResponse(
+            request: SearchRequest(query: "4", type: .route),
+            results: [routeA, routeB],
+            boundingRegion: nil,
+            error: nil
+        ))
+        coordinator.push(resultsRoute)
+
+        let taskA = Task { await selection.select(routeA, coordinator: coordinator) }
+        await gateA.waitUntilEntered()
+
+        let taskB = Task { await selection.select(routeB, coordinator: coordinator) }
+        await gateB.waitUntilEntered()
+
+        // Newer tap B fails first, leaving the sheet up with Route B's error.
+        gateB.release()
+        await taskB.value
+
+        #expect(selection.error != nil)
+        #expect((selection.failedResult as? Route) === routeB)
+        #expect(coordinator.currentRoute == .search)
+        #expect(coordinator.stackedRoutes == [resultsRoute])
+
+        // Abandoned tap A succeeds later; it must not tear down the sheet or open Route A.
+        gateA.release()
+        await taskA.value
+
+        #expect(coordinator.currentRoute == .search)
+        #expect(coordinator.stackedRoutes == [resultsRoute])
+        #expect(displayModel.owner == nil)
+        #expect(selection.error != nil)
+        #expect((selection.failedResult as? Route) === routeB)
+    }
+
+    /// If the abandoned earlier tap fails while the newer tap is still loading,
+    /// it must not write `selection.error` or `selection.failedResult`.
+    @Test @MainActor
+    func `Superseded route tap failing does not clobber an in-flight newer tap`() async throws {
+        let routeA = try Fixtures.createRoute(id: "1_100002")
+        let routeB = try Fixtures.createRoute(id: "1_44")
+        let gateA = SelectionRequestGate()
+        let gateB = SelectionRequestGate()
+        defer {
+            gateA.release()
+            gateB.release()
+        }
+
+        let dataLoader = PerPathGatedMockDataLoader(testName: name, gates: [
+            "/api/where/stops-for-route/1_100002": gateA,
+            "/api/where/stops-for-route/1_44": gateB
+        ])
+        dataLoader.mock(data: Data("not json".utf8)) { request in
+            request.url?.path.contains("/api/where/stops-for-route/1_100002") ?? false
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_route_1_44.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-route/1_44") ?? false
+        }
+
+        let (selection, coordinator, displayModel) = makeSelection(dataLoader: dataLoader)
+        coordinator.push(.search)
+        let resultsRoute = AppSheetRoute.searchResults(SearchResponse(
+            request: SearchRequest(query: "4", type: .route),
+            results: [routeA, routeB],
+            boundingRegion: nil,
+            error: nil
+        ))
+        coordinator.push(resultsRoute)
+
+        let taskA = Task { await selection.select(routeA, coordinator: coordinator) }
+        await gateA.waitUntilEntered()
+
+        let taskB = Task { await selection.select(routeB, coordinator: coordinator) }
+        await gateB.waitUntilEntered()
+
+        // Abandoned tap A fails first while tap B is still resolving.
+        gateA.release()
+        await taskA.value
+
+        #expect(selection.error == nil)
+        #expect(selection.failedResult == nil)
+
+        // Newer tap B succeeds cleanly with no stale error left behind.
+        gateB.release()
+        await taskB.value
+
+        #expect(selection.error == nil)
+        #expect(selection.failedResult == nil)
+        #expect(coordinator.currentRoute == .home)
+        if case .routeStops(let stopsForRoute) = coordinator.stackedRoutes.first {
+            #expect(stopsForRoute.id == "1_44")
+        } else {
+            Issue.record("Expected Route B (.routeStops) to be presented, got \(coordinator.stackedRoutes)")
+        }
+        if case .routeStops(let stopsForRoute) = displayModel.owner {
+            #expect(stopsForRoute.id == "1_44")
+        } else {
+            Issue.record("Expected displayModel.owner to be Route B, got \(String(describing: displayModel.owner))")
+        }
+    }
+
+    /// Defensive same-turn case: if a cancelled task enters `select(_:coordinator:)`
+    /// after a newer selection has already started, it must exit immediately without
+    /// bumping the selection generation, clearing state, or issuing a request.
+    @Test @MainActor
+    func `A pre-cancelled selection does not invalidate an in-flight newer tap`() async throws {
+        let routeA = try Fixtures.createRoute(id: "1_100002")
+        let routeB = try Fixtures.createRoute(id: "1_44")
+        let gateB = SelectionRequestGate()
+        defer { gateB.release() }
+
+        let dataLoader = PerPathGatedMockDataLoader(testName: name, gates: [
+            "/api/where/stops-for-route/1_44": gateB
+        ])
+        dataLoader.mock(data: Fixtures.loadData(file: "stops-for-route-1_100002.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-route/1_100002") ?? false
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_route_1_44.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-route/1_44") ?? false
+        }
+
+        let (selection, coordinator, displayModel) = makeSelection(dataLoader: dataLoader)
+        dataLoader.resetRecordedRequestURLs()
+        coordinator.push(.search)
+        let resultsRoute = AppSheetRoute.searchResults(SearchResponse(
+            request: SearchRequest(query: "4", type: .route),
+            results: [routeA, routeB],
+            boundingRegion: nil,
+            error: nil
+        ))
+        coordinator.push(resultsRoute)
+
+        let taskB = Task { await selection.select(routeB, coordinator: coordinator) }
+        await gateB.waitUntilEntered()
+
+        let cancelledTaskA = Task { await selection.select(routeA, coordinator: coordinator) }
+        cancelledTaskA.cancel()
+        await cancelledTaskA.value
+
+        gateB.release()
+        await taskB.value
+
+        #expect(dataLoader.recordedRequestURLs.filter { $0.path.contains("/api/where/stops-for-route/1_100002") }.isEmpty)
+        #expect(selection.error == nil)
+        #expect(coordinator.currentRoute == .home)
+        if case .routeStops(let stopsForRoute) = coordinator.stackedRoutes.first {
+            #expect(stopsForRoute.id == "1_44")
+        } else {
+            Issue.record("Expected Route B (.routeStops) to be presented, got \(coordinator.stackedRoutes)")
+        }
+        if case .routeStops(let stopsForRoute) = displayModel.owner {
+            #expect(stopsForRoute.id == "1_44")
+        } else {
+            Issue.record("Expected displayModel.owner to be Route B, got \(String(describing: displayModel.owner))")
+        }
+    }
+}
+
+/// Deterministic barrier holding a mocked request open until a test releases it.
+private nonisolated final class SelectionRequestGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entered = false
+    private var released = false
+    private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
+    private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func enterAndWait() async {
+        let waitersToResume: [CheckedContinuation<Void, Never>] = lock.withLock {
+            entered = true
+            let waiters = enteredWaiters
+            enteredWaiters.removeAll()
+            return waiters
+        }
+        for waiter in waitersToResume {
+            waiter.resume()
+        }
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let shouldResume = lock.withLock { () -> Bool in
+                if released { return true }
+                releaseWaiters.append(continuation)
+                return false
+            }
+            if shouldResume {
+                continuation.resume()
+            }
+        }
+    }
+
+    func waitUntilEntered() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let shouldResume = lock.withLock { () -> Bool in
+                if entered { return true }
+                enteredWaiters.append(continuation)
+                return false
+            }
+            if shouldResume {
+                continuation.resume()
+            }
+        }
+    }
+
+    func release() {
+        let waitersToResume: [CheckedContinuation<Void, Never>] = lock.withLock {
+            released = true
+            let waiters = releaseWaiters
+            releaseWaiters.removeAll()
+            return waiters
+        }
+        for waiter in waitersToResume {
+            waiter.resume()
+        }
+    }
+}
+
+/// `MockDataLoader` subclass that suspends requests matching specific path
+/// substrings on independent gates so tests can control exact completion order.
+private nonisolated final class PerPathGatedMockDataLoader: MockDataLoader, @unchecked Sendable {
+    private let gates: [(pathSubstring: String, gate: SelectionRequestGate)]
+
+    init(testName: String, gates: KeyValuePairs<String, SelectionRequestGate>) {
+        self.gates = gates.map { ($0.key, $0.value) }
+        super.init(testName: testName)
+    }
+
+    override func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let result = try await super.data(for: request)
+        if let path = request.url?.path,
+           let match = gates.first(where: { path.contains($0.pathSubstring) }) {
+            await match.gate.enterAndWait()
+        }
+        return result
+    }
 }

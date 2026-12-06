@@ -19,6 +19,7 @@ struct SearchResultsSheetView: View {
 
     @StateObject private var viewModel: SearchViewModel
     @StateObject private var selection: SearchResultsSelection
+    @State private var selectionTask: Task<Void, Never>?
     @EnvironmentObject var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.dismiss) private var dismiss
 
@@ -46,7 +47,10 @@ struct SearchResultsSheetView: View {
         }
         .onChange(of: viewModel.vehicleSearchResponse) { _, response in
             guard let result = response?.results.first else { return }
-            Task { await select(result) }
+            select(result)
+        }
+        .onDisappear {
+            selectionTask?.cancel()
         }
     }
 
@@ -97,7 +101,7 @@ struct SearchResultsSheetView: View {
                 Task { await viewModel.selectVehicle(vehicleID: vehicleID) }
             },
             onRetrySelect: { result in
-                Task { await select(result) }
+                select(result)
             }
         )
     }
@@ -124,12 +128,16 @@ struct SearchResultsSheetView: View {
                 Task { await viewModel.selectVehicle(vehicleID: vehicleID) }
             },
             onSelect: { result in
-                Task { await select(result) }
+                select(result)
             }
         )
     }
 
-    private func select(_ result: Any) async {
-        await selection.select(result, coordinator: coordinator)
+    private func select(_ result: Any) {
+        selectionTask?.cancel()
+        selectionTask = Task {
+            guard !Task.isCancelled else { return }
+            await selection.select(result, coordinator: coordinator)
+        }
     }
 }
