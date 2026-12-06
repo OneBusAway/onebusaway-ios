@@ -71,17 +71,22 @@ final class WeatherFormatterTests {
         }
     }
 
-    // MARK: - formatTemp (locale-dependent)
+    // MARK: - formatTemp (unit-dependent)
 
-    @Test func `Format temp us locale keeps fahrenheit`() {
-        let result = WeatherFormatter.formatTemp(50, locale: Locale(identifier: "en_US"))
-        #expect(result.contains("50"))
+    @Test func `Format temp fahrenheit includes the unit`() {
+        let result = WeatherFormatter.formatTemp(50, unit: .fahrenheit, locale: Locale(identifier: "en_US"))
+        #expect(result == "50°F")
     }
 
-    @Test func `Format temp metric locale converts to celsius`() {
+    @Test func `Format temp celsius converts and includes the unit`() {
         // 50°F == 10°C
-        let result = WeatherFormatter.formatTemp(50, locale: Locale(identifier: "fr_FR"))
-        #expect(result.contains("10"))
+        let result = WeatherFormatter.formatTemp(50, unit: .celsius, locale: Locale(identifier: "en_US"))
+        #expect(result == "10°C")
+    }
+
+    @Test func `Format temp without unit keeps the degree sign`() {
+        #expect(WeatherFormatter.formatTempWithoutUnit(50, unit: .fahrenheit, locale: Locale(identifier: "en_US")) == "50°")
+        #expect(WeatherFormatter.formatTempWithoutUnit(50, unit: .celsius, locale: Locale(identifier: "en_US")) == "10°")
     }
 
     // MARK: - formatWindSpeed
@@ -134,7 +139,7 @@ final class WeatherFormatterTests {
     // MARK: - highLow
 
     @Test func `High low returns nil for empty forecasts`() {
-        #expect(WeatherFormatter.highLow(from: [], locale: Locale(identifier: "en_US")) == nil)
+        #expect(WeatherFormatter.highLow(from: [], unit: .fahrenheit, locale: Locale(identifier: "en_US")) == nil)
     }
 
     /// `highLow` summarises whatever window it's handed — `upcomingHourly` is
@@ -177,13 +182,14 @@ final class WeatherFormatterTests {
         let hourly = try! JSONDecoder().decode([WeatherForecast.HourlyForecast].self, from: data)
 
         let window = WeatherFormatter.upcomingHourly(from: hourly, now: now, calendar: calendar)
-        let result = WeatherFormatter.highLow(from: window, locale: Locale(identifier: "en_US"))
+        let result = WeatherFormatter.highLow(from: window, unit: .fahrenheit, locale: Locale(identifier: "en_US"))
 
         #expect(result != nil)
         // 200°F would clearly show up if the cap weren't enforced.
         #expect(result?.high.contains("200") == false)
         #expect(result?.high.contains("59") == true)
         #expect(result?.low.contains("50") == true)
+        #expect(result?.high.contains("°F") == true)
     }
 
     // MARK: - upcomingHourly Edge Cases

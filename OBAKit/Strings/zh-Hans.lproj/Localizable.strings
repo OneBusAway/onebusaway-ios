@@ -2553,3 +2553,18 @@
 
 /* Placeholder text in the stop cluster picker's search bar. */
 "stop_cluster_picker.search_placeholder" = "按名称或线路筛选";
+
+/* Settings > Weather section title */
+"settings_controller.weather_section.title" = "天气";
+
+/* Settings > Weather section > Temperature unit picker */
+"settings_controller.weather_section.temperature_unit" = "温度";
+
+/* Temperature unit option that follows the iPhone's Language & Region setting */
+"settings_controller.weather_section.temperature_unit.system" = "使用 iPhone 设置";
+
+/* Temperature unit option that always shows Celsius */
+"settings_controller.weather_section.temperature_unit.celsius" = "摄氏度（°C）";
+
+/* Temperature unit option that always shows Fahrenheit */
+"settings_controller.weather_section.temperature_unit.fahrenheit" = "华氏度（°F）";

@@ -100,9 +100,59 @@ public enum WeatherFormatter {
 
     // MARK: - Temperature
 
-    /// API delivers Fahrenheit; convert to °C for non-US/UK locales.
+    /// API delivers Fahrenheit; `unit` is the rider's chosen display unit. The
+    /// result includes the unit symbol, e.g. `50°F` or `10°C`, so the forecast
+    /// never shows a bare number the rider has to guess at.
+    public static func formatTemp(_ fahrenheit: Double, unit: UnitTemperature, locale: Locale) -> String {
+        let formatter = MeasurementFormatter()
+        formatter.locale = locale
+        formatter.unitOptions = .providedUnit
+        formatter.unitStyle = .short
+        formatter.numberFormatter.maximumFractionDigits = 0
+
+        let formatted = formatter.string(from: converted(fahrenheit, to: unit))
+        let trimmed = formatted.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // Some locales (notably en_US in Fahrenheit) shorten the unit to a bare
+        // degree sign. The issue that added the preference wants the unit
+        // spelled out, so restore the letter when the formatter dropped it.
+        // Locales that already render a unit (including localized ones) are
+        // left untouched.
+        let unitLetter: String?
+        if unit == .celsius {
+            unitLetter = "C"
+        } else if unit == .fahrenheit {
+            unitLetter = "F"
+        } else {
+            unitLetter = nil
+        }
+        if let unitLetter, trimmed.hasSuffix("°") {
+            return trimmed + unitLetter
+        }
+        return formatted
+    }
+
+    /// Unitless temperature for code that predates the temperature setting.
+    /// New callers should pass the rider's chosen unit so the setting is honored.
+    @available(*, deprecated, message: "Pass a UnitTemperature so the rider's temperature setting is honored.")
     public static func formatTemp(_ fahrenheit: Double, locale: Locale) -> String {
-        MeasurementFormatter.unitlessConversion(temperature: fahrenheit, unit: .fahrenheit, to: locale)
+        formatTemp(fahrenheit, unit: UnitTemperature(forLocale: locale), locale: locale)
+    }
+
+    /// Number plus degree sign, e.g. `50°` or `10°`. Used by the 42pt map
+    /// control, which has no room for the unit letter; the forecast card shows
+    /// the full unit.
+    public static func formatTempWithoutUnit(_ fahrenheit: Double, unit: UnitTemperature, locale: Locale) -> String {
+        let formatter = MeasurementFormatter()
+        formatter.locale = locale
+        formatter.unitOptions = .temperatureWithoutUnit
+        formatter.unitStyle = .short
+        formatter.numberFormatter.maximumFractionDigits = 0
+        return formatter.string(from: converted(fahrenheit, to: unit))
+    }
+
+    private static func converted(_ fahrenheit: Double, to unit: UnitTemperature) -> Measurement<UnitTemperature> {
+        Measurement(value: fahrenheit, unit: UnitTemperature.fahrenheit).converted(to: unit)
     }
 
     // MARK: - Wind
@@ -182,9 +232,14 @@ public enum WeatherFormatter {
     /// Callers are responsible for passing a pre-windowed array so the hourly
     /// strip and the hi/lo summary stay in lockstep — this helper does not
     /// re-filter or re-sort.
-    public static func highLow(from hourly: [WeatherForecast.HourlyForecast], locale: Locale) -> (high: String, low: String)? {
+    public static func highLow(from hourly: [WeatherForecast.HourlyForecast], unit: UnitTemperature, locale: Locale) -> (high: String, low: String)? {
         guard let high = hourly.map(\.temperature).max(),
               let low = hourly.map(\.temperature).min() else { return nil }
-        return (formatTemp(high, locale: locale), formatTemp(low, locale: locale))
+        return (formatTemp(high, unit: unit, locale: locale), formatTemp(low, unit: unit, locale: locale))
+    }
+
+    @available(*, deprecated, message: "Pass a UnitTemperature so the rider's temperature setting is honored.")
+    public static func highLow(from hourly: [WeatherForecast.HourlyForecast], locale: Locale) -> (high: String, low: String)? {
+        highLow(from: hourly, unit: UnitTemperature(forLocale: locale), locale: locale)
     }
 }

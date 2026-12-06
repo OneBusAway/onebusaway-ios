@@ -2553,3 +2553,18 @@
 
 /* Placeholder text in the stop cluster picker's search bar. */
 "stop_cluster_picker.search_placeholder" = "Фильтр по названию или маршруту";
+
+/* Settings > Weather section title */
+"settings_controller.weather_section.title" = "Погода";
+
+/* Settings > Weather section > Temperature unit picker */
+"settings_controller.weather_section.temperature_unit" = "Температура";
+
+/* Temperature unit option that follows the iPhone's Language & Region setting */
+"settings_controller.weather_section.temperature_unit.system" = "Использовать настройку iPhone";
+
+/* Temperature unit option that always shows Celsius */
+"settings_controller.weather_section.temperature_unit.celsius" = "Цельсий (°C)";
+
+/* Temperature unit option that always shows Fahrenheit */
+"settings_controller.weather_section.temperature_unit.fahrenheit" = "Фаренгейт (°F)";

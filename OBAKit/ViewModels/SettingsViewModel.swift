@@ -80,6 +80,7 @@ final class SettingsViewModel {
         mapShowsTraffic = mapRegionManager.mapViewShowsTraffic
         mapShowsHeading = mapRegionManager.mapViewShowsHeading
         mapShowsPointsOfInterest = mapRegionManager.mapViewShowsPointsOfInterest
+        temperatureUnitPreference = TemperatureUnitPreference(userDefaults: defaults)
         let layers = mapRegionManager.mapLayers.filter { $0.availability != .unsupported }
         mapLayers = layers.map { (id: $0.id, title: $0.title) }
         mapLayerEnabled = Dictionary(uniqueKeysWithValues: layers.map { ($0.id, mapRegionManager.isMapLayerEnabled(id: $0.id)) })
@@ -143,6 +144,17 @@ final class SettingsViewModel {
     func setMapLayer(_ id: String, enabled: Bool) {
         mapLayerEnabled[id] = enabled
         application.mapRegionManager.setMapLayerEnabled(enabled, id: id)
+    }
+
+    // MARK: - Weather
+
+    var temperatureUnitPreference: TemperatureUnitPreference {
+        didSet {
+            application.userDefaults.set(
+                temperatureUnitPreference.rawValue,
+                forKey: TemperatureUnitPreference.defaultsKey
+            )
+        }
     }
 
     // MARK: - Arrival & Departure Display

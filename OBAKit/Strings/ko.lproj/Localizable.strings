@@ -2553,3 +2553,18 @@
 
 /* Placeholder text in the stop cluster picker's search bar. */
 "stop_cluster_picker.search_placeholder" = "이름 또는 노선으로 필터링";
+
+/* Settings > Weather section title */
+"settings_controller.weather_section.title" = "날씨";
+
+/* Settings > Weather section > Temperature unit picker */
+"settings_controller.weather_section.temperature_unit" = "온도";
+
+/* Temperature unit option that follows the iPhone's Language & Region setting */
+"settings_controller.weather_section.temperature_unit.system" = "iPhone 설정 사용";
+
+/* Temperature unit option that always shows Celsius */
+"settings_controller.weather_section.temperature_unit.celsius" = "섭씨(°C)";
+
+/* Temperature unit option that always shows Fahrenheit */
+"settings_controller.weather_section.temperature_unit.fahrenheit" = "화씨(°F)";

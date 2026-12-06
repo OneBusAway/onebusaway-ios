@@ -115,6 +115,28 @@ final class MapViewModelTests: OBATestCase {
         #expect(viewModel.weatherDisplay?.header.regionName == "Puget Sound")
     }
 
+    /// Changing the temperature unit reformats the cached forecast, so the
+    /// card updates immediately without another weather request.
+    @Test @MainActor
+    func `Temperature unit change rebuilds the display from the cached forecast`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        stubWeatherSuccess(dataLoader: dataLoader)
+        app.userDefaults.set(TemperatureUnitPreference.fahrenheit.rawValue, forKey: TemperatureUnitPreference.defaultsKey)
+
+        let viewModel = MapViewModel(application: app)
+        await viewModel.loadWeather()
+        #expect(viewModel.weatherDisplay?.header.currentTemp.contains("°F") == true)
+
+        app.userDefaults.set(TemperatureUnitPreference.celsius.rawValue, forKey: TemperatureUnitPreference.defaultsKey)
+        viewModel.syncTemperatureUnitPreference()
+
+        #expect(viewModel.weatherDisplay?.header.currentTemp.contains("°C") == true)
+        #expect(viewModel.weatherDisplay?.buttonAccessibilityValue.contains("°C") == true)
+        #expect(viewModel.weatherDisplay?.buttonTitle.contains("°") == true)
+        #expect(viewModel.weatherDisplay?.buttonTitle.contains("C") == false)
+    }
+
     /// A transient weather fetch failure must NOT clear `weatherDisplay` —
     /// the floating button would otherwise vanish on every network blip even
     /// when a perfectly good last-known forecast exists. First loads

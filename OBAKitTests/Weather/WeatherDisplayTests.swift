@@ -143,7 +143,7 @@ final class WeatherDisplayTests {
         let currentHour = utcCalendar.dateInterval(of: .hour, for: now)!.start
         let upcoming = makeHourly(epochs: (0..<3).map { currentHour.addingTimeInterval(Double($0) * 3600).timeIntervalSince1970 })
 
-        let entries = HourlyEntry.list(from: upcoming, locale: usLocale)
+        let entries = HourlyEntry.list(from: upcoming, locale: usLocale, unit: .fahrenheit)
 
         #expect(entries.first?.timeLabel == "Now")
         #expect(entries.first?.isNow == true)
@@ -157,14 +157,14 @@ final class WeatherDisplayTests {
         let currentHour = utcCalendar.dateInterval(of: .hour, for: now)!.start
         let upcoming = makeHourly(epochs: (0..<3).map { currentHour.addingTimeInterval(Double($0) * 3600).timeIntervalSince1970 })
 
-        let entries = HourlyEntry.list(from: upcoming, locale: usLocale)
+        let entries = HourlyEntry.list(from: upcoming, locale: usLocale, unit: .fahrenheit)
 
         let expectedIds = (0..<3).map { currentHour.addingTimeInterval(Double($0) * 3600) }
         #expect(entries.map(\.id) == expectedIds)
     }
 
     @Test func `List empty upcoming returns empty`() {
-        let entries = HourlyEntry.list(from: [], locale: usLocale)
+        let entries = HourlyEntry.list(from: [], locale: usLocale, unit: .fahrenheit)
         #expect(entries.isEmpty)
     }
 
@@ -216,18 +216,18 @@ final class WeatherDisplayTests {
     /// that only updates one surface would fail here.
     @Test func `Init populates header stats and hourly from fixture`() throws {
         let forecast = try loadPugetSoundForecast()
-        let display = WeatherDisplay(forecast: forecast, locale: usLocale, now: pugetSoundNow, calendar: utcCalendar)
+        let display = WeatherDisplay(forecast: forecast, locale: usLocale, unit: .fahrenheit, now: pugetSoundNow, calendar: utcCalendar)
 
         // Header — derived from `current_forecast` + `region_name` + the
         // hourly window's hi/lo, not the calendar-day hi/lo.
         #expect(display.header.regionName == "Puget Sound")
         #expect(display.header.iconName == "clear-day")
-        #expect(display.header.currentTemp == "71°")
+        #expect(display.header.currentTemp == "71°F")
         #expect(display.header.chanceOfRainText == "Chance of Rain: 0%")
-        #expect(display.header.highLowText != nil)
+        #expect(display.header.highLowText?.contains("°F") == true)
 
         // Stats — current-hour wind / precip / feels-like.
-        #expect(display.stats.feelsLikeText == "71°")
+        #expect(display.stats.feelsLikeText == "71°F")
         #expect(display.stats.precipText == "0%")
         #expect(display.stats.windText.contains("mph"))
 
@@ -248,15 +248,29 @@ final class WeatherDisplayTests {
         }
     }
 
+    /// The chosen unit reaches every temperature the card renders, while the
+    /// compact map control stays unitless.
+    @Test func `Celsius unit converts every temperature on the card`() throws {
+        let forecast = try loadPugetSoundForecast()
+        let display = WeatherDisplay(forecast: forecast, locale: usLocale, unit: .celsius, now: pugetSoundNow, calendar: utcCalendar)
+
+        #expect(display.header.currentTemp == "21°C")
+        #expect(display.stats.feelsLikeText == "21°C")
+        #expect(display.buttonTitle == "21°")
+        #expect(display.buttonAccessibilityValue.contains("21°C"))
+        #expect(display.header.highLowText?.contains("°C") == true)
+        #expect(display.hourly.allSatisfy { $0.temp.contains("°C") })
+    }
+
     /// The map control stays compact (temperature-only title) while VoiceOver
     /// speaks temperature plus the condition. The SF Symbol is derived from
     /// the same header icon key both surfaces already share.
     @Test func `Map button accessibility value includes temp and condition`() throws {
         let forecast = try loadPugetSoundForecast()
-        let display = WeatherDisplay(forecast: forecast, locale: usLocale, now: pugetSoundNow, calendar: utcCalendar)
+        let display = WeatherDisplay(forecast: forecast, locale: usLocale, unit: .fahrenheit, now: pugetSoundNow, calendar: utcCalendar)
 
         #expect(display.buttonTitle == "71°")
-        #expect(display.buttonAccessibilityValue.contains("71°"))
+        #expect(display.buttonAccessibilityValue.contains("71°F"))
         #expect(display.buttonAccessibilityValue.contains("Clear"))
         #expect(WeatherFormatter.systemImageName(for: display.header.iconName) == "sun.max.fill")
     }
@@ -280,7 +294,7 @@ final class WeatherDisplayTests {
         let data = try JSONSerialization.data(withJSONObject: json)
         let hourly = try JSONDecoder().decode(WeatherForecast.HourlyForecast.self, from: data)
 
-        let stats = WeatherDisplay.Stats(forecast: hourly, locale: usLocale)
+        let stats = WeatherDisplay.Stats(forecast: hourly, locale: usLocale, unit: .fahrenheit)
 
         // `Int(0.456 * 100)` truncates to 45 rather than rounding to 46.
         #expect(stats.precipText == "45%")
@@ -291,7 +305,7 @@ final class WeatherDisplayTests {
     /// that swapped the order or dropped the prefix would slip through.
     @Test func `Header high low text joins with localised format`() throws {
         let forecast = try loadPugetSoundForecast()
-        let display = WeatherDisplay(forecast: forecast, locale: usLocale, now: pugetSoundNow, calendar: utcCalendar)
+        let display = WeatherDisplay(forecast: forecast, locale: usLocale, unit: .fahrenheit, now: pugetSoundNow, calendar: utcCalendar)
         let highLowText = try #require(display.header.highLowText)
 
         #expect(highLowText.hasPrefix("H:"))
