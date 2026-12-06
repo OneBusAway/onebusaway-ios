@@ -115,7 +115,7 @@ final class TripPageAdjacentTripTests: OBATestCase {
             updateLocation: TestData.mockSeattleLocation,
             updateHeading: TestData.mockHeading
         )
-        let config = AppConfig(
+        let config = makeAppConfig(
             regionsBaseURL: regionsURL,
             apiKey: apiKey,
             appVersion: appVersion,

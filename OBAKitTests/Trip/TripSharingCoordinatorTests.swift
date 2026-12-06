@@ -142,7 +142,7 @@ final class TripSharingCoordinatorTests: OBATestCase {
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
         locationService.startUpdates()
 
-        let config = AppConfig(
+        let config = makeAppConfig(
             regionsBaseURL: regionsURL,
             apiKey: apiKey,
             appVersion: appVersion,
@@ -150,30 +150,13 @@ final class TripSharingCoordinatorTests: OBATestCase {
             analytics: AnalyticsMock(),
             queue: queue,
             locationService: locationService,
-            bundledRegionsFilePath: bundledRegionsFixture.map { Fixtures.path(to: $0) } ?? bundledRegionsPath,
+            bundledRegionsFilePath: bundledRegionsFixture.map { Fixtures.path(to: $0) } ?? Fixtures.path(to: "regions-v3.json"),
             regionsAPIPath: regionsAPIPath,
             dataLoader: dataLoader,
             fixedRegionName: pinsRegion ? Fixtures.pugetSoundRegion.name : nil
         )
 
         return Application(config: config)
-    }
-
-    /// `RegionsService` prefers the on-disk regions file over the bundled one, and
-    /// a prior run in the same simulator can leave a copy that *does* have a
-    /// sidecar URL. Wipe it so a no-sidecar bundled fixture actually reaches
-    /// `currentRegion`.
-    private func removeStoredRegionsFile() {
-        guard let appSupport = try? FileManager.default.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: false
-        ) else { return }
-
-        try? FileManager.default.removeItem(
-            at: appSupport.appendingPathComponent("Regions/default-regions.json")
-        )
     }
 
     // MARK: - destination_stop_id encoding
@@ -357,8 +340,6 @@ final class TripSharingCoordinatorTests: OBATestCase {
     /// the only input that makes `AppLinksRouter.encode` fail.
     @Test @MainActor
     func `Sharing from a region with no sidecar URL surfaces the failure alert`() throws {
-        removeStoredRegionsFile()
-
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(
             dataLoader: dataLoader,

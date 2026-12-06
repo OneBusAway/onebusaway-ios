@@ -273,7 +273,7 @@ final class StopPreferencesViewTests: OBATestCase {
         let loader = MockDataLoader(testName: name)
         stubRegions(dataLoader: loader)
         Fixtures.stubAllAgencyAlerts(dataLoader: loader)
-        let config = AppConfig(
+        let config = makeAppConfig(
             regionsBaseURL: regionsURL,
             apiKey: apiKey,
             appVersion: appVersion,

@@ -44,7 +44,7 @@ final class HomeSectionModelTests: OBATestCase {
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
         locationService.startUpdates()
 
-        let config = AppConfig(
+        let config = makeAppConfig(
             regionsBaseURL: regionsURL,
             apiKey: apiKey,
             appVersion: appVersion,
@@ -52,7 +52,7 @@ final class HomeSectionModelTests: OBATestCase {
             analytics: AnalyticsMock(),
             queue: queue,
             locationService: locationService,
-            bundledRegionsFilePath: bundledRegionsPath,
+            bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"),
             regionsAPIPath: regionsAPIPath,
             dataLoader: dataLoader,
             fixedRegionName: Fixtures.pugetSoundRegion.name

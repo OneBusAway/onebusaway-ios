@@ -205,6 +205,24 @@ final class RegionsFileStorageTests {
         #expect(loaded?.first?.name == validRegion.name)
     }
 
+    @Test func `RegionsFileStorage with baseDirectory isolates default and custom regions`() throws {
+        let dirA = temporaryDirectory.appendingPathComponent("dirA", isDirectory: true)
+        let dirB = temporaryDirectory.appendingPathComponent("dirB", isDirectory: true)
+        let storageA = RegionsFileStorage(baseDirectory: dirA)
+        let storageB = RegionsFileStorage(baseDirectory: dirB)
+
+        let customRegion = Fixtures.customMinneapolisRegion
+        try storageA.saveDefaultRegions([customRegion])
+        try storageA.saveCustomRegion(customRegion)
+
+        #expect(try storageA.loadDefaultRegions()?.count == 1)
+        #expect(try storageA.loadCustomRegions().count == 1)
+        #expect(try storageB.loadDefaultRegions() == nil)
+        #expect(try storageB.loadCustomRegions().isEmpty)
+        #expect(fileManager.fileExists(atPath: dirA.appendingPathComponent("Regions/default-regions.json").path))
+        #expect(fileManager.fileExists(atPath: dirA.appendingPathComponent("custom-regions/\(customRegion.regionIdentifier).json").path))
+    }
+
     // MARK: - Helpers
 
     private func defaultRegionsFileURL() throws -> URL {
