@@ -22,6 +22,7 @@ enum SearchListSectionType: String, Hashable {
     case recentStops
     case recentMapItems
     case bookmarks
+    case cachedStops
     case quickSearch
     case placemarks
 }

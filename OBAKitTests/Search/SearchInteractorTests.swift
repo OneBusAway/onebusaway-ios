@@ -34,9 +34,12 @@ final class SearchInteractorTests: OBATestCase {
 
     @MainActor
     private final class StubDelegate: NSObject, SearchDelegate {
+        var shownStops: [Stop] = []
         func performSearch(request: SearchRequest) { }
         func showMapItem(_ mapItem: MKMapItem) { }
-        func searchInteractor(_ searchInteractor: SearchInteractor, showStop stop: Stop) { }
+        func searchInteractor(_ searchInteractor: SearchInteractor, showStop stop: Stop) {
+            shownStops.append(stop)
+        }
         func searchInteractorClearRecentSearches(_ searchInteractor: SearchInteractor) { }
         var isVehicleSearchAvailable: Bool { false }
     }
@@ -263,5 +266,31 @@ final class SearchInteractorTests: OBATestCase {
         interactor.searchModeObjects(text: "", scope: .stops)
         let emptySection = try #require(interactor.sections.first { $0.id == .bookmarks })
         #expect(emptySection.content.map { systemImageName($0.icon) } == [Icons.bookmarksTabSymbolName])
+    }
+
+    // MARK: - Cached Stop Code Suggestions
+
+    @Test @MainActor
+    func `Typing a stop code prefix surfaces cached stops and scopes them out of routes and places`() throws {
+        let (interactor, application) = makeInteractor()
+        let stops = try Fixtures.loadSomeStops()
+        let region = try #require(application.currentRegion)
+        let targetStop = try #require(stops.first { !$0.code.isEmpty })
+        let prefix = String(targetStop.code.prefix(3))
+        try #require(!prefix.isEmpty)
+
+        application.stopCacheRepository?.saveStops(stops, regionId: region.regionIdentifier)
+
+        interactor.searchModeObjects(text: prefix, scope: .stops)
+        let cachedSection = try #require(interactor.sections.first { $0.id == .cachedStops })
+        let matchingRow = try #require(cachedSection.content.first { $0.kind.stableIdentifier == "searchResult-\(targetStop.id)" })
+        matchingRow.action?()
+        #expect(delegate.shownStops.map(\.id) == [targetStop.id])
+
+        interactor.searchModeObjects(text: prefix, scope: .routes)
+        #expect(!interactor.sections.contains { $0.id == .cachedStops })
+
+        interactor.searchModeObjects(text: prefix, scope: .places)
+        #expect(!interactor.sections.contains { $0.id == .cachedStops })
     }
 }

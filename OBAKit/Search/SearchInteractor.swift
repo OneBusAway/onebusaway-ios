@@ -162,6 +162,7 @@ class SearchInteractor: NSObject {
         if scope.includesStops {
             newSections.append(buildRecentStopsSection(searchText: lastQuery))
             newSections.append(buildBookmarksSection(searchText: lastQuery))
+            newSections.append(buildCachedStopsSection(searchText: lastQuery))
         }
 
         if scope.includesPlaces, let mapRect = application.mapRegionManager.lastVisibleMapRect {
@@ -245,6 +246,37 @@ class SearchInteractor: NSObject {
             title: Strings.bookmarks,
             content: bookmarks
         )
+    }
+
+    // MARK: - Cached Stops
+
+    private static let maxCachedStopSuggestions = 20
+
+    private func buildCachedStopsSection(searchText: String) -> SearchListSection? {
+        guard
+            let regionID = application.currentRegion?.regionIdentifier,
+            let stopCache = application.stopCacheRepository
+        else {
+            return nil
+        }
+
+        let matchingStops = stopCache.stops(
+            codePrefix: searchText,
+            regionId: regionID,
+            limit: Self.maxCachedStopSuggestions
+        )
+        let rows = matchingStops.map { stop in
+            SearchListRow.stop(stop, application: application, kind: .searchResult(id: stop.id)) { [weak self] in
+                guard let self else { return }
+                self.delegate?.searchInteractor(self, showStop: stop)
+            }
+        }
+
+        guard !rows.isEmpty else {
+            return nil
+        }
+
+        return .init(id: .cachedStops, title: Strings.stops, content: rows)
     }
 
     private func buildRecentMapItemsSection() -> SearchListSection? {

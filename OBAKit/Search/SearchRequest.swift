@@ -163,18 +163,37 @@ public class SearchManager: NSObject {
     }
 
     private func fetchStopNumber(request: SearchRequest) async throws -> SearchResponse? {
-        guard
-            let apiService = application.apiService,
-            let serviceRect = application.regionsService.currentRegion?.serviceRect
-        else { return nil }
+        let region = application.regionsService.currentRegion
+        if let apiService = application.apiService, let serviceRect = region?.serviceRect {
+            do {
+                // Span over the region's full service rect — not a 15 km radius bubble.
+                // Same stop codes at distant agencies otherwise never reach disambiguation (#1432).
+                let stops = try await apiService.getStops(
+                    region: MKCoordinateRegion(serviceRect),
+                    query: request.query
+                ).list
+                return SearchResponse(request: request, results: stops, boundingRegion: nil, error: nil)
+            } catch {
+                if error is CancellationError || (error as? URLError)?.code == .cancelled {
+                    throw error
+                }
+                let cachedStops = await cachedStops(matchingCodePrefix: request.query, regionId: region?.regionIdentifier)
+                if !cachedStops.isEmpty {
+                    return SearchResponse(request: request, results: cachedStops, boundingRegion: nil, error: nil)
+                }
+                throw error
+            }
+        }
 
-        // Span over the region's full service rect — not a 15 km radius bubble.
-        // Same stop codes at distant agencies otherwise never reach disambiguation (#1432).
-        let stops = try await apiService.getStops(
-            region: MKCoordinateRegion(serviceRect),
-            query: request.query
-        ).list
-        return SearchResponse(request: request, results: stops, boundingRegion: nil, error: nil)
+        let cachedStops = await cachedStops(matchingCodePrefix: request.query, regionId: region?.regionIdentifier)
+        return cachedStops.isEmpty ? nil : SearchResponse(request: request, results: cachedStops, boundingRegion: nil, error: nil)
+    }
+
+    private func cachedStops(matchingCodePrefix prefix: String, regionId: Int?) async -> [Stop] {
+        guard let regionId, let repository = application.stopCacheRepository else { return [] }
+        return await Task.detached(priority: .userInitiated) {
+            repository.stops(codePrefix: prefix, regionId: regionId)
+        }.value
     }
 
     private func fetchVehicleID(request: SearchRequest) async throws -> SearchResponse? {

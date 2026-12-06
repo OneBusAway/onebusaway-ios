@@ -184,4 +184,42 @@ final class SearchManagerTests: OBATestCase {
 
         #expect(application.mapRegionManager.searchResponse != nil)
     }
+
+    @Test @MainActor
+    func `Stop number search falls back to cached stop code prefix lookup when offline`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.notConnectedToInternet)) { request in
+            request.url?.path.contains("/api/where/stops-for-location.json") ?? false
+        })
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let region = try #require(application.currentRegion)
+        let stops = try Fixtures.loadSomeStops()
+        let targetStop = try #require(stops.first { $0.code.count >= 3 })
+        let prefix = String(targetStop.code.prefix(3))
+        application.stopCacheRepository?.saveStops(stops, regionId: region.regionIdentifier)
+
+        let manager = SearchManager(application: application)
+        let response = try #require(await manager.fetchResults(for: SearchRequest(query: prefix, type: .stopNumber)))
+
+        let returnedStops = response.results.compactMap { $0 as? Stop }
+        #expect(!returnedStops.isEmpty)
+        #expect(returnedStops.contains { $0.id == targetStop.id })
+        #expect(returnedStops.allSatisfy { $0.code.lowercased().hasPrefix(prefix.lowercased()) })
+    }
+
+    @Test @MainActor
+    func `Stop number search rethrows offline error when cache has no matching stop codes`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.notConnectedToInternet)) { request in
+            request.url?.path.contains("/api/where/stops-for-location.json") ?? false
+        })
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let manager = SearchManager(application: application)
+
+        await #expect(throws: (any Error).self) {
+            _ = try await manager.fetchResults(for: SearchRequest(query: "999999", type: .stopNumber))
+        }
+    }
 }

@@ -62,7 +62,10 @@ final class StopCacheDatabaseTests {
         #expect(indexes.contains("idx_cachedStop_lastUpdated"))
         #expect(indexes.contains("idx_cachedStop_name"))
         #expect(indexes.contains("idx_cachedStop_code"))
+        #expect(indexes.contains("idx_cachedStop_code_nocase"))
         #expect(indexes.contains("idx_cachedRoute_lastUpdated"))
+        #expect(indexes.contains("idx_cachedStopSync_location"))
+        #expect(indexes.contains("idx_cachedStopSync_code_nocase"))
     }
 
     // MARK: - Corrupted Database Auto-Recovery
@@ -94,41 +97,82 @@ final class StopCacheDatabaseTests {
         let path = makeTemporaryDatabasePath()
         defer { cleanupDatabase(at: path) }
 
-        // Migrate only up to v1
         let v1Db = try StopCacheDatabase(databasePath: path, migratingUpTo: "v1_createCachedStops")
-        let v1Columns = try v1Db.dbQueue.read { db in
-            try db.columns(in: "cachedStop").map(\.name)
-        }
+        let v1Columns = try v1Db.dbQueue.read { try $0.columns(in: "cachedStop").map(\.name) }
         #expect(v1Columns.contains("wheelchairBoarding"))
         #expect(v1Columns.contains("routeIDs"))
         #expect(!v1Columns.contains("stopData"))
 
-        // Migrate up to v2
         let v2Db = try StopCacheDatabase(databasePath: path, migratingUpTo: "v2_stopDataBlob")
-        let v2Columns = try v2Db.dbQueue.read { db in
-            try db.columns(in: "cachedStop").map(\.name)
-        }
+        let v2Columns = try v2Db.dbQueue.read { try $0.columns(in: "cachedStop").map(\.name) }
         #expect(v2Columns.contains("stopData"))
         #expect(!v2Columns.contains("wheelchairBoarding"))
-        #expect(!v2Columns.contains("name")) // Added in v3
+        #expect(!v2Columns.contains("name"))
 
-        // Migrate all the way to v3
-        let v3Db = try StopCacheDatabase(databasePath: path)
-        let v3Columns = try v3Db.dbQueue.read { db in
-            try db.columns(in: "cachedStop").map(\.name)
-        }
-        #expect(v3Columns.contains("stopData"))
-        #expect(v3Columns.contains("name"))
-        #expect(v3Columns.contains("code"))
+        let v4Db = try StopCacheDatabase(databasePath: path, migratingUpTo: "v4_stagedRegionStopSync")
+        let v4Columns = try v4Db.dbQueue.read { try $0.columns(in: "cachedStop").map(\.name) }
+        #expect(v4Columns.contains("stopData"))
+        #expect(v4Columns.contains("name"))
+        #expect(v4Columns.contains("code"))
 
-        let tables = try v3Db.dbQueue.read { db in
-            try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table'")
+        let tables = try v4Db.dbQueue.read {
+            try String.fetchAll($0, sql: "SELECT name FROM sqlite_master WHERE type = 'table'")
         }
         #expect(tables.contains("cachedStopSync"))
         #expect(tables.contains("cachedRouteSync"))
-        let syncColumns = try v3Db.dbQueue.read { db in
-            try db.columns(in: "regionStopSync").map(\.name)
-        }
+        let syncColumns = try v4Db.dbQueue.read { try $0.columns(in: "regionStopSync").map(\.name) }
         #expect(syncColumns.contains("publishedSyncID"))
+    }
+
+    @Test func `Upgrading from v4 to v5 creates stop code prefix indexes without losing data`() throws {
+        let path = makeTemporaryDatabasePath()
+        defer { cleanupDatabase(at: path) }
+
+        let v4Db = try StopCacheDatabase(databasePath: path, migratingUpTo: "v4_stagedRegionStopSync")
+        let v4Indexes = try v4Db.dbQueue.read {
+            try String.fetchAll($0, sql: "SELECT name FROM sqlite_master WHERE type = 'index'")
+        }
+        #expect(!v4Indexes.contains("idx_cachedStop_code_nocase"))
+        #expect(!v4Indexes.contains("idx_cachedStopSync_code_nocase"))
+
+        try v4Db.dbQueue.write { db in
+            let now = Date().timeIntervalSince1970
+            try db.execute(
+                sql: "INSERT INTO cachedStop (id, regionId, latitude, longitude, lastUpdated, stopData, name, code) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                arguments: ["1_main", 1, 47.6, -122.3, now, Data("{}".utf8), "Main Stop", "75401"]
+            )
+            try db.execute(
+                sql: "INSERT INTO cachedStopSync (syncID, id, regionId, latitude, longitude, lastUpdated, stopData, name, code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                arguments: ["sync_v4", "1_staged", 1, 47.6, -122.3, now, Data("{}".utf8), "Staged Stop", "75402"]
+            )
+        }
+
+        let v5Db = try StopCacheDatabase(databasePath: path)
+        let v5Indexes = try v5Db.dbQueue.read {
+            try String.fetchAll($0, sql: "SELECT name FROM sqlite_master WHERE type = 'index'")
+        }
+        #expect(v5Indexes.contains("idx_cachedStop_code_nocase"))
+        #expect(v5Indexes.contains("idx_cachedStopSync_code_nocase"))
+
+        let (mainCount, stagedCount, mainPlan, stagedPlan) = try v5Db.dbQueue.read { db in
+            let mainCount = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM cachedStop WHERE id = '1_main'")
+            let stagedCount = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM cachedStopSync WHERE id = '1_staged'")
+            let pattern = StopCacheRepository.likePrefixPattern(for: "754")
+            let mainStmt = try StopCacheRepository.mainCodePrefixRequest(
+                regionId: 1, pattern: pattern, publishedSyncID: "sync_v4", limit: 50
+            ).makePreparedRequest(db).statement
+            let stagedStmt = try StopCacheRepository.stagedCodePrefixRequest(
+                syncID: "sync_v4", regionId: 1, pattern: pattern, limit: 50
+            ).makePreparedRequest(db).statement
+            let mainPlan = try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN \(mainStmt.sql)", arguments: mainStmt.arguments)
+                .compactMap { $0["detail"] as String? }.joined(separator: " ")
+            let stagedPlan = try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN \(stagedStmt.sql)", arguments: stagedStmt.arguments)
+                .compactMap { $0["detail"] as String? }.joined(separator: " ")
+            return (mainCount, stagedCount, mainPlan, stagedPlan)
+        }
+        #expect(mainCount == 1)
+        #expect(stagedCount == 1)
+        #expect(mainPlan.contains("idx_cachedStop_code_nocase"))
+        #expect(stagedPlan.contains("idx_cachedStopSync_code_nocase"))
     }
 }
