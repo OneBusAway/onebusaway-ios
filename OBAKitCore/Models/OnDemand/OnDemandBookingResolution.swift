@@ -92,12 +92,23 @@ public enum OnDemandBookingResolution: Equatable, Sendable {
         // closed (spec §6.3).
         guard evaluator.hasUsableCalendar(rule) else { return .unknown }
 
+        // Without a booking rule every date evaluates open, so a date whose
+        // last pickup has passed is skipped, matching `OnDemandAvailability`.
+        func isBookable(_ date: ServiceDate, _ evaluation: BookingEvaluation) -> Bool {
+            guard evaluation.state == .open else { return false }
+            guard bookingRule == nil else { return true }
+            if case .tooLate = evaluator.evaluateEligibility(rule: rule, bookingRule: nil, travelDate: date, now: now) {
+                return false
+            }
+            return true
+        }
+
         // The walk starts at today, so yesterday's window still running past
         // 24:00 is checked first, the same way `OnDemandAvailability` does.
         let yesterday = evaluator.adding(days: -1, to: evaluator.serviceDate(for: now))
         if OnDemandAvailability.isRunning(rule, on: yesterday, evaluator: evaluator, now: now) {
             let evaluation = evaluator.evaluate(rule: rule, bookingRule: bookingRule, travelDate: yesterday, now: now)
-            if evaluation.state == .open {
+            if isBookable(yesterday, evaluation) {
                 return .bookable(Candidate(travelDate: yesterday, evaluation: evaluation))
             }
         }
@@ -108,6 +119,7 @@ public enum OnDemandBookingResolution: Equatable, Sendable {
         evaluator.walkServiceDates(rule: rule, bookingRule: bookingRule, now: now) { date, evaluation in
             switch evaluation.state {
             case .open:
+                guard isBookable(date, evaluation) else { break }
                 bookable = Candidate(travelDate: date, evaluation: evaluation)
                 return false
             case .notYetOpen:
