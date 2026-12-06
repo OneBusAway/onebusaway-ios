@@ -243,7 +243,7 @@ public class ProgressHUD: UIView {
 	private(set) var toolbarHUD: UIToolbar?
 	private(set) var labelStatus: UILabel?
 
-	private(set) var viewProgress: ProgressView?
+	private(set) var viewProgress: HUDProgressView?
 	private(set) var viewAnimation: UIView?
 	private(set) var viewAnimatedIcon: UIView?
 	private(set) var staticImageView: UIImageView?
@@ -251,6 +251,7 @@ public class ProgressHUD: UIView {
 	private var timer: Timer?
 	private var hudToken: UInt64 = 0
 	private var isHiding = false
+	private(set) var pendingHideCompletionCount = 0
 
 	private var animationType	= AnimationType.systemActivityIndicator
 
@@ -402,7 +403,7 @@ public class ProgressHUD: UIView {
 	private func setupProgress(_ progress: CGFloat?) {
 
 		let view = viewProgress ?? {
-			let created = ProgressView(colorProgress)
+			let created = HUDProgressView(colorProgress)
 			created.frame = CGRect(x: 0, y: 0, width: 70, height: 70)
 			viewProgress = created
 			return created
@@ -600,11 +601,13 @@ public class ProgressHUD: UIView {
 
 		if (self.alpha == 1) && !isHiding {
 			isHiding = true
+			pendingHideCompletionCount += 1
 			let token = hudToken
 			UIView.animate(withDuration: 0.15, delay: 0, options: [.allowUserInteraction, .curveEaseIn], animations: {
 				self.toolbarHUD?.transform = CGAffineTransform(scaleX: 0.3, y: 0.3)
 				self.toolbarHUD?.alpha = 0
 			}, completion: { _ in
+				self.pendingHideCompletionCount = max(0, self.pendingHideCompletionCount - 1)
 				guard self.hudToken == token else { return }
 				self.isHiding = false
 				self.hudDestroy()
@@ -1194,9 +1197,10 @@ public class ProgressHUD: UIView {
 	}
 }
 
-// MARK: - ProgressView
+// MARK: - HUDProgressView
 //-------------------------------------------------------------------------------------------------------------------------------------------------
-internal class ProgressView: UIView {
+// Keep distinct from SwiftUI.ProgressView so internal module visibility does not shadow it.
+internal class HUDProgressView: UIView {
 
 	var color: UIColor = .systemBackground {
 		didSet { setupLayers() }

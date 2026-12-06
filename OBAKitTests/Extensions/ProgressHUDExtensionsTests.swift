@@ -47,15 +47,14 @@ final class ProgressHUDExtensionsTests {
 
     // MARK: - Subview lifecycle & dismissal synchronization
 
-    private func waitUntilDismissed(_ hud: ProgressHUD) async throws {
+    private func waitUntil(_ condition: () -> Bool) async throws -> Bool {
         for _ in 0..<80 {
-            if hud.viewBackground == nil, hud.alpha == 0 {
-                return
+            if condition() {
+                return true
             }
             try await Task.sleep(for: .milliseconds(25))
         }
-        #expect(hud.viewBackground == nil)
-        #expect(hud.alpha == 0)
+        return condition()
     }
 
     @Test func `Switching HUD modes replaces subviews without trapping and cleans up on dismiss`() async throws {
@@ -65,6 +64,7 @@ final class ProgressHUDExtensionsTests {
         hud.setup(status: "Loading", hide: false, interaction: true)
         #expect(hud.viewBackground != nil)
         #expect(hud.toolbarHUD != nil)
+        #expect(hud.toolbarHUD?.alpha == 1)
         #expect(hud.labelStatus?.text == "Loading")
         #expect(hud.viewAnimation?.superview != nil)
 
@@ -81,8 +81,14 @@ final class ProgressHUDExtensionsTests {
         #expect(hud.viewAnimatedIcon?.superview == nil)
 
         hud.hudHide()
-        try await waitUntilDismissed(hud)
+        let dismissed = try await waitUntil {
+            hud.viewBackground == nil && hud.alpha == 0 && hud.pendingHideCompletionCount == 0
+        }
 
+        #expect(dismissed)
+        #expect(hud.viewBackground == nil)
+        #expect(hud.alpha == 0)
+        #expect(hud.pendingHideCompletionCount == 0)
         #expect(hud.toolbarHUD == nil)
         #expect(hud.labelStatus == nil)
         #expect(hud.viewProgress == nil)
@@ -101,11 +107,15 @@ final class ProgressHUDExtensionsTests {
         hud.hudHide()
         hud.setup(status: "Second", hide: false, interaction: true)
 
-        // Allow the superseded 0.15s dismiss animation completion block to execute.
-        try await Task.sleep(for: .milliseconds(300))
+        // Wait deterministically for the superseded dismiss animation completion block to execute.
+        let hideCompleted = try await waitUntil {
+            hud.pendingHideCompletionCount == 0
+        }
 
+        #expect(hideCompleted)
         #expect(hud.alpha == 1)
         #expect(hud.viewBackground != nil)
+        #expect(hud.toolbarHUD != nil)
         #expect(hud.toolbarHUD?.alpha == 1)
         #expect(hud.labelStatus?.text == "Second")
     }
