@@ -2245,6 +2245,11 @@
 
 /* Shown when SFSpeechRecognizer cannot run. */
 "voice_search.unavailable" = "Voice search is not available on this device.";
+/* Shown when the audio input hardware has no valid sample rate or channels. */
+"voice_search.audio_unavailable" = "Audio input is unavailable right now. Please try again.";
+
+/* Shown when an audio interruption or route change stops voice search. */
+"voice_search.audio_interrupted" = "Voice search was interrupted. Please try again.";
 
 /* Action on the agency action sheet that opens the agency's on-demand services */
 "agencies_controller.on_demand_services" = "On-demand services";
