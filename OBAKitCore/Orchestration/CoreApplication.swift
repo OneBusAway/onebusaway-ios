@@ -26,6 +26,9 @@ open class CoreApplication: NSObject,
     /// configuration values.
     private let config: CoreAppConfig
 
+    /// The configured app version string.
+    public var appVersion: String { config.appVersion }
+
     /// Shared user defaults
     @objc public let userDefaults: UserDefaults
 

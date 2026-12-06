@@ -58,6 +58,9 @@ targets:
         NSUserActivityTypes:
           - org.onebusaway.iphone.user_activity.stop
           - org.onebusaway.iphone.user_activity.trip
+        BGTaskSchedulerPermittedIdentifiers:
+          - org.onebusaway.iphone.background.refresh
+          - org.onebusaway.iphone.background.processing
         OBAKitConfig:
           AppDevelopersEmailAddress: iphone-app@onebusaway.org
           AppGroup: group.org.onebusaway.iphone

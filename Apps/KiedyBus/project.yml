@@ -47,6 +47,9 @@ targets:
         NSUserActivityTypes:
           - pl.kiedybus.iphone.user_activity.stop
           - pl.kiedybus.iphone.user_activity.trip
+        BGTaskSchedulerPermittedIdentifiers:
+          - pl.kiedybus.iphone.background.refresh
+          - pl.kiedybus.iphone.background.processing
         OBAKitConfig:
           AppDevelopersEmailAddress: info@goeuropa.eu
           AppGroup: group.pl.kiedybus.iphone
