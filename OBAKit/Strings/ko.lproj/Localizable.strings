@@ -2109,6 +2109,10 @@
 "voice_search.permission_denied" = "음성 검색에는 마이크 또는 음성 인식 접근 권한이 필요합니다.";
 /* Shown when SFSpeechRecognizer cannot run. */
 "voice_search.unavailable" = "이 기기에서는 음성 검색을 사용할 수 없습니다.";
+/* Shown when the audio input hardware has no valid sample rate or channels. */
+"voice_search.audio_unavailable" = "지금은 오디오 입력을 사용할 수 없습니다. 다시 시도해 주세요.";
+/* Shown when an audio interruption or route change stops voice search. */
+"voice_search.audio_interrupted" = "음성 검색이 중단되었습니다. 다시 시도해 주세요.";
 
 /* Action on the agency action sheet that opens the agency's on-demand services */
 "agencies_controller.on_demand_services" = "수요응답형 서비스";

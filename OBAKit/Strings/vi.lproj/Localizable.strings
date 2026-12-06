@@ -2109,6 +2109,10 @@
 "voice_search.permission_denied" = "Cần quyền truy cập micrô hoặc nhận dạng giọng nói để tìm kiếm bằng giọng nói.";
 /* Shown when SFSpeechRecognizer cannot run. */
 "voice_search.unavailable" = "Tìm kiếm bằng giọng nói không khả dụng trên thiết bị này.";
+/* Shown when the audio input hardware has no valid sample rate or channels. */
+"voice_search.audio_unavailable" = "Đầu vào âm thanh hiện không khả dụng. Vui lòng thử lại.";
+/* Shown when an audio interruption or route change stops voice search. */
+"voice_search.audio_interrupted" = "Tìm kiếm bằng giọng nói đã bị gián đoạn. Vui lòng thử lại.";
 
 /* Action on the agency action sheet that opens the agency's on-demand services */
 "agencies_controller.on_demand_services" = "Dịch vụ theo yêu cầu";

@@ -2109,6 +2109,10 @@
 "voice_search.permission_denied" = "Do wyszukiwania głosowego wymagany jest dostęp do mikrofonu lub rozpoznawania mowy.";
 /* Shown when SFSpeechRecognizer cannot run. */
 "voice_search.unavailable" = "Wyszukiwanie głosowe nie jest dostępne na tym urządzeniu.";
+/* Shown when the audio input hardware has no valid sample rate or channels. */
+"voice_search.audio_unavailable" = "Wejście audio jest obecnie niedostępne. Spróbuj ponownie.";
+/* Shown when an audio interruption or route change stops voice search. */
+"voice_search.audio_interrupted" = "Wyszukiwanie głosowe zostało przerwane. Spróbuj ponownie.";
 
 /* Action on the agency action sheet that opens the agency's on-demand services */
 "agencies_controller.on_demand_services" = "Usługi na żądanie";

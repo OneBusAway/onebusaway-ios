@@ -2109,6 +2109,10 @@
 "voice_search.permission_denied" = "Kailangan ang access sa microphone o speech recognition para sa voice search.";
 /* Shown when SFSpeechRecognizer cannot run. */
 "voice_search.unavailable" = "Hindi available ang voice search sa device na ito.";
+/* Shown when the audio input hardware has no valid sample rate or channels. */
+"voice_search.audio_unavailable" = "Hindi available ang audio input ngayon. Pakisubukan muli.";
+/* Shown when an audio interruption or route change stops voice search. */
+"voice_search.audio_interrupted" = "Naantala ang voice search. Pakisubukan muli.";
 
 /* Action on the agency action sheet that opens the agency's on-demand services */
 "agencies_controller.on_demand_services" = "Mga serbisyong on-demand";
