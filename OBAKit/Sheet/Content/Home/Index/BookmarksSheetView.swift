@@ -64,12 +64,12 @@ struct BookmarksSheetView: View {
     private static let minimumSpinnerDuration: Duration = .milliseconds(300)
 
     private let actions: BookmarkActions
-    private let feedback: DataLoadFeedbackGenerator
+    @StateObject private var feedback: DataLoadFeedbackGenerator
 
     init(application: Application) {
         self.application = application
         self.actions = BookmarkActions(application: application)
-        self.feedback = DataLoadFeedbackGenerator(application: application)
+        _feedback = StateObject(wrappedValue: DataLoadFeedbackGenerator(application: application))
         _viewModel = StateObject(wrappedValue: BookmarksViewModel(application: application))
     }
 
@@ -108,6 +108,8 @@ struct BookmarksSheetView: View {
             },
             liveActivitiesEnabled: { ActivityAuthorizationInfo().areActivitiesEnabled },
             refresh: {
+                feedback.prepare(.success)
+                feedback.prepare(.failed)
                 await viewModel.refreshAndWait()
                 // Haptic confirms the user-pull completed; the 30 s auto-refresh
                 // never routes through here, so the device doesn't buzz unprompted.

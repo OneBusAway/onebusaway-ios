@@ -394,6 +394,18 @@ class StopPageViewController: UIHostingController<StopPageRootView>,
     /// and an error buzz whenever a fetch fails. The SwiftUI layer owns no
     /// `Application`, so this stays here.
     private func bindArrivalsFeedback() {
+        viewModel.$isLoading
+            .filter { $0 }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                if firstLoad {
+                    dataLoadFeedbackGenerator.prepare(.success)
+                }
+                dataLoadFeedbackGenerator.prepare(.failed)
+            }
+            .store(in: &cancellables)
+
         viewModel.$stopArrivals
             .compactMap { $0 }
             .receive(on: DispatchQueue.main)

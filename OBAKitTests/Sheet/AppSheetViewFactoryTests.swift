@@ -121,6 +121,7 @@ final class AppSheetViewFactoryTests: OBATestCase {
 
         #expect(view.makePresenter().application === application)
         #expect(view.makeViewModel().stopID == "1_10914")
+        #expect(view.makeFeedback() !== view.makeFeedback())
         // The remaining dependencies are handed over already built, so they can
         // be compared directly.
         #expect(view.formatters === application.formatters)
