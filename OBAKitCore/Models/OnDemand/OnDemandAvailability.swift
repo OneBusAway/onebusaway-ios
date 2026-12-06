@@ -157,11 +157,11 @@ public struct OnDemandAvailability: Equatable, Sendable {
         // `usabilityTier` depends on `today`, so the agency-zone midnight
         // rollover always counts as a next change, even for a continuous
         // service with no other boundary ahead of it (ruling: spec §2.5).
-        let nextMidnight = evaluator.anchor(evaluator.adding(days: 1, to: today))
+        let nextMidnight = startOfDay(evaluator.adding(days: 1, to: today), evaluator: evaluator)
         // Each valid rule's cutoff is added here too: the booking resolution
         // drops all of them when another rule's booking rule is unresolved.
         let bookingCutoffs = bookable.map(\.cutoff)
-        let nextChange = ([runningUntil, nextRunStart, outcome.nextChangeInstant, nextMidnight] + bookingCutoffs)
+        let nextChange = ([runningUntil, nextRunStart, nextOpening, outcome.nextChangeInstant, nextMidnight] + bookingCutoffs)
             .compactMap { $0 }.filter { $0 > now }.min()
         // With nothing left to book, explain the service day running now
         // (yesterday's, after midnight) rather than today.
@@ -272,8 +272,10 @@ public struct OnDemandAvailability: Equatable, Sendable {
     }
 
     /// The earliest window start after `now` from `today − 1` through
-    /// `today + lookaheadDays`. Stops once a day's anchor is past the best
-    /// candidate: no later day can start earlier. `inclusive` widens "after"
+    /// `today + lookaheadDays`. Stops once the earliest possible start on `date`
+    /// (`min(anchor, startOfDay)`, since all-day rules start at wall-clock
+    /// midnight while timed rules start at or after `anchor`) is at or past the
+    /// best candidate: no later day can start earlier. `inclusive` widens "after"
     /// to "at or after", so a window starting exactly at `now` — e.g. an
     /// adjacent rule picking up right where the current one's cutoff left
     /// off — is not skipped.
@@ -281,7 +283,8 @@ public struct OnDemandAvailability: Equatable, Sendable {
         var best: Date?
         for offset in -1...lookaheadDays {
             let date = evaluator.adding(days: offset, to: today)
-            if let best, evaluator.anchor(date) >= best { break }
+            let earliestPossibleStart = min(evaluator.anchor(date), startOfDay(date, evaluator: evaluator))
+            if let best, earliestPossibleStart >= best { break }
             for window in windows(of: service, on: [date], evaluator: evaluator) where inclusive ? window.start >= now : window.start > now {
                 best = min(best ?? window.start, window.start)
             }
