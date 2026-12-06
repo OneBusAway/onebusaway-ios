@@ -80,7 +80,10 @@ final class TripActivityContentBuilderTests: OBATestCase {
         if let tripHeadsign {
             dict["tripHeadsign"] = tripHeadsign
         }
-        return try Fixtures.dictionaryToModel(type: ArrivalDeparture.self, dictionary: dict)
+        let data = try JSONSerialization.data(withJSONObject: dict)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        return try decoder.decode(ArrivalDeparture.self, from: data)
     }
 
     // MARK: - buildContentState(from:)
@@ -116,7 +119,8 @@ final class TripActivityContentBuilderTests: OBATestCase {
             predictedDate: referenceDate.addingTimeInterval(180),
             predicted: true,
             arrivalEnabled: false,
-            departureEnabled: true
+            departureEnabled: true,
+            stopSequence: 0
         )
         let earlyArrivalOnly = try makeArrivalDeparture(
             tripID: "trip_early_arrival",
@@ -124,7 +128,8 @@ final class TripActivityContentBuilderTests: OBATestCase {
             predictedDate: referenceDate.addingTimeInterval(-120),
             predicted: true,
             arrivalEnabled: true,
-            departureEnabled: false
+            departureEnabled: false,
+            stopSequence: 1
         )
         let scheduledOnly = try makeArrivalDeparture(
             tripID: "trip_scheduled",
@@ -132,7 +137,8 @@ final class TripActivityContentBuilderTests: OBATestCase {
             predictedDate: nil,
             predicted: false,
             arrivalEnabled: false,
-            departureEnabled: true
+            departureEnabled: true,
+            stopSequence: 0
         )
 
         let state = try #require(

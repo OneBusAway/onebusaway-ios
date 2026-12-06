@@ -9,6 +9,7 @@
 
 import CoreLocation
 import MapKit
+import SwiftProtobuf
 import Testing
 import UIKit
 @testable import OBAKit
@@ -77,17 +78,36 @@ final class NearbyStopsListViewControllerTests: OBATestCase {
     }
 
     private func makeAlert() throws -> AgencyAlert {
-        let data = Fixtures.loadData(file: "service_alerts_1_10020.json")
-        let response = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<[ServiceAlert]>.self, from: data)
-        let serviceAlert = try #require(response.entry.first)
-        return try AgencyAlert(serviceAlert: serviceAlert, regionID: 1)
+        let agencies = try Fixtures.loadRESTAPIPayload(
+            type: [AgencyWithCoverage].self,
+            fileName: "agencies_with_coverage.json"
+        )
+        let agency = try #require(agencies.first)
+
+        var entitySelector = TransitRealtime_EntitySelector()
+        entitySelector.agencyID = agency.agencyID
+
+        var titleTranslation = TransitRealtime_TranslatedString.Translation()
+        titleTranslation.language = "en"
+        titleTranslation.text = "Service Disruption"
+
+        var transitAlert = TransitRealtime_Alert()
+        transitAlert.severityLevel = .warning
+        transitAlert.informedEntity = [entitySelector]
+        transitAlert.headerText.translation = [titleTranslation]
+
+        var feedEntity = TransitRealtime_FeedEntity()
+        feedEntity.id = "nearby-stops-alert"
+        feedEntity.alert = transitAlert
+
+        return try AgencyAlert(feedEntity: feedEntity, agency: agency)
     }
 
     private func makeViewController(
         dataSource: MockDataSource,
         delegate: MockDelegate
     ) throws -> (NearbyStopsListViewController, UICollectionView, UIWindow) {
-        let vc = NearbyStopsListViewController(application: application)
+        let vc = NearbyStopsListViewController()
         vc.dataSource = dataSource
         vc.delegate = delegate
 
@@ -115,7 +135,7 @@ final class NearbyStopsListViewControllerTests: OBATestCase {
             window.rootViewController = nil
         }
 
-        vc.reloadData()
+        vc.updateList()
         collectionView.layoutIfNeeded()
         #expect(collectionView.numberOfSections == 0)
     }
@@ -133,7 +153,7 @@ final class NearbyStopsListViewControllerTests: OBATestCase {
             window.rootViewController = nil
         }
 
-        vc.reloadData()
+        vc.updateList()
         collectionView.layoutIfNeeded()
         #expect(collectionView.numberOfSections == 1)
         #expect(collectionView.numberOfItems(inSection: 0) == 3)
@@ -150,7 +170,7 @@ final class NearbyStopsListViewControllerTests: OBATestCase {
             window.rootViewController = nil
         }
 
-        vc.reloadData()
+        vc.updateList()
         collectionView.layoutIfNeeded()
         #expect(collectionView.numberOfSections == 2)
         #expect(collectionView.numberOfItems(inSection: 0) == 2)
@@ -169,7 +189,7 @@ final class NearbyStopsListViewControllerTests: OBATestCase {
             window.rootViewController = nil
         }
 
-        vc.reloadData()
+        vc.updateList()
         collectionView.layoutIfNeeded()
         vc.collectionView(collectionView, didSelectItemAt: IndexPath(item: 0, section: 0))
 
@@ -187,7 +207,7 @@ final class NearbyStopsListViewControllerTests: OBATestCase {
             window.rootViewController = nil
         }
 
-        vc.reloadData()
+        vc.updateList()
         collectionView.layoutIfNeeded()
         vc.collectionView(collectionView, didSelectItemAt: IndexPath(item: 1, section: 0))
 
@@ -207,7 +227,7 @@ final class NearbyStopsListViewControllerTests: OBATestCase {
             window.rootViewController = nil
         }
 
-        vc.reloadData()
+        vc.updateList()
         collectionView.layoutIfNeeded()
         vc.collectionView(collectionView, didSelectItemAt: IndexPath(item: 1, section: 0))
 
@@ -227,13 +247,13 @@ final class NearbyStopsListViewControllerTests: OBATestCase {
             window.rootViewController = nil
         }
 
-        vc.reloadData()
+        vc.updateList()
         collectionView.layoutIfNeeded()
 
-        let alertHeaderMenu = vc.collectionView(collectionView, contextMenuConfigurationForItemAt: IndexPath(item: 0, section: 0), point: .zero)
-        let alertRowMenu = vc.collectionView(collectionView, contextMenuConfigurationForItemAt: IndexPath(item: 1, section: 0), point: .zero)
-        let stopHeaderMenu = vc.collectionView(collectionView, contextMenuConfigurationForItemAt: IndexPath(item: 0, section: 1), point: .zero)
-        let stopRowMenu = vc.collectionView(collectionView, contextMenuConfigurationForItemAt: IndexPath(item: 1, section: 1), point: .zero)
+        let alertHeaderMenu = vc.collectionView(collectionView, contextMenuConfigurationForItemsAt: [IndexPath(item: 0, section: 0)], point: .zero)
+        let alertRowMenu = vc.collectionView(collectionView, contextMenuConfigurationForItemsAt: [IndexPath(item: 1, section: 0)], point: .zero)
+        let stopHeaderMenu = vc.collectionView(collectionView, contextMenuConfigurationForItemsAt: [IndexPath(item: 0, section: 1)], point: .zero)
+        let stopRowMenu = vc.collectionView(collectionView, contextMenuConfigurationForItemsAt: [IndexPath(item: 1, section: 1)], point: .zero)
 
         #expect(alertHeaderMenu == nil)
         #expect(alertRowMenu == nil)
