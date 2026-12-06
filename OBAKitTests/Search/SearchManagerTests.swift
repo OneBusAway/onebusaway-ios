@@ -185,8 +185,20 @@ final class SearchManagerTests: OBATestCase {
         #expect(application.mapRegionManager.searchResponse != nil)
     }
 
+    private func makeStop(id: String, code: String, name: String) throws -> Stop {
+        try Fixtures.dictionaryToModel(type: Stop.self, dictionary: [
+            "id": id,
+            "code": code,
+            "name": name,
+            "lat": 47.6062,
+            "lon": -122.3321,
+            "locationType": 0,
+            "routeIds": []
+        ])
+    }
+
     @Test @MainActor
-    func `Stop number search falls back to cached stop code prefix lookup when offline`() async throws {
+    func `Stop number search falls back to case-insensitive exact cached stop code match when offline`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.notConnectedToInternet)) { request in
             request.url?.path.contains("/api/where/stops-for-location.json") ?? false
@@ -194,18 +206,53 @@ final class SearchManagerTests: OBATestCase {
 
         let application = buildApplication(queue: queue, dataLoader: dataLoader)
         let region = try #require(application.currentRegion)
-        let stops = try Fixtures.loadSomeStops()
-        let targetStop = try #require(stops.first { $0.code.count >= 3 })
-        let prefix = String(targetStop.code.prefix(3))
-        application.stopCacheRepository?.saveStops(stops, regionId: region.regionIdentifier)
+        let exactStop = try makeStop(id: "1_123", code: "ab123", name: "Exact Stop")
+        let prefixExtensionStop = try makeStop(id: "1_1230", code: "ab1230", name: "Extension Stop")
+        application.stopCacheRepository?.saveStops([exactStop, prefixExtensionStop], regionId: region.regionIdentifier)
 
         let manager = SearchManager(application: application)
-        let response = try #require(await manager.fetchResults(for: SearchRequest(query: prefix, type: .stopNumber)))
+        let response = try #require(await manager.fetchResults(for: SearchRequest(query: "AB123", type: .stopNumber)))
 
         let returnedStops = response.results.compactMap { $0 as? Stop }
-        #expect(!returnedStops.isEmpty)
-        #expect(returnedStops.contains { $0.id == targetStop.id })
-        #expect(returnedStops.allSatisfy { $0.code.lowercased().hasPrefix(prefix.lowercased()) })
+        #expect(returnedStops.map(\.id) == [exactStop.id])
+    }
+
+    @Test @MainActor
+    func `Stop number search offline returns no results when only prefix extension is cached`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.notConnectedToInternet)) { request in
+            request.url?.path.contains("/api/where/stops-for-location.json") ?? false
+        })
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let region = try #require(application.currentRegion)
+        let extensionStop = try makeStop(id: "1_1234", code: "1234", name: "Extension Only")
+        application.stopCacheRepository?.saveStops([extensionStop], regionId: region.regionIdentifier)
+
+        let manager = SearchManager(application: application)
+
+        await #expect(throws: (any Error).self) {
+            _ = try await manager.fetchResults(for: SearchRequest(query: "123", type: .stopNumber))
+        }
+    }
+
+    @Test @MainActor
+    func `Stop number search rethrows server and decode errors without falling back to cache`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: "not json".data(using: .utf8)!) { request in
+            request.url?.path.contains("/api/where/stops-for-location.json") ?? false
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let region = try #require(application.currentRegion)
+        let exactStop = try makeStop(id: "1_123", code: "123", name: "Cached Stop")
+        application.stopCacheRepository?.saveStops([exactStop], regionId: region.regionIdentifier)
+
+        let manager = SearchManager(application: application)
+
+        await #expect(throws: (any Error).self) {
+            _ = try await manager.fetchResults(for: SearchRequest(query: "123", type: .stopNumber))
+        }
     }
 
     @Test @MainActor

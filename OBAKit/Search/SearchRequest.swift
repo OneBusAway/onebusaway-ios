@@ -177,7 +177,11 @@ public class SearchManager: NSObject {
                 if error is CancellationError || (error as? URLError)?.code == .cancelled {
                     throw error
                 }
-                let cachedStops = await cachedStops(matchingCodePrefix: request.query, regionId: region?.regionIdentifier)
+                let category = ErrorClassifier.category(for: error)
+                guard category == .offline || category == .timeout else {
+                    throw error
+                }
+                let cachedStops = await cachedStops(matchingCode: request.query, regionId: region?.regionIdentifier)
                 if !cachedStops.isEmpty {
                     return SearchResponse(request: request, results: cachedStops, boundingRegion: nil, error: nil)
                 }
@@ -185,14 +189,16 @@ public class SearchManager: NSObject {
             }
         }
 
-        let cachedStops = await cachedStops(matchingCodePrefix: request.query, regionId: region?.regionIdentifier)
+        let cachedStops = await cachedStops(matchingCode: request.query, regionId: region?.regionIdentifier)
         return cachedStops.isEmpty ? nil : SearchResponse(request: request, results: cachedStops, boundingRegion: nil, error: nil)
     }
 
-    private func cachedStops(matchingCodePrefix prefix: String, regionId: Int?) async -> [Stop] {
-        guard let regionId, let repository = application.stopCacheRepository else { return [] }
+    private func cachedStops(matchingCode query: String, regionId: Int?) async -> [Stop] {
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedQuery.isEmpty, let regionId, let repository = application.stopCacheRepository else { return [] }
         return await Task.detached(priority: .userInitiated) {
-            repository.stops(codePrefix: prefix, regionId: regionId)
+            repository.stops(codePrefix: trimmedQuery, regionId: regionId)
+                .filter { $0.code.caseInsensitiveCompare(trimmedQuery) == .orderedSame }
         }.value
     }
 

@@ -120,6 +120,10 @@ class SearchInteractor: NSObject {
     private let debounceInterval: TimeInterval = 0.35
 
     private var cachedPlacemarks: [MKMapItem] = []
+    private var cachedStopSuggestions: [Stop] = []
+    private var cachedStopSuggestionsQuery: String = ""
+    private var cachedStopSuggestionsRegionID: Int?
+    private var cachedStopLookupTask: Task<Void, Never>?
 
     private(set) var sections: [SearchListSection] = []
 
@@ -137,6 +141,7 @@ class SearchInteractor: NSObject {
     isolated deinit {
         debounceTimer?.invalidate()
         localSearch?.cancel()
+        cachedStopLookupTask?.cancel()
     }
 
     func searchModeObjects(text: String?, scope: SearchScope = .all) {
@@ -151,6 +156,7 @@ class SearchInteractor: NSObject {
         }
 
         if lastQuery.isEmpty {
+            cancelPendingCachedStopLookup()
             self.sections = emptyQuerySections(for: scope)
             return
         }
@@ -162,7 +168,10 @@ class SearchInteractor: NSObject {
         if scope.includesStops {
             newSections.append(buildRecentStopsSection(searchText: lastQuery))
             newSections.append(buildBookmarksSection(searchText: lastQuery))
-            newSections.append(buildCachedStopsSection(searchText: lastQuery))
+            scheduleCachedStopsLookupIfNeeded(searchText: lastQuery)
+            newSections.append(buildCachedStopsSection())
+        } else {
+            cancelPendingCachedStopLookup()
         }
 
         if scope.includesPlaces, let mapRect = application.mapRegionManager.lastVisibleMapRect {
@@ -251,21 +260,64 @@ class SearchInteractor: NSObject {
     // MARK: - Cached Stops
 
     private static let maxCachedStopSuggestions = 20
+    private static let minCachedStopSuggestionLength = 2
 
-    private func buildCachedStopsSection(searchText: String) -> SearchListSection? {
+    private func cancelPendingCachedStopLookup() {
+        cachedStopLookupTask?.cancel()
+        cachedStopLookupTask = nil
+        cachedStopSuggestions = []
+        cachedStopSuggestionsQuery = ""
+        cachedStopSuggestionsRegionID = nil
+    }
+
+    private func scheduleCachedStopsLookupIfNeeded(searchText: String) {
         guard
+            searchText.count >= Self.minCachedStopSuggestionLength,
             let regionID = application.currentRegion?.regionIdentifier,
             let stopCache = application.stopCacheRepository
         else {
-            return nil
+            cancelPendingCachedStopLookup()
+            return
         }
 
-        let matchingStops = stopCache.stops(
-            codePrefix: searchText,
-            regionId: regionID,
-            limit: Self.maxCachedStopSuggestions
-        )
-        let rows = matchingStops.map { stop in
+        if cachedStopSuggestionsQuery == searchText, cachedStopSuggestionsRegionID == regionID {
+            return
+        }
+
+        cachedStopLookupTask?.cancel()
+        cachedStopSuggestions = []
+        cachedStopSuggestionsQuery = ""
+        cachedStopSuggestionsRegionID = nil
+
+        let limit = Self.maxCachedStopSuggestions
+        cachedStopLookupTask = Task { [weak self] in
+            let matchingStops = await Task.detached(priority: .userInitiated) {
+                stopCache.stops(
+                    codePrefix: searchText,
+                    regionId: regionID,
+                    limit: limit
+                )
+            }.value
+
+            guard !Task.isCancelled, let self else { return }
+            guard
+                self.lastQuery == searchText,
+                self.lastScope.includesStops,
+                self.application.currentRegion?.regionIdentifier == regionID
+            else {
+                return
+            }
+
+            self.cachedStopSuggestions = matchingStops
+            self.cachedStopSuggestionsQuery = searchText
+            self.cachedStopSuggestionsRegionID = regionID
+            self.cachedStopLookupTask = nil
+            self.searchModeObjects(text: self.lastQuery, scope: self.lastScope)
+        }
+    }
+
+    private func buildCachedStopsSection() -> SearchListSection? {
+        let rows = cachedStopSuggestions.map { stop in
             SearchListRow.stop(stop, application: application, kind: .searchResult(id: stop.id)) { [weak self] in
                 guard let self else { return }
                 self.delegate?.searchInteractor(self, showStop: stop)
