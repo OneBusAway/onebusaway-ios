@@ -656,5 +656,145 @@ struct OBAListViewItemTests {
         let listView = OBAListView()
         cell.willDisplayCell(in: listView)
     }
+
+    // MARK: - OBAListView Deallocation Safety
+
+    /// Tests that layout, swipe-action, separator, and section-snapshot providers
+    /// safely fall back to nil/defaults instead of trapping if invoked after OBAListView deallocates.
+    @Test func testProvidersReturnSafeDefaultsAfterListViewDeallocation() throws {
+        final class MockDataSource: OBAListViewDataSource {
+            let section: OBAListViewSection
+
+            init(section: OBAListViewSection) {
+                self.section = section
+            }
+
+            func items(for listView: OBAListView) -> [OBAListViewSection] {
+                [section]
+            }
+        }
+
+        final class MockCollapsibleDelegate: OBAListViewCollapsibleSectionsDelegate {
+            var collapsedSections: Set<String> = []
+            var selectionFeedbackGenerator: UISelectionFeedbackGenerator?
+            var didTapCount = 0
+
+            func canCollapseSection(_ listView: OBAListView, section: OBAListViewSection) -> Bool {
+                true
+            }
+
+            func didTap(_ listView: OBAListView, section: OBAListViewSection) {
+                didTapCount += 1
+            }
+        }
+
+        final class DummyCollectionDataSource: NSObject, UICollectionViewDataSource {
+            func numberOfSections(in collectionView: UICollectionView) -> Int { 1 }
+            func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { 1 }
+            func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+                collectionView.dequeueReusableCell(withReuseIdentifier: "cell", for: indexPath)
+            }
+        }
+
+        // Capture a genuine UIKit NSCollectionLayoutEnvironment from a compositional layout pass.
+        var capturedEnvironment: NSCollectionLayoutEnvironment?
+        let probeLayout = UICollectionViewCompositionalLayout { _, environment in
+            capturedEnvironment = environment
+            return NSCollectionLayoutSection.list(
+                using: UICollectionLayoutListConfiguration(appearance: .plain),
+                layoutEnvironment: environment
+            )
+        }
+        let probeDataSource = DummyCollectionDataSource()
+        let probeCollectionView = UICollectionView(
+            frame: CGRect(x: 0, y: 0, width: 320, height: 480),
+            collectionViewLayout: probeLayout
+        )
+        probeCollectionView.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "cell")
+        probeCollectionView.dataSource = probeDataSource
+        probeCollectionView.layoutIfNeeded()
+        let layoutEnvironment = try #require(capturedEnvironment)
+
+        let leadingAction = OBAListViewContextualAction<MockListItem>(
+            style: .normal,
+            title: "Pin",
+            handler: { _ in }
+        )
+        let trailingAction = OBAListViewContextualAction<MockListItem>(
+            style: .normal,
+            title: "Share",
+            handler: { _ in }
+        )
+        let item = MockListItem(
+            id: "row_1",
+            title: "Row 1",
+            onDeleteAction: { _ in },
+            leadingContextualActions: [leadingAction],
+            trailingContextualActions: [trailingAction],
+            separatorConfiguration: .hidden()
+        )
+        let section = OBAListViewSection(id: "sec_1", title: "Section 1", contents: [item])
+        let dataSource = MockDataSource(section: section)
+        let collapsibleDelegate = MockCollapsibleDelegate()
+
+        weak var weakListView: OBAListView?
+
+        let itemIndexPath = IndexPath(item: 1, section: 0)
+        let headerItem = AnyOBAListViewItem(OBAListViewHeader(id: "sec_1", title: "Section 1", isCollapsible: true))
+
+        let (capturedConfig, capturedSectionProvider, capturedCellProvider, capturedHandlers) = try autoreleasepool {
+            let listView = OBAListView()
+            weakListView = listView
+            listView.obaDataSource = dataSource
+            listView.collapsibleSectionsDelegate = collapsibleDelegate
+            listView.applyData(animated: false)
+
+            let config = listView.listConfiguration(for: section)
+            let sectionProvider = listView.makeSectionProvider()
+            let cellProvider = listView.makeCellProvider()
+            let handlers = listView.makeSectionSnapshotHandlers()
+
+            // Verify providers return live values while OBAListView is alive.
+            let liveLeading = try #require(config.leadingSwipeActionsConfigurationProvider?(itemIndexPath))
+            #expect(liveLeading.actions.count == 1)
+
+            let liveTrailing = try #require(config.trailingSwipeActionsConfigurationProvider?(itemIndexPath))
+            #expect(liveTrailing.actions.count == 2)
+
+            let baseSeparator = UIListSeparatorConfiguration(listAppearance: .insetGrouped)
+            let liveSeparator = config.itemSeparatorHandler?(itemIndexPath, baseSeparator)
+            #expect(liveSeparator?.bottomSeparatorVisibility == .hidden)
+
+            #expect(sectionProvider(0, layoutEnvironment) != nil)
+            #expect(cellProvider(listView, itemIndexPath, item.typeErased) != nil)
+
+            #expect(handlers.shouldCollapseItem?(headerItem) == true)
+            #expect(handlers.shouldExpandItem?(headerItem) == true)
+
+            return (config, sectionProvider, cellProvider, handlers)
+        }
+
+        #expect(weakListView == nil)
+
+        // Swipe action providers must return nil instead of trapping on [unowned self].
+        #expect(capturedConfig.leadingSwipeActionsConfigurationProvider?(itemIndexPath) == nil)
+        #expect(capturedConfig.trailingSwipeActionsConfigurationProvider?(itemIndexPath) == nil)
+
+        // Item separator handler must return the input configuration unchanged.
+        let fallbackSeparator = UIListSeparatorConfiguration(listAppearance: .insetGrouped)
+        #expect(capturedConfig.itemSeparatorHandler?(itemIndexPath, fallbackSeparator) == fallbackSeparator)
+
+        // Layout section provider and diffable dataSource cell provider must return nil safely.
+        #expect(capturedSectionProvider(0, layoutEnvironment) == nil)
+        let dummyCollectionView = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewFlowLayout())
+        #expect(capturedCellProvider(dummyCollectionView, itemIndexPath, item.typeErased) == nil)
+
+        // Section snapshot handlers must safely fall back after deallocation.
+        #expect(capturedHandlers.shouldCollapseItem?(headerItem) == false)
+        #expect(capturedHandlers.shouldExpandItem?(headerItem) == false)
+        capturedHandlers.willCollapseItem?(headerItem)
+        capturedHandlers.willExpandItem?(headerItem)
+        #expect(collapsibleDelegate.didTapCount == 0)
+    }
 }
 
