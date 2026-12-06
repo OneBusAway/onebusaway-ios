@@ -592,6 +592,78 @@ final class OnDemandAvailabilityTests: OBATestCase {
         #expect(outcome.nextChangeInstant == instant("2026-03-11T00:00:00Z"))
     }
 
+    /// A no-booking-rule service whose operating window has ended on its final
+    /// active calendar day has nothing left to book: `bookingResolution` must
+    /// report `.closed`, not `.noNoticeRequired` (`#2183`).
+    @Test func `Booking resolution is closed after a no-booking-rule service's final window ends`() throws {
+        let service = try alexandria { json in
+            self.rewriteRules(&json) { rule in
+                rule["pickupBookingRuleId"] = NSNull()
+                rule["dropOffBookingRuleId"] = NSNull()
+                rule["startPickupTime"] = "09:00:00"
+                rule["endPickupTime"] = "17:00:00"
+            }
+            self.rewriteReferences(&json, "calendars") { calendar in
+                calendar["endDate"] = "2026-03-10"
+            }
+        }
+
+        // Tuesday 18:00 PDT (2026-03-11T01:00:00Z): 1 hour after final day's 17:00 end.
+        let result = availability(service, at: instant("2026-03-11T01:00:00Z"))
+        #expect(!result.runningNow)
+        #expect(result.nextBookableServiceDate == nil)
+        #expect(result.bookingResolution == .closed)
+    }
+
+    /// When a no-booking-rule rule's final window for today has already ended,
+    /// `OnDemandBookingResolution` must skip that ended date so another rule's
+    /// upcoming booking deadline is not hidden behind `.noNoticeRequired` (`#2183`).
+    @Test func `Booking resolution skips an ended no-booking-rule window so a later booking rule surfaces`() throws {
+        let service = try alexandria { json in
+            var body = json["data"] as! [String: Any]
+            var entry = body["entry"] as! [String: Any]
+            var rules = entry["rules"] as! [[String: Any]]
+            // Mon-Sat rule: no booking rule, 09:00-17:00, ends on 2026-03-10.
+            rules[0]["pickupBookingRuleId"] = NSNull()
+            rules[0]["dropOffBookingRuleId"] = NSNull()
+            rules[0]["startPickupTime"] = "09:00:00"
+            rules[0]["endPickupTime"] = "17:00:00"
+            entry["rules"] = rules
+            body["entry"] = entry
+            json["data"] = body
+            self.rewriteReferences(&json, "calendars") { calendar in
+                if calendar["id"] as? String == "5088_c_71675_b_85952_d_63" {
+                    calendar["endDate"] = "2026-03-10"
+                }
+            }
+        }
+
+        // Tuesday 18:00 PDT: Mon-Sat rule ended at 17:00; Sunday's advance rule (2026-03-15)
+        // has cutoff Saturday 2026-03-14 17:00 PDT (2026-03-15T00:00:00Z).
+        let result = availability(service, at: instant("2026-03-11T01:00:00Z"))
+        let sunday = ServiceDate(year: 2026, month: 3, day: 15)
+        let sundayCutoff = instant("2026-03-15T00:00:00Z")
+        #expect(result.nextBookableServiceDate == sunday)
+        #expect(result.bookingResolution == .bookBy(cutoff: sundayCutoff, travelDate: sunday))
+    }
+
+    /// Positive control: after today's no-booking-rule window closes, a service
+    /// that still runs tomorrow keeps `.noNoticeRequired` for tomorrow.
+    @Test func `Booking resolution stays noNoticeRequired when a no-booking-rule service runs tomorrow`() throws {
+        let service = try alexandria { json in
+            self.rewriteRules(&json) { rule in
+                rule["pickupBookingRuleId"] = NSNull()
+                rule["dropOffBookingRuleId"] = NSNull()
+                rule["startPickupTime"] = "09:00:00"
+                rule["endPickupTime"] = "17:00:00"
+            }
+        }
+
+        let result = availability(service, at: instant("2026-03-11T01:00:00Z"))
+        #expect(result.nextBookableServiceDate == ServiceDate(year: 2026, month: 3, day: 11))
+        #expect(result.bookingResolution == .noNoticeRequired)
+    }
+
     @Test func `Relative date time reads tomorrow for the next day`() {
         let text = OnDemandServiceSummary.formattedRelativeDateTime(
             instant("2026-03-11T11:20:00Z"),
