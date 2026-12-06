@@ -24,6 +24,10 @@ public class SearchResultsController: UIViewController, AppContext, OBAListViewD
     private let listView = OBAListView()
     private let titleView = StackedTitleView.autolayoutNew()
     private var cancellables = Set<AnyCancellable>()
+    private var loadingVehicleID: String?
+    private var failedVehicleID: String?
+    private var vehicleError: Error?
+    private(set) var activeVehicleTask: Task<Void, Never>?
 
     public init(searchResponse: SearchResponse, application: Application, delegate: ModalDelegate?) {
         self.viewModel = SearchViewModel(searchResponse: searchResponse, application: application)
@@ -74,6 +78,24 @@ public class SearchResultsController: UIViewController, AppContext, OBAListViewD
                 Task { await self.application.displayError(error) }
             }
             .store(in: &cancellables)
+
+        // `@Published` fires from `willSet`, so reading `viewModel.failedVehicleID` inside
+        // `sink` would see the previous value. Capture the emitted values directly and
+        // reload the list so loading, failed, and retry states render inline on the row.
+        Publishers.CombineLatest3(
+            viewModel.$loadingVehicleID,
+            viewModel.$failedVehicleID,
+            viewModel.$vehicleError
+        )
+        .dropFirst()
+        .sink { [weak self] loadingVehicleID, failedVehicleID, vehicleError in
+            guard let self else { return }
+            self.loadingVehicleID = loadingVehicleID
+            self.failedVehicleID = failedVehicleID
+            self.vehicleError = vehicleError
+            self.listView.applyData(animated: false)
+        }
+        .store(in: &cancellables)
     }
 
     override public func viewWillAppear(_ animated: Bool) {
@@ -110,10 +132,45 @@ public class SearchResultsController: UIViewController, AppContext, OBAListViewD
 
     private func row(for agencyVehicle: AgencyVehicle) -> AnyOBAListViewItem? {
         guard let vehicleID = agencyVehicle.vehicleID, application.apiService != nil else { return nil }
-        return OBAListRowView.SubtitleViewModel(title: vehicleID, subtitle: agencyVehicle.agencyName, accessoryType: .none) { [weak self] _ in
-            guard let self else { return }
-            Task(priority: .userInitiated) { await self.viewModel.selectVehicle(vehicleID: vehicleID) }
-        }.typeErased
+
+        let isLoading = loadingVehicleID == vehicleID
+        let subtitle: String?
+        let image: UIImage?
+
+        if isLoading {
+            subtitle = Strings.loading
+            image = nil
+        } else if failedVehicleID == vehicleID {
+            let retryText = OBALoc(
+                "search_controller.placemarks.error_retry",
+                value: "Tap to retry",
+                comment: "Subtitle on search error row prompting the user to retry."
+            )
+            if let errorMessage = vehicleError?.localizedDescription {
+                subtitle = "\(errorMessage) · \(retryText)"
+            } else {
+                subtitle = retryText
+            }
+            image = UIImage(systemName: "arrow.clockwise")
+        } else {
+            subtitle = agencyVehicle.agencyName
+            image = nil
+        }
+
+        let onSelectAction: OBAListViewAction<OBAListRowView.SubtitleViewModel>? = isLoading ? nil : { [weak self] _ in
+            guard let self, self.loadingVehicleID == nil else { return }
+            self.activeVehicleTask = Task(priority: .userInitiated) { [weak self] in
+                await self?.viewModel.selectVehicle(vehicleID: vehicleID)
+            }
+        }
+
+        return OBAListRowView.SubtitleViewModel(
+            image: image,
+            title: vehicleID,
+            subtitle: subtitle,
+            accessoryType: .none,
+            onSelectAction: onSelectAction
+        ).typeErased
     }
 
     private func listViewItem(for item: Any) -> AnyOBAListViewItem? {
@@ -140,6 +197,32 @@ public class SearchResultsController: UIViewController, AppContext, OBAListViewD
     // MARK: - OBAListView
     public func items(for listView: OBAListView) -> [OBAListViewSection] {
         let rows = viewModel.results.compactMap { listViewItem(for: $0) }
+        guard !rows.isEmpty else { return [] }
         return [OBAListViewSection(id: "results", contents: rows)]
+    }
+
+    public func emptyData(for listView: OBAListView) -> OBAListView.EmptyData? {
+        let trimmedQuery = viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title: String
+        if trimmedQuery.isEmpty {
+            title = OBALoc(
+                "search_controller.placemarks.no_results",
+                value: "No results found",
+                comment: "No results message for placemark search"
+            )
+        } else {
+            let format = OBALoc(
+                "search_results_controller.empty_set.title_fmt",
+                value: "No results found for '%@'",
+                comment: "Title shown when a search query returns no results. %@ is the search query."
+            )
+            title = String(format: format, trimmedQuery)
+        }
+
+        return .standard(.init(
+            title: title,
+            body: nil,
+            image: UIImage(systemName: "magnifyingglass")
+        ))
     }
 }

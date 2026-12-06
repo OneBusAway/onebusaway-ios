@@ -26,6 +26,7 @@ final class SearchViewModel: ObservableObject {
 
     let subtitle: String
     let results: [Any]
+    var query: String { searchResponse.request.query }
 
     private let searchResponse: SearchResponse
     private let apiService: RESTAPIService?

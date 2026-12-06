@@ -1128,6 +1128,9 @@
 /* Quick search prefix for Vehicle. */
 "search_interactor.quick_search.vehicle_prefix" = "المركبة:";
 
+/* Title shown when a search query returns no results. %@ is the search query. */
+"search_results_controller.empty_set.title_fmt" = "لم يتم العثور على نتائج لـ '%@'";
+
 /* Error shown when vehicle search is attempted with no API service configured (e.g. no region selected). */
 "search_results_controller.no_api_service_error" = "لا تتوفر خدمة بيانات نقل. يُرجى اختيار منطقة من الإعدادات.";
 
