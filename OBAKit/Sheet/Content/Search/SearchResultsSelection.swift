@@ -29,6 +29,7 @@ final class SearchResultsSelection: ObservableObject {
     @Published private(set) var failedResult: Any?
 
     private let router: SearchResultRouter
+    private var selectionGeneration: UInt64 = 0
 
     init(router: SearchResultRouter) {
         self.router = router
@@ -47,6 +48,11 @@ final class SearchResultsSelection: ObservableObject {
     /// binding write that `dismiss()` triggers. `popToRoot()` clears both
     /// deterministically in one step.
     func select(_ result: Any, coordinator: SheetCoordinator<AppSheetRoute>) async {
+        guard !Task.isCancelled else { return }
+
+        selectionGeneration &+= 1
+        let generation = selectionGeneration
+
         error = nil
         failedResult = nil
 
@@ -55,7 +61,9 @@ final class SearchResultsSelection: ObservableObject {
         let stackAtTap = coordinator.allRoutes
 
         let resolved = await router.resolve(result: result)
-        guard !Task.isCancelled, coordinator.allRoutes == stackAtTap else { return }
+        guard !Task.isCancelled,
+              selectionGeneration == generation,
+              coordinator.allRoutes == stackAtTap else { return }
 
         guard let resolved else {
             // `router.lastError` is nil only for a result type `resolve` doesn't

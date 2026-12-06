@@ -146,6 +146,9 @@ final class SearchResultRouter {
         do {
             return .route(try await apiService.getStopsForRoute(routeID: route.id).entry)
         } catch {
+            if Task.isCancelled {
+                return nil
+            }
             Logger.error("SearchResultRouter: failed to load stops for route \(route.id): \(error)")
             lastError = error
             return nil
