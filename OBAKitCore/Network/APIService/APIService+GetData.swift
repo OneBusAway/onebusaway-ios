@@ -153,7 +153,7 @@ extension APIService {
     }
 
     /// Convenience. Also records the response's `ServerClockSample`.
-    nonisolated func getData<T: Decodable>(
+    nonisolated func getData<T: Decodable & Sendable>(
         for url: URL,
         decodeRESTAPIResponseAs decodeType: T.Type,
         using decoder: DataDecoder,
@@ -161,13 +161,12 @@ extension APIService {
         timeoutPolicy: RequestTimeoutPolicy = .interactive
     ) async throws -> RESTAPIResponse<T> {
         let (decoded, response) = try await getDataAndResponse(for: url, decodeAs: RESTAPIResponse<T>.self, using: decoder, cachePolicy: cachePolicy, timeoutPolicy: timeoutPolicy)
-        stampServerClock(on: decoded, from: response)
-        return decoded
+        return stampServerClock(on: decoded, from: response)
     }
 
     /// `getData(for:decodeRESTAPIResponseAs:...)`, also returning the response
     /// body as received, for a caller that keeps it to decode again later.
-    nonisolated func getDataKeepingBody<T: Decodable>(
+    nonisolated func getDataKeepingBody<T: Decodable & Sendable>(
         for url: URL,
         decodeRESTAPIResponseAs decodeType: T.Type,
         using decoder: DataDecoder,
@@ -175,18 +174,18 @@ extension APIService {
     ) async throws -> (RESTAPIResponse<T>, Data) {
         let (data, response) = try await self.getData(for: url, cachePolicy: cachePolicy)
         let decoded = try decode(RESTAPIResponse<T>.self, from: data, response: response, url: url, using: decoder)
-        stampServerClock(on: decoded, from: response)
-        return (decoded, data)
+        return (stampServerClock(on: decoded, from: response), data)
     }
 
-    /// Records `response`'s `ServerClockSample`: its `currentTime` against the
-    /// device clock, adjusted by the HTTP `Age` header.
-    nonisolated func stampServerClock(on response: CoreRESTAPIResponse, from http: HTTPURLResponse) {
-        response.serverClock = ServerClockSample(
+    /// Returns a copy of `response` stamped with its `ServerClockSample`: its
+    /// `currentTime` against the device clock, adjusted by the HTTP `Age` header.
+    nonisolated func stampServerClock<Response: ServerClockStampable>(on response: Response, from http: HTTPURLResponse) -> Response {
+        let sample = ServerClockSample(
             currentTime: response.currentTime,
             age: http.value(forHTTPHeaderField: "Age"),
             receivedAt: Date()
         )
+        return response.withServerClock(sample)
     }
 
     nonisolated func errorLooksLikeCaptivePortal(_ error: NSError) -> Bool {

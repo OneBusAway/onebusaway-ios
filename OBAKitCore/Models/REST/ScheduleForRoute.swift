@@ -11,11 +11,14 @@ import Foundation
 
 // swiftlint:disable nesting
 
+// @unchecked Sendable per the HasReferences concurrency contract (see References.swift):
+// mutation is confined to decode + loadReferences, before the instance is shared.
+
 /// Retrieves a full schedule for a route for a particular day.
 ///
 /// The schedule includes arrival/departure times for all stops along the route,
 /// organized by direction of travel and trip.
-public class ScheduleForRoute: NSObject, Identifiable, Decodable, HasReferences {
+public final class ScheduleForRoute: NSObject, Identifiable, Decodable, HasReferences, @unchecked Sendable {
     public var id: String {
         return routeID
     }
@@ -69,7 +72,7 @@ public class ScheduleForRoute: NSObject, Identifiable, Decodable, HasReferences 
     // MARK: - Nested Types
 
     /// A grouping of stops and trips for a particular direction
-    public class StopTripGrouping: NSObject, Decodable, HasReferences {
+    public final class StopTripGrouping: NSObject, Decodable, HasReferences, @unchecked Sendable {
         /// The direction ID (e.g., "0" or "1")
         public let directionID: String
 
@@ -116,7 +119,7 @@ public class ScheduleForRoute: NSObject, Identifiable, Decodable, HasReferences 
     }
 
     /// A single trip with its stop times
-    public class TripWithStopTimes: NSObject, Decodable {
+    public final class TripWithStopTimes: NSObject, Decodable, @unchecked Sendable {
         /// The trip ID
         public let tripID: String
 
@@ -137,7 +140,7 @@ public class ScheduleForRoute: NSObject, Identifiable, Decodable, HasReferences 
     }
 
     /// A single stop time entry in the route schedule
-    public class RouteScheduleStopTime: NSObject, Decodable {
+    public final class RouteScheduleStopTime: NSObject, Decodable, @unchecked Sendable {
         /// The stop ID
         public let stopID: String
 

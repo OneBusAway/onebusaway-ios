@@ -72,7 +72,7 @@ class Fixtures {
         return try JSONSerialization.data(withJSONObject: json)
     }
 
-    class func loadRESTAPIPayload<T>(type: T.Type, fileName: String) throws -> T where T: Decodable {
+    class func loadRESTAPIPayload<T>(type: T.Type, fileName: String) throws -> T where T: Decodable & Sendable {
         let data = loadData(file: fileName)
         let apiResponse = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<T>.self, from: data)
         return apiResponse.list

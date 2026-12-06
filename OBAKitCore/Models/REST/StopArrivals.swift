@@ -9,7 +9,9 @@
 
 import Foundation
 
-public class StopArrivals: NSObject, Identifiable, Decodable, HasReferences {
+// @unchecked Sendable per the HasReferences concurrency contract (see References.swift):
+// mutation is confined to decode + loadReferences, before the instance is shared.
+public final class StopArrivals: NSObject, Identifiable, Decodable, HasReferences, @unchecked Sendable {
     public var id: String {
         return self.stopID
     }

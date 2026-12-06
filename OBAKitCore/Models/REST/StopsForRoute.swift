@@ -12,6 +12,9 @@ import MapKit
 
 // swiftlint:disable nesting
 
+// @unchecked Sendable per the HasReferences concurrency contract (see References.swift):
+// mutation is confined to decode + loadReferences, before the instance is shared.
+
 /// Retrieve the set of stops serving a particular route, including groups by direction of travel.
 ///
 /// The stops-for-route method first and foremost provides a method for retrieving the set of stops
@@ -19,7 +22,7 @@ import MapKit
 /// “stop groupings” that are used to group the stops into useful collections. Currently, the main
 /// grouping provided organizes the set of stops by direction of travel for the route. Finally,
 /// this method also returns a set of polylines that can be used to draw the path traveled by the route.
-public class StopsForRoute: NSObject, Identifiable, Decodable, HasReferences {
+public final class StopsForRoute: NSObject, Identifiable, Decodable, HasReferences, @unchecked Sendable {
     public var id: String {
         return routeID
     }
@@ -28,15 +31,8 @@ public class StopsForRoute: NSObject, Identifiable, Decodable, HasReferences {
     public private(set) var route: Route!
 
     public let rawPolylines: [String]
-    public lazy var polylines: [MKPolyline] = rawPolylines.compactMap { Polyline(encodedPolyline: $0).mkPolyline }
-
-    public lazy var mapRect: MKMapRect = {
-        var bounds = MKMapRect.null
-        for p in polylines {
-            bounds = bounds.union(p.boundingMapRect)
-        }
-        return bounds
-    }()
+    public let polylines: [MKPolyline]
+    public let mapRect: MKMapRect
 
     let stopIDs: [String]
     public private(set) var stops: [Stop]!
@@ -56,7 +52,11 @@ public class StopsForRoute: NSObject, Identifiable, Decodable, HasReferences {
         let container = try decoder.container(keyedBy: CodingKeys.self)
 
         routeID = try container.decode(String.self, forKey: .routeID)
-        rawPolylines = try container.decode([PolylineEntity].self, forKey: .rawPolylines).compactMap { $0.points }
+        let decodedPolylines = try container.decode([PolylineEntity].self, forKey: .rawPolylines).compactMap { $0.points }
+        rawPolylines = decodedPolylines
+        let builtPolylines = decodedPolylines.compactMap { Polyline(encodedPolyline: $0).mkPolyline }
+        polylines = builtPolylines
+        mapRect = builtPolylines.reduce(MKMapRect.null) { $0.union($1.boundingMapRect) }
         stopIDs = try container.decode([String].self, forKey: .stopIDs)
         stopGroupings = try container.decode([StopGrouping].self, forKey: .stopGroupings)
     }
@@ -78,7 +78,7 @@ public class StopsForRoute: NSObject, Identifiable, Decodable, HasReferences {
 
     // MARK: - StopGrouping
 
-    public class StopGrouping: NSObject, Decodable, HasReferences {
+    public final class StopGrouping: NSObject, Decodable, HasReferences, @unchecked Sendable {
         public let ordered: Bool
         public let groupingType: String
         public let stopGroups: [StopGroup]
@@ -106,7 +106,7 @@ public class StopsForRoute: NSObject, Identifiable, Decodable, HasReferences {
 
     // MARK: - StopGroup
 
-    public class StopGroup: NSObject, Decodable, HasReferences {
+    public final class StopGroup: NSObject, Decodable, HasReferences, @unchecked Sendable {
         public let id: String
         public let name: String
         public let groupingType: String
