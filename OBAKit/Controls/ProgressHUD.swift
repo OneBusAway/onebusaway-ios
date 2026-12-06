@@ -239,16 +239,19 @@ public extension ProgressHUD {
 //-------------------------------------------------------------------------------------------------------------------------------------------------
 public class ProgressHUD: UIView {
 
-	private var viewBackground: UIView?
-	private var toolbarHUD: UIToolbar?
-	private var labelStatus: UILabel?
+	private(set) var viewBackground: UIView?
+	private(set) var toolbarHUD: UIToolbar?
+	private(set) var labelStatus: UILabel?
 
-	private var viewProgress: ProgressView?
-	private var viewAnimation: UIView?
-	private var viewAnimatedIcon: UIView?
-	private var staticImageView: UIImageView?
+	private(set) var viewProgress: HUDProgressView?
+	private(set) var viewAnimation: UIView?
+	private(set) var viewAnimatedIcon: UIView?
+	private(set) var staticImageView: UIImageView?
 
 	private var timer: Timer?
+	private var hudToken: UInt64 = 0
+	private var isHiding = false
+	private(set) var pendingHideCompletionCount = 0
 
 	private var animationType	= AnimationType.systemActivityIndicator
 
@@ -276,7 +279,7 @@ public class ProgressHUD: UIView {
 	} ()
 
 	//---------------------------------------------------------------------------------------------------------------------------------------------
-	convenience private init() {
+	convenience init() {
 
 		// Sized to the window it joins in `setupBackground`, not to a screen: on iPad
 		// and iPhone Duo the window can be any size.
@@ -298,7 +301,7 @@ public class ProgressHUD: UIView {
 
 	// MARK: -
 	//---------------------------------------------------------------------------------------------------------------------------------------------
-	private func setup(status: String? = nil, progress: CGFloat? = nil, animatedIcon: AnimatedIcon? = nil, staticImage: UIImage? = nil, hide: Bool, interaction: Bool) {
+	func setup(status: String? = nil, progress: CGFloat? = nil, animatedIcon: AnimatedIcon? = nil, staticImage: UIImage? = nil, hide: Bool, interaction: Bool) {
 
 		setupNotifications()
 		setupBackground(interaction)
@@ -341,9 +344,10 @@ public class ProgressHUD: UIView {
 
 		if (viewBackground == nil) {
 			let mainWindow = UIApplication.shared.keyWindowFromScene ?? UIWindow()
-			viewBackground = UIView(frame: mainWindow.bounds)
-			viewBackground?.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-			mainWindow.addSubview(viewBackground!)
+			let background = UIView(frame: mainWindow.bounds)
+			background.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+			mainWindow.addSubview(background)
+			viewBackground = background
 		}
 
 		viewBackground?.backgroundColor = interaction ? .clear : colorBackground
@@ -354,14 +358,15 @@ public class ProgressHUD: UIView {
 	private func setupToolbar() {
 
 		if (toolbarHUD == nil) {
-			toolbarHUD = UIToolbar(frame: CGRect.zero)
-			toolbarHUD?.isTranslucent = true
-			toolbarHUD?.clipsToBounds = true
-			toolbarHUD?.layer.cornerRadius = 10
-			toolbarHUD?.layer.masksToBounds = true
+			let toolbar = UIToolbar(frame: CGRect.zero)
+			toolbar.isTranslucent = true
+			toolbar.clipsToBounds = true
+			toolbar.layer.cornerRadius = 10
+			toolbar.layer.masksToBounds = true
 			// Stays centred when the window resizes, which posts no orientation change.
-			toolbarHUD?.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin, .flexibleTopMargin, .flexibleBottomMargin]
-			viewBackground?.addSubview(toolbarHUD!)
+			toolbar.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin, .flexibleTopMargin, .flexibleBottomMargin]
+			viewBackground?.addSubview(toolbar)
+			toolbarHUD = toolbar
 		}
 
 		toolbarHUD?.backgroundColor = colorHUD
@@ -371,11 +376,12 @@ public class ProgressHUD: UIView {
 	private func setupLabel(_ status: String?) {
 
 		if (labelStatus == nil) {
-			labelStatus = UILabel()
-			labelStatus?.textAlignment = .center
-			labelStatus?.baselineAdjustment = .alignCenters
-			labelStatus?.numberOfLines = 0
-			toolbarHUD?.addSubview(labelStatus!)
+			let label = UILabel()
+			label.textAlignment = .center
+			label.baselineAdjustment = .alignCenters
+			label.numberOfLines = 0
+			toolbarHUD?.addSubview(label)
+			labelStatus = label
 		}
 
 		labelStatus?.text = (status != "") ? status : nil
@@ -385,101 +391,97 @@ public class ProgressHUD: UIView {
 	}
 
 	//---------------------------------------------------------------------------------------------------------------------------------------------
+	private func attachHUDSubview<ViewType: UIView>(_ view: ViewType, removing others: [UIView?]) -> ViewType {
+		others.forEach { $0?.removeFromSuperview() }
+		if view.superview == nil {
+			toolbarHUD?.addSubview(view)
+		}
+		return view
+	}
+
+	//---------------------------------------------------------------------------------------------------------------------------------------------
 	private func setupProgress(_ progress: CGFloat?) {
 
-		viewAnimation?.removeFromSuperview()
-		viewAnimatedIcon?.removeFromSuperview()
-		staticImageView?.removeFromSuperview()
+		let view = viewProgress ?? {
+			let created = HUDProgressView(colorProgress)
+			created.frame = CGRect(x: 0, y: 0, width: 70, height: 70)
+			viewProgress = created
+			return created
+		}()
+		let attached = attachHUDSubview(view, removing: [viewAnimation, viewAnimatedIcon, staticImageView])
 
-		if (viewProgress == nil) {
-			viewProgress = ProgressView(colorProgress)
-			viewProgress?.frame = CGRect(x: 0, y: 0, width: 70, height: 70)
+		if let progress {
+			attached.setProgress(progress)
 		}
-
-		if (viewProgress?.superview == nil) {
-			toolbarHUD?.addSubview(viewProgress!)
-		}
-
-		viewProgress?.setProgress(progress!)
 	}
 
 	//---------------------------------------------------------------------------------------------------------------------------------------------
 	private func setupAnimation() {
 
-		viewProgress?.removeFromSuperview()
-		viewAnimatedIcon?.removeFromSuperview()
-		staticImageView?.removeFromSuperview()
+		let view = viewAnimation ?? {
+			let created = UIView(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
+			viewAnimation = created
+			return created
+		}()
+		let attached = attachHUDSubview(view, removing: [viewProgress, viewAnimatedIcon, staticImageView])
 
-		if (viewAnimation == nil) {
-			viewAnimation = UIView(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
-		}
-
-		if (viewAnimation?.superview == nil) {
-			toolbarHUD?.addSubview(viewAnimation!)
-		}
-
-		viewAnimation?.subviews.forEach {
+		attached.subviews.forEach {
 			$0.removeFromSuperview()
 		}
 
-		viewAnimation?.layer.sublayers?.forEach {
+		attached.layer.sublayers?.forEach {
 			$0.removeFromSuperlayer()
 		}
 
-		if (animationType == .systemActivityIndicator)		{ animationSystemActivityIndicator(viewAnimation!)		}
-		if (animationType == .horizontalCirclesPulse)		{ animationHorizontalCirclesPulse(viewAnimation!)		}
-		if (animationType == .lineScaling)					{ animationLineScaling(viewAnimation!)					}
-		if (animationType == .singleCirclePulse)			{ animationSingleCirclePulse(viewAnimation!)			}
-		if (animationType == .multipleCirclePulse)			{ animationMultipleCirclePulse(viewAnimation!)			}
-		if (animationType == .singleCircleScaleRipple)		{ animationSingleCircleScaleRipple(viewAnimation!)		}
-		if (animationType == .multipleCircleScaleRipple)	{ animationMultipleCircleScaleRipple(viewAnimation!)	}
-		if (animationType == .circleSpinFade)				{ animationCircleSpinFade(viewAnimation!)				}
-		if (animationType == .lineSpinFade)					{ animationLineSpinFade(viewAnimation!)					}
-		if (animationType == .circleRotateChase)			{ animationCircleRotateChase(viewAnimation!)			}
-		if (animationType == .circleStrokeSpin)				{ animationCircleStrokeSpin(viewAnimation!)				}
+		switch animationType {
+		case .systemActivityIndicator:		animationSystemActivityIndicator(attached)
+		case .horizontalCirclesPulse:		animationHorizontalCirclesPulse(attached)
+		case .lineScaling:					animationLineScaling(attached)
+		case .singleCirclePulse:			animationSingleCirclePulse(attached)
+		case .multipleCirclePulse:			animationMultipleCirclePulse(attached)
+		case .singleCircleScaleRipple:		animationSingleCircleScaleRipple(attached)
+		case .multipleCircleScaleRipple:	animationMultipleCircleScaleRipple(attached)
+		case .circleSpinFade:				animationCircleSpinFade(attached)
+		case .lineSpinFade:					animationLineSpinFade(attached)
+		case .circleRotateChase:			animationCircleRotateChase(attached)
+		case .circleStrokeSpin:				animationCircleStrokeSpin(attached)
+		}
 	}
 
 	//---------------------------------------------------------------------------------------------------------------------------------------------
 	private func setupAnimatedIcon(_ animatedIcon: AnimatedIcon?) {
 
-		viewProgress?.removeFromSuperview()
-		viewAnimation?.removeFromSuperview()
-		staticImageView?.removeFromSuperview()
+		let view = viewAnimatedIcon ?? {
+			let created = UIView(frame: CGRect(x: 0, y: 0, width: 70, height: 70))
+			viewAnimatedIcon = created
+			return created
+		}()
+		let attached = attachHUDSubview(view, removing: [viewProgress, viewAnimation, staticImageView])
 
-		if (viewAnimatedIcon == nil) {
-			viewAnimatedIcon = UIView(frame: CGRect(x: 0, y: 0, width: 70, height: 70))
-		}
-
-		if (viewAnimatedIcon?.superview == nil) {
-			toolbarHUD?.addSubview(viewAnimatedIcon!)
-		}
-
-		viewAnimatedIcon?.layer.sublayers?.forEach {
+		attached.layer.sublayers?.forEach {
 			$0.removeFromSuperlayer()
 		}
 
-		if (animatedIcon == .succeed)	{ animatedIconSucceed(viewAnimatedIcon!)	}
-		if (animatedIcon == .failed)	{ animatedIconFailed(viewAnimatedIcon!)		}
-		if (animatedIcon == .added)		{ animatedIconAdded(viewAnimatedIcon!)		}
+		switch animatedIcon {
+		case .succeed:	animatedIconSucceed(attached)
+		case .failed:	animatedIconFailed(attached)
+		case .added:	animatedIconAdded(attached)
+		case nil:		break
+		}
 	}
 
 	//---------------------------------------------------------------------------------------------------------------------------------------------
 	private func setupStaticImage(_ staticImage: UIImage?) {
 
-		viewProgress?.removeFromSuperview()
-		viewAnimation?.removeFromSuperview()
-		viewAnimatedIcon?.removeFromSuperview()
+		let view = staticImageView ?? {
+			let created = UIImageView(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
+			staticImageView = created
+			return created
+		}()
+		let attached = attachHUDSubview(view, removing: [viewProgress, viewAnimation, viewAnimatedIcon])
 
-		if (staticImageView == nil) {
-			staticImageView = UIImageView(frame: CGRect(x: 0, y: 0, width: 60, height: 60))
-		}
-
-		if (staticImageView?.superview == nil) {
-			toolbarHUD?.addSubview(staticImageView!)
-		}
-
-		staticImageView?.image = staticImage
-		staticImageView?.contentMode = .scaleAspectFit
+		attached.image = staticImage
+		attached.contentMode = .scaleAspectFit
 	}
 
 	// MARK: -
@@ -578,9 +580,12 @@ public class ProgressHUD: UIView {
 
 		timer?.invalidate()
 		timer = nil
+		hudToken &+= 1
 
-		if (self.alpha != 1) {
+		if (self.alpha != 1) || isHiding {
+			isHiding = false
 			self.alpha = 1
+			toolbarHUD?.layer.removeAllAnimations()
 			toolbarHUD?.alpha = 0
 			toolbarHUD?.transform = CGAffineTransform(scaleX: 1.4, y: 1.4)
 
@@ -592,13 +597,19 @@ public class ProgressHUD: UIView {
 	}
 
 	//---------------------------------------------------------------------------------------------------------------------------------------------
-	private func hudHide() {
+	func hudHide() {
 
-		if (self.alpha == 1) {
+		if (self.alpha == 1) && !isHiding {
+			isHiding = true
+			pendingHideCompletionCount += 1
+			let token = hudToken
 			UIView.animate(withDuration: 0.15, delay: 0, options: [.allowUserInteraction, .curveEaseIn], animations: {
 				self.toolbarHUD?.transform = CGAffineTransform(scaleX: 0.3, y: 0.3)
 				self.toolbarHUD?.alpha = 0
-			}, completion: { isFinished in
+			}, completion: { _ in
+				self.pendingHideCompletionCount = max(0, self.pendingHideCompletionCount - 1)
+				guard self.hudToken == token else { return }
+				self.isHiding = false
 				self.hudDestroy()
 				self.alpha = 0
 			})
@@ -606,10 +617,11 @@ public class ProgressHUD: UIView {
 	}
 
 	//---------------------------------------------------------------------------------------------------------------------------------------------
-	private func hudDestroy() {
+	func hudDestroy() {
 
 		NotificationCenter.default.removeObserver(self)
 
+		isHiding = false
 		staticImageView?.removeFromSuperview();		staticImageView = nil
 		viewAnimatedIcon?.removeFromSuperview();	viewAnimatedIcon = nil
 		viewAnimation?.removeFromSuperview();		viewAnimation = nil
@@ -1185,9 +1197,10 @@ public class ProgressHUD: UIView {
 	}
 }
 
-// MARK: - ProgressView
+// MARK: - HUDProgressView
 //-------------------------------------------------------------------------------------------------------------------------------------------------
-private class ProgressView: UIView {
+// Keep distinct from SwiftUI.ProgressView so internal module visibility does not shadow it.
+internal class HUDProgressView: UIView {
 
 	var color: UIColor = .systemBackground {
 		didSet { setupLayers() }
