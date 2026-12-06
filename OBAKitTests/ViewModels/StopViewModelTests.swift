@@ -53,7 +53,9 @@ final class StopViewModelTests: OBATestCase {
         arrivalsData: Data? = nil,
         arrivalsFailureStatusCode: Int? = nil,
         bundledRegionsFixture: String? = nil,
-        defaultArrivalDepartureFilter: ArrivalDepartureFilter = .all
+        defaultArrivalDepartureFilter: ArrivalDepartureFilter = .all,
+        transport: URLDataLoader? = nil,
+        retryPolicy: RetryPolicy = .standard
     ) -> Application {
         stubRegions(dataLoader: dataLoader)
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
@@ -91,9 +93,10 @@ final class StopViewModelTests: OBATestCase {
             locationService: locationService,
             bundledRegionsFilePath: bundledRegionsFixture.map { Fixtures.path(to: $0) } ?? bundledRegionsPath,
             regionsAPIPath: regionsAPIPath,
-            dataLoader: dataLoader,
+            dataLoader: transport ?? dataLoader,
             fixedRegionName: Fixtures.pugetSoundRegion.name,
-            defaultArrivalDepartureFilter: defaultArrivalDepartureFilter
+            defaultArrivalDepartureFilter: defaultArrivalDepartureFilter,
+            retryPolicy: retryPolicy
         )
 
         return Application(config: config)
@@ -1715,6 +1718,222 @@ final class StopViewModelTests: OBATestCase {
         let arrivals = dataLoader.recordedRequests.filter { $0.url?.path.contains("arrivals-and-departures-for-stop") ?? false }
         #expect(!arrivals.isEmpty)
         #expect(arrivals.allSatisfy { $0.cachePolicy == .reloadIgnoringLocalCacheData })
+    }
+
+    // MARK: - Refresh Synchronization
+
+    private func recordedArrivalsRequests(in dataLoader: MockDataLoader) -> [URLRequest] {
+        dataLoader.recordedRequests.filter { $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false }
+    }
+
+    /// Simultaneous auto-refresh timer tick and rider pull-to-refresh must coalesce
+    /// onto a single flighted network request and emit one completion announcement.
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func `Simultaneous auto refresh and pull to refresh issue one request and one announcement`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        let gate = GatedDataLoader(
+            dataLoader,
+            gating: { $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false },
+            holdsAfterResponse: true
+        )
+        let app = createApplication(
+            dataLoader: dataLoader,
+            analytics: AnalyticsMock(),
+            arrivalsFixture: "arrivals_and_departures_for_stop_1_10020.json",
+            transport: gate
+        )
+        let viewModel = StopViewModel(application: app, stopID: testStopID)
+        var announcements: [String] = []
+
+        let autoRefreshTask = Task { await viewModel.handleAutoRefreshTimerTick() }
+        let pullToRefreshTask = Task {
+            await StopPageView.refreshAndAnnounce(viewModel: viewModel) { announcements.append($0) }
+        }
+
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+        #expect(recordedArrivalsRequests(in: dataLoader).count == 1)
+        #expect(announcements.isEmpty)
+
+        gate.releaseRequest()
+        await autoRefreshTask.value
+        await pullToRefreshTask.value
+
+        #expect(recordedArrivalsRequests(in: dataLoader).count == 1)
+        #expect(announcements == [StopPageView.refreshedAnnouncement])
+        #expect(viewModel.lastUpdated != nil)
+        #expect(!viewModel.isLoading)
+    }
+
+    /// Starting pull-to-refresh while an auto-refresh is already in flight must await
+    /// the in-flight request instead of dropping early or firing a duplicate request,
+    /// and still announce once when the request completes.
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func `Pull to refresh while auto refresh is in flight awaits single request and announces once`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        let gate = GatedDataLoader(
+            dataLoader,
+            gating: { $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false },
+            holdsAfterResponse: true
+        )
+        let app = createApplication(
+            dataLoader: dataLoader,
+            analytics: AnalyticsMock(),
+            arrivalsFixture: "arrivals_and_departures_for_stop_1_10020.json",
+            transport: gate
+        )
+        let viewModel = StopViewModel(application: app, stopID: testStopID)
+        var announcements: [String] = []
+
+        let autoRefreshTask = Task { await viewModel.handleAutoRefreshTimerTick() }
+        await gate.waitForRequest()
+
+        let pullToRefreshTask = Task {
+            await StopPageView.refreshAndAnnounce(viewModel: viewModel) { announcements.append($0) }
+        }
+        for _ in 0..<5 { await Task.yield() }
+
+        #expect(viewModel.isLoading)
+        #expect(recordedArrivalsRequests(in: dataLoader).count == 1)
+        #expect(announcements.isEmpty)
+
+        gate.releaseRequest()
+        await autoRefreshTask.value
+        await pullToRefreshTask.value
+
+        #expect(recordedArrivalsRequests(in: dataLoader).count == 1)
+        #expect(announcements == [StopPageView.refreshedAnnouncement])
+        #expect(viewModel.lastUpdated != nil)
+        #expect(!viewModel.isLoading)
+    }
+
+    /// Overlapping rider refreshes and an auto-refresh tick while a pull-to-refresh is
+    /// already in flight must share the single request and post only one announcement.
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func `Overlapping rider refreshes and auto refresh announce at most once`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        let gate = GatedDataLoader(
+            dataLoader,
+            gating: { $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false },
+            holdsAfterResponse: true
+        )
+        let app = createApplication(
+            dataLoader: dataLoader,
+            analytics: AnalyticsMock(),
+            arrivalsFixture: "arrivals_and_departures_for_stop_1_10020.json",
+            transport: gate
+        )
+        let viewModel = StopViewModel(application: app, stopID: testStopID)
+        var announcements: [String] = []
+
+        let firstPull = Task {
+            await StopPageView.refreshAndAnnounce(viewModel: viewModel) { announcements.append($0) }
+        }
+        await gate.waitForRequest()
+
+        let autoTick = Task { await viewModel.handleAutoRefreshTimerTick() }
+        let secondPull = Task {
+            await StopPageView.refreshAndAnnounce(viewModel: viewModel) { announcements.append($0) }
+        }
+        for _ in 0..<5 { await Task.yield() }
+
+        #expect(recordedArrivalsRequests(in: dataLoader).count == 1)
+        #expect(announcements.isEmpty)
+
+        gate.releaseRequest()
+        await firstPull.value
+        await autoTick.value
+        await secondPull.value
+
+        #expect(recordedArrivalsRequests(in: dataLoader).count == 1)
+        #expect(announcements == [StopPageView.refreshedAnnouncement])
+        #expect(!viewModel.isLoading)
+    }
+
+    /// A failed coalesced refresh must not post a "Departures updated" announcement.
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func `Failed coalesced pull to refresh posts no announcement`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        let gate = GatedDataLoader(
+            dataLoader,
+            gating: { $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false },
+            holdsAfterResponse: true
+        )
+        let app = createApplication(
+            dataLoader: dataLoader,
+            analytics: AnalyticsMock(),
+            arrivalsFailureStatusCode: 500,
+            transport: gate,
+            retryPolicy: .disabled
+        )
+        let viewModel = StopViewModel(application: app, stopID: testStopID)
+        var announcements: [String] = []
+
+        let autoRefreshTask = Task { await viewModel.handleAutoRefreshTimerTick() }
+        let pullToRefreshTask = Task {
+            await StopPageView.refreshAndAnnounce(viewModel: viewModel) { announcements.append($0) }
+        }
+
+        await gate.waitForRequest()
+        gate.releaseRequest()
+        await autoRefreshTask.value
+        await pullToRefreshTask.value
+
+        #expect(recordedArrivalsRequests(in: dataLoader).count == 1)
+        #expect(announcements.isEmpty)
+        #expect(viewModel.operationError != nil)
+        #expect(!viewModel.isLoading)
+    }
+
+    /// A stale response from a deactivated refresh unwinding after a newer refresh has
+    /// already succeeded must not overwrite arrivals, error state, or `isLoading`.
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func `Deactivated stale refresh cannot overwrite newer refresh response`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let gateEnabled = SendableBox(true)
+        let gate = GatedDataLoader(
+            dataLoader,
+            gating: { request in
+                gateEnabled.value && (request.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false)
+            },
+            holdsAfterResponse: true
+        )
+        let app = createApplication(
+            dataLoader: dataLoader,
+            analytics: AnalyticsMock(),
+            arrivalsFailureStatusCode: 500,
+            transport: gate,
+            retryPolicy: .disabled
+        )
+        let viewModel = StopViewModel(application: app, stopID: testStopID)
+
+        let staleRefresh = Task { await viewModel.refresh() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        viewModel.deactivate()
+        #expect(!viewModel.isLoading)
+
+        dataLoader.replaceMappedResponses { staging in
+            stubRegions(dataLoader: staging)
+            stubAgenciesWithCoverage(dataLoader: staging, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+            Fixtures.stubAllAgencyAlerts(dataLoader: staging)
+            stubSurveys(dataLoader: staging)
+            stubArrivalsAndDepartures(dataLoader: staging, fixture: "arrivals_and_departures_for_stop_1_10020.json")
+        }
+        gateEnabled.value = false
+
+        await viewModel.refresh()
+        #expect(viewModel.stopArrivals != nil)
+        #expect(viewModel.operationError == nil)
+
+        gate.releaseRequest()
+        await staleRefresh.value
+
+        let arrivals = try #require(viewModel.stopArrivals)
+        #expect(!arrivals.arrivalsAndDepartures.isEmpty)
+        #expect(viewModel.operationError == nil)
+        #expect(!viewModel.isLoading)
     }
 }
 
