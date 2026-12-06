@@ -1137,6 +1137,9 @@
 /* Error message shown when a vehicle has no trips available. */
 "search_results_controller.no_trips_available" = "이 차량은 현재 운행 중이 아닙니다.";
 
+/* Title shown when a search found results but none of them can be displayed in the list. */
+"search_results_controller.results_unavailable.title" = "결과를 표시할 수 없습니다";
+
 /* A format string for address searches. In English, this is just the address itself without any adornment. */
 "search_results_controller.subtitle.address_fmt" = "%@";
 

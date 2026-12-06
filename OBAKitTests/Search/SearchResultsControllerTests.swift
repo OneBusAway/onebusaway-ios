@@ -257,6 +257,19 @@ final class SearchResultsControllerTests: OBATestCase {
         #expect(viewModel.title == "No results found")
     }
 
+    @Test func `Results that cannot be shown get their own empty message`() throws {
+        let application = try applicationWithoutAPIService()
+        let controller = controller(results: [try vehicle(id: "1_4351")], application: application, delegate: nil)
+
+        #expect(rows(controller).isEmpty)
+        guard case .standard(let viewModel) = controller.emptyData(for: OBAListView()) else {
+            Issue.record("Expected a standard empty view")
+            return
+        }
+
+        #expect(viewModel.title == "Results can't be shown")
+    }
+
     // MARK: - Inline Vehicle Retry
 
     @Test(.timeLimit(.minutes(1)))
@@ -349,5 +362,28 @@ final class SearchResultsControllerTests: OBATestCase {
         #expect(updatedRows[0].as(OBAListRowView.SubtitleViewModel.self)?.image != nil)
         #expect(texts(updatedRows[1]) == ("40_1001", "King County Metro"))
         #expect(updatedRows[1].as(OBAListRowView.SubtitleViewModel.self)?.image == nil)
+    }
+
+    /// The failure shows on the row. A second error toast for the same failure would
+    /// say it twice, which the SwiftUI search sheet doesn't do.
+    @Test(.timeLimit(.minutes(1)))
+    func `A failed vehicle lookup shows only the inline retry row`() async throws {
+        let loader = MockDataLoader(testName: name)
+        let failureError = NSError(domain: "SearchResultsControllerTests", code: 500, userInfo: [NSLocalizedDescriptionKey: "Network error"])
+        loader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: failureError) { request in
+            request.url?.path.hasSuffix("/api/where/vehicle/1_4351.json") ?? false
+        })
+        let application = application(loader)
+        let controller = controller(results: [try vehicle(id: "1_4351")], application: application, delegate: nil)
+
+        let row = try #require(rows(controller).first)
+        row.onSelectAction?(row)
+        await controller.activeVehicleTask?.value
+        // `displayError` was reached through a `Task`, so give it the chance to run.
+        try await Task.sleep(for: .milliseconds(200))
+
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+        #expect(analytics.reportedErrors.isEmpty)
+        #expect(texts(try #require(rows(controller).first)).subtitle?.contains("Tap to retry") == true)
     }
 }

@@ -69,16 +69,6 @@ public class SearchResultsController: UIViewController, AppContext, OBAListViewD
             }
             .store(in: &cancellables)
 
-        // Sink on the full optional (not `.compactMap`): an explicit reset to nil at the
-        // start of `selectVehicle(...)` is a valid signal that the previous error is no
-        // longer current. Filtering nils leaves a retry's alert state stale.
-        viewModel.$vehicleError
-            .sink { [weak self] error in
-                guard let self, let error else { return }
-                Task { await self.application.displayError(error) }
-            }
-            .store(in: &cancellables)
-
         // `@Published` fires from `willSet`, so reading `viewModel.failedVehicleID` inside
         // `sink` would see the previous value. Capture the emitted values directly and
         // reload the list so loading, failed, and retry states render inline on the row.
@@ -204,7 +194,15 @@ public class SearchResultsController: UIViewController, AppContext, OBAListViewD
     public func emptyData(for listView: OBAListView) -> OBAListView.EmptyData? {
         let trimmedQuery = viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines)
         let title: String
-        if trimmedQuery.isEmpty {
+        if !viewModel.results.isEmpty {
+            // There were results, but none of them can be shown as a row (for example,
+            // vehicles when the region has no API service).
+            title = OBALoc(
+                "search_results_controller.results_unavailable.title",
+                value: "Results can't be shown",
+                comment: "Title shown when a search found results but none of them can be displayed in the list."
+            )
+        } else if trimmedQuery.isEmpty {
             title = OBALoc(
                 "search_controller.placemarks.no_results",
                 value: "No results found",

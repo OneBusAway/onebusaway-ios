@@ -1137,6 +1137,9 @@
 /* Error message shown when a vehicle has no trips available. */
 "search_results_controller.no_trips_available" = "هذه المركبة ليست في أي رحلة حاليًا.";
 
+/* Title shown when a search found results but none of them can be displayed in the list. */
+"search_results_controller.results_unavailable.title" = "لا يمكن عرض النتائج";
+
 /* A format string for address searches. In English, this is just the address itself without any adornment. */
 "search_results_controller.subtitle.address_fmt" = "%@";
 

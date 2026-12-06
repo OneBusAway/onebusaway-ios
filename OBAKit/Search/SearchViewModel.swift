@@ -16,8 +16,7 @@ final class SearchViewModel: ObservableObject {
     @Published private(set) var vehicleSearchResponse: SearchResponse?
     @Published private(set) var vehicleError: Error?
     /// The vehicle whose details are being fetched, or `nil` when idle. Published so
-    /// the results sheet can show progress on the tapped row — the UIKit controller
-    /// showed none at all.
+    /// the results lists can show progress on the tapped row.
     @Published private(set) var loadingVehicleID: String?
 
     /// The vehicle whose lookup produced `vehicleError`, so the inline error row can
