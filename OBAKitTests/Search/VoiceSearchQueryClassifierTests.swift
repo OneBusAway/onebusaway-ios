@@ -273,6 +273,12 @@ struct VoiceSearchQueryClassifierTests {
         "go to Stop & Shop on 3rd Ave",
         "stop at 45th and University",
         "bus stop near Pike",
+        "take the bus to Seattle Center",
+        "go to the bus station",
+        "find a bus to downtown",
+        "go to Route 66 Diner",
+        "catch the bus",
+        "find vehicle",
         "Trasa Łazienkowska",
         "강남역 가기",
         "坐公交公司"

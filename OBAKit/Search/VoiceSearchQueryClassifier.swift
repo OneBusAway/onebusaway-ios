@@ -20,7 +20,7 @@ enum VoiceSearchQueryClassifier {
 
         if let withoutSuffix = strippingSuffix(from: trimmed, suffixes: Self.commandSuffixes),
            !withoutSuffix.isEmpty,
-           let matched = classifyCue(in: withoutSuffix, fallback: trimmed) {
+           let matched = classifyCue(in: withoutSuffix, fallback: trimmed, isCommandPath: true) {
             return matched
         }
 
@@ -34,7 +34,7 @@ enum VoiceSearchQueryClassifier {
             allowIdeographicBoundary: true
         ), !withoutCommand.isEmpty {
             let candidate = strippingCue(from: withoutCommand, cues: Self.connectors) ?? withoutCommand
-            if let matched = classifyCue(in: candidate, fallback: trimmed) {
+            if let matched = classifyCue(in: candidate, fallback: trimmed, isCommandPath: true) {
                 return matched
             }
         }
@@ -46,8 +46,11 @@ enum VoiceSearchQueryClassifier {
         return SearchRequest(query: trimmed, type: .address)
     }
 
-    private static func classifyCue(in text: String, fallback: String) -> SearchRequest? {
+    private static func classifyCue(in text: String, fallback: String, isCommandPath: Bool = false) -> SearchRequest? {
         if let remainder = strippingCue(from: text, cues: Self.vehicleCues) {
+            if isCommandPath && remainder.isEmpty {
+                return nil
+            }
             return SearchRequest(query: remainder.isEmpty ? fallback : remainder, type: .vehicleID)
         }
 
@@ -63,6 +66,12 @@ enum VoiceSearchQueryClassifier {
         }
 
         if let remainder = strippingCue(from: text, cues: Self.routeCues) {
+            if isCommandPath {
+                guard !remainder.isEmpty, isLikelyRouteIdentifier(remainder) else {
+                    return nil
+                }
+                return SearchRequest(query: remainder, type: .route)
+            }
             return SearchRequest(query: remainder.isEmpty ? fallback : remainder, type: .route)
         }
 
@@ -245,6 +254,36 @@ enum VoiceSearchQueryClassifier {
             return String(prefix[..<trimmedEnd]).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return nil
+    }
+
+    private static let routeNameQualifiers: Set<String> = [
+        "rapid", "ride", "line", "express", "link", "local", "shuttle", "loop", "swift"
+    ]
+
+    private static func isRouteToken(_ token: String) -> Bool {
+        if token.allSatisfy(\.isNumber) {
+            return true
+        }
+        if token.count == 1, token.first?.isLetter == true {
+            return true
+        }
+        return token.count <= 6
+            && token.contains(where: \.isNumber)
+            && token.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" }
+    }
+
+    private static func isLikelyRouteIdentifier(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+
+        let tokens = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
+        if tokens.count == 1 {
+            return isRouteToken(tokens[0])
+        }
+
+        guard tokens.count <= 3 else { return false }
+        return tokens.contains(where: isRouteToken)
+            && tokens.allSatisfy { isRouteToken($0) || Self.routeNameQualifiers.contains($0.lowercased()) }
     }
 
     private static func isMostlyStopNumber(_ text: String) -> Bool {
