@@ -373,28 +373,32 @@ struct StopPageView: View {
         formatters.accessibilityLabel(for: departure)
     }
 
+    private func refreshAndAnnounce() async {
+        await Self.refreshAndAnnounce(viewModel: viewModel)
+    }
+
     /// Pull-to-refresh and the toolbar's Refresh button — the two places the rider
     /// asks for fresh times and so has reason to be told they arrived. Deliberately
-    /// not the 15-second auto-refresh, which runs through the same view model call
+    /// not the 15-second auto-refresh, which runs through `viewModel.refresh()`
     /// and would interrupt whatever VoiceOver is reading four times a minute.
     ///
-    /// Keyed on `lastUpdated` moving rather than on the call returning, because
-    /// `refresh()` returns without fetching in two cases that must stay silent: a
-    /// refresh already in flight (the auto-refresh timer) makes it a no-op, and a
-    /// failed fetch lands in `operationError` and leaves the old times on screen.
-    /// Announcing either as "Departures updated" tells a rider who can't see the
-    /// stale rows that they're fresh.
-    private func refreshAndAnnounce() async {
-        let updatedBefore = viewModel.lastUpdated
-        await viewModel.refresh()
-        guard viewModel.lastUpdated != updatedBefore else { return }
-        AccessibilityNotification.Announcement(Self.refreshedAnnouncement).post()
+    /// Synchronization lives in `StopViewModel`: if auto-refresh is already in
+    /// flight when the rider pulls to refresh, this awaits the same network
+    /// request and announces once when new departures land; if multiple rider
+    /// refreshes overlap or a fetch fails, at most one uncancelled caller receives
+    /// `true` from `refreshFromUserAction()`.
+    static func refreshAndAnnounce(
+        viewModel: StopViewModel,
+        announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
+    ) async {
+        guard await viewModel.refreshFromUserAction() else { return }
+        announce(refreshedAnnouncement)
     }
 
     /// The rotor's title and the list's heading name the same thing, so they share
     /// one string — two keys would let 13 locales translate them apart.
     private static let departuresRotorTitle = StopPageListHeaderRow.departuresHeading
-    private static let refreshedAnnouncement = OBALoc("stop_page.a11y.refreshed", value: "Departures updated", comment: "VoiceOver announcement posted when a rider-initiated refresh finishes and the departure times have been updated.")
+    static let refreshedAnnouncement = OBALoc("stop_page.a11y.refreshed", value: "Departures updated", comment: "VoiceOver announcement posted when a rider-initiated refresh finishes and the departure times have been updated.")
     private static let filterChangedAnnouncement = OBALoc("stop_page.a11y.filter_changed", value: "Departure filter changed", comment: "VoiceOver announcement posted when the Departure Type filter changes which departures are visible.")
     private static let routesFilteredAnnouncement = OBALoc("stop_page.a11y.routes_filtered", value: "Showing filtered routes", comment: "VoiceOver announcement posted when the route filter is turned on.")
     private static let routesAllAnnouncement = OBALoc("stop_page.a11y.routes_all", value: "Showing all routes", comment: "VoiceOver announcement posted when the route filter is turned off.")
