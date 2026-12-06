@@ -323,6 +323,30 @@ public final class StopCacheDatabase: Sendable {
             }
         }
 
+        // v5: Add missing name/code indexes on cachedStopSync and case-insensitive
+        // stop code prefix indexes on both cachedStop and cachedStopSync so SQLite
+        // LIKE prefix lookups use index range scans instead of full region scans.
+        migrator.registerMigration("v5_stopCodeAndNameIndexes") { db in
+            try db.create(
+                index: "idx_cachedStopSync_name",
+                on: "cachedStopSync",
+                columns: ["syncID", "regionId", "name"],
+                ifNotExists: true
+            )
+            try db.create(
+                index: "idx_cachedStopSync_code",
+                on: "cachedStopSync",
+                columns: ["syncID", "regionId", "code"],
+                ifNotExists: true
+            )
+            try db.execute(
+                sql: "CREATE INDEX IF NOT EXISTS idx_cachedStop_code_nocase ON cachedStop (regionId, code COLLATE NOCASE, id)"
+            )
+            try db.execute(
+                sql: "CREATE INDEX IF NOT EXISTS idx_cachedStopSync_code_nocase ON cachedStopSync (syncID, regionId, code COLLATE NOCASE, id)"
+            )
+        }
+
         return migrator
     }
 }

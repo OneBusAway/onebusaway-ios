@@ -15,7 +15,7 @@ import GRDB
 /// See: https://github.com/OneBusAway/onebusaway-ios/issues/62
 public final class StopCacheRepository: Sendable {
 
-    private let database: StopCacheDatabase
+    let database: StopCacheDatabase
 
     public init(database: StopCacheDatabase) {
         self.database = database
@@ -178,7 +178,7 @@ public final class StopCacheRepository: Sendable {
     /// Decodes `cachedStops` and gives each stop its routes from `cachedRoute`
     /// in a single read using the active database connection.
     /// Every returned stop has non-nil `routes`.
-    private func stops(from cachedStops: [CachedStop], regionId: Int, in db: Database) throws -> [Stop] {
+    func stops(from cachedStops: [CachedStop], regionId: Int, in db: Database) throws -> [Stop] {
         let stops = cachedStops.compactMap { $0.toStop() }
         let failedCount = cachedStops.count - stops.count
         if failedCount > 0 {
@@ -253,6 +253,11 @@ public final class StopCacheRepository: Sendable {
 
         let mainRows = try main.fetchAll(db)
         var byID = Dictionary(uniqueKeysWithValues: mainRows.map { ($0.id, $0) })
+        merge(staged, into: &byID)
+        return rankByDistance(Array(byID.values), centerLat: centerLat, centerLon: centerLon, scale: scale, limit: limit)
+    }
+
+    func merge(_ staged: [StagedCachedStop], into byID: inout [StopID: CachedStop]) {
         for row in staged {
             if let existing = byID[row.id] {
                 if row.lastUpdated >= existing.lastUpdated {
@@ -262,7 +267,6 @@ public final class StopCacheRepository: Sendable {
                 byID[row.id] = row.cachedStop
             }
         }
-        return rankByDistance(Array(byID.values), centerLat: centerLat, centerLon: centerLon, scale: scale, limit: limit)
     }
 
     private func rankByDistance(_ stops: [CachedStop], centerLat: Double, centerLon: Double, scale: Double, limit: Int?) -> [CachedStop] {
@@ -313,15 +317,7 @@ public final class StopCacheRepository: Sendable {
                 .filter(StagedCachedStop.Columns.regionId == regionId)
                 .filter(sql: "NOT EXISTS (SELECT 1 FROM cachedStop WHERE regionId = cachedStopSync.regionId AND id = cachedStopSync.id AND lastUpdated > cachedStopSync.lastUpdated)")
             if let cursor { staged = staged.filter(StagedCachedStop.Columns.id > cursor) }
-            for row in try staged.order(StagedCachedStop.Columns.id).limit(limit).fetchAll(db) {
-                if let existing = byID[row.id] {
-                    if row.lastUpdated >= existing.lastUpdated {
-                        byID[row.id] = row.cachedStop
-                    }
-                } else {
-                    byID[row.id] = row.cachedStop
-                }
-            }
+            merge(try staged.order(StagedCachedStop.Columns.id).limit(limit).fetchAll(db), into: &byID)
         }
         return Array(byID.values.sorted { $0.id < $1.id }.prefix(limit))
     }
@@ -372,15 +368,7 @@ public final class StopCacheRepository: Sendable {
                     .filter(StagedCachedStop.Columns.regionId == regionId)
                     .filter(chunk.contains(StagedCachedStop.Columns.id))
                     .fetchAll(db)
-                for row in stagedRows {
-                    if let existing = byID[row.id] {
-                        if row.lastUpdated >= existing.lastUpdated {
-                            byID[row.id] = row.cachedStop
-                        }
-                    } else {
-                        byID[row.id] = row.cachedStop
-                    }
-                }
+                merge(stagedRows, into: &byID)
             }
         }
 
@@ -820,6 +808,8 @@ extension CachedStop {
         static let latitude = Column("latitude")
         static let longitude = Column("longitude")
         static let lastUpdated = Column("lastUpdated")
+        static let name = Column("name")
+        static let code = Column("code")
     }
 }
 
@@ -831,7 +821,7 @@ extension CachedRoute {
     }
 }
 
-private struct StagedCachedStop: Codable, FetchableRecord, PersistableRecord {
+struct StagedCachedStop: Codable, FetchableRecord, PersistableRecord {
     static let databaseTableName = "cachedStopSync"
 
     let syncID: String
@@ -867,6 +857,8 @@ private struct StagedCachedStop: Codable, FetchableRecord, PersistableRecord {
         static let latitude = Column("latitude")
         static let longitude = Column("longitude")
         static let lastUpdated = Column("lastUpdated")
+        static let name = Column("name")
+        static let code = Column("code")
     }
 }
 
