@@ -216,7 +216,7 @@ final class OnDemandServicesListTests: OBATestCase {
         stubRegions(dataLoader: loader)
         Fixtures.stubAllAgencyAlerts(dataLoader: loader)
         let locationService = LocationService(userDefaults: userDefaults, locationManager: LocationManagerMock())
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: OperationQueue(), locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: loader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: OperationQueue(), locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: loader)
         let application = Application(config: config)
         #expect(application.apiService == nil)
 

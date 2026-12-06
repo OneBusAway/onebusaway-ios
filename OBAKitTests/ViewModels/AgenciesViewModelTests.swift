@@ -44,7 +44,7 @@ final class AgenciesViewModelTests: OBATestCase {
 
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locationManager)
 
-        let config = AppConfig(
+        let config = makeAppConfig(
             regionsBaseURL: regionsURL,
             apiKey: apiKey,
             appVersion: appVersion,

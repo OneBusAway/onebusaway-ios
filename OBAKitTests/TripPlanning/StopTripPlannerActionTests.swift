@@ -70,7 +70,7 @@ final class StopTripPlannerActionTests: OBATestCase {
             updateHeading: TestData.mockHeading
         )
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(
+        let config = makeAppConfig(
             regionsBaseURL: regionsURL,
             apiKey: apiKey,
             appVersion: appVersion,

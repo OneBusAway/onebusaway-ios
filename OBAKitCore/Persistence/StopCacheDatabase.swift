@@ -87,6 +87,12 @@ public final class StopCacheDatabase: Sendable {
         try Self.makeMigrator().migrate(dbQueue, upTo: lastMigration)
     }
 
+    /// Closes the underlying SQLite connection so test harnesses can remove
+    /// temporary database files without unlinking an open vnode.
+    func close() {
+        try? dbQueue.close()
+    }
+
     private static func makeConfiguration() -> Configuration {
         var configuration = Configuration()
         configuration.prepareDatabase { db in

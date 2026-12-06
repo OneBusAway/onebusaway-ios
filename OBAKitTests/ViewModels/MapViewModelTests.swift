@@ -60,7 +60,7 @@ final class MapViewModelTests: OBATestCase {
             locationService.startUpdates()
         }
 
-        let config = AppConfig(
+        let config = makeAppConfig(
             regionsBaseURL: regionsURL,
             apiKey: apiKey,
             appVersion: appVersion,
