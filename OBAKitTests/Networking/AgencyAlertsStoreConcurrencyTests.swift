@@ -8,16 +8,17 @@
 //
 
 import Foundation
+import Synchronization
 import Testing
 @testable import OBAKit
 @testable import OBAKitCore
 
-/// Regression coverage for the `stateLock` on `AgencyAlertsStore`.
+/// Regression coverage for the `Mutex` synchronization on `AgencyAlertsStore`.
 ///
 /// The store's mutable state (`agencies`, `alerts`, `readAlertIDs`, and the mirrored
 /// `readAgencyAlertIDs` UserDefaults key) is touched from several contexts at once:
 /// `update()` from a background `Task`, `markAlertRead`/UI reads from `@MainActor`,
-/// and region-change clears from `@MainActor`. Removing the lock or
+/// and region-change clears from `@MainActor`. Removing the mutex or
 /// hoisting a mutation out of its critical section should surface here under Thread
 /// Sanitizer (preferred CI run) — and without TSan, an unhandled race typically
 /// still manifests as a crash or a count mismatch when the fanout is wide enough.
@@ -167,7 +168,7 @@ final class AgencyAlertsStoreConcurrencyTests: OBATestCase {
                 for _ in 0..<iterations {
                     store.insertAlerts(alerts)
                     #expect(store.recentHighSeverityAlerts.count == alerts.count)
-                    // `regionsService(_:updatedRegion:)` clears state synchronously under `stateLock`.
+                    // `regionsService(_:updatedRegion:)` clears state synchronously under the mutex.
                     store.regionsService(app.regionsService, updatedRegion: Fixtures.tampaRegion)
                     #expect(store.agencyAlerts.isEmpty)
                     #expect(store.recentHighSeverityAlerts.isEmpty)
@@ -199,5 +200,345 @@ final class AgencyAlertsStoreConcurrencyTests: OBATestCase {
             #expect(!store.isAlertUnread(alert))
         }
         #expect(store.recentUnreadHighSeverityAlerts.isEmpty)
+    }
+
+    // MARK: - Concurrent Updates, Cancellation & Deadlock Freedom
+
+    private actor AsyncLatch {
+        private var isOpen = false
+        private var waiters: [CheckedContinuation<Void, any Error>] = []
+
+        func wait() async throws {
+            try Task.checkCancellation()
+            if isOpen { return }
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    if isOpen {
+                        continuation.resume()
+                    } else if Task.isCancelled {
+                        continuation.resume(throwing: CancellationError())
+                    } else {
+                        waiters.append(continuation)
+                    }
+                }
+            } onCancel: {
+                Task { await self.cancelWaiters() }
+            }
+        }
+
+        func waitUntilEntered() async {
+            while waiters.isEmpty && !isOpen {
+                await Task.yield()
+            }
+        }
+
+        func open() {
+            isOpen = true
+            let pending = waiters
+            waiters.removeAll()
+            for waiter in pending {
+                waiter.resume()
+            }
+        }
+
+        private func cancelWaiters() {
+            let pending = waiters
+            waiters.removeAll()
+            for waiter in pending {
+                waiter.resume(throwing: CancellationError())
+            }
+        }
+    }
+
+    private final class ControlledAlertsLoader: NSObject, URLDataLoader, Sendable {
+        private let agenciesData: Data
+        private let alertsData: Data
+        private let gate: AsyncLatch?
+        private let onCancel: (@Sendable () -> Void)?
+
+        init(
+            agenciesData: Data,
+            alertsData: Data,
+            gate: AsyncLatch? = nil,
+            onCancel: (@Sendable () -> Void)? = nil
+        ) {
+            self.agenciesData = agenciesData
+            self.alertsData = alertsData
+            self.gate = gate
+            self.onCancel = onCancel
+        }
+
+        func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+            let onCancel = self.onCancel
+            try await withTaskCancellationHandler {
+                try await gate?.wait()
+            } onCancel: {
+                onCancel?()
+            }
+            try Task.checkCancellation()
+
+            let isAgencyList = request.url?.path.contains("agencies-with-coverage") == true
+            let data = isAgencyList ? agenciesData : alertsData
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 200,
+                httpVersion: "2",
+                headerFields: ["Content-Type": isAgencyList ? "application/json" : "application/x-protobuf"]
+            )!
+            return (data, response)
+        }
+    }
+
+    private func makeFeedData(alertIDs: [String], agencyID: String = "1") throws -> Data {
+        var selector = TransitRealtime_EntitySelector()
+        selector.agencyID = agencyID
+
+        var period = TransitRealtime_TimeRange()
+        period.start = UInt64(Date().timeIntervalSince1970)
+
+        var message = TransitRealtime_FeedMessage()
+        message.header.gtfsRealtimeVersion = "2.0"
+        message.entity = alertIDs.map { alertID in
+            var entity = TransitRealtime_FeedEntity()
+            entity.id = alertID
+            entity.alert.severityLevel = .warning
+            entity.alert.activePeriod = [period]
+            entity.alert.informedEntity = [selector]
+            return entity
+        }
+        return try message.serializedData()
+    }
+
+    private func makeRESTService(dataLoader: any URLDataLoader) -> RESTAPIService {
+        let configuration = APIServiceConfiguration(
+            baseURL: baseURL,
+            apiKey: apiKey,
+            uuid: uuid,
+            appVersion: appVersion,
+            regionIdentifier: pugetSoundRegionIdentifier,
+            surveyBaseURL: surveyBaseURL
+        )
+        return RESTAPIService(configuration, dataLoader: dataLoader)
+    }
+
+    private func makeStore() -> (store: AgencyAlertsStore, regionsService: RegionsService) {
+        let regionsService = RegionsService(
+            apiService: nil,
+            locationService: LocationService(userDefaults: userDefaults, locationManager: LocationManagerMock()),
+            userDefaults: userDefaults,
+            bundledRegionsFilePath: bundledRegionsPath,
+            apiPath: nil,
+            fileStorage: MockRegionsFileStorage()
+        )
+        let store = AgencyAlertsStore(userDefaults: userDefaults, regionsService: regionsService)
+        return (store, regionsService)
+    }
+
+    @Test @MainActor
+    func `Concurrent update calls and property reads maintain race-free state`() async throws {
+        let (store, _) = makeStore()
+
+        let agenciesData = Fixtures.loadData(file: "agencies_with_coverage.json")
+        let alertsData = try makeFeedData(alertIDs: ["concurrent-alert-1", "concurrent-alert-2"])
+        let loader = ControlledAlertsLoader(agenciesData: agenciesData, alertsData: alertsData)
+        store.apiService = makeRESTService(dataLoader: loader)
+        store.obacoService = nil
+
+        let seedAlerts = try makeRecentHighSeverityAlerts(count: 5)
+        let initialRevision = store.alertsRevision
+        let revisionsObserved = Mutex<[UInt64]>([])
+
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<8 {
+                group.addTask {
+                    _ = try? await store.update()
+                }
+            }
+            for _ in 0..<8 {
+                group.addTask {
+                    store.checkForUpdates()
+                }
+            }
+            for _ in 0..<8 {
+                group.addTask {
+                    for _ in 0..<25 {
+                        let rev = store.alertsRevision
+                        revisionsObserved.withLock { $0.append(rev) }
+                        let alerts = store.agencyAlerts
+                        for alert in alerts {
+                            #expect(!alert.id.isEmpty)
+                            _ = store.isAlertUnread(alert)
+                        }
+                        _ = store.recentHighSeverityAlerts
+                        _ = store.recentUnreadHighSeverityAlerts
+                        _ = store.apiService
+                        _ = store.obacoService
+                    }
+                }
+            }
+            for alert in seedAlerts {
+                group.addTask {
+                    for _ in 0..<20 {
+                        store.markAlertRead(alert)
+                    }
+                }
+            }
+        }
+
+        try await store.update()
+        #expect(store.alertsRevision > initialRevision)
+        #expect(Set(store.agencyAlerts.map(\.id)) == ["concurrent-alert-1", "concurrent-alert-2"])
+    }
+
+    @Test @MainActor
+    func `Cancelling in-flight updates under lock contention completes cleanly without deadlock`() async throws {
+        let (store, regionsService) = makeStore()
+
+        let agenciesData = Fixtures.loadData(file: "agencies_with_coverage.json")
+        let stalledAlertsData = try makeFeedData(alertIDs: ["cancelled-alert"])
+        let gate = AsyncLatch()
+        let stalledLoader = ControlledAlertsLoader(agenciesData: agenciesData, alertsData: stalledAlertsData, gate: gate)
+        store.apiService = makeRESTService(dataLoader: stalledLoader)
+        store.obacoService = nil
+
+        let alerts = try makeRecentHighSeverityAlerts(count: 6)
+
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<12 {
+                group.addTask {
+                    let task = Task {
+                        try await store.update()
+                    }
+                    await Task.yield()
+                    task.cancel()
+                    _ = try? await task.value
+                }
+            }
+
+            group.addTask {
+                for _ in 0..<30 {
+                    for alert in alerts {
+                        store.markAlertRead(alert)
+                        _ = store.isAlertUnread(alert)
+                    }
+                    _ = store.agencyAlerts
+                    _ = store.alertsRevision
+                }
+            }
+
+            let tampaRegion = Fixtures.tampaRegion
+            group.addTask {
+                for _ in 0..<6 {
+                    await MainActor.run {
+                        store.regionsService(regionsService, updatedRegion: tampaRegion)
+                    }
+                    await Task.yield()
+                }
+            }
+        }
+
+        await gate.open()
+
+        let recoveryData = try makeFeedData(alertIDs: ["recovered-alert"])
+        let recoveryLoader = ControlledAlertsLoader(agenciesData: agenciesData, alertsData: recoveryData)
+        store.apiService = makeRESTService(dataLoader: recoveryLoader)
+        try await store.update()
+
+        #expect(store.agencyAlerts.map(\.id) == ["recovered-alert"])
+    }
+
+    @Test @MainActor
+    func `Re-entrant reads in hooks and task cancellation handlers do not deadlock`() async throws {
+        let (store, _) = makeStore()
+
+        let agenciesData = Fixtures.loadData(file: "agencies_with_coverage.json")
+        let stalledData = try makeFeedData(alertIDs: ["superseded-alert"])
+        let gate = AsyncLatch()
+
+        let cancelHandlerReadRevision = Mutex<Bool>(false)
+        let finishHookReadRevision = Mutex<Bool>(false)
+        let evaluatedHookReadRevision = Mutex<Bool>(false)
+
+        let gatedLoader = ControlledAlertsLoader(
+            agenciesData: agenciesData,
+            alertsData: stalledData,
+            gate: gate,
+            onCancel: {
+                // Synchronous re-entry into `store` from `Task.cancel()`'s cancellation handler.
+                // Would deadlock if `beginUpdate()` or `regionsService(_:updatedRegion:)`
+                // cancelled the previous task while holding the mutex.
+                _ = store.alertsRevision
+                _ = store.agencyAlerts
+                _ = store.apiService
+                cancelHandlerReadRevision.withLock { $0 = true }
+            }
+        )
+
+        store.onUpdateFinishedForTesting = { _ in
+            _ = store.alertsRevision
+            _ = store.agencyAlerts
+            finishHookReadRevision.withLock { $0 = true }
+        }
+        store.onRecentHighSeverityAlertsEvaluatedForTesting = {
+            _ = store.alertsRevision
+            _ = store.agencyAlerts
+            evaluatedHookReadRevision.withLock { $0 = true }
+        }
+
+        store.apiService = makeRESTService(dataLoader: gatedLoader)
+        store.obacoService = nil
+
+        store.checkForUpdates()
+        await gate.waitUntilEntered()
+
+        // Supersede the blocked update with a fresh one; cancelling the old task triggers `onCancel`.
+        let finalData = try makeFeedData(alertIDs: ["final-alert"])
+        let finalLoader = ControlledAlertsLoader(agenciesData: agenciesData, alertsData: finalData)
+        store.apiService = makeRESTService(dataLoader: finalLoader)
+        try await store.update()
+
+        _ = store.recentHighSeverityAlerts
+        await gate.open()
+
+        #expect(cancelHandlerReadRevision.withLock { $0 })
+        #expect(finishHookReadRevision.withLock { $0 })
+        #expect(evaluatedHookReadRevision.withLock { $0 })
+        #expect(store.agencyAlerts.map(\.id) == ["final-alert"])
+    }
+
+    @Test @MainActor
+    func `Store deallocates without retain cycle or deadlock when update is in flight`() async throws {
+        let agenciesData = Fixtures.loadData(file: "agencies_with_coverage.json")
+        let alertsData = try makeFeedData(alertIDs: ["deinit-alert"])
+        let gate = AsyncLatch()
+        let finished = AsyncLatch()
+
+        let loader = ControlledAlertsLoader(
+            agenciesData: agenciesData,
+            alertsData: alertsData,
+            gate: gate
+        )
+
+        var transientPair: (store: AgencyAlertsStore, regionsService: RegionsService)? = makeStore()
+        weak let weakStore = transientPair?.store
+        transientPair?.store.onUpdateFinishedForTesting = { _ in
+            Task { await finished.open() }
+        }
+        transientPair?.store.apiService = makeRESTService(dataLoader: loader)
+        transientPair?.store.checkForUpdates()
+        await gate.waitUntilEntered()
+
+        // Release caller's strong reference while the update task is suspended,
+        // then unblock the transport so the task finishes and releases `self`.
+        transientPair = nil
+        await gate.open()
+        try await finished.wait()
+
+        // Give the cooperative task executor a turn to pop the finished task frame.
+        for _ in 0..<10 where weakStore != nil {
+            await Task.yield()
+        }
+
+        #expect(weakStore == nil)
     }
 }
