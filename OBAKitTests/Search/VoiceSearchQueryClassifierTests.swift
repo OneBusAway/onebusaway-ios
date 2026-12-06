@@ -149,4 +149,131 @@ struct VoiceSearchQueryClassifierTests {
 
         #expect(request.searchType == .address)
     }
+
+    @Test(arguments: [
+        ("stop 1020", "1020"),              // en
+        ("bus stop 1020", "1020"),          // en
+        ("parada 1020", "1020"),            // es / pt-BR
+        ("arrêt 1020", "1020"),             // fr
+        ("fermata 1020", "1020"),           // it
+        ("przystanek 1020", "1020"),        // pl
+        ("ponto 1020", "1020"),             // pt-BR
+        ("остановка 1020", "1020"),         // ru
+        ("trạm 1020", "1020"),              // vi
+        ("محطة 1020", "1020"),              // ar
+        ("hintuan 1020", "1020"),           // fil
+        ("정류장 1020", "1020"),             // ko
+        ("站点 1020", "1020"),               // zh-Hans
+        ("站牌 1020", "1020")                // zh-Hant
+    ])
+    func `Direct stop cues search by stop number`(utterance: String, query: String) {
+        let request = VoiceSearchQueryClassifier.request(from: utterance)
+
+        #expect(request.searchType == .stopNumber)
+        #expect(request.query == query)
+    }
+
+    @Test(arguments: [
+        ("take bus 8", "8"),                        // en
+        ("find route 44", "44"),                    // en
+        ("catch line 40", "40"),                    // en
+        ("take the bus 8", "8"),                    // en
+        ("Take Route Rapid Ride D", "Rapid Ride D"), // en (case preserved)
+        ("tomar el autobús 8", "8"),                // es
+        ("buscar ruta 44", "44"),                   // es
+        ("prendre le bus 8", "8"),                  // fr
+        ("trouver la ligne 44", "44"),              // fr
+        ("prendi l'autobus 8", "8"),                // it
+        ("trova la linea 44", "44"),                // it
+        ("jedź autobusem 8", "8"),                  // pl
+        ("znajdź linię 44", "44"),                  // pl
+        ("pegar o ônibus 8", "8"),                  // pt-BR
+        ("encontrar a linha 509", "509"),           // pt-BR
+        ("поехать на автобусе 8", "8"),             // ru
+        ("найти маршрут 44", "44"),                 // ru
+        ("đi xe buýt 8", "8"),                      // vi
+        ("tìm tuyến 32", "32"),                     // vi
+        ("اركب الحافلة 8", "8"),                    // ar
+        ("ابحث عن خط 7", "7"),                      // ar
+        ("sumakay sa bus 8", "8"),                  // fil
+        ("hanapin ang ruta 44", "44"),              // fil
+        ("타기 버스 8", "8"),                        // ko
+        ("찾기 노선 44", "44"),                      // ko
+        ("坐公交8", "8"),                            // zh-Hans
+        ("找线路 44", "44"),                         // zh-Hans
+        ("搭公車 8", "8"),                           // zh-Hant
+        ("尋找路線44", "44")                         // zh-Hant
+    ])
+    func `Conversational route commands classify as route`(utterance: String, query: String) {
+        let request = VoiceSearchQueryClassifier.request(from: utterance)
+
+        #expect(request.searchType == .route)
+        #expect(request.query == query)
+    }
+
+    @Test(arguments: [
+        ("show stop 1020", "1020"),                 // en
+        ("go to stop 1020", "1020"),                // en
+        ("go to the bus stop 1020", "1020"),        // en
+        ("show stop #1020", "1020"),                // en
+        ("ir a la parada 1020", "1020"),            // es
+        ("aller à l'arrêt 1020", "1020"),           // fr
+        ("vai alla fermata 1020", "1020"),          // it
+        ("pokaż przystanek 1020", "1020"),          // pl
+        ("mostrar parada 1020", "1020"),            // pt-BR
+        ("ir para o ponto 1020", "1020"),           // pt-BR
+        ("показать остановку 1020", "1020"),        // ru
+        ("xem trạm 1020", "1020"),                  // vi
+        ("اعرض محطة 1020", "1020"),                 // ar
+        ("اذهب إلى الموقف 1020", "1020"),           // ar
+        ("ipakita ang hintuan 1020", "1020"),       // fil
+        ("보기 정류장 1020", "1020"),                 // ko
+        ("查看站点1020", "1020"),                    // zh-Hans
+        ("查看站牌 1020", "1020")                    // zh-Hant
+    ])
+    func `Conversational stop commands classify as stop number`(utterance: String, query: String) {
+        let request = VoiceSearchQueryClassifier.request(from: utterance)
+
+        #expect(request.searchType == .stopNumber)
+        #expect(request.query == query)
+    }
+
+    @Test(arguments: [
+        ("find vehicle 4351", "4351"),              // en
+        ("show me the vehicle 4351", "4351"),       // en
+        ("buscar vehículo 4351", "4351"),           // es
+        ("trouver le véhicule 4351", "4351"),       // fr
+        ("trova il veicolo 4351", "4351"),          // it
+        ("znajdź pojazd 4351", "4351"),             // pl
+        ("encontrar veículo 4351", "4351"),         // pt-BR
+        ("найти транспорт 4351", "4351"),           // ru
+        ("tìm phương tiện 4351", "4351"),           // vi
+        ("اعثر على مركبة 4351", "4351"),            // ar
+        ("hanapin ang sasakyan 4351", "4351"),      // fil
+        ("찾기 차량 4351", "4351"),                  // ko
+        ("查找车辆4351", "4351"),                    // zh-Hans
+        ("尋找車輛 4351", "4351")                    // zh-Hant
+    ])
+    func `Conversational vehicle commands classify as vehicle ID`(utterance: String, query: String) {
+        let request = VoiceSearchQueryClassifier.request(from: utterance)
+
+        #expect(request.searchType == .vehicleID)
+        #expect(request.query == query)
+    }
+
+    @Test(arguments: [
+        "go to Pike Place Market",
+        "Take 5 Oil Change",
+        "Catch 22",
+        "Showbox Market",
+        "Stop & Shop",
+        "bus stop near Pike",
+        "坐公交公司"
+    ])
+    func `Addresses and place names without transit cues stay address queries`(utterance: String) {
+        let request = VoiceSearchQueryClassifier.request(from: utterance)
+
+        #expect(request.searchType == .address)
+        #expect(request.query == utterance)
+    }
 }
