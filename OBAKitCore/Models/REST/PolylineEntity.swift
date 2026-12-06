@@ -10,7 +10,8 @@
 import Foundation
 import MapKit
 
-public class PolylineEntity: NSObject, Decodable {
+// @unchecked Sendable: all stored state is immutable `let` (`points`); `NSObject` prevents a checked conformance.
+public final class PolylineEntity: NSObject, Decodable, @unchecked Sendable {
     public let points: String
 
     private enum CodingKeys: String, CodingKey {
@@ -22,8 +23,7 @@ public class PolylineEntity: NSObject, Decodable {
         points = try container.decode(String.self, forKey: .points)
     }
 
-    public lazy var polyline: MKPolyline? = {
-        let p = Polyline(encodedPolyline: points)
-        return p.mkPolyline
-    }()
+    public var polyline: MKPolyline? {
+        Polyline(encodedPolyline: points).mkPolyline
+    }
 }

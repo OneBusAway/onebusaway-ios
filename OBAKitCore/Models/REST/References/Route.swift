@@ -12,7 +12,9 @@ import UIKit
 
 public typealias RouteID = String
 
-public class Route: NSObject, Identifiable, Codable, HasReferences {
+// @unchecked Sendable per the HasReferences concurrency contract (see References.swift):
+// mutation is confined to decode + loadReferences, before the instance is shared.
+public final class Route: NSObject, Identifiable, Codable, HasReferences, @unchecked Sendable {
 
     let agencyID: String
     public var agency: Agency!
@@ -146,7 +148,7 @@ public class Route: NSObject, Identifiable, Codable, HasReferences {
 
     // MARK: - RouteType
 
-    public enum RouteType: Int, Codable {
+    public enum RouteType: Int, Codable, Sendable {
         /// Tram, Streetcar, Light rail. Any light rail or street level system within a metropolitan area.
         case lightRail = 0
 

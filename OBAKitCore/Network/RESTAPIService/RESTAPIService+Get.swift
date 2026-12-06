@@ -205,7 +205,7 @@ extension RESTAPIService {
 
     /// Decodes a body kept by one of the `KeepingBody` calls. The body must
     /// come from this service's region: references resolve against it.
-    public nonisolated func decodeKeptBody<T: Decodable>(_ type: T.Type, from body: Data) throws -> RESTAPIResponse<T> {
+    public nonisolated func decodeKeptBody<T: Decodable & Sendable>(_ type: T.Type, from body: Data) throws -> RESTAPIResponse<T> {
         try decoder.decode(RESTAPIResponse<T>.self, from: body)
     }
 
@@ -294,8 +294,7 @@ extension RESTAPIService {
 
         let synthesized = try JSONSerialization.data(withJSONObject: root)
         let decoded = try decoder.decode(RESTAPIResponse<StopArrivals>.self, from: synthesized)
-        stampServerClock(on: decoded, from: httpResponse)
-        return decoded
+        return stampServerClock(on: decoded, from: httpResponse)
     }
 
     /// The arrival a deep link (an alarm, a shared trip) names.
@@ -502,7 +501,7 @@ extension RESTAPIService {
     }
 
     // MARK: - Helpers
-    nonisolated func getData<T: Decodable>(
+    nonisolated func getData<T: Decodable & Sendable>(
         for url: URL,
         decodeAs decodeType: T.Type,
         timeoutPolicy: RequestTimeoutPolicy = .interactive
@@ -510,7 +509,7 @@ extension RESTAPIService {
         return try await getData(for: url, decodeAs: decodeType, using: self.decoder, timeoutPolicy: timeoutPolicy)
     }
 
-    nonisolated func getData<T: Decodable>(
+    nonisolated func getData<T: Decodable & Sendable>(
         for url: URL,
         decodeRESTAPIResponseAs decodeType: T.Type,
         cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
