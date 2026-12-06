@@ -65,7 +65,7 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        rebuildSortMenu()
+        rebuildSortMenu(sortByGroup: viewModel.sortByGroup)
         bindViewModel()
     }
 
@@ -160,7 +160,7 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
 
     // MARK: - Sorting
 
-    private func rebuildSortMenu() {
+    private func rebuildSortMenu(sortByGroup: Bool) {
         let groupTitle = OBALoc("bookmarks_controller.sort_menu.sort_by_group", value: "Sort by Group", comment: "A menu item that allows the user to sort their bookmarks into groups.")
         let groupSortAction = UIAction(title: groupTitle, image: UIImage(systemName: "folder")) { [weak self] _ in
             self?.viewModel.updateSortType(byGroup: true)
@@ -171,7 +171,7 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
             self?.viewModel.updateSortType(byGroup: false)
         }
 
-        if viewModel.sortByGroup {
+        if sortByGroup {
             groupSortAction.state = .on
             distanceSortAction.state = .off
         }
@@ -269,10 +269,12 @@ private extension BookmarksViewController {
             .store(in: &cancellables)
 
         // Keep the Sort menu's checkmarks in sync with the preference.
+        // `@Published` emits in `willSet`, so pass the emitted value rather
+        // than re-reading `viewModel.sortByGroup` (still the previous value).
         viewModel.$sortByGroup
             .dropFirst()
-            .sink { [weak self] _ in
-                self?.rebuildSortMenu()
+            .sink { [weak self] sortByGroup in
+                self?.rebuildSortMenu(sortByGroup: sortByGroup)
             }
             .store(in: &cancellables)
     }
