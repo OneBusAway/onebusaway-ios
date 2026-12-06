@@ -10,6 +10,7 @@
 import CoreLocation
 import Foundation
 import MapKit
+import os
 import Testing
 import UIKit
 @testable import OBAKit
@@ -62,8 +63,8 @@ final class SearchResultsControllerTests: OBATestCase {
         return application
     }
 
-    private func controller(results: [Any], application: Application, delegate: ModalDelegate?) -> SearchResultsController {
-        let response = SearchResponse(request: SearchRequest(query: "44", type: .route), results: results, boundingRegion: nil, error: nil)
+    private func controller(query: String = "44", results: [Any], application: Application, delegate: ModalDelegate?) -> SearchResultsController {
+        let response = SearchResponse(request: SearchRequest(query: query, type: .route), results: results, boundingRegion: nil, error: nil)
         let controller = SearchResultsController(searchResponse: response, application: application, delegate: delegate)
         controller.loadViewIfNeeded()
         return controller
@@ -218,5 +219,135 @@ final class SearchResultsControllerTests: OBATestCase {
         #expect(shown.results.count == 1)
         #expect((shown.results.first as? VehicleStatus)?.vehicleID == "1_4351")
         #expect(delegate.dismissed == [controller])
+    }
+
+    // MARK: - Empty State
+
+    @Test func `Empty search results show formatted empty view for the query`() throws {
+        let application = application(MockDataLoader(testName: name))
+        let controller = controller(query: "44", results: [], application: application, delegate: nil)
+        controller.beginAppearanceTransition(true, animated: false)
+        controller.endAppearanceTransition()
+
+        #expect(controller.items(for: OBAListView()).isEmpty)
+
+        guard case .standard(let viewModel) = controller.emptyData(for: OBAListView()) else {
+            Issue.record("Expected standard empty data view model")
+            return
+        }
+
+        #expect(viewModel.title == "No results found for '44'")
+        #expect(viewModel.body == nil)
+        #expect(viewModel.image != nil)
+
+        let collectionView = try #require(controller.scrollView as? UICollectionView)
+        let emptyView = try #require(collectionView.backgroundView as? EmptyDataSetView)
+        #expect(emptyView.titleLabel.text == "No results found for '44'")
+    }
+
+    @Test func `Empty search results with blank query fall back to generic no results title`() throws {
+        let application = application(MockDataLoader(testName: name))
+        let controller = controller(query: "   ", results: [], application: application, delegate: nil)
+
+        guard case .standard(let viewModel) = controller.emptyData(for: OBAListView()) else {
+            Issue.record("Expected standard empty data view model")
+            return
+        }
+
+        #expect(viewModel.title == "No results found")
+    }
+
+    // MARK: - Inline Vehicle Retry
+
+    @Test(.timeLimit(.minutes(1)))
+    func `Tapping retry on a failed vehicle row restarts lookup without dismissing the controller`() async throws {
+        let vehiclePath = "/api/where/vehicle/1_4351.json"
+        let requestCount = OSAllocatedUnfairLock(initialState: 0)
+        let innerLoader = MockDataLoader(testName: name)
+        let failureError = NSError(domain: "SearchResultsControllerTests", code: 500, userInfo: [NSLocalizedDescriptionKey: "Vehicle lookup failed"])
+        innerLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: failureError) { request in
+            guard request.url?.path.hasSuffix(vehiclePath) == true else { return false }
+            requestCount.withLock { $0 += 1 }
+            return true
+        })
+
+        // Gate only the retry (second) request so we can assert lookup restarts in-flight without dismissing.
+        let gatedLoader = GatedDataLoader(innerLoader) { request in
+            guard request.url?.path.hasSuffix(vehiclePath) == true else { return false }
+            return requestCount.withLock { $0 } >= 1
+        }
+        Fixtures.stubAllAgencyAlerts(dataLoader: innerLoader)
+        let application = buildApplication(queue: queue, dataLoader: innerLoader, transport: gatedLoader)
+        let delegate = RecordingModalDelegate()
+        let controller = controller(results: [try vehicle(id: "1_4351")], application: application, delegate: delegate)
+
+        // First tap fails: controller remains open and marks the failed row for inline retry.
+        let initialRow = try #require(rows(controller).first)
+        initialRow.onSelectAction?(initialRow)
+        await controller.activeVehicleTask?.value
+
+        #expect(requestCount.withLock { $0 } == 1)
+        #expect(delegate.dismissed.isEmpty)
+        #expect(application.mapRegionManager.searchResponse == nil)
+
+        let failedRow = try #require(rows(controller).first)
+        let failedSubtitle = try #require(texts(failedRow).subtitle)
+        #expect(texts(failedRow).title == "1_4351")
+        #expect(failedSubtitle.contains("Vehicle lookup failed"))
+        #expect(failedSubtitle.contains("Tap to retry"))
+        #expect(failedRow.as(OBAListRowView.SubtitleViewModel.self)?.image != nil)
+
+        // Swap the mock to succeed on retry and tap the failed row.
+        innerLoader.removeMappedResponses()
+        Fixtures.stubAllAgencyAlerts(dataLoader: innerLoader)
+        innerLoader.mock(data: Fixtures.loadData(file: "api_where_vehicle_1_4351.json")) { request in
+            guard request.url?.path.hasSuffix(vehiclePath) == true else { return false }
+            requestCount.withLock { $0 += 1 }
+            return true
+        }
+
+        failedRow.onSelectAction?(failedRow)
+        await gatedLoader.waitForRequest()
+
+        #expect(delegate.dismissed.isEmpty)
+        let loadingRow = try #require(rows(controller).first)
+        #expect(texts(loadingRow).subtitle == Strings.loading)
+
+        gatedLoader.releaseRequest()
+        await controller.activeVehicleTask?.value
+
+        #expect(requestCount.withLock { $0 } == 2)
+
+        let shown = try #require(application.mapRegionManager.searchResponse)
+        #expect(shown.results.count == 1)
+        #expect((shown.results.first as? VehicleStatus)?.vehicleID == "1_4351")
+        #expect(delegate.dismissed == [controller])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `Failing one vehicle only marks that row for retry`() async throws {
+        let loader = MockDataLoader(testName: name)
+        let failureError = NSError(domain: "SearchResultsControllerTests", code: 500, userInfo: [NSLocalizedDescriptionKey: "Network error"])
+        loader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: failureError) { request in
+            request.url?.path.hasSuffix("/api/where/vehicle/1_4351.json") ?? false
+        })
+        let application = application(loader)
+        let delegate = RecordingModalDelegate()
+        let controller = controller(
+            results: [try vehicle(id: "1_4351"), try vehicle(id: "40_1001")],
+            application: application,
+            delegate: delegate
+        )
+
+        let firstRow = try #require(rows(controller).first)
+        firstRow.onSelectAction?(firstRow)
+        await controller.activeVehicleTask?.value
+
+        let updatedRows = rows(controller)
+        #expect(updatedRows.count == 2)
+        #expect(texts(updatedRows[0]).subtitle?.contains("Tap to retry") == true)
+        #expect(updatedRows[0].as(OBAListRowView.SubtitleViewModel.self)?.image != nil)
+        #expect(texts(updatedRows[1]) == ("40_1001", "King County Metro"))
+        #expect(updatedRows[1].as(OBAListRowView.SubtitleViewModel.self)?.image == nil)
     }
 }

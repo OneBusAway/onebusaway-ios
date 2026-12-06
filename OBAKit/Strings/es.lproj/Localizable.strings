@@ -1128,6 +1128,9 @@
 /* Quick search prefix for Vehicle. */
 "search_interactor.quick_search.vehicle_prefix" = "Vehiculo:";
 
+/* Title shown when a search query returns no results. %@ is the search query. */
+"search_results_controller.empty_set.title_fmt" = "No se encontraron resultados para '%@'";
+
 /* Error shown when vehicle search is attempted with no API service configured (e.g. no region selected). */
 "search_results_controller.no_api_service_error" = "No hay un servicio de datos de transporte disponible. Por favor elija una región en Configuración.";
 
