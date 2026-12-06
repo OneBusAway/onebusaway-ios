@@ -54,14 +54,25 @@ public extension RegionsFileStorageProtocol {
 public final class RegionsFileStorage: RegionsFileStorageProtocol, Sendable {
 
     nonisolated(unsafe) private let fileManager: FileManager
+    private let baseDirectory: URL?
 
-    public init(fileManager: FileManager = .default) {
+    /// Creates a file-backed region store.
+    /// - Parameters:
+    ///   - fileManager: The file manager used for filesystem operations.
+    ///   - baseDirectory: Optional root directory for all stored region files.
+    ///     When `nil` (the default), default regions are stored in Application Support
+    ///     and custom regions in Documents. Pass a temporary directory in tests for isolation.
+    public init(fileManager: FileManager = .default, baseDirectory: URL? = nil) {
         self.fileManager = fileManager
+        self.baseDirectory = baseDirectory
     }
 
     // MARK: - URL Helpers
 
     private func defaultRegionsFileURL() throws -> URL {
+        if let baseDirectory {
+            return baseDirectory.appendingPathComponent("Regions/default-regions.json")
+        }
         let appSupport = try fileManager.url(
             for: .applicationSupportDirectory,
             in: .userDomainMask,
@@ -72,6 +83,9 @@ public final class RegionsFileStorage: RegionsFileStorageProtocol, Sendable {
     }
 
     private func customRegionsDirectoryURL() throws -> URL {
+        if let baseDirectory {
+            return baseDirectory.appendingPathComponent("custom-regions")
+        }
         let documents = try fileManager.url(
             for: .documentDirectory,
             in: .userDomainMask,

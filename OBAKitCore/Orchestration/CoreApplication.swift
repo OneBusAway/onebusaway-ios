@@ -110,6 +110,14 @@ open class CoreApplication: NSObject,
 
     @objc public let locale = Locale.autoupdatingCurrent
 
+    /// Task running `regionsService.updateRegionsList()` from `init`.
+    nonisolated(unsafe) private var regionsUpdateTask: Task<Void, Never>?
+
+    /// Tracks background stop-cache pruning so `deinit` can cancel and drain it
+    /// before test harnesses remove a temporary database directory.
+    nonisolated private let stopCachePruneGroup = DispatchGroup()
+    nonisolated(unsafe) private var stopCachePruneTask: Task<Void, Never>?
+
     public init(config: CoreAppConfig) {
         self.config = config
 
@@ -125,13 +133,19 @@ open class CoreApplication: NSObject,
         regionsService.addDelegate(self)
         alertsStore.addDelegate(self)
 
-        Task {
+        regionsUpdateTask = Task {
             await regionsService.updateRegionsList()
         }
         refreshServices()
 
         /// Updates the app launch count
         userDataStore.incrementAppLaunchCount()
+    }
+
+    deinit {
+        regionsUpdateTask?.cancel()
+        stopCachePruneTask?.cancel()
+        stopCachePruneGroup.wait()
     }
 
     /// This function reloads the REST API, Obaco Services, and Survey Services.
@@ -227,7 +241,12 @@ open class CoreApplication: NSObject,
         // file failed to load), so the prune never retires a region on the
         // basis of a failed read.
         let knownRegionIDs = regionsService.trustedKnownRegionIDs
-        Task.detached(priority: .utility) {
+        stopCachePruneTask?.cancel()
+        stopCachePruneGroup.enter()
+        let group = stopCachePruneGroup
+        stopCachePruneTask = Task.detached(priority: .utility) {
+            defer { group.leave() }
+            guard !Task.isCancelled else { return }
             repository.pruneExpiredStops(
                 activeRegionID: currentRegionID,
                 knownRegionIDs: knownRegionIDs
