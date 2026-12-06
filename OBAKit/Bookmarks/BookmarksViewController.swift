@@ -140,6 +140,8 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
             liveActivitiesEnabled: { ActivityAuthorizationInfo().areActivitiesEnabled },
             refresh: { [weak self] in
                 guard let self else { return }
+                self.dataLoadFeedbackGenerator.prepare(.success)
+                self.dataLoadFeedbackGenerator.prepare(.failed)
                 await self.viewModel.refreshAndWait()
                 // Haptic confirms the user-pull completed; the 30 s auto-refresh
                 // never routes through here, so the device doesn't buzz unprompted.

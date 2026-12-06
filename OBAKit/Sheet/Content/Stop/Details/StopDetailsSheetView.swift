@@ -52,7 +52,7 @@ struct StopDetailsSheetRootView: View {
 
     let makeViewModel: () -> StopViewModel
     let makePresenter: () -> StopPageActionPresenter
-    let feedback: DataLoadFeedbackGenerator
+    let makeFeedback: () -> DataLoadFeedbackGenerator
     let formatters: Formatters
     let userDefaults: UserDefaults
     var mapLink: StopSheetMapLink = .none
@@ -62,7 +62,7 @@ struct StopDetailsSheetRootView: View {
             stopID: stopID,
             viewModel: makeViewModel(),
             presenter: makePresenter(),
-            feedback: feedback,
+            feedback: makeFeedback(),
             formatters: formatters,
             userDefaults: userDefaults,
             mapLink: mapLink
@@ -119,7 +119,7 @@ struct StopDetailsSheetView: View {
     @StateObject private var mapFocus = StopMapFocus()
     private let mapLink: StopSheetMapLink
 
-    private let feedback: DataLoadFeedbackGenerator
+    @StateObject private var feedback: DataLoadFeedbackGenerator
     private let formatters: Formatters
     private let userDefaults: UserDefaults
 
@@ -157,7 +157,7 @@ struct StopDetailsSheetView: View {
         stopID: StopID,
         viewModel: @autoclosure @escaping () -> StopViewModel,
         presenter: @autoclosure @escaping () -> StopPageActionPresenter,
-        feedback: DataLoadFeedbackGenerator,
+        feedback: @autoclosure @escaping () -> DataLoadFeedbackGenerator,
         formatters: Formatters,
         userDefaults: UserDefaults,
         mapLink: StopSheetMapLink = .none
@@ -166,7 +166,7 @@ struct StopDetailsSheetView: View {
         self.mapLink = mapLink
         _viewModel = StateObject(wrappedValue: viewModel())
         _presenter = StateObject(wrappedValue: presenter())
-        self.feedback = feedback
+        _feedback = StateObject(wrappedValue: feedback())
         self.formatters = formatters
         self.userDefaults = userDefaults
     }
@@ -191,6 +191,7 @@ struct StopDetailsSheetView: View {
         ScrollViewReader { proxy in
             sheetBody(proxy: proxy)
         }
+        .onReceive(viewModel.$isLoading.filter { $0 }) { _ in prepareForLoad() }
     }
 
     private func sheetBody(proxy: ScrollViewProxy) -> some View {
@@ -373,6 +374,15 @@ struct StopDetailsSheetView: View {
     private func invalidateUserActivity() {
         userActivity?.invalidate()
         userActivity = nil
+    }
+
+    /// Pre-warms haptic feedback when a load begins; `.success` is only prepared
+    /// while `firstLoad` is still pending, whereas `.failed` applies to any load.
+    private func prepareForLoad() {
+        if firstLoad {
+            feedback.prepare(.success)
+        }
+        feedback.prepare(.failed)
     }
 
     /// The success haptic fires on the first arrivals load only; later refreshes

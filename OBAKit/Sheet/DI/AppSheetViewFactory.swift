@@ -312,7 +312,7 @@ final class AppSheetViewFactory {
                 }
                 return presenter
             },
-            feedback: DataLoadFeedbackGenerator(application: self.application),
+            makeFeedback: { DataLoadFeedbackGenerator(application: self.application) },
             formatters: self.application.formatters,
             userDefaults: self.application.userDefaults,
             mapLink: stopMapLink(stopID: stopID)

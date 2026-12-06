@@ -9,6 +9,7 @@
 
 import Foundation
 import Testing
+import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
 
@@ -217,5 +218,67 @@ final class BookmarksSheetViewTests: OBATestCase {
 
         #expect(reloadedKinds == WidgetKinds.timelineKinds)
         withExtendedLifetime(refresher) {}
+    }
+
+    @Test @MainActor func `Refresh prepares feedback before awaiting completion`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let viewModel = BookmarksViewModel(application: application)
+        let selectionSpy = RefreshSelectionFeedbackSpy()
+        let notificationSpy = RefreshNotificationFeedbackSpy()
+        let feedback = DataLoadFeedbackGenerator(
+            userDefaults: userDefaults,
+            makeSelectionFeedback: { selectionSpy },
+            makeNotificationFeedback: { notificationSpy }
+        )
+
+        let handler = BookmarksSheetView.makeNavigationHandler(
+            application: application,
+            viewModel: viewModel,
+            actions: BookmarkActions(application: application),
+            coordinator: SheetCoordinator<AppSheetRoute>(root: .home),
+            feedback: feedback,
+            onEdit: { _ in },
+            onTrackFailure: {}
+        )
+
+        await handler.refresh()
+
+        #expect(selectionSpy.events == [.prepare, .selectionChanged])
+        #expect(notificationSpy.events == [.prepare])
+    }
+}
+
+private final class RefreshSelectionFeedbackSpy: SelectionFeedbackGenerating {
+    enum Event: Equatable {
+        case prepare
+        case selectionChanged
+    }
+
+    private(set) var events: [Event] = []
+
+    func prepare() {
+        events.append(.prepare)
+    }
+
+    func selectionChanged() {
+        events.append(.selectionChanged)
+    }
+}
+
+private final class RefreshNotificationFeedbackSpy: NotificationFeedbackGenerating {
+    enum Event: Equatable {
+        case prepare
+        case notificationOccurred(UINotificationFeedbackGenerator.FeedbackType)
+    }
+
+    private(set) var events: [Event] = []
+
+    func prepare() {
+        events.append(.prepare)
+    }
+
+    func notificationOccurred(_ notificationType: UINotificationFeedbackGenerator.FeedbackType) {
+        events.append(.notificationOccurred(notificationType))
     }
 }
