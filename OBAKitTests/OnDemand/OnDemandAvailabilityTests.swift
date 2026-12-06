@@ -547,6 +547,41 @@ final class OnDemandAvailabilityTests: OBATestCase {
         #expect(result.nextRunStart == instant("2026-03-08T07:00:00Z"))
     }
 
+    /// When a continuous all-day rule is running but not bookable (`runningUntil == nil`,
+    /// `nextRunStart == nil`), a timed rule opening later the same evening is held in
+    /// `nextOpening` and must still drive `nextChangeInstant` rather than waiting until midnight.
+    @Test func `Next change instant includes nextOpening when continuous unbookable rule runs`() throws {
+        let service = try alexandria { json in
+            var body = json["data"] as! [String: Any]
+            var entry = body["entry"] as! [String: Any]
+            var rules = entry["rules"] as! [[String: Any]]
+            for index in rules.indices {
+                rules[index]["startPickupTime"] = nil
+                rules[index]["endPickupTime"] = nil
+                rules[index]["pickupBookingRuleId"] = "missing_booking_rule"
+            }
+            var lateWindow = rules[0]
+            lateWindow["startPickupTime"] = "23:00:00"
+            lateWindow["endPickupTime"] = "24:00:00"
+            lateWindow["pickupBookingRuleId"] = NSNull()
+            lateWindow["dropOffBookingRuleId"] = NSNull()
+            rules.append(lateWindow)
+            entry["rules"] = rules
+            body["entry"] = entry
+            json["data"] = body
+        }
+
+        // Spring-forward eve 22:00 PST (2026-03-08T06:00:00Z): late window opens at 23:00 PST (07:00Z),
+        // one hour before true midnight (08:00Z).
+        let result = availability(service, at: instant("2026-03-08T06:00:00Z"))
+        let expectedOpening = instant("2026-03-08T07:00:00Z")
+        #expect(result.runningNow)
+        #expect(result.runningUntil == nil)
+        #expect(!result.bookableNow)
+        #expect(result.status == .opensAt(expectedOpening))
+        #expect(result.nextChangeInstant == expectedOpening)
+    }
+
     // MARK: - Resolution and relative formatting
 
     @Test func `Booking resolution carries the cutoff instant and travel date`() throws {
