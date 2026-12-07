@@ -195,12 +195,14 @@ if name_override:
     sys.exit("error: no available watch simulator matching name \"" + name_override + "\" found.")
 
 for _, _, avail in watch_runtimes:
-    watches = [d for d in avail if family + "-" in str(d.get("deviceTypeIdentifier", ""))]
+    watches = [d for d in avail if family + "-" in str(d.get("deviceTypeIdentifier", "")) or str(d.get("deviceTypeIdentifier", "")).endswith(family)]
     if watches:
-        # Newest model first, e.g. "Ultra-4" over "Ultra-3".
+        # Newest model first, e.g. "Ultra-4" over "Ultra-3". The generation
+        # number trails the identifier, so it is terminated by "-" or the
+        # end of the string; gen-1 "Ultra" has no number and sorts last.
         if family != "Apple-Watch":  # the default keeps simctl first-listed choice
             watches.sort(
-                key=lambda d: tuple(int(n) for n in re.findall(r"-(\d+)-", str(d.get("deviceTypeIdentifier", "")))),
+                key=lambda d: tuple(int(n) for n in re.findall(r"-(\d+)(?:-|$)", str(d.get("deviceTypeIdentifier", "")))),
                 reverse=True,
             )
         print(watches[0]["udid"])
@@ -260,14 +262,14 @@ except (json.JSONDecodeError, KeyError, TypeError) as error:
 family = sys.argv[1]
 types = [
     t for t in devicetypes
-    if isinstance(t, dict) and (family + "-") in str(t.get("identifier", ""))
+    if isinstance(t, dict) and ((family + "-") in str(t.get("identifier", "")) or str(t.get("identifier", "")).endswith(family))
 ]
 if not types:
     sys.exit("error: no " + family + " device types are installed.")
 if family != "Apple-Watch":  # the default keeps its first-listed choice
     types.sort(
         key=lambda t: (
-            tuple(int(n) for n in re.findall(r"-(\d+)-", str(t.get("identifier", "")))),
+            tuple(int(n) for n in re.findall(r"-(\d+)(?:-|$)", str(t.get("identifier", "")))),
             str(t.get("identifier", "")),
         ),
         reverse=True,
