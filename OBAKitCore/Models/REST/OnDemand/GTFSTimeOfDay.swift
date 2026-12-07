@@ -22,8 +22,9 @@ public struct GTFSTimeOfDay: Hashable, Comparable, Sendable, Decodable, CustomSt
         self.seconds = seconds
     }
 
-    /// Parses `"H:MM:SS"` or `"HH:MM:SS"`; hours are unbounded, minutes and
-    /// seconds must be `0...59`. Returns `nil` for anything else.
+    /// Parses `"H:MM:SS"` or `"HH:MM:SS"`; hours may exceed 24 (see the type
+    /// documentation), minutes and seconds must be `0...59`. Returns `nil` for
+    /// anything else, including hour values whose seconds would overflow `Int`.
     public init?(_ string: String) {
         let parts = string.split(separator: ":", omittingEmptySubsequences: false)
         guard parts.count == 3,
@@ -33,7 +34,12 @@ public struct GTFSTimeOfDay: Hashable, Comparable, Sendable, Decodable, CustomSt
         else {
             return nil
         }
-        self.seconds = hours * 3600 + minutes * 60 + seconds
+        let (hoursSeconds, hoursOverflow) = hours.multipliedReportingOverflow(by: 3600)
+        let (total, totalOverflow) = hoursSeconds.addingReportingOverflow(minutes * 60 + seconds)
+        guard !hoursOverflow, !totalOverflow else {
+            return nil
+        }
+        self.seconds = total
     }
 
     public init(from decoder: Decoder) throws {
