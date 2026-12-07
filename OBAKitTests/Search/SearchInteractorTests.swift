@@ -34,9 +34,12 @@ final class SearchInteractorTests: OBATestCase {
 
     @MainActor
     private final class StubDelegate: NSObject, SearchDelegate {
+        var shownStops: [Stop] = []
         func performSearch(request: SearchRequest) { }
         func showMapItem(_ mapItem: MKMapItem) { }
-        func searchInteractor(_ searchInteractor: SearchInteractor, showStop stop: Stop) { }
+        func searchInteractor(_ searchInteractor: SearchInteractor, showStop stop: Stop) {
+            shownStops.append(stop)
+        }
         func searchInteractorClearRecentSearches(_ searchInteractor: SearchInteractor) { }
         var isVehicleSearchAvailable: Bool { false }
     }
@@ -263,5 +266,75 @@ final class SearchInteractorTests: OBATestCase {
         interactor.searchModeObjects(text: "", scope: .stops)
         let emptySection = try #require(interactor.sections.first { $0.id == .bookmarks })
         #expect(emptySection.content.map { systemImageName($0.icon) } == [Icons.bookmarksTabSymbolName])
+    }
+
+    // MARK: - Cached Stop Code Suggestions
+
+    @MainActor
+    private func waitForCachedStopsSection(in interactor: SearchInteractor) async -> SearchListSection? {
+        for _ in 0..<100 {
+            if let section = interactor.sections.first(where: { $0.id == .cachedStops }) {
+                return section
+            }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return nil
+    }
+
+    @Test @MainActor
+    func `Typing a stop code prefix surfaces cached stops asynchronously and scopes them out of routes and places`() async throws {
+        let (interactor, application) = makeInteractor()
+        let stops = try Fixtures.loadSomeStops()
+        let region = try #require(application.currentRegion)
+        let targetStop = try #require(stops.first { $0.code.count >= 2 })
+        let prefix = String(targetStop.code.prefix(3))
+        try #require(prefix.count >= 2)
+
+        application.stopCacheRepository?.saveStops(stops, regionId: region.regionIdentifier)
+
+        interactor.searchModeObjects(text: prefix, scope: .stops)
+        let cachedSection = try #require(await waitForCachedStopsSection(in: interactor))
+        let matchingRow = try #require(cachedSection.content.first { $0.kind.stableIdentifier == "searchResult-\(targetStop.id)" })
+        matchingRow.action?()
+        #expect(delegate.shownStops.map(\.id) == [targetStop.id])
+
+        interactor.searchModeObjects(text: prefix, scope: .routes)
+        #expect(!interactor.sections.contains { $0.id == .cachedStops })
+
+        interactor.searchModeObjects(text: prefix, scope: .places)
+        #expect(!interactor.sections.contains { $0.id == .cachedStops })
+    }
+
+    @Test @MainActor
+    func `Single-character query does not surface cached stop suggestions`() async throws {
+        let (interactor, application) = makeInteractor()
+        let stops = try Fixtures.loadSomeStops()
+        let region = try #require(application.currentRegion)
+        let targetStop = try #require(stops.first { !$0.code.isEmpty })
+        let oneChar = String(targetStop.code.prefix(1))
+
+        application.stopCacheRepository?.saveStops(stops, regionId: region.regionIdentifier)
+
+        interactor.searchModeObjects(text: oneChar, scope: .stops)
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(!interactor.sections.contains { $0.id == .cachedStops })
+    }
+
+    @Test @MainActor
+    func `Rapid query changes ignore stale cached stop lookup results`() async throws {
+        let (interactor, application) = makeInteractor()
+        let stops = try Fixtures.loadSomeStops()
+        let region = try #require(application.currentRegion)
+        let targetStop = try #require(stops.first { $0.code.count >= 2 })
+        let prefix = String(targetStop.code.prefix(2))
+
+        application.stopCacheRepository?.saveStops(stops, regionId: region.regionIdentifier)
+
+        interactor.searchModeObjects(text: prefix, scope: .stops)
+        interactor.searchModeObjects(text: "999999", scope: .stops)
+        try await Task.sleep(for: .milliseconds(150))
+
+        #expect(!interactor.sections.contains { $0.id == .cachedStops })
     }
 }
