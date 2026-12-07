@@ -87,16 +87,19 @@ final class AgencyAlertsViewModelTests: OBATestCase {
         return TransitAlertDataListViewModel(alert, forLocale: Locale(identifier: "en"))
     }
 
-    private func createApplication(dataLoader: MockDataLoader) -> Application {
+    private func createApplication(
+        dataLoader: MockDataLoader,
+        locationManager: LocationManager = MockAuthorizedLocationManager(
+            updateLocation: TestData.mockSeattleLocation,
+            updateHeading: TestData.mockHeading
+        ),
+        fixedRegionName: String? = Fixtures.pugetSoundRegion.name
+    ) -> Application {
         stubRegions(dataLoader: dataLoader)
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
         Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
 
-        let locManager = MockAuthorizedLocationManager(
-            updateLocation: TestData.mockSeattleLocation,
-            updateHeading: TestData.mockHeading
-        )
-        let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: locationManager)
 
         let config = makeAppConfig(
             regionsBaseURL: regionsURL,
@@ -109,7 +112,7 @@ final class AgencyAlertsViewModelTests: OBATestCase {
             bundledRegionsFilePath: bundledRegionsPath,
             regionsAPIPath: regionsAPIPath,
             dataLoader: dataLoader,
-            fixedRegionName: Fixtures.pugetSoundRegion.name
+            fixedRegionName: fixedRegionName
         )
 
         return Application(config: config)
@@ -130,14 +133,38 @@ final class AgencyAlertsViewModelTests: OBATestCase {
     }
 
     @Test @MainActor
-    func `Reload server data sets is loading true`() {
+    func `Reload server data sets is loading true`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader)
+
+        // Wait briefly for the region to settle so apiService is non-nil.
+        for _ in 0..<20 where app.apiService == nil {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
 
         let viewModel = AgencyAlertsViewModel(application: app)
         viewModel.reloadServerData()
 
         #expect(viewModel.isLoading)
+    }
+
+    @Test @MainActor
+    func `Reload server data with nil API service does not stay loading`() {
+        let dataLoader = MockDataLoader(testName: name)
+        // Unauthorized location manager and no fixed region, so no region
+        // resolves and the store has no API service to fetch with: its
+        // update returns without calling any delegate.
+        let app = createApplication(
+            dataLoader: dataLoader,
+            locationManager: LocationManagerMock(),
+            fixedRegionName: nil
+        )
+        #expect(app.apiService == nil)
+
+        let viewModel = AgencyAlertsViewModel(application: app)
+        viewModel.reloadServerData()
+
+        #expect(!viewModel.isLoading)
     }
 
     @Test @MainActor
