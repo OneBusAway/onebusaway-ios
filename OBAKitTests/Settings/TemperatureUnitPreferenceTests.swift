@@ -28,9 +28,10 @@ final class TemperatureUnitPreferenceTests: OBATestCase {
     }
 
     /// The system option delegates to `UnitTemperature(forLocale:)`, the API
-    /// that honors the iPhone's Temperature Unit override.
-    @Test func `System follows the locale's temperature unit`() {
-        let locale = Locale(identifier: "fr_FR")
-        #expect(TemperatureUnitPreference.system.unit(for: locale) == UnitTemperature(forLocale: locale))
+    /// that honors the system's Temperature Unit override. Known locales pin
+    /// the region defaults so the test can fail if the mapping breaks.
+    @Test func `System maps known locales to their temperature units`() {
+        #expect(TemperatureUnitPreference.system.unit(for: Locale(identifier: "en_US")) == .fahrenheit)
+        #expect(TemperatureUnitPreference.system.unit(for: Locale(identifier: "fr_FR")) == .celsius)
     }
 }

@@ -2560,8 +2560,8 @@
 /* Settings > Weather section > Temperature unit picker */
 "settings_controller.weather_section.temperature_unit" = "온도";
 
-/* Temperature unit option that follows the iPhone's Language & Region setting */
-"settings_controller.weather_section.temperature_unit.system" = "iPhone 설정 사용";
+/* Temperature unit option that follows the system's Language & Region setting */
+"settings_controller.weather_section.temperature_unit.system" = "시스템 설정 사용";
 
 /* Temperature unit option that always shows Celsius */
 "settings_controller.weather_section.temperature_unit.celsius" = "섭씨(°C)";

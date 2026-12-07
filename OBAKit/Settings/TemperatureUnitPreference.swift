@@ -44,8 +44,8 @@ enum TemperatureUnitPreference: String, CaseIterable {
         case .system:
             return OBALoc(
                 "settings_controller.weather_section.temperature_unit.system",
-                value: "Use iPhone Setting",
-                comment: "Temperature unit option that follows the iPhone's Language & Region setting"
+                value: "Use System Setting",
+                comment: "Temperature unit option that follows the system's Language & Region setting"
             )
         case .celsius:
             return OBALoc(

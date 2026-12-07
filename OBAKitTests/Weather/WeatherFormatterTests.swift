@@ -84,6 +84,18 @@ final class WeatherFormatterTests {
         #expect(result == "10°C")
     }
 
+    /// Arabic's short style uses the Celsius letter for both units, so the
+    /// formatter must use the medium style to keep Fahrenheit labelled
+    /// correctly.
+    @Test func `Format temp labels Arabic Fahrenheit correctly`() {
+        let fahrenheit = WeatherFormatter.formatTemp(50, unit: .fahrenheit, locale: Locale(identifier: "ar"))
+        let celsius = WeatherFormatter.formatTemp(10, unit: .celsius, locale: Locale(identifier: "ar"))
+
+        #expect(fahrenheit.contains("ف"))
+        #expect(!fahrenheit.hasSuffix("م"))
+        #expect(celsius.contains("م"))
+    }
+
     @Test func `Format temp without unit keeps the selected unit across locales`() {
         #expect(WeatherFormatter.formatTempWithoutUnit(50, unit: .fahrenheit, locale: Locale(identifier: "en_US")) == "50°")
         #expect(WeatherFormatter.formatTempWithoutUnit(50, unit: .celsius, locale: Locale(identifier: "en_US")) == "10°")

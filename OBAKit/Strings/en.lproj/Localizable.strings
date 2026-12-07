@@ -2691,8 +2691,8 @@
 /* Settings > Weather section > Temperature unit picker */
 "settings_controller.weather_section.temperature_unit" = "Temperature";
 
-/* Temperature unit option that follows the iPhone's Language & Region setting */
-"settings_controller.weather_section.temperature_unit.system" = "Use iPhone Setting";
+/* Temperature unit option that follows the system's Language & Region setting */
+"settings_controller.weather_section.temperature_unit.system" = "Use System Setting";
 
 /* Temperature unit option that always shows Celsius */
 "settings_controller.weather_section.temperature_unit.celsius" = "Celsius (°C)";

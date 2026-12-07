@@ -107,29 +107,9 @@ public enum WeatherFormatter {
         let formatter = MeasurementFormatter()
         formatter.locale = locale
         formatter.unitOptions = .providedUnit
-        formatter.unitStyle = .short
+        formatter.unitStyle = .medium
         formatter.numberFormatter.maximumFractionDigits = 0
-
-        let formatted = formatter.string(from: converted(fahrenheit, to: unit))
-        let trimmed = formatted.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        // Some locales (notably en_US in Fahrenheit) shorten the unit to a bare
-        // degree sign. The issue that added the preference wants the unit
-        // spelled out, so restore the letter when the formatter dropped it.
-        // Locales that already render a unit (including localized ones) are
-        // left untouched.
-        let unitLetter: String?
-        if unit == .celsius {
-            unitLetter = "C"
-        } else if unit == .fahrenheit {
-            unitLetter = "F"
-        } else {
-            unitLetter = nil
-        }
-        if let unitLetter, trimmed.hasSuffix("°") {
-            return trimmed + unitLetter
-        }
-        return formatted
+        return formatter.string(from: converted(fahrenheit, to: unit))
     }
 
     /// Unitless temperature for code that predates the temperature setting.
@@ -146,7 +126,7 @@ public enum WeatherFormatter {
         let formatter = MeasurementFormatter()
         formatter.locale = locale
         formatter.unitOptions = [.temperatureWithoutUnit, .providedUnit]
-        formatter.unitStyle = .short
+        formatter.unitStyle = .medium
         formatter.numberFormatter.maximumFractionDigits = 0
         return formatter.string(from: converted(fahrenheit, to: unit))
     }

@@ -13,7 +13,7 @@ VoiceOver still gets both pieces: the button's accessibility label stays
 the condition.
 
 Temperatures follow Settings > Weather > Temperature. The default uses the
-iPhone's Language & Region temperature unit through
+system's Language & Region temperature unit through
 `UnitTemperature(forLocale:)`, and Celsius or Fahrenheit can be forced. The
 42pt control drops the unit letter (`71°`); the popup shows it explicitly on
 the current temperature, hi/lo, hourly cells, and feels-like value
