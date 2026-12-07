@@ -92,6 +92,19 @@ final class AgenciesViewControllerTests: OBATestCase {
         try #require(try agencies(phone: phone, url: url, forAgencyID: id).first { $0.agencyID == id })
     }
 
+    /// Agencies decoded from a payload whose references omit every agency,
+    /// so each `AgencyWithCoverage.agency` IUO is nil.
+    private func unresolvedAgencies() throws -> [AgencyWithCoverage] {
+        var json = try JSONSerialization.jsonObject(with: Fixtures.loadData(file: "agencies_with_coverage.json")) as! [String: Any]
+        var data = json["data"] as! [String: Any]
+        var references = data["references"] as! [String: Any]
+        references["agencies"] = [] as [Any]
+        data["references"] = references
+        json["data"] = data
+        let payload = try JSONSerialization.data(withJSONObject: json)
+        return try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<[AgencyWithCoverage]>.self, from: payload).list
+    }
+
     /// Puts `controller` on screen so it can present.
     private func show(_ controller: UIViewController) throws {
         let window = UIWindow(windowScene: try testWindowScene())
@@ -216,6 +229,31 @@ final class AgenciesViewControllerTests: OBATestCase {
 
         #expect(controller.presentedViewController == nil)
         #expect(delegate.openedURLs.isEmpty)
+    }
+
+    @Test func `Unresolved agency reference falls back to agency ID and offers no call`() throws {
+        let (controller, _) = buildController()
+        let unresolved = try #require(unresolvedAgencies().first { $0.agencyID == "3" })
+        #expect(unresolved.agency == nil)
+
+        let alert = controller.agencyOptionsAlert(unresolved)
+
+        #expect(alert.title == "3")
+        #expect(alert.actions.dropLast().map(\.title) == ["Open Website", Strings.agenciesOnDemandServices])
+        #expect(alert.actions.last?.style == .cancel)
+    }
+
+    @Test func `Opening website or on-demand services for unresolved agency is a no-op`() throws {
+        let (controller, _) = buildController()
+        try show(controller)
+        let navigation = UINavigationController(rootViewController: controller)
+        let unresolved = try #require(unresolvedAgencies().first { $0.agencyID == "3" })
+
+        controller.openAgencyWebsite(unresolved)
+        controller.showOnDemandServices(unresolved)
+
+        #expect(controller.presentedViewController == nil)
+        #expect(navigation.viewControllers.count == 1)
     }
 
     // MARK: - List
