@@ -223,4 +223,44 @@ final class ArrivalDepartureDeduplicationTests: OBATestCase {
         #expect(filtered[0].predicted)
         #expect(filtered[0].tripID == entry.tripID)
     }
+
+    // MARK: - Loop Routes
+
+    /// A loop trip visiting the same stop twice produces two entries with the
+    /// same (tripID, stopID, routeID) at different stop sequences. Both are
+    /// real, distinct visits and must survive the filter.
+    @Test func `Filtering terminal duplicates preserves loop-route double visits`() throws {
+        let firstVisit = try Fixtures.arrivalDeparture(stopSequence: 5, predictedArrival: 1_700_000_600)
+        let secondVisit = try Fixtures.arrivalDeparture(stopSequence: 20, scheduledArrival: 1_700_002_400, predictedArrival: 1_700_003_000)
+
+        let filtered = [firstVisit, secondVisit].filteringTerminalDuplicates()
+
+        #expect(filtered.count == 2)
+        #expect(filtered.map(\.stopSequence) == [5, 20])
+    }
+
+    /// The terminal arrival/departure pair the filter exists for — an arriving
+    /// entry plus the departing entry (stopSequence == 0) — still merges into
+    /// the single departing row.
+    @Test func `Filtering terminal duplicates still merges terminal arrival and departure pair`() throws {
+        let arriving = try Fixtures.arrivalDeparture(stopSequence: 12, predictedArrival: 1_700_000_600)
+        let departing = try Fixtures.arrivalDeparture(stopSequence: 0, predictedDeparture: 1_700_000_900)
+
+        let filtered = [arriving, departing].filteringTerminalDuplicates()
+
+        #expect(filtered.count == 1)
+        #expect(filtered.first?.arrivalDepartureStatus == .departing)
+    }
+
+    /// Duplicate reports at the same stop sequence still merge, and the
+    /// predicted report wins over the scheduled-only one.
+    @Test func `Filtering terminal duplicates merges same-sequence duplicates preferring predicted`() throws {
+        let scheduled = try Fixtures.arrivalDeparture(predicted: false, stopSequence: 7)
+        let predicted = try Fixtures.arrivalDeparture(stopSequence: 7, predictedArrival: 1_700_000_600)
+
+        let filtered = [scheduled, predicted].filteringTerminalDuplicates()
+
+        #expect(filtered.count == 1)
+        #expect(filtered.first?.predicted == true)
+    }
 }
