@@ -245,8 +245,8 @@ final class AgenciesViewControllerTests: OBATestCase {
 
     @Test func `Opening website or on-demand services for unresolved agency is a no-op`() throws {
         let (controller, _) = buildController()
-        try show(controller)
         let navigation = UINavigationController(rootViewController: controller)
+        try show(navigation)
         let unresolved = try #require(unresolvedAgencies().first { $0.agencyID == "3" })
 
         controller.openAgencyWebsite(unresolved)
