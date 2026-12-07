@@ -2684,3 +2684,18 @@
 
 /* Placeholder text in the stop cluster picker's search bar. */
 "stop_cluster_picker.search_placeholder" = "Filter by name or route";
+
+/* Settings > Weather section title */
+"settings_controller.weather_section.title" = "Weather";
+
+/* Settings > Weather section > Temperature unit picker */
+"settings_controller.weather_section.temperature_unit" = "Temperature";
+
+/* Temperature unit option that follows the system's Language & Region setting */
+"settings_controller.weather_section.temperature_unit.system" = "Use System Setting";
+
+/* Temperature unit option that always shows Celsius */
+"settings_controller.weather_section.temperature_unit.celsius" = "Celsius (°C)";
+
+/* Temperature unit option that always shows Fahrenheit */
+"settings_controller.weather_section.temperature_unit.fahrenheit" = "Fahrenheit (°F)";

@@ -2553,3 +2553,18 @@
 
 /* Placeholder text in the stop cluster picker's search bar. */
 "stop_cluster_picker.search_placeholder" = "تصفية حسب الاسم أو المسار";
+
+/* Settings > Weather section title */
+"settings_controller.weather_section.title" = "الطقس";
+
+/* Settings > Weather section > Temperature unit picker */
+"settings_controller.weather_section.temperature_unit" = "درجة الحرارة";
+
+/* Temperature unit option that follows the system's Language & Region setting */
+"settings_controller.weather_section.temperature_unit.system" = "استخدام إعداد النظام";
+
+/* Temperature unit option that always shows Celsius */
+"settings_controller.weather_section.temperature_unit.celsius" = "مئوية (°C)";
+
+/* Temperature unit option that always shows Fahrenheit */
+"settings_controller.weather_section.temperature_unit.fahrenheit" = "فهرنهايت (°F)";

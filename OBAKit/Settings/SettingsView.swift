@@ -18,6 +18,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             mapSection
+            weatherSection
             arrivalDisplaySection
             layoutSection
             experimentalSection
@@ -65,6 +66,31 @@ struct SettingsView: View {
                     set: { viewModel.setMapLayer(layer.id, enabled: $0) }
                 ))
             }
+        }
+    }
+
+    // MARK: - Weather
+
+    private var weatherSection: some View {
+        Section {
+            Picker(
+                OBALoc(
+                    "settings_controller.weather_section.temperature_unit",
+                    value: "Temperature",
+                    comment: "Settings > Weather section > Temperature unit picker"
+                ),
+                selection: $viewModel.temperatureUnitPreference
+            ) {
+                ForEach(TemperatureUnitPreference.allCases, id: \.self) { preference in
+                    Text(preference.localizedTitle).tag(preference)
+                }
+            }
+        } header: {
+            Text(OBALoc(
+                "settings_controller.weather_section.title",
+                value: "Weather",
+                comment: "Settings > Weather section title"
+            ))
         }
     }
 

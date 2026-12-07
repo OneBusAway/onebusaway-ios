@@ -35,7 +35,7 @@ struct WeatherDisplay: Equatable {
     /// Horizontally scrolling 24-hour strip.
     let hourly: [HourlyEntry]
 
-    init(forecast: WeatherForecast, locale: Locale, now: Date = .now, calendar: Calendar = .current) {
+    init(forecast: WeatherForecast, locale: Locale, unit: UnitTemperature, now: Date = .now, calendar: Calendar = .current) {
         // Compute the "next 24 hours" window once so the hourly strip and the
         // header's hi/lo are guaranteed to be summarising the same hours —
         // previously `highLow` saw the raw (unfiltered, unsorted) array while
@@ -43,18 +43,20 @@ struct WeatherDisplay: Equatable {
         // by a sample at the past-hour boundary.
         let upcoming = WeatherFormatter.upcomingHourly(from: forecast.hourlyForecasts, now: now, calendar: calendar)
 
-        self.buttonTitle = WeatherFormatter.formatTemp(
+        self.buttonTitle = WeatherFormatter.formatTempWithoutUnit(
             forecast.currentForecast.temperature,
+            unit: unit,
             locale: locale
         )
-        self.header = Header(forecast: forecast, upcoming: upcoming, locale: locale)
-        self.stats = Stats(forecast: forecast.currentForecast, locale: locale)
-        self.hourly = HourlyEntry.list(from: upcoming, locale: locale)
+        self.header = Header(forecast: forecast, upcoming: upcoming, locale: locale, unit: unit)
+        self.stats = Stats(forecast: forecast.currentForecast, locale: locale, unit: unit)
+        self.hourly = HourlyEntry.list(from: upcoming, locale: locale, unit: unit)
     }
 
     /// Spoken value for the map weather control: temperature plus condition.
-    /// Unknown-icon placeholder "—" is still included so VoiceOver always
-    /// has the temperature.
+    /// Uses the header's full temperature (with unit) even though the compact
+    /// button title drops the unit. Unknown-icon placeholder "—" is still
+    /// included so VoiceOver always has the temperature.
     var buttonAccessibilityValue: String {
         String(
             format: OBALoc(
@@ -62,7 +64,7 @@ struct WeatherDisplay: Equatable {
                 value: "%@, %@",
                 comment: "Spoken value for the map weather control. First %@ is the temperature, second is the weather condition."
             ),
-            buttonTitle, header.conditionSummary
+            header.currentTemp, header.conditionSummary
         )
     }
 }
@@ -78,14 +80,14 @@ extension WeatherDisplay {
         let currentTemp: String
         let highLowText: String?
 
-        init(forecast: WeatherForecast, upcoming: [WeatherForecast.HourlyForecast], locale: Locale) {
+        init(forecast: WeatherForecast, upcoming: [WeatherForecast.HourlyForecast], locale: Locale, unit: UnitTemperature) {
             let current = forecast.currentForecast
             let precipPercent = Int(current.precipProbability * 100)
 
             self.iconName = current.iconName
             self.regionName = forecast.regionName
             self.conditionSummary = WeatherFormatter.conditionText(for: current.iconName)
-            self.currentTemp = WeatherFormatter.formatTemp(current.temperature, locale: locale)
+            self.currentTemp = WeatherFormatter.formatTemp(current.temperature, unit: unit, locale: locale)
 
             // The header is the once-per-popup-open entry point for icon
             // rendering, so emit a single breadcrumb here when Obaco ships a
@@ -105,7 +107,7 @@ extension WeatherDisplay {
                 precipPercent
             )
 
-            self.highLowText = WeatherFormatter.highLow(from: upcoming, locale: locale)
+            self.highLowText = WeatherFormatter.highLow(from: upcoming, unit: unit, locale: locale)
                 .map { hilo in
                     String(
                         format: OBALoc(
@@ -128,7 +130,7 @@ extension WeatherDisplay {
         let precipText: String
         let feelsLikeText: String
 
-        init(forecast current: WeatherForecast.HourlyForecast, locale: Locale) {
+        init(forecast current: WeatherForecast.HourlyForecast, locale: Locale, unit: UnitTemperature) {
             self.windText = WeatherFormatter.formatWindSpeed(current.windSpeed, locale: locale)
             self.precipText = String(
                 format: OBALoc(
@@ -138,7 +140,7 @@ extension WeatherDisplay {
                 ),
                 Int(current.precipProbability * 100)
             )
-            self.feelsLikeText = WeatherFormatter.formatTemp(current.temperatureFeelsLike, locale: locale)
+            self.feelsLikeText = WeatherFormatter.formatTemp(current.temperatureFeelsLike, unit: unit, locale: locale)
         }
     }
 }
@@ -165,7 +167,8 @@ struct HourlyEntry: Equatable, Identifiable {
     /// disagree on which hours they're describing.
     static func list(
         from upcoming: [WeatherForecast.HourlyForecast],
-        locale: Locale
+        locale: Locale,
+        unit: UnitTemperature
     ) -> [HourlyEntry] {
         let nowLabel = OBALoc(
             "weather.now",
@@ -180,7 +183,7 @@ struct HourlyEntry: Equatable, Identifiable {
                 id: hour.time,
                 timeLabel: isNow ? nowLabel : WeatherFormatter.formatTime(hour.time, locale: locale),
                 iconName: hour.iconName,
-                temp: WeatherFormatter.formatTemp(hour.temperature, locale: locale),
+                temp: WeatherFormatter.formatTemp(hour.temperature, unit: unit, locale: locale),
                 isNow: isNow
             )
         }

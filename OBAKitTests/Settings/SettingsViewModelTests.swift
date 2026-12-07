@@ -165,4 +165,25 @@ final class SettingsViewModelTests: OBATestCase {
         #expect(vm.walkingSpeed == .fast)
         expectClose(self.application.userDataStore.walkingSpeedMetersPerSecond, WalkingSpeedPreset.fast.rawValue)
     }
+
+    // MARK: - Temperature Unit
+
+    @Test func `Temperature unit follows the iPhone setting by default`() {
+        #expect(makeViewModel().temperatureUnitPreference == .system)
+        #expect(self.defaults.object(forKey: TemperatureUnitPreference.defaultsKey) == nil)
+    }
+
+    @Test func `Unknown saved temperature unit falls back to the iPhone setting`() {
+        defaults.set("kelvin", forKey: TemperatureUnitPreference.defaultsKey)
+        #expect(makeViewModel().temperatureUnitPreference == .system)
+    }
+
+    @Test(arguments: TemperatureUnitPreference.allCases)
+    func `Temperature unit is saved and restored when settings reopens`(preference: TemperatureUnitPreference) {
+        let vm = makeViewModel()
+        vm.temperatureUnitPreference = preference
+
+        #expect(self.defaults.string(forKey: TemperatureUnitPreference.defaultsKey) == preference.rawValue)
+        #expect(makeViewModel().temperatureUnitPreference == preference)
+    }
 }
