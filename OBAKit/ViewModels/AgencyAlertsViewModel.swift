@@ -50,6 +50,14 @@ final class AgencyAlertsViewModel: NSObject, ObservableObject, AgencyAlertsDeleg
     // MARK: - Intent
 
     func reloadServerData() {
+        // Without an API service (no region resolved yet) the store's update
+        // returns without ever calling its delegates, so setting isLoading
+        // would leave the spinner/refresh control spinning forever. Publish
+        // false explicitly so the VC ends refreshing.
+        guard application.apiService != nil else {
+            isLoading = false
+            return
+        }
         isLoading = true
         alertsStore.checkForUpdates()
     }
