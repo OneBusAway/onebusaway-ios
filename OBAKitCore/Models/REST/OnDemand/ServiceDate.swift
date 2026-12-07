@@ -23,17 +23,32 @@ public struct ServiceDate: Hashable, Comparable, Sendable, Decodable, CustomStri
         self.day = day
     }
 
-    /// Parses exactly `"YYYY-MM-DD"`.
+    /// Parses exactly `"YYYY-MM-DD"`, rejecting impossible calendar dates
+    /// (e.g. Feb 31, Apr 31, Feb 29 in a non-leap year) as malformed.
     public init?(_ string: String) {
         let parts = string.split(separator: "-", omittingEmptySubsequences: false)
         guard parts.count == 3,
               parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
               let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]),
-              (1...12).contains(month), (1...31).contains(day)
+              (1...12).contains(month), (1...31).contains(day),
+              day <= Self.daysInMonth(month, year: year)
         else {
             return nil
         }
         self.init(year: year, month: month, day: day)
+    }
+
+    /// Days in `month` of `year` under proleptic Gregorian leap-year rules.
+    private static func daysInMonth(_ month: Int, year: Int) -> Int {
+        switch month {
+        case 4, 6, 9, 11:
+            return 30
+        case 2:
+            let isLeapYear = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+            return isLeapYear ? 29 : 28
+        default:
+            return 31
+        }
     }
 
     public init(from decoder: Decoder) throws {
