@@ -136,7 +136,7 @@ public enum WeatherFormatter {
     /// New callers should pass the rider's chosen unit so the setting is honored.
     @available(*, deprecated, message: "Pass a UnitTemperature so the rider's temperature setting is honored.")
     public static func formatTemp(_ fahrenheit: Double, locale: Locale) -> String {
-        formatTemp(fahrenheit, unit: UnitTemperature(forLocale: locale), locale: locale)
+        formatTempWithoutUnit(fahrenheit, unit: UnitTemperature(forLocale: locale), locale: locale)
     }
 
     /// Number plus degree sign, e.g. `50°` or `10°`. Used by the 42pt map
@@ -145,7 +145,7 @@ public enum WeatherFormatter {
     public static func formatTempWithoutUnit(_ fahrenheit: Double, unit: UnitTemperature, locale: Locale) -> String {
         let formatter = MeasurementFormatter()
         formatter.locale = locale
-        formatter.unitOptions = .temperatureWithoutUnit
+        formatter.unitOptions = [.temperatureWithoutUnit, .providedUnit]
         formatter.unitStyle = .short
         formatter.numberFormatter.maximumFractionDigits = 0
         return formatter.string(from: converted(fahrenheit, to: unit))

@@ -118,7 +118,7 @@ final class MapViewModelTests: OBATestCase {
     /// Changing the temperature unit reformats the cached forecast, so the
     /// card updates immediately without another weather request.
     @Test @MainActor
-    func `Temperature unit change rebuilds the display from the cached forecast`() async {
+    func `Temperature unit change rebuilds the display from the cached forecast`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader)
         stubWeatherSuccess(dataLoader: dataLoader)
@@ -128,13 +128,24 @@ final class MapViewModelTests: OBATestCase {
         await viewModel.loadWeather()
         #expect(viewModel.weatherDisplay?.header.currentTemp.contains("°F") == true)
 
+        // Change the stored value, then wait for the notification sink to
+        // rebuild the display. Calling `syncTemperatureUnitPreference()`
+        // directly would let a broken sink go unnoticed.
         app.userDefaults.set(TemperatureUnitPreference.celsius.rawValue, forKey: TemperatureUnitPreference.defaultsKey)
-        viewModel.syncTemperatureUnitPreference()
 
-        #expect(viewModel.weatherDisplay?.header.currentTemp.contains("°C") == true)
-        #expect(viewModel.weatherDisplay?.buttonAccessibilityValue.contains("°C") == true)
-        #expect(viewModel.weatherDisplay?.buttonTitle.contains("°") == true)
-        #expect(viewModel.weatherDisplay?.buttonTitle.contains("C") == false)
+        var updatedDisplay: WeatherDisplay?
+        for _ in 0..<40 {
+            if let display = viewModel.weatherDisplay, display.header.currentTemp.contains("°C") {
+                updatedDisplay = display
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+
+        let display = try #require(updatedDisplay)
+        #expect(display.buttonAccessibilityValue.contains("°C"))
+        #expect(display.buttonTitle.contains("°"))
+        #expect(display.buttonTitle.contains("C") == false)
     }
 
     /// A transient weather fetch failure must NOT clear `weatherDisplay` —

@@ -84,9 +84,11 @@ final class WeatherFormatterTests {
         #expect(result == "10°C")
     }
 
-    @Test func `Format temp without unit keeps the degree sign`() {
+    @Test func `Format temp without unit keeps the selected unit across locales`() {
         #expect(WeatherFormatter.formatTempWithoutUnit(50, unit: .fahrenheit, locale: Locale(identifier: "en_US")) == "50°")
         #expect(WeatherFormatter.formatTempWithoutUnit(50, unit: .celsius, locale: Locale(identifier: "en_US")) == "10°")
+        #expect(WeatherFormatter.formatTempWithoutUnit(50, unit: .fahrenheit, locale: Locale(identifier: "fr_FR")) == "50°")
+        #expect(WeatherFormatter.formatTempWithoutUnit(50, unit: .celsius, locale: Locale(identifier: "fr_FR")) == "10°")
     }
 
     // MARK: - formatWindSpeed
