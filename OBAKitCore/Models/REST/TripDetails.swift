@@ -82,6 +82,9 @@ public final class TripDetails: NSObject, Identifiable, Decodable, HasReferences
         timeZone = try schedule.decode(String.self, forKey: .timeZone)
         stopTimes = try schedule.decode([TripStopTime].self, forKey: .stopTimes)
         for st in stopTimes {
+            // Set the zone first: assigning `serviceDate` converts the GTFS
+            // seconds into dates, anchored on the agency's service day.
+            st.timeZone = TimeZone(identifier: timeZone)
             st.serviceDate = serviceDate
         }
 

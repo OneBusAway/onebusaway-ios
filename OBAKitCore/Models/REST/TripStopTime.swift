@@ -32,10 +32,16 @@ public class TripStopTime: NSObject, Decodable, HasReferences {
     /// The stop visited during the trip.
     public private(set) var stop: Stop?
 
+    /// The trip's time zone, supplied by `TripDetails` before `serviceDate`
+    /// is assigned so `arrivalDate`/`departureDate` anchor on the agency's
+    /// service day. `nil` for standalone decoding, which keeps the
+    /// direct-addition behavior below.
+    var timeZone: TimeZone?
+
     var serviceDate: Date! {
         didSet {
-            arrivalDate = Calendar.current.date(byAdding: .second, value: Int(arrival), to: serviceDate)
-            departureDate = Calendar.current.date(byAdding: .second, value: Int(departure), to: serviceDate)
+            arrivalDate = Self.date(gtfsSeconds: arrival, serviceDate: serviceDate, timeZone: timeZone)
+            departureDate = Self.date(gtfsSeconds: departure, serviceDate: serviceDate, timeZone: timeZone)
         }
     }
 
@@ -84,5 +90,29 @@ public class TripStopTime: NSObject, Decodable, HasReferences {
         // coalesce it; `TripStopListEntry.stopName` and `stopCoordinate` do the same.
         stop = references.stopWithID(stopID)
         self.regionIdentifier = regionIdentifier
+    }
+
+    /// Converts GTFS seconds-from-service-day-start to an instant. With a
+    /// `timeZone`, anchors at local noon minus twelve hours of the service
+    /// day containing `serviceDate` in that zone — mirroring
+    /// `ScheduleForRoute.date(gtfsSeconds:on:timeZone:)` — so both server
+    /// encodings of `serviceDate` (local midnight, or noon minus twelve
+    /// hours) land on the correct day across DST transitions, and agree
+    /// with the old direct addition on normal days. Without a time zone,
+    /// falls back to adding the interval to `serviceDate` directly.
+    private static func date(gtfsSeconds seconds: TimeInterval, serviceDate: Date, timeZone: TimeZone?) -> Date {
+        guard let timeZone else {
+            return serviceDate.addingTimeInterval(seconds)
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        // Servers send either local midnight or noon minus 12h, which is 23:00 on the
+        // previous day on a spring-forward day. Read the day 12h later so both land on it.
+        var noonComponents = calendar.dateComponents([.year, .month, .day], from: serviceDate.addingTimeInterval(12 * 3600))
+        noonComponents.hour = 12
+        // Gregorian local noon always exists; startOfDay is strictly a defensive fallback.
+        let anchor = calendar.date(from: noonComponents)?.addingTimeInterval(-12 * 3600)
+            ?? calendar.startOfDay(for: serviceDate)
+        return anchor.addingTimeInterval(seconds)
     }
 }
