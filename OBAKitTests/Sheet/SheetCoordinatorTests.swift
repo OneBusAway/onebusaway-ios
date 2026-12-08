@@ -372,6 +372,26 @@ final class SheetCoordinatorTests {
         #expect(coordinator.baseDetentBeforeStacking == nil)
     }
 
+    /// Each base entry keeps the detent it had before a stacked sheet rested it, as
+    /// each stacked entry keeps its own, so a change to the base stack while it was
+    /// covered doesn't lose it.
+    @Test func `A rested base route gets its detent back after the base stack changed under a stacked sheet`() {
+        let coordinator = SheetCoordinator<BaseAndDetailRoute>(root: .root)
+        coordinator.push(.base)
+        coordinator.currentDetent = .medium
+        coordinator.push(.detail)
+        // A base route pushed while the stacked sheet is still up.
+        coordinator.push(.other)
+
+        coordinator.truncateStacked(toDepth: 0)
+        #expect(coordinator.currentRoute == .other)
+        #expect(coordinator.currentDetent == .large)
+
+        coordinator.pop()
+        #expect(coordinator.currentRoute == .base)
+        #expect(coordinator.currentDetent == .medium)
+    }
+
     // MARK: - truncateStacked (OS-driven dismiss)
 
     @Test func `Truncate stacked removes everything at and above depth`() throws {
@@ -1020,10 +1040,10 @@ final class SheetCoordinatorTests {
     }
 }
 
-/// A root, a non-stacking base sheet that opens large and can be dragged to medium,
+/// A root, two non-stacking base sheets that open large and can be dragged to medium,
 /// and a stacked detail.
 private nonisolated enum BaseAndDetailRoute: String, SheetRouteable {
-    case root, base, detail
+    case root, base, other, detail
 
     var id: String { rawValue }
 

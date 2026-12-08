@@ -69,16 +69,20 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
     /// every layer for a value only one of them reads, once.
     private(set) var unwindFocusDepth: Int?
 
-    /// The base sheet's detent when the first stacked sheet opened over it, to go
-    /// back to when the last one closes. `nil` with nothing stacked.
+    /// Each base entry's detent from before a stacked sheet rested it, to go back
+    /// to once nothing is stacked over it; `nil` for an entry that wasn't rested.
+    /// One per entry of `routeStack`, as each stacked entry keeps its own `detent`,
+    /// so a rested route gets its detent back even if the base stack changed while
+    /// it was covered.
     ///
     /// One sheet at a time (HIG, Sheets): while a stacked sheet is up, the base
     /// sheet rests at its initial detent, which for home is the collapsed search
     /// field, so a stop opened from an expanded home sheet doesn't sit over a
     /// second full sheet of lists. Closing the stop puts home back as it was.
-    private(set) var baseDetentBeforeStacking: PresentationDetent?
-    /// The base route `baseDetentBeforeStacking` belongs to.
-    private var baseRouteBeforeStacking: Route?
+    private var coveredBaseDetents: [PresentationDetent?] = [nil]
+
+    /// The top base entry's detent from before stacking; see `coveredBaseDetents`.
+    var baseDetentBeforeStacking: PresentationDetent? { coveredBaseDetents.last ?? nil }
 
     /// Every route on screen: the base sheet's stack from its root up, then the
     /// stacked sheets from the bottom up.
@@ -122,6 +126,7 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
             stackedEntries.append(StackedEntry(route: route, detent: route.detentConfiguration.initialDetent))
         } else {
             additionalRoutes.append(route)
+            coveredBaseDetents.append(nil)
             currentDetent = route.detentConfiguration.initialDetent
         }
     }
@@ -140,7 +145,9 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
         }
         guard !additionalRoutes.isEmpty else { return }
         additionalRoutes.removeLast()
+        coveredBaseDetents.removeLast()
         currentDetent = currentRoute.detentConfiguration.initialDetent
+        restoreBaseSheetIfUncovered()
     }
 
     /// Opens `route` from the stacked sheet showing `source`, where a tap inside that
@@ -204,7 +211,10 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
             }
             if let existing = additionalRoutes.lastIndex(where: { $0 == route }) {
                 additionalRoutes.removeSubrange((existing + 1)...)
+                // `coveredBaseDetents` holds root's entry first, so it is one ahead.
+                coveredBaseDetents.removeSubrange((existing + 2)...)
                 currentDetent = currentRoute.detentConfiguration.initialDetent
+                restoreBaseSheetIfUncovered()
                 return
             }
             push(route)
@@ -238,23 +248,21 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
     }
 
     /// Moves the base sheet to its initial detent for a stacked sheet opening
-    /// over it, remembering where it was; see `baseDetentBeforeStacking`.
+    /// over it, remembering where it was; see `coveredBaseDetents`.
     private func restBaseSheet() {
         let resting = currentRoute.detentConfiguration.initialDetent
         guard currentDetent != resting else { return }
-        baseDetentBeforeStacking = currentDetent
-        baseRouteBeforeStacking = currentRoute
+        coveredBaseDetents[coveredBaseDetents.count - 1] = currentDetent
         currentDetent = resting
     }
 
-    /// Puts the base sheet back where it was once nothing is stacked over it,
-    /// if it's still showing the route it was rested on.
+    /// Puts the top base entry back where it was before a stacked sheet rested
+    /// it, once nothing is stacked over it.
     private func restoreBaseSheetIfUncovered() {
-        guard stackedEntries.isEmpty, let detent = baseDetentBeforeStacking else { return }
-        let route = baseRouteBeforeStacking
-        baseDetentBeforeStacking = nil
-        baseRouteBeforeStacking = nil
-        guard route == currentRoute, currentDetents.contains(detent) else { return }
+        let top = coveredBaseDetents.count - 1
+        guard stackedEntries.isEmpty, let detent = coveredBaseDetents[top] else { return }
+        coveredBaseDetents[top] = nil
+        guard currentDetents.contains(detent) else { return }
         currentDetent = detent
     }
 
@@ -333,8 +341,7 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
     func popToRoot() {
         lastChangeWasPopToRoot = true
         unwindFocusDepth = nil
-        baseDetentBeforeStacking = nil
-        baseRouteBeforeStacking = nil
+        coveredBaseDetents = [nil]
         stackedEntries.removeAll()
         additionalRoutes.removeAll()
         currentDetent = root.detentConfiguration.initialDetent
