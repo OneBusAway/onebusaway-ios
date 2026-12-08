@@ -208,7 +208,7 @@ final class RouteTests: OBATestCase {
             Fixtures.dictionaryToModel(type: Route.self, dictionary: route3Data)
         ]
         
-        let sortedRoutes = routes.localizedCaseInsensitiveSort()
+        let sortedRoutes = routes.localizedStandardSorted()
         
         #expect(sortedRoutes[0].shortName == "A Route")
         #expect(sortedRoutes[1].shortName == "m Route")
@@ -222,7 +222,7 @@ final class RouteTests: OBATestCase {
             return try Fixtures.dictionaryToModel(type: Route.self, dictionary: dict)
         }
 
-        let sortedRoutes = routes.localizedCaseInsensitiveSort()
+        let sortedRoutes = routes.localizedStandardSorted()
         let sortedNames = sortedRoutes.map(\.shortName)
 
         #expect(sortedNames == ["3", "10", "11", "12", "49", "Bellevue"])

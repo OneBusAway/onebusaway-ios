@@ -283,14 +283,16 @@ public extension MeasurementFormatter {
 
 public extension Sequence where Element == String {
 
-    /// Performs a localized case insensitive sort on the receiver.
-    ///
-    /// - Returns: A localized, case-insensitive sorted Array.
-    func localizedCaseInsensitiveSort() -> [Element] {
+    /// Sorted the way Finder sorts names, with `localizedStandardCompare`:
+    /// case-insensitive and numeric-aware, so "2" comes before "10".
+    func localizedStandardSorted() -> [Element] {
         return sorted { (s1, s2) -> Bool in
             return s1.localizedStandardCompare(s2) == .orderedAscending
         }
     }
+
+    @available(*, deprecated, renamed: "localizedStandardSorted()")
+    func localizedCaseInsensitiveSort() -> [Element] { localizedStandardSorted() }
 }
 
 // MARK: - Error
