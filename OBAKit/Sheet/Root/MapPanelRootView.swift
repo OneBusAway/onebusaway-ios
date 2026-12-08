@@ -61,6 +61,11 @@ func paddedMapRect(
 /// Computes detent-aware bottom safe-area padding for `MapPanelRootView`'s Map,
 /// ensuring map annotations, user location, and camera viewports remain visible above
 /// the currently active sheet without slipping underneath.
+///
+/// That holds for the sheet's height when something is framed. Once the camera
+/// has settled, a sheet that grows later keeps the map still
+/// (`MapPanelCameraCompensation`) rather than refitting it, so an earlier
+/// framing can end up partly under the sheet.
 struct MapPanelBottomPadding {
     /// Minimum height (in points) of visible map retained at the top of the screen
     /// when the sheet is expanded to `.large` or `largeDetent`, avoiding viewport collapse.
