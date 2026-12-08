@@ -103,6 +103,67 @@ final class MapStopsObserverTests: OBATestCase {
         #expect(Set(observer.stops.map(\.id)) == Set((regionA + regionB).map(\.id)))
     }
 
+    /// The panel lays stop labels out again whenever this moves.
+    @Test func `The render version moves when stops arrive and not when they repeat`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-location.json") ?? false
+        }
+        let observer = MapStopsObserver(application: application)
+        let region = MKCoordinateRegion(
+            center: TestData.mockSeattleLocation.coordinate,
+            latitudinalMeters: 5000,
+            longitudinalMeters: 5000
+        )
+        let initial = observer.renderVersion
+
+        await application.mapRegionManager.requestStops(in: region)
+        let loaded = observer.renderVersion
+        #expect(loaded != initial)
+
+        await application.mapRegionManager.requestStops(in: region)
+        #expect(observer.renderVersion == loaded)
+    }
+
+    /// A stop can keep its ID but gain a route, which widens its pill.
+    @Test func `The render version moves when a stop changes under the same ID`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let observer = MapStopsObserver(application: application)
+        func stop(routeIDs: [String]) throws -> Stop {
+            let stop = try Fixtures.dictionaryToModel(type: Stop.self, dictionary: [
+                "id": "1_version", "code": "1", "name": "Pine St", "lat": 47.61, "lon": -122.33,
+                "direction": "N", "locationType": 0, "routeIds": routeIDs
+            ])
+            // Loading references fills `routes`, which the pill label reads.
+            stop.routes = try routeIDs.map {
+                try Fixtures.dictionaryToModel(type: Route.self, dictionary: [
+                    "agencyId": "1", "id": $0, "shortName": $0, "type": Route.RouteType.bus.rawValue
+                ])
+            }
+            return stop
+        }
+
+        observer.mapRegionManager(application.mapRegionManager, stopsUpdated: [try stop(routeIDs: ["1_100"])])
+        let before = observer.renderVersion
+        observer.mapRegionManager(application.mapRegionManager, stopsUpdated: [try stop(routeIDs: ["1_100", "1_200"])])
+
+        #expect(observer.renderVersion != before)
+    }
+
+    @Test func `The render version moves when the bookmarks change`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let center = NotificationCenter()
+        let observer = MapStopsObserver(application: application, notificationCenter: center)
+        let before = observer.renderVersion
+
+        center.post(name: .bookmarksDidChange, object: nil)
+
+        await poll(until: { observer.renderVersion != before }, "a bookmark change never moved the render version")
+    }
+
     @Test func `Observer preserves the instance for a retained ID`() throws {
         let dataLoader = MockDataLoader(testName: name)
         let application = buildApplication(queue: queue, dataLoader: dataLoader)

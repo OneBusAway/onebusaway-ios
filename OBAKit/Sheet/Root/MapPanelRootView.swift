@@ -569,9 +569,7 @@ struct MapPanelRootView: View {
         // Stops arrive after the camera settles, and selection and text size
         // change without it moving: lay labels out again for each.
         .modifier(StopLabelLayoutTriggers(inputs: .init(
-            stopIDs: stopsObserver.renderStops.map(\.id),
-            routeLabels: stopsObserver.renderStops.map(\.routeLabel),
-            bookmarkIDs: stopsObserver.bookmarks.map(\.stop.id),
+            stopsVersion: stopsObserver.renderVersion,
             tripAnnotationIDs: tripPlannerDisplay.annotations.map(\.id),
             selection: mapSelection,
             showsLabels: showStopLabels,
@@ -1762,10 +1760,9 @@ private struct TopmostSheetLayerReader<Content: View>: View {
 /// type checker's budget.
 private struct StopLabelLayoutTriggers: ViewModifier {
     struct Inputs: Equatable {
-        let stopIDs: [StopID]
-        /// A stop can keep its ID but gain a route, which widens its pill.
-        let routeLabels: [MapRouteLabel?]
-        let bookmarkIDs: [StopID]
+        /// Moves with the stops, their routes and the bookmarks; see
+        /// `MapStopsObserver.renderVersion`.
+        let stopsVersion: Int
         /// Trip planner cards are obstacles for route pills.
         let tripAnnotationIDs: [String]
         let selection: MapPinSelection?
