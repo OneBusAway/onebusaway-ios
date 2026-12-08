@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import Foundation
 import Testing
 @testable import OBAKit
 @testable import OBAKitCore
@@ -266,8 +267,8 @@ final class ArrivalDepartureDeduplicationTests: OBATestCase {
 
     /// With a sequence-0 terminal entry merged into an earlier slot, a later
     /// predicted report for a nonzero-sequence visit must still replace that
-    /// visit's scheduled row — matching targets the exact stop sequence
-    /// first, not the first slot `isSameVisit` accepts.
+    /// visit's scheduled row. Matching targets the slot with the exact
+    /// non-zero sequence, not the first slot waiting for a terminal partner.
     @Test func `Filtering terminal duplicates prefers exact sequence over terminal fallback`() throws {
         let scheduledFirstVisit = try Fixtures.arrivalDeparture(predicted: false, stopSequence: 5)
         let scheduledSecondVisit = try Fixtures.arrivalDeparture(predicted: false, scheduledArrival: 1_700_002_400, stopSequence: 20)
@@ -279,5 +280,64 @@ final class ArrivalDepartureDeduplicationTests: OBATestCase {
         #expect(filtered.count == 2)
         #expect(filtered.last?.stopSequence == 20)
         #expect(filtered.last?.predicted == true)
+    }
+
+    /// A slot that merged a terminal departure keeps the sequence it started
+    /// with. A later loop visit at another sequence is a separate visit and
+    /// must survive, instead of matching the terminal row that replaced the
+    /// slot's display.
+    @Test func `Filtering terminal duplicates does not absorb a later sequence after a terminal merge`() throws {
+        let firstVisit = try Fixtures.arrivalDeparture(predictedArrival: 1_700_000_600, stopSequence: 5)
+        let terminalDeparture = try Fixtures.arrivalDeparture(predictedDeparture: 1_700_000_900, stopSequence: 0)
+        let secondVisit = try Fixtures.arrivalDeparture(predictedArrival: 1_700_003_000, stopSequence: 20)
+
+        let filtered = [firstVisit, terminalDeparture, secondVisit].filteringTerminalDuplicates()
+
+        #expect(filtered.count == 2)
+        #expect(filtered.map(\.stopSequence) == [0, 20])
+    }
+
+    /// The same holds when the terminal departure comes first: the slot
+    /// absorbs one non-zero partner, then stops matching other sequences.
+    @Test func `Filtering terminal duplicates absorbs one partner after a terminal-first slot`() throws {
+        let terminalDeparture = try Fixtures.arrivalDeparture(predictedDeparture: 1_700_000_900, stopSequence: 0)
+        let firstVisit = try Fixtures.arrivalDeparture(predictedArrival: 1_700_000_600, stopSequence: 5)
+        let secondVisit = try Fixtures.arrivalDeparture(predictedArrival: 1_700_003_000, stopSequence: 20)
+
+        let filtered = [terminalDeparture, firstVisit, secondVisit].filteringTerminalDuplicates()
+
+        #expect(filtered.count == 2)
+        #expect(filtered.map(\.stopSequence) == [0, 20])
+    }
+
+    /// Later reports for a terminal visit still merge into the slot after it
+    /// paired with a non-zero arrival, so an updated departure can replace a
+    /// scheduled-only row.
+    @Test func `Filtering terminal duplicates merges later terminal reports into a paired slot`() throws {
+        let arriving = try Fixtures.arrivalDeparture(predictedArrival: 1_700_000_600, stopSequence: 5)
+        let scheduledDeparture = try Fixtures.arrivalDeparture(predicted: false, scheduledDeparture: 1_700_000_900, stopSequence: 0)
+        let predictedDeparture = try Fixtures.arrivalDeparture(predictedDeparture: 1_700_000_900, stopSequence: 0)
+
+        let filtered = [arriving, scheduledDeparture, predictedDeparture].filteringTerminalDuplicates()
+
+        #expect(filtered.count == 1)
+        #expect(filtered.first?.arrivalDepartureStatus == .departing)
+        #expect(filtered.first?.predicted == true)
+    }
+
+    /// When a terminal departure arrives after several non-zero visits, it
+    /// pairs with the first slot still waiting for one. This documents the
+    /// current choice: no visit is lost, but the departure can attach to an
+    /// earlier loop pass rather than the final one.
+    @Test func `Filtering terminal duplicates pairs a late terminal departure with the first waiting visit`() throws {
+        let firstVisit = try Fixtures.arrivalDeparture(predictedArrival: 1_700_000_600, stopSequence: 5)
+        let secondVisit = try Fixtures.arrivalDeparture(predictedArrival: 1_700_003_000, stopSequence: 20)
+        let terminalDeparture = try Fixtures.arrivalDeparture(predictedDeparture: 1_700_005_000, stopSequence: 0)
+
+        let filtered = [firstVisit, secondVisit, terminalDeparture].filteringTerminalDuplicates()
+
+        #expect(filtered.count == 2)
+        #expect(filtered.map(\.stopSequence) == [0, 20])
+        #expect(filtered[0].predictedDeparture == Date(timeIntervalSinceReferenceDate: 1_700_005_000))
     }
 }
