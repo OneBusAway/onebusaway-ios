@@ -74,6 +74,15 @@ final class SearchResultsSelection: ObservableObject {
             return
         }
 
+        // A vehicle without a trip opens nothing. It only explains itself in an
+        // alert on whichever sheet is on top, and after `popToRoot()` that is this
+        // results sheet as SwiftUI tears it down, so the alert went with it. Like a
+        // failed resolve, it leaves the rider on their results.
+        if case .vehicle(let vehicle) = resolved, TripConvertible(vehicleStatus: vehicle) == nil {
+            router.present(resolved)
+            return
+        }
+
         coordinator.popToRoot()
         router.present(resolved)
     }
