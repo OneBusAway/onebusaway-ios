@@ -288,9 +288,6 @@ struct StopPageToolbar: View {
 
     // MARK: - Accessibility Semantics & Custom Actions
 
-    typealias CustomAccessibilityAction = StopPageToolbarCustomAction
-    typealias CustomActionKind = StopPageToolbarCustomActionKind
-
     var customAccessibilityActions: [StopPageToolbarCustomAction] {
         var actions: [StopPageToolbarCustomAction] = []
         if hasServiceAlerts {
