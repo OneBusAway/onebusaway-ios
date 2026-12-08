@@ -938,8 +938,10 @@ final class SheetCoordinatorTests {
         #expect(coordinator.currentDetent == .medium)
     }
 
-    /// Restoring a route that is already on top does not clear lastChangeWasPopToRoot.
-    @Test func `Restore route does not clear lastChangeWasPopToRoot on no-op early return`() {
+    /// Restoring the root goes through `popToRoot()` again, so the flag stays set. No
+    /// other restore is a no-op straight after `popToRoot()`, which leaves nothing
+    /// stacked and only the root showing, so this is the case that keeps the flag.
+    @Test func `Restoring the root after popToRoot keeps lastChangeWasPopToRoot`() {
         let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
 
         // Pop to root sets flag
