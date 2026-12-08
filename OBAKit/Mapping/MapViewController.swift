@@ -241,6 +241,11 @@ class MapViewController: UIViewController,
         updateVoiceover()
         showMapLayersTipIfNeeded()
         showExternallyRequestedContent()
+
+        if armsFeedbackPromptOnReturn {
+            armsFeedbackPromptOnReturn = false
+            scheduleFeedbackPrompt()
+        }
         Task { @MainActor [weak viewModel] in await viewModel?.checkForSurveyPrompt() }
     }
 
@@ -715,6 +720,11 @@ class MapViewController: UIViewController,
         UIAccessibility.isVoiceOverRunning
     }
 
+    /// Set while a pushed stop page covers the map. Coming back from it is a
+    /// stopping point, as closing the stop sheet is, so it arms the feedback
+    /// prompt too.
+    private var armsFeedbackPromptOnReturn = false
+
     /// Clears the map of what the sheet path would have replaced, because a full-screen push
     /// covers it just as thoroughly.
     ///
@@ -726,9 +736,10 @@ class MapViewController: UIViewController,
     /// opens then pushes over it.
     ///
     /// Deselecting for the same reason: leaving the tapped pin selected only strands a highlight
-    /// for the rider to find on the way back.
-    private func prepareMapForPushedStopPage(deselecting annotation: MKAnnotation?) {
+    /// for the rider to find on the way back. Internal for tests.
+    func prepareMapForPushedStopPage(deselecting annotation: MKAnnotation?) {
         dismissStopSheetForReplacement()
+        armsFeedbackPromptOnReturn = true
 
         guard let annotation else { return }
         mapRegionManager.mapView.deselectAnnotation(annotation, animated: false)
@@ -937,8 +948,8 @@ class MapViewController: UIViewController,
     // MARK: - Feedback Prompt
 
     /// The pending delayed presentation, held so it can be cancelled when the map fills
-    /// the space the dismissed sheet left behind.
-    private var feedbackPromptWorkItem: DispatchWorkItem?
+    /// the space the dismissed sheet left behind. Readable for tests.
+    private(set) var feedbackPromptWorkItem: DispatchWorkItem?
 
     /// Arms the feedback prompt a beat after a stop sheet leaves the screen.
     ///
