@@ -66,6 +66,9 @@ private struct TestRegionsRESTResponse: Encodable {
 
 @Suite(.serialized)
 final class RegionsServiceTests: OBATestCase {
+    /// The regions in the test host's bundled snapshot. Read from the file, so
+    /// refreshing the snapshot doesn't break the tests that load all of it.
+    private var bundledRegionCount = 0
     private var testDelegate: RegionsServiceTestDelegate!
     var locationManagerMock: LocationManagerMock!
     var locationService: LocationService!
@@ -83,6 +86,15 @@ final class RegionsServiceTests: OBATestCase {
         }
         dataLoader = mockDataLoader
         mockFileStorage = MockRegionsFileStorage()
+        bundledRegionCount = try Self.regionCount(atPath: bundledRegionsPath)
+    }
+
+    /// Counts the regions in a regions-v3 file without the decoder under test.
+    private static func regionCount(atPath path: String) throws -> Int {
+        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let list = (json?["data"] as? [String: Any])?["list"] as? [Any]
+        return try #require(list).count
     }
 
     // MARK: - Convenience builder
@@ -110,7 +122,7 @@ final class RegionsServiceTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
 
         let service = makeRegionsService()
-        #expect(service.regions.count == 7)
+        #expect(service.regions.count == bundledRegionCount)
     }
 
     // It loads regions saved to disk when they exist
@@ -193,7 +205,7 @@ final class RegionsServiceTests: OBATestCase {
         await regionsService.updateRegionsList()
 
         #expect(testDelegate.regionUpdateCancelled.didCall, "Expected RegionsService to inform delegates that the region update was cancelled")
-        #expect(regionsService.regions.count == 7)
+        #expect(regionsService.regions.count == bundledRegionCount)
     }
 
     /// It *does* download a list of regions—even if the list was last updated less than a week ago—if the update is forced.
@@ -273,7 +285,7 @@ final class RegionsServiceTests: OBATestCase {
 
         let regionsService = makeRegionsService()
 
-        #expect(regionsService.regions.count == 7)
+        #expect(regionsService.regions.count == bundledRegionCount)
     }
 
     /// It calls delegates to tell them that the current region is updated when that property is written.
@@ -388,7 +400,7 @@ final class RegionsServiceTests: OBATestCase {
 
         #expect(testDelegate.updatedRegionsList.didCall == refreshes)
         #expect(testDelegate.regionUpdateCancelled.didCall == !refreshes)
-        #expect(regionsService.regions.count == (refreshes ? 1 : 7))
+        #expect(regionsService.regions.count == (refreshes ? 1 : bundledRegionCount))
     }
 
     @Test func `A failed region list refresh reports the error and keeps the old list and currentRegion`() async throws {
@@ -406,7 +418,7 @@ final class RegionsServiceTests: OBATestCase {
             return
         }
         #expect(response.statusCode == 500)
-        #expect(regionsService.regions.count == 7)
+        #expect(regionsService.regions.count == bundledRegionCount)
         #expect(regionsService.currentRegion?.regionIdentifier == initialRegion.regionIdentifier)
         #expect(!testDelegate.updatedRegionsList.didCall)
         #expect(regionsService.lastRefreshFailed)
@@ -428,7 +440,7 @@ final class RegionsServiceTests: OBATestCase {
         await regionsService.updateRegionsList(forceUpdate: true)
 
         #expect(regionsService.lastRefreshFailed)
-        #expect(regionsService.regions.count == 7)
+        #expect(regionsService.regions.count == bundledRegionCount)
         #expect(regionsService.currentRegion?.regionIdentifier == initialRegion.regionIdentifier)
         #expect(!testDelegate.updatedRegionsList.didCall)
         #expect(testDelegate.displayedError.didCall)
@@ -443,7 +455,7 @@ final class RegionsServiceTests: OBATestCase {
 
         await regionsService.updateRegionsList(forceUpdate: true)
 
-        #expect(regionsService.regions.count == 7)
+        #expect(regionsService.regions.count == bundledRegionCount)
         #expect(!testDelegate.updatedRegionsList.didCall)
         #expect(testDelegate.displayedError.didCall == false)
     }
