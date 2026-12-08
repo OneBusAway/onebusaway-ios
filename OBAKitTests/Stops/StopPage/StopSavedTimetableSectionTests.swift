@@ -250,8 +250,14 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         let pastFiftyNineSec = makeScheduledDeparture(
             tripID: "past_59s",
             routeID: "1_12",
-            tripHeadsign: "Still Boarding",
+            tripHeadsign: "Just Departed",
             date: referenceDate.addingTimeInterval(-59)
+        )
+        let pastOneSec = makeScheduledDeparture(
+            tripID: "past_1s",
+            routeID: "1_15",
+            tripHeadsign: "Departed 1s Ago",
+            date: referenceDate.addingTimeInterval(-1)
         )
         let presentNow = makeScheduledDeparture(
             tripID: "present",
@@ -267,10 +273,10 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         )
 
         let filtered = StopSavedTimetableSection.upcomingDepartures(
-            [pastTwoMin, pastSixtyOneSec, pastFiftyNineSec, presentNow, futureTenMin],
+            [pastTwoMin, pastSixtyOneSec, pastFiftyNineSec, pastOneSec, presentNow, futureTenMin],
             asOf: referenceDate
         )
-        #expect(filtered.map(\.tripID) == ["past_59s", "present", "future_10m"])
+        #expect(filtered.map(\.tripID) == ["present", "future_10m"])
     }
 
     @Test func `upcomingDepartures returns empty when all scheduled departures are in the past`() {

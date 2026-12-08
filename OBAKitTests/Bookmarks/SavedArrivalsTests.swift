@@ -939,13 +939,15 @@ final class SavedArrivalsTests: OBATestCase {
     }
 
     @Test
-    func `ScheduledDeparture minutes truncates toward zero and pins negative interval boundary`() {
-        let now = Date()
+    func `ScheduledDeparture minutes floors negative intervals at the departure instant`() {
+        let now = Date(timeIntervalSinceReferenceDate: 1_000_000)
+        let departure1SecAgo = ScheduledDeparture(tripID: "t0", routeID: "r", tripHeadsign: "h", route: nil, date: now.addingTimeInterval(-1))
         let departure59SecAgo = ScheduledDeparture(tripID: "t1", routeID: "r", tripHeadsign: "h", route: nil, date: now.addingTimeInterval(-59))
         let departure61SecAgo = ScheduledDeparture(tripID: "t2", routeID: "r", tripHeadsign: "h", route: nil, date: now.addingTimeInterval(-61))
 
-        #expect(departure59SecAgo.minutes == 0)
-        #expect(departure61SecAgo.minutes == -1)
+        #expect(departure1SecAgo.minutes(from: now) == -1)
+        #expect(departure59SecAgo.minutes(from: now) == -1)
+        #expect(departure61SecAgo.minutes(from: now) == -2)
     }
 
     @Test

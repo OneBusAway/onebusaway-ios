@@ -25,11 +25,14 @@ struct ScheduledDepartureTests {
         let date = Date(timeIntervalSinceReferenceDate: 1_000_000)
         // 90 seconds out is the minute in progress: 1, not 2.
         #expect(departure(at: 90, from: date).minutes(from: date) == 1)
+        #expect(departure(at: 59, from: date).minutes(from: date) == 0)
         #expect(departure(at: 0, from: date).minutes(from: date) == 0)
-        // 30 seconds past still reads as 0, and 90 seconds past as -1, the
-        // way ArrivalDeparture.arrivalDepartureMinutes reads.
-        #expect(departure(at: -30, from: date).minutes(from: date) == 0)
-        #expect(departure(at: -90, from: date).minutes(from: date) == -1)
+        // Any elapsed time past departure floors to negative minutes so -1s...-60s
+        // read as -1 and -90s as -2, matching ArrivalDeparture.arrivalDepartureMinutes.
+        #expect(departure(at: -1, from: date).minutes(from: date) == -1)
+        #expect(departure(at: -30, from: date).minutes(from: date) == -1)
+        #expect(departure(at: -60, from: date).minutes(from: date) == -1)
+        #expect(departure(at: -90, from: date).minutes(from: date) == -2)
     }
 
     @Test func `Minutes from a later date are fewer`() {
