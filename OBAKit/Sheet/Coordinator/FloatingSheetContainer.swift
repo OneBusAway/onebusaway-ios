@@ -77,10 +77,7 @@ struct StackedSheetLayer<Route: SheetRouteable, SheetContent: View>: ViewModifie
         let activeEntryID = coordinator.stackedEntryID(at: depth)
         return Binding(
             get: {
-                if depth > 0, coordinator.stackedRoute(at: depth - 1) == nil {
-                    return nil
-                }
-                return coordinator.stackedRoute(at: depth).map(SheetRouteItem.init)
+                coordinator.stackedRoute(at: depth).map(SheetRouteItem.init)
             },
             set: { newValue in
                 guard newValue == nil else { return }

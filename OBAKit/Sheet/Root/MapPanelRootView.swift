@@ -635,7 +635,7 @@ struct MapPanelRootView: View {
         // rather than clearing from the owning sheet's `onDisappear` — keeps the
         // drawing alive across the content teardowns the sheet system performs
         // without dismissing anything, and still clears on a real exit, including
-        // the drag-down the OS routes through `truncateStacked`.
+        // the drag-down the OS routes through `dismissStackedLayer`.
         .onChange(of: coordinator.stackedRoutes) { _, _ in
             searchDisplay.clearIfOwnerAbsent(from: coordinator.allRoutes)
             // Clear the trip planner when `.tripPlanner` is no longer on the stack.
