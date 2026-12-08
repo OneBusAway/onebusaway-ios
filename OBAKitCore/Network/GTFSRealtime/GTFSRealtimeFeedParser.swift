@@ -103,6 +103,11 @@ public struct GTFSRealtimeFeedParser: Sendable {
     /// Set of permitted incrementality modes. Defaults to `[.fullDataset]` because `.differential` is unsupported.
     public let allowedIncrementalities: Set<TransitRealtime_FeedHeader.Incrementality>
 
+    /// How far ahead of the device clock a feed timestamp can be before it's
+    /// logged. A server clock a few seconds ahead is ordinary drift, and would
+    /// otherwise log on every vehicles poll.
+    private static let futureSkewWarningThreshold: TimeInterval = 60
+
     public init(
         maxStaleness: TimeInterval? = nil,
         maxFutureTolerance: TimeInterval? = nil,
@@ -163,7 +168,7 @@ public struct GTFSRealtimeFeedParser: Sendable {
 
             if let maxFutureTolerance, age < -maxFutureTolerance {
                 throw GTFSRealtimeError.futureFeed(timestamp: feedDate, aheadBy: -age)
-            } else if age < 0 {
+            } else if age < -Self.futureSkewWarningThreshold {
                 let skewSeconds = String(format: "%.1f", -age)
                 Logger.warn("GTFSRealtimeFeedParser: feed timestamp \(feedDate) is in the future relative to device clock (skew: \(skewSeconds)s)")
             }
