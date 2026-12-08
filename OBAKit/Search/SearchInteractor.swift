@@ -353,7 +353,7 @@ class SearchInteractor: NSObject {
 
     // MARK: - Placemarks Section
 
-    // swiftlint:disable:next cyclomatic_complexity function_body_length
+    // swiftlint:disable:next function_body_length
     private func placemarkSearch(searchText: String, mapRect: MKMapRect) {
         guard
             searchText != lastSearchText,
@@ -383,15 +383,11 @@ class SearchInteractor: NSObject {
             let searchRequest = MKLocalSearch.Request()
             searchRequest.naturalLanguageQuery = searchText
             // Use the current OBA region's service bounds instead of the visible map area
-            // to constrain search results to the transit agency's coverage area
-            let searchRegion: MKCoordinateRegion
-            if let currentRegion = self.application.currentRegion {
-                searchRegion = MKCoordinateRegion(currentRegion.serviceRect)
-            } else {
-                // Fallback to visible map area if no region is set
-                searchRegion = MKCoordinateRegion(mapRect)
-            }
-            searchRequest.region = searchRegion
+            // to constrain search results to the transit agency's coverage area, falling
+            // back to the visible map area if no region is set. Read once, so the results
+            // are filtered below by the same region they were searched in.
+            let currentRegion = self.application.currentRegion
+            searchRequest.region = currentRegion.map { MKCoordinateRegion($0.serviceRect) } ?? MKCoordinateRegion(mapRect)
             let search = MKLocalSearch(request: searchRequest)
             self.localSearch = search
             search.start { [weak self, weak search] response, error in
@@ -413,7 +409,7 @@ class SearchInteractor: NSObject {
 
                     // Filter results to only include items within the current region's bounds
                     var filteredItems = response.mapItems
-                    if let currentRegion = self.application.currentRegion {
+                    if let currentRegion {
                         filteredItems = response.mapItems.filter { mapItem in
                             guard let location = mapItem.placemark.location else { return false }
                             return currentRegion.contains(location: location)
