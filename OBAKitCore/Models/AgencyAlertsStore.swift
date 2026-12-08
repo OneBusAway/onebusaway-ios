@@ -170,7 +170,6 @@ public final class AgencyAlertsStore: NSObject, Sendable {
         }
 
         try Task.checkCancellation()
-        guard isCurrentUpdate(generation) else { return }
         await storeAgencyAlerts(agencyAlerts, generation: generation)
     }
 
