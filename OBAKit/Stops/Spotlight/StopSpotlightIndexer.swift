@@ -327,7 +327,11 @@ final class StopSpotlightIndexer {
               let replacedAt = userDefaults.object(forKey: Self.lastReplaceDateKey) as? Date else {
             return false
         }
-        return now().timeIntervalSince(replacedAt) < Self.replaceInterval
+        // A date still to come means the clock went back since the replace, so
+        // its age is unknown; treating it as recent would skip clears until the
+        // clock caught up.
+        let age = now().timeIntervalSince(replacedAt)
+        return age >= 0 && age < Self.replaceInterval
     }
 
     private func forgetLastReplace() {
