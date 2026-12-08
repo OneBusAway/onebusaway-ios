@@ -181,13 +181,11 @@ These are parameters specified in your app's `project.yml` file that customizes 
 
 ### Regions
 
-There are five parameters that are associated with regions:
+There are five parameters that are associated with regions. `FixedRegionName` and `FixedRegionOBABaseURL` are described under Default region from OBAKitConfig below; the other three are:
 
 * `BundledRegionsFileName` - Required.
 * `RegionsServerBaseAddress` - Optional.
 * `RegionsServerAPIPath` - Optional.
-* `FixedRegionName` - Optional.
-* `FixedRegionOBABaseURL` - Optional.
 
 The regions JSON file that you will specify with the `BundledRegionsFileName` parameter is required so that the app can show the user a list of available regions as soon as the application launches, without having to worry about having an internet connection. However, that list will eventually/inevitably become out of date, and so the app will also regularly download the remote copy of the regions file to make sure that changes (names, features, new regions, deleted regions) are handled.
 
@@ -206,7 +204,7 @@ These keys are **not a pin**. `RegionsService.init` resolves a region in this or
 A rider whose device already has a location fix inside another region's bounds will get **that** region, not the configured one. `OBAKitTests` covers this as `Location based selection takes priority`. Because location runs whenever `currentRegion` is nil (including first launch), registering `OBAAutomaticallySelectRegionUserDefaultsKey` as `false` does **not** skip that match on the launch where `FixedRegionName` could apply. An agency that needs every install on one region must ship a list with only that region (or avoid prompting for location so `currentLocation` stays nil); these keys will not override a location match.
 
 * `FixedRegionName` - Optional. The `name` of a region in the bundled (or downloaded) list. Used only when steps 1–2 left `currentRegion` nil. A successful match writes that region and turns auto-select off so a *later* location fix cannot steal it — an *earlier* one already can.
-* `FixedRegionOBABaseURL` - Optional. Used only when `FixedRegionName` is set and does not match any known region. The first region whose OBA base URL equals this value is selected instead. A missing or unparseable URL is ignored.
+* `FixedRegionOBABaseURL` - Optional. Used only when `FixedRegionName` is set and does not match any known region. The first region whose OBA base URL equals this value is selected instead. A missing or unparseable URL is ignored. The comparison is an exact `URL` equality, so a trailing slash or any other difference in spelling misses without a warning: `https://api.example.org/` does not match `https://api.example.org`. Copy the value from the region's `obaBaseUrl` in the regions file.
 
 Name match wins over URL match. Neither key overrides a stored region or a location match.
 
