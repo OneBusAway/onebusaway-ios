@@ -705,7 +705,10 @@ final class EditBookmarkViewModelTests: OBATestCase {
     /// controller test needs to fire the Cancel closure `save()` actually installed.
     private func triggerAlertAction(_ action: UIAlertAction) {
         typealias Handler = @convention(block) (UIAlertAction) -> Void
-        guard let block = action.value(forKey: "handler") else { return }
+        guard let block = action.value(forKey: "handler") else {
+            Issue.record("Expected a handler on the \(action.title ?? "untitled") alert action")
+            return
+        }
         unsafeBitCast(block as AnyObject, to: Handler.self)(action)
     }
 }
