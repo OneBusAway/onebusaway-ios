@@ -420,6 +420,39 @@ final class OnDemandAvailabilityTests: OBATestCase {
         #expect(result.status == .closed)
     }
 
+    /// 17:00 EDT on the calendars' last day: the 07:20–16:40 window has now ended
+    /// and no future service days exist, so status must stay `.closed` rather than
+    /// falling back to `.unknown` while `today` is still the final calendar date (`#2210`).
+    @Test func `After the last window closes on the final service day is closed`() throws {
+        let service = try charlevoix("CC_CC1") { json in
+            self.rewriteReferences(&json, "calendars") { calendar in calendar["endDate"] = "2026-03-10" }
+        }
+        let result = availability(service, at: instant("2026-03-10T21:00:00Z"))
+        #expect(!result.runningNow)
+        #expect(result.nextRunStart == nil)
+        #expect(result.status == .closed)
+        #expect(result.usabilityTier == OnDemandAvailability.unknownTier)
+    }
+
+    /// Same final-day post-close case for a real-time (no-booking-rule) service:
+    /// both `status` and `bookingResolution` must report `.closed` (`#2210`).
+    @Test func `Real-time service after its last window closes on the final service day is closed`() throws {
+        let service = try alexandria { json in
+            self.rewriteRules(&json) { rule in
+                rule["pickupBookingRuleId"] = NSNull()
+                rule["dropOffBookingRuleId"] = NSNull()
+                rule["startPickupTime"] = "09:00:00"
+                rule["endPickupTime"] = "17:00:00"
+            }
+            self.rewriteReferences(&json, "calendars") { calendar in calendar["endDate"] = "2026-03-10" }
+        }
+        let result = availability(service, at: instant("2026-03-11T01:00:00Z")) // Tuesday 18:00 PDT
+        #expect(!result.runningNow)
+        #expect(result.bookingTier == .realTime)
+        #expect(result.status == .closed)
+        #expect(result.bookingResolution == .closed)
+    }
+
     @Test func `Certification requirement adds the eligibility tag and tier four`() throws {
         let service = try charlevoix("CC_CC1") { json in
             var body = json["data"] as! [String: Any]
