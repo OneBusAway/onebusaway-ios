@@ -13,13 +13,24 @@ import Foundation
 
 /// A composite key grouping candidate entries for the same trip at the same
 /// stop. Uses the same (tripID, stopID, routeID) pattern as `TripBookmarkKey`.
-/// Entries sharing a `VisitIdentity` are only merged when `isSameVisit`
-/// confirms they describe one visit — loop routes visit a stop at multiple
-/// stop sequences, and each such visit must survive.
+/// Entries sharing a `VisitIdentity` become candidate slots; matching uses
+/// each slot's non-zero sequence and terminal-entry state, so loop routes that
+/// visit a stop at multiple sequences keep each visit.
 private struct VisitIdentity: Hashable {
     let tripID: TripIdentifier
     let stopID: StopID
     let routeID: RouteID
+}
+
+/// One distinct visit at a stop while `filteringTerminalDuplicates()` runs.
+/// `entry` is the row shown to riders, which a terminal departure can replace;
+/// `nonZeroSequence` stays the visit's own sequence and `hasTerminalEntry`
+/// says the slot already holds the sequence-0 entry, so the slot never matches
+/// a different loop pass.
+private struct VisitSlot {
+    var entry: ArrivalDeparture
+    var nonZeroSequence: Int?
+    var hasTerminalEntry: Bool
 }
 
 extension Sequence where Element == ArrivalDeparture {
@@ -74,11 +85,12 @@ extension Sequence where Element == ArrivalDeparture {
     /// (the `id` property includes `arrivalDepartureStatus`) but display nearly identically to the
     /// user, causing confusing duplicate rows.
     ///
-    /// This method groups entries by `(tripID, stopID, routeID)`, then merges entries
-    /// within a group only when they describe the same visit: equal `stopSequence`, or
-    /// the terminal arrival/departure pair (one entry has `stopSequence == 0`). Entries
-    /// at different non-zero stop sequences are distinct loop-route visits and are all
-    /// preserved. When merging, the entry kept is decided by:
+    /// This method groups entries by `(tripID, stopID, routeID)` and keeps a slot per
+    /// distinct visit. A slot remembers the non-zero sequence it started with and whether
+    /// it already holds a terminal (`stopSequence == 0`) entry, so duplicate reports for
+    /// one visit merge while different non-zero sequences stay separate. A slot pairs
+    /// with at most one terminal entry and never absorbs a second loop pass. When merging,
+    /// the entry kept is decided by:
     /// 1. Prefer entries with real-time data (`predicted == true`) over scheduled-only entries.
     /// 2. If both or neither have real-time data, prefer the **departure** (pick-up), since that's
     ///    the more actionable information for a rider waiting at the stop.
@@ -89,7 +101,7 @@ extension Sequence where Element == ArrivalDeparture {
     /// - Returns: A filtered array with terminal duplicates removed, preserving the original order.
     public func filteringTerminalDuplicates() -> [ArrivalDeparture] {
         var seen = [VisitIdentity: [Int]]()
-        var result: [ArrivalDeparture] = []
+        var slots: [VisitSlot] = []
 
         for arrDep in self {
             let identity = VisitIdentity(
@@ -98,35 +110,54 @@ extension Sequence where Element == ArrivalDeparture {
                 routeID: arrDep.routeID
             )
 
-            // Prefer an entry at the exact same stop sequence; the
-            // `isSameVisit` fallback (terminal pair) only applies when no
-            // exact-sequence entry exists, so a predicted report for a
-            // later loop visit is not dropped against a sequence-0 slot.
             let candidates = seen[identity] ?? []
-            let exactIndex = candidates.first(where: { result[$0].stopSequence == arrDep.stopSequence })
-            if let existingIndex = exactIndex ?? candidates.first(where: { isSameVisit(result[$0], arrDep) }) {
+            if let existingIndex = candidateIndex(for: arrDep, in: candidates, slots: slots) {
                 // A duplicate exists for the same vehicle visit at this stop.
                 // Decide which entry provides more useful information to the rider.
-                let existing = result[existingIndex]
-                if shouldReplace(existing: existing, with: arrDep) {
-                    result[existingIndex] = arrDep
+                var slot = slots[existingIndex]
+                if shouldReplace(existing: slot.entry, with: arrDep) {
+                    slot.entry = arrDep
                 }
+                if arrDep.stopSequence == 0 {
+                    slot.hasTerminalEntry = true
+                } else if slot.nonZeroSequence == nil {
+                    slot.nonZeroSequence = arrDep.stopSequence
+                }
+                slots[existingIndex] = slot
             } else {
-                seen[identity, default: []].append(result.count)
-                result.append(arrDep)
+                seen[identity, default: []].append(slots.count)
+                slots.append(VisitSlot(
+                    entry: arrDep,
+                    nonZeroSequence: arrDep.stopSequence == 0 ? nil : arrDep.stopSequence,
+                    hasTerminalEntry: arrDep.stopSequence == 0
+                ))
             }
         }
 
-        return result
+        return slots.map(\.entry)
     }
 
-    /// Whether two entries describe the same vehicle visit at a stop: the same
-    /// `stopSequence` (duplicate reports of one visit), or the terminal pair
-    /// this filter exists to collapse — an arriving entry and the departing
-    /// entry (`stopSequence == 0`) for the same trip. Entries at different
-    /// non-zero stop sequences are distinct visits on loop routes.
-    private func isSameVisit(_ lhs: ArrivalDeparture, _ rhs: ArrivalDeparture) -> Bool {
-        lhs.stopSequence == rhs.stopSequence || lhs.stopSequence == 0 || rhs.stopSequence == 0
+    /// Finds the slot an entry belongs to. A non-zero stop sequence names one
+    /// loop visit: it matches a slot created from that same sequence, or a
+    /// terminal-only slot waiting for its partner. A sequence-0 entry merges
+    /// into the slot that already holds a terminal entry, or pairs with the
+    /// first arrival still waiting for one. A paired slot keeps its own
+    /// non-zero sequence, so it never matches a different loop pass.
+    private func candidateIndex(
+        for arrDep: ArrivalDeparture,
+        in candidates: [Int],
+        slots: [VisitSlot]
+    ) -> Int? {
+        if arrDep.stopSequence == 0 {
+            return candidates.first { slots[$0].hasTerminalEntry }
+                ?? candidates.first { slots[$0].nonZeroSequence != nil }
+        }
+
+        if let exact = candidates.first(where: { slots[$0].nonZeroSequence == arrDep.stopSequence }) {
+            return exact
+        }
+
+        return candidates.first { slots[$0].hasTerminalEntry && slots[$0].nonZeroSequence == nil }
     }
 
     /// Determines whether `candidate` should replace `existing` when both represent
