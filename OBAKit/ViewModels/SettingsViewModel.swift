@@ -58,8 +58,9 @@ final class SettingsViewModel {
     /// The push service's user ID, or `nil` if push isn't set up.
     let pushUserID: String?
 
-    /// Map layers offered as switches, in display order.
-    let mapLayers: [(id: String, title: String)]
+    /// Map layers offered as switches, in display order, as the Map sheet
+    /// shows them.
+    private(set) var mapLayers: [MapLayerTile]
 
     // MARK: - Init
 
@@ -81,9 +82,7 @@ final class SettingsViewModel {
         mapShowsHeading = mapRegionManager.mapViewShowsHeading
         mapShowsPointsOfInterest = mapRegionManager.mapViewShowsPointsOfInterest
         temperatureUnitPreference = TemperatureUnitPreference(userDefaults: defaults)
-        let layers = mapRegionManager.mapLayers.filter { $0.availability != .unsupported }
-        mapLayers = layers.map { (id: $0.id, title: $0.title) }
-        mapLayerEnabled = Dictionary(uniqueKeysWithValues: layers.map { ($0.id, mapRegionManager.isMapLayerEnabled(id: $0.id)) })
+        mapLayers = Self.mapLayerTiles(mapRegionManager)
 
         arrivalDepartureFilter = application.effectiveArrivalDepartureFilter
         highlightsTransferTrip = store.highlightTransferTrip
@@ -138,12 +137,23 @@ final class SettingsViewModel {
     }
 
     /// Map layer switches mirror the Map sheet, through the same `MapRegionManager`
-    /// storage. The Map sheet is canonical; Settings does not own this state.
-    private(set) var mapLayerEnabled: [String: Bool]
-
+    /// storage and the same tiles. The Map sheet is canonical; Settings does not
+    /// own this state.
     func setMapLayer(_ id: String, enabled: Bool) {
-        mapLayerEnabled[id] = enabled
-        application.mapRegionManager.setMapLayerEnabled(enabled, id: id)
+        let mapRegionManager = application.mapRegionManager
+        guard mapRegionManager.canToggleMapLayer(id: id) else {
+            // The switch is disabled whenever this would be refused.
+            Logger.warn("Settings: map layer \(id) can't be switched \(enabled ? "on" : "off")")
+            return
+        }
+        mapRegionManager.setMapLayerEnabled(enabled, id: id)
+        mapLayers = Self.mapLayerTiles(mapRegionManager)
+    }
+
+    private static func mapLayerTiles(_ mapRegionManager: MapRegionManager) -> [MapLayerTile] {
+        mapRegionManager.mapLayers
+            .filter { MapLayerTile.isShown($0) }
+            .map { MapLayerTile(layer: $0, mapRegionManager: mapRegionManager) }
     }
 
     // MARK: - Weather
