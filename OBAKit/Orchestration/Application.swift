@@ -17,8 +17,7 @@ import TipKit
 
 // MARK: - Protocols
 
-@objc(OBAApplicationDelegate)
-public protocol ApplicationDelegate {
+@objc public protocol ApplicationDelegate {
 
     /// Provides access to the `UIApplication` object.
     @objc var uiApplication: UIApplication? { get }
@@ -56,7 +55,6 @@ public protocol ApplicationDelegate {
 /// Responsible for creating the entire application 'stack': API service, regions, push notifications, UI, and everything else that makes the app run.
 ///
 /// - Note: See `OBAKitCore.CoreApplication` for a version of this class suitable for running in an application extension.
-@objc(OBAApplication)
 public class Application: CoreApplication, PushServiceDelegate {
 
     // MARK: - Private Properties
