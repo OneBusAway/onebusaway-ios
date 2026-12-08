@@ -107,6 +107,63 @@ final class ReferencesTests: OBATestCase {
         #expect(situation.urlString == nil)
     }
 
+    /// `ServiceAlert.loadReferences` inserts `Route`, `Stop`, and `Trip` models into
+    /// `Set`s. Those types combine `regionIdentifier` into their `hash`, so `References`
+    /// must wire `routes`, `stops`, and `trips` *before* `serviceAlerts`; otherwise
+    /// mutating `regionIdentifier` afterwards corrupts the hash buckets (`#2212`).
+    @Test func `ServiceAlert affected sets remain lookupable after References decoding with a regionIdentifier`() throws {
+        var json = try #require(JSONSerialization.jsonObject(with: Fixtures.loadData(file: "references.json")) as? [String: Any])
+        let routeIDs = try #require((json["routes"] as? [[String: Any]])?.compactMap { $0["id"] as? String })
+        let stopIDs = try #require((json["stops"] as? [[String: Any]])?.compactMap { $0["id"] as? String })
+        let tripIDs = try #require((json["trips"] as? [[String: Any]])?.compactMap { $0["id"] as? String })
+        try #require(routeIDs.count >= 10 && stopIDs.count >= 10 && tripIDs.count >= 10)
+
+        let affectedCount = min(routeIDs.count, stopIDs.count, tripIDs.count)
+        let affects: [[String: Any]] = (0..<affectedCount).map { index in
+            [
+                "agencyId": "",
+                "applicationId": "",
+                "directionId": "",
+                "routeId": routeIDs[index],
+                "stopId": stopIDs[index],
+                "tripId": tripIDs[index]
+            ]
+        }
+        let situation: [String: Any] = [
+            "id": "TEST_ALERT_1",
+            "creationTime": 1539781200000,
+            "activeWindows": [],
+            "publicationWindows": [],
+            "allAffects": affects,
+            "consequences": [],
+            "reason": "CONSTRUCTION",
+            "severity": "NORMAL"
+        ]
+        json["situations"] = [situation]
+
+        let data = try JSONSerialization.data(withJSONObject: json)
+        let decoded = try JSONDecoder.RESTDecoder(regionIdentifier: 1).decode(References.self, from: data)
+        let alert = try #require(decoded.serviceAlerts.first)
+
+        #expect(alert.regionIdentifier == 1)
+        #expect(alert.affectedRoutes.count == affectedCount)
+        #expect(alert.affectedStops.count == affectedCount)
+        #expect(alert.affectedTrips.count == affectedCount)
+
+        for route in alert.affectedRoutes {
+            #expect(route.regionIdentifier == 1)
+            #expect(alert.affectedRoutes.contains(route), "Route \(route.id) must remain lookupable in affectedRoutes")
+        }
+        for stop in alert.affectedStops {
+            #expect(stop.regionIdentifier == 1)
+            #expect(alert.affectedStops.contains(stop), "Stop \(stop.id) must remain lookupable in affectedStops")
+        }
+        for trip in alert.affectedTrips {
+            #expect(trip.regionIdentifier == 1)
+            #expect(alert.affectedTrips.contains(trip), "Trip \(trip.id) must remain lookupable in affectedTrips")
+        }
+    }
+
     // MARK: - Stops
 
     @Test func `Stops success`() {
