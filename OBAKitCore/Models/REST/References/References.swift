@@ -74,15 +74,15 @@ public final class References: NSObject, Decodable, @unchecked Sendable {
 
         let regionIdentifier = decoder.userInfo[References.regionIdentifierUserInfoKey] as? Int
 
-        // depends: Agency, Route, Stop, Trip
-        serviceAlerts.loadReferences(self, regionIdentifier: regionIdentifier)
-
         // depends: Agency
         routes.loadReferences(self, regionIdentifier: regionIdentifier)
 
         // depends: Route
         stops.loadReferences(self, regionIdentifier: regionIdentifier)
         trips.loadReferences(self, regionIdentifier: regionIdentifier)
+
+        // depends: Agency, Route, Stop, Trip
+        serviceAlerts.loadReferences(self, regionIdentifier: regionIdentifier)
     }
 }
 
