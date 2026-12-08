@@ -17,8 +17,8 @@ import Foundation
 /// clock; see `ClockSkewEstimator`. The algorithm is in
 /// `docs/vehicle-position-estimation.md` §4:
 ///
-/// 1. Each fix is placed on the shape (`ShapeLine.project`), using where the marker
-///    is as the hint on shapes that double back.
+/// 1. Each fix is placed on the shape (`ShapeLine.project`), using the previous
+///    fix as the hint on shapes that double back.
 /// 2. From the newest fix, the marker advances at the schedule's speed for each stretch
 ///    of the trip, scaled by the vehicle's observed pace against the schedule, pausing
 ///    `dwell` at each stop, for at most `horizon` seconds and `maxExtrapolationMeters`.
@@ -91,7 +91,10 @@ public struct VehicleTrack: Sendable {
         }
         latestFix = fix
 
-        let hint = shownS ?? anchors.last?.s
+        // The previous fix, not the marker: the marker runs ahead of each new fix
+        // by about the fix's age, often by more than `maxBackwardJumpMeters`, and
+        // on a shape that doubles back that rules out the leg the vehicle is on.
+        let hint = anchors.last?.s
         guard let projection = geometry.shape.project(
             fix.coordinate,
             maxOffset: tunables.maxProjectionMeters,
