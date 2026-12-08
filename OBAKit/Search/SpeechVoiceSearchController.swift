@@ -354,9 +354,32 @@ protocol SpeechRecognizing: AnyObject {
 }
 
 @MainActor
-private final class LiveAudioCaptureEngine: AudioCaptureEngine {
-    private let audioEngine = AVAudioEngine()
+final class LiveAudioCaptureEngine: AudioCaptureEngine {
+    private var audioEngine = AVAudioEngine()
     private var tapInstalled = false
+    private let notificationCenter: NotificationCenter
+    private var mediaServicesResetObserver: NSObjectProtocol?
+
+    /// Watches for a media-services reset for as long as the engine lives, not only
+    /// while capturing: the reset leaves this `AVAudioEngine` unusable, and Apple's
+    /// guidance is to build a new one, so the next search doesn't reuse it.
+    init(notificationCenter: NotificationCenter = .default) {
+        self.notificationCenter = notificationCenter
+        mediaServicesResetObserver = notificationCenter.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: nil,
+            using: SpeechVoiceSearchController.engineConfigurationChangeHandler { [weak self] in
+                self?.rebuildAudioEngine()
+            }
+        )
+    }
+
+    isolated deinit {
+        if let mediaServicesResetObserver {
+            notificationCenter.removeObserver(mediaServicesResetObserver)
+        }
+    }
 
     var isRunning: Bool {
         audioEngine.isRunning
@@ -410,6 +433,11 @@ private final class LiveAudioCaptureEngine: AudioCaptureEngine {
             audioEngine.inputNode.removeTap(onBus: 0)
             tapInstalled = false
         }
+    }
+
+    private func rebuildAudioEngine() {
+        stopCapture()
+        audioEngine = AVAudioEngine()
     }
 }
 
