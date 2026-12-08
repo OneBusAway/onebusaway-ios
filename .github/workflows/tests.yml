@@ -70,22 +70,24 @@ jobs:
         # no app change (#1340). Bump SWIFTLINT_PIN deliberately after reviewing
         # new rules.
         SWIFTLINT_PIN="0.65.1"
+        # SHA-256 of that release's swiftlint_linux_amd64.zip. Update it with the pin.
+        SWIFTLINT_ZIP_SHA256="caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d"
         # Swift 6.1.3; pinned by digest like the actions above.
         SWIFT_IMAGE="swift@sha256:6e43114610e161e38ad41636ebcafd6940dc67dfab355eace3a0ca100b2263db"
         # GitHub release asset downloads occasionally return a truncated/HTML body
         # (unzip exit 9: "End-of-central-directory signature not found"). Retry
-        # and refuse to unzip until the payload looks like a zip.
+        # and refuse to unzip until the payload matches the recorded checksum.
         for attempt in 1 2 3; do
           curl -fL --retry 3 --retry-delay 2 \
             "https://github.com/realm/SwiftLint/releases/download/${SWIFTLINT_PIN}/swiftlint_linux_amd64.zip" \
             -o /tmp/swiftlint.zip
-          if file /tmp/swiftlint.zip | grep -qi 'Zip archive'; then
+          if echo "${SWIFTLINT_ZIP_SHA256}  /tmp/swiftlint.zip" | sha256sum -c --quiet; then
             break
           fi
-          echo "SwiftLint zip download looked corrupt (attempt ${attempt}); retrying…" >&2
+          echo "SwiftLint zip did not match its checksum (attempt ${attempt}); retrying…" >&2
           sleep $((attempt * 2))
         done
-        file /tmp/swiftlint.zip | grep -qi 'Zip archive'
+        echo "${SWIFTLINT_ZIP_SHA256}  /tmp/swiftlint.zip" | sha256sum -c --quiet
         unzip -qo /tmp/swiftlint.zip -d /tmp/swiftlint
         # The reporter prints paths relative to the working directory, so they
         # resolve to PR annotations whatever the mount point.
