@@ -36,7 +36,7 @@ the two cannot drift apart.
 
 The resolver supports explicit overrides across machines:
 - `-u, --udid <UDID>`: Explicit simulator UDID override.
-- `-n, --name <NAME>`: Named simulator override (e.g. `--name "iPhone 18 Pro"`).
+- `-n, --name <NAME>`: Named simulator override (`--name "<device name>"`).
 - `--pro`: Select newest iPhone Pro.
 - `--duo`: Select newest iPhone Duo.
 - `--ipad`: Select an iPad (an iPad Pro when the runtime has one).
@@ -183,7 +183,7 @@ Pre-release smoke tests assert that built apps boot, install, launch, and stay a
 # Smoke test the main iOS app
 scripts/app_smoke_test [DerivedData]               # Build, install, launch and verify liveness
 scripts/app_smoke_test --skip-build                # Use existing build in DerivedData
-scripts/app_smoke_test --name "iPhone 18 Pro"      # Target specific simulator by name
+scripts/app_smoke_test --name "<device name>"      # Target specific simulator by name
 scripts/app_smoke_test --udid "$SIMULATOR_UDID"    # Target specific simulator by UDID
 scripts/app_smoke_test --ipad                      # Target an iPad on the newest runtime
 scripts/app_smoke_test --ipad --os 18 --skip-build # Reuse the build on an iPadOS 18 simulator (deployment target)
