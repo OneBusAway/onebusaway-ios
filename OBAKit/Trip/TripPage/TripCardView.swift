@@ -115,7 +115,8 @@ struct TripCardView: View {
 
     /// "Arrives" rather than the departure list's "departs": this card is the one
     /// place the rider is tracking a specific vehicle toward their own stop.
-    private var accessibilityText: String {
+    /// Internal for tests.
+    var accessibilityText: String {
         guard let departure, let status, let timeDisplay else {
             // Reached from vehicle search: no stop, so no arrival to count down to.
             // Route and headsign are all there is to say.
