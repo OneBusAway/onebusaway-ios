@@ -102,11 +102,11 @@ struct TripCountdownFormatStyleTests {
 
     // MARK: - discreteInput(before:)
 
-    @Test func `discreteInput before dates sixty seconds or more past departure returns nil`() {
+    @Test func `discreteInput before dates sixty seconds or more past departure returns start of NOW interval`() {
         let sixtySecondsPast = departure.addingTimeInterval(60)
         let twoMinutesPast = departure.addingTimeInterval(120)
-        #expect(style.discreteInput(before: sixtySecondsPast) == nil)
-        #expect(style.discreteInput(before: twoMinutesPast) == nil)
+        #expect(style.discreteInput(before: sixtySecondsPast) == departure.addingTimeInterval(-60))
+        #expect(style.discreteInput(before: twoMinutesPast) == departure.addingTimeInterval(-60))
     }
 
     @Test func `discreteInput before within first minute past departure returns start of NOW interval`() {

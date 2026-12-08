@@ -69,9 +69,10 @@ public struct TripCountdownFormatStyle: DiscreteFormatStyle, Sendable {
 
     public func discreteInput(before date: Date) -> Date? {
         let minutes = Int(departure.timeIntervalSince(date) / 60.0)
-        if minutes < 0 { return nil }
 
-        if minutes == 0 {
+        // NOW holds from a minute before departure on, however late, so going
+        // back it always gives way to 1m at departure - 60.
+        if minutes <= 0 {
             let start = departure.addingTimeInterval(-60)
             return start < date ? start : nil
         }
