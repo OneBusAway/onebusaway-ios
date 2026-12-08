@@ -1557,8 +1557,9 @@ extension MapViewController {
         else { return nil }
 
         let previewController = { () -> UIViewController in
-            // Built for the sheet, because that's where committing the peek lands it. The
-            // toolbar stays suppressed until `exitPreviewMode()`, so the glance itself is bare.
+            // Built for the sheet, because that's where committing the peek lands it unless
+            // VoiceOver is on. The toolbar stays suppressed until `exitPreviewMode()`, so the
+            // glance itself is bare.
             let stopController = self.application.viewRouter.makeStopController(stop: stop, showToolbarOnBottom: true)
             (stopController as? Previewable)?.enterPreviewMode()
             return stopController
@@ -1577,8 +1578,14 @@ extension MapViewController {
 
             // The preview controller was built by `makeStopController`, so it lands in the same
             // sheet a tap would produce — peek-and-pop and tap shouldn't disagree about what
-            // opening a stop looks like.
+            // opening a stop looks like. With VoiceOver on, a tap pushes the stop page
+            // instead, and the preview was built for the sheet, so `show(stop:)` builds the
+            // pushed one.
             let annotation = (interaction.view as? MKAnnotationView)?.annotation
+            if self.prefersPushedStopPage, let stop = annotation as? Stop {
+                self.show(stop: stop, deselecting: annotation)
+                return
+            }
             self.present(stopController: viewController, deselecting: annotation)
         }
     }
