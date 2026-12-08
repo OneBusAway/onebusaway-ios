@@ -223,8 +223,9 @@ final class StopDeparturesSectionsTests: OBATestCase {
 
     // MARK: - Loading and empty
 
+    /// Before the first request has even started, so nothing is loading yet.
     @Test func `Before arrivals first load, the loading row is all that shows`() throws {
-        let list = try host(sections(content(hasLoadedArrivals: false, isLoading: true)))
+        let list = try host(sections(content(hasLoadedArrivals: false)))
 
         #expect(list.rowsPerSection == [1])
         #expect(list.spinnerCount == 1)
