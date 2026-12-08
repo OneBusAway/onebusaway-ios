@@ -31,4 +31,9 @@ public enum BikeSpeed {
     /// up to 5.0 m/s, so a bike average near 2.0 can still read slower than a fast
     /// walk sample. Values outside this range are invalid.
     public static let validRange: ClosedRange<Double> = 2.0...20.0
+
+    /// `metersPerSecond`, limited to `validRange`.
+    public static func clamped(_ metersPerSecond: Double) -> Double {
+        min(max(metersPerSecond, validRange.lowerBound), validRange.upperBound)
+    }
 }
