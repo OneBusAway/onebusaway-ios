@@ -98,7 +98,13 @@ extension Sequence where Element == ArrivalDeparture {
                 routeID: arrDep.routeID
             )
 
-            if let existingIndex = seen[identity]?.first(where: { isSameVisit(result[$0], arrDep) }) {
+            // Prefer an entry at the exact same stop sequence; the
+            // `isSameVisit` fallback (terminal pair) only applies when no
+            // exact-sequence entry exists, so a predicted report for a
+            // later loop visit is not dropped against a sequence-0 slot.
+            let candidates = seen[identity] ?? []
+            let exactIndex = candidates.first(where: { result[$0].stopSequence == arrDep.stopSequence })
+            if let existingIndex = exactIndex ?? candidates.first(where: { isSameVisit(result[$0], arrDep) }) {
                 // A duplicate exists for the same vehicle visit at this stop.
                 // Decide which entry provides more useful information to the rider.
                 let existing = result[existingIndex]

@@ -230,8 +230,8 @@ final class ArrivalDepartureDeduplicationTests: OBATestCase {
     /// same (tripID, stopID, routeID) at different stop sequences. Both are
     /// real, distinct visits and must survive the filter.
     @Test func `Filtering terminal duplicates preserves loop-route double visits`() throws {
-        let firstVisit = try Fixtures.arrivalDeparture(stopSequence: 5, predictedArrival: 1_700_000_600)
-        let secondVisit = try Fixtures.arrivalDeparture(stopSequence: 20, scheduledArrival: 1_700_002_400, predictedArrival: 1_700_003_000)
+        let firstVisit = try Fixtures.arrivalDeparture(predictedArrival: 1_700_000_600, stopSequence: 5)
+        let secondVisit = try Fixtures.arrivalDeparture(scheduledArrival: 1_700_002_400, predictedArrival: 1_700_003_000, stopSequence: 20)
 
         let filtered = [firstVisit, secondVisit].filteringTerminalDuplicates()
 
@@ -243,8 +243,8 @@ final class ArrivalDepartureDeduplicationTests: OBATestCase {
     /// entry plus the departing entry (stopSequence == 0) — still merges into
     /// the single departing row.
     @Test func `Filtering terminal duplicates still merges terminal arrival and departure pair`() throws {
-        let arriving = try Fixtures.arrivalDeparture(stopSequence: 12, predictedArrival: 1_700_000_600)
-        let departing = try Fixtures.arrivalDeparture(stopSequence: 0, predictedDeparture: 1_700_000_900)
+        let arriving = try Fixtures.arrivalDeparture(predictedArrival: 1_700_000_600, stopSequence: 12)
+        let departing = try Fixtures.arrivalDeparture(predictedDeparture: 1_700_000_900, stopSequence: 0)
 
         let filtered = [arriving, departing].filteringTerminalDuplicates()
 
@@ -256,11 +256,28 @@ final class ArrivalDepartureDeduplicationTests: OBATestCase {
     /// predicted report wins over the scheduled-only one.
     @Test func `Filtering terminal duplicates merges same-sequence duplicates preferring predicted`() throws {
         let scheduled = try Fixtures.arrivalDeparture(predicted: false, stopSequence: 7)
-        let predicted = try Fixtures.arrivalDeparture(stopSequence: 7, predictedArrival: 1_700_000_600)
+        let predicted = try Fixtures.arrivalDeparture(predictedArrival: 1_700_000_600, stopSequence: 7)
 
         let filtered = [scheduled, predicted].filteringTerminalDuplicates()
 
         #expect(filtered.count == 1)
         #expect(filtered.first?.predicted == true)
+    }
+
+    /// With a sequence-0 terminal entry merged into an earlier slot, a later
+    /// predicted report for a nonzero-sequence visit must still replace that
+    /// visit's scheduled row — matching targets the exact stop sequence
+    /// first, not the first slot `isSameVisit` accepts.
+    @Test func `Filtering terminal duplicates prefers exact sequence over terminal fallback`() throws {
+        let scheduledFirstVisit = try Fixtures.arrivalDeparture(predicted: false, stopSequence: 5)
+        let scheduledSecondVisit = try Fixtures.arrivalDeparture(predicted: false, scheduledArrival: 1_700_002_400, stopSequence: 20)
+        let predictedDeparture = try Fixtures.arrivalDeparture(predictedDeparture: 1_700_000_900, stopSequence: 0)
+        let predictedSecondVisit = try Fixtures.arrivalDeparture(predictedArrival: 1_700_003_000, stopSequence: 20)
+
+        let filtered = [scheduledFirstVisit, scheduledSecondVisit, predictedDeparture, predictedSecondVisit].filteringTerminalDuplicates()
+
+        #expect(filtered.count == 2)
+        #expect(filtered.last?.stopSequence == 20)
+        #expect(filtered.last?.predicted == true)
     }
 }
