@@ -48,8 +48,11 @@ enum VoiceSearchQueryClassifier {
 
     private static func classifyCue(in text: String, fallback: String, isCommandPath: Bool = false) -> SearchRequest? {
         if let remainder = strippingCue(from: text, cues: Self.vehicleCues) {
-            if isCommandPath && remainder.isEmpty {
-                return nil
+            if isCommandPath {
+                guard !remainder.isEmpty, isLikelyVehicleIdentifier(remainder) else {
+                    return nil
+                }
+                return SearchRequest(query: remainder, type: .vehicleID)
             }
             return SearchRequest(query: remainder.isEmpty ? fallback : remainder, type: .vehicleID)
         }
@@ -284,6 +287,21 @@ enum VoiceSearchQueryClassifier {
         guard tokens.count <= 3 else { return false }
         return tokens.contains(where: isRouteToken)
             && tokens.allSatisfy { isRouteToken($0) || Self.routeNameQualifiers.contains($0.lowercased()) }
+    }
+
+    private static func isLikelyVehicleIdentifier(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+
+        if isMostlyStopNumber(trimmed) {
+            return true
+        }
+
+        // Single short alphanumeric token with at least one digit (e.g., "7", "KCM_7001", "EV-04").
+        guard !trimmed.contains(where: \.isWhitespace) else { return false }
+        return trimmed.count <= 16
+            && trimmed.contains(where: \.isNumber)
+            && trimmed.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
     }
 
     private static func isMostlyStopNumber(_ text: String) -> Bool {

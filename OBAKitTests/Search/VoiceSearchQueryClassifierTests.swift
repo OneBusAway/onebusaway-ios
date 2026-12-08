@@ -242,6 +242,8 @@ struct VoiceSearchQueryClassifierTests {
 
     @Test(arguments: [
         ("find vehicle 4351", "4351"),              // en
+        ("find vehicle 1234", "1234"),              // en
+        ("find vehicle KCM_7001", "KCM_7001"),      // en (agency-prefixed token)
         ("show me the vehicle 4351", "4351"),       // en
         ("buscar vehículo 4351", "4351"),           // es
         ("trouver le véhicule 4351", "4351"),       // fr
@@ -279,6 +281,8 @@ struct VoiceSearchQueryClassifierTests {
         "go to Route 66 Diner",
         "catch the bus",
         "find vehicle",
+        "go to vehicle inspection station",
+        "найти транспорт до центра",
         "Trasa Łazienkowska",
         "강남역 가기",
         "坐公交公司"
