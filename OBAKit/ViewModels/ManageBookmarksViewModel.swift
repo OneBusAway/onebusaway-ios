@@ -62,6 +62,7 @@ final class ManageBookmarksViewModel {
     @ObservationIgnored private let ungroupedTitle: String
 
     @ObservationIgnored private let nameSaveDebounceInterval: Duration
+    @ObservationIgnored private let clock: any Clock<Duration>
     @ObservationIgnored private var pendingNameSaveTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var pendingNameValues: [UUID: String] = [:]
 
@@ -70,11 +71,13 @@ final class ManageBookmarksViewModel {
     init(
         application: Application,
         ungroupedTitle: String = BookmarksViewModel.ungroupedSectionTitle,
-        nameSaveDebounceInterval: Duration = .milliseconds(350)
+        nameSaveDebounceInterval: Duration = .milliseconds(350),
+        clock: any Clock<Duration> = ContinuousClock()
     ) {
         self.application = application
         self.ungroupedTitle = ungroupedTitle
         self.nameSaveDebounceInterval = nameSaveDebounceInterval
+        self.clock = clock
         reloadRows()
     }
 
@@ -245,8 +248,9 @@ final class ManageBookmarksViewModel {
 
         pendingNameValues[bookmarkID] = clamped
         let interval = nameSaveDebounceInterval
+        let clock = self.clock
         pendingNameSaveTasks[bookmarkID] = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: interval)
+            try? await clock.sleep(for: interval)
             guard !Task.isCancelled, let self else { return }
             self.pendingNameSaveTasks.removeValue(forKey: bookmarkID)
             let pendingName = self.pendingNameValues.removeValue(forKey: bookmarkID) ?? clamped
