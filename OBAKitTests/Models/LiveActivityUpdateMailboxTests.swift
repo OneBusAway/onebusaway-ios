@@ -21,7 +21,7 @@ struct LiveActivityUpdateCoalescerTests {
         return TripAttributes.ContentState(arrivals: [arrival])
     }
 
-    @Test func seriallyAppliesFirstAndLatestStateWhileApplyIsInFlight() async {
+    @Test(.timeLimit(.minutes(1))) func seriallyAppliesFirstAndLatestStateWhileApplyIsInFlight() async {
         let gate = ApplyGate()
         let coalescer = LiveActivityUpdateCoalescer { _, state in
             await gate.apply(state)
@@ -69,7 +69,7 @@ struct LiveActivityUpdateCoalescerTests {
             if !departureOffsets.isEmpty {
                 return
             }
-            await withCheckedContinuation { firstApplyWaiter = $0 }
+            await waitUnlessCancelled { firstApplyWaiter = $0 }
         }
 
         func releaseFirstApply() {
@@ -81,7 +81,7 @@ struct LiveActivityUpdateCoalescerTests {
             if departureOffsets.count >= count {
                 return
             }
-            await withCheckedContinuation { applyCountWaiters.append((count, $0)) }
+            await waitUnlessCancelled { applyCountWaiters.append((count, $0)) }
         }
 
         func result() -> (departureOffsets: [Int], appliesOverlapped: Bool) {
@@ -92,6 +92,31 @@ struct LiveActivityUpdateCoalescerTests {
             let ready = applyCountWaiters.filter { departureOffsets.count >= $0.0 }
             applyCountWaiters.removeAll { departureOffsets.count >= $0.0 }
             ready.forEach { $0.1.resume() }
+        }
+
+        /// The time limit cancels the test, but a checked continuation ignores
+        /// cancellation, so a wait that is never resumed would keep the test
+        /// running past the limit. Resume the test's waits on cancellation and
+        /// let the assertions report what was applied.
+        private func waitUnlessCancelled(_ park: (CheckedContinuation<Void, Never>) -> Void) async {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    if Task.isCancelled {
+                        continuation.resume()
+                    } else {
+                        park(continuation)
+                    }
+                }
+            } onCancel: {
+                Task { await self.resumeWaitersOnCancellation() }
+            }
+        }
+
+        private func resumeWaitersOnCancellation() {
+            firstApplyWaiter?.resume()
+            firstApplyWaiter = nil
+            applyCountWaiters.forEach { $0.1.resume() }
+            applyCountWaiters.removeAll()
         }
     }
 }
