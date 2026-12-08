@@ -193,13 +193,14 @@ extension RESTAPIService {
     public nonisolated func getArrivalsAndDeparturesForStopKeepingBody(
         id: StopID,
         minutesBefore: UInt,
-        minutesAfter: UInt
+        minutesAfter: UInt,
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
     ) async throws -> (RESTAPIResponse<StopArrivals>, Data?) {
         let url = urlBuilder.getArrivalsAndDeparturesForStop(id: id, minutesBefore: minutesBefore, minutesAfter: minutesAfter)
         do {
-            return try await getDataKeepingBody(for: url, decodeRESTAPIResponseAs: StopArrivals.self, using: decoder)
+            return try await getDataKeepingBody(for: url, decodeRESTAPIResponseAs: StopArrivals.self, using: decoder, cachePolicy: cachePolicy)
         } catch let error as APIError where error.isNullResponseBody {
-            return (try await noServiceArrivals(stopID: id, nullBodyError: error, cachePolicy: .useProtocolCachePolicy), nil)
+            return (try await noServiceArrivals(stopID: id, nullBodyError: error, cachePolicy: cachePolicy), nil)
         }
     }
 

@@ -156,6 +156,28 @@ struct HomeNearbyDeparturesTests {
         )
     }
 
+    /// Through the loader the bookmarks use, skipping the URL cache while
+    /// vehicle estimation is on.
+    @Test func `A stop's arrivals are fetched with the realtime cache policy`() async throws {
+        let suiteName = "HomeNearbyDeparturesTests-\(UUID().uuidString)"
+        let userDefaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { userDefaults.removePersistentDomain(forName: suiteName) }
+        let dataLoader = MockDataLoader(testName: "HomeNearbyDeparturesTests")
+        dataLoader.mock(data: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_75414.json")) { request in
+            request.url?.path.contains("/api/where/arrivals-and-departures-for-stop/1_75414") ?? false
+        }
+        let configuration = APIServiceConfiguration(baseURL: try #require(URL(string: "https://www.example.com")), apiKey: "test", uuid: "test", appVersion: "1", regionIdentifier: 1)
+        let service = RESTAPIService(configuration, dataLoader: dataLoader)
+
+        for estimatesVehicles in [false, true] {
+            userDefaults.set(estimatesVehicles, forKey: FeatureFlags.estimatesVehiclePositionsKey)
+            let arrivals = try await HomeNearbyDeparturesSectionModel.fetchArrivals(stopID: "1_75414", using: service, userDefaults: userDefaults)
+            #expect(arrivals.isEmpty == false)
+        }
+
+        #expect(dataLoader.recordedRequests.map(\.cachePolicy) == [.useProtocolCachePolicy, .reloadIgnoringLocalCacheData])
+    }
+
     @Test func `Fetches the nearest stops only, and only while visible`() async throws {
         let all = Array(try Fixtures.loadSomeStops().prefix(6))
         let log = FetchLog()
