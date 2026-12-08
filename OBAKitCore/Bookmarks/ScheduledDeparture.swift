@@ -36,7 +36,7 @@ public struct ScheduledDeparture: Hashable, @unchecked Sendable {
     /// Minutes from `date`, counted the way `ArrivalDeparture.arrivalDepartureMinutes`
     /// counts them, so a timetable row and a live row read the same.
     public func minutes(from date: Date) -> Int {
-        Int(self.date.timeIntervalSince(date) / 60.0)
+        Int(floor(self.date.timeIntervalSince(date) / 60.0))
     }
 
     /// Minutes from now.
