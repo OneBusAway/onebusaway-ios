@@ -290,9 +290,13 @@ class SearchInteractor: NSObject {
         }
 
         cachedStopLookupTask?.cancel()
-        cachedStopSuggestions = []
-        cachedStopSuggestionsQuery = ""
-        cachedStopSuggestionsRegionID = nil
+        // The rows stay up until this lookup replaces them, so the section doesn't
+        // blink on every keystroke. Another region's rows go at once.
+        if cachedStopSuggestionsRegionID != regionID {
+            cachedStopSuggestions = []
+            cachedStopSuggestionsQuery = ""
+            cachedStopSuggestionsRegionID = nil
+        }
 
         let limit = Self.maxCachedStopSuggestions
         cachedStopLookupTask = Task { [weak self] in
