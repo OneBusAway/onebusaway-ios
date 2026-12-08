@@ -489,6 +489,12 @@ public class MapRegionManager: NSObject,
         visibilityState.isEnabled(id: id)
     }
 
+    /// Turns a registered layer on or off and saves the choice. A layer that is
+    /// unsupported, or already in the requested state, is left as it is.
+    ///
+    /// Only layers passed to `registerMapLayer(_:)` can change. For any other ID
+    /// this does nothing and saves nothing, and `isMapLayerEnabled(id:)` returns
+    /// `false` for it, so a preference set before its layer registers is dropped.
     public func setMapLayerEnabled(_ enabled: Bool, id: String) {
         synchronizeLayerAvailability(for: id)
         guard visibilityState.setEnabled(enabled, id: id) else { return }
