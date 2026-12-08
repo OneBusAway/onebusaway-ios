@@ -491,8 +491,8 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         let app = createApplication(dataLoader: dataLoader, transport: splitLoader)
         app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
 
-        let day1 = Date(timeIntervalSince1970: 1_764_950_400) // 2025-12-05 UTC
-        let day2 = Date(timeIntervalSince1970: 1_765_036_800) // 2025-12-06 UTC
+        let day1 = Date(timeIntervalSince1970: 1_764_950_400) // 2025-12-05 16:00 UTC
+        let day2 = Date(timeIntervalSince1970: 1_765_036_800) // 2025-12-06 16:00 UTC
         let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: day1)
 
         let firstFetch = Task { await viewModel.fetchSchedule() }
