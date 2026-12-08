@@ -52,11 +52,18 @@ extension Application {
         }
 
         if let transition = top.transitionCoordinator ?? presenter.transitionCoordinator {
-            transition.animate(alongsideTransition: nil) { [weak self] _ in
+            let retry: @MainActor () -> Void = { [weak self] in
                 guard let self else { return }
                 if !self.withPushableTopViewController(push, afterDismissal: afterDismissal) {
                     afterDismissal?()
                 }
+            }
+            let queued = transition.animate(alongsideTransition: nil) { _ in retry() }
+            if !queued {
+                // UIKit wouldn't queue the completion, so it will never run. Try
+                // again on the next turn rather than now, while the same
+                // transition may still be attached.
+                DispatchQueue.main.async { retry() }
             }
             return true
         }
