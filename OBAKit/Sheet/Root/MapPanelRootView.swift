@@ -1266,23 +1266,19 @@ extension MapPanelRootView {
 
     // MARK: - Permission Tap
 
-    /// Where iOS can still prompt (`.notDetermined`, `.impreciseLocation`), the
-    /// pill's tap raises the system prompt directly. A custom alert in front of
-    /// it with a way out ("Keep Location Off") is what App Review rejects under
-    /// guideline 5.1.1(iv); the rider declines in the system prompt instead.
-    /// `.locationServicesOff` has no re-prompt path on iOS, so it sets
-    /// `isLocationOffAlertPresented`, and the alert attached inside the floating sheet
-    /// offers Settings. `.hidden` and `.zoomInForStops` are routed elsewhere
-    /// by `MapStatusPill` and never reach this handler.
+    /// Follows `MapStatusTapAction`, which holds the App Review rule. Offering
+    /// Settings sets `isLocationOffAlertPresented`, and the alert attached inside
+    /// the floating sheet offers it. `.hidden` and `.zoomInForStops` are routed
+    /// elsewhere by `MapStatusPill` and never reach this handler.
     private func handlePermissionTap(_ state: MapViewModel.TopPillState) {
-        switch state {
-        case .notDetermined:
+        switch MapStatusTapAction(state) {
+        case .requestAuthorization:
             mapViewModel.requestLocationAuthorization()
-        case .impreciseLocation:
+        case .requestFullAccuracy:
             mapViewModel.requestTemporaryFullAccuracy(purposeKey: MapStatusView.fullAccuracyPurposeKey)
-        case .locationServicesOff:
+        case .offerSettings:
             isLocationOffAlertPresented = true
-        case .hidden, .zoomInForStops, .zoomInForRentals, .locationServicesUnavailable:
+        case .nothing:
             break
         }
     }

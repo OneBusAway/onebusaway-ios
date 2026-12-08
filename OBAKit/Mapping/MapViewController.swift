@@ -419,24 +419,19 @@ class MapViewController: UIViewController,
 
     @objc func didTapMapStatus(_ sender: Any) {
         guard isLoadedAndOnScreen else { return }
-        let mapStatusViewState = mapStatusView.state(for: application.locationService)
-
-        // Where iOS can still prompt, raise the system prompt directly. A custom
-        // alert in front of it with a way out is what App Review rejects under
-        // guideline 5.1.1(iv); the rider declines in the system prompt instead.
-        switch mapStatusViewState {
-        case .notDetermined:
+        // See `MapStatusTapAction` for the App Review rule this follows.
+        switch MapStatusTapAction(mapStatusView.state(for: application.locationService)) {
+        case .requestAuthorization:
             application.locationService.requestInUseAuthorization()
-        case .impreciseLocation:
+        case .requestFullAccuracy:
             application.locationService.requestTemporaryFullAccuracyAuthorization(withPurposeKey: MapStatusView.fullAccuracyPurposeKey)
-        case .locationServicesOff:
-            // iOS won't prompt again: offer Settings.
+        case .offerSettings:
             let alert = MapStatusView.locationServicesOffAlert { [weak self] in
                 guard let self, let url = URL(string: UIApplication.openSettingsURLString) else { return }
                 self.application.open(url, options: [:], completionHandler: nil)
             }
             topmostPresentedController.present(alert, animated: true)
-        case .locationServicesUnavailable, .locationServicesOn:
+        case .nothing:
             break
         }
     }
