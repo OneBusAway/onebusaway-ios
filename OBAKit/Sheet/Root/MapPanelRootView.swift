@@ -258,6 +258,10 @@ struct MapPanelRootView: View {
     // Location-permission alert presentation state. Owned by the root.
     @State private var isLocationOffAlertPresented = false
 
+    /// Bumped when agency alerts load. The pins read their alerts from
+    /// `MapRegionManager`, which SwiftUI doesn't observe; see `hasAlert(_:)`.
+    @State private var stopAlertsGeneration = 0
+
     // Live sheet height, clamped to `[0, halfScreenHeight]`. Seeded to the
     // collapsed detent so overlays render at their resting position on the
     // first frame — before `.onGeometryChange` reports a value.
@@ -589,6 +593,9 @@ struct MapPanelRootView: View {
             guard let visibleMapRectHeight else { return }
             updateRentalZoomHint(visibleMapRectHeight: visibleMapRectHeight)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .mapStopAlertsDidChange, object: application.mapRegionManager)) { _ in
+            stopAlertsGeneration &+= 1
+        }
         .onChange(of: mismatchCamera.applyLaunch) { _, flag in
             guard flag else { return }
             mismatchCamera.applyLaunch = false
@@ -856,6 +863,13 @@ struct MapPanelRootView: View {
     /// suppresses MapKit's callout; VoiceOver reads `accessibilityLabel` on the
     /// icon, which already includes the stop's full route list, so the visible
     /// labels are hidden from it.
+    /// Whether `stop` has an alert. Reads `stopAlertsGeneration`, so the pins
+    /// are drawn again when alerts load after them.
+    private func hasAlert(_ stop: Stop) -> Bool {
+        _ = stopAlertsGeneration
+        return application.mapRegionManager.hasAlert(for: stop)
+    }
+
     @MapContentBuilder
     private func stopAnnotation(
         for stop: Stop,
@@ -863,6 +877,8 @@ struct MapPanelRootView: View {
         label: StopPinLabel,
         accessibilityLabel: String
     ) -> some MapContent {
+        // Out here, where the map's body reads it, so an alert update redraws the pin.
+        let alertState = StopAnnotationView.alertState(hasAlert: hasAlert(stop))
         Annotation("", coordinate: stop.coordinate) {
             let pin = Image(uiImage: application.stopIconFactory.buildSquircleIcon(
                 for: stop,
@@ -888,6 +904,8 @@ struct MapPanelRootView: View {
             // `accessibilityHidden` didn't keep their text out of VoiceOver.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityLabel)
+            // "Service alert", as the UIKit pin says.
+            .accessibilityValue(Text(alertState ?? ""))
             // Selecting the pin opens the stop, as the rental markers say.
             .accessibilityAddTraits(.isButton)
             .accessibilityHint(StopAnnotationView.accessibilityHint)

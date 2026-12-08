@@ -194,6 +194,39 @@ final class StopAnnotationViewTests: OBATestCase {
         #expect(alertedView.accessibilityValue != normalView.accessibilityValue)
     }
 
+    /// A pin works out its alert when it is shown. One already on screen when
+    /// alerts load has to be told, or VoiceOver reads it as having none.
+    @Test func `Refreshing a shown pin picks up an alert that loaded since`() throws {
+        let stop = try makeStop(id: "1_778", name: "Pioneer Square")
+        let delegate = MockStopAnnotationDelegate()
+        let view = StopAnnotationView(annotation: stop, reuseIdentifier: "stop")
+        view.delegate = delegate
+        view.annotation = stop
+        view.prepareForDisplay()
+        #expect(view.accessibilityValue == nil)
+
+        delegate.alertStopIDs.insert(stop.id)
+        view.refreshAlert()
+
+        #expect(view.hasAlert)
+        #expect(view.accessibilityValue == StopAnnotationView.alertState(hasAlert: true))
+    }
+
+    @Test func `Refreshing a bookmark pin reads its stop's alert`() throws {
+        let stop = try makeStop(id: "1_779", name: "Westlake")
+        let bookmark = makeBookmark(stop: stop)
+        let delegate = MockStopAnnotationDelegate()
+        let view = StopAnnotationView(annotation: bookmark, reuseIdentifier: "bookmark")
+        view.delegate = delegate
+        view.annotation = bookmark
+        view.prepareForDisplay()
+
+        delegate.alertStopIDs.insert(stop.id)
+        view.refreshAlert()
+
+        #expect(view.hasAlert)
+    }
+
     // MARK: - Dynamic Type & Typography Clamping
 
     @Test(arguments: [
@@ -328,5 +361,25 @@ final class StopAnnotationViewTests: OBATestCase {
 
         #expect(view.accessibilityLabel == nil)
         #expect(view.accessibilityValue == nil)
+    }
+
+    // MARK: - Alerts Loading
+
+    /// The SwiftUI map has no annotation views to refresh, so it draws its pins
+    /// again on this.
+    @Test func `An alerts update tells the SwiftUI map to draw its pins again`() {
+        let dataLoader = MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        Fixtures.stubOnDemandViewportProbe(dataLoader: dataLoader)
+        let queue = OperationQueue()
+        defer { queue.cancelAllOperations() }
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        var posts = 0
+        let token = NotificationCenter.default.addObserver(forName: .mapStopAlertsDidChange, object: application.mapRegionManager, queue: nil) { _ in posts += 1 }
+        defer { NotificationCenter.default.removeObserver(token) }
+
+        application.mapRegionManager.agencyAlertsUpdated()
+
+        #expect(posts == 1)
     }
 }

@@ -302,6 +302,13 @@ class StopAnnotationView: MKAnnotationView {
         return parts.isEmpty ? nil : parts.joined(separator: "; ")
     }
 
+    /// Re-reads whether the stop has an alert. A pin works that out when it is
+    /// shown, so one already on screen when alerts load needs telling.
+    func refreshAlert() {
+        guard let delegate, let stop = (annotation as? Stop) ?? (annotation as? Bookmark)?.stop else { return }
+        hasAlert = delegate.hasAlert(for: stop)
+    }
+
     /// Whether this stop currently has an active alert.
     public var hasAlert: Bool = false {
         didSet {
