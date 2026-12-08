@@ -20,13 +20,9 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
     }
 
     // MARK: Snapshot
+    /// Also draws the widget gallery's preview, so the gallery shows the rider's
+    /// own bookmarks rather than the empty state.
     func snapshot(for configuration: ConfigurationAppIntent, in context: Context) async -> BookmarkEntry {
-        // The widget gallery asks for a snapshot to draw a preview. It wants it
-        // fast and it is not the user's data, so don't spend a fetch on it.
-        guard !context.isPreview else {
-            return BookmarkEntry(date: .now, bookmarks: [])
-        }
-
         let content = await dataProvider.load(for: context.family)
         return BookmarkEntry(
             date: .now,
