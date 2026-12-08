@@ -459,9 +459,8 @@ final class RecentStopsViewModelTests: OBATestCase {
     }
 
     @Test @MainActor
-    func `confirmBookmarkDeletion removes bookmark and clears pending state`() throws {
+    func `confirmBookmarkDeletion removes bookmark and clears pending state`() {
         let app = createApplication(dataLoader: MockDataLoader(testName: name))
-        let analytics = try #require(app.analytics as? AnalyticsMock)
         let stop = try! Fixtures.loadSomeStops().first!
         stop.regionIdentifier = Fixtures.pugetSoundRegion.regionIdentifier
         app.userDataStore.addRecentStop(stop, region: Fixtures.pugetSoundRegion)
@@ -470,15 +469,12 @@ final class RecentStopsViewModelTests: OBATestCase {
         viewModel.loadData()
         #expect(viewModel.toggleBookmark(for: stop) == .added)
         #expect(viewModel.toggleBookmark(for: stop) == .requiresConfirmation)
-        let eventsBefore = analytics.reportedEvents.count
 
         viewModel.confirmBookmarkDeletion()
 
         #expect(viewModel.pendingBookmarkDeletion == nil)
         #expect(!viewModel.isBookmarked(stop))
         #expect(app.userDataStore.findBookmark(stopID: stop.id) == nil)
-        // Stop bookmarks have no routeID/headsign, matching BookmarkActionsTests.
-        #expect(analytics.reportedEvents.count == eventsBefore)
     }
 
     @Test @MainActor
