@@ -63,6 +63,9 @@ final class TripPlannerMapDisplayModel: ObservableObject, OTPMapProvider {
         let routeName: String?
         let routeBackgroundColor: UIColor?
         let routeTextColor: UIColor?
+        /// The card's size, measured once when OTPKit adds the annotation rather
+        /// than every time the map lays out. See `TripPlannerCardMetrics`.
+        let cardSize: CGSize
 
         var id: String { identifier }
 
@@ -72,6 +75,7 @@ final class TripPlannerMapDisplayModel: ObservableObject, OTPMapProvider {
                 && lhs.subtitle == rhs.subtitle
                 && lhs.type == rhs.type
                 && lhs.routeName == rhs.routeName
+                && lhs.cardSize == rhs.cardSize
                 && lhs.coordinate.latitude == rhs.coordinate.latitude
                 && lhs.coordinate.longitude == rhs.coordinate.longitude
         }
@@ -272,7 +276,13 @@ final class TripPlannerMapDisplayModel: ObservableObject, OTPMapProvider {
             type: type,
             routeName: routeName,
             routeBackgroundColor: routeBackgroundColor,
-            routeTextColor: routeTextColor
+            routeTextColor: routeTextColor,
+            cardSize: TripPlannerCardMetrics.size(
+                title: title,
+                subtitle: subtitle,
+                // The badge only draws with both of its colors.
+                routeName: routeBackgroundColor != nil && routeTextColor != nil ? routeName : nil
+            )
         )
 
         if let index = annotations.firstIndex(where: { $0.identifier == identifier }) {
