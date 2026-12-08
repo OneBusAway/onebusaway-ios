@@ -94,6 +94,21 @@ struct LaunchMapCameraTests {
         #expect(!showMismatch)
     }
 
+    @Test func `No GPS ignores a last viewport outside the region`() {
+        let tampaViewport = Fixtures.tampaRegion.serviceRect
+        let target = LaunchMapCamera.target(
+            selectedRegion: pugetSound,
+            userLocation: nil,
+            lastVisibleMapRect: tampaViewport
+        )
+        guard case .mapRect(let rect, let showMismatch) = target else {
+            Issue.record("expected mapRect, got \(target)")
+            return
+        }
+        #expect(MKMapRectEqualToRect(rect, pugetSound.serviceRect))
+        #expect(!showMismatch)
+    }
+
     @Test func `No GPS and no last viewport frames the region's service rect`() {
         let target = LaunchMapCamera.target(
             selectedRegion: pugetSound,
