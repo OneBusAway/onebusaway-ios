@@ -59,9 +59,14 @@ class NearbyStopsListViewController: UIViewController, UICollectionViewDelegate,
         let image: UIImage?
         let type: ItemType
         /// What VoiceOver reads instead of the title and subtitle, when they'd say less.
-        /// Not part of the row's identity (see `==`): it carries the live distance, and
+        /// Not part of the row's identity (see `==`): it carries the distance, and
         /// a row that changed identity on every location fix would be deleted and
         /// re-inserted, taking VoiceOver focus with it.
+        ///
+        /// For the same reason, the data source keeps the copy of a surviving stop row
+        /// it already holds, so this can be stale. Stop rows read their label from
+        /// `stopAccessibilityByID` and fall back to this only when the stop has no
+        /// entry there.
         let accessibilityLabel: String?
         let accessibilityValue: String?
 
