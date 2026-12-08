@@ -554,9 +554,9 @@ private extension View {
             safeAreaBar(edge: .top, spacing: 0, content: top)
                 // A no-op where the sheet is opaque: a List's own background
                 // is already transparent in an iOS 26 sheet, which is why the
-                // opaque case needs the sheet painted.
+                // opaque case needs the sheet painted (by the route's
+                // `SheetBackground`).
                 .scrollContentBackground(.hidden)
-                .sheetGlassBackground(opaque: Color(uiColor: .systemBackground))
         } else {
             safeAreaInset(edge: .top, spacing: 0, content: top)
         }

@@ -126,9 +126,6 @@ struct HomeSheetView: View {
             .onGeometryChange(for: CGFloat.self) { [screenBottom] proxy in
                 HomeTabs.bottomClearance(sheetBottom: proxy.frame(in: .global).maxY, screen: screenBottom)
             } action: { bottomClearance = $0 }
-            // On the whole sheet, not just the pages: the tab bar sits on it. A no-op
-            // where the sheet's Liquid Glass is the background (iOS 26, light mode).
-            .searchSheetBackground()
             .ignoresSafeArea(.container, edges: showsTabs ? [] : .bottom)
             .onReceive(application.notificationCenter.publisher(for: .donationsEligibilityDidChange)) { _ in
                 offersDonations = application.donationsManager.donationsEnabled
