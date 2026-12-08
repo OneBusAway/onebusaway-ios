@@ -20,7 +20,7 @@ import OBAKitCore
 struct GroupedListView: View {
     let groups: [StopPageListBuilder.RouteGroup<ArrivalDeparture>]
     let expandedGroupID: String?
-    let highlightedTripID: TripIdentifier?
+    let highlightedDepartureID: String?
     let statusProvider: (ArrivalDeparture) -> DepartureStatus
     let alarmLookup: (ArrivalDeparture) -> Alarm?
     let alarmLeadTime: (Alarm) -> Int
@@ -53,7 +53,7 @@ struct GroupedListView: View {
     private var isAccessibilitySize: Bool { dynamicTypeSize.isAccessibilitySize }
 
     private func isTransferTrip(_ departure: ArrivalDeparture) -> Bool {
-        highlightedTripID == departure.tripID
+        highlightedDepartureID == departure.id
     }
 
     /// Whether this departure should show an alarm affordance: it can take a new

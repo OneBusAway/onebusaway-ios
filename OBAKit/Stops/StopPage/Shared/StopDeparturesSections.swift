@@ -48,9 +48,9 @@ struct StopDeparturesSections: View {
     let pastCollapsed: Bool
     let expandedGroupID: String?
 
-    /// Trip ID of the rider's inbound transfer trip, when this stop was opened
-    /// as a transfer destination. Matching departure rows receive a highlight.
-    let highlightedTripID: TripIdentifier?
+    /// `ArrivalDeparture.id` of the rider's inbound transfer trip at this stop,
+    /// when it was opened as a transfer destination. That row gets a highlight.
+    let highlightedDepartureID: String?
 
     let statusProvider: (ArrivalDeparture) -> DepartureStatus
     let alarmLookup: (ArrivalDeparture) -> Alarm?
@@ -249,7 +249,7 @@ struct StopDeparturesSections: View {
                 isBikeMode: isBikeMode,
                 pillDirections: pillDirections,
                 showPast: !pastCollapsed,
-                highlightedTripID: highlightedTripID,
+                highlightedDepartureID: highlightedDepartureID,
                 statusProvider: statusProvider,
                 alarmLookup: alarmLookup,
                 actionsProvider: actionsProvider,
@@ -259,7 +259,7 @@ struct StopDeparturesSections: View {
             GroupedListView(
                 groups: content.routeGroups,
                 expandedGroupID: expandedGroupID,
-                highlightedTripID: highlightedTripID,
+                highlightedDepartureID: highlightedDepartureID,
                 statusProvider: statusProvider,
                 alarmLookup: alarmLookup,
                 alarmLeadTime: alarmLeadTime,
