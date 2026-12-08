@@ -14,16 +14,17 @@ import Foundation
 /// main turn), and further calls within `interval` are ignored until the
 /// window clears.
 ///
-/// Replaces the old `DispatchQueue.debounce` helper (#1196). Being `@MainActor`
-/// makes misuse off the main actor a compile error, instead of a debug assert
-/// / `MainActor.assumeIsolated` trap at runtime.
+/// Replaces the old `DispatchQueue.debounce` helper (#1196), which, despite its
+/// name, behaved this way. Being `@MainActor` makes misuse off the main actor a
+/// compile error, instead of a debug assert / `MainActor.assumeIsolated` trap at
+/// runtime.
 ///
 /// Cleanup is a cancellable `Task` that removes bookkeeping synchronously on
 /// the main actor after `interval` — not a `DispatchWorkItem` that hops through
 /// a second `Task`. The hop pattern could delete a fresher window that landed
 /// between the work item firing and the deferred task running.
 @MainActor
-public final class Debouncer {
+public final class Throttler {
     private var lastCallTimes: [AnyHashable: DispatchTime] = [:]
     private var cleanupTasks: [AnyHashable: Task<Void, Never>] = [:]
     private let defaultContext: AnyHashable = UUID()
@@ -33,10 +34,10 @@ public final class Debouncer {
     /// - Parameters:
     ///   - interval: Seconds during which subsequent calls with the same
     ///     `context` are ignored after a successful call.
-    ///   - context: Optional key when one Debouncer gates several independent
+    ///   - context: Optional key when one Throttler gates several independent
     ///     call sites. Defaults to a per-instance sentinel.
     ///   - action: Work to run on the main actor.
-    public func debounce(
+    public func throttle(
         interval: Double,
         context: AnyHashable? = nil,
         action: @escaping @MainActor () -> Void
@@ -67,13 +68,14 @@ public final class Debouncer {
 /// Trailing delay for main-actor work: schedules `action` for `deadline`, and
 /// a newer call with the same `context` cancels the pending one.
 ///
-/// Replaces the old `DispatchQueue.throttle` helper (#1196).
+/// Replaces the old `DispatchQueue.throttle` helper (#1196), which, despite its
+/// name, behaved this way.
 ///
 /// The pending worker is a cancellable `Task` that clears its own bookkeeping
 /// and runs `action` synchronously on the main actor — same ordering fix as
-/// ``Debouncer`` (no `DispatchWorkItem` → deferred `Task` hop).
+/// ``Throttler`` (no `DispatchWorkItem` → deferred `Task` hop).
 @MainActor
-public final class Throttler {
+public final class Debouncer {
     private var pendingTasks: [AnyHashable: Task<Void, Never>] = [:]
     private let defaultContext: AnyHashable = UUID()
 
@@ -81,10 +83,10 @@ public final class Throttler {
 
     /// - Parameters:
     ///   - deadline: When the action should run (`DispatchTime.now() + …`).
-    ///   - context: Optional key when one Throttler gates several independent
+    ///   - context: Optional key when one Debouncer gates several independent
     ///     call sites. Defaults to a per-instance sentinel.
     ///   - action: Work to run on the main actor.
-    public func throttle(
+    public func debounce(
         deadline: DispatchTime,
         context: AnyHashable? = nil,
         action: @escaping @MainActor () -> Void
