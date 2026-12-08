@@ -2,7 +2,8 @@
 #
 # Prints the UDID of the first available Apple Watch simulator on the newest
 # installed watchOS runtime, creating one from the newest Apple Watch device
-# type if none exists. Mirrors scripts/resolve_simulator_udid: address devices
+# type if none exists. A booted watch on that runtime wins over the
+# first-listed one. Mirrors scripts/resolve_simulator_udid: address devices
 # by id=, never by a name that goes stale every Xcode release.
 #
 # Devices are matched by device type, not by name: the one this script creates

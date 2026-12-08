@@ -30,9 +30,9 @@ The `xcodebuild` and `xcodebuildmcp` blocks below need a simulator UDID —
 SIMULATOR_UDID=$(scripts/resolve_simulator_udid)
 ```
 
-That prints the first iPhone on the newest installed iOS runtime — the same
-selection `.github/workflows/tests.yml` makes, from the same implementation, so
-the two cannot drift apart.
+That prints the first iPhone on the newest installed iOS runtime, preferring one
+that is already booted — the same selection `.github/workflows/tests.yml` makes,
+from the same implementation, so the two cannot drift apart.
 
 The resolver supports explicit overrides across machines:
 - `-u, --udid <UDID>`: Explicit simulator UDID override.
