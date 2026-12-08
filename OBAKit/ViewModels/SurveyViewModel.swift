@@ -10,15 +10,18 @@
 import Combine
 import CoreLocation
 import Foundation
+import Observation
 import OBAKitCore
 
 /// Shared ViewModel for `SurveyViewController`.
 ///
 /// Owns survey answer state, validation, and the two-stage submission flow
 /// (hero question first, additional questions second). The VC keeps only
-/// alert presentation; `SurveyView` lays out the form.
+/// alert presentation; `SurveyView` lays out the form and shows the answers
+/// held here.
 @MainActor
-final class SurveyViewModel: ObservableObject {
+@Observable
+final class SurveyViewModel {
 
     enum SubmissionError: Error {
         /// User-recoverable: a required answer is missing.
@@ -56,7 +59,7 @@ final class SurveyViewModel: ObservableObject {
     /// `true` while a submit is in flight. `SurveyView` disables the submit button and
     /// retitles it from this; `submit()` also guards on it, so a second tap on a slow
     /// network is visibly unavailable rather than silently dropped.
-    @Published private(set) var isSubmitting: Bool = false
+    private(set) var isSubmitting: Bool = false
 
     // MARK: - Private State
 
@@ -65,11 +68,16 @@ final class SurveyViewModel: ObservableObject {
     private let stopID: String?
     private let stopLocation: CLLocationCoordinate2D?
 
+    // Ignored because `@Observable` can't track a lazy property.
+    @ObservationIgnored
     private lazy var externalSurveyLauncher = ExternalSurveyLauncher(surveyService: surveyService)
 
     private(set) var heroResponseID: String?
     private var responses: [SurveyQuestionResponse] = []
     private var checkboxSelections: [Int: Set<String>] = [:]
+    /// Text questions' text as typed, blank included: blank text isn't an
+    /// answer, so `responses` can't give the field back what the rider typed.
+    private var typedText: [Int: String] = [:]
 
     // MARK: - Init
 
@@ -91,10 +99,15 @@ final class SurveyViewModel: ObservableObject {
 
     // MARK: - Intent
 
-    /// Replaces any prior response for `question` with the given answer.
+    /// Replaces any prior response for `question` with the given answer, and for a
+    /// text question keeps the text as typed for its field.
     /// A blank or whitespace-only answer counts as no answer, so a required question
     /// the rider emptied fails validation instead of submitting nothing.
+    /// Checkbox questions go through `toggleCheckbox`, which keeps their selections.
     func updateAnswer(for question: SurveyQuestion, answer: String) {
+        if question.content.type == .text {
+            typedText[question.id] = answer
+        }
         responses.removeAll { $0.questionId == question.id }
         guard !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         responses.append(SurveyService.createQuestionResponse(question: question, answer: answer))
@@ -121,10 +134,19 @@ final class SurveyViewModel: ObservableObject {
         updateAnswer(for: question, answer: jsonAnswer)
     }
 
-    /// The currently stored answer string for `question`, if any.
-    ///
-    /// Exposed for unit tests that need to assert encoding (e.g. checkbox
-    /// JSON order) without going through a submit round-trip.
+    /// The text typed for a text question, blank or not.
+    func text(for question: SurveyQuestion) -> String {
+        typedText[question.id] ?? ""
+    }
+
+    /// Whether `option` is checked for a checkbox question.
+    func isChecked(_ option: String, for question: SurveyQuestion) -> Bool {
+        checkboxSelections[question.id]?.contains(option) == true
+    }
+
+    /// The currently stored answer string for `question`, if any. A radio
+    /// question's rows show it as their selection; tests read it to assert
+    /// encoding (e.g. checkbox JSON order) without a submit round-trip.
     func storedAnswer(for question: SurveyQuestion) -> String? {
         responses.first { $0.questionId == question.id }?.answer
     }
