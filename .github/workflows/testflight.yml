@@ -127,14 +127,6 @@ jobs:
         ref: ${{ needs.gate.outputs.sha }}
         fetch-depth: 0
 
-    # Cache Swift Package Manager dependencies.
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: .build
-        key: ${{ runner.os }}-spm-${{ hashFiles('**/Package.resolved') }}
-        restore-keys: |
-          ${{ runner.os }}-spm-
-
     # Cache Ruby gems (fastlane and its dependencies).
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
