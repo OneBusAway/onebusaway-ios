@@ -131,7 +131,7 @@ final class AppSheetRouteTests {
         let config = AppSheetRoute.home.detentConfiguration
         #expect(config.detents == [.custom(HomeCollapsedDetent.self), .medium, AppSheetRoute.largeDetent])
         #expect(config.initialDetent == .custom(HomeCollapsedDetent.self))
-        #expect(config.showDragIndicator == true)
+        #expect(config.dragIndicatorVisibility(interactiveDismissDisabled: false) == .visible)
         #expect(config.isDismissDisabled == true)
     }
 
@@ -272,16 +272,16 @@ final class AppSheetRouteTests {
             .more, .settings
         ]
         for route in dismissibleRoutes {
-            #expect(route.detentConfiguration.showDragIndicator == true)
+            #expect(route.detentConfiguration.dragIndicatorVisibility(interactiveDismissDisabled: false) == .visible)
         }
 
         // Home is dismiss-disabled but explicitly enables its grabber across its three detents.
-        #expect(AppSheetRoute.home.detentConfiguration.showDragIndicator == true)
+        #expect(AppSheetRoute.home.detentConfiguration.dragIndicatorVisibility(interactiveDismissDisabled: false) == .visible)
 
         // Dismiss-locked routes without an explicit override hide the grabber.
-        #expect(AppSheetRoute.search.detentConfiguration.showDragIndicator == false)
+        #expect(AppSheetRoute.search.detentConfiguration.dragIndicatorVisibility(interactiveDismissDisabled: false) == .hidden)
         // Stop details remains resizable between its collapsed, medium, and large detents.
-        #expect(AppSheetRoute.stopDetails(stopID: "1").detentConfiguration.showDragIndicator == true)
+        #expect(AppSheetRoute.stopDetails(stopID: "1").detentConfiguration.dragIndicatorVisibility(interactiveDismissDisabled: false) == .visible)
     }
 
     @Test func `Large detent is fractioned just below full screen`() {
@@ -302,7 +302,6 @@ final class AppSheetRouteTests {
             initialDetent: .medium,
             isDismissDisabled: false
         )
-        #expect(dismissible.showDragIndicator == true)
         #expect(dismissible.fullScreenDetent == nil)
         #expect(dismissible.dragIndicatorVisibility(interactiveDismissDisabled: false) == .visible)
 
@@ -311,7 +310,6 @@ final class AppSheetRouteTests {
             initialDetent: .medium,
             isDismissDisabled: true
         )
-        #expect(dismissLocked.showDragIndicator == false)
         #expect(dismissLocked.dragIndicatorVisibility(interactiveDismissDisabled: true) == .hidden)
         #expect(dismissLocked.dragIndicatorVisibility(interactiveDismissDisabled: false) == .hidden)
 
@@ -325,7 +323,6 @@ final class AppSheetRouteTests {
             showDragIndicator: true,
             isDismissDisabled: true
         )
-        #expect(explicitVisible.showDragIndicator == true)
         #expect(explicitVisible.dragIndicatorVisibility(interactiveDismissDisabled: true) == .visible)
 
         // Explicit false hides grabber even when dismiss is enabled.
@@ -335,7 +332,6 @@ final class AppSheetRouteTests {
             showDragIndicator: false,
             isDismissDisabled: false
         )
-        #expect(explicitHidden.showDragIndicator == false)
         #expect(explicitHidden.dragIndicatorVisibility(interactiveDismissDisabled: false) == .hidden)
     }
 
