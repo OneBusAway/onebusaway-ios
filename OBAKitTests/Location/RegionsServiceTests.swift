@@ -321,13 +321,13 @@ final class RegionsServiceTests: OBATestCase {
         #expect(regionsService.currentRegion == nil)
 
         // Registering the custom region resolves the stored identifier and notifies delegates.
-        try regionsService.registerCustomRegionIfNeeded(newRegion)
+        try regionsService.saveCustomRegion(newRegion)
 
         expectDidCallDelegateMethod(testDelegate.newRegionSelected, newRegion, "Expected RegionsService to inform delegates of region selection when registered custom region matches stored identifier")
         #expect(regionsService.currentRegion == newRegion)
     }
 
-    @Test func `registerCustomRegionIfNeeded saves custom region and makes it discoverable`() throws {
+    @Test func `saveCustomRegion saves custom region and makes it discoverable`() throws {
         stubRegions(dataLoader: dataLoader)
 
         let regionsService = RegionsService(
@@ -343,7 +343,7 @@ final class RegionsServiceTests: OBATestCase {
         let newRegion = Fixtures.customMinneapolisRegion
         #expect(regionsService.find(id: newRegion.regionIdentifier) == nil)
 
-        try regionsService.registerCustomRegionIfNeeded(newRegion)
+        try regionsService.saveCustomRegion(newRegion)
 
         #expect(regionsService.find(id: newRegion.regionIdentifier) == newRegion)
         #expect(mockFileStorage.storedCustomRegions.contains(where: { $0.regionIdentifier == newRegion.regionIdentifier }))

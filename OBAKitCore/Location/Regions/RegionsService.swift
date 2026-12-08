@@ -349,25 +349,46 @@ public class RegionsService: NSObject, LocationServiceDelegate {
 
     // MARK: - Custom Regions
 
-    /// Synchronously saves and registers a custom region if it is not already known.
+    /// True while delegates hear about a save of the custom region that was
+    /// already current: an edit, such as a changed URL, rather than a switch to
+    /// another region. The region-change callbacks still fire so that services
+    /// rebuild for the edited region; a delegate can check this to skip what
+    /// only a switch should do, such as reporting a region selection.
+    public private(set) var isEditingCurrentRegion = false
+
+    /// Synchronously saves a custom region, replacing a saved one with the same
+    /// identifier, and tells delegates the custom regions changed. When the
+    /// stored current region identifier is this region's, it also sends the
+    /// region-change callbacks: with `isEditingCurrentRegion` set if the region
+    /// was already current, and without it if this save is what lets the stored
+    /// identifier resolve. Does nothing for a region that isn't custom.
     /// - throws: Persistence storage errors.
-    public func registerCustomRegionIfNeeded(_ region: Region) throws {
+    public func saveCustomRegion(_ region: Region) throws {
         guard region.isCustom == true else { return }
+        let wasCurrent = currentRegion?.regionIdentifier == region.regionIdentifier
         try fileStorage.saveCustomRegion(region)
         customRegionsCacheLock.withLock { customRegionsCache = nil }
         notifyDelegatesCustomRegionsUpdated()
 
         let storedIdentifier = userDefaults.object(forKey: RegionsService.currentRegionIdentifierUserDefaultsKey) as? Int
         if storedIdentifier == region.regionIdentifier {
+            isEditingCurrentRegion = wasCurrent
+            defer { isEditingCurrentRegion = false }
             notifyDelegatesRegionChanged(region)
         }
+    }
+
+    /// Forwards to `saveCustomRegion(_:)`, for apps that still call the old name.
+    @available(*, deprecated, renamed: "saveCustomRegion(_:)")
+    public func registerCustomRegionIfNeeded(_ region: Region) throws {
+        try saveCustomRegion(region)
     }
 
     /// Adds the provided custom region to the RegionsService.
     /// If an existing custom region with the same `regionIdentifier` exists, the new region replaces the existing region.
     /// - throws: Persistence storage errors.
     public func add(customRegion newRegion: Region) async throws {
-        try registerCustomRegionIfNeeded(newRegion)
+        try saveCustomRegion(newRegion)
     }
 
     /// Deletes the custom region. If the region could not be found, this method exits normally.

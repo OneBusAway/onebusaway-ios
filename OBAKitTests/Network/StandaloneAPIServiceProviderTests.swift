@@ -146,9 +146,9 @@ final class StandaloneAPIServiceProviderTests: OBATestCase {
         let provider = makeProvider(regionsService)
         #expect(provider.apiService == nil)
 
-        // When the custom region is registered, registerCustomRegionIfNeeded notifies delegates
+        // When the custom region is saved, saveCustomRegion notifies delegates
         // because storedIdentifier in userDefaults matches customRegion.regionIdentifier.
-        try regionsService.registerCustomRegionIfNeeded(customRegion)
+        try regionsService.saveCustomRegion(customRegion)
 
         #expect(provider.apiService != nil)
     }
