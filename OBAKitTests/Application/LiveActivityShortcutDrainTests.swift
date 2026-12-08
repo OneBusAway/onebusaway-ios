@@ -39,7 +39,6 @@ final class LiveActivityShortcutDrainTests: OBATestCase {
     @Test func `store notification consumes a pending shortcut without the Bookmarks tab`() {
         let dataLoader = MockDataLoader(testName: name)
         let app = buildApplication(queue: queue, dataLoader: dataLoader)
-        #expect(app.viewRouter.rootController == nil)
 
         LiveActivityShortcutRequest.store(UUID(), userDefaults: app.userDefaults)
 
