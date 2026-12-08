@@ -107,7 +107,10 @@ final class MapFloatingPanelControllerTests: OBATestCase {
 
         let childChangesBeforeDismiss = delegate.childChangeCount
 
-        // Simulate `.scrollDismissesKeyboard(.interactively)` calling `searchBarTextDidEndEditing`.
+        // The controller no longer implements `searchBarTextDidEndEditing`, so this
+        // call does nothing today. It stays as a guard: if the method comes back,
+        // keyboard dismissal (`.scrollDismissesKeyboard(.interactively)`) still
+        // must not end search mode.
         (controller as UISearchBarDelegate).searchBarTextDidEndEditing?(searchBar)
 
         #expect(controller.inSearchMode)
@@ -140,6 +143,7 @@ final class MapFloatingPanelControllerTests: OBATestCase {
 
         let request = SearchRequest(query: "112423", type: .route)
         controller.performSearch(request: request)
+        // A no-op today, kept as a guard; see the keyboard dismissal test above.
         (controller as UISearchBarDelegate).searchBarTextDidEndEditing?(searchBar)
 
         #expect(controller.inSearchMode)
