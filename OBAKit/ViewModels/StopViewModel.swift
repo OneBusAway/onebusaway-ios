@@ -459,6 +459,18 @@ class StopViewModel: ObservableObject {
         isLoading = false
     }
 
+    #if DEBUG
+    /// `cancelInFlightRefresh()` without the cancel: the in-flight refresh keeps
+    /// running, so a test can show the refresh generation alone keeps its
+    /// response from landing.
+    func supersedeInFlightRefreshForTesting() {
+        refreshGeneration &+= 1
+        activeRefreshTask = nil
+        activeRefreshWaiterIDs.removeAll()
+        isLoading = false
+    }
+    #endif
+
     private func performRefreshLoop(apiService: RESTAPIService, generation: UInt) async {
         defer {
             if generation == refreshGeneration {
