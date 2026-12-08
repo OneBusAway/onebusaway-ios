@@ -32,6 +32,9 @@ private nonisolated class MoreConfigBundle: Bundle, @unchecked Sendable {
     static func create(moreTab: [String: Any], donationsEnabled: Bool) throws -> MoreConfigBundle {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // `Bundle(path:)` needs the directory only to exist at init; the config
+        // comes from the override above, so it can go straight away.
+        defer { try? FileManager.default.removeItem(at: dir) }
         let bundle = try #require(MoreConfigBundle(path: dir.path))
         bundle.moreTab = moreTab
         bundle.donationsEnabledValue = donationsEnabled
