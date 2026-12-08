@@ -24,6 +24,7 @@ import OTPKit
 final class AppSheetViewFactoryTests: OBATestCase {
 
     private var queue: OperationQueue!
+    private var window: UIWindow?
 
     override init() async throws {
         try await super.init()
@@ -34,6 +35,8 @@ final class AppSheetViewFactoryTests: OBATestCase {
 
     isolated deinit {
         queue.cancelAllOperations()
+        window?.isHidden = true
+        window?.rootViewController = nil
     }
 
     /// The coordinator, display model, stops observer, and trip planner and trip focus display models are
@@ -836,6 +839,44 @@ final class AppSheetViewFactoryTests: OBATestCase {
 
         #expect(didClose)
         #expect(completed)
+    }
+
+    /// On the panel, Settings is presented as a sheet the sheet stack owns. Closing it goes
+    /// through `onClose`, once, rather than UIKit's dismiss, and the root swap waits until
+    /// Settings is off screen.
+    @Test @MainActor
+    func `Settings on screen closes through onClose and completes once it disappears`() async throws {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        var closeCount = 0
+        var completionCount = 0
+        let settings = SettingsViewController(application: application, onClose: {
+            closeCount += 1
+        })
+        let navigation = UINavigationController(rootViewController: settings)
+        let presenter = UIViewController()
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        window.rootViewController = presenter
+        window.isHidden = false
+        self.window = window
+        await withCheckedContinuation { continuation in
+            presenter.present(navigation, animated: false) {
+                continuation.resume()
+            }
+        }
+        try #require(settings.viewIfLoaded?.window != nil)
+
+        settings.rootView.viewModel.dismissSettings { completionCount += 1 }
+        settings.rootView.viewModel.dismissSettings { completionCount += 1 }
+
+        #expect(closeCount == 1)
+        #expect(presenter.presentedViewController === navigation)
+        #expect(completionCount == 0)
+
+        settings.beginAppearanceTransition(false, animated: false)
+        settings.endAppearanceTransition()
+
+        #expect(completionCount == 2)
     }
 
     @Test @MainActor
