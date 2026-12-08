@@ -110,11 +110,14 @@ final class AgenciesViewModelTests: OBATestCase {
         payload["data"] = data
         let stripped = try JSONSerialization.data(withJSONObject: payload)
 
-        dataLoader.removeMappedResponses()
-        dataLoader.mock(
-            URLString: "\(Fixtures.pugetSoundRegion.OBABaseURL.absoluteString)api/where/agencies-with-coverage.json",
-            with: stripped
-        )
+        dataLoader.replaceMappedResponses { loader in
+            stubRegions(dataLoader: loader)
+            Fixtures.stubAllAgencyAlerts(dataLoader: loader)
+            loader.mock(
+                URLString: "\(Fixtures.pugetSoundRegion.OBABaseURL.absoluteString)api/where/agencies-with-coverage.json",
+                with: stripped
+            )
+        }
 
         let viewModel = AgenciesViewModel(application: app)
         _ = try await viewModel.loadData()
