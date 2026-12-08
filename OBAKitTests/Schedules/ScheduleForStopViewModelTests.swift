@@ -62,12 +62,35 @@ final class ScheduleForStopViewModelTests: OBATestCase {
     }
 
     func stubScheduleForStop(dataLoader: MockDataLoader) {
-        let scheduleData = Fixtures.loadData(file: "schedule-for-stop_1_75403.json")
-        dataLoader.mock(data: scheduleData) { [stopID] request in
-            guard let path = request.url?.path else { return false }
-            return path.contains("/schedule-for-stop/\(stopID).json")
+        stubScheduleForStop(dataLoader: dataLoader, data: Fixtures.loadData(file: "schedule-for-stop_1_75403.json"))
+    }
+
+    /// Serves `data` as this stop's schedule, only on `date` (yyyy-MM-dd) when one is given.
+    func stubScheduleForStop(dataLoader: MockDataLoader, data: Data, date: String? = nil) {
+        dataLoader.mock(data: data) { [stopID] request in
+            guard let url = request.url, url.path.contains("/schedule-for-stop/\(stopID).json") else { return false }
+            guard let date else { return true }
+            return url.query?.contains("date=\(date)") == true
         }
     }
+
+    /// Route 1_east runs both ways, and 1_west's one departure falls between
+    /// two of 1_east's. Each direction lists its own departures in time order,
+    /// as the server does, and one of them overrides the headsign at this stop.
+    /// The trip IDs sort in neither time order nor listed order.
+    private let twoRouteSchedule = Data("""
+    {"code":200,"currentTime":1765065600000,"data":{"entry":{"date":1765036800000,"stopId":"1_75403","stopRouteSchedules":[
+    {"routeId":"1_east","stopRouteDirectionSchedules":[
+    {"tripHeadsign":"Downtown","scheduleFrequencies":[],"scheduleStopTimes":[
+    {"tripId":"1_77","serviceId":"1_s","arrivalTime":1765065600000,"departureTime":1765065600000,"arrivalEnabled":true,"departureEnabled":true,"stopHeadsign":"Downtown Express"},
+    {"tripId":"1_45","serviceId":"1_s","arrivalTime":1765068000000,"departureTime":1765068000000,"arrivalEnabled":true,"departureEnabled":true,"stopHeadsign":""}]},
+    {"tripHeadsign":"Uptown","scheduleFrequencies":[],"scheduleStopTimes":[
+    {"tripId":"1_12","serviceId":"1_s","arrivalTime":1765066800000,"departureTime":1765066800000,"arrivalEnabled":true,"departureEnabled":true,"stopHeadsign":""}]}]},
+    {"routeId":"1_west","stopRouteDirectionSchedules":[
+    {"tripHeadsign":"Ballard","scheduleFrequencies":[],"scheduleStopTimes":[
+    {"tripId":"1_90","serviceId":"1_s","arrivalTime":1765066200000,"departureTime":1765066200000,"arrivalEnabled":true,"departureEnabled":true,"stopHeadsign":""}]}]}]},
+    "references":{"agencies":[],"routes":[],"situations":[],"stopTimes":[],"stops":[],"trips":[]}},"text":"OK","version":2}
+    """.utf8)
 
     // MARK: - Initialization Tests
 
@@ -184,6 +207,91 @@ final class ScheduleForStopViewModelTests: OBATestCase {
 
         viewModel.selectRoute("route_3")
         #expect(viewModel.selectedRouteID == "route_3")
+    }
+
+    // MARK: - Route Validation Tests
+
+    @Test @MainActor
+    func `Fetch schedule selects the first route when none is selected`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader)
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        #expect(viewModel.selectedRouteID == "1_100225")
+    }
+
+    /// The rider picked a route, then a date that route doesn't run on. The
+    /// new date's first route replaces it, rather than an empty list.
+    @Test @MainActor
+    func `Fetch schedule falls back to the new date's first route when the selected one is missing`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader, data: Fixtures.loadData(file: "schedule-for-stop_1_75403.json"), date: "2025-12-05")
+        stubScheduleForStop(dataLoader: dataLoader, data: twoRouteSchedule, date: "2025-12-06")
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+
+        let day1 = Date(timeIntervalSince1970: 1_764_950_400) // 2025-12-05 UTC
+        let day2 = Date(timeIntervalSince1970: 1_765_036_800) // 2025-12-06 UTC
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, routeID: "1_100259", application: app, initialDate: day1)
+        await viewModel.fetchSchedule()
+        #expect(viewModel.scheduleData?.stopRouteSchedules.map(\.routeID) == ["1_100225", "1_100259", "1_100214"])
+        #expect(viewModel.selectedRouteID == "1_100259")
+
+        viewModel.selectedDate = day2
+        await viewModel.fetchSchedule()
+
+        #expect(viewModel.scheduleData?.stopRouteSchedules.map(\.routeID) == ["1_east", "1_west"])
+        #expect(viewModel.selectedRouteID == "1_east")
+    }
+
+    // MARK: - Departures for Selected Route Tests
+
+    @Test @MainActor
+    func `Departures for the selected route merge its directions in time order`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader, data: twoRouteSchedule)
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, routeID: "1_east", application: app)
+
+        await viewModel.fetchSchedule()
+        let departures = viewModel.departuresForSelectedRoute
+
+        #expect(departures.map(\.tripID) == ["1_77", "1_12", "1_45"])
+        #expect(departures.map(\.time) == [
+            Date(timeIntervalSince1970: 1_765_065_600),
+            Date(timeIntervalSince1970: 1_765_066_800),
+            Date(timeIntervalSince1970: 1_765_068_000)
+        ])
+    }
+
+    @Test @MainActor
+    func `Departures use the stop headsign, or the direction's when it is blank`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader, data: twoRouteSchedule)
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, routeID: "1_east", application: app)
+
+        await viewModel.fetchSchedule()
+
+        #expect(viewModel.departuresForSelectedRoute.map(\.headsign) == ["Downtown Express", "Uptown", "Downtown"])
+    }
+
+    @Test @MainActor
+    func `Departures show only the selected route, and none for a route the schedule lacks`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader, data: twoRouteSchedule)
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, routeID: "1_east", application: app)
+        await viewModel.fetchSchedule()
+
+        viewModel.selectRoute("1_west")
+        #expect(viewModel.departuresForSelectedRoute.map(\.tripID) == ["1_90"])
+
+        viewModel.selectRoute("1_missing")
+        #expect(viewModel.departuresForSelectedRoute.isEmpty)
     }
 
     // MARK: - Loading State Tests
