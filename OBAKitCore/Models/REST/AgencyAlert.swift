@@ -414,8 +414,10 @@ extension AgencyAlert {
             }
         }
 
-        // Steps 2-4 run only when `Bundle.preferredLocalizations` returns an empty array
-        // (e.g. if `normalizedLangs` is empty, or on platforms/environments where localization resolution behaves strictly).
+        // Steps 2-4 are a safety net. `availableLangs` is never empty here, and
+        // `Bundle.preferredLocalizations` returns one of its entries even when no
+        // preferred language matches (or `normalizedLangs` is empty), so step 1
+        // returns before reaching them.
 
         // 2. Base language identifier fallback (e.g. "es", "fr", "zh") across preferred languages in order
         for pref in normalizedLangs {
