@@ -151,7 +151,7 @@ public struct OnDemandAvailability: Equatable, Sendable {
             : nextRunStart
         let status = status(
             bookingTier: bookingTier, resolution: outcome.resolution, runningNow: runningNow, bookableNow: bookableNow,
-            runningUntil: runningUntil, nextOpening: nextOpening, hasUsableCalendar: hasUsableCalendar, hasServiceDay: firstActiveDate != nil
+            runningUntil: runningUntil, nextOpening: nextOpening, hasUsableCalendar: hasUsableCalendar
         )
         let tags = tags(bookingTier: bookingTier, eligibility: service.eligibility)
         // `usabilityTier` depends on `today`, so the agency-zone midnight
@@ -372,8 +372,7 @@ public struct OnDemandAvailability: Equatable, Sendable {
         bookableNow: Bool,
         runningUntil: Date?,
         nextOpening: Date?,
-        hasUsableCalendar: Bool,
-        hasServiceDay: Bool
+        hasUsableCalendar: Bool
     ) -> OnDemandStatus {
         if bookingTier == .advance {
             switch resolution {
@@ -385,11 +384,12 @@ public struct OnDemandAvailability: Equatable, Sendable {
         }
         if runningNow && bookableNow { return .openNow(until: runningUntil) }
         if let nextOpening { return .opensAt(nextOpening) }
-        // Running past the cutoff on the last service day: nothing is left to book.
-        if runningNow { return .closed }
         // Empty rules, or rules with no usable calendar, promise nothing.
         guard hasUsableCalendar else { return .unknown }
-        return hasServiceDay ? .unknown : .closed
+        // No bookable window is running and no future window starts within the
+        // lookahead: the service is closed (including past the cutoff or after
+        // the final window ends on the calendars' last day).
+        return .closed
     }
 
     private static func tags(bookingTier: BookingTier?, eligibility: OnDemandEligibility?) -> [Tag] {
