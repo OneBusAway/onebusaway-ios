@@ -133,6 +133,32 @@ DEBUG-only hooks in `OBAKitWatch/ScreenshotHooks.swift` read the environment:
 | `TEST_SCREENSHOT_BOOKMARKS` | Replaces the bookmarks synced from the phone with trip bookmarks built from live arrivals. It uses the same JSON as on iOS; the slide config's `bookmarks` list fills it in |
 | `TEST_SCREENSHOT_STOP_ID` | Opens that stop's arrivals |
 | `TEST_SCREENSHOT_ROUTE_ID` | Opens that route's Nearby card once it loads, on the Nearby tab |
+| `TEST_SCREENSHOT_DIRECTION_KEY` | Opens that route direction's Nearby card once it loads, on the Nearby tab. The key is `<routeID>:<direction>`, such as `40_100479:id:0` or `40_100479:0` |
+| `TEST_SCREENSHOT_STATE` | Opens a fixed screen built from fixture data, with no live API calls: `offline`, `empty` (or `empty_arrivals`), or `route` (or `route_direction`) |
+| `TEST_SCREENSHOT_OFFLINE` | `1`, `true` or `yes` does the same as `TEST_SCREENSHOT_STATE=offline` |
+| `TEST_SCREENSHOT_EMPTY_ARRIVALS` | `1`, `true` or `yes` does the same as `TEST_SCREENSHOT_STATE=empty` |
+| `TEST_SCREENSHOT_DETERMINISTIC` | `1`, `true` or `yes`, together with `TEST_SCREENSHOT_DIRECTION_KEY`, does the same as `TEST_SCREENSHOT_STATE=route` |
+
+The fixed screens are a stop's arrivals with the network unreachable
+(`offline`), a stop with no departures (`empty`), and a route direction's stops
+(`route`: the 1 Line toward Angle Lake, unless `TEST_SCREENSHOT_DIRECTION_KEY`
+names another). If more than one is asked for, `TEST_SCREENSHOT_OFFLINE` wins,
+then `TEST_SCREENSHOT_EMPTY_ARRIVALS`, then `TEST_SCREENSHOT_STATE`, then
+`TEST_SCREENSHOT_DETERMINISTIC`.
+
+The script sets them with these options. They need `--watch` (`--offline` and
+`--empty-arrivals` turn it on), and `--all-sets` refuses them:
+
+| Option | Effect |
+|---|---|
+| `--watch-state offline\|empty\|route` | Sets `TEST_SCREENSHOT_STATE` |
+| `--offline`, `--empty-arrivals` | Short for `--watch --watch-state offline` and `--watch --watch-state empty` |
+| `--direction-key ROUTE:DIR` | Sets `TEST_SCREENSHOT_DIRECTION_KEY`. Without a state it also opens the Nearby tab, against live data |
+
+With either option the script takes one screenshot instead of the slides: it
+launches the app once, waits `WATCH_SCREENSHOT_SETTLE` seconds (4 by default),
+and saves `build/app-store-screenshots/watch/<name>.png`, named after `--only`,
+else the state, else `direction`.
 
 `simctl status_bar` doesn't work on watchOS, so the watch clock shows the real
 time, not 9:41.
