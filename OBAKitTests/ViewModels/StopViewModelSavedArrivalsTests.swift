@@ -263,6 +263,41 @@ final class StopViewModelSavedArrivalsTests: OBATestCase {
         #expect(StopPageContent(viewModel: viewModel).departures.count == 2)
     }
 
+    /// The filter controls read the applied filter, so offline they don't claim
+    /// "Scheduled only" while the list ignores it. The saved-arrivals flag is what
+    /// hides "Load more".
+    @Test @MainActor
+    func `Offline the filter controls read as off and the content flags saved arrivals`() async throws {
+        save(arrivals: try arrivalsBody(departingInMinutes: [6]))
+        let dataLoader = MockDataLoader(testName: name)
+        mockArrivalsError(dataLoader, URLError(.notConnectedToInternet))
+        let viewModel = makeViewModel(dataLoader: dataLoader, savedArrivals: store)
+        viewModel.updateArrivalDepartureFilter(.scheduledOnly)
+        #expect(StopPageContent.appliedDepartureFilter(for: viewModel) == .scheduledOnly)
+        #expect(!StopPageContent(viewModel: viewModel).showsSavedArrivals)
+
+        await viewModel.refresh()
+
+        #expect(viewModel.savedArrivals != nil)
+        #expect(viewModel.arrivalDepartureFilter == .scheduledOnly)
+        #expect(StopPageContent.appliedDepartureFilter(for: viewModel) == .all)
+        #expect(StopPageContent(viewModel: viewModel).showsSavedArrivals)
+    }
+
+    @Test @MainActor
+    func `Offline the real time only filter still reads as on`() async throws {
+        save(arrivals: try arrivalsBody(departingInMinutes: [6]))
+        let dataLoader = MockDataLoader(testName: name)
+        mockArrivalsError(dataLoader, URLError(.notConnectedToInternet))
+        let viewModel = makeViewModel(dataLoader: dataLoader, savedArrivals: store)
+        viewModel.updateArrivalDepartureFilter(.estimatedOnly)
+
+        await viewModel.refresh()
+
+        #expect(viewModel.savedArrivals != nil)
+        #expect(StopPageContent.appliedDepartureFilter(for: viewModel) == .estimatedOnly)
+    }
+
     /// A stop the server said is gone stays gone: saved departures for it
     /// must not come back once the phone drops offline.
     @Test @MainActor

@@ -371,6 +371,15 @@ class StopPageViewController: UIHostingController<StopPageRootView>,
             .sink { [weak self] _ in self?.configureBarButtons() }
             .store(in: &cancellables)
 
+        // Saved departures bypass "Scheduled only", so the filter button and
+        // Departure Type menu change with them.
+        viewModel.$savedArrivals
+            .map { $0 != nil }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.configureBarButtons() }
+            .store(in: &cancellables)
+
         viewModel.$arrivalDepartureFilter
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.configureBarButtons() }
@@ -559,7 +568,7 @@ private extension StopPageViewController {
         // toolbar deliberately does *not* mirror this — see `StopPageToolbar`,
         // where the two filters are siblings and each carries its own state.
         let filterIsOn = (viewModel.stopPreferences.hasHiddenRoutes && viewModel.isListFiltered)
-            || viewModel.arrivalDepartureFilter != .all
+            || StopPageContent.appliedDepartureFilter(for: viewModel) != .all
         let filterButtonImage = UIImage(systemName: filterIsOn ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
 
         let filterMenuButton = UIBarButtonItem(title: Strings.filter, image: filterButtonImage, menu: filterMenu())
@@ -670,7 +679,7 @@ private extension StopPageViewController {
     /// The Departure Type submenu: everything, real-time only, or scheduled
     /// only, persisted app-wide through the shared view model.
     func departureFilterMenu() -> UIMenu {
-        let currentFilter = viewModel.arrivalDepartureFilter
+        let currentFilter = StopPageContent.appliedDepartureFilter(for: viewModel)
         let actions = ArrivalDepartureFilter.allCases.map { filter -> UIAction in
             let action = UIAction(title: filter.displayTitle) { [unowned self] _ in
                 self.viewModel.updateArrivalDepartureFilter(filter)
