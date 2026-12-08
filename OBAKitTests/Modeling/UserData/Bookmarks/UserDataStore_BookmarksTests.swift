@@ -534,17 +534,17 @@ final class UserDefaultsStore_BookmarksTests: OBATestCase {
         let store = UserDefaultsStore(userDefaults: defaults)
         let stop = stops[0]
 
-        for i in 0..<12 {
-            store.add(Bookmark(name: "Bookmark \(i)", regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier, stop: stop))
+        let seeded = (0..<12).map { Bookmark(name: "Bookmark \($0)", regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier, stop: stop) }
+        for bookmark in seeded {
+            store.add(bookmark)
         }
 
         defaults.bookmarkWrites = 0
-        let inserted = Bookmark(name: "Inserted", regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier, stop: stop)
-        store.add(inserted, to: nil, index: 3)
+        store.add(seeded[9], to: nil, index: 3)
 
         #expect(defaults.bookmarkWrites == 1)
-        #expect(store.bookmarks.map(\.name)[3] == "Inserted")
-        #expect(store.bookmarks.count == 13)
+        #expect(store.bookmarks.map(\.name)[3] == "Bookmark 9")
+        #expect(store.bookmarks.count == 12)
     }
 
     /// Same coalescing guarantee on delete: one plist write, remaining
