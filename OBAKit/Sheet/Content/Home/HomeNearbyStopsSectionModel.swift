@@ -47,13 +47,12 @@ final class HomeNearbyStopsSectionModel: ObservableObject {
     /// `combineLatest` emits on subscribe, so the initial state is set by the
     /// sink above rather than duplicated here.
     private func rebuild(stops: [Stop], center: CLLocationCoordinate2D?) {
-        guard let center else {
-            // No settle yet. The observer's id ordering is arbitrary but stable,
-            // which beats rendering an empty section for the frame or two before
-            // the first camera settle lands.
-            self.stops = Array(stops.prefix(limit))
-            return
-        }
-        self.stops = Stop.nearest(stops, to: center, limit: limit)
+        // With no settle yet, the observer's id ordering is arbitrary but stable,
+        // which beats rendering an empty section for the frame or two before
+        // the first camera settle lands.
+        let nearest = center.map { Stop.nearest(stops, to: $0, limit: limit) } ?? Array(stops.prefix(limit))
+        // Every camera settle lands here, so publish only a changed list.
+        guard nearest != self.stops else { return }
+        self.stops = nearest
     }
 }
