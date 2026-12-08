@@ -48,9 +48,11 @@ public final class BookmarkWatchSyncSender: NSObject, RegionsServiceDelegate {
     private var retryCount = 0
 
     private static let sequenceNumberKey = "BookmarkWatchSyncSender.sequenceNumber"
-    // The key name from before the split, when it held either revision. Read
-    // as the built one only, the first sync after upgrading sends even when
-    // nothing changed.
+    // The key name from before the split, when it held either revision. It is
+    // read as the built one only. After upgrading, an ordinary `scheduleSync`
+    // still skips while the session holds a sent payload, because
+    // `lastSentRevision` prefers `bridge.lastSentRevision`. A new epoch reaches
+    // the watch through the forced sync at start-up and on activation.
     private static let lastBuiltRevisionKey = "BookmarkWatchSyncSender.lastRevision"
     private static let lastSentRevisionKey = "BookmarkWatchSyncSender.lastSentRevision"
     private static let epochFileName = "epoch"
