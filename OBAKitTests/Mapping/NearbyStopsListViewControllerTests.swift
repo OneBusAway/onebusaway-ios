@@ -259,6 +259,7 @@ final class NearbyStopsListViewControllerTests: OBATestCase {
         #expect(alertRowMenu == nil)
         #expect(stopHeaderMenu == nil)
         #expect(stopRowMenu != nil)
+        #expect(delegate.previewRequestedStopIDs == ["1_99"])
     }
 
     // MARK: - Accessibility Label
