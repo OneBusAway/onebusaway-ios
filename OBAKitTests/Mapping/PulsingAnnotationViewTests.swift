@@ -18,6 +18,19 @@ import UIKit
 @Suite(.serialized)
 final class PulsingAnnotationViewTests {
 
+    // MARK: - Layer sizing
+
+    /// A vehicle marker sets its image when MapKit assigns the annotation in
+    /// `super.init`, before the layers are installed. Rebuilding them there would
+    /// draw from empty bounds, which throws and takes the process with it.
+    @Test func `A vehicle marker given its annotation in init builds its layers`() throws {
+        let annotation = VehicleAnnotation(tripStatus: try TripMapFocusFixture.vehicle())
+        let view = PulsingVehicleAnnotationView(annotation: annotation, reuseIdentifier: nil)
+
+        #expect(view.colorDotLayer.superlayer === view.layer)
+        #expect(view.colorDotLayer.bounds.isEmpty == false)
+    }
+
     // MARK: - PulsingAnnotationView Reduce Motion
 
     @Test func `PulsingAnnotationView enables pulse animations when Reduce Motion is off`() {
