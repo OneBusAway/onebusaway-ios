@@ -14,9 +14,9 @@ import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
 
-/// Tests for `StopSavedTimetableSection` and its row presentation, filtering,
-/// accessibility labeling, route badge fallback, and `StopDeparturesSections`
-/// integration when offline timetable data is displayed.
+/// Tests for `StopSavedTimetableSection`: filtering out past departures, hosted
+/// rendering, the route color with its brand color fallback, and
+/// `StopDeparturesSections` integration when offline timetable data is displayed.
 @MainActor
 @Suite(.serialized)
 final class StopSavedTimetableSectionTests: OBATestCase {
@@ -63,13 +63,13 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         )
     }
 
-    private func makeFormatters(timeZone: TimeZone = TimeZone(secondsFromGMT: 0)!) -> Formatters {
+    private func makeFormatters() -> Formatters {
         let formatters = Formatters(
             locale: Locale(identifier: "en_US"),
             calendar: Calendar(identifier: .gregorian),
             themeColors: ThemeColors()
         )
-        formatters.timeFormatter.timeZone = timeZone
+        formatters.timeFormatter.timeZone = .gmt
         return formatters
     }
 
@@ -79,32 +79,19 @@ final class StopSavedTimetableSectionTests: OBATestCase {
 
     private struct HostedTimetable {
         var rowsPerSection: [Int] = []
-        var totalRows: Int { rowsPerSection.reduce(0, +) }
     }
 
-    private func hostSection(
-        departures: [ScheduledDeparture],
-        formatters: Formatters? = nil,
-        reducedColors: Bool = false,
-        compactMode: Bool = false,
-        layoutDirection: LayoutDirection = .leftToRight,
-        dynamicTypeSize: DynamicTypeSize = .large
-    ) throws -> HostedTimetable {
+    private func hostSection(departures: [ScheduledDeparture]) throws -> HostedTimetable {
         let suiteName = "StopSavedTimetableSectionTests-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defaults.set(reducedColors, forKey: UserDefaultsStore.stopUIReducedColorsKey)
-        defaults.set(compactMode, forKey: UserDefaultsStore.stopTripCompactModeKey)
         defer {
             defaults.removePersistentDomain(forName: suiteName)
         }
 
-        let resolvedFormatters = formatters ?? makeFormatters()
         let rootView = List {
             StopSavedTimetableSection(departures: departures)
         }
-        .environment(\.obaFormatters, resolvedFormatters)
-        .environment(\.layoutDirection, layoutDirection)
-        .environment(\.dynamicTypeSize, dynamicTypeSize)
+        .environment(\.obaFormatters, makeFormatters())
         .defaultAppStorage(defaults)
 
         let controller = UIHostingController(rootView: rootView)
