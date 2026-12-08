@@ -241,4 +241,64 @@ final class MapFloatingPanelControllerTests: OBATestCase {
         #expect(!searchBar.showsCancelButton)
         #expect(controller.currentScrollView != nil)
     }
+
+    // MARK: - Nearby Stops & Alerts (@Published willSet, #2214)
+
+    @Test func `Nearby stops list renders updated stops immediately on first load and subsequent pans`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let delegate = SpyMapPanelDelegate()
+        let (application, controller, _) = try makeController(dataLoader: dataLoader, delegate: delegate)
+
+        let collectionView = try #require(controller.currentScrollView as? UICollectionView)
+        #expect(collectionView.numberOfSections == 0)
+
+        let allStops = try Fixtures.loadSomeStops()
+        let firstBatch = Array(allStops.prefix(2))
+        let secondBatch = Array(allStops.dropFirst(2).prefix(1))
+        try #require(firstBatch.count == 2 && secondBatch.count == 1)
+
+        controller.mapRegionManager(application.mapRegionManager, stopsUpdated: firstBatch)
+        try #require(collectionView.numberOfSections == 1)
+        #expect(collectionView.numberOfItems(inSection: 0) == 3, "Expected header + 2 nearby stops on first load")
+        #expect(collectionView.backgroundView == nil)
+
+        controller.mapRegionManager(application.mapRegionManager, stopsUpdated: secondBatch)
+        try #require(collectionView.numberOfSections == 1)
+        #expect(collectionView.numberOfItems(inSection: 0) == 2, "Expected header + 1 nearby stop after pan")
+    }
+
+    @Test func `High-severity agency alerts render immediately when alerts store updates`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let delegate = SpyMapPanelDelegate()
+        let (application, controller, _) = try makeController(dataLoader: dataLoader, delegate: delegate)
+
+        let collectionView = try #require(controller.currentScrollView as? UICollectionView)
+        #expect(collectionView.numberOfSections == 0)
+
+        let agencies = try Fixtures.loadRESTAPIPayload(type: [AgencyWithCoverage].self, fileName: "agencies_with_coverage.json")
+        let agency = try #require(agencies.first)
+
+        var period = TransitRealtime_TimeRange()
+        period.start = UInt64(Date().timeIntervalSince1970)
+
+        var entitySelector = TransitRealtime_EntitySelector()
+        entitySelector.agencyID = agency.agencyID
+
+        var transitAlert = TransitRealtime_Alert()
+        transitAlert.severityLevel = .warning
+        transitAlert.informedEntity = [entitySelector]
+        transitAlert.activePeriod = [period]
+
+        var feedEntity = TransitRealtime_FeedEntity()
+        feedEntity.id = "test-recent-high-severity"
+        feedEntity.alert = transitAlert
+
+        let agencyAlert = try AgencyAlert(feedEntity: feedEntity, agency: agency)
+        application.alertsStore.insertAlerts([agencyAlert])
+        controller.agencyAlertsUpdated()
+
+        try #require(collectionView.numberOfSections == 1)
+        #expect(collectionView.numberOfItems(inSection: 0) == 2, "Expected alert header + 1 alert row")
+        #expect(collectionView.backgroundView == nil)
+    }
 }

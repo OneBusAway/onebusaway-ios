@@ -48,9 +48,10 @@ class MapFloatingPanelController: VisualEffectViewController,
     // Nearby Stops
     private var nearbyStopsListViewController: NearbyStopsListViewController!
 
-    // NearbyStopsListDataSource — forwarded from ViewModel
-    var highSeverityAlerts: [AgencyAlert] { viewModel.highSeverityAlerts }
-    var stops: [Stop] { viewModel.nearbyStops }
+    // NearbyStopsListDataSource — cached from Combine emissions so synchronous
+    // `@Published` (`willSet`) updates never read stale ViewModel values.
+    private(set) var highSeverityAlerts: [AgencyAlert] = []
+    private(set) var stops: [Stop] = []
     var userLocation: CLLocation? { application.locationService.currentLocation }
 
     private var resetFudgeFactorWorkItem: DispatchWorkItem?
@@ -65,6 +66,8 @@ class MapFloatingPanelController: VisualEffectViewController,
         self.mapRegionManager = mapRegionManager
         self.mapPanelDelegate = delegate
         self.viewModel = MapPanelViewModel(application: application)
+        self.highSeverityAlerts = viewModel.highSeverityAlerts
+        self.stops = viewModel.nearbyStops
 
         super.init(nibName: nil, bundle: nil)
 
@@ -366,12 +369,16 @@ class MapFloatingPanelController: VisualEffectViewController,
 
 private extension MapFloatingPanelController {
     func bindNearbyContent() {
-        viewModel.$nearbyStops
-            .sink { [weak self] _ in self?.nearbyStopsListViewController.updateList() }
-            .store(in: &cancellables)
-
-        viewModel.$highSeverityAlerts
-            .sink { [weak self] _ in self?.nearbyStopsListViewController.updateList() }
+        // `@Published` emits in `willSet`, before the backing property updates.
+        // Capture the emitted values directly before refreshing the list so
+        // `NearbyStopsListDataSource` never reads stale ViewModel state.
+        Publishers.CombineLatest(viewModel.$nearbyStops, viewModel.$highSeverityAlerts)
+            .sink { [weak self] stops, alerts in
+                guard let self else { return }
+                self.stops = stops
+                self.highSeverityAlerts = alerts
+                self.nearbyStopsListViewController.updateList()
+            }
             .store(in: &cancellables)
     }
 
