@@ -20,6 +20,7 @@ import Testing
 @Suite(.serialized)
 final class MapRegionManagerTests: OBATestCase {
     var queue: OperationQueue!
+    private var window: UIWindow?
 
     @MainActor
     private final class PrepareForReuseCountingStopAnnotationView: StopAnnotationView {
@@ -40,6 +41,9 @@ final class MapRegionManagerTests: OBATestCase {
 
     isolated deinit {
         queue.cancelAllOperations()
+        // A key window left visible stays alive after the test, and keeps the map
+        // and the manager it hosts alive with it.
+        window?.isHidden = true
     }
 
     private var regionsFilePath: String { Bundle.main.path(forResource: "regions", ofType: "json")! }
@@ -716,6 +720,7 @@ final class MapRegionManagerTests: OBATestCase {
         // directly hands the dequeued view to the test, not the map, so
         // `mapView.view(for:)` would observe a different instance (or nil).
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        self.window = window
         mgr.mapView.frame = window.bounds
         window.addSubview(mgr.mapView)
         window.makeKeyAndVisible()
