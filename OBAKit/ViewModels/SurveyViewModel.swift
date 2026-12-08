@@ -114,8 +114,12 @@ final class SurveyViewModel: ObservableObject {
             checkboxSelections[question.id, default: []].remove(option)
         }
 
-        // Sort so identical selections always encode the same JSON (#1169).
-        let selections = checkboxSelections[question.id, default: []].sorted()
+        // In declared-option order, so identical selections always encode the same
+        // JSON (#1169), and the same JSON `SurveyCell` encodes on the launcher card.
+        let options = question.content.options ?? []
+        let selections = checkboxSelections[question.id, default: []].sorted {
+            (options.firstIndex(of: $0) ?? .max, $0) < (options.firstIndex(of: $1) ?? .max, $1)
+        }
         // swiftlint:disable:next force_try
         let jsonAnswer = try! SurveyService.formatCheckboxAnswer(selections)
         updateAnswer(for: question, answer: jsonAnswer)

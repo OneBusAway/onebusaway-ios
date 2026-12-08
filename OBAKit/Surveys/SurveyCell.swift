@@ -439,7 +439,8 @@ class SurveyCell: OBAListViewCell {
             deselectButton(button)
         }
 
-        // Build current selection from all selected checkboxes
+        // Build current selection from all selected checkboxes, in declared-option
+        // order as `SurveyViewModel.toggleCheckbox` encodes them.
         let selectedTitles = optionButtons
             .filter { $0.isSelected }
             .compactMap { $0.titleLabel?.text }
