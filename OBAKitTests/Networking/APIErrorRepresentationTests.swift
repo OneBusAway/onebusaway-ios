@@ -114,7 +114,7 @@ final class APIErrorRepresentationTests {
         #expect(description?.contains("key=TEST") == false)
     }
 
-    @Test func `Request not found description includes full URL`() {
+    @Test func `Request not found description includes a URL that has no query`() {
         let url = URL(string: "https://api.example.com/api/where/stop/missing.json")!
         let response404 = makeHTTPResponse(statusCode: 404, url: url)
         let error = APIError.requestNotFound(response404)
