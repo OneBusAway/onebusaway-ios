@@ -1,0 +1,53 @@
+//
+//  MapViewControllerLaunchCameraTests.swift
+//  OBAKitTests
+//
+//  Copyright © Open Transit Software Foundation
+//  This source code is licensed under the Apache 2.0 license found in the
+//  LICENSE file in the root directory of this source tree.
+//
+
+import CoreLocation
+import Foundation
+import Testing
+@testable import OBAKit
+@testable import OBAKitCore
+
+/// The first location fix places the launch camera and, outside the selected
+/// region, offers to change region. Later fixes are past launch.
+@MainActor
+@Suite(.serialized)
+final class MapViewControllerLaunchCameraTests: OBATestCase {
+
+    private var application: Application!
+
+    override init() async throws {
+        try await super.init()
+        let queue = OperationQueue()
+        let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubOnDemandViewportProbe(dataLoader: dataLoader)
+        application = buildApplication(queue: queue, dataLoader: dataLoader)
+    }
+
+    /// Every fix used to go through the launch camera, so a rider who opened the
+    /// map in the region and later left it was asked "Change Region?" mid-session.
+    @Test func `A fix outside the region after launch does not offer a region change`() throws {
+        let controller = MapViewController(application: application)
+        try #require(application.regionsService.currentRegion != nil)
+
+        controller.locationService(application.locationService, locationChanged: TestData.mockSeattleLocation)
+        controller.locationService(application.locationService, locationChanged: TestData.mockTampaLocation)
+
+        #expect(controller.promptUserOnRegionMismatch)
+    }
+
+    @Test func `A first fix outside the region offers a region change`() throws {
+        let controller = MapViewController(application: application)
+        try #require(application.regionsService.currentRegion != nil)
+        try #require(controller.promptUserOnRegionMismatch)
+
+        controller.locationService(application.locationService, locationChanged: TestData.mockTampaLocation)
+
+        #expect(controller.promptUserOnRegionMismatch == false)
+    }
+}

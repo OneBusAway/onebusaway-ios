@@ -1336,7 +1336,12 @@ class MapViewController: UIViewController,
     /// camera must not be yanked to the device by the next GPS fix.
     var initialMapChangeMade = false
 
-    private var promptUserOnRegionMismatch = true
+    private(set) var promptUserOnRegionMismatch = true
+
+    /// Whether `applyLaunchCamera` has had a usable fix. Only the first fix is a
+    /// launch: a rider who opened the map in the region and
+    /// later walks out of it isn't asked to change region mid-session.
+    private var hasAppliedLaunchFix = false
 
     private static let programmaticRadiusInMeters = 200.0
 
@@ -1353,6 +1358,9 @@ class MapViewController: UIViewController,
     /// is why a Taipei GPS with Puget Sound selected opened on Taipei (#615).
     private func applyLaunchCamera(userLocation: CLLocation?) {
         guard let currentRegion = application.regionsService.currentRegion else { return }
+        if LaunchMapCamera.isValidLocation(userLocation) {
+            hasAppliedLaunchFix = true
+        }
 
         switch LaunchMapCamera.target(
             selectedRegion: currentRegion,
@@ -1395,6 +1403,7 @@ class MapViewController: UIViewController,
     }
 
     public func locationService(_ service: LocationService, locationChanged location: CLLocation) {
+        guard !hasAppliedLaunchFix else { return }
         applyLaunchCamera(userLocation: location)
     }
 
