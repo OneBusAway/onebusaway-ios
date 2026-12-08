@@ -11,11 +11,11 @@ import Foundation
 
 // MARK: - Terminal Duplicate Filtering
 
-/// A composite key identifying a single vehicle visit at a single stop.
-/// Uses the same (tripID, stopID, routeID) pattern as `TripBookmarkKey`
-/// to uniquely identify a trip at a stop.
-/// Two `ArrivalDeparture` objects with the same `VisitIdentity` represent the
-/// arrival/departure pair at a terminal and should be merged into one row.
+/// A composite key grouping candidate entries for the same trip at the same
+/// stop. Uses the same (tripID, stopID, routeID) pattern as `TripBookmarkKey`.
+/// Entries sharing a `VisitIdentity` are only merged when `isSameVisit`
+/// confirms they describe one visit — loop routes visit a stop at multiple
+/// stop sequences, and each such visit must survive.
 private struct VisitIdentity: Hashable {
     let tripID: TripIdentifier
     let stopID: StopID
@@ -74,9 +74,11 @@ extension Sequence where Element == ArrivalDeparture {
     /// (the `id` property includes `arrivalDepartureStatus`) but display nearly identically to the
     /// user, causing confusing duplicate rows.
     ///
-    /// This method groups entries by `(tripID, stopID, routeID)` — which uniquely identifies a
-    /// single vehicle visit at a single stop — and keeps only one entry per group. When choosing
-    /// which entry to keep:
+    /// This method groups entries by `(tripID, stopID, routeID)`, then merges entries
+    /// within a group only when they describe the same visit: equal `stopSequence`, or
+    /// the terminal arrival/departure pair (one entry has `stopSequence == 0`). Entries
+    /// at different non-zero stop sequences are distinct loop-route visits and are all
+    /// preserved. When merging, the entry kept is decided by:
     /// 1. Prefer entries with real-time data (`predicted == true`) over scheduled-only entries.
     /// 2. If both or neither have real-time data, prefer the **departure** (pick-up), since that's
     ///    the more actionable information for a rider waiting at the stop.
@@ -86,7 +88,7 @@ extension Sequence where Element == ArrivalDeparture {
     ///
     /// - Returns: A filtered array with terminal duplicates removed, preserving the original order.
     public func filteringTerminalDuplicates() -> [ArrivalDeparture] {
-        var seen = [VisitIdentity: Int]()
+        var seen = [VisitIdentity: [Int]]()
         var result: [ArrivalDeparture] = []
 
         for arrDep in self {
@@ -96,7 +98,13 @@ extension Sequence where Element == ArrivalDeparture {
                 routeID: arrDep.routeID
             )
 
-            if let existingIndex = seen[identity] {
+            // Prefer an entry at the exact same stop sequence; the
+            // `isSameVisit` fallback (terminal pair) only applies when no
+            // exact-sequence entry exists, so a predicted report for a
+            // later loop visit is not dropped against a sequence-0 slot.
+            let candidates = seen[identity] ?? []
+            let exactIndex = candidates.first(where: { result[$0].stopSequence == arrDep.stopSequence })
+            if let existingIndex = exactIndex ?? candidates.first(where: { isSameVisit(result[$0], arrDep) }) {
                 // A duplicate exists for the same vehicle visit at this stop.
                 // Decide which entry provides more useful information to the rider.
                 let existing = result[existingIndex]
@@ -104,12 +112,21 @@ extension Sequence where Element == ArrivalDeparture {
                     result[existingIndex] = arrDep
                 }
             } else {
-                seen[identity] = result.count
+                seen[identity, default: []].append(result.count)
                 result.append(arrDep)
             }
         }
 
         return result
+    }
+
+    /// Whether two entries describe the same vehicle visit at a stop: the same
+    /// `stopSequence` (duplicate reports of one visit), or the terminal pair
+    /// this filter exists to collapse — an arriving entry and the departing
+    /// entry (`stopSequence == 0`) for the same trip. Entries at different
+    /// non-zero stop sequences are distinct visits on loop routes.
+    private func isSameVisit(_ lhs: ArrivalDeparture, _ rhs: ArrivalDeparture) -> Bool {
+        lhs.stopSequence == rhs.stopSequence || lhs.stopSequence == 0 || rhs.stopSequence == 0
     }
 
     /// Determines whether `candidate` should replace `existing` when both represent
