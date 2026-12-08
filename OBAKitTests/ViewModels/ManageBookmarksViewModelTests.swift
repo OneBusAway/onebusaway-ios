@@ -257,6 +257,26 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == expected)
     }
 
+    @Test @MainActor
+    func `Restore transit name leaves out a blank headsign`() throws {
+        let arrivalDep = try makeArrivalDeparture()
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        let vm = ManageBookmarksViewModel(application: app)
+
+        // The headsign is immutable, so blank it through the bookmark's stored form.
+        let original = try #require(Bookmark(name: "Custom", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
+        var stored = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+        stored["tripHeadsign"] = ""
+        let bookmark = try JSONDecoder().decode(Bookmark.self, from: JSONSerialization.data(withJSONObject: stored))
+        try #require(bookmark.isTripBookmark)
+        app.userDataStore.add(bookmark, to: nil)
+
+        vm.restoreTransitName(for: bookmark)
+
+        #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == arrivalDep.routeShortName)
+    }
+
     // MARK: - moveBookmark
 
     @Test @MainActor
