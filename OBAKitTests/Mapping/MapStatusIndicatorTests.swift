@@ -87,64 +87,42 @@ struct MapStatusIndicatorTests {
     @Test func `Unmounted status view suppresses VoiceOver announcements until mounted in a window`() throws {
         let unmounted = MapStatusView()
         var unmountedPosts = 0
-        unmounted.accessibilityAnnouncer = { _, _ in unmountedPosts += 1 }
+        unmounted.accessibilityAnnouncer = { _ in unmountedPosts += 1 }
         unmounted.configure(for: .locationServicesOn, zoomInStatus: true)
         #expect(unmountedPosts == 0)
 
         let (window, mounted) = makeMountedStatusView()
         defer { window.isHidden = true }
         var mountedPosts: [String] = []
-        mounted.accessibilityAnnouncer = { notification, argument in
-            #expect(notification == .announcement)
-            if let attributed = argument as? NSAttributedString {
-                mountedPosts.append(attributed.string)
-            }
-        }
+        mounted.accessibilityAnnouncer = { mountedPosts.append($0) }
         mounted.configure(for: .locationServicesOn, zoomInStatus: true)
         #expect(mountedPosts == [MapStatusIndicator.zoomInForStops.localizedText])
     }
 
-    @Test func `Visible indicator transitions post queued VoiceOver announcements`() throws {
+    @Test func `Visible indicator transitions post VoiceOver announcements`() throws {
         let (window, statusView) = makeMountedStatusView()
         defer { window.isHidden = true }
-        var posted: [(notification: UIAccessibility.Notification, argument: Any?)] = []
-        statusView.accessibilityAnnouncer = { notification, argument in
-            posted.append((notification, argument))
-        }
+        var posted: [String] = []
+        statusView.accessibilityAnnouncer = { posted.append($0) }
 
         statusView.configure(for: .locationServicesOn, zoomInStatus: true)
         statusView.configure(for: .impreciseLocation, zoomInStatus: false)
         statusView.configure(for: .locationServicesOn, zoomInStatus: false, rentalZoomInStatus: true)
         statusView.configure(for: .locationServicesOff, zoomInStatus: false)
 
-        #expect(posted.count == 4)
-        let expectedTexts = [
+        #expect(posted == [
             MapStatusIndicator.zoomInForStops.localizedText,
             MapStatusIndicator.preciseLocationUnavailable.localizedText,
             MapStatusIndicator.zoomInForRentals.localizedText,
             MapStatusIndicator.locationUnavailable.localizedText
-        ]
-        for (entry, expectedText) in zip(posted, expectedTexts) {
-            #expect(entry.notification == .announcement)
-            let attributed = try #require(entry.argument as? NSAttributedString)
-            #expect(attributed.string == expectedText)
-            let queued = attributed.attribute(.accessibilitySpeechQueueAnnouncement, at: 0, effectiveRange: nil) as? Bool
-            #expect(queued == true)
-        }
+        ])
     }
 
     @Test func `Unchanged or hidden transitions skip duplicate and empty VoiceOver announcements`() throws {
         let (window, statusView) = makeMountedStatusView()
         defer { window.isHidden = true }
         var postedMessages: [String] = []
-        statusView.accessibilityAnnouncer = { notification, argument in
-            #expect(notification == .announcement)
-            if let attributed = argument as? NSAttributedString {
-                postedMessages.append(attributed.string)
-            } else if let text = argument as? String {
-                postedMessages.append(text)
-            }
-        }
+        statusView.accessibilityAnnouncer = { postedMessages.append($0) }
 
         // Hidden initially -> hidden: no announcement.
         statusView.configure(for: .locationServicesOn, zoomInStatus: false)
