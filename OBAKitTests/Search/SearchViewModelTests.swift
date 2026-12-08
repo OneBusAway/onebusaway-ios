@@ -167,7 +167,7 @@ final class SearchViewModelTests: OBATestCase {
     @Test @MainActor
     func `Select vehicle nil api service sets vehicle error`() async {
         // Without an API service, the call would otherwise silently no-op. Surface the
-        // misconfiguration through `vehicleError` so the existing error sink can present it.
+        // misconfiguration through `vehicleError` so the inline retry row can show it.
         let vm = SearchViewModel(searchResponse: makeSearchResponse(searchType: .vehicleID), apiService: nil)
         await vm.selectVehicle(vehicleID: vehicleID)
         #expect(vm.vehicleError != nil)
