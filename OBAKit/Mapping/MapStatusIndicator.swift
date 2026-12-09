@@ -17,7 +17,7 @@ import OBAKitCore
 ///
 /// MapKit-free by design (symbol names are plain strings) so it stays usable
 /// from either host without pulling MapKit into the presentation layer.
-enum MapStatusIndicator: CaseIterable {
+enum MapStatusIndicator {
     /// Location authorization is unavailable (not determined, denied, or
     /// system-restricted). Shown when the app can't use the user's location.
     case locationUnavailable

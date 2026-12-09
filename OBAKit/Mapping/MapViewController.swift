@@ -29,7 +29,6 @@ class MapViewController: UIViewController,
     ModalDelegate,
     MapPanelDelegate,
     UIContextMenuInteractionDelegate,
-    UILargeContentViewerInteractionDelegate,
     UIGestureRecognizerDelegate {
 
     // MARK: - Hoverbar
@@ -1581,11 +1580,6 @@ extension MapViewController {
             let annotation = (interaction.view as? MKAnnotationView)?.annotation
             self.present(stopController: viewController, deselecting: annotation)
         }
-    }
-
-    public func largeContentViewerInteraction(_ interaction: UILargeContentViewerInteraction, didEndOn item: UILargeContentViewerItem?, at point: CGPoint) {
-        guard mapStatusView.indicator != nil, item === mapStatusView, mapStatusView.bounds.contains(point) else { return }
-        activateMapStatus(sender: interaction)
     }
 }
 

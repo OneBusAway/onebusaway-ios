@@ -58,10 +58,8 @@ class MapStatusView: UIView {
     /// What the pill last showed; `nil` when it is hidden.
     private(set) var indicator: MapStatusIndicator?
 
-    /// Posts accessibility notifications when the visible status changes; defaults to `UIAccessibility.post(notification:argument:)`.
-    var accessibilityAnnouncer: (UIAccessibility.Notification, Any?) -> Void = { notification, argument in
-        UIAccessibility.post(notification: notification, argument: argument)
-    }
+    /// Speaks the new status when the visible status changes; defaults to `AccessibilityAnnouncement.post(_:)`.
+    var accessibilityAnnouncer: (String) -> Void = { AccessibilityAnnouncement.post($0) }
 
     /// Called when the user finishes a large-content-viewer long-press gesture on the pill.
     var onLargeContentViewerActivate: (() -> Void)?
@@ -275,11 +273,7 @@ class MapStatusView: UIView {
 
     private func announceStatusChangeIfNeeded(from previousIndicator: MapStatusIndicator?, to indicator: MapStatusIndicator?) {
         guard window != nil, let indicator, indicator != previousIndicator else { return }
-        let announcement = NSAttributedString(
-            string: indicator.accessibilityAnnouncement,
-            attributes: [.accessibilitySpeechQueueAnnouncement: true]
-        )
-        accessibilityAnnouncer(.announcement, announcement)
+        accessibilityAnnouncer(indicator.accessibilityAnnouncement)
     }
 
     /// The purpose key, from the app's `NSLocationTemporaryUsageDescriptionDictionary`,
