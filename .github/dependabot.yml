@@ -1,0 +1,7 @@
+# Keeps the commit-SHA pins on the actions in .github/workflows current (#1146).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
