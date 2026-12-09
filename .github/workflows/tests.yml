@@ -219,7 +219,7 @@ jobs:
           -czf "$RUNNER_TEMP/test-products.tgz" *.xctestrun Debug-iphonesimulator
         ls -lh "$RUNNER_TEMP/test-products.tgz"
 
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: test-products-${{ github.run_attempt }}
         path: ${{ runner.temp }}/test-products.tgz
@@ -571,7 +571,7 @@ jobs:
     # adding artifact overhead to green runs.
     - name: Upload test result bundles on failure
       if: failure() && hashFiles('OBAKitTests-*.xcresult/**') != ''
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: test-results-${{ github.run_attempt }}
         path: OBAKitTests-*.xcresult
@@ -690,7 +690,7 @@ jobs:
 
     - name: Upload smoke test screenshots on failure
       if: failure() && hashFiles('smoke_screenshots/**') != ''
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: smoke-test-screenshots-${{ github.run_attempt }}
         path: smoke_screenshots/
