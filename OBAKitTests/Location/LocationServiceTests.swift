@@ -403,6 +403,40 @@ final class LocationServiceTests {
         #expect(mock.headingUpdatesStarted)
     }
 
+    /// Turning Location Services off while the app is in the background may
+    /// deliver no authorization callback either, so the foreground re-check has
+    /// to catch it even with nothing latched.
+    ///
+    /// Probes are parked and answered by hand, so the authorization callback's
+    /// own probe can't be the one that reads the switch as off.
+    @Test func `Foreground retry catches Location Services turned off while backgrounded`() async throws {
+        let (mock, service) = makeService()
+        mock.parksProbes = true
+
+        service.requestInUseAuthorization()
+        await poll(until: { !mock.pendingProbes.isEmpty },
+                   "the authorization callback's probe should have parked")
+        for index in mock.pendingProbes.indices {
+            mock.answerProbe(at: index, enabled: true)
+        }
+        await poll(until: { service.isLocationUseAuthorized },
+                   "precondition: the in-use grant should have landed")
+        let probesBefore = mock.pendingProbes.count
+
+        // Location Services went off while the app was in the background.
+        mock.simulatesLocationServicesOff = true
+        service.retryIfLocationServicesDenied()
+
+        await poll(until: { mock.pendingProbes.count > probesBefore },
+                   "foreground retry never re-checked Location Services")
+        try #require(mock.pendingProbes.count > probesBefore)
+        mock.answerProbe(at: probesBefore, enabled: false)
+
+        await poll(until: { service.authorizationStatus == .denied },
+                   "the re-check never latched the denial")
+        #expect(!service.isLocationUseAuthorized)
+    }
+
     /// Probes are unstructured tasks with no ordering guarantee at the `await`,
     /// and three call sites can start one. A probe that started earlier — and so
     /// read an older system state — must not clobber the latch when it resumes
