@@ -60,9 +60,11 @@ final class BulletinOverlayWindow {
     /// `isShowingBulletin`, but those guards are per-manager; this singleton is
     /// shared across every OBA bulletin manager, so two managers can call
     /// `install` while a third is mid-presentation. The DEBUG assert flags the
-    /// violation at the point it occurs; release builds still return the
-    /// existing host so the second bulletin at worst piggybacks on the first's
-    /// window rather than crashing.
+    /// violation at the point it occurs; release builds return the existing
+    /// host rather than crashing, so the second bulletin shows on the first's
+    /// window. That early return skips `swapDismissalHandler`, so the second
+    /// item gets no teardown wrapper, and the first bulletin's dismissal tears
+    /// the window down under the second, which is still showing (#1170).
     func install(in scene: UIWindowScene, rootItem: BLTNItem) -> UIViewController {
         // Single-page only: teardown rides `rootItem.dismissalHandler`, but
         // BLTN fires the dismissal handler on `currentItem` — which only
