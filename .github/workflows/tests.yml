@@ -11,13 +11,12 @@ on:
 # The `xcode-27` image (arm64, public preview) is documented at:
 # https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-Readme.md
 #
-# Four jobs that start together, so wall time is the slowest one, not the sum.
-# `build` builds the shipping iOS app and its tests, `test` runs them on a
-# runner of its own in focused test slices (Core, App, Widget, Watch), `watch`
-# builds the Swift package on its own, compiles and launches the watch stack,
-# and checks project generation, and `lint` lints. None `needs:` another
-# (`test` waits for `build`'s products itself); GitHub still requires them all
-# to pass.
+# Four jobs. `build` builds the shipping iOS app and its tests, `test` runs
+# them on a runner of its own in focused test slices (Core, App, Widget,
+# Watch), `watch` builds the Swift package on its own, compiles and launches
+# the watch stack, and checks project generation, and `lint` lints. `test`
+# needs `build`'s products, so it starts when `build` finishes; the other three
+# start together. GitHub requires them all to pass.
 #
 # The build jobs carry Xcode's compilation cache (the CAS) between runs; it is
 # off unless COMPILATION_CACHE_ENABLE_CACHING is set. A cached DerivedData
@@ -239,17 +238,23 @@ jobs:
   # a three-core runner saturated for five to eight minutes while its system
   # services start, and anything else on that machine slows to a crawl beside
   # it; booted alongside the build, it tripled the build and the cache
-  # restores. So this job starts with the boot and then only waits: for the
-  # simulator to settle, and for `build` to upload the products. No `needs:`,
-  # which would start the boot only after the build finished.
+  # restores. So the boot gets this job's runner, not `build`'s.
+  #
+  # It needs `build` (#2266). Without that it started with the other jobs and
+  # held an xcode-27 runner while it waited for the products. Under a backlog
+  # the org's capped macOS runners filled with test jobs waiting on builds
+  # that could not start, some for 150 minutes. The cost is that the boot no
+  # longer overlaps the build: five to eight minutes of wall time on an idle
+  # queue. A failed build skips this job; `build` is a required check of its
+  # own, so the pull request still shows red.
   test:
+    needs: build
     runs-on: xcode-27
     # Every step that can hang has its own timeout; this caps the whole job
     # well under GitHub's 6-hour default in case one is missed. It has to fit
-    # the wait step's 150 minute backstop plus the steps after it (about 140
-    # minutes of step timeouts), or a long `build` queue cancels a run whose
-    # build succeeded.
-    timeout-minutes: 300
+    # the step timeouts (about 155 minutes) plus the setup and the boot, which
+    # have none and can include downloading an iOS runtime.
+    timeout-minutes: 240
     permissions:
       actions: read
       checks: write
@@ -296,54 +301,21 @@ jobs:
         echo "Using simulator UDID: $UDID"
         nohup xcrun simctl boot "$UDID" > "$RUNNER_TEMP/simctl-boot.log" 2>&1 &
 
-    # Waits for this attempt's `build` job, then downloads the newest
-    # test-products artifact. Newest rather than this attempt's: re-running
-    # only the failed jobs re-runs `test` without `build`.
-    #
-    # The 40 minute budget starts when `build` starts running, not when this
-    # step does. macOS runners are capped per org, so `build` can sit queued
-    # for an hour or more behind other runs while this job already has its
-    # runner; counting that queue time failed runs whose build then succeeded.
-    # The step's own timeout is only a backstop for a build that never starts.
+    # Downloads the newest test-products artifact. Newest rather than this
+    # attempt's: re-running only the failed jobs re-runs `test` without `build`.
     #
     # This step and the next two raise their own priority (`renice` on the
     # step's shell; what it starts inherits it, still as the runner user):
-    # beside the booting simulator's services, each poll and the download
-    # and unpack were several times slower.
-    - name: Wait for the test products
+    # beside the booting simulator's services, the download and unpack were
+    # several times slower.
+    - name: Download the test products
       id: products
-      timeout-minutes: 150
+      timeout-minutes: 15
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
         sudo renice -n -10 -p $$ >/dev/null
-        jobs_url="repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs"
-        # A failed poll is retried, not fatal: one transient API error would
-        # otherwise fail the job while `build` is still compiling.
-        build_running_since=
-        while :; do
-          if out=$(curl -fsS --max-time 30 -H "Authorization: Bearer $GH_TOKEN" \
-                "https://api.github.com/$jobs_url" \
-                | jq -r '.jobs[] | select(.name == "build") | "\(.status) \(.conclusion // "-")"' 2>&1); then
-            read -r status conclusion <<< "$out" || true
-            [ "${status:-}" = completed ] && break
-            if [ "${status:-}" = in_progress ]; then
-              build_running_since=${build_running_since:-$SECONDS}
-              if [ $((SECONDS - build_running_since)) -gt 2400 ]; then
-                echo "::error::the build job has been running for over 40 minutes"
-                exit 1
-              fi
-            fi
-          else
-            echo "polling the build job failed, retrying: $out"
-          fi
-          sleep 5
-        done
-        if [ "$conclusion" != success ]; then
-          echo "::error::the build job finished with '$conclusion'; there is nothing to test"
-          exit 1
-        fi
         name=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
           --jq '[.artifacts[] | select(.name | startswith("test-products-"))] | sort_by(.name | ltrimstr("test-products-") | tonumber) | last | .name')
         echo "Downloading $name"
