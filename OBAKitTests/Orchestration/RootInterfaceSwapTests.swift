@@ -387,6 +387,10 @@ final class RootInterfaceSwapTests: OBATestCase {
 
         let freed = try await installPanelPresenting(application: application)
 
+        // Dismiss the sheet through SwiftUI state before swapping, as the launcher does (#2266).
+        await dismissPanelSheet(application: application)
+        #expect(application.viewRouter.mapPanelRootController?.presentedViewController == nil)
+
         try await swap { UIViewController() }
 
         try await waitUntilFreed([
@@ -479,6 +483,14 @@ final class RootInterfaceSwapTests: OBATestCase {
             host: Deallocation(of: host),
             coordinator: Deallocation(of: panel.coordinator)
         )
+    }
+
+    /// Dismisses the panel's floating sheet through SwiftUI state, as the launcher
+    /// does before a root swap (#2266). Built in a separate function so the test's
+    /// own frame holds no strong reference to the panel.
+    private func dismissPanelSheet(application: Application) async {
+        guard let panel = application.viewRouter.mapPanelRootController else { return }
+        await panel.dismissFloatingSheet()
     }
 
     /// Starts with no stops in the map's memory or cache, so the stops can only come from the

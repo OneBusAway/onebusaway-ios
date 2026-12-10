@@ -174,6 +174,28 @@ public final class MapPanelRootController: UIViewController {
         host.didMove(toParent: self)
     }
 
+    /// Dismisses the floating sheet through SwiftUI state, so a root swap
+    /// doesn't have UIKit yank a sheet SwiftUI still believes is presented
+    /// (#2266): on the swap, SwiftUI can re-present the sheet from the
+    /// departing host, which keeps the panel, its host and its coordinator
+    /// alive. Waits until the presentation is actually gone (or a timeout),
+    /// then returns; the swap proceeds either way. Teardown-only — the sheet
+    /// is persistent while the panel is on screen.
+    @MainActor
+    public func dismissFloatingSheet() async {
+        guard presentedViewController != nil else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            coordinator.isFloatingSheetPresented = false
+        }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while presentedViewController != nil {
+            if ContinuousClock.now >= deadline { return }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
     /// Navigates to the specified route within the sheet coordinator.
     ///
     /// If separate modal controllers (such as alerts or Safari view controllers)
