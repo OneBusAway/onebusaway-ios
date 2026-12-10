@@ -32,11 +32,15 @@ final class RecentStopsListViewTests: OBATestCase {
         )
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
         locationService.startUpdates()
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
         let config = makeAppConfig(
             regionsBaseURL: regionsURL,
             apiKey: apiKey,
             appVersion: appVersion,
             userDefaults: userDefaults,
+            queue: queue,
+            dataLoader: dataLoader,
             analytics: AnalyticsMock(),
             locationService: locationService
         )
@@ -73,7 +77,8 @@ final class RecentStopsListViewTests: OBATestCase {
     @Test func `isShowingEmptyState is false and stopsSectionTitle is nil when only recentStops exist`() throws {
         let app = createApplication()
         let stop = try #require(try Fixtures.loadSomeStops().first)
-        app.userDataStore.addRecentStop(stop)
+        let region = try #require(app.regionsService.currentRegion)
+        app.userDataStore.addRecentStop(stop, region: region)
 
         let viewModel = RecentStopsViewModel(application: app)
         viewModel.loadData()
@@ -87,20 +92,9 @@ final class RecentStopsListViewTests: OBATestCase {
 
     @Test func `stopsSectionTitle returns recentStops when alarms are present`() throws {
         let app = createApplication()
-        let stopArrivals = try Fixtures.loadRESTAPIPayload(
-            type: StopArrivals.self,
-            fileName: "arrivals-and-departures-for-stop-1_10914.json"
-        )
-        let arrivalDeparture = try #require(stopArrivals.arrivalsAndDepartures.first)
-        let alarm = Alarm(
-            url: URL(string: "https://example.com/alarm/1")!,
-            regionIdentifier: pugetSoundRegionIdentifier,
-            stopID: arrivalDeparture.stopID,
-            tripID: arrivalDeparture.tripID,
-            serviceDate: arrivalDeparture.serviceDate,
-            stopSequence: arrivalDeparture.stopSequence,
-            vehicleID: arrivalDeparture.vehicleID
-        )
+        let alarm = try Fixtures.loadAlarm()
+        alarm.tripDate = Date().addingTimeInterval(600)
+        alarm.deepLink = try #require(URL(string: "https://example.com/alarm/1"))
         app.userDataStore.add(alarm: alarm)
 
         let viewModel = RecentStopsViewModel(application: app)
@@ -116,22 +110,16 @@ final class RecentStopsListViewTests: OBATestCase {
 
     @Test func `alarmRows forward select and delete callbacks to navigation handler`() throws {
         let app = createApplication()
-        let alarm = Alarm(
-            url: URL(string: "https://example.com/alarm/2")!,
-            regionIdentifier: pugetSoundRegionIdentifier,
-            stopID: "1_10914",
-            tripID: "trip_1",
-            serviceDate: Date(),
-            stopSequence: 1,
-            vehicleID: nil
-        )
+        let alarm = try Fixtures.loadAlarm()
+        alarm.tripDate = Date().addingTimeInterval(600)
+        alarm.deepLink = try #require(URL(string: "https://example.com/alarm/2"))
         app.userDataStore.add(alarm: alarm)
 
         let viewModel = RecentStopsViewModel(application: app)
         viewModel.loadData()
 
-        var selectedID: String?
-        var deletedID: String?
+        var selectedID: URL?
+        var deletedID: URL?
         let nav = makeNavigationHandler(
             onSelectAlarm: { selectedID = $0.id },
             onDeleteAlarm: { deletedID = $0.id }
@@ -139,8 +127,8 @@ final class RecentStopsListViewTests: OBATestCase {
 
         let view = RecentStopsListView(viewModel: viewModel, navigation: nav)
         let row = try #require(view.alarmRows.first)
-        row.onSelect?(row)
-        row.onDelete?(row)
+        row.onSelectAction?(row)
+        row.onDeleteAction?(row)
 
         #expect(selectedID == row.id)
         #expect(deletedID == row.id)
@@ -157,7 +145,8 @@ final class RecentStopsListViewTests: OBATestCase {
         #expect(emptyHost.view.bounds.size == CGSize(width: 390, height: 844))
 
         let stop = try #require(try Fixtures.loadSomeStops().first)
-        app.userDataStore.addRecentStop(stop)
+        let region = try #require(app.regionsService.currentRegion)
+        app.userDataStore.addRecentStop(stop, region: region)
         viewModel.loadData()
 
         let populatedHost = UIHostingController(rootView: view)

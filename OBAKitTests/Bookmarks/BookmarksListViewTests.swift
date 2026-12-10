@@ -32,11 +32,15 @@ final class BookmarksListViewTests: OBATestCase {
         )
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
         locationService.startUpdates()
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
         let config = makeAppConfig(
             regionsBaseURL: regionsURL,
             apiKey: apiKey,
             appVersion: appVersion,
             userDefaults: userDefaults,
+            queue: queue,
+            dataLoader: dataLoader,
             analytics: AnalyticsMock(),
             locationService: locationService
         )
@@ -68,7 +72,7 @@ final class BookmarksListViewTests: OBATestCase {
 
     @Test func `BookmarksListView renders empty state when sections are empty`() {
         let app = createApplication()
-        let viewModel = BookmarksViewModel(application: app, delegate: nil)
+        let viewModel = BookmarksViewModel(application: app)
         let view = BookmarksRootView(
             viewModel: viewModel,
             userDefaults: userDefaults,
@@ -95,8 +99,8 @@ final class BookmarksListViewTests: OBATestCase {
         let bookmark = Bookmark(name: "Commute Stop", regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
         app.userDataStore.add(bookmark: bookmark)
 
-        let viewModel = BookmarksViewModel(application: app, delegate: nil)
-        viewModel.loadData()
+        let viewModel = BookmarksViewModel(application: app)
+        viewModel.start()
         #expect(!viewModel.sections.isEmpty)
 
         let view = BookmarksListView(

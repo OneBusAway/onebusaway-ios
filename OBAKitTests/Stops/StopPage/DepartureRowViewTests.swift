@@ -20,8 +20,8 @@ final class DepartureRowViewTests: OBATestCase {
 
     private var formatters: Formatters!
 
-    override func setUp() {
-        super.setUp()
+    override init() async throws {
+        try await super.init()
         formatters = Formatters(
             locale: Locale(identifier: "en_US"),
             calendar: Calendar(identifier: .gregorian),
@@ -35,22 +35,21 @@ final class DepartureRowViewTests: OBATestCase {
         minutesFromNow: Double = 8,
         isRealTime: Bool = true
     ) throws -> ArrivalDeparture {
-        let now = Date()
-        let scheduled = now.addingTimeInterval(minutesFromNow * 60)
+        let scheduled = Date().addingTimeInterval(minutesFromNow * 60)
+        let timestamp = Int(scheduled.timeIntervalSinceReferenceDate)
         return try Fixtures.arrivalDeparture(
             tripID: tripID,
-            scheduledArrivalDate: scheduled,
-            predictedArrivalDate: isRealTime ? scheduled : nil,
-            scheduledDepartureDate: scheduled,
-            predictedDepartureDate: isRealTime ? scheduled : nil,
-            arrivalEnabled: false,
-            departureEnabled: true
+            scheduledArrival: timestamp,
+            predictedArrival: isRealTime ? timestamp : 0,
+            scheduledDeparture: timestamp,
+            predictedDeparture: isRealTime ? timestamp : 0,
+            predicted: isRealTime
         )
     }
 
     private func hostRow(
         departure: ArrivalDeparture,
-        status: DepartureStatus = .live,
+        status: DepartureStatus = DepartureStatus(isRealTime: true, scheduleStatus: .onTime, deviationMinutes: 0),
         hasAlarm: Bool = false,
         canAlarm: Bool = true,
         style: DepartureRowView.Style = .normal,
@@ -97,12 +96,21 @@ final class DepartureRowViewTests: OBATestCase {
     }
 
     @Test(arguments: [
-        DepartureStatus.live,
-        DepartureStatus.scheduled,
-        DepartureStatus.canceled,
+        (true, ScheduleStatus.onTime, 0),
+        (false, ScheduleStatus.unknown, 0),
+        (true, ScheduleStatus.delayed, 5),
     ])
-    func `DepartureRowView renders across all departure statuses`(status: DepartureStatus) throws {
-        let departure = try makeDeparture(isRealTime: status == .live)
+    func `DepartureRowView renders across all departure statuses`(
+        isRealTime: Bool,
+        scheduleStatus: ScheduleStatus,
+        deviationMinutes: Int
+    ) throws {
+        let status = DepartureStatus(
+            isRealTime: isRealTime,
+            scheduleStatus: scheduleStatus,
+            deviationMinutes: deviationMinutes
+        )
+        let departure = try makeDeparture(isRealTime: status.isRealTime)
         let host = hostRow(departure: departure, status: status)
         let fitted = host.sizeThatFits(in: CGSize(width: 390, height: 300))
         #expect(fitted.width > 0)

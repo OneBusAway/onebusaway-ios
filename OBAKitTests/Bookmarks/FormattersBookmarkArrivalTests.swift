@@ -19,8 +19,8 @@ final class FormattersBookmarkArrivalTests: OBATestCase {
 
     private var formatters: Formatters!
 
-    override func setUp() {
-        super.setUp()
+    override init() async throws {
+        try await super.init()
         formatters = Formatters(
             locale: Locale(identifier: "en_US"),
             calendar: Calendar(identifier: .gregorian),
@@ -65,14 +65,16 @@ final class FormattersBookmarkArrivalTests: OBATestCase {
     ) throws -> ArrivalDeparture {
         let scheduled = now.addingTimeInterval(minutesFromNow * 60)
         let predicted = scheduled.addingTimeInterval(scheduleDeviationMinutes * 60)
+        let scheduledTs = Int(scheduled.timeIntervalSinceReferenceDate)
+        let predictedTs = Int(predicted.timeIntervalSinceReferenceDate)
         return try Fixtures.arrivalDeparture(
             tripID: tripID,
-            scheduledArrivalDate: scheduled,
-            predictedArrivalDate: isRealTime ? predicted : nil,
-            scheduledDepartureDate: scheduled,
-            predictedDepartureDate: isRealTime ? predicted : nil,
-            arrivalEnabled: isArrival,
-            departureEnabled: !isArrival
+            scheduledArrival: isArrival ? scheduledTs : 0,
+            predictedArrival: (isRealTime && isArrival) ? predictedTs : 0,
+            scheduledDeparture: !isArrival ? scheduledTs : 0,
+            predictedDeparture: (isRealTime && !isArrival) ? predictedTs : 0,
+            predicted: isRealTime,
+            stopSequence: isArrival ? 2 : 1
         )
     }
 
@@ -103,12 +105,13 @@ final class FormattersBookmarkArrivalTests: OBATestCase {
     @Test func `savedArrivalsText returns offline timetable text when showing timetable`() throws {
         let bookmark = try makeTripBookmark()
         let savedAt = Date().addingTimeInterval(-300)
+        let d1 = ScheduledDeparture(tripID: "t1", routeID: "r1", tripHeadsign: "Downtown", route: nil, date: Date().addingTimeInterval(300))
         let row = BookmarkRowViewModel(
             bookmark: bookmark,
             arrivalDepartures: [],
             highlightedTripIDs: [],
             savedArrivalsDate: savedAt,
-            isShowingTimetable: true
+            scheduledDepartures: [d1]
         )
         #expect(formatters.savedArrivalsText(for: row) == Formatters.offlineTimetableText)
         #expect(formatters.savedArrivalsText(savedAt: savedAt, isShowingTimetable: true) == Formatters.offlineTimetableText)
@@ -120,7 +123,9 @@ final class FormattersBookmarkArrivalTests: OBATestCase {
         let expectedTime = formatters.timeFormatter.string(from: now)
         #expect(todayText == "Offline, saved \(expectedTime)")
 
-        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now)!
+        var calendar = Calendar.current
+        calendar.timeZone = formatters.timeFormatter.timeZone
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: now)!
         let yesterdayText = formatters.savedArrivalsText(savedAt: yesterday, isShowingTimetable: false)
         #expect(yesterdayText.hasPrefix("Offline, saved "))
         #expect(yesterdayText != "Offline, saved \(formatters.timeFormatter.string(from: yesterday))")
@@ -142,15 +147,15 @@ final class FormattersBookmarkArrivalTests: OBATestCase {
         let bookmark = try makeTripBookmark(withDestination: true)
         let stopName = try #require(bookmark.destinationStopName)
 
+        let dep = try makeArrivalDeparture(tripID: "t1", minutesFromNow: 5)
         let loadingRow = BookmarkRowViewModel(
             bookmark: bookmark,
-            arrivalDepartures: [],
+            arrivalDepartures: [dep],
             highlightedTripIDs: [],
             destinationLookup: { _ in .pending }
         )
         #expect(formatters.destinationText(for: loadingRow) == "Loading arrival at \(stopName)…")
 
-        let dep = try makeArrivalDeparture(tripID: "t1", minutesFromNow: 5)
         let notServedRow = BookmarkRowViewModel(
             bookmark: bookmark,
             arrivalDepartures: [dep],
@@ -215,8 +220,7 @@ final class FormattersBookmarkArrivalTests: OBATestCase {
             bookmark: bookmark,
             arrivalDepartures: [],
             highlightedTripIDs: [],
-            savedArrivalsDate: savedAt,
-            isShowingTimetable: false
+            savedArrivalsDate: savedAt
         )
         let expectedTime = formatters.timeFormatter.string(from: savedAt)
         #expect(formatters.accessibilityValue(for: row) == "Offline, saved \(expectedTime).")
@@ -231,17 +235,16 @@ final class FormattersBookmarkArrivalTests: OBATestCase {
     @Test func `accessibilityValue formats offline timetable with one and two following departures`() throws {
         let bookmark = try makeTripBookmark()
         let now = Date()
-        let d1 = ScheduledDeparture(routeID: "r1", routeName: "40", headsign: "Downtown", date: now.addingTimeInterval(60), isArrival: false)
-        let d2 = ScheduledDeparture(routeID: "r1", routeName: "40", headsign: "Downtown", date: now.addingTimeInterval(600), isArrival: false)
-        let d3 = ScheduledDeparture(routeID: "r1", routeName: "40", headsign: "Downtown", date: now.addingTimeInterval(1200), isArrival: false)
+        let d1 = ScheduledDeparture(tripID: "t1", routeID: "r1", tripHeadsign: "Downtown", route: nil, date: now.addingTimeInterval(60))
+        let d2 = ScheduledDeparture(tripID: "t2", routeID: "r1", tripHeadsign: "Downtown", route: nil, date: now.addingTimeInterval(600))
+        let d3 = ScheduledDeparture(tripID: "t3", routeID: "r1", tripHeadsign: "Downtown", route: nil, date: now.addingTimeInterval(1200))
 
         let oneFollowingRow = BookmarkRowViewModel(
             bookmark: bookmark,
             arrivalDepartures: [],
             highlightedTripIDs: [],
             savedArrivalsDate: now,
-            scheduledDepartures: [d1, d2],
-            isShowingTimetable: true
+            scheduledDepartures: [d1, d2]
         )
         let oneFollowingVal = try #require(formatters.accessibilityValue(for: oneFollowingRow))
         #expect(oneFollowingVal.hasPrefix(Formatters.offlineTimetableText + ". "))
@@ -252,8 +255,7 @@ final class FormattersBookmarkArrivalTests: OBATestCase {
             arrivalDepartures: [],
             highlightedTripIDs: [],
             savedArrivalsDate: now,
-            scheduledDepartures: [d1, d2, d3],
-            isShowingTimetable: true
+            scheduledDepartures: [d1, d2, d3]
         )
         let twoFollowingVal = try #require(formatters.accessibilityValue(for: twoFollowingRow))
         #expect(twoFollowingVal.hasPrefix(Formatters.offlineTimetableText + ". "))
@@ -294,18 +296,24 @@ final class FormattersBookmarkArrivalTests: OBATestCase {
         let arrivalDate = now.addingTimeInterval(900)
         let arrival = DestinationArrival(arrivalDate: arrivalDate, scheduledArrivalDate: arrivalDate, isRealTime: true)
 
-        let row = BookmarkRowViewModel(
+        let offlineRow = BookmarkRowViewModel(
             bookmark: bookmark,
             arrivalDepartures: [dep],
             highlightedTripIDs: [],
-            savedArrivalsDate: now,
+            savedArrivalsDate: now
+        )
+        let offlineValue = try #require(formatters.accessibilityValue(for: offlineRow))
+        let savedTime = formatters.timeFormatter.string(from: now)
+        #expect(offlineValue.hasPrefix("Offline, saved \(savedTime). "))
+
+        let liveRow = BookmarkRowViewModel(
+            bookmark: bookmark,
+            arrivalDepartures: [dep],
+            highlightedTripIDs: [],
             destinationLookup: { _ in .arrives(arrival) }
         )
-
-        let value = try #require(formatters.accessibilityValue(for: row))
-        let savedTime = formatters.timeFormatter.string(from: now)
+        let liveValue = try #require(formatters.accessibilityValue(for: liveRow))
         let arrivalTime = formatters.timeFormatter.string(from: arrivalDate)
-        #expect(value.hasPrefix("Offline, saved \(savedTime). "))
-        #expect(value.hasSuffix(" Arrives \(stopName) at \(arrivalTime)."))
+        #expect(liveValue.hasSuffix(" Arrives \(stopName) at \(arrivalTime)."))
     }
 }
