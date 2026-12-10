@@ -308,5 +308,53 @@ final class TripFocusMapDisplayModelTests {
         focus.applyVehicleEstimate(nil)
         #expect(model.reportedPositions.isEmpty)
     }
+
+    @Test func `Showing a focus that is already estimating places the vehicle and reported positions from its estimate`() throws {
+        let status = try TripMapFocusFixture.vehicle()
+        let focus = TripMapFocus()
+        focus.apply(TripMapFocusFixture.content(
+            shape: TripMapFocusFixture.shape(),
+            progress: 0.2,
+            vehicle: status,
+            showsReportedPositions: true
+        ))
+        focus.applyVehicleEstimate(TripMapFocusFixture.estimate(at: alongShape, progress: 0.6, mode: .frozen))
+
+        let model = TripFocusMapDisplayModel(userLocation: { nil })
+        model.show(focus: focus, owner: try owner())
+
+        #expect(model.vehicle?.coordinate.latitude == alongShape.latitude)
+        #expect(model.vehicle?.coordinate.longitude == alongShape.longitude)
+        #expect(model.vehicle?.staleness == .frozen)
+        #expect(model.reportedPositions.map(\.kind) == [.lastKnownLocation, .serverPosition])
+    }
+
+    @Test func `Returning to an estimating trip after popping a second trip restores its estimated vehicle position`() throws {
+        let status = try TripMapFocusFixture.vehicle()
+        let (model, firstFocus) = try show(TripMapFocusFixture.content(
+            tripID: "trip_1",
+            shape: TripMapFocusFixture.shape(),
+            progress: 0.2,
+            vehicle: status,
+            showsReportedPositions: true
+        ))
+        firstFocus.applyVehicleEstimate(TripMapFocusFixture.estimate(at: alongShape, progress: 0.6, mode: .frozen))
+
+        let first = try owner(tripID: "trip_1")
+        let second = try owner(tripID: "trip_2")
+        let secondFocus = TripMapFocus()
+        secondFocus.apply(TripMapFocusFixture.content(tripID: "trip_2", shape: TripMapFocusFixture.shape(), progress: 0.5))
+
+        withExtendedLifetime(firstFocus) {
+            model.show(focus: secondFocus, owner: second)
+            model.clearIfOwnerAbsent(from: [.home, first])
+
+            #expect(model.owner == first)
+            #expect(model.vehicle?.coordinate.latitude == alongShape.latitude)
+            #expect(model.vehicle?.coordinate.longitude == alongShape.longitude)
+            #expect(model.vehicle?.staleness == .frozen)
+            #expect(model.reportedPositions.map(\.kind) == [.lastKnownLocation, .serverPosition])
+        }
+    }
 }
 
