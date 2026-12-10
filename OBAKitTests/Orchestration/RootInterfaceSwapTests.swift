@@ -373,7 +373,7 @@ final class RootInterfaceSwapTests: OBATestCase {
     /// Panel to classic: the old panel root, its SwiftUI host and its sheet coordinator are freed.
     /// They own the map stops observer, which `MapRegionManager` and `RegionsService` hold only
     /// weakly. If anything keeps them, the test names what survived.
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(2)))
     func `The old map panel root is freed after switching away`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         dataLoader.mock(data: Fixtures.loadData(file: "pugetsound-weather.json")) {
@@ -402,7 +402,7 @@ final class RootInterfaceSwapTests: OBATestCase {
     }
 
     /// Classic back to the panel: the old classic tab bar root is freed too.
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(2)))
     func `The old classic root is freed after switching away`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         answerEverythingElse(dataLoader)
@@ -576,10 +576,11 @@ final class RootInterfaceSwapTests: OBATestCase {
     }
 
     /// Long enough for a slow step on a loaded runner, and short enough that a stalled one stops
-    /// the test well inside its one minute time limit.
+    /// the test well inside its time limit.
     private static let setupDeadline: Duration = .seconds(20)
 
-    /// Counted from the swap, and inside the time limit with room for the setup before it.
+    /// Counted from the swap. The two teardown tests allow two minutes, so the worst case —
+    /// 20s setup, 5s sheet dismissal, 20s swap, then this 40s — still fits inside the limit.
     private static let freeDeadline: Duration = .seconds(40)
 
     /// Waits for the completion handler `start` passes on to UIKit. If it hasn't run by
