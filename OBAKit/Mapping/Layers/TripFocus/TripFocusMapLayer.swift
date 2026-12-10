@@ -122,6 +122,10 @@ final class TripFocusMapLayer: NSObject, MapLayer {
     func begin(focus: TripMapFocus) {
         reset()
         self.focus = focus
+        // Read before the first render: a focus already estimating when it is
+        // shown places its vehicle at the current estimate, and
+        // `$vehicleEstimate` drops its initial replay.
+        estimate = focus.vehicleEstimate
 
         focus.$content
             .sink { [weak self] content in self?.render(content) }
@@ -429,6 +433,7 @@ final class TripFocusMapLayer: NSObject, MapLayer {
             for: annotation
         ) as? PulsingVehicleAnnotationView
         view?.realTimeAnnotationColor = focus?.content?.routeColor ?? tintColor
+        view?.applyEstimate(estimate)
         return view
     }
 

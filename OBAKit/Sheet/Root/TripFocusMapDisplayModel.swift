@@ -198,7 +198,8 @@ final class TripFocusMapDisplayModel: ObservableObject {
         focusCancellables.removeAll()
         resetEstimate()
         // Read before the first render: a focus already estimating when it is
-        // shown starts split.
+        // shown starts split and places its vehicle at the current estimate.
+        estimate = focus.vehicleEstimate
         estimatedSplitProgress = focus.estimatedSplitProgress
         // `@Published` emits in `willSet`: values come from the closures.
         focus.$content
