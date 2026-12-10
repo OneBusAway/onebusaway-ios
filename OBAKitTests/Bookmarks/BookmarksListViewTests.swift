@@ -39,10 +39,10 @@ final class BookmarksListViewTests: OBATestCase {
             apiKey: apiKey,
             appVersion: appVersion,
             userDefaults: userDefaults,
-            queue: queue,
-            dataLoader: dataLoader,
             analytics: AnalyticsMock(),
-            locationService: locationService
+            queue: queue,
+            locationService: locationService,
+            dataLoader: dataLoader
         )
         return Application(config: config)
     }

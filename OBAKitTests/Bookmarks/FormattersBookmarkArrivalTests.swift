@@ -68,13 +68,13 @@ final class FormattersBookmarkArrivalTests: OBATestCase {
         let scheduledTs = Int(scheduled.timeIntervalSinceReferenceDate)
         let predictedTs = Int(predicted.timeIntervalSinceReferenceDate)
         return try Fixtures.arrivalDeparture(
-            tripID: tripID,
+            predicted: isRealTime,
             scheduledArrival: isArrival ? scheduledTs : 0,
             predictedArrival: (isRealTime && isArrival) ? predictedTs : 0,
             scheduledDeparture: !isArrival ? scheduledTs : 0,
             predictedDeparture: (isRealTime && !isArrival) ? predictedTs : 0,
-            predicted: isRealTime,
-            stopSequence: isArrival ? 2 : 1
+            stopSequence: isArrival ? 2 : 0,
+            tripID: tripID
         )
     }
 

@@ -39,10 +39,10 @@ final class RecentStopsListViewTests: OBATestCase {
             apiKey: apiKey,
             appVersion: appVersion,
             userDefaults: userDefaults,
-            queue: queue,
-            dataLoader: dataLoader,
             analytics: AnalyticsMock(),
-            locationService: locationService
+            queue: queue,
+            locationService: locationService,
+            dataLoader: dataLoader
         )
         return Application(config: config)
     }
@@ -78,6 +78,7 @@ final class RecentStopsListViewTests: OBATestCase {
         let app = createApplication()
         let stop = try #require(try Fixtures.loadSomeStops().first)
         let region = try #require(app.regionsService.currentRegion)
+        stop.regionIdentifier = region.regionIdentifier
         app.userDataStore.addRecentStop(stop, region: region)
 
         let viewModel = RecentStopsViewModel(application: app)
@@ -94,7 +95,15 @@ final class RecentStopsListViewTests: OBATestCase {
         let app = createApplication()
         let alarm = try Fixtures.loadAlarm()
         alarm.tripDate = Date().addingTimeInterval(600)
-        alarm.deepLink = try #require(URL(string: "https://example.com/alarm/1"))
+        alarm.deepLink = ArrivalDepartureDeepLink(
+            title: "Test",
+            regionID: pugetSoundRegionIdentifier,
+            stopID: "1_10914",
+            tripID: "trip_1",
+            serviceDate: Date(),
+            stopSequence: 1,
+            vehicleID: nil
+        )
         app.userDataStore.add(alarm: alarm)
 
         let viewModel = RecentStopsViewModel(application: app)
@@ -112,7 +121,15 @@ final class RecentStopsListViewTests: OBATestCase {
         let app = createApplication()
         let alarm = try Fixtures.loadAlarm()
         alarm.tripDate = Date().addingTimeInterval(600)
-        alarm.deepLink = try #require(URL(string: "https://example.com/alarm/2"))
+        alarm.deepLink = ArrivalDepartureDeepLink(
+            title: "Test",
+            regionID: pugetSoundRegionIdentifier,
+            stopID: "1_10914",
+            tripID: "trip_2",
+            serviceDate: Date(),
+            stopSequence: 1,
+            vehicleID: nil
+        )
         app.userDataStore.add(alarm: alarm)
 
         let viewModel = RecentStopsViewModel(application: app)
@@ -146,6 +163,7 @@ final class RecentStopsListViewTests: OBATestCase {
 
         let stop = try #require(try Fixtures.loadSomeStops().first)
         let region = try #require(app.regionsService.currentRegion)
+        stop.regionIdentifier = region.regionIdentifier
         app.userDataStore.addRecentStop(stop, region: region)
         viewModel.loadData()
 
