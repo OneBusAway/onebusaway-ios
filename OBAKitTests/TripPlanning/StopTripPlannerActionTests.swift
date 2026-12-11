@@ -135,15 +135,16 @@ final class StopTripPlannerActionTests: OBATestCase {
         )
     }
 
-    /// `fixedRegionName` selects the region during Application init; poll briefly
-    /// in case regions load finishes after construction.
+    /// `buildApplication` selects the region with `fixedRegionName`, and the no-OTP
+    /// test seeds `OBACurrentRegionIdentifierUserDefaultsKey` instead; either way,
+    /// poll briefly in case regions load finishes after construction.
     private func waitForRegion(_ application: Application) async -> Region? {
         for _ in 0..<40 {
-            if let region = application.currentRegion ?? application.regionsService.currentRegion {
+            if let region = application.regionsService.currentRegion {
                 return region
             }
             try? await Task.sleep(for: .milliseconds(50))
         }
-        return application.currentRegion ?? application.regionsService.currentRegion
+        return application.regionsService.currentRegion
     }
 }
