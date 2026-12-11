@@ -575,4 +575,69 @@ final class StopArrivalsModelWiringTests: OBATestCase {
         await gate.waitForRequests(count: 1)
         await clock.waitForSleepers(count: 1)
     }
+
+    @Test(.timeLimit(.minutes(1))) func `restarting while backgrounded swaps the provider and fetches from the new server on foregrounding`() async throws {
+        let firstLoader = MockDataLoader(testName: "\(name)-first")
+        let secondLoader = MockDataLoader(testName: "\(name)-second")
+        let firstGate = Gate()
+        let secondGate = Gate()
+        mockArrivals(firstLoader, gate: firstGate)
+        mockArrivals(secondLoader, gate: secondGate)
+
+        let firstService = buildRESTService(dataLoader: firstLoader)
+        let secondService = buildRESTService(dataLoader: secondLoader)
+        var currentService = firstService
+
+        let clock = TestClock()
+        let (coordinatorStream, coordinatorContinuation) = AsyncStream<PollerCoordinator>.makeStream(bufferingPolicy: .bufferingNewest(2))
+        var poller = StopArrivalsPoller()
+        poller.onCoordinatorCreated = { coordinator in coordinatorContinuation.yield(coordinator) }
+
+        let model = StopArrivalsModel(
+            stop: Stop(
+                id: "1_75414",
+                name: "3rd & Pike",
+                direction: "S",
+                location: CLLocation(latitude: 47.6097, longitude: -122.3378)
+            ),
+            apiServiceProvider: { currentService },
+            interval: .seconds(30),
+            poller: poller,
+            clock: clock
+        )
+        defer { model.stopPolling() }
+
+        var coordinatorIterator = coordinatorStream.makeAsyncIterator()
+
+        // 1. Poll starts active on the first region's service.
+        model.startPolling()
+        _ = await coordinatorIterator.next()
+        await firstGate.waitForRequests(count: 1)
+        await clock.waitForSleepers(count: 1)
+
+        // 2. Scene moves off `.active` (e.g. wrist-down `.inactive` / `.background`):
+        // the poll pauses while keeping `pollTask` alive.
+        model.setScenePhase(.background)
+
+        // 3. A region change swaps the provider and restarts polling while paused.
+        currentService = secondService
+        model.stopPolling()
+        await clock.waitForSleepers(count: 0)
+        model.startPolling()
+
+        guard let restartedCoordinator = await coordinatorIterator.next() else {
+            Issue.record("Expected restarted poller coordinator")
+            return
+        }
+        #expect(await restartedCoordinator.initialForeground == false)
+        await restartedCoordinator.waitForWaiters(count: 1)
+        #expect(firstGate.requests == 1)
+        #expect(secondGate.requests == 0)
+
+        // 4. Returning to active resumes on the new region's service, not the old one.
+        model.setScenePhase(.active)
+        await secondGate.waitForRequests(count: 1)
+        #expect(firstGate.requests == 1)
+        await clock.waitForSleepers(count: 1)
+    }
 }

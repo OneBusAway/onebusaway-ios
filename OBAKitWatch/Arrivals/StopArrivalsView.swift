@@ -40,11 +40,14 @@ struct StopArrivalsView: View {
                 }
             }
             .onChange(of: host.currentRegion) { _, _ in
-                // The poller captured the previous region's API service. A
-                // region change (e.g. a bookmark payload from the phone) must
-                // restart it so the provider is consulted again; otherwise the
-                // screen keeps polling the old server (#2374).
-                guard isVisible, scenePhase == .active else { return }
+                // Unlike RouteDirectionView, StopArrivalsView keeps its poll
+                // alive across non-active scene phases (pausing via
+                // setScenePhase(_:)). On wrist-down `.inactive` or while
+                // backgrounded, a region payload arriving from the phone must
+                // still restart the poll so the new region's provider is picked
+                // up; `startPolling()` replays `currentPhase` so a backgrounded
+                // restart stays paused until foregrounding (#2374).
+                guard isVisible else { return }
                 model.stopPolling()
                 model.startPolling()
             }
