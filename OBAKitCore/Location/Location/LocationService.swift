@@ -563,6 +563,16 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
 
     // MARK: - Delegate
 
+    /// The in-flight probe, if any.
+    ///
+    /// Probes are single-flight by cancel-and-replace. Three call sites can start
+    /// one — the authorization callback, `retryIfLocationServicesDenied()`, and
+    /// foregrounding by way of the latter — and unstructured tasks have no
+    /// ordering guarantee at the `await`, so an older read could land after a
+    /// newer one and clobber the latch with stale state. Cancelling the previous
+    /// probe makes the newest read the only one that applies.
+    private var servicesProbeTask: Task<Void, Never>?
+
     /// Reconciles the denied latch against the system-wide Location Services
     /// switch, read off the main thread.
     ///
@@ -577,16 +587,6 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     /// The read is a blocking XPC call, hence off the main thread; the result is
     /// applied back on the main actor. It reconciles both directions, so a single
     /// call covers "services came back on" and "services are off."
-    /// The in-flight probe, if any.
-    ///
-    /// Probes are single-flight by cancel-and-replace. Three call sites can start
-    /// one — the authorization callback, `retryIfLocationServicesDenied()`, and
-    /// foregrounding by way of the latter — and unstructured tasks have no
-    /// ordering guarantee at the `await`, so an older read could land after a
-    /// newer one and clobber the latch with stale state. Cancelling the previous
-    /// probe makes the newest read the only one that applies.
-    private var servicesProbeTask: Task<Void, Never>?
-
     private func refreshLocationServicesEnabled() {
         // The latch is only meaningful while the app is itself authorized; when it
         // isn't, `authorizationStatus` reports the raw status directly and there is
