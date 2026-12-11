@@ -51,7 +51,12 @@ actor OnDemandGeometryCache {
             if inFlight[key] == task { inFlight[key] = nil }
         }
         let areas = try await task.value
-        cached[key] = areas
+        // `cancelAll()` (or a newer fetch for this key) means this result no
+        // longer owns the slot; it must not overwrite a replacement or
+        // re-populate cache after cancellation. `defer` applies the same check.
+        if inFlight[key] == task {
+            cached[key] = areas
+        }
         return areas
     }
 
