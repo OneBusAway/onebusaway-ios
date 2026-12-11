@@ -11,19 +11,21 @@ import Foundation
 import Testing
 import Combine
 import CoreLocation
+import Observation
+import os
 @testable import OBAKit
 @testable import OBAKitCore
 
 // swiftlint:disable force_try
 
-/// Tests for `SurveyViewModel`. Covers in-memory state mutation
-/// (`updateAnswer`, `toggleCheckbox`), validation, `cancel()` reschedule,
-/// and the submission-result publisher contract.
+/// Tests for `SurveyViewModel`. Covers answer state (`updateAnswer`,
+/// `toggleCheckbox`, and what the form's rows read back), validation, `cancel()`
+/// reschedule, the submission-result publisher contract, and `isSubmitting`.
 ///
-/// Network happy-path is not exercised here: `SurveyService` is `final`, so
-/// we use a real `SurveyService(apiService: nil)`. Any code path that reaches
-/// the network throws — which lets us positively assert that validation
-/// *passed* (we observe `.network`, not `.validationFailed`).
+/// `SurveyService` is `final`, so most tests use a real
+/// `SurveyService(apiService: nil)`: any path that reaches the network fails
+/// with `.submissionFailed`, which shows validation *passed*. The submit tests
+/// use `buildLiveSurveyService`, whose mock answers the hero and follow-up calls.
 @Suite(.serialized)
 final class SurveyViewModelTests: OBATestCase {
 
@@ -338,6 +340,57 @@ final class SurveyViewModelTests: OBATestCase {
         #expect(vm.storedAnswer(for: question) == nil)
     }
 
+    // MARK: - Form state
+
+    /// The form's rows read their state from the view model, so it keeps each text
+    /// question's typed text, blank or not, and which boxes are checked.
+    @Test @MainActor
+    func `Typed text is kept per question even when blank, and checked boxes are reported`() {
+        let textQuestion = Self.makeQuestion(id: 1, position: 1, type: .text)
+        let otherText = Self.makeQuestion(id: 3, position: 3, type: .text)
+        let boxes = Self.makeQuestion(id: 2, position: 2, type: .checkbox, options: ["A", "B"])
+        let vm = SurveyViewModel(survey: Self.makeSurvey(questions: [textQuestion, boxes, otherText]), surveyService: surveyService)
+        #expect(vm.text(for: textQuestion).isEmpty)
+        #expect(!vm.isChecked("A", for: boxes))
+
+        vm.updateAnswer(for: textQuestion, answer: "  ")
+        #expect(vm.text(for: textQuestion) == "  ")
+        #expect(vm.storedAnswer(for: textQuestion) == nil)
+
+        vm.updateAnswer(for: textQuestion, answer: "Yes")
+        #expect(vm.text(for: textQuestion) == "Yes")
+        #expect(vm.storedAnswer(for: textQuestion) == "Yes")
+        #expect(vm.text(for: otherText).isEmpty)
+
+        vm.toggleCheckbox(option: "B", selected: true, for: boxes)
+        #expect(vm.isChecked("B", for: boxes))
+        #expect(!vm.isChecked("A", for: boxes))
+
+        vm.toggleCheckbox(option: "B", selected: false, for: boxes)
+        #expect(!vm.isChecked("B", for: boxes))
+    }
+
+    /// The rows keep no state of their own, so they redraw only if answer
+    /// changes reach observers.
+    @Test @MainActor
+    func `Answer changes reach observers of the form state`() {
+        let textQuestion = Self.makeQuestion(id: 1, position: 1, type: .text)
+        let boxes = Self.makeQuestion(id: 2, position: 2, type: .checkbox, options: ["A", "B"])
+        let vm = SurveyViewModel(survey: Self.makeSurvey(questions: [textQuestion, boxes]), surveyService: surveyService)
+
+        func changes(after change: () -> Void, reading read: @escaping () -> Void) -> Int {
+            let count = OSAllocatedUnfairLock(initialState: 0)
+            withObservationTracking(read) {
+                count.withLock { $0 += 1 }
+            }
+            change()
+            return count.withLock { $0 }
+        }
+
+        #expect(changes(after: { vm.updateAnswer(for: textQuestion, answer: "Yes") }, reading: { _ = vm.text(for: textQuestion) }) == 1)
+        #expect(changes(after: { vm.toggleCheckbox(option: "A", selected: true, for: boxes) }, reading: { _ = vm.isChecked("A", for: boxes) }) == 1)
+    }
+
     // MARK: - submissionResult publisher
 
     /// `submissionResult` emits one event per `submit()` invocation. Two submits → two events.
@@ -507,9 +560,10 @@ final class SurveyViewModelTests: OBATestCase {
 
     /// Builds a real `SurveyService` whose `apiService` returns the canned
     /// submission response for every call. The provided counter is incremented
-    /// per call so the test can verify which legs fired.
+    /// per call so the test can verify which legs fired. `wrapLoader` can put
+    /// another loader, such as a `GatedDataLoader`, in front of the mock.
     @MainActor
-    private func buildLiveSurveyService(counter: HitCounter) -> SurveyService {
+    private func buildLiveSurveyService(counter: HitCounter, wrapLoader: (MockDataLoader) -> URLDataLoader = { $0 }) -> SurveyService {
         let mockLoader = MockDataLoader(testName: name)
         let data = try! Data(contentsOf: Bundle(for: SurveyViewModelTests.self)
             .url(forResource: "survey_submission_response", withExtension: "json")!)
@@ -553,7 +607,7 @@ final class SurveyViewModelTests: OBATestCase {
             regionIdentifier: 1,
             surveyBaseURL: URL(string: "https://onebusaway.co")!
         )
-        let apiService = RESTAPIService(config, dataLoader: mockLoader)
+        let apiService = RESTAPIService(config, dataLoader: wrapLoader(mockLoader))
         return SurveyService(apiService: apiService, userDataStore: dataStore)
     }
 
@@ -723,26 +777,33 @@ final class SurveyViewModelTests: OBATestCase {
         #expect(questionIDs == [follow.id])
     }
 
-    /// `isSubmitting` toggles around a submit: false before, true while in-flight,
-    /// false again after. Snapshot the published values via a sink so we capture the
-    /// transient `true` rather than only observing the post-completion state.
-    @Test @MainActor
-    func `Is submitting toggles around submit`() async {
+    /// `isSubmitting` is false before a submit, true while it's in flight, and
+    /// false once it succeeds. The hero POST is held at a gate so the in-flight
+    /// state can be read.
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func `Is submitting holds while a submit is in flight`() async throws {
         let counter = HitCounter()
-        let liveService = buildLiveSurveyService(counter: counter)
+        var heroGate: GatedDataLoader?
+        let liveService = buildLiveSurveyService(counter: counter) { loader in
+            let gate = GatedDataLoader(loader, gating: { $0.httpMethod == "POST" })
+            heroGate = gate
+            return gate
+        }
+        let gate = try #require(heroGate)
         let hero = Self.makeQuestion(id: 1, position: 1, type: .text)
         let vm = SurveyViewModel(survey: Self.makeSurvey(questions: [hero]), surveyService: liveService)
         vm.updateAnswer(for: hero, answer: "yes")
-
-        var observed: [Bool] = []
-        let cancellable = vm.$isSubmitting.sink { observed.append($0) }
-        defer { cancellable.cancel() }
-
-        await vm.submit()
-
-        // Initial false + true on enter + false on exit.
-        #expect(observed == [false, true, false])
         #expect(!vm.isSubmitting)
+
+        let submit = Task { await vm.submit() }
+        await gate.waitForRequest()
+        #expect(vm.isSubmitting)
+
+        gate.releaseRequest()
+        await submit.value
+
+        #expect(!vm.isSubmitting)
+        #expect(counter.posts == 1)
     }
 
     /// Concurrent `submit()` calls: the in-flight guard prevents the second from
