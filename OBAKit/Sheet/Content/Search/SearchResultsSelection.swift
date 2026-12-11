@@ -36,7 +36,8 @@ final class SearchResultsSelection: ObservableObject {
     }
 
     /// Unwinds back to home and opens `result` — the SwiftUI equivalent of the UIKit
-    /// path's `exitSearchMode()`.
+    /// path's `exitSearchMode()`. A vehicle without a trip is the exception: it opens
+    /// nothing and explains itself in an alert, so the results sheet stays up to show it.
     ///
     /// Resolution comes first so the results sheet stays up while the request runs: a
     /// failure leaves the user on their results rather than dropping them on home, and
