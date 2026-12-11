@@ -43,10 +43,13 @@ final class WidgetDataProvider {
         themeColors: ThemeColors.shared
     )
 
-    /// Favorited bookmarks in `region`, in stored order.
+    /// Favorited bookmarks in `region`, in the Bookmarks tab's group order: the
+    /// groups by `sortOrder`, then the ungrouped ones, each by `sortOrder`.
     private func bookmarks(in region: Region) -> [Bookmark] {
-        UserDefaultsStore(userDefaults: userDefaults).favoritedBookmarks
-            .filter { $0.regionIdentifier == region.regionIdentifier }
+        let store = UserDefaultsStore(userDefaults: userDefaults)
+        let groups = store.bookmarkGroups.map(Optional.some) + [nil]
+        return groups.flatMap { store.bookmarksInGroup($0) }
+            .filter { $0.isFavorite && $0.regionIdentifier == region.regionIdentifier }
     }
 
     /// Total favorited bookmarks in the currently resolved region.
