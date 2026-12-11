@@ -293,7 +293,7 @@ final class TripFocusMapDisplayModel: ObservableObject {
 
     /// Where the estimate puts the vehicle, or where the feed does without one.
     private static func vehicle(_ content: TripMapFocus.Content, estimate: VehicleEstimate?) -> TripVehicle? {
-        guard let status = content.vehicle, let coordinate = estimate?.coordinate ?? content.vehicleCoordinate else { return nil }
+        guard let status = content.vehicle, let coordinate = content.vehicleCoordinate(estimate: estimate) else { return nil }
         return TripVehicle(
             coordinate: coordinate,
             routeType: content.routeType,

@@ -236,7 +236,7 @@ final class TripFocusMapLayer: NSObject, MapLayer {
     }
 
     private func drawVehicle(_ content: TripMapFocus.Content) {
-        guard let status = content.vehicle, let coord = content.vehicleCoordinate else {
+        guard let status = content.vehicle, let coord = content.vehicleCoordinate(estimate: estimate) else {
             removeVehicle()
             return
         }
@@ -249,7 +249,7 @@ final class TripFocusMapLayer: NSObject, MapLayer {
             existing.tripStatus = status
             existing.coordinate = from
             // An estimate moves the marker itself; the reported fix is older.
-            if estimate == nil {
+            if estimate == nil || estimate?.coordinate.isNullIsland == true {
                 VehicleCoordinateUpdate.apply(from: from, to: coord, on: existing)
             }
             if let view = mapView.view(for: existing) as? PulsingVehicleAnnotationView {
@@ -262,7 +262,7 @@ final class TripFocusMapLayer: NSObject, MapLayer {
 
         removeVehicle()
         let annotation = VehicleAnnotation(tripStatus: status)
-        if let estimate { annotation.coordinate = estimate.coordinate }
+        annotation.coordinate = coord
         vehicleAnnotation = annotation
         mapView.addAnnotation(annotation)
     }
@@ -274,7 +274,7 @@ final class TripFocusMapLayer: NSObject, MapLayer {
 
         if let vehicleAnnotation {
             let view = mapView.view(for: vehicleAnnotation) as? PulsingVehicleAnnotationView
-            if let estimate {
+            if let estimate, !estimate.coordinate.isNullIsland {
                 VehicleCoordinateUpdate.follow(
                     vehicleAnnotation, to: estimate.coordinate, snap: estimate.shouldSnap,
                     duration: VehicleEstimationDriver.glideDuration(for: estimate), in: mapView
@@ -284,7 +284,11 @@ final class TripFocusMapLayer: NSObject, MapLayer {
                 VehicleCoordinateUpdate.apply(from: vehicleAnnotation.coordinate, to: coordinate, on: vehicleAnnotation)
                 if let status = content.vehicle { view?.applyTripStatus(status) }
                 view?.applyEstimate(nil)
+            } else {
+                removeVehicle()
             }
+        } else if let content = focus?.content, content.vehicleCoordinate(estimate: estimate) != nil {
+            drawVehicle(content)
         }
 
         if (estimate != nil) != wasEstimating { drawReportedPositions(focus?.content) }

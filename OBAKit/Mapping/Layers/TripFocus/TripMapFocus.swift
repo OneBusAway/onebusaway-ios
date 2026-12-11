@@ -110,6 +110,17 @@ extension TripMapFocus.Content {
         return vehicle.coordinate
     }
 
+    /// The vehicle's display coordinate — preferring a valid `estimate` over the
+    /// feed's `vehicleCoordinate` — or `nil` when no trip vehicle or valid
+    /// coordinate exists.
+    func vehicleCoordinate(estimate: VehicleEstimate?) -> CLLocationCoordinate2D? {
+        guard vehicle != nil else { return nil }
+        if let coordinate = estimate?.coordinate, !coordinate.isNullIsland {
+            return coordinate
+        }
+        return vehicleCoordinate
+    }
+
     /// Frames the bus and the rider together, which is the comparison the page
     /// exists to support, plus the path between them where that fits. Falls back
     /// to the part of the trip still ahead when no vehicle position has been
@@ -126,10 +137,8 @@ extension TripMapFocus.Content {
         userLocation: CLLocationCoordinate2D?,
         estimate: VehicleEstimate? = nil
     ) -> MKMapRect? {
-        let estimatedCoordinate = estimate.flatMap { $0.coordinate.isNullIsland ? nil : $0.coordinate }
-        let vehiclePosition = vehicle != nil ? (estimatedCoordinate ?? vehicleCoordinate) : nil
         if let rect = TripCameraFraming.rect(
-            vehicle: vehiclePosition,
+            vehicle: vehicleCoordinate(estimate: estimate),
             userLocation: userLocation,
             corridor: TripCameraFraming.corridor(ahead: split.ahead, userLocation: userLocation)
         ) {

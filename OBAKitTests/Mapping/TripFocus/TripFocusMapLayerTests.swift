@@ -463,5 +463,29 @@ final class TripFocusMapLayerTests {
         #expect(view.alpha == VehicleMarkerStaleness.frozenAlpha)
         #expect(view.delayBetweenPulseCycles == .infinity)
     }
+
+    @Test func `An estimate renders and clears the vehicle marker when the feed has no coordinate`() throws {
+        let status = try TripMapFocusFixture.vehicleWithoutLocation()
+        #expect(status.coordinate.isNullIsland)
+
+        let focus = TripMapFocus()
+        focus.apply(TripMapFocusFixture.content(shape: shape(), progress: 0.2, vehicle: status))
+        focus.applyVehicleEstimate(TripMapFocusFixture.estimate(at: alongShape, progress: 0.6))
+
+        layer = TripFocusMapLayer(mapView: mapView)
+        layer.begin(focus: focus)
+
+        let marker = try #require(vehicleAnnotations.first)
+        #expect(marker.coordinate.latitude == alongShape.latitude)
+        #expect(marker.coordinate.longitude == alongShape.longitude)
+        #expect(mapView.visibleMapRect.contains(MKMapPoint(alongShape)))
+
+        focus.applyVehicleEstimate(nil)
+        #expect(vehicleAnnotations.isEmpty)
+
+        focus.applyVehicleEstimate(TripMapFocusFixture.estimate(at: alongShape, progress: 0.65))
+        let restored = try #require(vehicleAnnotations.first)
+        #expect(restored.coordinate.longitude == alongShape.longitude)
+    }
 }
 
