@@ -1317,6 +1317,11 @@ class MapViewController: UIViewController,
     var loadingIndicatorTimer: Timer?
 
     public func mapRegionManagerDataLoadingStarted(_ manager: MapRegionManager) {
+        // Overlapping loads would otherwise orphan an earlier timer, which
+        // could show the spinner after all loads have finished.
+        loadingIndicatorTimer?.invalidate()
+        loadingIndicatorTimer = nil
+
         // If loading takes more than a second, show the activity indicator.
         loadingIndicatorTimer = Timer.scheduledMainActorTimer(withTimeInterval: 1, repeats: false) { [weak self] in
             guard let self = self else { return }
