@@ -255,9 +255,11 @@ class VehiclesViewModel: NSObject, ObservableObject, RegionsServiceDelegate {
     func regionsService(_ service: RegionsService, updatedRegion region: Region) {
         // The previous region's agency IDs are stale the moment the region
         // changes; a bulk toggle before the next fetch completes would act on
-        // them. Clear them now and refetch for the new region.
+        // them. Its vehicles are too: if the refetch fails they would stay on
+        // the map. Clear them now and refetch for the new region.
         allAgencyIDs = []
         feedStatuses = []
+        vehicles = []
         scheduleFilterRefresh()
     }
 

@@ -69,9 +69,17 @@ final class VehiclesViewModelTests: OBATestCase {
         return Application(config: config)
     }
 
-    private func stubVehicleFeeds(on dataLoader: MockDataLoader) throws {
+    /// With `withVehicle`, every agency's feed reports one vehicle in Seattle.
+    private func stubVehicleFeeds(on dataLoader: MockDataLoader, withVehicle: Bool = false) throws {
         var message = TransitRealtime_FeedMessage()
         message.header.gtfsRealtimeVersion = "2.0"
+        if withVehicle {
+            var entity = TransitRealtime_FeedEntity()
+            entity.id = "vehicle_1"
+            entity.vehicle.position.latitude = 47.6062
+            entity.vehicle.position.longitude = -122.3321
+            message.entity = [entity]
+        }
         let feedData = try message.serializedData()
         dataLoader.mock(data: feedData, contentType: "application/x-protobuf") { request in
             request.url?.path.contains("vehicle-positions-for-agency/") ?? false
@@ -352,6 +360,24 @@ final class VehiclesViewModelTests: OBATestCase {
         #expect(viewModel.feedStatuses.isEmpty)
         #expect(!viewModel.hasLoadedAgencies)
         #expect(app.userDataStore.disabledVehicleFeedAgencyIDs == disabledBefore)
+    }
+
+    @Test @MainActor
+    func `Region change clears the previous region's vehicles`() async throws {
+        let dataLoader = MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+        try stubVehicleFeeds(on: dataLoader, withVehicle: true)
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = VehiclesViewModel(application: app)
+
+        await viewModel.fetchVehicles()
+        #expect(!viewModel.vehicles.isEmpty)
+
+        app.regionsService.currentRegion = Fixtures.tampaRegion
+        #expect(viewModel.vehicles.isEmpty)
+
+        // The Tampa refetch fails here; the Puget Sound markers must not come back.
+        await poll(until: { viewModel.error != nil }, "region-change refetch never settled")
+        #expect(viewModel.vehicles.isEmpty)
     }
 
     @Test @MainActor
