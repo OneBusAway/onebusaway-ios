@@ -9,6 +9,7 @@
 
 import Foundation
 import Testing
+import UIKit
 @testable import OBAKit
 
 /// Regression tests for the `BulletinOverlayWindow` handler-management fix from
@@ -127,5 +128,22 @@ final class BulletinOverlayWindowTests {
         // Restored to the caller's handler, so a direct call reaches it.
         page.dismissalHandler?(page)
         #expect(callCount == 6)
+    }
+
+    /// A scene that disconnects with a bulletin up never fires the dismissal
+    /// handler. The overlay tears down anyway, so the next presentation finds
+    /// it free. A plain object stands in for the `UIWindowScene`.
+    @Test func `A disconnected scene tears the overlay down`() {
+        let page = BLTNPageItem(title: "Test")
+        let scene = NSObject()
+        overlay.swapDismissalHandler(on: page)
+        overlay.observeDisconnect(of: scene)
+
+        // Another scene disconnecting leaves this presentation alone.
+        NotificationCenter.default.post(name: UIScene.didDisconnectNotification, object: NSObject())
+        #expect(page.dismissalHandler != nil)
+
+        NotificationCenter.default.post(name: UIScene.didDisconnectNotification, object: scene)
+        #expect(page.dismissalHandler == nil)
     }
 }
