@@ -207,6 +207,15 @@ final class OnDemandGeometryTests {
         #expect(OnDemandGeometry.compassDirection(bearingDegrees: 450) == .east)
     }
 
+    @Test func `Nonfinite bearings do not trap`() {
+        // `Int(Double.nan)`, `Int(Double.infinity)`, and huge out-of-range
+        // conversions trap; a nonfinite bearing names no compass point.
+        #expect(OnDemandGeometry.compassDirection(bearingDegrees: .nan) == .north)
+        #expect(OnDemandGeometry.compassDirection(bearingDegrees: .infinity) == .north)
+        #expect(OnDemandGeometry.compassDirection(bearingDegrees: -.infinity) == .north)
+        #expect(OnDemandGeometry.compassDirection(bearingDegrees: .greatestFiniteMagnitude) == .north)
+    }
+
     @Test func `Bearing is measured clockwise from north`() {
         expectClose(OnDemandGeometry.bearingDegrees(from: point(0, 0), to: point(0.01, 0)), 0, within: 1e-6)
         expectClose(OnDemandGeometry.bearingDegrees(from: point(0, 0), to: point(0, 0.01)), 90, within: 1e-6)
