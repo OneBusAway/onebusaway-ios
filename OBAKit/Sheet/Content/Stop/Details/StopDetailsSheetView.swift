@@ -254,7 +254,7 @@ struct StopDetailsSheetView: View {
                 content: content,
                 walkMinutes: viewModel.walkTime?.walkMinutes,
                 pastCollapsed: pastCollapsed,
-                arrivalDepartureFilter: viewModel.arrivalDepartureFilter,
+                arrivalDepartureFilter: StopPageContent.appliedDepartureFilter(for: viewModel),
                 isListFiltered: viewModel.isListFiltered,
                 formatters: formatters
             )

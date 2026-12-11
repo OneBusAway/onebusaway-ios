@@ -265,7 +265,7 @@ struct StopPageView: View {
             content: content,
             walkMinutes: walkTime?.walkMinutes,
             pastCollapsed: pastCollapsed,
-            arrivalDepartureFilter: viewModel.arrivalDepartureFilter,
+            arrivalDepartureFilter: StopPageContent.appliedDepartureFilter(for: viewModel),
             isListFiltered: viewModel.isListFiltered,
             formatters: formatters
         )
