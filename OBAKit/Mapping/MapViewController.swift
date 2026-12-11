@@ -259,6 +259,12 @@ class MapViewController: UIViewController,
         // chased by an alert from a screen they've left.
         cancelScheduledFeedbackPrompt()
 
+        // A launch route still loading would be drawn behind wherever the rider
+        // went. One not claimed yet, still waiting for a region, can show later.
+        if application.launchRouteGate.isClaimed {
+            application.launchRouteGate.suppress()
+        }
+
         mapLayersTipPresenter.stop()
     }
 
