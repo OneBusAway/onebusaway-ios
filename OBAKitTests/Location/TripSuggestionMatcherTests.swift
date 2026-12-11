@@ -196,11 +196,11 @@ struct TripSuggestionMatcherTests {
     }
 
     @Test func `confirmedDistance ignores earlier travel if distance is below minimum travel threshold`() {
-        // Vehicle moved only 5m (< minimumTravelForBearing 25m) with travel direction 90° away from rider
+        // Vehicle moved only 5m (< minimumTravelForBearing 25m), due south, 180° from the northbound rider
         let earlier = VehicleSighting(coordinate: point(10, bearing: 180), fixTime: now.addingTimeInterval(-20), heading: 0)
         let later = VehicleSighting(coordinate: point(15, bearing: 180), fixTime: now, heading: 0)
 
-        // Despite perpendicular travel, since travel distance < 25m, the bearing check is bypassed
+        // Despite travel opposite the rider's heading, since travel distance < 25m, the bearing check is bypassed
         #expect(TripSuggestionMatcher.confirmedDistance(of: later, earlier: earlier, rider: rider()) != nil)
     }
 }
