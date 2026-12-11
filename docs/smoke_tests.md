@@ -32,7 +32,7 @@ Both scripts pick the most appropriate simulator on the newest installed runtime
 ### Named Simulator Override
 Target a device by name (exact or case-insensitive substring):
 ```bash
-scripts/resolve_simulator_udid --name "iPhone 18 Pro"
+scripts/resolve_simulator_udid --name "<device name>"
 scripts/resolve_watch_simulator_udid --name "Apple Watch Ultra 2"
 ```
 
@@ -72,7 +72,7 @@ scripts/app_smoke_test DerivedData
 scripts/app_smoke_test --skip-build
 
 # Override target simulator by name or UDID
-scripts/app_smoke_test --name "iPhone 18 Pro"
+scripts/app_smoke_test --name "<device name>"
 scripts/app_smoke_test --udid "6F86FE65-A734-42C1-BF22-245618CCB265"
 
 # iPad, and the iOS 18 deployment target; build once, then reuse it on another device
@@ -130,7 +130,7 @@ scripts/ui_smoke_test --only-testing OBAKitUITests/MainFlowUITests/test_appLaunc
 scripts/ui_smoke_test --all
 
 # Override timeout (seconds) or target simulator
-scripts/ui_smoke_test --timeout 300 --name "iPhone 18 Pro"
+scripts/ui_smoke_test --timeout 300 --name "<device name>"
 
 # Customize or disable automatic failure screenshot capture
 scripts/ui_smoke_test --screenshot-dir ./artifacts/smoke_screenshots
