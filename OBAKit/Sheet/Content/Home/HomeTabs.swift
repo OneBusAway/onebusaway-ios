@@ -96,6 +96,15 @@ enum HomeTabs {
         isOnScreen && !isCovered && !isCollapsed
     }
 
+    /// Whether the search field may show its trip-planner tip: only where the
+    /// region plans trips, on the Home tab, and while no stacked sheet covers
+    /// the home sheet. A covered home sheet is still in the hierarchy, so the
+    /// tip's popover would otherwise open over the stop or trip sheet on top,
+    /// pointing at a field the rider can't see.
+    static func showsTripPlannerTip(offersTripPlanning: Bool, visibleTab: HomeTab, isCovered: Bool) -> Bool {
+        offersTripPlanning && visibleTab == .home && !isCovered
+    }
+
     /// Under the search field, over the tab bar.
     nonisolated static let searchRowBottomPadding: CGFloat = 4
 
