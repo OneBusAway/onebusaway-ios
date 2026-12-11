@@ -147,6 +147,7 @@ class SurveyCell: OBAListViewCell {
         field.placeholder = OBALoc("survey_vc.text_placeholder", value: "Enter your answer...", comment: "Placeholder for text answer field")
         field.returnKeyType = .done
         field.addTarget(self, action: #selector(answerTextChanged(_:)), for: .editingChanged)
+        field.addTarget(self, action: #selector(answerTextDidEndOnExit(_:)), for: .editingDidEndOnExit)
         return field
     }()
 
@@ -487,6 +488,10 @@ class SurveyCell: OBAListViewCell {
         currentSelection = sender.text ?? ""
         viewModel?.onSelectionChanged(currentSelection)
         updateNextButtonState()
+    }
+
+    @objc private func answerTextDidEndOnExit(_ sender: UITextField) {
+        sender.resignFirstResponder()
     }
 
     private func updateNextButtonState() {

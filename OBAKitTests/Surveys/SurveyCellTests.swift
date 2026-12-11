@@ -110,6 +110,7 @@ struct SurveyCellTests {
         #expect(answerField != nil)
         #expect(answerFields.count == 1)
         #expect(!(cell.optionsStack.isHidden))
+        #expect(answerField?.actions(forTarget: cell, forControlEvent: .editingDidEndOnExit)?.isEmpty == false)
 
         answerField?.text = "Buses were late"
         answerField?.sendActions(for: .editingChanged)
