@@ -190,13 +190,15 @@ final class EditBookmarkViewModel {
 
     // MARK: - Groups
 
-    /// Creates a group named `name`, appended after the existing ones, and
-    /// offers it in the picker. Blank names are ignored.
+    /// Creates a group named `name`, appended after the existing ones, offers it
+    /// in the picker, and checks it. Blank names are ignored.
     func addGroup(named name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
-        application.userDataStore.upsert(bookmarkGroup: BookmarkGroup(name: name, sortOrder: Int.max))
+        let group = BookmarkGroup(name: name, sortOrder: Int.max)
+        application.userDataStore.upsert(bookmarkGroup: group)
         groups = application.userDataStore.bookmarkGroups
+        selectedGroupID = group.id
     }
 
     // MARK: - Save

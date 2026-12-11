@@ -150,6 +150,21 @@ final class EditBookmarkViewModelTests: OBATestCase {
     }
 
     @Test @MainActor
+    func `Add group checks the new group`() throws {
+        let stop = try makeStop()
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let vm = EditBookmarkViewModel(application: app, source: .stop(stop), bookmark: nil)
+
+        vm.addGroup(named: "Home")
+        let home = try #require(vm.groups.first { $0.name == "Home" })
+        #expect(vm.selectedGroupID == home.id)
+
+        // A blank name adds nothing, so the selection stays put.
+        vm.addGroup(named: "   ")
+        #expect(vm.selectedGroupID == home.id)
+    }
+
+    @Test @MainActor
     func `Persist existing in the same group keeps the bookmark's position`() throws {
         let stop = try makeStop()
         let app = createApplication(dataLoader: MockDataLoader(testName: name))
