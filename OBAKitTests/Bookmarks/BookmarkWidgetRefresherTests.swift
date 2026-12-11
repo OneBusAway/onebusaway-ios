@@ -132,7 +132,7 @@ final class BookmarkWidgetRefresherTests: OBATestCase {
         withExtendedLifetime(refresher) {}
     }
 
-    /// Deleting a group with multiple bookmarks migrates all of them atomically
+    /// Deleting a group with multiple bookmarks migrates all of them in one write
     /// and triggers exactly ONE widget reload.
     @Test @MainActor func `Deleting a populated group reloads the widget exactly once`() async throws {
         let dataLoader = MockDataLoader(testName: name)

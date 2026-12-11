@@ -525,7 +525,7 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
     public static let showRegionTimeZoneKey = "showRegionTimeZone"
 
     #if DEBUG
-    /// Hook for unit tests to simulate persistence failure and verify rollback/atomic guarantees.
+    /// Hook for unit tests to simulate persistence failure and verify that the write rolls back.
     public var simulatedPersistenceError: Error?
     /// Optional key filter for `simulatedPersistenceError`. When `nil`, every encoded key fails;
     /// when non-nil, only writes for that key throw so tests can exercise multi-key rollback.
@@ -917,6 +917,9 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
         let oldGroupID = bookmark.groupID
         let newGroupID = group?.id
         let groupUpdate = groupUpdateForAdd(group)
+        // Decode once, mutate in memory, encode once. The previous loop called
+        // `bookmarks` get/set (full plist round-trip) per row, which froze the
+        // UI for several seconds with a dozen bookmarks. See #548.
         let allExisting = bookmarks
 
         if groupUpdate == nil && isNoOpBookmarkAdd(bookmark, newGroupID: newGroupID, index: index, allExisting: allExisting) {
@@ -974,6 +977,10 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
             return
         }
 
+        // Keep the caller's instance in step. `bookmarks`' getter decodes fresh
+        // objects, so the one the caller is holding is a different instance than
+        // the one just written — without this its `isPinned` would still read
+        // stale to whoever kept a reference.
         bookmark.isPinned = isPinned
         NotificationCenter.default.post(name: .bookmarksDidChange, object: self)
     }
