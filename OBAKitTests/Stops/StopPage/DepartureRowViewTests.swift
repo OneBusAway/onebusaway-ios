@@ -138,12 +138,20 @@ final class DepartureRowViewTests: OBATestCase {
     @Test func `DepartureRowView respects reducedColors and compactMode user defaults`() throws {
         let departure = try makeDeparture()
         let normalHost = hostRow(departure: departure)
+        let normalWindow = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 300))
+        normalWindow.rootViewController = normalHost
+        normalWindow.makeKeyAndVisible()
+        normalHost.view.layoutIfNeeded()
         let normalFitted = normalHost.sizeThatFits(in: CGSize(width: 390, height: 300))
 
         userDefaults.set(true, forKey: UserDefaultsStore.stopUIReducedColorsKey)
         userDefaults.set(true, forKey: UserDefaultsStore.stopTripCompactModeKey)
 
         let compactHost = hostRow(departure: departure)
+        let compactWindow = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 300))
+        compactWindow.rootViewController = compactHost
+        compactWindow.makeKeyAndVisible()
+        compactHost.view.layoutIfNeeded()
         let compactFitted = compactHost.sizeThatFits(in: CGSize(width: 390, height: 300))
         #expect(compactFitted.height < normalFitted.height)
     }
