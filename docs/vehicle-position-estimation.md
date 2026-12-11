@@ -275,7 +275,9 @@ for each stopTime: s_stop = clamp(k × stopTime.distanceAlongTrip, 0, L)
 ```
 candidates = every segment whose perpendicular distance to fix ≤ maxProjectionMeters
 if candidates empty → reject fix (.offShape) — see edge cases
-hint = track.displayedS ?? (k × fix.serverDistanceAlongTrip) ?? nil
+hint = previousFix.s ?? (k × fix.serverDistanceAlongTrip) ?? nil
+// not track.displayedS: the marker runs ahead of each new fix by about the
+//   fix's age, past maxBackwardJumpMeters, which rules out the leg the vehicle is on
 choose candidate minimizing |s − hint| if hint, else minimizing offset
 // tie-break within 1 m of offset → smaller |s − hint|
 // reject if hint exists and s < hint − maxBackwardJumpMeters and another candidate
