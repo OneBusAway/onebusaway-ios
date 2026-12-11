@@ -56,8 +56,8 @@ class RegionMismatchBulletin: NSObject {
 
             if let onShowSelectedRegionOnMap {
                 onShowSelectedRegionOnMap()
-            } else {
-                self.application.mapRegionManager.mapView.visibleMapRect = currentRegion.serviceRect
+            } else if let serviceRect = LaunchMapCamera.validServiceRect(for: currentRegion) {
+                self.application.mapRegionManager.mapView.visibleMapRect = serviceRect
             }
             self.bulletinManager.dismissBulletin()
         }

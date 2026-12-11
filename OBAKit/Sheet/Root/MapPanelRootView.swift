@@ -388,7 +388,7 @@ struct MapPanelRootView: View {
         // Frame the selected region unless GPS is already inside it.
         // `.userLocation` follows the device, which is what opened Taipei
         // over Puget Sound (#615).
-        let fallback: MapCameraPosition = application.currentRegion.map { .rect($0.serviceRect) } ?? .automatic
+        let fallback: MapCameraPosition = LaunchMapCamera.validServiceRect(for: application.currentRegion).map { .rect($0) } ?? .automatic
         let initialPosition: MapCameraPosition
         if let selected = application.currentRegion {
             switch LaunchMapCamera.target(
@@ -598,9 +598,10 @@ struct MapPanelRootView: View {
         .onChange(of: mismatchCamera.showSelectedServiceRect) { _, flag in
             guard flag else { return }
             mismatchCamera.showSelectedServiceRect = false
-            guard let selected = application.currentRegion else { return }
-            cameraPosition = .rect(selected.serviceRect)
-            viewportRecorder.record(selected.serviceRect)
+            guard let selected = application.currentRegion,
+                  let serviceRect = LaunchMapCamera.validServiceRect(for: selected) else { return }
+            cameraPosition = .rect(serviceRect)
+            viewportRecorder.record(serviceRect)
         }
         .onChange(of: mapSelection) {
             guard let selection = mapSelection else { return }

@@ -269,4 +269,104 @@ final class SearchManagerTests: OBATestCase {
             _ = try await manager.fetchResults(for: SearchRequest(query: "999999", type: .stopNumber))
         }
     }
+
+    // MARK: - Empty region bounds fallback
+
+    private func makeEmptyBoundsRegion() throws -> Region {
+        try Fixtures.dictionaryToModel(type: Region.self, dictionary: [
+            "regionName": "Empty Bounds",
+            "id": 999,
+            "obaBaseUrl": Fixtures.pugetSoundRegion.OBABaseURL.absoluteString,
+            "siriBaseUrl": "",
+            "bounds": [] as [[String: Double]],
+            "language": "en_US",
+            "contactEmail": "test@example.com",
+            "supportsObaDiscoveryApis": true,
+            "supportsObaRealtimeApis": true,
+            "supportsSiriRealtimeApis": false,
+            "supportsEmbeddedSocial": false,
+            "supportsOtpBikeshare": false,
+            "active": true,
+            "experimental": false,
+            "obaVersionInfo": "2.4.0|2|4|0"
+        ])
+    }
+
+    @Test @MainActor
+    func `Stop number search falls back to lastVisibleMapRect when region serviceRect is null`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let capturedRequest = SendableBox<URLRequest?>(nil)
+        let data = Fixtures.loadData(file: "stops_for_location_seattle.json")
+        dataLoader.mock(data: data) { request in
+            if request.url?.path.contains("/api/where/stops-for-location.json") ?? false {
+                capturedRequest.value = request
+                return true
+            }
+            return false
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let emptyRegion = try makeEmptyBoundsRegion()
+        try await application.regionsService.add(customRegion: emptyRegion)
+        application.regionsService.currentRegion = emptyRegion
+        try #require(application.currentRegion?.serviceRect.isNull == true)
+
+        let viewport = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321),
+            latitudinalMeters: 2_000,
+            longitudinalMeters: 2_000
+        )
+        application.mapRegionManager.lastVisibleMapRect = MKMapRect(viewport)
+
+        let manager = SearchManager(application: application)
+        _ = try #require(await manager.fetchResults(for: SearchRequest(query: "1000", type: .stopNumber)))
+
+        let url = try #require(capturedRequest.value?.url)
+        let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        let items = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        let lat = try #require(items["lat"].flatMap(Double.init))
+        let lon = try #require(items["lon"].flatMap(Double.init))
+        let latSpan = try #require(items["latSpan"].flatMap(Double.init))
+        let lonSpan = try #require(items["lonSpan"].flatMap(Double.init))
+
+        #expect(lat.isFinite && abs(lat - 47.6062) < 0.05)
+        #expect(lon.isFinite && abs(lon - (-122.3321)) < 0.05)
+        #expect(latSpan.isFinite && latSpan > 0 && latSpan < 1.0)
+        #expect(lonSpan.isFinite && lonSpan > 0 && lonSpan < 1.0)
+    }
+
+    @Test @MainActor
+    func `Stop number search skips null network request and uses cache when region and viewport lack bounds`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let didRequestStops = SendableBox(false)
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
+            if request.url?.path.contains("/api/where/stops-for-location.json") ?? false {
+                didRequestStops.value = true
+                return true
+            }
+            return false
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let emptyRegion = try makeEmptyBoundsRegion()
+        try await application.regionsService.add(customRegion: emptyRegion)
+        application.regionsService.currentRegion = emptyRegion
+        application.mapRegionManager.lastVisibleMapRect = nil
+        try #require(application.currentRegion?.serviceRect.isNull == true)
+        try #require(application.mapRegionManager.lastVisibleMapRect == nil)
+
+        let cachedStop = try makeStop(id: "999_123", code: "ab123", name: "Cached Stop")
+        application.stopCacheRepository?.saveStops([cachedStop], regionId: emptyRegion.regionIdentifier)
+
+        let manager = SearchManager(application: application)
+        let response = try #require(await manager.fetchResults(for: SearchRequest(query: "AB123", type: .stopNumber)))
+
+        #expect(!didRequestStops.value)
+        let stops = response.results.compactMap { $0 as? Stop }
+        #expect(stops.map(\.id) == [cachedStop.id])
+
+        // Address search likewise degrades cleanly to nil rather than querying MKCoordinateRegion(.null).
+        let addressResponse = try await manager.fetchResults(for: SearchRequest(query: "Pike", type: .address))
+        #expect(addressResponse == nil)
+    }
 }

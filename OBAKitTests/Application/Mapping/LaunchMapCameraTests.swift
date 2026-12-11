@@ -251,4 +251,73 @@ struct LaunchMapCameraTests {
         let rect = LaunchMapCamera.regionChangeTarget(region: pugetSound, userLocation: malformedLocation)
         #expect(rect.map { MKMapRectEqualToRect($0, pugetSound.serviceRect) } == true)
     }
+
+    // MARK: - Nil-on-Invalid & Fallback Helpers
+
+    private func makeEmptyBoundsRegion() throws -> Region {
+        try Fixtures.dictionaryToModel(type: Region.self, dictionary: [
+            "regionName": "Empty Bounds",
+            "id": 999,
+            "obaBaseUrl": "https://example.com/api/",
+            "siriBaseUrl": "",
+            "bounds": [] as [[String: Double]],
+            "language": "en_US",
+            "contactEmail": "test@example.com",
+            "supportsObaDiscoveryApis": true,
+            "supportsObaRealtimeApis": true,
+            "supportsSiriRealtimeApis": false,
+            "supportsEmbeddedSocial": false,
+            "supportsOtpBikeshare": false,
+            "active": true,
+            "experimental": false,
+            "obaVersionInfo": "2.4.0|2|4|0"
+        ])
+    }
+
+    @Test func `validMapRect and validServiceRect return nil for missing, null, or malformed rects`() throws {
+        let emptyRegion = try makeEmptyBoundsRegion()
+        try #require(emptyRegion.serviceRect.isNull)
+
+        let zeroSpanRegion = Region(
+            name: "Zero Span",
+            OBABaseURL: URL(string: "https://example.com")!,
+            coordinateRegion: MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3),
+                span: MKCoordinateSpan(latitudeDelta: 0, longitudeDelta: 0)
+            ),
+            contactEmail: "test@example.com"
+        )
+
+        #expect(LaunchMapCamera.validMapRect(nil) == nil)
+        #expect(LaunchMapCamera.validMapRect(.null) == nil)
+        #expect(LaunchMapCamera.validMapRect(MKMapRect(x: 0, y: 0, width: 0, height: 100)) == nil)
+        #expect(LaunchMapCamera.validMapRect(TestData.seattleMapRect).map { MKMapRectEqualToRect($0, TestData.seattleMapRect) } == true)
+
+        #expect(LaunchMapCamera.validServiceRect(for: nil) == nil)
+        #expect(LaunchMapCamera.validServiceRect(for: emptyRegion) == nil)
+        #expect(LaunchMapCamera.validServiceRect(for: zeroSpanRegion) == nil)
+        #expect(LaunchMapCamera.validServiceRect(for: pugetSound).map { MKMapRectEqualToRect($0, pugetSound.serviceRect) } == true)
+    }
+
+    @Test func `safeSearchRect prefers region bounds, then valid fallback, then world`() throws {
+        let emptyRegion = try makeEmptyBoundsRegion()
+        let fallback = TestData.seattleMapRect
+
+        #expect(MKMapRectEqualToRect(
+            LaunchMapCamera.safeSearchRect(for: pugetSound, fallback: fallback),
+            pugetSound.serviceRect
+        ))
+        #expect(MKMapRectEqualToRect(
+            LaunchMapCamera.safeSearchRect(for: emptyRegion, fallback: fallback),
+            fallback
+        ))
+        #expect(MKMapRectEqualToRect(
+            LaunchMapCamera.safeSearchRect(for: nil, fallback: fallback),
+            fallback
+        ))
+        #expect(MKMapRectEqualToRect(
+            LaunchMapCamera.safeSearchRect(for: emptyRegion, fallback: .null),
+            MKMapRect.world
+        ))
+    }
 }

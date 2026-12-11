@@ -786,4 +786,60 @@ final class MapRegionManagerTests: OBATestCase {
         view.prepareForDisplay()
         #expect(view.clusteringIdentifier == StopCluster.clusteringIdentifier)
     }
+
+    // MARK: - lastVisibleMapRect validation
+
+    private func makeEmptyBoundsRegion() throws -> Region {
+        try Fixtures.dictionaryToModel(type: Region.self, dictionary: [
+            "regionName": "Empty Bounds",
+            "id": 999,
+            "obaBaseUrl": Fixtures.pugetSoundRegion.OBABaseURL.absoluteString,
+            "siriBaseUrl": "",
+            "bounds": [] as [[String: Double]],
+            "language": "en_US",
+            "contactEmail": "test@example.com",
+            "supportsObaDiscoveryApis": true,
+            "supportsObaRealtimeApis": true,
+            "supportsSiriRealtimeApis": false,
+            "supportsEmbeddedSocial": false,
+            "supportsOtpBikeshare": false,
+            "active": true,
+            "experimental": false,
+            "obaVersionInfo": "2.4.0|2|4|0"
+        ])
+    }
+
+    @Test @MainActor
+    func `Last visible map rect ignores null serviceRect and invalid rect writes`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = buildApplication(queue: queue, dataLoader: dataLoader)
+        let emptyRegion = try makeEmptyBoundsRegion()
+        try await app.regionsService.add(customRegion: emptyRegion)
+        app.regionsService.currentRegion = emptyRegion
+        try #require(app.currentRegion?.serviceRect.isNull == true)
+
+        let mgr = MapRegionManager(application: app)
+        #expect(mgr.lastVisibleMapRect == nil)
+
+        let seattleRect = MKMapRect(MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321),
+            latitudinalMeters: 2_000,
+            longitudinalMeters: 2_000
+        ))
+        mgr.lastVisibleMapRect = seattleRect
+        #expect(mgr.lastVisibleMapRect.map { MKMapRectEqualToRect($0, seattleRect) } == true)
+
+        // Writing invalid rects must not overwrite the previously valid viewport.
+        mgr.lastVisibleMapRect = .null
+        mgr.lastVisibleMapRect = MKMapRect(x: 0, y: 0, width: 0, height: 0)
+        #expect(mgr.lastVisibleMapRect.map { MKMapRectEqualToRect($0, seattleRect) } == true)
+
+        // Assigning nil clears the stored viewport and falls back cleanly (nil when bounds are empty).
+        mgr.lastVisibleMapRect = nil
+        #expect(mgr.lastVisibleMapRect == nil)
+
+        // Switching back to a bounded region restores that region's serviceRect fallback.
+        app.regionsService.currentRegion = Fixtures.pugetSoundRegion
+        #expect(mgr.lastVisibleMapRect.map { MKMapRectEqualToRect($0, Fixtures.pugetSoundRegion.serviceRect) } == true)
+    }
 }
