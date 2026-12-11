@@ -174,8 +174,8 @@ class SearchInteractor: NSObject {
             cancelPendingCachedStopLookup()
         }
 
-        if scope.includesPlaces,
-           let mapRect = LaunchMapCamera.validMapRect(application.mapRegionManager.lastVisibleMapRect) {
+        if scope.includesPlaces {
+            let mapRect = LaunchMapCamera.validMapRect(application.mapRegionManager.lastVisibleMapRect) ?? .null
             placemarkSearch(searchText: lastQuery, mapRect: mapRect)
             newSections.append(buildPlacemarksSection())
         }

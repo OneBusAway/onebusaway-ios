@@ -162,28 +162,8 @@ final class SheetCoordinatorTripPlannerTests {
         #expect(SheetRouteItem(route: bike).id == SheetRouteItem(route: bikeCopy).id)
     }
 
-    private func makeEmptyBoundsRegion() throws -> Region {
-        try Fixtures.dictionaryToModel(type: Region.self, dictionary: [
-            "regionName": "Empty Bounds",
-            "id": 999,
-            "obaBaseUrl": "https://example.com/api/",
-            "siriBaseUrl": "",
-            "bounds": [] as [[String: Double]],
-            "language": "en_US",
-            "contactEmail": "test@example.com",
-            "supportsObaDiscoveryApis": true,
-            "supportsObaRealtimeApis": true,
-            "supportsSiriRealtimeApis": false,
-            "supportsEmbeddedSocial": false,
-            "supportsOtpBikeshare": false,
-            "active": true,
-            "experimental": false,
-            "obaVersionInfo": "2.4.0|2|4|0"
-        ])
-    }
-
     @Test func `Trip planner searchRegion falls back cleanly when region bounds are empty`() throws {
-        let emptyRegion = try makeEmptyBoundsRegion()
+        let emptyRegion = try Fixtures.makeEmptyBoundsRegion()
         try #require(emptyRegion.serviceRect.isNull)
 
         let viewport = MKCoordinateRegion(

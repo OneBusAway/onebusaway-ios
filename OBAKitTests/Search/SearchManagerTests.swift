@@ -272,26 +272,6 @@ final class SearchManagerTests: OBATestCase {
 
     // MARK: - Empty region bounds fallback
 
-    private func makeEmptyBoundsRegion() throws -> Region {
-        try Fixtures.dictionaryToModel(type: Region.self, dictionary: [
-            "regionName": "Empty Bounds",
-            "id": 999,
-            "obaBaseUrl": Fixtures.pugetSoundRegion.OBABaseURL.absoluteString,
-            "siriBaseUrl": "",
-            "bounds": [] as [[String: Double]],
-            "language": "en_US",
-            "contactEmail": "test@example.com",
-            "supportsObaDiscoveryApis": true,
-            "supportsObaRealtimeApis": true,
-            "supportsSiriRealtimeApis": false,
-            "supportsEmbeddedSocial": false,
-            "supportsOtpBikeshare": false,
-            "active": true,
-            "experimental": false,
-            "obaVersionInfo": "2.4.0|2|4|0"
-        ])
-    }
-
     @Test @MainActor
     func `Stop number search falls back to lastVisibleMapRect when region serviceRect is null`() async throws {
         let dataLoader = MockDataLoader(testName: name)
@@ -306,7 +286,7 @@ final class SearchManagerTests: OBATestCase {
         }
 
         let application = buildApplication(queue: queue, dataLoader: dataLoader)
-        let emptyRegion = try makeEmptyBoundsRegion()
+        let emptyRegion = try Fixtures.makeEmptyBoundsRegion(baseURL: Fixtures.pugetSoundRegion.OBABaseURL.absoluteString)
         try await application.regionsService.add(customRegion: emptyRegion)
         application.regionsService.currentRegion = emptyRegion
         try #require(application.currentRegion?.serviceRect.isNull == true)
@@ -348,7 +328,7 @@ final class SearchManagerTests: OBATestCase {
         }
 
         let application = buildApplication(queue: queue, dataLoader: dataLoader)
-        let emptyRegion = try makeEmptyBoundsRegion()
+        let emptyRegion = try Fixtures.makeEmptyBoundsRegion(baseURL: Fixtures.pugetSoundRegion.OBABaseURL.absoluteString)
         try await application.regionsService.add(customRegion: emptyRegion)
         application.regionsService.currentRegion = emptyRegion
         application.mapRegionManager.lastVisibleMapRect = nil

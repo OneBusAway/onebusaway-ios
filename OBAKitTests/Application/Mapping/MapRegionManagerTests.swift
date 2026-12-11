@@ -789,31 +789,11 @@ final class MapRegionManagerTests: OBATestCase {
 
     // MARK: - lastVisibleMapRect validation
 
-    private func makeEmptyBoundsRegion() throws -> Region {
-        try Fixtures.dictionaryToModel(type: Region.self, dictionary: [
-            "regionName": "Empty Bounds",
-            "id": 999,
-            "obaBaseUrl": Fixtures.pugetSoundRegion.OBABaseURL.absoluteString,
-            "siriBaseUrl": "",
-            "bounds": [] as [[String: Double]],
-            "language": "en_US",
-            "contactEmail": "test@example.com",
-            "supportsObaDiscoveryApis": true,
-            "supportsObaRealtimeApis": true,
-            "supportsSiriRealtimeApis": false,
-            "supportsEmbeddedSocial": false,
-            "supportsOtpBikeshare": false,
-            "active": true,
-            "experimental": false,
-            "obaVersionInfo": "2.4.0|2|4|0"
-        ])
-    }
-
     @Test @MainActor
     func `Last visible map rect ignores null serviceRect and invalid rect writes`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         let app = buildApplication(queue: queue, dataLoader: dataLoader)
-        let emptyRegion = try makeEmptyBoundsRegion()
+        let emptyRegion = try Fixtures.makeEmptyBoundsRegion(baseURL: Fixtures.pugetSoundRegion.OBABaseURL.absoluteString)
         try await app.regionsService.add(customRegion: emptyRegion)
         app.regionsService.currentRegion = emptyRegion
         try #require(app.currentRegion?.serviceRect.isNull == true)

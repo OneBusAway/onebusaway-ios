@@ -254,28 +254,8 @@ struct LaunchMapCameraTests {
 
     // MARK: - Nil-on-Invalid & Fallback Helpers
 
-    private func makeEmptyBoundsRegion() throws -> Region {
-        try Fixtures.dictionaryToModel(type: Region.self, dictionary: [
-            "regionName": "Empty Bounds",
-            "id": 999,
-            "obaBaseUrl": "https://example.com/api/",
-            "siriBaseUrl": "",
-            "bounds": [] as [[String: Double]],
-            "language": "en_US",
-            "contactEmail": "test@example.com",
-            "supportsObaDiscoveryApis": true,
-            "supportsObaRealtimeApis": true,
-            "supportsSiriRealtimeApis": false,
-            "supportsEmbeddedSocial": false,
-            "supportsOtpBikeshare": false,
-            "active": true,
-            "experimental": false,
-            "obaVersionInfo": "2.4.0|2|4|0"
-        ])
-    }
-
     @Test func `validMapRect and validServiceRect return nil for missing, null, or malformed rects`() throws {
-        let emptyRegion = try makeEmptyBoundsRegion()
+        let emptyRegion = try Fixtures.makeEmptyBoundsRegion()
         try #require(emptyRegion.serviceRect.isNull)
 
         let zeroSpanRegion = Region(
@@ -300,7 +280,7 @@ struct LaunchMapCameraTests {
     }
 
     @Test func `safeSearchRect prefers region bounds, then valid fallback, then world`() throws {
-        let emptyRegion = try makeEmptyBoundsRegion()
+        let emptyRegion = try Fixtures.makeEmptyBoundsRegion()
         let fallback = TestData.seattleMapRect
 
         #expect(MKMapRectEqualToRect(

@@ -381,29 +381,9 @@ final class SearchInteractorTests: OBATestCase {
 
     // MARK: - Empty region bounds fallback
 
-    private func makeEmptyBoundsRegion() throws -> Region {
-        try Fixtures.dictionaryToModel(type: Region.self, dictionary: [
-            "regionName": "Empty Bounds",
-            "id": 999,
-            "obaBaseUrl": Fixtures.pugetSoundRegion.OBABaseURL.absoluteString,
-            "siriBaseUrl": "",
-            "bounds": [] as [[String: Double]],
-            "language": "en_US",
-            "contactEmail": "test@example.com",
-            "supportsObaDiscoveryApis": true,
-            "supportsObaRealtimeApis": true,
-            "supportsSiriRealtimeApis": false,
-            "supportsEmbeddedSocial": false,
-            "supportsOtpBikeshare": false,
-            "active": true,
-            "experimental": false,
-            "obaVersionInfo": "2.4.0|2|4|0"
-        ])
-    }
-
     @Test @MainActor
     func `Placemark search region falls back to viewport mapRect when currentRegion has empty bounds`() throws {
-        let emptyRegion = try makeEmptyBoundsRegion()
+        let emptyRegion = try Fixtures.makeEmptyBoundsRegion(baseURL: Fixtures.pugetSoundRegion.OBABaseURL.absoluteString)
         try #require(emptyRegion.serviceRect.isNull)
 
         let seattleViewport = MKCoordinateRegion(
@@ -435,7 +415,7 @@ final class SearchInteractorTests: OBATestCase {
 
     @Test @MainActor
     func `Placemark filter preserves results when currentRegion has empty bounds`() throws {
-        let emptyRegion = try makeEmptyBoundsRegion()
+        let emptyRegion = try Fixtures.makeEmptyBoundsRegion(baseURL: Fixtures.pugetSoundRegion.OBABaseURL.absoluteString)
         let seattleItem = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321)))
         let tokyoItem = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 35.6762, longitude: 139.6503)))
 
