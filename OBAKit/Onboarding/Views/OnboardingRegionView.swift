@@ -20,7 +20,7 @@ struct OnboardingRegionView<Provider: RegionProvider>: View {
     @State private var selectedRegion: Region?
     @State private var error: Error?
     /// The regions refresh's failure, kept apart from `error` so its alert can
-    /// offer Retry: with no regions loaded, the screen has nothing to choose from.
+    /// offer Retry. The bundled regions still list, but they may be out of date.
     @State private var refreshError: Error?
     /// Bumped by Retry to run the refresh `.task` again.
     @State private var refreshAttempt = 0
