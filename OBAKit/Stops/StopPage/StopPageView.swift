@@ -374,6 +374,10 @@ struct StopDeparturesAccessibility: ViewModifier {
     /// VoiceOver on invalidates the body instead of waiting for an incidental one.
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
+    /// The departure filter is a shared setting, so a stop sheet stacked over another
+    /// changes it for both. Only the uncovered one announces it, or VoiceOver says it twice.
+    @Environment(\.isCoveredBySheet) private var isCoveredBySheet
+
     func body(content: Content) -> some View {
         let entries = voiceOverEnabled ? rotorEntries() : []
         content
@@ -385,6 +389,7 @@ struct StopDeparturesAccessibility: ViewModifier {
                 }
             }
             .onChange(of: arrivalDepartureFilter) { _, _ in
+                guard !isCoveredBySheet else { return }
                 AccessibilityNotification.Announcement(Self.filterChangedAnnouncement).post()
             }
             .onChange(of: isListFiltered) { _, filtered in
