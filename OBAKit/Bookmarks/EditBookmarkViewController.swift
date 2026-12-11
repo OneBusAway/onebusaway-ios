@@ -66,6 +66,9 @@ class EditBookmarkViewController: UIHostingController<EditBookmarkView>, Destina
         let item = UIBarButtonItem(image: image, style: style, target: self, action: #selector(save))
         item.tintColor = tint
         item.accessibilityLabel = Strings.save
+        // The bar draws the image; the title is what Large Content Viewer shows
+        // under the glyph.
+        item.title = Strings.save
         return item
     }
 
