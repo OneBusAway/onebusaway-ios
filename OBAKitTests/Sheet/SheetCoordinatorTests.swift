@@ -392,6 +392,24 @@ final class SheetCoordinatorTests {
         #expect(coordinator.currentDetent == .medium)
     }
 
+    /// `restoreRoute` unwinding to a base entry trims the saved detents by one more
+    /// than the routes, since root's comes first. That entry must survive the trim,
+    /// so the base route gets its own detent back rather than its initial one.
+    @Test func `Restoring a rested base route under a stacked sheet gives it its detent back`() {
+        let coordinator = SheetCoordinator<BaseAndDetailRoute>(root: .root)
+        coordinator.push(.base)
+        coordinator.currentDetent = .medium
+        coordinator.push(.detail)
+        // A base route pushed while the stacked sheet is still up.
+        coordinator.push(.other)
+
+        coordinator.restoreRoute(.base)
+
+        #expect(coordinator.stackedRoutes.isEmpty)
+        #expect(coordinator.currentRoute == .base)
+        #expect(coordinator.currentDetent == .medium)
+    }
+
     // MARK: - truncateStacked (OS-driven dismiss)
 
     @Test func `Truncate stacked removes everything at and above depth`() throws {
