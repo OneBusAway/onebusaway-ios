@@ -205,20 +205,35 @@ final class SurveyViewModelTests: OBATestCase {
         _ = vm
     }
 
-    /// Checkbox answers must encode in sorted order so logically identical
+    /// Checkbox answers must encode in declared-option order so logically identical
     /// selections produce a stable JSON payload (#1169).
     @Test @MainActor
-    func `Toggle checkbox encodes selections in sorted order`() throws {
+    func `Toggle checkbox encodes selections in declared option order`() throws {
         let q = Self.makeQuestion(id: 9, type: .checkbox, options: ["a", "b", "c"])
         let vm = makeViewModel(questions: [q])
 
-        // Select out of order — without `.sorted()` the JSON order follows Set
-        // iteration and is not stable across runs / platforms.
+        // Select out of order — unsorted, the JSON order follows Set iteration and
+        // is not stable across runs / platforms.
         vm.toggleCheckbox(option: "c", selected: true, for: q)
         vm.toggleCheckbox(option: "a", selected: true, for: q)
         vm.toggleCheckbox(option: "b", selected: true, for: q)
 
         let expected = try SurveyService.formatCheckboxAnswer(["a", "b", "c"])
+        #expect(vm.storedAnswer(for: q) == expected)
+    }
+
+    /// Options declared out of alphabetical order keep their declared order, which is
+    /// how `SurveyCell` encodes the same question on the launcher card.
+    @Test @MainActor
+    func `Toggle checkbox follows declared order, not alphabetical`() throws {
+        let q = Self.makeQuestion(id: 9, type: .checkbox, options: ["c", "a", "b"])
+        let vm = makeViewModel(questions: [q])
+
+        vm.toggleCheckbox(option: "a", selected: true, for: q)
+        vm.toggleCheckbox(option: "b", selected: true, for: q)
+        vm.toggleCheckbox(option: "c", selected: true, for: q)
+
+        let expected = try SurveyService.formatCheckboxAnswer(["c", "a", "b"])
         #expect(vm.storedAnswer(for: q) == expected)
     }
 
