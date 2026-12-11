@@ -629,14 +629,13 @@ public class Application: CoreApplication, PushServiceDelegate {
     private func drainPendingUIPresentations() {
         guard !isOnboardingRoot else { return }
 
-        if let stopID = pendingStopID, topViewController != nil {
-            var wrongRegion = false
-            if let neededRegion = pendingStopRegionID {
-                // Region still loading: wait. Loaded but different: drop — do not
-                // fetch this stop against the wrong region's API, but keep draining.
-                guard let current = currentRegion?.regionIdentifier else { return }
-                wrongRegion = current != neededRegion
-            }
+        // Region still loading: the stop waits for a later drain, but the rest
+        // below still runs. Loaded but different: drop it — do not fetch this stop
+        // against the wrong region's API, but keep draining.
+        let currentRegionID = currentRegion?.regionIdentifier
+        let stopAwaitsRegion = pendingStopRegionID != nil && currentRegionID == nil
+        if let stopID = pendingStopID, topViewController != nil, !stopAwaitsRegion {
+            let wrongRegion = pendingStopRegionID.map { $0 != currentRegionID } ?? false
             pendingStopID = nil
             pendingStopRegionID = nil
             if !wrongRegion {
