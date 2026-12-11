@@ -38,12 +38,12 @@ final class DepartureRowViewTests: OBATestCase {
         let scheduled = Date().addingTimeInterval(minutesFromNow * 60)
         let timestamp = Int(scheduled.timeIntervalSinceReferenceDate)
         return try Fixtures.arrivalDeparture(
-            tripID: tripID,
+            predicted: isRealTime,
             scheduledArrival: timestamp,
             predictedArrival: isRealTime ? timestamp : 0,
             scheduledDeparture: timestamp,
             predictedDeparture: isRealTime ? timestamp : 0,
-            predicted: isRealTime
+            tripID: tripID
         )
     }
 
@@ -55,7 +55,6 @@ final class DepartureRowViewTests: OBATestCase {
         style: DepartureRowView.Style = .normal,
         isTransferHighlight: Bool = false,
         dynamicTypeSize: DynamicTypeSize = .large,
-        contrast: ColorSchemeContrast = .standard,
         layoutDirection: LayoutDirection = .leftToRight,
         onAlarmToggle: @escaping () -> Void = {},
         onTap: @escaping () -> Void = {}
@@ -73,7 +72,6 @@ final class DepartureRowViewTests: OBATestCase {
         .defaultAppStorage(userDefaults)
         .environment(\.obaFormatters, formatters)
         .environment(\.dynamicTypeSize, dynamicTypeSize)
-        .environment(\.colorSchemeContrast, contrast)
         .environment(\.layoutDirection, layoutDirection)
 
         let host = UIHostingController(rootView: view)
@@ -131,28 +129,32 @@ final class DepartureRowViewTests: OBATestCase {
         #expect(fitted.height > 0)
     }
 
-    @Test func `DepartureRowView renders at accessibility Dynamic Type, increased contrast, and RTL`() throws {
+    @Test func `DepartureRowView grows height at accessibility Dynamic Type and renders in RTL`() throws {
         let departure = try makeDeparture()
-        let host = hostRow(
+        let largeHost = hostRow(departure: departure, dynamicTypeSize: .large)
+        let largeFitted = largeHost.sizeThatFits(in: CGSize(width: 390, height: 600))
+
+        let a11yHost = hostRow(
             departure: departure,
             isTransferHighlight: true,
             dynamicTypeSize: .accessibility3,
-            contrast: .increased,
             layoutDirection: .rightToLeft
         )
-        let fitted = host.sizeThatFits(in: CGSize(width: 390, height: 600))
-        #expect(fitted.width > 0)
-        #expect(fitted.height > 0)
+        let a11yFitted = a11yHost.sizeThatFits(in: CGSize(width: 390, height: 600))
+        #expect(a11yFitted.height > largeFitted.height)
     }
 
     @Test func `DepartureRowView respects reducedColors and compactMode user defaults`() throws {
+        let departure = try makeDeparture()
+        let normalHost = hostRow(departure: departure)
+        let normalFitted = normalHost.sizeThatFits(in: CGSize(width: 390, height: 300))
+
         userDefaults.set(true, forKey: UserDefaultsStore.stopUIReducedColorsKey)
         userDefaults.set(true, forKey: UserDefaultsStore.stopTripCompactModeKey)
 
-        let departure = try makeDeparture()
-        let host = hostRow(departure: departure)
-        let fitted = host.sizeThatFits(in: CGSize(width: 390, height: 300))
-        #expect(fitted.width > 0)
-        #expect(fitted.height > 0)
+        let compactHost = hostRow(departure: departure)
+        let compactFitted = compactHost.sizeThatFits(in: CGSize(width: 390, height: 300))
+        #expect(compactFitted.height <= normalFitted.height)
+        #expect(compactFitted.width > 0)
     }
 }

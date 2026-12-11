@@ -15,8 +15,6 @@ import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
 
-// swiftlint:disable force_try
-
 @Suite(.serialized)
 @MainActor
 final class RecentStopsListViewTests: OBATestCase {
@@ -25,26 +23,9 @@ final class RecentStopsListViewTests: OBATestCase {
 
     private func createApplication() -> Application {
         let dataLoader = MockDataLoader(testName: name)
-        stubRegions(dataLoader: dataLoader)
-        let locManager = MockAuthorizedLocationManager(
-            updateLocation: TestData.mockSeattleLocation,
-            updateHeading: TestData.mockHeading
-        )
-        let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        locationService.startUpdates()
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
-        let config = makeAppConfig(
-            regionsBaseURL: regionsURL,
-            apiKey: apiKey,
-            appVersion: appVersion,
-            userDefaults: userDefaults,
-            analytics: AnalyticsMock(),
-            queue: queue,
-            locationService: locationService,
-            dataLoader: dataLoader
-        )
-        return Application(config: config)
+        return buildApplication(queue: queue, dataLoader: dataLoader)
     }
 
     private func makeNavigationHandler(
@@ -151,15 +132,17 @@ final class RecentStopsListViewTests: OBATestCase {
         #expect(deletedID == row.id)
     }
 
-    @Test func `hosted RecentStopsListView renders empty and populated states`() throws {
+    @Test func `hosted RecentStopsListView transitions from empty to populated state`() throws {
         let app = createApplication()
         let viewModel = RecentStopsViewModel(application: app)
         let view = RecentStopsListView(viewModel: viewModel, navigation: makeNavigationHandler())
 
+        #expect(view.isShowingEmptyState)
         let emptyHost = UIHostingController(rootView: view)
         emptyHost.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         emptyHost.view.layoutIfNeeded()
-        #expect(emptyHost.view.bounds.size == CGSize(width: 390, height: 844))
+        let emptyFitted = emptyHost.sizeThatFits(in: CGSize(width: 390, height: 844))
+        #expect(emptyFitted.height > 0)
 
         let stop = try #require(try Fixtures.loadSomeStops().first)
         let region = try #require(app.regionsService.currentRegion)
@@ -167,9 +150,12 @@ final class RecentStopsListViewTests: OBATestCase {
         app.userDataStore.addRecentStop(stop, region: region)
         viewModel.loadData()
 
+        #expect(!view.isShowingEmptyState)
+        #expect(viewModel.recentStops.count == 1)
         let populatedHost = UIHostingController(rootView: view)
         populatedHost.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         populatedHost.view.layoutIfNeeded()
-        #expect(populatedHost.view.bounds.size == CGSize(width: 390, height: 844))
+        let populatedFitted = populatedHost.sizeThatFits(in: CGSize(width: 390, height: 844))
+        #expect(populatedFitted.height > 0)
     }
 }

@@ -15,8 +15,6 @@ import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
 
-// swiftlint:disable force_try
-
 @Suite(.serialized)
 @MainActor
 final class BookmarksListViewTests: OBATestCase {
@@ -25,26 +23,9 @@ final class BookmarksListViewTests: OBATestCase {
 
     private func createApplication() -> Application {
         let dataLoader = MockDataLoader(testName: name)
-        stubRegions(dataLoader: dataLoader)
-        let locManager = MockAuthorizedLocationManager(
-            updateLocation: TestData.mockSeattleLocation,
-            updateHeading: TestData.mockHeading
-        )
-        let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        locationService.startUpdates()
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
-        let config = makeAppConfig(
-            regionsBaseURL: regionsURL,
-            apiKey: apiKey,
-            appVersion: appVersion,
-            userDefaults: userDefaults,
-            analytics: AnalyticsMock(),
-            queue: queue,
-            locationService: locationService,
-            dataLoader: dataLoader
-        )
-        return Application(config: config)
+        return buildApplication(queue: queue, dataLoader: dataLoader)
     }
 
     private func makeNavigationHandler(
@@ -73,6 +54,7 @@ final class BookmarksListViewTests: OBATestCase {
     @Test func `BookmarksListView renders empty state when sections are empty`() {
         let app = createApplication()
         let viewModel = BookmarksViewModel(application: app)
+        viewModel.start()
         let view = BookmarksRootView(
             viewModel: viewModel,
             userDefaults: userDefaults,
@@ -81,10 +63,12 @@ final class BookmarksListViewTests: OBATestCase {
         )
 
         #expect(viewModel.sections.isEmpty)
+        #expect(!viewModel.emptyState.title.isEmpty)
         let host = UIHostingController(rootView: view)
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         host.view.layoutIfNeeded()
-        #expect(host.view.bounds.size == CGSize(width: 390, height: 844))
+        let fitted = host.sizeThatFits(in: CGSize(width: 390, height: 844))
+        #expect(fitted.height > 0)
     }
 
     @Test(arguments: [
@@ -101,7 +85,8 @@ final class BookmarksListViewTests: OBATestCase {
 
         let viewModel = BookmarksViewModel(application: app)
         viewModel.start()
-        #expect(!viewModel.sections.isEmpty)
+        #expect(viewModel.sections.count == 1)
+        #expect(viewModel.sections.first?.bookmarks.count == 1)
 
         let view = BookmarksListView(
             viewModel: viewModel,
@@ -114,7 +99,8 @@ final class BookmarksListViewTests: OBATestCase {
         let host = UIHostingController(rootView: view)
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         host.view.layoutIfNeeded()
-        #expect(host.view.bounds.size == CGSize(width: 390, height: 844))
+        let fitted = host.sizeThatFits(in: CGSize(width: 390, height: 844))
+        #expect(fitted.height > 0)
     }
 
     // MARK: - Navigation Handler Wiring

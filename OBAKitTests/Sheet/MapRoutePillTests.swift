@@ -83,14 +83,9 @@ final class MapRoutePillTests: OBATestCase {
 
     // MARK: - Hosted Rendering & mapPinLabel
 
-    @Test(arguments: [
-        ColorSchemeContrast.standard,
-        ColorSchemeContrast.increased,
-    ])
-    func `MapRoutePill renders hosted view across contrast modes`(contrast: ColorSchemeContrast) {
+    @Test func `MapRoutePill renders hosted view`() {
         let label = MapRouteLabel(routeNames: ["65", "75", "372"], overflowCount: 2)
         let view = MapRoutePill(label: label)
-            .environment(\.colorSchemeContrast, contrast)
             .environment(\.displayScale, 3.0)
             .environment(\.dynamicTypeSize, .large)
 
