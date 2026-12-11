@@ -215,13 +215,13 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
         predicted = try container.decode(Bool.self, forKey: .predicted)
 
         if let predictedArrivalDate = try container.decodeIfPresent(Date.self, forKey: .predictedArrival) {
-            predictedArrival = ModelHelpers.nilifyDate(predictedArrivalDate, earlierThan: Date(timeIntervalSinceReferenceDate: 1.0))
+            predictedArrival = ModelHelpers.nilifyDate(predictedArrivalDate, earlierThan: Self.earliestPlausibleDate)
         } else {
             predictedArrival = nil
         }
 
         if let predictedDepartureDate = try container.decodeIfPresent(Date.self, forKey: .predictedDeparture) {
-            predictedDeparture = ModelHelpers.nilifyDate(predictedDepartureDate, earlierThan: Date(timeIntervalSinceReferenceDate: 1.0))
+            predictedDeparture = ModelHelpers.nilifyDate(predictedDepartureDate, earlierThan: Self.earliestPlausibleDate)
         } else {
             predictedDeparture = nil
         }
