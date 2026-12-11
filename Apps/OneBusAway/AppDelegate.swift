@@ -72,6 +72,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, ApplicationDelegate
         self.launchOptions = launchOptions ?? [:]
 
         analyticsClient.configure(userID: app.userUUID)
+        app.registerBackgroundTasks()
 
         return true
     }

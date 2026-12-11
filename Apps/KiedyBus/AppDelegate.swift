@@ -63,6 +63,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, ApplicationDelegate
         // The window, root interface, and active/resign lifecycle now live in
         // SceneDelegate, which forwards these launch options to the app stack.
         self.launchOptions = launchOptions ?? [:]
+        app.registerBackgroundTasks()
 
         return true
     }

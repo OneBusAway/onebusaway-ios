@@ -95,6 +95,9 @@ targets:
         NSLocationTemporaryUsageDescriptionDictionary:
           MapStatusView: See where you are in relation to transit, and help you navigate more easily.
         UILaunchStoryboardName: LaunchScreen
+        UIBackgroundModes:
+          - fetch
+          - processing
         UIRequiredDeviceCapabilities:
           - armv7
         UISupportedInterfaceOrientations:
