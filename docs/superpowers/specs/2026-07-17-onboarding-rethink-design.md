@@ -83,7 +83,7 @@ On first flow evaluation: if the store is empty **and** `currentRegion != nil`, 
 | welcome | always |
 | location | OS location authorization is `.notDetermined` |
 | region | always |
-| notifications | `application.pushService != nil` (push provider configured — white-label apps without push, and the Simulator, skip it) **and** notification authorization is `.notDetermined` (users who already granted/denied via the alarm flow are not re-pitched) |
+| notifications | `application.pushService != nil` (push provider configured — white-label apps without push skip it; the Simulator skipped it too until #1227, which configures push there) **and** notification authorization is `.notDetermined` (users who already granted/denied via the alarm flow are not re-pitched) |
 | done | always (backfill marks it seen, so returning single-step users skip it naturally) |
 
 ## 2 · Flow container & launch integration
@@ -111,7 +111,7 @@ New user-facing strings go through the normal `OBAKit/Strings` localization flow
 - "Allow Once" location grants revert to `.notDetermined` when the app is no longer in use, making the location step *eligible* again on a later launch — the seen-store is what prevents a re-show. Covered by a dedicated test.
 - Regions fail to load on the region step: existing `RegionPickerCoordinator` error handling applies; the step remains usable (retry/list).
 - App killed mid-flow: steps not yet marked seen reappear next launch; region cannot be skipped by force-quit because it is only marked seen on confirmation.
-- `TEST_ONBOARDING` env var (DEBUG): forces the full flow ignoring the store, keeping the flow previewable on Simulator (where the notifications step is otherwise ineligible).
+- `TEST_ONBOARDING` env var (DEBUG): forces the full flow ignoring the store, keeping the flow previewable on Simulator.
 
 ## 5 · Testing
 
