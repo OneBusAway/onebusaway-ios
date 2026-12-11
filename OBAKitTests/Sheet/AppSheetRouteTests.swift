@@ -153,8 +153,8 @@ final class AppSheetRouteTests {
 
     @Test func `Stacked all list routes share large and allow dismiss`() {
         // These all-list routes are stacked sheets, so the OS owns dismissal
-        // and `isDismissDisabled` must be `false` for `truncateStacked` to stay
-        // in sync with the drag-down gesture.
+        // and `isDismissDisabled` must be `false` for `dismissStackedLayer` to
+        // stay in sync with the drag-down gesture.
         for route in [AppSheetRoute.nearbyAll, .recentStopsAll, .bookmarksAll] {
             let config = route.detentConfiguration
             #expect(config.detents == [.large])
@@ -555,8 +555,8 @@ final class AppSheetRouteTests {
     }
 
     /// These sheets leave dismissal to the drag-down gesture, which
-    /// `truncateStacked` keeps in sync with `stackedEntries`; only a route with
-    /// its own Close, like the stop sheet, may lock it.
+    /// `dismissStackedLayer` keeps in sync with `stackedEntries`; only a route
+    /// with its own Close, like the stop sheet, may lock it.
     @Test func `Stacked search routes allow interactive dismissal`() throws {
         let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 1, longitude: 2)))
         let stopsForRoute = try Fixtures.loadRESTAPIPayload(type: StopsForRoute.self, fileName: "stops_for_route_1_44.json")

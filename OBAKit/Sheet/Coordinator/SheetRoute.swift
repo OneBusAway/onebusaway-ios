@@ -465,7 +465,7 @@ nonisolated extension AppSheetRoute {
             )
         case .nearbyAll, .recentStopsAll, .bookmarksAll:
             // Stacked-layer: the OS owns dismissal so storage stays in sync with
-            // the drag-down gesture via `truncateStacked`.
+            // the drag-down gesture via `dismissStackedLayer`.
             return SheetDetentConfiguration(
                 detents: [.large],
                 initialDetent: .large,

@@ -107,7 +107,7 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
     /// content-swap routes append to the base content stack.
     ///
     /// A stacked route that allows interactive dismissal leaves drag-down to
-    /// the OS, and `truncateStacked` keeps storage in sync with that gesture. A
+    /// the OS, and `dismissStackedLayer` keeps storage in sync with that gesture. A
     /// stacked route that locks it (the stop sheet, #1751) must offer its own
     /// way out that calls `pop()`, or the rider has none.
     func push(_ route: Route) {
@@ -211,9 +211,10 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
         }
     }
 
-    /// Removes every stacked sheet at or above the given depth. Called by the
-    /// container when the OS dismisses a sheet (drag-down) so storage stays in
-    /// sync with what's actually on screen.
+    /// Removes every stacked sheet at or above the given depth. When the OS
+    /// dismisses a sheet (drag-down), the container reaches this through
+    /// `dismissStackedLayer(atDepth:expectedEntryID:)`, so storage stays in sync
+    /// with what's actually on screen.
     func truncateStacked(toDepth depth: Int) {
         lastChangeWasPopToRoot = false
         guard depth >= 0, depth < stackedEntries.count else { return }
