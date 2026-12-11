@@ -250,6 +250,14 @@ struct StopDetailsSheetView: View {
                 userDefaults: userDefaults,
                 transientToast: viewModel.transientToast
             )
+            .stopDeparturesAccessibility(
+                content: content,
+                walkMinutes: viewModel.walkTime?.walkMinutes,
+                pastCollapsed: pastCollapsed,
+                arrivalDepartureFilter: viewModel.arrivalDepartureFilter,
+                isListFiltered: viewModel.isListFiltered,
+                formatters: formatters
+            )
             .keepsScreenAwake()
             .environment(\.obaFormatters, formatters)
             .onChange(of: content.routeGroupIDs) { _, ids in reconcileExpandedGroup(against: ids) }
@@ -327,7 +335,7 @@ struct StopDetailsSheetView: View {
 
         Task {
             let started = ContinuousClock.now
-            await viewModel.refresh()
+            await StopPageView.refreshAndAnnounce(viewModel: viewModel)
 
             let elapsed = ContinuousClock.now - started
             if elapsed < Self.minimumSpinnerDuration {

@@ -165,11 +165,6 @@ struct StopPageView: View {
     /// publishes: this view is constructed by that wrapper, so its own property wrappers
     /// resolve against the environment it was handed.
     @Environment(\.obaFormatters) private var formatters
-    /// Gates the rotor's entry list, the one piece of per-body work here that scales with
-    /// the whole departure list rather than the handful of rows the `List` materializes.
-    /// An environment read, not `UIAccessibility.isVoiceOverRunning`, so switching
-    /// VoiceOver on invalidates the body instead of waiting for an incidental one.
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     @State private var expandedGroupID: String?
     /// Set when the user explicitly dismisses the donation card, so it disappears
@@ -184,10 +179,6 @@ struct StopPageView: View {
         // walk and bike estimates, independent of Bike Mode.
         let walkTime = viewModel.walkTime
         let content = StopPageContent(viewModel: viewModel)
-
-        let rotorEntries = voiceOverEnabled
-            ? departuresRotorEntries(content: content, walkMinutes: walkTime?.walkMinutes)
-            : []
 
         List {
             if let stop = viewModel.stop {
@@ -270,24 +261,14 @@ struct StopPageView: View {
         .onChange(of: content.routeGroupIDs) { _, ids in
             if let rid = expandedGroupID, !ids.contains(rid) { expandedGroupID = nil }
         }
-        // A custom rotor so a VoiceOver user can spin to "Departures" and flick
-        // straight through the buses, skipping the header, status line, survey,
-        // donation, service-alerts card, and the mode/Past controls above them —
-        // the "so much information … hard to get bus schedules" complaint. Entries
-        // bind to the rows by the same id the ForEach uses (departure id in
-        // chronological mode, group id in grouped mode).
-        .accessibilityRotor(Text(Self.departuresRotorTitle)) {
-            ForEach(rotorEntries, id: \.id) { entry in
-                AccessibilityRotorEntry(entry.label, id: entry.id)
-            }
-        }
-        // Announce dynamic changes that otherwise mutate the list silently.
-        .onChange(of: viewModel.arrivalDepartureFilter) { _, _ in
-            AccessibilityNotification.Announcement(Self.filterChangedAnnouncement).post()
-        }
-        .onChange(of: viewModel.isListFiltered) { _, filtered in
-            AccessibilityNotification.Announcement(filtered ? Self.routesFilteredAnnouncement : Self.routesAllAnnouncement).post()
-        }
+        .stopDeparturesAccessibility(
+            content: content,
+            walkMinutes: walkTime?.walkMinutes,
+            pastCollapsed: pastCollapsed,
+            arrivalDepartureFilter: viewModel.arrivalDepartureFilter,
+            isListFiltered: viewModel.isListFiltered,
+            formatters: formatters
+        )
     }
 
     /// The sheet presentation's bottom chrome. Reads the view model directly — `StopPageView` is
@@ -342,45 +323,15 @@ struct StopPageView: View {
 
     // MARK: - VoiceOver announcements
 
-    /// The rows the custom "Departures" rotor steps through, in the order the
-    /// list renders them. Each `id` matches the row's `ForEach` identity —
-    /// departure id in chronological mode, group id in grouped mode, both
-    /// `String` — so the rotor lands on the real rows. Collapsed Past rows are
-    /// left out; there is nothing rendered for the rotor to focus.
-    ///
-    /// The chronological order is read from `chronologicalPartition` rather than
-    /// re-derived here. A plain time sort happens to produce the same sequence
-    /// today, and costs the same one sort — but it is a second copy of "what
-    /// order do departures come in, and what counts as past" with no test tying
-    /// the two together, so a change to the builder would silently land the
-    /// rotor on rows in an order the screen doesn't show. `ChronologicalListView`
-    /// renders past (when expanded) → missed → reachable, which is what this
-    /// concatenation reproduces.
-    private func departuresRotorEntries(content: StopPageContent, walkMinutes: Int?) -> [(label: String, id: String)] {
-        if content.isGrouped {
-            return content.routeGroups.map { (rotorLabel(for: $0.next), $0.id) }
-        }
-        let partition = StopPageListBuilder.chronologicalPartition(content.departures, walkMinutes: walkMinutes)
-        let rendered = (pastCollapsed ? [] : partition.past) + partition.missed + partition.reachable
-        return rendered.map { (rotorLabel(for: $0), $0.id) }
-    }
-
-    /// Spoken form of a departure's route, e.g. "Route 49 - University District".
-    /// The rows speak a whole sentence (route, timing, status); the rotor only has
-    /// to say which bus it just landed on, but it says it the way the rest of the
-    /// app does rather than reading the on-screen string and its em dash aloud.
-    private func rotorLabel(for departure: ArrivalDeparture) -> String {
-        formatters.accessibilityLabel(for: departure)
-    }
-
     private func refreshAndAnnounce() async {
         await Self.refreshAndAnnounce(viewModel: viewModel)
     }
 
-    /// Pull-to-refresh and the toolbar's Refresh button — the two places the rider
-    /// asks for fresh times and so has reason to be told they arrived. Deliberately
-    /// not the 15-second auto-refresh, which runs through `viewModel.refresh()`
-    /// and would interrupt whatever VoiceOver is reading four times a minute.
+    /// Pull-to-refresh and the Refresh buttons (this page's toolbar, the map
+    /// sheet's More menu): the places the rider asks for fresh times and so has
+    /// reason to be told they arrived. Deliberately not the 15-second
+    /// auto-refresh, which runs through `viewModel.refresh()` and would
+    /// interrupt whatever VoiceOver is reading four times a minute.
     ///
     /// Synchronization lives in `StopViewModel`: if auto-refresh is already in
     /// flight when the rider pulls to refresh, this awaits the same network
@@ -395,13 +346,111 @@ struct StopPageView: View {
         announce(refreshedAnnouncement)
     }
 
+    static let refreshedAnnouncement = OBALoc("stop_page.a11y.refreshed", value: "Departures updated", comment: "VoiceOver announcement posted when a rider-initiated refresh finishes and the departure times have been updated.")
+}
+
+// MARK: - Departures rotor and filter announcements
+
+/// The custom "Departures" rotor and the filter announcements, shared by the
+/// pushed stop page and the map panel's stop sheet, which list the same rows
+/// through `StopDeparturesBuilder`.
+///
+/// The rotor lets a VoiceOver user spin to "Departures" and flick straight
+/// through the buses, skipping the header, status line, survey, donation,
+/// service-alerts card, and the mode/Past controls above them — the "so much
+/// information … hard to get bus schedules" complaint. The announcements cover
+/// filter changes that otherwise mutate the list silently.
+struct StopDeparturesAccessibility: ViewModifier {
+    let listContent: StopPageContent
+    let walkMinutes: Int?
+    let pastCollapsed: Bool
+    let arrivalDepartureFilter: ArrivalDepartureFilter
+    let isListFiltered: Bool
+    let formatters: Formatters
+
+    /// Gates the rotor's entry list, the one piece of per-body work here that scales with
+    /// the whole departure list rather than the handful of rows the `List` materializes.
+    /// An environment read, not `UIAccessibility.isVoiceOverRunning`, so switching
+    /// VoiceOver on invalidates the body instead of waiting for an incidental one.
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+
+    func body(content: Content) -> some View {
+        let entries = voiceOverEnabled ? rotorEntries() : []
+        content
+            // Entries bind to the rows by the same id the ForEach uses (departure
+            // id in chronological mode, group id in grouped mode).
+            .accessibilityRotor(Text(Self.rotorTitle)) {
+                ForEach(entries, id: \.id) { entry in
+                    AccessibilityRotorEntry(entry.label, id: entry.id)
+                }
+            }
+            .onChange(of: arrivalDepartureFilter) { _, _ in
+                AccessibilityNotification.Announcement(Self.filterChangedAnnouncement).post()
+            }
+            .onChange(of: isListFiltered) { _, filtered in
+                AccessibilityNotification.Announcement(filtered ? Self.routesFilteredAnnouncement : Self.routesAllAnnouncement).post()
+            }
+    }
+
+    /// The rows the custom "Departures" rotor steps through, in the order the
+    /// list renders them. Each `id` matches the row's `ForEach` identity —
+    /// departure id in chronological mode, group id in grouped mode, both
+    /// `String` — so the rotor lands on the real rows. Collapsed Past rows are
+    /// left out; there is nothing rendered for the rotor to focus.
+    ///
+    /// The chronological order is read from `chronologicalPartition` rather than
+    /// re-derived here. A plain time sort happens to produce the same sequence
+    /// today, and costs the same one sort — but it is a second copy of "what
+    /// order do departures come in, and what counts as past" with no test tying
+    /// the two together, so a change to the builder would silently land the
+    /// rotor on rows in an order the screen doesn't show. `ChronologicalListView`
+    /// renders past (when expanded) → missed → reachable, which is what this
+    /// concatenation reproduces.
+    private func rotorEntries() -> [(label: String, id: String)] {
+        if listContent.isGrouped {
+            return listContent.routeGroups.map { (rotorLabel(for: $0.next), $0.id) }
+        }
+        let partition = StopPageListBuilder.chronologicalPartition(listContent.departures, walkMinutes: walkMinutes)
+        let rendered = (pastCollapsed ? [] : partition.past) + partition.missed + partition.reachable
+        return rendered.map { (rotorLabel(for: $0), $0.id) }
+    }
+
+    /// Spoken form of a departure's route, e.g. "Route 49 - University District".
+    /// The rows speak a whole sentence (route, timing, status); the rotor only has
+    /// to say which bus it just landed on, but it says it the way the rest of the
+    /// app does rather than reading the on-screen string and its em dash aloud.
+    private func rotorLabel(for departure: ArrivalDeparture) -> String {
+        formatters.accessibilityLabel(for: departure)
+    }
+
     /// The rotor's title and the list's heading name the same thing, so they share
     /// one string — two keys would let 13 locales translate them apart.
-    private static let departuresRotorTitle = StopPageListHeaderRow.departuresHeading
-    static let refreshedAnnouncement = OBALoc("stop_page.a11y.refreshed", value: "Departures updated", comment: "VoiceOver announcement posted when a rider-initiated refresh finishes and the departure times have been updated.")
+    private static let rotorTitle = StopPageListHeaderRow.departuresHeading
     private static let filterChangedAnnouncement = OBALoc("stop_page.a11y.filter_changed", value: "Departure filter changed", comment: "VoiceOver announcement posted when the Departure Type filter changes which departures are visible.")
     private static let routesFilteredAnnouncement = OBALoc("stop_page.a11y.routes_filtered", value: "Showing filtered routes", comment: "VoiceOver announcement posted when the route filter is turned on.")
     private static let routesAllAnnouncement = OBALoc("stop_page.a11y.routes_all", value: "Showing all routes", comment: "VoiceOver announcement posted when the route filter is turned off.")
+}
+
+extension View {
+    /// Adds the stop page's "Departures" rotor and filter announcements; see
+    /// `StopDeparturesAccessibility`.
+    func stopDeparturesAccessibility(
+        content: StopPageContent,
+        walkMinutes: Int?,
+        pastCollapsed: Bool,
+        arrivalDepartureFilter: ArrivalDepartureFilter,
+        isListFiltered: Bool,
+        formatters: Formatters
+    ) -> some View {
+        modifier(StopDeparturesAccessibility(
+            listContent: content,
+            walkMinutes: walkMinutes,
+            pastCollapsed: pastCollapsed,
+            arrivalDepartureFilter: arrivalDepartureFilter,
+            isListFiltered: isListFiltered,
+            formatters: formatters
+        ))
+    }
 }
 
 #Preview("Initial loading") {
