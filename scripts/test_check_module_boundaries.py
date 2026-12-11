@@ -46,7 +46,7 @@ class ModuleBoundaryCheckerTests(unittest.TestCase):
         script_path = REPO_ROOT / "scripts" / "check_module_boundaries"
         res = subprocess.run([sys.executable, str(script_path), "--test"], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, f"CLI --test failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
-        self.assertIn("All 41 intentional violation fixtures caught", res.stdout)
+        self.assertIn("All 42 intentional violation fixtures caught", res.stdout)
 
     def test_sanitizer_removes_comments_and_strings_accurately(self):
         """Tests that comments and string literals are sanitized without shifting lines or columns."""
@@ -268,6 +268,38 @@ class ModuleBoundaryCheckerTests(unittest.TestCase):
         sanitized = checker.sanitize_code(fixture)
         self.assertNotIn("ActivityKit", sanitized)
         self.assertIn("let x = 1", sanitized)
+
+    def test_sanitizer_regex_literal_quote_does_not_open_a_string(self):
+        fixture = 'let quote = /"/\nimport ActivityKit\nlet x = 1'
+        sanitized = checker.sanitize_code(fixture)
+        self.assertEqual(len(fixture), len(sanitized))
+        self.assertIn("import ActivityKit", sanitized)
+        violations = checker.check_portable_core_file("OBAKitCore/Models/X.swift", fixture, sanitized)
+        v = next(v for v in violations if v.rule_id == "CORE_FORBIDDEN_IMPORT_ACTIVITYKIT")
+        self.assertEqual(v.line, 2)
+
+    def test_sanitizer_strips_regex_literal_bodies(self):
+        fixture = (
+            'let a = s.firstMatch(of: /UIView"\/x/)\n'
+            'let b = #/UIView/"/#\n'
+            'let c = #/\nUIView "\n/#\n'
+            "let x = UIApplication.shared"
+        )
+        sanitized = checker.sanitize_code(fixture)
+        self.assertEqual(fixture.count("\n"), sanitized.count("\n"))
+        self.assertEqual(len(fixture), len(sanitized))
+        self.assertNotIn("UIView", sanitized)
+        self.assertIn("s.firstMatch(of:", sanitized)
+        self.assertIn("UIApplication.shared", sanitized)
+
+    def test_sanitizer_keeps_division(self):
+        fixture = 'let a = b / c; let d = e/f; let g = (h)/2; let i = "j"/k\nlet x = UIApplication.shared'
+        sanitized = checker.sanitize_code(fixture)
+        self.assertIn("b / c", sanitized)
+        self.assertIn("e/f", sanitized)
+        self.assertIn("(h)/2", sanitized)
+        self.assertIn("/k", sanitized)
+        self.assertIn("UIApplication.shared", sanitized)
 
     def test_sanitizer_preserves_columns_after_interpolation(self):
         fixture = 'let s = "\\(a)"; let app = UIApplication.shared'
