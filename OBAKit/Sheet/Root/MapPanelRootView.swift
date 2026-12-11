@@ -183,7 +183,9 @@ struct MapPanelRootView: View {
     @ObservedObject private var tripFocusDisplay: TripFocusMapDisplayModel
     @ObservedObject private var stopFocusDisplay: StopFocusMapDisplayModel
     @ObservedObject private var probeController: OnDemandProbeController
-    private let tripPlanEmptyFallback: TripPlanEmptyFallback
+    /// In `@State` so a rebuilt view keeps the instance the planner's `onChange`
+    /// started, rather than handing it a fresh one that never ran.
+    @State private var tripPlanEmptyFallback: TripPlanEmptyFallback
 
     /// Presentation state only. The popup reads its data from
     /// `mapViewModel.weatherDisplay` so a refresh that finishes while the card
@@ -378,11 +380,11 @@ struct MapPanelRootView: View {
         self.factory = factory
         self.viewportRecorder = MapViewportRecorder(application: application)
         _headingObserver = State(initialValue: MapPanelHeadingObserver(locationService: application.locationService))
-        self.tripPlanEmptyFallback = MapPanelOnDemandPlanner.makeFallback(
+        _tripPlanEmptyFallback = State(initialValue: MapPanelOnDemandPlanner.makeFallback(
             probeController: probeController,
             notificationCenter: application.notificationCenter,
             coordinator: coordinator
-        )
+        ))
         _prompts = StateObject(wrappedValue: MapPanelPrompts(
             application: application,
             mapViewModel: mapViewModel,
