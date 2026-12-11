@@ -346,6 +346,21 @@ final class ErrorReportTests {
         #expect(!String(describing: sanitized.userInfo).contains("SECRET"))
     }
 
+    @Test func `Crash reports lose userinfo from a failing URL`() {
+        let url = URL(string: "https://user:pw@example.com/path?key=SECRET")!
+        let error = URLError(.notConnectedToInternet, userInfo: [
+            NSURLErrorFailingURLErrorKey: url,
+            NSURLErrorFailingURLStringErrorKey: url.absoluteString
+        ])
+
+        let sanitized = ErrorReport.sanitizedForReporting(error) as NSError
+
+        #expect((sanitized.userInfo[NSURLErrorFailingURLErrorKey] as? URL)?.absoluteString == "https://example.com/path")
+        #expect(sanitized.userInfo[NSURLErrorFailingURLStringErrorKey] as? String == "https://example.com/path")
+        #expect(!sanitized.description.contains("user:pw@"))
+        #expect(!sanitized.description.contains("SECRET"))
+    }
+
     @Test func `Crash reports lose the query from nested underlying errors`() {
         let inner = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSURLErrorFailingURLErrorKey: failingURL])
         let middle = NSError(domain: NSCocoaErrorDomain, code: 3840, userInfo: [NSUnderlyingErrorKey: inner])

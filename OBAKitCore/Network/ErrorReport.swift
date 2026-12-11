@@ -593,6 +593,8 @@ public struct ErrorReport: Sendable {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
         components.query = nil
         components.fragment = nil
+        components.user = nil
+        components.password = nil
         return components.url ?? url
     }
 
