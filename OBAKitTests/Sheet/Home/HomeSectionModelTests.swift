@@ -447,7 +447,8 @@ final class HomeSectionModelTests: OBATestCase {
         #expect(model.loadIfNeeded(now: start.addingTimeInterval(31), staleAfter: 30))
     }
 
-    /// A failed batch reopens the staleness gate, so the next activation retries.
+    /// A failed batch reopens the staleness gate after a short backoff, so a
+    /// later activation retries but one straight after the failure doesn't.
     ///
     /// `loadIfNeeded()` has to stamp `lastFetchDate` before the batch resolves —
     /// otherwise two activations in the same run loop would both fetch. That
@@ -456,7 +457,7 @@ final class HomeSectionModelTests: OBATestCase {
     /// the 30-second window, and this section has neither the polling timer nor
     /// the pull-to-refresh that rescue the Bookmarks tab.
     @Test @MainActor
-    func `Bookmarks section retries inside the staleness window after a failed batch`() async throws {
+    func `Bookmarks section retries a failed batch after a short backoff inside the staleness window`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         let application = buildApplicationWithRegion(queue: queue, dataLoader: dataLoader)
         _ = try makeTripBookmarks(count: 1, application: application)
@@ -466,17 +467,24 @@ final class HomeSectionModelTests: OBATestCase {
         }
 
         try #require(application.currentRegion != nil)
-        let model = HomeBookmarksSectionModel(application: application, limit: 4)
         let start = Date()
+        var clock = start
+        let model = HomeBookmarksSectionModel(application: application, limit: 4, currentDate: { clock })
         try #require(model.loadIfNeeded(now: start, staleAfter: 30))
 
-        // Drive a batch to completion so the loader reports its outcome.
+        // The batch takes ten seconds to fail, as a slow server's would, so the
+        // backoff has to count from the failure, not from when the batch began.
+        clock = start.addingTimeInterval(10)
         await model.loader.loadDataAndWait()
         try #require(model.loader.lastBatchHadError, "Precondition: the batch must have failed")
 
         #expect(
-            model.loadIfNeeded(now: start.addingTimeInterval(1), staleAfter: 30),
-            "A failed batch must not gate out the next activation"
+            model.loadIfNeeded(now: start.addingTimeInterval(11), staleAfter: 30) == false,
+            "A retry straight after a failed batch must wait out the backoff"
+        )
+        #expect(
+            model.loadIfNeeded(now: start.addingTimeInterval(16), staleAfter: 30),
+            "A failed batch must not gate out an activation after the backoff"
         )
     }
 
