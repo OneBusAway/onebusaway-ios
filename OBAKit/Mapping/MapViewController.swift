@@ -1571,10 +1571,6 @@ extension MapViewController {
         guard let viewController = animator.previewViewController else { return }
 
         animator.addCompletion {
-            if let previewable = viewController as? Previewable {
-                previewable.exitPreviewMode()
-            }
-
             // The preview controller was built by `makeStopController`, so it lands in the same
             // sheet a tap would produce — peek-and-pop and tap shouldn't disagree about what
             // opening a stop looks like. With VoiceOver on, a tap pushes the stop page
@@ -1582,9 +1578,13 @@ extension MapViewController {
             // pushed one.
             let annotation = (interaction.view as? MKAnnotationView)?.annotation
             if self.prefersPushedStopPage, let stop = annotation as? Stop {
+                // The preview is discarded, so it stays in preview mode: leaving it
+                // would donate `OpenStopIntent` once its stop loads, on top of the
+                // pushed page's own donation.
                 self.show(stop: stop, deselecting: annotation)
                 return
             }
+            (viewController as? Previewable)?.exitPreviewMode()
             self.present(stopController: viewController, deselecting: annotation)
         }
     }
