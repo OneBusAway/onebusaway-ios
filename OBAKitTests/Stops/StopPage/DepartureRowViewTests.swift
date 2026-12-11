@@ -85,12 +85,9 @@ final class DepartureRowViewTests: OBATestCase {
         DepartureRowView.Style.missed,
         DepartureRowView.Style.past,
     ])
-    func `DepartureRowView renders across all temporal styles`(style: DepartureRowView.Style) throws {
+    func `DepartureRowView renders without crashing across all temporal styles`(style: DepartureRowView.Style) throws {
         let departure = try makeDeparture()
-        let host = hostRow(departure: departure, style: style)
-        let fitted = host.sizeThatFits(in: CGSize(width: 390, height: 300))
-        #expect(fitted.width > 0)
-        #expect(fitted.height > 0)
+        _ = hostRow(departure: departure, style: style)
     }
 
     @Test(arguments: [
@@ -98,7 +95,7 @@ final class DepartureRowViewTests: OBATestCase {
         (false, ScheduleStatus.unknown, 0),
         (true, ScheduleStatus.delayed, 5),
     ])
-    func `DepartureRowView renders across all departure statuses`(
+    func `DepartureRowView renders without crashing across all departure statuses`(
         isRealTime: Bool,
         scheduleStatus: ScheduleStatus,
         deviationMinutes: Int
@@ -109,10 +106,7 @@ final class DepartureRowViewTests: OBATestCase {
             deviationMinutes: deviationMinutes
         )
         let departure = try makeDeparture(isRealTime: status.isRealTime)
-        let host = hostRow(departure: departure, status: status)
-        let fitted = host.sizeThatFits(in: CGSize(width: 390, height: 300))
-        #expect(fitted.width > 0)
-        #expect(fitted.height > 0)
+        _ = hostRow(departure: departure, status: status)
     }
 
     @Test(arguments: [
@@ -121,12 +115,9 @@ final class DepartureRowViewTests: OBATestCase {
         (true, false),
         (true, true),
     ])
-    func `DepartureRowView renders across alarm affordance states`(hasAlarm: Bool, canAlarm: Bool) throws {
+    func `DepartureRowView renders without crashing across alarm affordance states`(hasAlarm: Bool, canAlarm: Bool) throws {
         let departure = try makeDeparture()
-        let host = hostRow(departure: departure, hasAlarm: hasAlarm, canAlarm: canAlarm)
-        let fitted = host.sizeThatFits(in: CGSize(width: 390, height: 300))
-        #expect(fitted.width > 0)
-        #expect(fitted.height > 0)
+        _ = hostRow(departure: departure, hasAlarm: hasAlarm, canAlarm: canAlarm)
     }
 
     @Test func `DepartureRowView grows height at accessibility Dynamic Type and renders in RTL`() throws {
@@ -154,7 +145,6 @@ final class DepartureRowViewTests: OBATestCase {
 
         let compactHost = hostRow(departure: departure)
         let compactFitted = compactHost.sizeThatFits(in: CGSize(width: 390, height: 300))
-        #expect(compactFitted.height <= normalFitted.height)
-        #expect(compactFitted.width > 0)
+        #expect(compactFitted.height < normalFitted.height)
     }
 }

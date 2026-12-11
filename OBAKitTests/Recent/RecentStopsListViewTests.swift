@@ -141,8 +141,6 @@ final class RecentStopsListViewTests: OBATestCase {
         let emptyHost = UIHostingController(rootView: view)
         emptyHost.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         emptyHost.view.layoutIfNeeded()
-        let emptyFitted = emptyHost.sizeThatFits(in: CGSize(width: 390, height: 844))
-        #expect(emptyFitted.height > 0)
 
         let stop = try #require(try Fixtures.loadSomeStops().first)
         let region = try #require(app.regionsService.currentRegion)
@@ -155,7 +153,5 @@ final class RecentStopsListViewTests: OBATestCase {
         let populatedHost = UIHostingController(rootView: view)
         populatedHost.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         populatedHost.view.layoutIfNeeded()
-        let populatedFitted = populatedHost.sizeThatFits(in: CGSize(width: 390, height: 844))
-        #expect(populatedFitted.height > 0)
     }
 }

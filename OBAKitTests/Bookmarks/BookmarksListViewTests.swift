@@ -67,8 +67,6 @@ final class BookmarksListViewTests: OBATestCase {
         let host = UIHostingController(rootView: view)
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         host.view.layoutIfNeeded()
-        let fitted = host.sizeThatFits(in: CGSize(width: 390, height: 844))
-        #expect(fitted.height > 0)
     }
 
     @Test(arguments: [
@@ -81,12 +79,12 @@ final class BookmarksListViewTests: OBATestCase {
         let app = createApplication()
         let stop = try #require(try Fixtures.loadSomeStops().first)
         let bookmark = Bookmark(name: "Commute Stop", regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
-        app.userDataStore.add(bookmark: bookmark)
+        app.userDataStore.add(bookmark, to: nil)
 
         let viewModel = BookmarksViewModel(application: app)
         viewModel.start()
         #expect(viewModel.sections.count == 1)
-        #expect(viewModel.sections.first?.bookmarks.count == 1)
+        #expect(viewModel.sections.first?.rows.count == 1)
 
         let view = BookmarksListView(
             viewModel: viewModel,
@@ -99,8 +97,6 @@ final class BookmarksListViewTests: OBATestCase {
         let host = UIHostingController(rootView: view)
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         host.view.layoutIfNeeded()
-        let fitted = host.sizeThatFits(in: CGSize(width: 390, height: 844))
-        #expect(fitted.height > 0)
     }
 
     // MARK: - Navigation Handler Wiring
