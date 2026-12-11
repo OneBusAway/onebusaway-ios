@@ -123,8 +123,8 @@ struct OBAListRowConfigurationTests {
     /// Tests mapping from Accessory to UICellAccessory.
     @Test func testAccessoryCellAccessoryMapping() {
         #expect(OBAListRowConfiguration.Accessory.none.cellAccessory == nil)
-        #expect(OBAListRowConfiguration.Accessory.checkmark.cellAccessory != nil)
-        #expect(OBAListRowConfiguration.Accessory.disclosureIndicator.cellAccessory != nil)
+        #expect(OBAListRowConfiguration.Accessory.checkmark.cellAccessory?.accessoryType == .checkmark)
+        #expect(OBAListRowConfiguration.Accessory.disclosureIndicator.cellAccessory?.accessoryType == .disclosureIndicator)
     }
 
     /// Tests equatable conformance across all mutable properties of OBAListRowConfiguration.
