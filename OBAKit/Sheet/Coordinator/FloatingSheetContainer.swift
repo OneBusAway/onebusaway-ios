@@ -23,7 +23,7 @@ struct FloatingSheetContainer<Route: SheetRouteable, SheetContent: View>: ViewMo
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: .constant(true)) {
+            .sheet(isPresented: $coordinator.isFloatingSheetPresented) {
                 sheetContent(coordinator.currentRoute)
                     .sheetBackground(coordinator.currentRoute.sheetBackground)
                     .applyDetentConfig(

@@ -33,6 +33,13 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
 
     @Published var currentDetent: PresentationDetent
 
+    /// Whether the floating sheet is presented. Always true in normal use —
+    /// the sheet is persistent and never dismissed by the rider. Set to false
+    /// only to tear the sheet down through SwiftUI state before the panel goes
+    /// away (#2266): UIKit yanking it out from under SwiftUI lets SwiftUI
+    /// re-present it from the departing host, which keeps the panel alive.
+    @Published var isFloatingSheetPresented = true
+
     var currentRoute: Route { additionalRoutes.last ?? root }
     var routeStack: [Route] { [root] + additionalRoutes }
     var currentDetents: Set<PresentationDetent> { currentRoute.detentConfiguration.detents }
