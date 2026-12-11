@@ -52,7 +52,12 @@ extension Application {
         }
 
         if let transition = top.transitionCoordinator ?? presenter.transitionCoordinator {
+            // The transition's completion and the fallback below can both fire,
+            // so the retry runs for whichever gets there first, and only once.
+            let once = RetryOnce()
             let retry: @MainActor () -> Void = { [weak self] in
+                guard !once.done else { return }
+                once.done = true
                 guard let self else { return }
                 if !self.withPushableTopViewController(push, afterDismissal: afterDismissal) {
                     afterDismissal?()
@@ -60,7 +65,8 @@ extension Application {
             }
             let queued = transition.animate(alongsideTransition: nil) { _ in retry() }
             if !queued {
-                // UIKit wouldn't queue the completion, so it will never run. Try
+                // `false` only means UIKit couldn't queue the animation block; the
+                // completion may or may not still run. In case it doesn't, try
                 // again on the next turn rather than now, while the same
                 // transition may still be attached.
                 DispatchQueue.main.async { retry() }
@@ -105,4 +111,9 @@ extension Application {
         }
         return base
     }
+}
+
+/// Lets two paths share one retry and run it at most once.
+private final class RetryOnce {
+    var done = false
 }
