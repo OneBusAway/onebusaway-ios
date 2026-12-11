@@ -32,6 +32,7 @@ struct SurveyCellTests {
 
     private func makeCell(
         type: QuestionType,
+        required: Bool = false,
         options: [String]? = nil,
         recorder: Recorder
     ) -> SurveyCell {
@@ -39,6 +40,7 @@ struct SurveyCellTests {
         let hero = SurveysTestHelpers.makeSurveyQuestion(
             id: 1,
             position: 1,
+            required: required,
             type: type,
             labelText: "Share your transit story",
             options: options
@@ -81,6 +83,66 @@ struct SurveyCellTests {
 
         #expect(!cell.nextButton.isEnabled)
 
+        cell.nextButton.sendActions(for: .touchUpInside)
+        #expect(recorder.nextAnswers.isEmpty)
+    }
+
+    /// An optional `.text` hero has nothing to answer, so Next is available and
+    /// submits an empty answer (the same contract as a `.label` hero).
+    @Test func `An optional text hero question can advance with no answer`() {
+        let recorder = Recorder()
+        let cell = makeCell(type: .text, recorder: recorder)
+
+        #expect(cell.nextButton.isEnabled)
+
+        cell.nextButton.sendActions(for: .touchUpInside)
+        #expect(recorder.nextAnswers == [""])
+    }
+
+    @Test func `A required text hero question renders a field that unlocks Next once answered`() {
+        let recorder = Recorder()
+        let cell = makeCell(type: .text, required: true, recorder: recorder)
+
+        #expect(!cell.nextButton.isEnabled)
+
+        let answerFields = cell.optionsStack.arrangedSubviews.compactMap { $0 as? UITextField }
+        let answerField = answerFields.first
+        #expect(answerField != nil)
+        #expect(answerFields.count == 1)
+        #expect(!(cell.optionsStack.isHidden))
+
+        answerField?.text = "Buses were late"
+        answerField?.sendActions(for: .editingChanged)
+        #expect(cell.nextButton.isEnabled)
+
+        cell.nextButton.sendActions(for: .touchUpInside)
+        #expect(recorder.nextAnswers == ["Buses were late"])
+    }
+
+    @Test func `Blank text does not satisfy a required text hero question`() {
+        let recorder = Recorder()
+        let hero = SurveysTestHelpers.makeSurveyQuestion(
+            id: 1,
+            position: 1,
+            required: true,
+            type: .text,
+            labelText: "Share your transit story"
+        )
+        let item = SurveyStopListItem(
+            survey: SurveysTestHelpers.makeSurvey(questions: [hero]),
+            stopID: "1_11370",
+            onNext: { recorder.nextAnswers.append($0) },
+            onDismiss: { recorder.dismissCount += 1 },
+            onSelectionChanged: { _ in }
+        )
+        let cell = SurveyCell(frame: .zero)
+        cell.apply(SurveyContentConfiguration(item))
+
+        let answerField = cell.optionsStack.arrangedSubviews.compactMap { $0 as? UITextField }.first
+        answerField?.text = "   "
+        answerField?.sendActions(for: .editingChanged)
+
+        #expect(!cell.nextButton.isEnabled)
         cell.nextButton.sendActions(for: .touchUpInside)
         #expect(recorder.nextAnswers.isEmpty)
     }
