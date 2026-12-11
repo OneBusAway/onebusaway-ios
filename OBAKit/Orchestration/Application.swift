@@ -230,6 +230,9 @@ public class Application: CoreApplication, PushServiceDelegate {
             regionsService: regionsService,
             store: ResolvedRegionStore(userDefaults: userDefaults),
             onRegionIdentifierChanged: { [bookmarkWidgetRefresher] in
+                // The widget timeline shows bookmarks filtered to the resolved
+                // region, not just the control, so both must reload (#2372).
+                bookmarkWidgetRefresher.reloadTimelines()
                 bookmarkWidgetRefresher.reloadBookmarkControls()
             }
         )
