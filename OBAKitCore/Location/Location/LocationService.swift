@@ -607,20 +607,23 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
         }
     }
 
-    /// Attempts to recover from a latched `denied` error, e.g. when the app
-    /// returns to the foreground after the user visited Settings.
+    /// Re-reads the system-wide Location Services switch when the app returns to
+    /// the foreground, after the user may have visited Settings. Despite the
+    /// name, it checks both ways, latched or not.
     ///
     /// Toggling Location Services back on system-wide does not change the app's
     /// per-app authorization, so Core Location may deliver no authorization
     /// callback at all — nothing would otherwise clear the latch, and the locate
     /// button and user dot would stay hidden until the app was force-quit.
+    /// Turning it off while the app is in the background is caught the same way,
+    /// so the locate button doesn't stay up for a switch that is off.
     ///
     /// Recovery goes through the off-main `locationServicesEnabled` probe rather
     /// than optimistically restarting updates: the latch stays set until the probe
     /// answers, so the UI never flashes location affordances on and back off, and
-    /// the probe clears the latch even when no GPS fix will arrive (indoors).
+    /// the probe clears the latch even when no GPS fix will arrive (indoors). The
+    /// probe returns at once unless the app itself is authorized.
     public func retryIfLocationServicesDenied() {
-        guard locationServicesDenied, isPerAppAuthorized else { return }
         refreshLocationServicesEnabled()
     }
 
