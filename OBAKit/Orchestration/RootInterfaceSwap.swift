@@ -14,7 +14,8 @@ import UIKit
 /// In the map panel experience the old root is presenting the floating sheet, with More or
 /// Settings stacked on it. Whether assigning `window.rootViewController` takes that chain down
 /// is up to UIKit (the iOS 27 simulator does), so the chain is dismissed here first, and the
-/// new root is built and installed once nothing of the old one is on screen.
+/// new root is built and installed once nothing of the old one is on screen. For the map panel
+/// the floating sheet is dismissed through SwiftUI state before UIKit takes down the rest.
 public enum RootInterfaceSwap {
 
     private final class PendingSwap {
@@ -125,11 +126,28 @@ public enum RootInterfaceSwap {
         )
         inFlight.setObject(pending, forKey: window)
 
-        oldRoot.dismiss(animated: false) {
+        let finish = {
             guard inFlight.object(forKey: window) === pending else { return }
             inFlight.removeObject(forKey: window)
             install(pending.makeRoot, on: window, completions: pending.completions)
         }
+
+        // The map panel's floating sheet goes first, through SwiftUI state (#2266): UIKit
+        // yanking it lets SwiftUI re-present it from the departing host, which keeps the
+        // panel, its host and its coordinator alive.
+        if let panel = oldRoot as? MapPanelRootController {
+            Task {
+                await panel.dismissFloatingSheet()
+                if panel.presentedViewController == nil {
+                    finish()
+                } else {
+                    panel.dismiss(animated: false, completion: finish)
+                }
+            }
+            return
+        }
+
+        oldRoot.dismiss(animated: false, completion: finish)
     }
 
     private static func install(
