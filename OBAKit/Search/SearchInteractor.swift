@@ -206,10 +206,14 @@ class SearchInteractor: NSObject {
     }
 
     // MARK: - Recent Stops
+
+    /// Recents and bookmarks are kept for every region the rider has used; the
+    /// list shows only the current region's.
     private func buildRecentStopsSection(searchText: String) -> SearchListSection? {
+        let regionStops = userDataStore.recentStops(in: application.currentRegion)
         let matchingStops = searchText.isEmpty
-            ? userDataStore.recentStops
-            : userDataStore.findRecentStops(matching: searchText)
+            ? regionStops
+            : regionStops.filter { $0.matchesQuery(searchText) }
         let recentStops = matchingStops.map { stop in
             SearchListRow(
                 kind: .recentStop(id: stop.id),
@@ -231,9 +235,10 @@ class SearchInteractor: NSObject {
 
     // MARK: - Bookmarks
     private func buildBookmarksSection(searchText: String) -> SearchListSection? {
+        let regionBookmarks = userDataStore.findBookmarks(in: application.currentRegion)
         let matchingBookmarks = searchText.isEmpty
-            ? userDataStore.bookmarks
-            : userDataStore.findBookmarks(matching: searchText)
+            ? regionBookmarks
+            : regionBookmarks.filter { $0.matchesQuery(searchText) }
         let bookmarks = matchingBookmarks.map { bookmark in
             SearchListRow(
                 kind: .bookmark(id: bookmark.id.uuidString),
