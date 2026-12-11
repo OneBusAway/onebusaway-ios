@@ -48,8 +48,12 @@ final class MapViewControllerLaunchCameraTests: OBATestCase {
         try #require(application.regionsService.currentRegion != nil)
 
         controller.locationService(application.locationService, locationChanged: TestData.mockSeattleLocation)
+        // Keep Puget Sound selected: with automatic selection on, the Tampa fix would
+        // switch the region to Tampa Bay and leave no mismatch to prompt about.
+        application.regionsService.automaticallySelectRegion = false
         application.locationService.locationManager(CLLocationManager(), didUpdateLocations: [TestData.mockTampaLocation])
         try #require(application.locationService.currentLocation?.coordinate.latitude == TestData.mockTampaLocation.coordinate.latitude)
+        try #require(application.regionsService.currentRegion?.name == "Puget Sound")
 
         controller.viewWillAppear(false)
 
