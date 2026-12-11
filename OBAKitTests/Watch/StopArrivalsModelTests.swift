@@ -529,4 +529,50 @@ final class StopArrivalsModelWiringTests: OBATestCase {
         await gate.waitForRequests(count: 3)
         try await waitForEmptyPhase(model)
     }
+
+    /// The stop screen's provider is a closure over `host.apiService`, which is
+    /// nil until a region is known. Restarting the poll must consult it again,
+    /// not reuse a nil captured at init; the view calls `stopPolling()` +
+    /// `startPolling()` on a region change for exactly this reason.
+    @Test(.timeLimit(.minutes(1))) func `startPolling consults the provider again so a region that appears later is picked up`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let gate = Gate()
+        mockArrivals(dataLoader, gate: gate)
+        let clock = TestClock()
+        let service = buildRESTService(dataLoader: dataLoader)
+        var providerCalls = 0
+        let model = StopArrivalsModel(
+            stop: Stop(
+                id: "1_75414",
+                name: "3rd & Pike",
+                direction: "S",
+                location: CLLocation(latitude: 47.6097, longitude: -122.3378)
+            ),
+            apiServiceProvider: {
+                providerCalls += 1
+                return providerCalls == 1 ? nil : service
+            },
+            interval: .seconds(30),
+            poller: StopArrivalsPoller(),
+            clock: clock
+        )
+        defer { model.stopPolling() }
+
+        // First start: no region yet, so the screen shows the failed phase.
+        model.startPolling()
+        #expect(providerCalls == 1)
+        if case .failed = model.phase {
+            // Expected.
+        } else {
+            Issue.record("Expected failed phase before a region exists, got \(model.phase)")
+        }
+
+        // Region appears: restarting must pick up the service.
+        model.stopPolling()
+        model.startPolling()
+        #expect(providerCalls == 2)
+
+        await gate.waitForRequests(count: 1)
+        await clock.waitForSleepers(count: 1)
+    }
 }

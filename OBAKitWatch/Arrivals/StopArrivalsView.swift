@@ -39,6 +39,15 @@ struct StopArrivalsView: View {
                     model.startPolling()
                 }
             }
+            .onChange(of: host.currentRegion) { _, _ in
+                // The poller captured the previous region's API service. A
+                // region change (e.g. a bookmark payload from the phone) must
+                // restart it so the provider is consulted again; otherwise the
+                // screen keeps polling the old server (#2374).
+                guard isVisible, scenePhase == .active else { return }
+                model.stopPolling()
+                model.startPolling()
+            }
     }
 
     @ViewBuilder
