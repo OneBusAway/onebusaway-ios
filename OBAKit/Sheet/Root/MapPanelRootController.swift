@@ -183,12 +183,14 @@ public final class MapPanelRootController: UIViewController {
     /// is persistent while the panel is on screen.
     @MainActor
     public func dismissFloatingSheet() async {
-        guard presentedViewController != nil else { return }
+        // Set before the guard: a panel swapped away before SwiftUI's first presentation
+        // must not present the sheet afterwards.
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             coordinator.isFloatingSheetPresented = false
         }
+        guard presentedViewController != nil else { return }
         let deadline = ContinuousClock.now + .seconds(5)
         while presentedViewController != nil {
             if ContinuousClock.now >= deadline { return }

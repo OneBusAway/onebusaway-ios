@@ -370,6 +370,20 @@ final class RootInterfaceSwapTests: OBATestCase {
 
     // MARK: - Teardown
 
+    /// A panel swapped away before SwiftUI's first presentation has nothing presented yet, but
+    /// must still stop asking for the floating sheet.
+    @Test(.timeLimit(.minutes(1)))
+    func `Dismissing the floating sheet before it is presented clears the presentation flag`() async throws {
+        let application = buildApplication(queue: OperationQueue(), dataLoader: MockDataLoader(testName: name))
+        let panel = MapPanelRootController(application: application)
+        try #require(panel.presentedViewController == nil)
+        try #require(panel.coordinator.isFloatingSheetPresented)
+
+        await panel.dismissFloatingSheet()
+
+        #expect(!panel.coordinator.isFloatingSheetPresented)
+    }
+
     /// Panel to classic: the old panel root, its SwiftUI host and its sheet coordinator are freed.
     /// They own the map stops observer, which `MapRegionManager` and `RegionsService` hold only
     /// weakly. If anything keeps them, the test names what survived.
