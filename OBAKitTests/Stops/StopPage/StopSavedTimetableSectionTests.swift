@@ -161,7 +161,7 @@ final class StopSavedTimetableSectionTests: OBATestCase {
             isLoading: false,
             pastCollapsed: false,
             expandedGroupID: nil,
-            highlightedTripID: nil,
+            highlightedDepartureID: nil,
             statusProvider: { DepartureStatus(arrivalDeparture: $0) },
             alarmLookup: { _ in nil },
             alarmLeadTime: { _ in 10 },

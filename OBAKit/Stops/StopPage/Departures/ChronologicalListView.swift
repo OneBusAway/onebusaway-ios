@@ -22,7 +22,7 @@ struct ChronologicalListView: View {
     /// What tapping the divider's capsule does; the header's walk and bike pills share it.
     let pillDirections: StopPillDirections
     let showPast: Bool
-    let highlightedTripID: TripIdentifier?
+    let highlightedDepartureID: String?
     let statusProvider: (ArrivalDeparture) -> DepartureStatus
     let alarmLookup: (ArrivalDeparture) -> Alarm?
     let actionsProvider: (ArrivalDeparture) -> DepartureRowActions
@@ -62,7 +62,7 @@ struct ChronologicalListView: View {
         // Identity: ArrivalDeparture.id (stable across prediction refreshes).
         ForEach(departures, id: \.id) { departure in
             let actions = actionsProvider(departure)
-            let isTransferTrip = highlightedTripID == departure.tripID
+            let isTransferTrip = highlightedDepartureID == departure.id
             DepartureRowView(
                 departure: departure,
                 status: statusProvider(departure),
