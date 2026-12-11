@@ -317,8 +317,9 @@ final class BundleFeedbackConfigTests {
 
     // MARK: - Fixed region (issue #608)
 
-    /// White-label apps pin a region in `OBAKitConfig` so the picker never
-    /// appears. These keys are how `RegionsService` is configured at launch.
+    /// These keys configure `RegionsService` at launch. They are not a pin: a
+    /// stored region and the rider's location both come first. `WhiteLabel.md`
+    /// lists the full order.
     @Test func `Fixed region name reads from OBA kit config`() throws {
         let bundle = try FeedbackConfigBundle.create(config: ["FixedRegionName": "Puget Sound"])
         #expect(bundle.fixedRegionName == "Puget Sound")
