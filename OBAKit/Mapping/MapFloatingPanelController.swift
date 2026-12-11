@@ -383,7 +383,7 @@ private extension MapFloatingPanelController {
     }
 
     func bindPanelDetent() {
-        // EC11: map PanelDetent to FloatingPanel state so UIKit and future SwiftUI share the same source of truth.
+        // Map PanelDetent to FloatingPanel state here, so the view model stays free of FloatingPanel.
         viewModel.$requestedPanelDetent
             .dropFirst()
             // Re-publishing the same detent shouldn't re-trigger a `move(to:)` animation.
