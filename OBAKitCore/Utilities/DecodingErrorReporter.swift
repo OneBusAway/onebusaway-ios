@@ -102,11 +102,13 @@ public enum DecodingErrorReporter {
 
     /// Redacts query parameters in a URL, replacing parameter values with `[REDACTED]`
     /// so sensitive tokens (e.g. key, token, apiKey) and coordinates (e.g. lat, lon) are sanitized,
-    /// and clears any URL fragment (#1710 privacy policy).
+    /// and clears any `user:password@` userinfo and URL fragment (#1710 privacy policy).
     public static func redactURL(_ url: URL) -> URL {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return url
         }
+        components.user = nil
+        components.password = nil
         components.fragment = nil
         guard let queryItems = components.queryItems, !queryItems.isEmpty else {
             return components.url ?? url
