@@ -14,7 +14,7 @@ import OBAKit
 ///
 /// This lives in the app target, not OBAKit: the metadata processor drops an
 /// `AppShortcutsProvider` compiled into a Swift package, so Siri and Shortcuts
-/// would lose both shortcuts. `AppDelegate` hands the type to OBAKit through
+/// would lose both shortcuts. `BaseAppDelegate` hands the type to OBAKit through
 /// `AppConfig.appShortcutsProvider` so it can refresh the bookmark parameter.
 ///
 /// Phrases are localized by `AppShortcuts.strings`, keyed by the English phrase

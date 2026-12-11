@@ -89,6 +89,11 @@ final class StopClusterPickerViewController: UITableViewController {
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: Self.cellID)
         tableView.rowHeight = UITableView.automaticDimension
         tableView.estimatedRowHeight = 60
+
+        // The route badges are images, drawn at the text size of the moment.
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in
+            self.tableView.reloadData()
+        }
     }
 
     // MARK: - Actions
@@ -201,9 +206,13 @@ final class StopClusterPickerViewController: UITableViewController {
         return Formatters.formattedCodeAndDirection(stop: stop)
     }
 
-    /// Renders a small coloured pill with the route identifier as a `UIImage`.
+    /// Renders a small coloured pill with the route identifier as a `UIImage`,
+    /// its text scaled for Dynamic Type.
     private func makeRouteBadge(text: String, color: UIColor) -> UIImage {
-        let font = UIFont.systemFont(ofSize: 12, weight: .semibold)
+        let font = UIFontMetrics(forTextStyle: .caption1).scaledFont(
+            for: .systemFont(ofSize: 12, weight: .semibold),
+            compatibleWith: traitCollection
+        )
         let padding = UIEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
         let measured = (text as NSString).size(withAttributes: [.font: font])
         let size = CGSize(

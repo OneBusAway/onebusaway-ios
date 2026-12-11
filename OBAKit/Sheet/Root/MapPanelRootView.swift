@@ -183,7 +183,9 @@ struct MapPanelRootView: View {
     @ObservedObject private var tripFocusDisplay: TripFocusMapDisplayModel
     @ObservedObject private var stopFocusDisplay: StopFocusMapDisplayModel
     @ObservedObject private var probeController: OnDemandProbeController
-    private let tripPlanEmptyFallback: TripPlanEmptyFallback
+    /// In `@State` so a rebuilt view keeps the instance the planner's `onChange`
+    /// started, rather than handing it a fresh one that never ran.
+    @State private var tripPlanEmptyFallback: TripPlanEmptyFallback
 
     /// Presentation state only. The popup reads its data from
     /// `mapViewModel.weatherDisplay` so a refresh that finishes while the card
@@ -257,6 +259,10 @@ struct MapPanelRootView: View {
 
     // Location-permission alert presentation state. Owned by the root.
     @State private var isLocationOffAlertPresented = false
+
+    /// Bumped when agency alerts load. The pins read their alerts from
+    /// `MapRegionManager`, which SwiftUI doesn't observe; see `hasAlert(_:)`.
+    @State private var stopAlertsGeneration = 0
 
     // Live sheet height, clamped to `[0, halfScreenHeight]`. Seeded to the
     // collapsed detent so overlays render at their resting position on the
@@ -374,11 +380,11 @@ struct MapPanelRootView: View {
         self.factory = factory
         self.viewportRecorder = MapViewportRecorder(application: application)
         _headingObserver = State(initialValue: MapPanelHeadingObserver(locationService: application.locationService))
-        self.tripPlanEmptyFallback = MapPanelOnDemandPlanner.makeFallback(
+        _tripPlanEmptyFallback = State(initialValue: MapPanelOnDemandPlanner.makeFallback(
             probeController: probeController,
             notificationCenter: application.notificationCenter,
             coordinator: coordinator
-        )
+        ))
         _prompts = StateObject(wrappedValue: MapPanelPrompts(
             application: application,
             mapViewModel: mapViewModel,
@@ -588,6 +594,9 @@ struct MapPanelRootView: View {
         .onChange(of: routeFocusedStopID) { _, _ in
             guard let visibleMapRectHeight else { return }
             updateRentalZoomHint(visibleMapRectHeight: visibleMapRectHeight)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .mapStopAlertsDidChange, object: application.mapRegionManager)) { _ in
+            stopAlertsGeneration &+= 1
         }
         .onChange(of: mismatchCamera.applyLaunch) { _, flag in
             guard flag else { return }
@@ -857,6 +866,13 @@ struct MapPanelRootView: View {
     /// suppresses MapKit's callout; VoiceOver reads `accessibilityLabel` on the
     /// icon, which already includes the stop's full route list, so the visible
     /// labels are hidden from it.
+    /// Whether `stop` has an alert. Reads `stopAlertsGeneration`, so the pins
+    /// are drawn again when alerts load after them.
+    private func hasAlert(_ stop: Stop) -> Bool {
+        _ = stopAlertsGeneration
+        return application.mapRegionManager.hasAlert(for: stop)
+    }
+
     @MapContentBuilder
     private func stopAnnotation(
         for stop: Stop,
@@ -864,6 +880,8 @@ struct MapPanelRootView: View {
         label: StopPinLabel,
         accessibilityLabel: String
     ) -> some MapContent {
+        // Out here, where the map's body reads it, so an alert update redraws the pin.
+        let alertState = StopAnnotationView.alertState(hasAlert: hasAlert(stop))
         Annotation("", coordinate: stop.coordinate) {
             let pin = Image(uiImage: application.stopIconFactory.buildSquircleIcon(
                 for: stop,
@@ -889,6 +907,8 @@ struct MapPanelRootView: View {
             // `accessibilityHidden` didn't keep their text out of VoiceOver.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityLabel)
+            // "Service alert", as the UIKit pin says.
+            .accessibilityValue(Text(alertState ?? ""))
             // Selecting the pin opens the stop, as the rental markers say.
             .accessibilityAddTraits(.isButton)
             .accessibilityHint(StopAnnotationView.accessibilityHint)
@@ -1154,17 +1174,11 @@ struct MapPanelRootView: View {
         }
     }
 
-    /// The sheet everything else sits under: the top stacked sheet, or the base
-    /// sheet's current route when nothing is stacked.
-    private var topmostRoute: AppSheetRoute {
-        coordinator.stackedRoutes.last ?? coordinator.currentRoute
-    }
-
     /// `binding` on the topmost sheet, and a constant `false` on every other
     /// layer, so a presentation shared by all layers has exactly one host and
-    /// that host can present.
-    private func topmostBinding(_ binding: Binding<Bool>, for route: AppSheetRoute) -> Binding<Bool> {
-        route == topmostRoute ? binding : .constant(false)
+    /// that host can present. See `TopmostSheetLayerReader`.
+    private func topmostBinding(_ binding: Binding<Bool>, isTopmost: Bool) -> Binding<Bool> {
+        isTopmost ? binding : .constant(false)
     }
 
     /// Extracted from the `.floatingSheet` closure to keep `body` under Swift's
@@ -1173,6 +1187,13 @@ struct MapPanelRootView: View {
     /// `.onChange(of: selectedStopID)` were added.
     @ViewBuilder
     private func buildSheetContent(for route: AppSheetRoute) -> some View {
+        TopmostSheetLayerReader { isTopmost in
+            layerContent(for: route, isTopmost: isTopmost)
+        }
+    }
+
+    @ViewBuilder
+    private func layerContent(for route: AppSheetRoute, isTopmost: Bool) -> some View {
         factory.view(for: route)
             // Settings writes display preferences (compact mode, reduced colors)
             // to the app's defaults suite; without this, sheet content reading
@@ -1186,7 +1207,7 @@ struct MapPanelRootView: View {
             // the same cover at once; and a layer with a sheet over it can't
             // present at all, so the alert, bound to the base layer, silently
             // failed whenever a stop or other stacked sheet was open.
-            .fullScreenCover(isPresented: topmostBinding($isWeatherPopupPresented, for: route)) {
+            .fullScreenCover(isPresented: topmostBinding($isWeatherPopupPresented, isTopmost: isTopmost)) {
                 WeatherDetailPopup(
                     display: mapViewModel.weatherDisplay,
                     isPresented: $isWeatherPopupPresented
@@ -1194,7 +1215,7 @@ struct MapPanelRootView: View {
                 .presentationBackground(.clear)
             }
             .mapPermissionAlert(
-                isPresented: topmostBinding($isLocationOffAlertPresented, for: route),
+                isPresented: topmostBinding($isLocationOffAlertPresented, isTopmost: isTopmost),
                 onOpenSettings: openSettings
             )
             .onGeometryChange(for: CGFloat.self) { [halfScreenHeight] proxy in
@@ -1718,6 +1739,21 @@ extension MapPanelRootView {
 private final class RegionMismatchCameraActions: ObservableObject {
     @Published var applyLaunch = false
     @Published var showSelectedServiceRect = false
+}
+
+// MARK: - Topmost sheet layer
+
+/// Hands a sheet layer's content whether it is the topmost layer, the one no
+/// other sheet covers. Every layer runs the same builder, so its route can't
+/// tell which layer is on top when the same route is stacked twice. The
+/// container sets `isCoveredBySheet` from each layer's place in the pile.
+private struct TopmostSheetLayerReader<Content: View>: View {
+    @Environment(\.isCoveredBySheet) private var isCoveredBySheet
+    @ViewBuilder let content: (_ isTopmost: Bool) -> Content
+
+    var body: some View {
+        content(!isCoveredBySheet)
+    }
 }
 
 // MARK: - Stop label layout triggers

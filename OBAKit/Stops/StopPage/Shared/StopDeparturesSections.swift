@@ -277,7 +277,7 @@ struct StopDeparturesSections: View {
 
         if content.hasLoadedArrivals {
             StopPageFooterSection(
-                showLoadMore: !isLoadMoreExhausted,
+                showLoadMore: !isLoadMoreExhausted && !content.showsSavedArrivals,
                 isLoading: isLoading,
                 attribution: content.attributionText,
                 onLoadMore: onLoadMore

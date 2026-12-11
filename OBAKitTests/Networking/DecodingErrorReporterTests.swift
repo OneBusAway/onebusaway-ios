@@ -587,6 +587,15 @@ final class DecodingErrorReporterTests {
         #expect(redactedNoQuery.absoluteString == "https://api.onebusaway.org/api/where/stops")
     }
 
+    @Test func `Query redaction clears userinfo`() {
+        let urlWithUserinfo = URL(string: "https://rider:hunter2@api.onebusaway.org/api/where/stops?key=TEST")!
+        let redacted = DecodingErrorReporter.redactURL(urlWithUserinfo)
+        #expect(redacted.absoluteString == "https://api.onebusaway.org/api/where/stops?key=%5BREDACTED%5D")
+
+        let userOnlyNoQuery = URL(string: "https://rider@api.onebusaway.org/api/where/stops")!
+        #expect(DecodingErrorReporter.redactURL(userOnlyNoQuery).absoluteString == "https://api.onebusaway.org/api/where/stops")
+    }
+
     // MARK: - Codable Serialization Tests
 
     @Test func `DecodingErrorDiagnostic JSON serialization round trip`() throws {

@@ -33,6 +33,17 @@ private final class OverlayTrackingMapView: MKMapView {
     }
 }
 
+/// Hands back the renderers a test gives it, as MapKit does for the overlays it
+/// has drawn. A map with no window has drawn nothing, so `restyleOverlays()`
+/// would only ever take its re-add fallback.
+private final class DrawnOverlaysMapView: MKMapView {
+    var drawnRenderers: [ObjectIdentifier: MKOverlayRenderer] = [:]
+
+    override func renderer(for overlay: MKOverlay) -> MKOverlayRenderer? {
+        drawnRenderers[ObjectIdentifier(overlay)]
+    }
+}
+
 @MainActor
 @Suite(.serialized)
 final class StopRouteFocusMapLayerTests {
@@ -603,6 +614,39 @@ final class StopRouteFocusMapLayerTests {
 
             #expect(dimmedAlpha! < focusedAlpha!)
         }
+    }
+
+    /// The focus sink runs in `willSet`, while `focus.focusedRouteID` still holds
+    /// the route being cleared. Restyling the drawn lines from it left them
+    /// styled for that route after the rider cleared focus.
+    @Test func `Clearing focus restyles drawn lines back to normal`() async throws {
+        let mapView = DrawnOverlaysMapView()
+        let layer = makeLayer(mapView: mapView)
+        let focus = StopMapFocus()
+        layer.begin(focus: focus)
+        layer.update(model: model(routeIDs: ["H", "62"], vehicleRouteIDs: ["H", "62"]))
+        await layer.awaitPendingShapeWork()
+
+        let overlays = mapView.overlays.compactMap { $0 as? RouteShapeOverlay }
+        #expect(overlays.count == 6)
+        for overlay in overlays {
+            mapView.drawnRenderers[ObjectIdentifier(overlay)] = layer.renderer(for: overlay, in: mapView)
+        }
+        func coreAlpha(_ routeID: RouteID) throws -> CGFloat {
+            let core = try #require(overlays.first { $0.routeID == routeID && $0.part == .core })
+            let renderer = try #require(mapView.drawnRenderers[ObjectIdentifier(core)] as? MKPolylineRenderer)
+            return renderer.alpha
+        }
+        let normalAlpha = try coreAlpha("62")
+
+        focus.toggleFocus(routeID: "H")
+        let dimmedAlpha = try coreAlpha("62")
+        #expect(dimmedAlpha < normalAlpha)
+
+        focus.toggleFocus(routeID: "H")
+        #expect(focus.focusedRouteID == nil)
+        let clearedAlpha = try coreAlpha("62")
+        #expect(clearedAlpha == normalAlpha)
     }
 
     @Test func `Shape pinning holds when the soonest departure rolls over to a different shapeID`() async {

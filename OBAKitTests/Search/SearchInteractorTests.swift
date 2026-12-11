@@ -379,6 +379,34 @@ final class SearchInteractorTests: OBATestCase {
         #expect(!interactor.sections.contains { $0.id == .cachedStops })
     }
 
+    /// "29" matches seven stops in the fixture and "292" four of them.
+    @Test @MainActor
+    func `Typing on keeps the cached stop rows until the new lookup replaces them`() async throws {
+        let (interactor, application) = makeInteractor()
+        let stops = try Fixtures.loadSomeStops()
+        let region = try #require(application.currentRegion)
+        let stopCache = try #require(application.stopCacheRepository)
+        stopCache.saveStops(stops, regionId: region.regionIdentifier)
+        let rowIDs = { (prefix: String) in
+            stopCache.stops(codePrefix: prefix, regionId: region.regionIdentifier, limit: 20).map { "searchResult-\($0.id)" }
+        }
+        let shortPrefixRows = rowIDs("29")
+        let longPrefixRows = rowIDs("292")
+        try #require(shortPrefixRows.count == 7)
+        try #require(longPrefixRows.count == 4)
+
+        interactor.searchModeObjects(text: "29", scope: .stops)
+        let shortSection = try #require(await waitForCachedStopsSection(in: interactor))
+        #expect(shortSection.content.map(\.kind.stableIdentifier) == shortPrefixRows)
+
+        interactor.searchModeObjects(text: "292", scope: .stops)
+        let keptSection = try #require(interactor.sections.first { $0.id == .cachedStops })
+        #expect(keptSection.content.map(\.kind.stableIdentifier) == shortPrefixRows)
+
+        let cachedRowIDs = { interactor.sections.first { $0.id == .cachedStops }?.content.map(\.kind.stableIdentifier) }
+        await poll(until: { cachedRowIDs() == longPrefixRows })
+    }
+
     // MARK: - Empty region bounds fallback
 
     @Test @MainActor

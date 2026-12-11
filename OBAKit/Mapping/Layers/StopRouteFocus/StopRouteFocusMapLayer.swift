@@ -374,17 +374,18 @@ final class StopRouteFocusMapLayer: NSObject, MapLayer {
         if !toAdd.isEmpty { mapView.addAnnotations(toAdd) }
         annotations = next
 
-        applyVehicleZPriority()
+        applyVehicleZPriority(focusedRouteID: focus?.focusedRouteID)
     }
 
     /// Raises the focused route's marker above the rest. Applied both here
     /// (so a vehicle added or updated mid-refresh gets the right priority
     /// immediately) and from `restyleOverlays()` (so a chip/marker tap re-styles
-    /// markers already on the map).
-    private func applyVehicleZPriority() {
+    /// markers already on the map). `focusedRouteID` is passed in, as for
+    /// `apply(style:to:focusedRouteID:)`: the restyle runs before `focus` holds it.
+    private func applyVehicleZPriority(focusedRouteID: RouteID?) {
         for annotation in annotations {
             guard let view = mapView.view(for: annotation) as? PulsingVehicleAnnotationView else { continue }
-            view.zPriority = (annotation.routeID == focus?.focusedRouteID) ? .max : .defaultUnselected
+            view.zPriority = (annotation.routeID == focusedRouteID) ? .max : .defaultUnselected
         }
     }
 
@@ -567,11 +568,14 @@ final class StopRouteFocusMapLayer: NSObject, MapLayer {
             mapView.removeOverlays(needsReadd)
             mapView.addOverlays(needsReadd, level: .aboveRoads)
         }
-        applyVehicleZPriority()
+        applyVehicleZPriority(focusedRouteID: focusedRouteID)
     }
 
-    private func apply(style overlay: RouteShapeOverlay, to renderer: MKPolylineRenderer, focusedRouteID: RouteID? = nil) {
-        let focusedRouteID = focusedRouteID ?? focus?.focusedRouteID
+    /// `focusedRouteID` has no default, and `nil` means no route is focused. The
+    /// focus sink runs in `willSet`, while `focus.focusedRouteID` still holds the
+    /// route being cleared, so falling back to it kept every line styled for
+    /// that route after the rider cleared focus.
+    private func apply(style overlay: RouteShapeOverlay, to renderer: MKPolylineRenderer, focusedRouteID: RouteID?) {
         let isFocused = overlay.routeID == focusedRouteID
         let color = routeColor(for: overlay.routeID)
 
@@ -606,7 +610,7 @@ final class StopRouteFocusMapLayer: NSObject, MapLayer {
         let renderer = overlay.part == .arrows
             ? RouteArrowRenderer(polyline: overlay, routeColor: routeColor(for: overlay.routeID), context: arrowContext)
             : MKPolylineRenderer(polyline: overlay)
-        apply(style: overlay, to: renderer)
+        apply(style: overlay, to: renderer, focusedRouteID: focus?.focusedRouteID)
         return renderer
     }
 

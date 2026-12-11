@@ -476,12 +476,14 @@ public class Application: CoreApplication, PushServiceDelegate {
     }
 
     /// Presents an agency alert URL safely (`SFSafariViewController` for `http`/`https`,
-    /// `open(_:)` for non-blocked external schemes, and ignoring blocked schemes).
+    /// `open(_:)` for non-blocked external schemes, and logging and ignoring blocked schemes).
     func openAgencyAlertURL(_ url: URL) {
         if let topViewController {
             viewRouter.openURL(url, from: topViewController, isModal: true)
         } else if !url.isBlockedExternalURL {
             open(url, options: [:], completionHandler: nil)
+        } else {
+            Logger.info("Ignored an agency alert link with a blocked scheme: \(url.scheme ?? "none")")
         }
     }
 

@@ -125,15 +125,11 @@ public enum LaunchMapCamera {
         }
 
         let showMismatch = validUserLocation != nil
+        // With or without a fix, a last viewport that misses the region would
+        // open the map somewhere it serves nothing.
         let rect: MKMapRect
-        if let validLast = validLastVisibleMapRect {
-            if showMismatch {
-                rect = validLast.intersects(fallbackRect)
-                    ? validLast
-                    : fallbackRect
-            } else {
-                rect = validLast
-            }
+        if let validLast = validLastVisibleMapRect, validLast.intersects(fallbackRect) {
+            rect = validLast
         } else {
             rect = fallbackRect
         }

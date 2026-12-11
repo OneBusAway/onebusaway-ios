@@ -241,15 +241,41 @@ final class TripSuggestionController: NSObject, ObservableObject {
             .sorted { $0.distance < $1.distance }
     }
 
+    /// Takes every candidate's second reading at once, so confirming a few
+    /// vehicles costs one round trip rather than one each.
     private func confirm(
         _ candidates: [TripSuggestionCandidate],
         rider: RiderSample,
         using dataSource: TripSuggestionDataSource
     ) async -> [TripSuggestionCandidate] {
+        // One main-actor task per candidate: each suspends in its request, so they
+        // run side by side without `dataSource` crossing an isolation boundary.
+        let fetches = candidates.map { candidate in
+            Task { () -> VehicleSighting? in
+                do {
+                    return try await dataSource.currentSighting(of: candidate)
+                } catch {
+                    if !(error is CancellationError), !Task.isCancelled {
+                        Logger.error("Trip suggestions: confirming a vehicle failed: \(error)")
+                    }
+                    return nil
+                }
+            }
+        }
+        let sightings = await withTaskCancellationHandler {
+            var sightings = [VehicleSighting?]()
+            for fetch in fetches {
+                sightings.append(await fetch.value)
+            }
+            return sightings
+        } onCancel: {
+            for fetch in fetches { fetch.cancel() }
+        }
+        guard !Task.isCancelled else { return [] }
+
         var confirmed = [TripSuggestionCandidate]()
-        for candidate in candidates {
-            guard !Task.isCancelled else { return [] }
-            guard let sighting = try? await dataSource.currentSighting(of: candidate),
+        for (index, candidate) in candidates.enumerated() {
+            guard let sighting = sightings[index],
                   let distance = TripSuggestionMatcher.confirmedDistance(
                       of: sighting, earlier: candidate.sighting, rider: rider, thresholds: matcherThresholds
                   )

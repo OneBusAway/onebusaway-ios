@@ -271,6 +271,7 @@ public class MapRegionManager: NSObject,
 
         application.locationService.addDelegate(self)
         application.regionsService.addDelegate(self)
+        application.alertsStore.addDelegate(self)
 
         mapView.showsUserLocation = application.locationService.isLocationUseAuthorized
         mapView.showsScale = mapViewShowsScale
@@ -306,6 +307,7 @@ public class MapRegionManager: NSObject,
         delegates.removeAllObjects()
         application.locationService.removeDelegate(self)
         application.regionsService.removeDelegate(self)
+        application.alertsStore.removeDelegate(self)
         regionChangeRequestTimer?.invalidate()
         pendingStopsRequestTask?.cancel()
 
@@ -1942,6 +1944,25 @@ extension MapRegionManager: LocationServiceDelegate {
 
         annotationView.showUserHeading(heading)
     }
+}
+
+// MARK: - Agency Alerts Delegate
+
+extension MapRegionManager: AgencyAlertsDelegate {
+    /// Pins on screen worked out their alert when they were shown; bring them up
+    /// to date, so VoiceOver reads an alert that loaded since.
+    public func agencyAlertsUpdated() {
+        for annotation in mapView.annotations {
+            (mapView.view(for: annotation) as? StopAnnotationView)?.refreshAlert()
+        }
+        NotificationCenter.default.post(name: .mapStopAlertsDidChange, object: self)
+    }
+}
+
+extension Notification.Name {
+    /// Posted (object: the `MapRegionManager`) when agency alerts load, so the
+    /// SwiftUI map, which has no annotation views to refresh, draws its pins again.
+    static let mapStopAlertsDidChange = Notification.Name("OBAMapStopAlertsDidChange")
 }
 
 // swiftlint:enable file_length

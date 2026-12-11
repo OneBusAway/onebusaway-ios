@@ -254,7 +254,7 @@ struct StopDetailsSheetView: View {
                 content: content,
                 walkMinutes: viewModel.walkTime?.walkMinutes,
                 pastCollapsed: pastCollapsed,
-                arrivalDepartureFilter: viewModel.arrivalDepartureFilter,
+                arrivalDepartureFilter: StopPageContent.appliedDepartureFilter(for: viewModel),
                 isListFiltered: viewModel.isListFiltered,
                 formatters: formatters
             )
@@ -489,7 +489,7 @@ struct StopDetailsSheetView: View {
                 routeCount: viewModel.stop?.routes.count ?? 0,
                 hasHiddenRoutes: viewModel.stopPreferences.hasHiddenRoutes,
                 isListFiltered: viewModel.isListFiltered,
-                departureFilter: viewModel.arrivalDepartureFilter,
+                departureFilter: StopPageContent.appliedDepartureFilter(for: viewModel),
                 hasServiceAlerts: !(viewModel.stopArrivals?.serviceAlerts ?? []).isEmpty
             ),
             onSchedule: navigation.showScheduleForStop,

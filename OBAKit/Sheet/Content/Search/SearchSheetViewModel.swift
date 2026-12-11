@@ -231,7 +231,8 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
     }
 
     /// Maps a spoken utterance to a search request, honoring any active non-`all` scope.
-    private func voiceSearchRequest(from text: String) -> SearchRequest {
+    /// Internal for tests.
+    func voiceSearchRequest(from text: String) -> SearchRequest {
         if let scopedType = scope.submitSearchType {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             // Route lookup takes a bare short name, so strip any spoken route cue.
@@ -240,7 +241,7 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
                 : trimmed
             return SearchRequest(query: query, type: scopedType)
         }
-        return VoiceSearchQueryClassifier.request(from: text)
+        return VoiceSearchQueryClassifier.request(from: text, allowsVehicleSearch: isVehicleSearchAvailable)
     }
 
     /// Same as `updateQuery` without cancelling an in-flight listen (partials rewrite

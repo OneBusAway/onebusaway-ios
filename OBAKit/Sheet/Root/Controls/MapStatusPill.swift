@@ -38,14 +38,16 @@ struct MapStatusPill: View {
                         label(for: display)
                     }
                     .buttonStyle(.plain)
-                    .regularGlassEffectIfAvailable()
+                    .regularGlassEffectIfAvailable(tint: MapChromeGlass.tint)
+                    .mapChromeShadow()
                     .accessibilityLabel(Text(display.labelText))
                 } else {
                     // Restricted location services can't be changed in Settings, so
                     // there's nothing to tap. A button here read as one to VoiceOver
                     // and Voice Control and then did nothing.
                     label(for: display)
-                        .regularGlassEffectIfAvailable()
+                        .regularGlassEffectIfAvailable(tint: MapChromeGlass.tint)
+                        .mapChromeShadow()
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(Text(display.labelText))
                 }

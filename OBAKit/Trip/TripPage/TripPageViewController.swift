@@ -440,9 +440,12 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     ) {
         let tripID = convertible.tripID
         let statuses = [convertible.tripStatus, details?.status].compactMap { $0 }
+        let vehicleID = String.nilifyBlankValue(convertible.tripStatus?.vehicleID)
+            ?? String.nilifyBlankValue(details?.status?.vehicleID)
         vehicleEstimation.update(VehicleEstimationDriver.Input(
             vehicleKey: tripID,
             tripID: tripID,
+            vehicleID: vehicleID,
             shape: shape ?? [],
             stopTimes: (details?.stopTimes ?? []).compactMap(TripGeometry.StopTime.init),
             serverTripLength: statuses.first?.totalDistanceAlongTrip,

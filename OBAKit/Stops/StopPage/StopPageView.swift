@@ -265,7 +265,7 @@ struct StopPageView: View {
             content: content,
             walkMinutes: walkTime?.walkMinutes,
             pastCollapsed: pastCollapsed,
-            arrivalDepartureFilter: viewModel.arrivalDepartureFilter,
+            arrivalDepartureFilter: StopPageContent.appliedDepartureFilter(for: viewModel),
             isListFiltered: viewModel.isListFiltered,
             formatters: formatters
         )
@@ -282,7 +282,7 @@ struct StopPageView: View {
             // A single-route stop has nothing to filter down to.
             canFilter: (viewModel.stop?.routes.count ?? 0) > 1,
             isListFiltered: viewModel.isListFiltered,
-            activeDepartureFilter: viewModel.arrivalDepartureFilter,
+            activeDepartureFilter: StopPageContent.appliedDepartureFilter(for: viewModel),
             hasServiceAlerts: !(viewModel.stopArrivals?.serviceAlerts ?? []).isEmpty,
             onRefresh: { Task { await refreshAndAnnounce() } },
             onSetListFiltered: { filtered in
@@ -530,10 +530,10 @@ extension View {
     }
 }
 
-/// The footer: "Load more" (hidden once auto-extend hits the 12 h cap) and the
-/// data-attribution line. The button is a centered glass capsule echoing the
-/// mode toggle's backdrop, and swaps its plus glyph for a spinner while a
-/// refresh is in flight.
+/// The footer: "Load more" (hidden once auto-extend hits the 12 h cap, and
+/// while saved departures stand in offline) and the data-attribution line. The
+/// button is a centered glass capsule echoing the mode toggle's backdrop, and
+/// swaps its plus glyph for a spinner while a refresh is in flight.
 struct StopPageFooterSection: View {
     let showLoadMore: Bool
     let isLoading: Bool

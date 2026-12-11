@@ -76,6 +76,14 @@ public class RegionsService: NSObject, LocationServiceDelegate {
     private let customRegionsCacheLock = NSLock()
     private var customRegionsCache: [Region]?
 
+    private struct RegionFallback {
+        let identifier: Int
+        let data: Data?
+        let region: Region?
+    }
+
+    private var currentRegionFallback: RegionFallback?
+
     /// Initializes a `RegionsService` object, which coordinates the current region, downloading new data, and storage.
     /// - Parameters:
     ///   - apiService: Retrieves new data from the region server and turns it into models.
@@ -240,6 +248,7 @@ public class RegionsService: NSObject, LocationServiceDelegate {
 
     public private(set) var regions: [Region] {
         didSet {
+            currentRegionFallback = nil
             if regions.count > 0 {
                 storeRegions()
                 // Record any retired-region dropped marker before notifying delegates so
@@ -287,11 +296,17 @@ public class RegionsService: NSObject, LocationServiceDelegate {
                 if RegionsService.isDroppedRegionIdentifier(identifier, userDefaults: userDefaults) {
                     return nil
                 }
-                let fallbackStore = ResolvedRegionStore(userDefaults: userDefaults)
-                if let fallbackRegion = fallbackStore.region(bundledRegionsFilePath: bundledRegionsFilePath),
-                   fallbackRegion.regionIdentifier == identifier {
-                    return fallbackRegion
+                let data = userDefaults.data(forKey: ResolvedRegionStore.defaultsKey)
+                if let cached = currentRegionFallback,
+                   cached.identifier == identifier, cached.data == data {
+                    return cached.region
                 }
+
+                let fallbackStore = ResolvedRegionStore(userDefaults: userDefaults)
+                let fallbackRegion = fallbackStore.region(bundledRegionsFilePath: bundledRegionsFilePath)
+                    .flatMap { $0.regionIdentifier == identifier ? $0 : nil }
+                currentRegionFallback = RegionFallback(identifier: identifier, data: data, region: fallbackRegion)
+                return fallbackRegion
             }
 
             return nil
