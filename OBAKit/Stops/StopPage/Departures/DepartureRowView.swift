@@ -90,11 +90,11 @@ struct DepartureRowView: View {
                     countdown
                 }
                 headsignText
-                DepartureTimeText(display: timeDisplay)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                timeText
                 statusText
-                occupancyBadge
+                if let occupancy = shownOccupancy {
+                    OccupancyBadge(occupancy: occupancy)
+                }
             } else {
                 HStack(alignment: .center, spacing: StopTripSpacing.hStack(compactMode)) {
                     routeBadge
@@ -193,56 +193,53 @@ struct DepartureRowView: View {
     /// "8:26 AM · 2 min late" on one line, exactly as wide as its text.
     private var timeAndStatusLine: some View {
         HStack(spacing: 6) {
-            DepartureTimeText(display: timeDisplay)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            Text(verbatim: "·").foregroundStyle(.tertiary)
+            timeText
+            dotSeparator
             statusText
         }
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
     }
 
-    /// The row's second line. One line where it fits; the status under the
-    /// time where it doesn't (larger text, a long translation), so neither is
-    /// ever cut to "2 min ea…".
-    private var timeAndStatus: some View {
-        ViewThatFits(in: .horizontal) {
-            timeAndStatusLine
-            VStack(alignment: .leading, spacing: 0) {
-                DepartureTimeText(display: timeDisplay)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                statusText
-            }
+    /// The time over the status: where the two don't fit on a line (larger
+    /// text, a long translation), so neither is ever cut to "2 min ea…".
+    private var timeOverStatus: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            timeText
+            statusText
         }
     }
 
-    /// Time and status, with occupancy on the same line when it fits and on a
-    /// line of its own when it doesn't (a struck-through scheduled time, a long
-    /// translation, a larger text size). Nothing is ever dropped or truncated to
-    /// make it fit; the row just grows by a line.
-    @ViewBuilder
+    /// Time and status on one line where they fit, with occupancy beside them
+    /// when that fits too. Whatever doesn't fit takes a line of its own:
+    /// nothing is dropped or truncated, the row just grows.
     private var detailLines: some View {
-        if let occupancy = shownOccupancy {
-            ViewThatFits(in: .horizontal) {
+        ViewThatFits(in: .horizontal) {
+            if let occupancy = shownOccupancy {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     timeAndStatusLine
-                    Text(verbatim: "·").font(.footnote).foregroundStyle(.tertiary)
+                    dotSeparator
                     OccupancyBadge(occupancy: occupancy)
                         // As wide as its label, so this option only "fits" when
                         // the whole line does.
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                 }
+            }
+            withOccupancyBelow(timeAndStatusLine)
+            withOccupancyBelow(timeOverStatus)
+        }
+    }
 
-                VStack(alignment: .leading, spacing: StopTripSpacing.stack(compactMode)) {
-                    timeAndStatus
-                    OccupancyBadge(occupancy: occupancy)
-                }
+    @ViewBuilder
+    private func withOccupancyBelow(_ lines: some View) -> some View {
+        if let occupancy = shownOccupancy {
+            VStack(alignment: .leading, spacing: StopTripSpacing.stack(compactMode)) {
+                lines
+                OccupancyBadge(occupancy: occupancy)
             }
         } else {
-            timeAndStatus
+            lines
         }
     }
 
@@ -250,6 +247,16 @@ struct DepartureRowView: View {
     private var shownOccupancy: ArrivalDeparture.OccupancyStatus? {
         guard status.showsOccupancy, let occupancy = departure.occupancyStatus, occupancy != .unknown else { return nil }
         return occupancy
+    }
+
+    private var timeText: some View {
+        DepartureTimeText(display: timeDisplay)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+    }
+
+    private var dotSeparator: some View {
+        Text(verbatim: "·").font(.footnote).foregroundStyle(.tertiary)
     }
 
     private var statusText: some View {
@@ -270,21 +277,15 @@ struct DepartureRowView: View {
                 .overlay(Circle().strokeBorder(Color(uiColor: .separator), lineWidth: hasAlarm ? 0 : 1.5))
                 // A 44pt target around the smaller circle (HIG: 44pt default). A
                 // negative inset grows the shape past the frame, so layout is
-                // unchanged; the slop it adds is row the bell already sat in.
-                .contentShape(Circle().inset(by: min(0, (alarmCircleSize - 44) / 2)))
+                // unchanged. `min`: once text size scales the circle past 44pt,
+                // the shape is the circle, never smaller.
+                .contentShape(Circle().inset(by: min(0, (alarmCircleSize - GlassCircleMetrics.minimumTouchTarget) / 2)))
                 // Use onTapGesture, not Button: inner gestures beat the outer
                 // .onTapGesture(perform: onTap) on the row VStack, so tapping the
                 // bell fires only the alarm action and never also expands the row.
                 // A Button here creates two competing UIGestureRecognizers that enter
                 // an infinite resolution loop, pegging the CPU at 100%.
                 .onTapGesture { onAlarmToggle() }
-        }
-    }
-
-    @ViewBuilder
-    private var occupancyBadge: some View {
-        if let occupancy = shownOccupancy {
-            OccupancyBadge(occupancy: occupancy)
         }
     }
 

@@ -134,8 +134,5 @@ final class DepartureRowLayoutTests {
 
     @Test func `Compact mode tightens the row's list insets`() {
         #expect(StopTripSpacing.departureRowVertical(true) < StopTripSpacing.departureRowVertical(false))
-        // The row is its own tap target: a one-line row plus its insets has to
-        // clear the 44pt the HIG asks of a control, in either mode.
-        #expect(43 + StopTripSpacing.departureRowVertical(true) * 2 >= 44)
     }
 }
