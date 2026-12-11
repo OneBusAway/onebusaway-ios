@@ -335,10 +335,10 @@ final class TripFocusMapLayer: NSObject, MapLayer {
     /// Unset, the framing respects the safe area and nothing else.
     var cameraInsets: (() -> UIEdgeInsets)?
 
-    /// See `TripMapFocus.Content.framingRect(split:userLocation:)` for what is framed.
+    /// See `TripMapFocus.Content.framingRect(split:userLocation:estimate:)` for what is framed.
     private func frameCameraIfNeeded(_ content: TripMapFocus.Content, split: TripShapeSplit.Result) {
         guard framedTripID != content.tripID,
-              let rect = content.framingRect(split: split, userLocation: userCoordinate) else { return }
+              let rect = content.framingRect(split: split, userLocation: userCoordinate, estimate: estimate) else { return }
 
         framedTripID = content.tripID
         mapView.setVisibleMapRect(rect, edgePadding: framingInsets(), animated: true)

@@ -441,6 +441,8 @@ final class TripFocusMapLayerTests {
         #expect(marker.coordinate.latitude == alongShape.latitude)
         #expect(marker.coordinate.longitude == alongShape.longitude)
         #expect(reportedPositions.count == 2)
+        #expect(mapView.visibleMapRect.contains(MKMapPoint(alongShape)))
+        #expect(!mapView.visibleMapRect.contains(MKMapPoint(status.coordinate)))
     }
 
     @Test func `A dequeued vehicle annotation view reflects an already-active estimate`() throws {

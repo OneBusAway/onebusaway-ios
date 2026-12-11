@@ -275,7 +275,7 @@ final class TripFocusMapDisplayModel: ObservableObject {
         self.vehicle = vehicle
 
         guard framedTripID != content.tripID,
-              let rect = content.framingRect(split: split, userLocation: userLocation()) else { return }
+              let rect = content.framingRect(split: split, userLocation: userLocation(), estimate: estimate) else { return }
 
         framedTripID = content.tripID
         cameraTarget = CameraTarget(rect: rect)

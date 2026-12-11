@@ -311,6 +311,10 @@ final class TripFocusMapDisplayModelTests {
 
     @Test func `Showing a focus that is already estimating places the vehicle and reported positions from its estimate`() throws {
         let status = try TripMapFocusFixture.vehicle()
+        let rider = CLLocationCoordinate2D(
+            latitude: alongShape.latitude + 0.005,
+            longitude: alongShape.longitude
+        )
         let focus = TripMapFocus()
         focus.apply(TripMapFocusFixture.content(
             shape: TripMapFocusFixture.shape(),
@@ -320,13 +324,18 @@ final class TripFocusMapDisplayModelTests {
         ))
         focus.applyVehicleEstimate(TripMapFocusFixture.estimate(at: alongShape, progress: 0.6, mode: .frozen))
 
-        let model = TripFocusMapDisplayModel(userLocation: { nil })
+        let model = TripFocusMapDisplayModel(userLocation: { rider })
         model.show(focus: focus, owner: try owner())
 
         #expect(model.vehicle?.coordinate.latitude == alongShape.latitude)
         #expect(model.vehicle?.coordinate.longitude == alongShape.longitude)
         #expect(model.vehicle?.staleness == .frozen)
         #expect(model.reportedPositions.map(\.kind) == [.lastKnownLocation, .serverPosition])
+
+        let rect = try #require(model.cameraTarget).rect
+        #expect(rect.contains(MKMapPoint(alongShape)))
+        #expect(rect.contains(MKMapPoint(rider)))
+        #expect(!rect.contains(MKMapPoint(status.coordinate)))
     }
 
     @Test func `Returning to an estimating trip after popping a second trip restores its estimated vehicle position`() throws {

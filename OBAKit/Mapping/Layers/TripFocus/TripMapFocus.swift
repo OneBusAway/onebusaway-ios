@@ -115,11 +115,21 @@ extension TripMapFocus.Content {
     /// to the part of the trip still ahead when no vehicle position has been
     /// reported, and to the stops when there is no shape at all.
     ///
-    /// - Parameter split: `shapeSplit`, passed in so the drawing and the camera
-    ///   agree about which half of the shape is still ahead without cutting it twice.
-    func framingRect(split: TripShapeSplit.Result, userLocation: CLLocationCoordinate2D?) -> MKMapRect? {
+    /// - Parameters:
+    ///   - split: `shapeSplit`, passed in so the drawing and the camera
+    ///     agree about which half of the shape is still ahead without cutting it twice.
+    ///   - userLocation: The rider's current coordinate, when available.
+    ///   - estimate: The active vehicle estimate, whose coordinate overrides the
+    ///     older feed fix when the trip has a vehicle.
+    func framingRect(
+        split: TripShapeSplit.Result,
+        userLocation: CLLocationCoordinate2D?,
+        estimate: VehicleEstimate? = nil
+    ) -> MKMapRect? {
+        let estimatedCoordinate = estimate.flatMap { $0.coordinate.isNullIsland ? nil : $0.coordinate }
+        let vehiclePosition = vehicle != nil ? (estimatedCoordinate ?? vehicleCoordinate) : nil
         if let rect = TripCameraFraming.rect(
-            vehicle: vehicleCoordinate,
+            vehicle: vehiclePosition,
             userLocation: userLocation,
             corridor: TripCameraFraming.corridor(ahead: split.ahead, userLocation: userLocation)
         ) {
