@@ -919,10 +919,14 @@ public class Application: CoreApplication, PushServiceDelegate {
         if let analytics {
             analytics.updateServer?(region: region)
 
-            analytics.reportSetRegion(region.name)
+            // Saving an edit to the current custom region rebuilds the services
+            // like a switch does, but the rider hasn't selected a region.
+            if !service.isEditingCurrentRegion {
+                analytics.reportSetRegion(region.name)
 
-            if !regionsService.automaticallySelectRegion {
-                analytics.reportEvent(pageURL: "app://localhost/regions", label: AnalyticsLabels.manuallySelectedRegionChanged, value: region.name)
+                if !regionsService.automaticallySelectRegion {
+                    analytics.reportEvent(pageURL: "app://localhost/regions", label: AnalyticsLabels.manuallySelectedRegionChanged, value: region.name)
+                }
             }
         }
 
