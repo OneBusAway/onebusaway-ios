@@ -41,7 +41,8 @@ final class SearchResultsSheetViewTests: OBATestCase {
 
     @MainActor
     private func makeSelection(
-        dataLoader: MockDataLoader
+        dataLoader: MockDataLoader,
+        onPresentVehicleTrip: @escaping (VehicleStatus) -> Void = { _ in }
     ) -> (SearchResultsSelection, SheetCoordinator<AppSheetRoute>, MapSearchDisplayModel) {
         let application = makeApplication(dataLoader: dataLoader)
         let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
@@ -50,9 +51,45 @@ final class SearchResultsSheetViewTests: OBATestCase {
             application: application,
             coordinator: coordinator,
             displayModel: displayModel,
-            onPresentVehicleTrip: { _ in }
+            onPresentVehicleTrip: onPresentVehicleTrip
         )
         return (SearchResultsSelection(router: router), coordinator, displayModel)
+    }
+
+    /// A vehicle whose trip isn't in the references, as a vehicle search returns
+    /// for one not on a trip: `TripConvertible(vehicleStatus:)` is nil for it.
+    private func makeTriplessVehicle() throws -> VehicleStatus {
+        try Fixtures.dictionaryToModel(type: VehicleStatus.self, dictionary: [
+            "vehicleId": "1_9999",
+            "lastUpdateTime": 1588888744000,
+            "lastLocationUpdateTime": 1588888744000,
+            "phase": "in_progress",
+            "status": "SCHEDULED",
+            "tripId": "1_isolated_trip",
+            "tripStatus": [
+                "activeTripId": "1_isolated_trip",
+                "blockTripSequence": 1,
+                "closestStop": "1_100",
+                "closestStopTimeOffset": 0,
+                "distanceAlongTrip": 100.0,
+                "lastKnownDistanceAlongTrip": 0.0,
+                "lastKnownOrientation": 0.0,
+                "lastLocationUpdateTime": 1588888744000,
+                "lastUpdateTime": 1588888744000,
+                "nextStop": "1_101",
+                "nextStopTimeOffset": 60,
+                "orientation": 0.0,
+                "phase": "in_progress",
+                "predicted": true,
+                "scheduleDeviation": 0,
+                "scheduledDistanceAlongTrip": 100.0,
+                "serviceDate": 1588834800000,
+                "situationIds": [],
+                "status": "SCHEDULED",
+                "totalDistanceAlongTrip": 1000.0,
+                "vehicleId": "1_9999"
+            ] as [String: Any]
+        ])
     }
 
     private func makeVehicle(id: String?, agency: String = "Metro Transit") throws -> AgencyVehicle {
@@ -278,6 +315,35 @@ final class SearchResultsSheetViewTests: OBATestCase {
         #expect(coordinator.currentRoute == .home)
         #expect(coordinator.stackedRoutes == [.stopDetails(stopID: stop.id)])
         #expect(displayModel.owner == .stopDetails(stopID: stop.id))
+    }
+
+    /// A vehicle with no trip opens nothing, only an alert on whichever sheet is
+    /// on top. Unwinding first left that alert on this results sheet as SwiftUI
+    /// tore it down, so the results stay up and the alert shows over them.
+    @Test @MainActor
+    func `Selecting a vehicle with no trip keeps the results up and still presents it`() async throws {
+        var presentedVehicleIDs: [String] = []
+        let (selection, coordinator, _) = makeSelection(dataLoader: MockDataLoader(testName: name)) {
+            presentedVehicleIDs.append($0.vehicleID)
+        }
+        coordinator.push(.search)
+        let vehicle = try makeTriplessVehicle()
+        try #require(TripConvertible(vehicleStatus: vehicle) == nil, "Precondition: the vehicle must have no trip")
+        coordinator.push(.searchResults(SearchResponse(
+            request: SearchRequest(query: "9999", type: .vehicleID),
+            results: [vehicle],
+            boundingRegion: nil,
+            error: nil
+        )))
+        let routesBefore = coordinator.allRoutes
+
+        await selection.select(vehicle, coordinator: coordinator)
+
+        // Bound to a Bool: a failing #expect that reflects a route holding a
+        // search response crashes the reporter.
+        let resultsStillUp = coordinator.allRoutes == routesBefore
+        #expect(resultsStillUp)
+        #expect(presentedVehicleIDs == ["1_9999"])
     }
 
     /// The Critical: `stops-for-route` fails, so there is nothing to show. The sheet
