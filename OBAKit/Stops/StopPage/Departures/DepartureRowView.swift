@@ -277,7 +277,9 @@ struct DepartureRowView: View {
                 .overlay(Circle().strokeBorder(Color(uiColor: .separator), lineWidth: hasAlarm ? 0 : 1.5))
                 // A 44pt target around the smaller circle (HIG: 44pt default). A
                 // negative inset grows the shape past the frame, so layout is
-                // unchanged. `min`: once text size scales the circle past 44pt,
+                // unchanged. The List clips hit-testing to the row, so on a
+                // one-line headsign the top few points of that target fall to
+                // the row's inset and stop there. `min`: once text size scales the circle past 44pt,
                 // the shape is the circle, never smaller.
                 .contentShape(Circle().inset(by: min(0, (alarmCircleSize - GlassCircleMetrics.minimumTouchTarget) / 2)))
                 // Use onTapGesture, not Button: inner gestures beat the outer

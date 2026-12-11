@@ -22,6 +22,11 @@ import OBAKitCore
 nonisolated enum StopSheetHeaderMetrics {
     static let topPadding: CGFloat = 4
     static let collapsedBottomPadding: CGFloat = 10
+    /// Under the expanded header's last block. Shared with the loading
+    /// placeholder, so the header doesn't shift when the stop arrives.
+    static let expandedBottomPadding: CGFloat = 10
+    /// Between the expanded header's blocks; shared with the placeholder too.
+    static let blockSpacing: CGFloat = 8
     /// The close button's fixed size, and so the floor on the collapsed header's content row.
     static let closeButtonSize: CGFloat = 30
 
@@ -123,7 +128,7 @@ struct StopPageSheetHeaderView: View {
         // `spacing: 0` with an explicit trailing `Divider()`: inside a VStack the divider is
         // unambiguously horizontal, where an `.overlay` gives it no axis to infer one from.
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: StopSheetHeaderMetrics.blockSpacing) {
                 // The close button shares the name's line rather than sitting above it, so the
                 // header costs no vertical space beyond its content.
                 HStack(alignment: .top, spacing: 12) {
@@ -203,7 +208,7 @@ struct StopPageSheetHeaderView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.top, StopSheetHeaderMetrics.topPadding)
-            .padding(.bottom, isCollapsed ? StopSheetHeaderMetrics.collapsedBottomPadding : 10)
+            .padding(.bottom, isCollapsed ? StopSheetHeaderMetrics.collapsedBottomPadding : StopSheetHeaderMetrics.expandedBottomPadding)
 
             // Separates the identity block from the scrolling departures below it. The sheet has
             // no nav bar hairline to do this job — its one bar is pinned above.
@@ -476,7 +481,7 @@ struct StopPageSheetHeaderPlaceholderView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, StopSheetHeaderMetrics.topPadding)
-        .padding(.bottom, isCollapsed ? StopSheetHeaderMetrics.collapsedBottomPadding : 14)
+        .padding(.bottom, isCollapsed ? StopSheetHeaderMetrics.collapsedBottomPadding : StopSheetHeaderMetrics.expandedBottomPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .bottom) { Divider() }
         .onAppear {
@@ -488,7 +493,7 @@ struct StopPageSheetHeaderPlaceholderView: View {
     }
 
     private var skeleton: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: StopSheetHeaderMetrics.blockSpacing) {
             skeletonLine(width: 220, height: nameLineHeight)
             if !isCollapsed {
                 HStack(spacing: 8) {

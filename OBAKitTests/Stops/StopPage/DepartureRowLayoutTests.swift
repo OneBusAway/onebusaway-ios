@@ -75,7 +75,11 @@ final class DepartureRowLayoutTests {
         return try Fixtures.dictionaryToModel(type: ArrivalDeparture.self, dictionary: dictionary)
     }
 
-    private func row(_ departure: ArrivalDeparture, canAlarm: Bool) -> some View {
+    /// Compact mode is read from `@AppStorage`; an empty private suite keeps a
+    /// stray value in the host's standard defaults out of the measurements.
+    private let defaults = UserDefaults(suiteName: "DepartureRowLayoutTests-\(UUID().uuidString)")!
+
+    private func row(_ departure: ArrivalDeparture, canAlarm: Bool, width: CGFloat) -> some View {
         DepartureRowView(
             departure: departure,
             status: DepartureStatus(arrivalDeparture: departure),
@@ -84,18 +88,22 @@ final class DepartureRowLayoutTests {
             onAlarmToggle: {},
             onTap: {}
         )
-        .frame(width: Self.rowWidth)
+        .frame(width: width)
+        .defaultAppStorage(defaults)
         .environment(\.obaFormatters, formatters)
         .environment(\.dynamicTypeSize, .large)
     }
 
     /// The row's height when laid out at the sheet's content width.
-    private func height(_ departure: ArrivalDeparture, canAlarm: Bool = true) -> CGFloat {
-        let host = UIHostingController(rootView: row(departure, canAlarm: canAlarm))
-        return host.sizeThatFits(in: CGSize(width: Self.rowWidth, height: .greatestFiniteMagnitude)).height
+    private func height(_ departure: ArrivalDeparture, canAlarm: Bool = true, width: CGFloat = rowWidth) -> CGFloat {
+        let host = UIHostingController(rootView: row(departure, canAlarm: canAlarm, width: width))
+        return host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
     }
 
-    @Test func `The alarm bell does not make a row taller`() throws {
+    /// The bell adds no height of its own. It does take width from the
+    /// headsign's line, so a headsign within a bell's width of wrapping wraps
+    /// a line sooner with it; these two are clear of that band.
+    @Test func `The alarm bell adds no height of its own`() throws {
         let oneLine = try makeDeparture(headsign: "Downtown Seattle")
         #expect(height(oneLine, canAlarm: true) == height(oneLine, canAlarm: false))
 
@@ -120,8 +128,9 @@ final class DepartureRowLayoutTests {
     @Test func `Occupancy shares the status line when it fits`() throws {
         let plain = try makeDeparture(headsign: "Downtown Seattle")
         let withOccupancy = try makeDeparture(headsign: "Downtown Seattle", occupancy: .empty)
-        // No bell: the status line has the width for "· Empty" beside it.
-        #expect(height(withOccupancy, canAlarm: false) == height(plain, canAlarm: false))
+        // A wide row, so the result doesn't turn on how wide the clock text
+        // is at the hour the test happens to run.
+        #expect(height(withOccupancy, canAlarm: false, width: 500) == height(plain, canAlarm: false, width: 500))
     }
 
     @Test func `Occupancy takes its own line rather than truncating`() throws {
@@ -129,7 +138,7 @@ final class DepartureRowLayoutTests {
         // leave no room beside them for the longest occupancy label.
         let plain = try makeDeparture(headsign: "Downtown Seattle", minutesLate: 12)
         let withOccupancy = try makeDeparture(headsign: "Downtown Seattle", minutesLate: 12, occupancy: .standingRoomOnly)
-        #expect(height(withOccupancy) > height(plain), "Occupancy was squeezed onto a line with no room for it.")
+        #expect(height(withOccupancy, width: 320) > height(plain, width: 320), "Occupancy was squeezed onto a line with no room for it.")
     }
 
     @Test func `Compact mode tightens the row's list insets`() {
