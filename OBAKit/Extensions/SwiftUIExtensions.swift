@@ -68,8 +68,8 @@ public extension View {
 
 // MARK: - Map chrome glass
 
-/// The surface of a control floating straight on the map: the weather chip and
-/// the current-location button.
+/// The surface of a control floating straight on the map: the weather chip,
+/// the current-location and More buttons, and the status pill.
 ///
 /// Plain regular glass nearly vanishes over the muted map, which is about the
 /// same light gray as the glass. These controls take glass tinted with the
