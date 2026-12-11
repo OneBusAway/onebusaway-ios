@@ -41,6 +41,21 @@ final class MapViewControllerLaunchCameraTests: OBATestCase {
         #expect(controller.promptUserOnRegionMismatch)
     }
 
+    /// The map reappearing (a stop page popped, a tab switched back) runs the
+    /// launch camera on the current location too, so it needs the same latch.
+    @Test func `The map reappearing outside the region after launch does not offer a region change`() throws {
+        let controller = MapViewController(application: application)
+        try #require(application.regionsService.currentRegion != nil)
+
+        controller.locationService(application.locationService, locationChanged: TestData.mockSeattleLocation)
+        application.locationService.locationManager(CLLocationManager(), didUpdateLocations: [TestData.mockTampaLocation])
+        try #require(application.locationService.currentLocation?.coordinate.latitude == TestData.mockTampaLocation.coordinate.latitude)
+
+        controller.viewWillAppear(false)
+
+        #expect(controller.promptUserOnRegionMismatch)
+    }
+
     @Test func `A first fix outside the region offers a region change`() throws {
         let controller = MapViewController(application: application)
         try #require(application.regionsService.currentRegion != nil)
