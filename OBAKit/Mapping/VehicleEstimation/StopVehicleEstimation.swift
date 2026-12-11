@@ -190,6 +190,8 @@ final class StopVehicleEstimation {
                     return VehicleEstimationDriver.Input(
                         vehicleKey: vehicle.vehicleKey,
                         tripID: vehicle.tripID,
+                        vehicleID: String.nilifyBlankValue(vehicle.fix?.vehicleID)
+                            ?? String.nilifyBlankValue(vehicle.request.vehicleID),
                         shape: shape,
                         stopTimes: fetched?.stopTimes ?? [],
                         serverTripLength: vehicle.serverTripLength > 0 ? vehicle.serverTripLength : fetched?.serverTripLength,
