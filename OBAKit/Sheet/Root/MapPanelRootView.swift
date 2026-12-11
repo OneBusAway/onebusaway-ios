@@ -1173,17 +1173,11 @@ struct MapPanelRootView: View {
         }
     }
 
-    /// The sheet everything else sits under: the top stacked sheet, or the base
-    /// sheet's current route when nothing is stacked.
-    private var topmostRoute: AppSheetRoute {
-        coordinator.stackedRoutes.last ?? coordinator.currentRoute
-    }
-
     /// `binding` on the topmost sheet, and a constant `false` on every other
     /// layer, so a presentation shared by all layers has exactly one host and
-    /// that host can present.
-    private func topmostBinding(_ binding: Binding<Bool>, for route: AppSheetRoute) -> Binding<Bool> {
-        route == topmostRoute ? binding : .constant(false)
+    /// that host can present. See `TopmostSheetLayerReader`.
+    private func topmostBinding(_ binding: Binding<Bool>, isTopmost: Bool) -> Binding<Bool> {
+        isTopmost ? binding : .constant(false)
     }
 
     /// Extracted from the `.floatingSheet` closure to keep `body` under Swift's
@@ -1192,6 +1186,13 @@ struct MapPanelRootView: View {
     /// `.onChange(of: selectedStopID)` were added.
     @ViewBuilder
     private func buildSheetContent(for route: AppSheetRoute) -> some View {
+        TopmostSheetLayerReader { isTopmost in
+            layerContent(for: route, isTopmost: isTopmost)
+        }
+    }
+
+    @ViewBuilder
+    private func layerContent(for route: AppSheetRoute, isTopmost: Bool) -> some View {
         factory.view(for: route)
             // Settings writes display preferences (compact mode, reduced colors)
             // to the app's defaults suite; without this, sheet content reading
@@ -1205,7 +1206,7 @@ struct MapPanelRootView: View {
             // the same cover at once; and a layer with a sheet over it can't
             // present at all, so the alert, bound to the base layer, silently
             // failed whenever a stop or other stacked sheet was open.
-            .fullScreenCover(isPresented: topmostBinding($isWeatherPopupPresented, for: route)) {
+            .fullScreenCover(isPresented: topmostBinding($isWeatherPopupPresented, isTopmost: isTopmost)) {
                 WeatherDetailPopup(
                     display: mapViewModel.weatherDisplay,
                     isPresented: $isWeatherPopupPresented
@@ -1213,7 +1214,7 @@ struct MapPanelRootView: View {
                 .presentationBackground(.clear)
             }
             .mapPermissionAlert(
-                isPresented: topmostBinding($isLocationOffAlertPresented, for: route),
+                isPresented: topmostBinding($isLocationOffAlertPresented, isTopmost: isTopmost),
                 onOpenSettings: openSettings
             )
             .onGeometryChange(for: CGFloat.self) { [halfScreenHeight] proxy in
@@ -1737,6 +1738,21 @@ extension MapPanelRootView {
 private final class RegionMismatchCameraActions: ObservableObject {
     @Published var applyLaunch = false
     @Published var showSelectedServiceRect = false
+}
+
+// MARK: - Topmost sheet layer
+
+/// Hands a sheet layer's content whether it is the topmost layer, the one no
+/// other sheet covers. Every layer runs the same builder, so its route can't
+/// tell which layer is on top when the same route is stacked twice. The
+/// container sets `isCoveredBySheet` from each layer's place in the pile.
+private struct TopmostSheetLayerReader<Content: View>: View {
+    @Environment(\.isCoveredBySheet) private var isCoveredBySheet
+    @ViewBuilder let content: (_ isTopmost: Bool) -> Content
+
+    var body: some View {
+        content(!isCoveredBySheet)
+    }
 }
 
 // MARK: - Stop label layout triggers
