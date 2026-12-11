@@ -318,8 +318,10 @@ into Core). Actual code fixes were tiny: the widget's AppIntent `static var
 title`/`description` metadata became `let`; `PlausibleAnalytics` prop
 plumbing went `[String: Any?]` → `[String: (any Sendable)?]` (AviaryInsights'
 `Event` requires it — the `Any?` arriving through the @objc `Analytics`
-protocol is stringified at the boundary); `AnalyticsOrchestrator.userDefaults`
-is `nonisolated(unsafe)` for the nonisolated `reportingEnabled()` path;
+protocol is stringified at the boundary); the nonisolated
+`reportingEnabled()` path reads a `Mutex`-backed `AnalyticsReportingState`
+(at first it read `AnalyticsOrchestrator.userDefaults`, marked
+`nonisolated(unsafe)`, until #1699);
 `AnalyticsKeys` is a nonisolated constants namespace. The `sending`
 warnings in `AnalyticsOrchestrator`'s fire-and-forget `Task`s disappeared
 with `NonisolatedNonsendingByDefault` on the App target, as predicted.
