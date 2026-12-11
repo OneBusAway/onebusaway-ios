@@ -80,23 +80,42 @@ final class WidgetDataProvider {
         return BookmarkSlice(bookmarks: visible, currentPage: 0, totalPages: 1)
     }
 
-    /// Loads visible bookmarks for `family` (paginated for `.systemMedium`, capped
-    /// at `maximumBookmarks` for `.systemLarge`) and fetches departures only for
-    /// the visible rows so off-page stops never cost extra network requests.
-    func load(for family: WidgetFamily) async -> WidgetContent {
+    /// The resolved region and the bookmarks `family` shows, read from the
+    /// app-group suite only. Nil when there is no region or no bookmark.
+    private func visibleBookmarks(for family: WidgetFamily) -> (region: Region, slice: BookmarkSlice)? {
         let store = ResolvedRegionStore(userDefaults: userDefaults)
         guard let region = store.region(bundledRegionsFilePath: Bundle.main.path(forResource: "regions", ofType: "json")) else {
             Logger.error("Widget: no region available.")
-            return .empty
+            return nil
         }
 
         let allBookmarks = bookmarks(in: region)
         guard !allBookmarks.isEmpty else {
             Logger.info("Widget: no bookmarks to load data for.")
-            return .empty
+            return nil
         }
 
-        let slice = visibleBookmarkSlice(from: allBookmarks, for: family)
+        return (region, visibleBookmarkSlice(from: allBookmarks, for: family))
+    }
+
+    /// The bookmarks `family` shows, without departures and without touching the
+    /// network. For the widget gallery's preview, which WidgetKit wants fast.
+    func localContent(for family: WidgetFamily) -> WidgetContent {
+        guard let (_, slice) = visibleBookmarks(for: family) else { return .empty }
+        return WidgetContent(
+            bookmarks: slice.bookmarks,
+            departures: [:],
+            fetchedAt: nil,
+            currentPage: slice.currentPage,
+            totalPages: slice.totalPages
+        )
+    }
+
+    /// Loads visible bookmarks for `family` (paginated for `.systemMedium`, capped
+    /// at `maximumBookmarks` for `.systemLarge`) and fetches departures only for
+    /// the visible rows so off-page stops never cost extra network requests.
+    func load(for family: WidgetFamily) async -> WidgetContent {
+        guard let (region, slice) = visibleBookmarks(for: family) else { return .empty }
 
         guard let apiKey = Bundle.main.restServerAPIKey else {
             Logger.error("Widget: no REST API key in the extension's Info.plist.")
