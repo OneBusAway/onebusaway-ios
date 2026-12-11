@@ -305,13 +305,17 @@ final class ManageBookmarksViewModel {
     /// Returns the transit-derived name for `bookmark`:
     /// `"<routeShortName> - <tripHeadsign>"` for trip bookmarks,
     /// or the formatted stop title for stop bookmarks.
+    ///
+    /// A blank short name or headsign is left out, as in
+    /// `ArrivalDeparture.routeAndHeadsign`, so the name can't end in `" - "`.
     private func originalTransitName(for bookmark: Bookmark) -> String {
-        // `isTripBookmark` is defined as all three of `routeShortName`, `routeID`,
-        // and `tripHeadsign` being non-nil, so the unwraps here are sound.
         guard bookmark.isTripBookmark else {
             return Formatters.formattedTitle(stop: bookmark.stop)
         }
-        return "\(bookmark.routeShortName!) - \(bookmark.tripHeadsign!)"
+        let name = [String.nilifyBlankValue(bookmark.routeShortName), String.nilifyBlankValue(bookmark.tripHeadsign)]
+            .compactMap { $0 }
+            .joined(separator: " - ")
+        return name.isEmpty ? Formatters.formattedTitle(stop: bookmark.stop) : name
     }
 
     /// Resets `bookmark.name` to its transit-derived name and re-saves it to the store.
