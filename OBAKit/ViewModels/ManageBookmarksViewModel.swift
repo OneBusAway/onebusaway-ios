@@ -133,7 +133,10 @@ final class ManageBookmarksViewModel {
 
         // SwiftUI supplies a legal `0...count` destination for current rows,
         // but a callback rendered against a shorter/older list can be stale.
-        guard (0...rows.count).contains(destination) else { return }
+        guard (0...rows.count).contains(destination) else {
+            Logger.warn("moveRows: ignoring out-of-bounds destination \(destination) for \(rows.count) rows")
+            return
+        }
 
         var reordered = rows
         reordered.move(fromOffsets: source, toOffset: destination)
@@ -164,7 +167,10 @@ final class ManageBookmarksViewModel {
             // Offsets can arrive against an older/shorter rendered list.
             // Skip invalid slots instead of trapping; in-range header rows
             // are skipped by the pattern match below.
-            guard rows.indices.contains(index) else { continue }
+            guard rows.indices.contains(index) else {
+                Logger.warn("deleteRows: skipping out-of-bounds offset \(index) for \(rows.count) rows")
+                continue
+            }
             guard case .bookmark(let row) = rows[index], let bookmark = findBookmark(id: row.id) else { continue }
             deleteBookmark(bookmark)
         }

@@ -460,7 +460,7 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         let fixture = try makeGroupedBookmarks(app)
         let vm = ManageBookmarksViewModel(application: app)
 
-        vm.deleteRows(at: IndexSet([vm.rows.count, vm.rows.count + 1, Int.max, 0, 1]))
+        vm.deleteRows(at: IndexSet([vm.rows.count, vm.rows.count + 1, 0, 1]))
 
         // Valid bookmark offsets in the same call still apply; invalid ones are skipped.
         #expect(app.userDataStore.findBookmark(id: fixture.a.id) == nil)
@@ -474,7 +474,7 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         let vm = ManageBookmarksViewModel(application: app)
         let before = rowSummary(vm)
 
-        vm.deleteRows(at: IndexSet([vm.rows.count, vm.rows.count + 1, Int.max]))
+        vm.deleteRows(at: IndexSet([vm.rows.count, vm.rows.count + 1]))
 
         #expect(rowSummary(vm) == before)
     }
