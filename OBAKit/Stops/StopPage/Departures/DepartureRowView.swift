@@ -39,7 +39,14 @@ struct DepartureRowView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.obaFormatters) private var formatters
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-    @ScaledMetric(relativeTo: .body) private var alarmCircleSize: CGFloat = 34
+    /// The bell's drawn circle: the HIG's 28pt minimum for a control. Its hit
+    /// region is padded out to 44pt in `alarmCircleButton`.
+    @ScaledMetric(relativeTo: .body) private var alarmCircleSize: CGFloat = 28
+    @ScaledMetric(relativeTo: .title2) private var countdownColumnMinWidth: CGFloat = 62
+    /// How far the bell's circle may overhang the headsign's line above and
+    /// below, so a 28pt circle sits on a 22pt line without making it taller.
+    /// A point more than the difference: the line is a fraction over 22pt.
+    private static let alarmCircleOverhang: CGFloat = 4
     @AppStorage(UserDefaultsStore.stopUIReducedColorsKey) private var reducedColors = false
     @AppStorage(UserDefaultsStore.stopTripCompactModeKey) private var compactMode = false
 
@@ -58,6 +65,12 @@ struct DepartureRowView: View {
     }
 
     private var showsAlarmAffordance: Bool { canAlarm || hasAlarm }
+
+    /// Up to `.xLarge` the bell sits at the end of the headsign's line. From
+    /// `.xxLarge` the headsign needs that width more than the row needs the
+    /// height (it is already clamped to two lines, and at these sizes the bell
+    /// would cost it a word), so the bell goes back under the countdown.
+    private var bellSharesHeadsignLine: Bool { dynamicTypeSize < .xxLarge }
 
     private var timeDisplay: DepartureTimeDisplay {
         DepartureTimeDisplay(arrivalDeparture: departure, formatters: formatters)
@@ -86,21 +99,39 @@ struct DepartureRowView: View {
                 HStack(alignment: .center, spacing: StopTripSpacing.hStack(compactMode)) {
                     routeBadge
                     VStack(alignment: .leading, spacing: StopTripSpacing.stack(compactMode)) {
-                        headsignText
-                        HStack(spacing: 6) {
-                            DepartureTimeText(display: timeDisplay)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                            Text("·").foregroundStyle(.tertiary)
-                            statusText
+                        // The bell shares the headsign's line, not the countdown's
+                        // column. Stacked under the countdown it made that column
+                        // the tallest thing in the row, and every row paid ~38pt
+                        // for it whether or not its text needed the room. Beside
+                        // the headsign it costs the headsign some width and the
+                        // time-and-status line below, which is the one that runs
+                        // long ("8:24 AM 8:26 AM · 2 min late"), none.
+                        HStack(alignment: .center, spacing: 8) {
+                            headsignText
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if bellSharesHeadsignLine {
+                                alarmCircleButton
+                                    // The circle is taller than a line of headline
+                                    // text; let it overhang rather than set the height.
+                                    .padding(.vertical, -Self.alarmCircleOverhang)
+                            }
                         }
-                        occupancyBadge
+                        detailLines
                     }
-                    Spacer(minLength: 8)
+                    // The text takes every point the badge and the countdown
+                    // leave. A `Spacer` here cost a second round of the stack's
+                    // spacing, which is width the status line can use.
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .center, spacing: 4) {
                         countdown
-                        alarmCircleButton
+                        if !bellSharesHeadsignLine {
+                            alarmCircleButton
+                        }
                     }
+                    // A floor as wide as a two-digit countdown, so "7m" and
+                    // "14m" rows start their bells and end their text on the
+                    // same line down the list. Three digits still grow it.
+                    .frame(minWidth: countdownColumnMinWidth)
                 }
             }
         }
@@ -159,6 +190,68 @@ struct DepartureRowView: View {
             .lineLimit(2)
     }
 
+    /// "8:26 AM · 2 min late" on one line, exactly as wide as its text.
+    private var timeAndStatusLine: some View {
+        HStack(spacing: 6) {
+            DepartureTimeText(display: timeDisplay)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Text(verbatim: "·").foregroundStyle(.tertiary)
+            statusText
+        }
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    /// The row's second line. One line where it fits; the status under the
+    /// time where it doesn't (larger text, a long translation), so neither is
+    /// ever cut to "2 min ea…".
+    private var timeAndStatus: some View {
+        ViewThatFits(in: .horizontal) {
+            timeAndStatusLine
+            VStack(alignment: .leading, spacing: 0) {
+                DepartureTimeText(display: timeDisplay)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                statusText
+            }
+        }
+    }
+
+    /// Time and status, with occupancy on the same line when it fits and on a
+    /// line of its own when it doesn't (a struck-through scheduled time, a long
+    /// translation, a larger text size). Nothing is ever dropped or truncated to
+    /// make it fit; the row just grows by a line.
+    @ViewBuilder
+    private var detailLines: some View {
+        if let occupancy = shownOccupancy {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    timeAndStatusLine
+                    Text(verbatim: "·").font(.footnote).foregroundStyle(.tertiary)
+                    OccupancyBadge(occupancy: occupancy)
+                        // As wide as its label, so this option only "fits" when
+                        // the whole line does.
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+
+                VStack(alignment: .leading, spacing: StopTripSpacing.stack(compactMode)) {
+                    timeAndStatus
+                    OccupancyBadge(occupancy: occupancy)
+                }
+            }
+        } else {
+            timeAndStatus
+        }
+    }
+
+    /// Occupancy is shown for real-time departures that report one (§4.1).
+    private var shownOccupancy: ArrivalDeparture.OccupancyStatus? {
+        guard status.showsOccupancy, let occupancy = departure.occupancyStatus, occupancy != .unknown else { return nil }
+        return occupancy
+    }
+
     private var statusText: some View {
         Text(status.label)
             .font(.footnote.weight(.semibold))
@@ -175,6 +268,10 @@ struct DepartureRowView: View {
                 .frame(width: alarmCircleSize, height: alarmCircleSize)
                 .background(hasAlarm ? Color(uiColor: ThemeColors.shared.departureOnTimeFill) : Color.clear, in: Circle())
                 .overlay(Circle().strokeBorder(Color(uiColor: .separator), lineWidth: hasAlarm ? 0 : 1.5))
+                // A 44pt target around the smaller circle (HIG: 44pt default). A
+                // negative inset grows the shape past the frame, so layout is
+                // unchanged; the slop it adds is row the bell already sat in.
+                .contentShape(Circle().inset(by: min(0, (alarmCircleSize - 44) / 2)))
                 // Use onTapGesture, not Button: inner gestures beat the outer
                 // .onTapGesture(perform: onTap) on the row VStack, so tapping the
                 // bell fires only the alarm action and never also expands the row.
@@ -186,7 +283,7 @@ struct DepartureRowView: View {
 
     @ViewBuilder
     private var occupancyBadge: some View {
-        if status.showsOccupancy, let occupancy = departure.occupancyStatus, occupancy != .unknown {
+        if let occupancy = shownOccupancy {
             OccupancyBadge(occupancy: occupancy)
         }
     }

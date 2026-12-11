@@ -123,14 +123,14 @@ struct StopPageSheetHeaderView: View {
         // `spacing: 0` with an explicit trailing `Divider()`: inside a VStack the divider is
         // unambiguously horizontal, where an `.overlay` gives it no axis to infer one from.
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 // The close button shares the name's line rather than sitting above it, so the
                 // header costs no vertical space beyond its content.
                 HStack(alignment: .top, spacing: 12) {
                     // Name and stop code/direction combined into one VoiceOver element — they
                     // describe one identity and should be read as a unit rather than two
                     // separate focus stops.
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(stop.name)
                             .font(.stopPageTitle)
                             .foregroundStyle(.primary)
@@ -203,7 +203,7 @@ struct StopPageSheetHeaderView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.top, StopSheetHeaderMetrics.topPadding)
-            .padding(.bottom, isCollapsed ? StopSheetHeaderMetrics.collapsedBottomPadding : 14)
+            .padding(.bottom, isCollapsed ? StopSheetHeaderMetrics.collapsedBottomPadding : 10)
 
             // Separates the identity block from the scrolling departures below it. The sheet has
             // no nav bar hairline to do this job — its one bar is pinned above.

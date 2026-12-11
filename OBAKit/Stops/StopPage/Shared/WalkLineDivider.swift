@@ -22,6 +22,9 @@ struct WalkLineDivider: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.obaFormatters) private var formatters
+    /// The glyph's circle grows with the glyph: a fixed 30pt one clipped the
+    /// walking figure at accessibility text sizes.
+    @ScaledMetric(relativeTo: .subheadline) private var glyphCircleSize: CGFloat = 30
 
     private var pill: StopDirectionsPill { isBikeMode ? .bike : .walk }
 
@@ -64,7 +67,9 @@ struct WalkLineDivider: View {
                 .directionsAction(pill, directions)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
+        // The capsule is already a 44pt target; 6pt either side is enough to
+        // set it apart from the rows it divides.
+        .padding(.vertical, 6)
         .padding(.horizontal, 16)
     }
 
@@ -127,7 +132,7 @@ struct WalkLineDivider: View {
         Image(systemName: pill.systemImage)
             .font(.subheadline.weight(.bold))
             .foregroundStyle(.white)
-            .frame(width: 30, height: 30)
+            .frame(width: glyphCircleSize, height: glyphCircleSize)
             .background(tint, in: Circle())
             .accessibilityHidden(true)
     }
