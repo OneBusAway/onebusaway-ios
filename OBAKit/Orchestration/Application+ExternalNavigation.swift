@@ -88,12 +88,18 @@ extension Application {
     /// Pushes the stop page for `stopID` by way of `withPushableTopViewController` or via MapPanel sheet navigation.
     @MainActor
     @discardableResult
-    func pushStopFromOutside(_ stopID: StopID, afterDismissal: (@MainActor () -> Void)? = nil) -> Bool {
+    func pushStopFromOutside(_ stopID: StopID, bookmarkID: UUID? = nil, afterDismissal: (@MainActor () -> Void)? = nil) -> Bool {
         if let mapPanel = viewRouter.mapPanelRootController {
-            return mapPanel.navigate(to: .stopDetails(stopID: stopID), popToRootFirst: false, afterDismissal: afterDismissal)
+            return mapPanel.navigate(
+                to: .stopDetails(stopID: stopID),
+                popToRootFirst: false,
+                onNavigation: { [weak self] in self?.recordBookmarkOpen(bookmarkID, at: stopID) },
+                afterDismissal: afterDismissal
+            )
         }
         return withPushableTopViewController({ [weak self] from in
             self?.viewRouter.navigateTo(stopID: stopID, from: from)
+            self?.recordBookmarkOpen(bookmarkID, at: stopID)
         }, afterDismissal: afterDismissal)
     }
 

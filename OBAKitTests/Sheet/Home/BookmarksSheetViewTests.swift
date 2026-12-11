@@ -77,6 +77,33 @@ final class BookmarksSheetViewTests: OBATestCase {
         #expect(coordinator.stackedRoutes == [.stopDetails(stopID: bookmark.stopID)])
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func `Selecting a trip bookmark donates its next departures after navigation`() async throws {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: "arrivals-and-departures-for-stop-1_10914.json")
+        let arrival = try #require(arrivals.arrivalsAndDepartures.first)
+        let bookmark = try #require(Bookmark(name: "Library", regionIdentifier: 1, arrivalDeparture: arrival))
+        application.userDataStore.add(bookmark, to: nil)
+        let donor = FakeIntentDonor()
+        application.intentDonor = donor
+        application.bookmarkIntentDonations = BookmarkIntentDonations(
+            store: application.userDataStore, userDefaults: application.userDefaults,
+            regionID: { 1 }, donor: { donor },
+            load: { _ in .departures(bookmarkName: "Library", routeShortName: "49", headsign: "Downtown", departures: []) }
+        )
+        let donated = AsyncStream<UUID>.makeStream()
+        donor.onNextDepartures = { donated.continuation.yield($0.id) }
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+
+        makeHandler(application: application, coordinator: coordinator).selectBookmark(bookmark)
+
+        #expect(coordinator.stackedRoutes == [.stopDetails(stopID: bookmark.stopID)])
+        var iterator = donated.stream.makeAsyncIterator()
+        #expect(await iterator.next() == bookmark.id)
+        #expect(donor.nextDepartures.count == 1)
+        donated.continuation.finish()
+    }
+
     /// Pinning from the sheet writes through to the store, which is what the
     /// home sheet's bookmarks preview reads.
     @Test @MainActor func `Toggling a pin writes through to the store`() throws {

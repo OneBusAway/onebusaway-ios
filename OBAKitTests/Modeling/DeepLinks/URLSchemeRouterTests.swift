@@ -32,6 +32,25 @@ final class URLSchemeRouterTests {
     }
     
     // MARK: - View Stop URL Tests
+
+    @Test func `Bookmark and activity context survive stop URL encoding`() throws {
+        let id = UUID()
+        let url = router.encodeViewStop(stopID: "1_123", regionID: 1, bookmarkID: id, activityID: "activity+with&symbols")
+        guard case .viewStop(let data) = router.decodeURLType(from: url) else {
+            Issue.record("Expected viewStop URLType")
+            return
+        }
+        #expect(data == StopURLData(stopID: "1_123", regionID: 1, bookmarkID: id, activityID: "activity+with&symbols"))
+    }
+
+    @Test func `Malformed optional bookmark context leaves ordinary stop navigation usable`() throws {
+        let url = try #require(URL(string: "onebusaway://view-stop?stopID=123&regionID=1&bookmarkID=invalid&activityID="))
+        guard case .viewStop(let data) = router.decodeURLType(from: url) else {
+            Issue.record("Expected viewStop URLType")
+            return
+        }
+        #expect(data == StopURLData(stopID: "123", regionID: 1))
+    }
     
     @Test func `Encode view stop creates valid URL`() {
         let stopID = "12345"

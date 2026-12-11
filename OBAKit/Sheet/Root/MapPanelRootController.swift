@@ -214,6 +214,7 @@ public final class MapPanelRootController: UIViewController {
     func navigate(
         to route: AppSheetRoute,
         popToRootFirst: Bool = false,
+        onNavigation: (@MainActor () -> Void)? = nil,
         afterDismissal: (@MainActor () -> Void)? = nil
     ) -> Bool {
         if let presenter = separateModalPresenter {
@@ -222,7 +223,7 @@ public final class MapPanelRootController: UIViewController {
                 transition.animate(alongsideTransition: nil) { [weak self] _ in
                     Task { @MainActor [weak self] in
                         guard let self else { return }
-                        if !self.navigate(to: route, popToRootFirst: popToRootFirst, afterDismissal: afterDismissal) {
+                        if !self.navigate(to: route, popToRootFirst: popToRootFirst, onNavigation: onNavigation, afterDismissal: afterDismissal) {
                             afterDismissal?()
                         }
                     }
@@ -233,7 +234,7 @@ public final class MapPanelRootController: UIViewController {
             if presented.isBeingDismissed || presenter.isBeingDismissed {
                 Task { @MainActor [weak self] in
                     guard let self else { return }
-                    if !self.navigate(to: route, popToRootFirst: popToRootFirst, afterDismissal: afterDismissal) {
+                    if !self.navigate(to: route, popToRootFirst: popToRootFirst, onNavigation: onNavigation, afterDismissal: afterDismissal) {
                         afterDismissal?()
                     }
                 }
@@ -242,12 +243,15 @@ public final class MapPanelRootController: UIViewController {
 
             presenter.dismiss(animated: true) { [weak self] in
                 defer { afterDismissal?() }
-                self?.performNavigation(to: route, popToRootFirst: popToRootFirst)
+                guard let self else { return }
+                self.performNavigation(to: route, popToRootFirst: popToRootFirst)
+                onNavigation?()
             }
             return true
         }
 
         performNavigation(to: route, popToRootFirst: popToRootFirst)
+        onNavigation?()
         return false
     }
 
