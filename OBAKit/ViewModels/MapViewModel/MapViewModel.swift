@@ -94,6 +94,10 @@ class MapViewModel: NSObject, ObservableObject, LocationServiceDelegate {
     /// can reformat the card without another network request.
     private var lastForecast: WeatherForecast?
 
+    /// Monotonic generation counter incremented on each `loadWeather()` invocation so
+    /// stale or superseded weather responses cannot overwrite newer or cleared state.
+    private var weatherLoadGeneration: UInt64 = 0
+
     /// The preference the current `weatherDisplay` was built with.
     private var temperatureUnitPreference: TemperatureUnitPreference
 
@@ -163,6 +167,9 @@ class MapViewModel: NSObject, ObservableObject, LocationServiceDelegate {
     }
 
     func loadWeather() async {
+        weatherLoadGeneration &+= 1
+        let generation = weatherLoadGeneration
+
         guard let apiService = application.obacoService else {
             // Clear so an out-of-region transition doesn't leave a stale
             // forecast on screen — this is configuration-shaped (no Obaco for
@@ -173,9 +180,17 @@ class MapViewModel: NSObject, ObservableObject, LocationServiceDelegate {
         }
         do {
             let forecast = try await apiService.getWeather()
+            guard generation == weatherLoadGeneration,
+                  !Task.isCancelled,
+                  application.obacoService === apiService else {
+                return
+            }
             lastForecast = forecast
             weatherDisplay = makeWeatherDisplay(forecast: forecast)
         } catch {
+            guard !Task.isCancelled, !error.isCancellation else {
+                return
+            }
             // Keep the last-known forecast on a transient failure (network
             // blip, 5xx during scene reactivation) so the floating button
             // doesn't flicker out and come back. The next successful refresh
