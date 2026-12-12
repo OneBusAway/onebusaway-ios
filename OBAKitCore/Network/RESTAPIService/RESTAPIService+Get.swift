@@ -81,21 +81,26 @@ extension RESTAPIService {
         )
     }
 
-    /// Retrieves stops within `region`.
+    /// Retrieves stops within `region`, or only those matching `query` if one is given.
     ///
     /// - API Endpoint: `/api/where/stops-for-location.json`
     /// - [View REST API documentation](http://developer.onebusaway.org/modules/onebusaway-application-modules/current/api/where/methods/stops-for-location.html)
+    ///
+    /// For stop-number search, pass `query` here rather than use
+    /// ``getStops(circularRegion:query:)``: the circular overload caps radius at
+    /// 15 km and can miss same-code stops elsewhere in a multi-agency region (#1432).
     ///
     /// - important: Depending on the number of stops located within `region`, you may only receive back
     /// a subset of the total list of stops within `region`. Zoom in (i.e. provide a smaller region) to
     /// better guarantee that you will receive a full list.
     ///
     /// - parameter region: A coordinate region from which to search for stops.
+    /// - parameter query: A search query for a specific stop code, or `nil` for every stop in `region`.
     /// - throws: ``APIError`` or other errors.
     /// - returns: The ``RESTAPIResponse`` for [``Stop``].
-    public nonisolated func getStops(region: MKCoordinateRegion) async throws -> RESTAPIResponse<[Stop]> {
+    public nonisolated func getStops(region: MKCoordinateRegion, query: String? = nil) async throws -> RESTAPIResponse<[Stop]> {
         return try await getData(
-            for: urlBuilder.getStops(region: region),
+            for: urlBuilder.getStops(region: region, query: query),
             decodeRESTAPIResponseAs: [Stop].self
         )
     }
@@ -116,26 +121,6 @@ extension RESTAPIService {
     public nonisolated func getStops(circularRegion: CLCircularRegion, query: String) async throws -> RESTAPIResponse<[Stop]> {
         return try await getData(
             for: urlBuilder.getStops(circularRegion: circularRegion, query: query),
-            decodeRESTAPIResponseAs: [Stop].self
-        )
-    }
-
-    /// Retrieves stops matching `query` within `region`.
-    ///
-    /// Prefer this over ``getStops(circularRegion:query:)`` for stop-number search:
-    /// the circular overload caps radius at 15 km and can miss same-code stops
-    /// elsewhere in a multi-agency region (#1432).
-    ///
-    /// - API Endpoint: `/api/where/stops-for-location.json`
-    /// - [View REST API documentation](http://developer.onebusaway.org/modules/onebusaway-application-modules/current/api/where/methods/stops-for-location.html)
-    ///
-    /// - parameter region: A coordinate region from which to search for stops.
-    /// - parameter query: A search query for a specific stop code.
-    /// - throws: ``APIError`` or other errors.
-    /// - returns: The ``RESTAPIResponse`` for [``Stop``].
-    public nonisolated func getStops(region: MKCoordinateRegion, query: String) async throws -> RESTAPIResponse<[Stop]> {
-        return try await getData(
-            for: urlBuilder.getStops(region: region, query: query),
             decodeRESTAPIResponseAs: [Stop].self
         )
     }
