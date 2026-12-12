@@ -180,8 +180,12 @@ nonisolated extension SheetRouteable {
 /// before iOS 26; see `ColorScheme.showsSheetGlass`). Over the dark map a sheet's
 /// glass washes out, so every sheet gets one of these unless it draws its own.
 nonisolated enum SheetBackground: Hashable {
-    /// `systemGroupedBackground`, for the list and index sheets; see
-    /// `searchSheetBackground()`.
+    /// `systemGroupedBackground`, for the list and index sheets. Their
+    /// `insetGrouped` rows are filled with `secondarySystemGroupedBackground`,
+    /// which in light mode matches a sheet's default `systemBackground` before
+    /// iOS 26, so the cards would be white on white with no list edges. The
+    /// grouped colour gives them their contrast back, and covering the whole
+    /// sheet, not just the `List`, keeps the header from going two-tone.
     case grouped
     /// `systemBackground`: a sheet's own default before iOS 26, for the stop
     /// sheet and the detail pages that don't sit on a grouped list.
