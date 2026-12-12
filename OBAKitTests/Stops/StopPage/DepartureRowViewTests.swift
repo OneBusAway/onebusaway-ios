@@ -135,24 +135,15 @@ final class DepartureRowViewTests: OBATestCase {
         #expect(a11yFitted.height > largeFitted.height)
     }
 
-    @Test func `DepartureRowView respects reducedColors and compactMode user defaults`() throws {
+    @Test func `DepartureRowView shrinks height in compactMode at accessibility Dynamic Type`() throws {
         let departure = try makeDeparture()
-        let normalHost = hostRow(departure: departure)
-        let normalWindow = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 300))
-        normalWindow.rootViewController = normalHost
-        normalWindow.makeKeyAndVisible()
-        normalHost.view.layoutIfNeeded()
-        let normalFitted = normalHost.sizeThatFits(in: CGSize(width: 390, height: 300))
+        let normalHost = hostRow(departure: departure, dynamicTypeSize: .accessibility3)
+        let normalFitted = normalHost.sizeThatFits(in: CGSize(width: 390, height: 600))
 
-        userDefaults.set(true, forKey: UserDefaultsStore.stopUIReducedColorsKey)
         userDefaults.set(true, forKey: UserDefaultsStore.stopTripCompactModeKey)
 
-        let compactHost = hostRow(departure: departure)
-        let compactWindow = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 300))
-        compactWindow.rootViewController = compactHost
-        compactWindow.makeKeyAndVisible()
-        compactHost.view.layoutIfNeeded()
-        let compactFitted = compactHost.sizeThatFits(in: CGSize(width: 390, height: 300))
+        let compactHost = hostRow(departure: departure, dynamicTypeSize: .accessibility3)
+        let compactFitted = compactHost.sizeThatFits(in: CGSize(width: 390, height: 600))
         #expect(compactFitted.height < normalFitted.height)
     }
 }
