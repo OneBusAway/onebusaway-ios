@@ -78,9 +78,6 @@ struct HomeSettingsRow: View {
 
     @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 28
 
-    /// Same chevron as `HomeStopRow`'s, the other rows on Home that open a page.
-    private let brandColor = Color(uiColor: ThemeColors.shared.brand)
-
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
@@ -97,11 +94,7 @@ struct HomeSettingsRow: View {
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.forward")
-                    .font(.footnote)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(brandColor)
-                    .accessibilityHidden(true)
+                HomeRowChevron()
             }
             .contentShape(.rect)
         }

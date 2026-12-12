@@ -19,18 +19,12 @@ struct HomeSectionHeader: View {
     let title: String
     let onSeeAll: () -> Void
 
-    private let brandColor = Color(uiColor: ThemeColors.shared.brand)
-
     var body: some View {
         Button(action: onSeeAll) {
             HStack(spacing: 8) {
                 HomeSectionTitle(title: title)
                 Spacer()
-                Image(systemName: "chevron.forward")
-                    .font(.footnote)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(brandColor)
-                    .accessibilityHidden(true)
+                HomeRowChevron()
             }
             .contentShape(.rect)
         }
