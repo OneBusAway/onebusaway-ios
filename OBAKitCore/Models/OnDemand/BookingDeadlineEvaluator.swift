@@ -360,6 +360,25 @@ public struct BookingDeadlineEvaluator: Sendable {
         return found
     }
 
+    /// Whether `rule` can still be booked for `travelDate` at `now`, given
+    /// that date's `evaluation`. Without a booking rule every date evaluates
+    /// open, so a date whose last pickup has passed is not bookable, the same
+    /// way the eligibility reason calls it too late.
+    func isBookable(
+        rule: AvailabilityRule,
+        bookingRule: OnDemandBookingRule?,
+        travelDate: ServiceDate,
+        evaluation: BookingEvaluation,
+        now: Date
+    ) -> Bool {
+        guard evaluation.state == .open else { return false }
+        guard bookingRule == nil else { return true }
+        if case .tooLate = evaluateEligibility(rule: rule, bookingRule: nil, travelDate: travelDate, now: now) {
+            return false
+        }
+        return true
+    }
+
     /// Hands `body` each active service day of `rule` from the agency-local
     /// today, in order and with its evaluation, until `body` returns false
     /// or the walk reaches the bounds `nextBookableServiceDate` uses.
