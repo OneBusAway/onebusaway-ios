@@ -313,7 +313,7 @@ nonisolated class Icons: NSObject {
 
     // MARK: - Squircle icon
 
-    private static let iconCache = OSAllocatedUnfairLock<NSCache<NSNumber, UIImage>>(uncheckedState: NSCache())
+    private static let iconCache = OSAllocatedUnfairLock<[Route.RouteType: UIImage]>(initialState: [:])
     public static let squircleIconSize: CGFloat = 40
 
     /// Shared squircle appearance constants, so this icon and `StopIconFactory`'s
@@ -325,9 +325,8 @@ nonisolated class Icons: NSObject {
     /// The transport glyph in white over a brand-color gradient squircle,
     /// echoing the stop page's `RouteBadgeView` treatment.
     public static func squircleTransportIcon(for routeType: Route.RouteType) -> UIImage {
-        let cacheKey = NSNumber(value: routeType.rawValue)
-        return iconCache.withLockUnchecked { cache in
-            if let cached = cache.object(forKey: cacheKey) { return cached }
+        return iconCache.withLock { cache in
+            if let cached = cache[routeType] { return cached }
 
             let rect = CGRect(x: 0, y: 0, width: squircleIconSize, height: squircleIconSize)
             let image = UIGraphicsImageRenderer(bounds: rect).image { context in
@@ -360,14 +359,14 @@ nonisolated class Icons: NSObject {
                     height: glyphSize.height))
             }.withRenderingMode(.alwaysOriginal)
 
-            cache.setObject(image, forKey: cacheKey)
+            cache[routeType] = image
             return image
         }
     }
 
     #if DEBUG
     static func clearSquircleTransportIconCacheForTesting() {
-        iconCache.withLockUnchecked { $0.removeAllObjects() }
+        iconCache.withLock { $0.removeAll() }
     }
     #endif
 
