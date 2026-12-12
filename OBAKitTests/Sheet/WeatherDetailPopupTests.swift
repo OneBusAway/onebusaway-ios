@@ -18,33 +18,22 @@ import UIKit
 @MainActor
 final class WeatherDetailPopupTests: OBATestCase {
 
-    private func makeDisplay() -> WeatherDisplay {
-        let now = Date(timeIntervalSinceReferenceDate: 1_700_000_000)
-        let hourly = (0..<6).map { offset in
-            WeatherDisplay.HourlyItem(
-                id: offset,
-                time: now.addingTimeInterval(Double(offset) * 3600),
-                symbolName: "sun.max.fill",
-                temperatureCelsius: 18.0 + Double(offset)
-            )
-        }
+    private func makeDisplay() throws -> WeatherDisplay {
+        let data = Fixtures.loadData(file: "pugetsound-weather.json")
+        let forecast = try JSONDecoder.obacoServiceDecoder.decode(WeatherForecast.self, from: data)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         return WeatherDisplay(
-            currentTemperatureCelsius: 19.5,
-            conditionSymbolName: "sun.max.fill",
-            conditionDescription: "Clear",
-            highCelsius: 23.0,
-            lowCelsius: 12.0,
-            precipitationChance: 10,
-            windSpeedKph: 11.0,
-            humidityPercent: 55,
-            hourly: hourly,
-            locationName: "Seattle",
-            attributionURL: URL(string: "https://example.com/weather")
+            forecast: forecast,
+            locale: Locale(identifier: "en_US"),
+            unit: .fahrenheit,
+            now: Date(timeIntervalSince1970: 1539810000),
+            calendar: calendar
         )
     }
 
-    @Test func `WeatherDetailPopup renders zero size when not presented or display is nil`() {
-        let hiddenView = WeatherDetailPopup(display: makeDisplay(), isPresented: .constant(false))
+    @Test func `WeatherDetailPopup renders zero size when not presented or display is nil`() throws {
+        let hiddenView = WeatherDetailPopup(display: try makeDisplay(), isPresented: .constant(false))
         let hiddenHost = UIHostingController(rootView: hiddenView)
         let hiddenFitted = hiddenHost.sizeThatFits(in: CGSize(width: 390, height: 844))
         #expect(hiddenFitted == .zero)
@@ -55,8 +44,8 @@ final class WeatherDetailPopupTests: OBATestCase {
         #expect(nilFitted == .zero)
     }
 
-    @Test func `WeatherDetailPopup renders card in regular and compact vertical size classes`() {
-        let display = makeDisplay()
+    @Test func `WeatherDetailPopup renders card in regular and compact vertical size classes`() throws {
+        let display = try makeDisplay()
         let popup = WeatherDetailPopup(display: display, isPresented: .constant(true))
 
         let regularHost = UIHostingController(rootView: popup.environment(\.verticalSizeClass, .regular))
@@ -69,16 +58,16 @@ final class WeatherDetailPopupTests: OBATestCase {
         #expect(compactFitted.width > 0)
     }
 
-    @Test func `WeatherDetailPopup grows height at accessibility Dynamic Type`() {
-        let display = makeDisplay()
+    @Test func `WeatherDetailPopup grows height at accessibility Dynamic Type`() throws {
+        let display = try makeDisplay()
         let popup = WeatherDetailPopup(display: display, isPresented: .constant(true))
 
         let largeHost = UIHostingController(rootView: popup.environment(\.dynamicTypeSize, .large))
-        let largeFitted = largeHost.sizeThatFits(in: CGSize(width: 390, height: 844))
+        let largeFitted = largeHost.sizeThatFits(in: CGSize(width: 390, height: 1200))
 
         let a11yHost = UIHostingController(rootView: popup.environment(\.dynamicTypeSize, .accessibility3))
         let a11yFitted = a11yHost.sizeThatFits(in: CGSize(width: 390, height: 1200))
 
-        #expect(a11yFitted.height >= largeFitted.height)
+        #expect(a11yFitted.height > largeFitted.height)
     }
 }

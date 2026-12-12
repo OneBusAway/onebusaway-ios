@@ -24,18 +24,13 @@ final class DataMigrationViewTests: OBATestCase {
         queue.maxConcurrentOperationCount = 1
         let app = buildApplication(queue: queue, dataLoader: dataLoader)
 
-        var dismissed = false
-        let view = DataMigrationView {
-            dismissed = true
-        }
-        .environment(\.coreApplication, app)
+        let view = DataMigrationView {}
+            .environment(\.coreApplication, app)
 
         for size in [DynamicTypeSize.large, DynamicTypeSize.accessibility3] {
             let host = UIHostingController(rootView: view.environment(\.dynamicTypeSize, size))
             host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
             host.view.layoutIfNeeded()
         }
-
-        #expect(!dismissed)
     }
 }

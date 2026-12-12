@@ -26,13 +26,22 @@ final class TripSuggestionViewsTests: OBATestCase {
         headsign: String = "Downtown"
     ) -> TripSuggestionCandidate {
         TripSuggestionCandidate(
+            id: "v_\(tripID)",
             tripID: tripID,
+            vehicleID: "v_\(tripID)",
             routeShortName: routeShortName,
-            routeType: routeType,
             headsign: headsign,
-            vehicleID: "v1",
-            location: CLLocation(latitude: 47.6062, longitude: -122.3321),
-            distanceMeters: 25
+            routeType: routeType,
+            agencyName: "Metro Transit",
+            routeColor: nil,
+            routeTextColor: nil,
+            serviceDate: nil,
+            sighting: VehicleSighting(
+                coordinate: CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321),
+                fixTime: Date(timeIntervalSinceReferenceDate: 1_700_000_000),
+                heading: 0
+            ),
+            arrivalDeparture: nil
         )
     }
 
@@ -103,15 +112,21 @@ final class TripSuggestionViewsTests: OBATestCase {
         #expect(multiFitted.height > 0)
     }
 
-    @Test func `TripSuggestionPickerSheet renders candidates without crashing`() {
+    @Test func `ChooseTripSuggestionView renders candidates without crashing`() {
         let candidates = [
             makeCandidate(tripID: "t1", routeShortName: "40", headsign: "Northgate"),
             makeCandidate(tripID: "t2", routeShortName: "1 Line", routeType: .lightRail, headsign: "Angle Lake"),
         ]
-        let sheet = TripSuggestionPickerSheet(
+        let formatters = Formatters(
+            locale: Locale(identifier: "en_US"),
+            calendar: Calendar(identifier: .gregorian),
+            themeColors: ThemeColors.shared
+        )
+        let sheet = ChooseTripSuggestionView(
             candidates: candidates,
+            formatters: formatters,
             onSelect: { _ in },
-            onDismiss: {}
+            onClose: {}
         )
         let host = UIHostingController(rootView: sheet)
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 600)

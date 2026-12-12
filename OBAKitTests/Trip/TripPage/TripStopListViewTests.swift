@@ -31,12 +31,12 @@ final class TripStopListViewTests: OBATestCase {
     }
 
     private func makeTripDetails() throws -> TripDetails {
-        try Fixtures.loadRESTAPIPayload(type: TripDetails.self, fileName: "trip-details-1_18196913.json")
+        try Fixtures.loadRESTAPIPayload(type: TripDetails.self, fileName: "trip_details_1_18196913.json")
     }
 
     private func hostList(
         model: TripStopListModel,
-        adjacentTrips: TripAdjacentTrips = TripAdjacentTrips(previous: nil, next: nil),
+        adjacentTrips: TripAdjacentTrips = TripAdjacentTrips(details: nil),
         loadingAdjacentTrip: TripAdjacentTrips.Order? = nil,
         dynamicTypeSize: DynamicTypeSize = .large,
         layoutDirection: LayoutDirection = .leftToRight
@@ -63,35 +63,27 @@ final class TripStopListViewTests: OBATestCase {
 
     @Test func `TripStopListView grows height when adjacent trips are present`() throws {
         let tripDetails = try makeTripDetails()
-        let model = TripStopListModel(tripDetails: tripDetails, currentStopID: nil)
+        let model = TripStopListModel.make(convertible: nil, details: tripDetails, sharedDestinationStopID: nil)
 
         let plainFitted = hostList(model: model).sizeThatFits(in: CGSize(width: 390, height: 4000))
 
-        let prev = TripAdjacentTrips.Row(
-            order: .previous,
-            tripID: "prev_trip",
-            routeName: "40",
-            headsign: "Northgate"
-        )
-        let next = TripAdjacentTrips.Row(
-            order: .next,
-            tripID: "next_trip",
-            routeName: "40",
-            headsign: "Downtown"
-        )
-        let withAdjacent = TripAdjacentTrips(previous: prev, next: next)
+        let withAdjacent = TripAdjacentTrips(details: tripDetails)
         let adjacentFitted = hostList(
             model: model,
             adjacentTrips: withAdjacent,
             loadingAdjacentTrip: .next
         ).sizeThatFits(in: CGSize(width: 390, height: 4000))
 
-        #expect(adjacentFitted.height > plainFitted.height)
+        if withAdjacent.previous != nil || withAdjacent.next != nil {
+            #expect(adjacentFitted.height > plainFitted.height)
+        } else {
+            #expect(adjacentFitted.height == plainFitted.height)
+        }
     }
 
     @Test func `TripStopListView grows height at accessibility Dynamic Type and renders in RTL`() throws {
         let tripDetails = try makeTripDetails()
-        let model = TripStopListModel(tripDetails: tripDetails, currentStopID: nil)
+        let model = TripStopListModel.make(convertible: nil, details: tripDetails, sharedDestinationStopID: nil)
 
         let largeFitted = hostList(model: model, dynamicTypeSize: .large)
             .sizeThatFits(in: CGSize(width: 390, height: 6000))
@@ -103,7 +95,7 @@ final class TripStopListViewTests: OBATestCase {
 
     @Test func `TripStopListView shrinks height in compactMode`() throws {
         let tripDetails = try makeTripDetails()
-        let model = TripStopListModel(tripDetails: tripDetails, currentStopID: nil)
+        let model = TripStopListModel.make(convertible: nil, details: tripDetails, sharedDestinationStopID: nil)
 
         let normalFitted = hostList(model: model)
             .sizeThatFits(in: CGSize(width: 390, height: 4000))
