@@ -482,7 +482,11 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     /// Callers suspended in `requestLocation(desiredAccuracy:)`. All resolve on
     /// the next `didUpdateLocations` / `didFailWithError`, whichever comes first.
     /// Internal read access so tests can wait until every caller is suspended.
-    private(set) var pendingOneShotRequests: [CheckedContinuation<CLLocation, Error>] = []
+    private var pendingOneShotEntries: [(id: UUID, continuation: CheckedContinuation<CLLocation, Error>)] = []
+
+    var pendingOneShotRequests: [CheckedContinuation<CLLocation, Error>] {
+        pendingOneShotEntries.map(\.continuation)
+    }
 
     /// Requests a single fix and suspends until the manager delivers one.
     ///
@@ -497,39 +501,58 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     /// - throws: ``LocationServiceError/notAuthorized`` when the app may not use
     ///   location, or the manager's error from `didFailWithError`.
     public func requestLocation(desiredAccuracy: CLLocationAccuracy) async throws -> CLLocation {
+        try Task.checkCancellation()
         guard isLocationUseAuthorized else {
             throw LocationServiceError.notAuthorized
         }
 
-        return try await withCheckedThrowingContinuation { continuation in
-            pendingOneShotRequests.append(continuation)
-            if pendingOneShotRequests.count == 1 {
-                locationManager.desiredAccuracy = desiredAccuracy
-                locationManager.requestLocation()
+        let requestID = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                pendingOneShotEntries.append((id: requestID, continuation: continuation))
+                if pendingOneShotEntries.count == 1 {
+                    locationManager.desiredAccuracy = desiredAccuracy
+                    locationManager.requestLocation()
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.cancelOneShotRequest(id: requestID)
             }
         }
     }
 
+    private func cancelOneShotRequest(id: UUID) {
+        guard let index = pendingOneShotEntries.firstIndex(where: { $0.id == id }) else { return }
+        let entry = pendingOneShotEntries.remove(at: index)
+        entry.continuation.resume(throwing: CancellationError())
+        stopStreamUpdatesIfNoSubscribers()
+    }
+
     private func resolveOneShotRequests(with location: CLLocation) {
-        let waiters = pendingOneShotRequests
-        pendingOneShotRequests.removeAll()
+        let waiters = pendingOneShotEntries
+        pendingOneShotEntries.removeAll()
         for waiter in waiters {
-            waiter.resume(returning: location)
+            waiter.continuation.resume(returning: location)
         }
         stopStreamUpdatesIfNoSubscribers()
     }
 
     private func failOneShotRequests(with error: Error) {
-        let waiters = pendingOneShotRequests
-        pendingOneShotRequests.removeAll()
+        let waiters = pendingOneShotEntries
+        pendingOneShotEntries.removeAll()
         for waiter in waiters {
-            waiter.resume(throwing: error)
+            waiter.continuation.resume(throwing: error)
         }
         stopStreamUpdatesIfNoSubscribers()
     }
 
     private func stopStreamUpdatesIfNoSubscribers() {
-        if locationStreamContinuations.isEmpty && streamStartedLocationUpdates && pendingOneShotRequests.isEmpty {
+        if locationStreamContinuations.isEmpty && streamStartedLocationUpdates && pendingOneShotEntries.isEmpty {
             streamStartedLocationUpdates = false
             isUpdatingLocation = false
             locationManager.stopUpdatingLocation()
@@ -676,7 +699,7 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
         // A requested fix is delivered as-is: the prune below exists for
         // continuous streams, where a coarse reading trailing a fine one is
         // noise. Here somebody asked for exactly this reading.
-        if !pendingOneShotRequests.isEmpty {
+        if !pendingOneShotEntries.isEmpty {
             self.currentLocation = newLocation
             resolveOneShotRequests(with: newLocation)
             return
