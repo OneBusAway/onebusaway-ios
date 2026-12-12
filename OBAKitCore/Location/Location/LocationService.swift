@@ -683,7 +683,25 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
         }
 
         guard let currentLocation = currentLocation else {
+            // An invalid fix must not become the baseline a later valid fix
+            // has to displace.
+            guard newLocation.horizontalAccuracy.isFinite, newLocation.horizontalAccuracy >= 0 else {
+                Logger.info("Pruning location reading with invalid accuracy.")
+                return
+            }
             self.currentLocation = newLocation
+            return
+        }
+
+        // Core Location uses negative accuracy for invalid fixes; ignore
+        // those, and never let cached/out-of-order fixes move us backwards.
+        guard newLocation.horizontalAccuracy.isFinite, newLocation.horizontalAccuracy >= 0 else {
+            Logger.info("Pruning location reading with invalid accuracy.")
+            return
+        }
+
+        if newLocation.timestamp < currentLocation.timestamp {
+            Logger.info("Pruning out-of-order location reading.")
             return
         }
 
@@ -692,7 +710,11 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
         // completed before cell-tower-localization.  We want to ignore the low-accuracy
         // reading.
         let interval = newLocation.timestamp.timeIntervalSince(currentLocation.timestamp)
-        if interval < successiveLocationComparisonWindow && currentLocation.horizontalAccuracy < newLocation.horizontalAccuracy {
+        if interval >= 0,
+           interval < successiveLocationComparisonWindow,
+           currentLocation.horizontalAccuracy.isFinite,
+           currentLocation.horizontalAccuracy >= 0,
+           currentLocation.horizontalAccuracy < newLocation.horizontalAccuracy {
             Logger.info("Pruning location reading with low accuracy.")
             return
         }

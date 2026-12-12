@@ -69,7 +69,7 @@ struct StopPreferencesViewModel {
 
     init(_ stop: Stop) {
         self.stopID = stop.id
-        self.availableRoutes = stop.routes.localizedCaseInsensitiveSort().map(StopPreferencesRouteViewModel.init)
+        self.availableRoutes = stop.routes.localizedStandardSorted().map(StopPreferencesRouteViewModel.init)
         self.selectedRoutes = Set<RouteID>(availableRoutes.map { $0.id })
     }
 }

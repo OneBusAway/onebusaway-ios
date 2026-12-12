@@ -460,9 +460,9 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
         case .more:
             rootNavigateTo(page: .more, from: context)
             return true
-        case .stopDetails(let stopID, _):
+        case .stopDetails(let stopID, let transferContext):
             if let target = pushTarget(from: context) {
-                navigateTo(stopID: stopID, from: target)
+                navigateTo(stopID: stopID, from: target, transferContext: transferContext)
                 return true
             }
             application.pushStopFromOutside(stopID)

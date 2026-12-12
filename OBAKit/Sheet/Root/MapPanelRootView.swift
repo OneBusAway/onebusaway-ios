@@ -862,10 +862,6 @@ struct MapPanelRootView: View {
         case routes(MapRouteLabel?)
     }
 
-    /// A stop pin with an optional label. The empty `Annotation` title
-    /// suppresses MapKit's callout; VoiceOver reads `accessibilityLabel` on the
-    /// icon, which already includes the stop's full route list, so the visible
-    /// labels are hidden from it.
     /// Whether `stop` has an alert. Reads `stopAlertsGeneration`, so the pins
     /// are drawn again when alerts load after them.
     private func hasAlert(_ stop: Stop) -> Bool {
@@ -873,6 +869,10 @@ struct MapPanelRootView: View {
         return application.mapRegionManager.hasAlert(for: stop)
     }
 
+    /// A stop pin with an optional label. The empty `Annotation` title
+    /// suppresses MapKit's callout; VoiceOver reads `accessibilityLabel` on the
+    /// icon, which already includes the stop's full route list, so the visible
+    /// labels are hidden from it.
     @MapContentBuilder
     private func stopAnnotation(
         for stop: Stop,

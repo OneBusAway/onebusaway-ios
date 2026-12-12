@@ -366,6 +366,11 @@ open class CoreApplication: NSObject,
     /// per-screen on purpose: a Live Activity outlives the view controller that started it, and
     /// so must the observer that unregisters it. See `LiveActivityTracker`.
     public private(set) lazy var liveActivityTracker = LiveActivityTracker(registry: liveActivityRegistry)
+
+    /// Applies Live Activity content refreshes, one activity at a time. App-scoped
+    /// like `liveActivityTracker`, so every refresh of an activity queues on the
+    /// same mailbox. See `LiveActivityUpdateCoalescer`.
+    public private(set) lazy var liveActivityUpdateCoalescer = LiveActivityUpdateCoalescer()
     #endif
 
     /// Reloads the Obaco Service stack, including the network queue, api service manager, and model service manager.

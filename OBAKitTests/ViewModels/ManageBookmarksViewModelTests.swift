@@ -437,6 +437,49 @@ final class ManageBookmarksViewModelTests: OBATestCase {
     }
 
     @Test @MainActor
+    func `Move rows rejects invalid destinations without trapping`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        _ = try makeGroupedBookmarks(app)
+        let vm = ManageBookmarksViewModel(application: app)
+        let before = rowSummary(vm)
+        let source = IndexSet(integer: 1)
+
+        vm.moveRows(from: source, to: -1)
+        #expect(rowSummary(vm) == before)
+
+        vm.moveRows(from: source, to: vm.rows.count + 1)
+        #expect(rowSummary(vm) == before)
+
+        vm.moveRows(from: source, to: Int.max)
+        #expect(rowSummary(vm) == before)
+    }
+
+    @Test @MainActor
+    func `Delete rows skips invalid offsets without trapping`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let fixture = try makeGroupedBookmarks(app)
+        let vm = ManageBookmarksViewModel(application: app)
+
+        vm.deleteRows(at: IndexSet([vm.rows.count, vm.rows.count + 1, 0, 1]))
+
+        // Valid bookmark offsets in the same call still apply; invalid ones are skipped.
+        #expect(app.userDataStore.findBookmark(id: fixture.a.id) == nil)
+        #expect(app.userDataStore.findBookmark(id: fixture.b.id) != nil)
+    }
+
+    @Test @MainActor
+    func `Delete rows only out-of-range offsets leaves bookmarks intact`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        _ = try makeGroupedBookmarks(app)
+        let vm = ManageBookmarksViewModel(application: app)
+        let before = rowSummary(vm)
+
+        vm.deleteRows(at: IndexSet([vm.rows.count, vm.rows.count + 1]))
+
+        #expect(rowSummary(vm) == before)
+    }
+
+    @Test @MainActor
     func `Restore empty bookmark names restores only blank rows`() throws {
         let app = createApplication(dataLoader: MockDataLoader(testName: name))
         let fixture = try makeGroupedBookmarks(app)
