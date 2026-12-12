@@ -190,10 +190,20 @@ public final class MapPanelRootController: UIViewController {
         withTransaction(transaction) {
             coordinator.isFloatingSheetPresented = false
         }
-        guard presentedViewController != nil else { return }
+        // `presentedViewController` goes nil before UIKit releases the sheet's hosting
+        // controller. That controller's content holds the coordinator, so a swap that starts
+        // in between can replace the root while the sheet is still being torn down, and a
+        // slow runner can leave the presentation and the coordinator behind (#2395). Wait for
+        // the controller itself, not just the panel's pointer to it.
+        weak var presented: UIViewController?
+        presented = presentedViewController
+        guard presented != nil else { return }
         let deadline = ContinuousClock.now + .seconds(5)
-        while presentedViewController != nil {
-            if ContinuousClock.now >= deadline { return }
+        while presented != nil {
+            if ContinuousClock.now >= deadline {
+                Logger.warn("MapPanelRootController: the floating sheet's controller is still alive 5 seconds after dismissal; swapping the root anyway.")
+                return
+            }
             try? await Task.sleep(for: .milliseconds(50))
         }
     }
