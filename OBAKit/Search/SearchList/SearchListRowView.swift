@@ -178,9 +178,9 @@ struct SearchListRowView: View {
             if let icon = row.icon {
                 switch row.kind {
                 case .placemark:
-                    badgedIcon(icon, size: 32, imagePadding: 14)
+                    badgedIcon(icon, size: 32, iconInset: 14)
                 case .quickSearch, .recentStop, .bookmark, .searchResult:
-                    badgedIcon(icon, size: 24, imagePadding: 8)
+                    badgedIcon(icon, size: 24, iconInset: 8)
                 case .error:
                     plainIcon(icon, size: 20, tint: Color(uiColor: ThemeColors.shared.warningText))
                 case .clearRecents, .loading, .noResults:
@@ -224,9 +224,10 @@ struct SearchListRowView: View {
         }
     }
 
+    /// `iconInset` is how many points smaller the glyph is than its badge.
     @ViewBuilder
-    private func badgedIcon(_ icon: SearchListRow.Icon, size: CGFloat, imagePadding: CGFloat = 0) -> some View {
-        iconImage(icon, size: size, padding: imagePadding)
+    private func badgedIcon(_ icon: SearchListRow.Icon, size: CGFloat, iconInset: CGFloat = 0) -> some View {
+        iconImage(icon, size: size, iconInset: iconInset)
             .foregroundStyle(.white)
             .frame(width: size * effectiveIconScale, height: size * effectiveIconScale)
             .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 8))
@@ -243,15 +244,15 @@ struct SearchListRowView: View {
 
     /// Resolves Icon enum to a SwiftUI Image.
     @ViewBuilder
-    private func iconImage(_ icon: SearchListRow.Icon, size: CGFloat, padding: CGFloat = 0) -> some View {
+    private func iconImage(_ icon: SearchListRow.Icon, size: CGFloat, iconInset: CGFloat = 0) -> some View {
         switch icon {
         case .system(let name):
             Image(systemName: name)
-                .font(.system(size: (size - padding) * effectiveIconScale, weight: .medium))
+                .font(.system(size: (size - iconInset) * effectiveIconScale, weight: .medium))
         case .uiImage(let image):
             Image(uiImage: image)
                 .resizable()
-                .frame(width: (size - padding) * effectiveIconScale, height: (size - padding) * effectiveIconScale)
+                .frame(width: (size - iconInset) * effectiveIconScale, height: (size - iconInset) * effectiveIconScale)
                 .scaledToFit()
         }
     }
