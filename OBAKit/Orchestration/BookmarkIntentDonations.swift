@@ -17,8 +17,6 @@ final class BookmarkIntentDonations: NSObject, RegionsServiceDelegate {
     private let regionID: () -> Int?
     private let donor: () -> (any IntentDonor)?
     private let regionsService: RegionsService?
-    private let load: @MainActor (UUID) async -> NextDeparturesSummary.Outcome
-    private let now: () -> Date
     private var knownTripIDs: Set<UUID>
 
     init(
@@ -27,19 +25,13 @@ final class BookmarkIntentDonations: NSObject, RegionsServiceDelegate {
         regionID: @escaping () -> Int?,
         donor: @escaping () -> (any IntentDonor)?,
         regionsService: RegionsService? = nil,
-        notificationCenter: NotificationCenter = .default,
-        load: @escaping @MainActor (UUID) async -> NextDeparturesSummary.Outcome = {
-            await NextDeparturesStore.shared.load(NextDeparturesCardKey(bookmarkID: $0))
-        },
-        now: @escaping () -> Date = Date.init
+        notificationCenter: NotificationCenter = .default
     ) {
         self.store = store
         self.userDefaults = userDefaults
         self.regionID = regionID
         self.donor = donor
         self.regionsService = regionsService
-        self.load = load
-        self.now = now
         knownTripIDs = Set(store.bookmarks.filter(\.isTripBookmark).map(\.id))
         super.init()
         notificationCenter.addObserver(self, selector: #selector(bookmarksDidChange), name: .bookmarksDidChange, object: store)
@@ -50,27 +42,12 @@ final class BookmarkIntentDonations: NSObject, RegionsServiceDelegate {
         regionsService?.removeDelegate(self)
     }
 
-    /// One task per explicit open. Arrival refreshes never call this method.
-    @discardableResult
-    func opened(_ bookmarkID: UUID) -> Task<Void, Never>? {
+    /// Donates one intent per explicit open. Intent execution loads departures.
+    func opened(_ bookmarkID: UUID) {
         guard let bookmark = eligibleBookmark(bookmarkID),
-              let key = TripBookmarkKey(bookmark: bookmark) else { return nil }
+              TripBookmarkKey(bookmark: bookmark) != nil else { return }
         knownTripIDs.insert(bookmarkID)
-
-        return Task { [weak self] in
-            guard let self else { return }
-            let outcome = await load(bookmarkID)
-            guard let current = eligibleBookmark(bookmarkID),
-                  TripBookmarkKey(bookmark: current) == key,
-                  case .departures(_, let route, let headsign, let departures) = outcome else { return }
-            let summary = NextDeparturesSummary.text(for: .departures(
-                bookmarkName: current.name,
-                routeShortName: route,
-                headsign: headsign,
-                departures: departures
-            ), now: now())
-            donor()?.donateNextDepartures(BookmarkEntity(id: current.id, name: current.name), summary: summary)
-        }
+        donor()?.donateNextDepartures(BookmarkEntity(id: bookmark.id, name: bookmark.name))
     }
 
     func tracked(_ bookmark: Bookmark, activityID: String, donate: Bool) {

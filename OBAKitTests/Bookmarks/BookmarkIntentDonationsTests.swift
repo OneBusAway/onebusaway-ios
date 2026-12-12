@@ -40,94 +40,36 @@ final class BookmarkIntentDonationsTests {
         return bookmark
     }
 
-    private func service(
-        load: @escaping @MainActor (UUID) async -> NextDeparturesSummary.Outcome = { _ in
-            .departures(bookmarkName: "Library", routeShortName: "49", headsign: "Downtown", departures: [])
-        }
-    ) -> BookmarkIntentDonations {
+    private func service() -> BookmarkIntentDonations {
         BookmarkIntentDonations(
             store: store, userDefaults: defaults,
             regionID: { [weak self] in self?.regionID },
-            donor: { [weak self] in self?.donor },
-            load: load, now: { [now] in now }
+            donor: { [weak self] in self?.donor }
         )
     }
 
-    @Test func `Each explicit open donates once after its arrivals finish loading`() async throws {
+    @Test func `Each explicit open donates an intent without loading departures`() throws {
         let bookmark = try trip()
-        let gate = DepartureLoadGate()
-        let service = service(load: { _ in await gate.load() })
+        let service = service()
 
-        let open = try #require(service.opened(bookmark.id))
-        await gate.waitUntilStarted()
-        #expect(donor.nextDepartures.isEmpty)
-        gate.finish(.departures(bookmarkName: "Library", routeShortName: "49", headsign: "Downtown", departures: []))
-        await open.value
-
+        service.opened(bookmark.id)
         #expect(donor.nextDepartures.count == 1)
-        #expect(donor.nextDepartures.first?.bookmark.id == bookmark.id)
-        let second = try #require(service.opened(bookmark.id))
-        await second.value
+        #expect(donor.nextDepartures.first?.id == bookmark.id)
+        #expect(donor.nextDepartures.first?.name == bookmark.name)
+
+        service.opened(bookmark.id)
         #expect(donor.nextDepartures.count == 2)
     }
 
-    @Test func `A successful load uses the current bookmark name`() async throws {
+    @Test func `An explicit open donates the current bookmark name`() throws {
         let bookmark = try trip()
-        let gate = DepartureLoadGate()
-        let service = service(load: { _ in await gate.load() })
-        let open = try #require(service.opened(bookmark.id))
-        await gate.waitUntilStarted()
+        let service = service()
         bookmark.name = "Morning commute"
         store.update(bookmark)
-        gate.finish(.departures(bookmarkName: "Library", routeShortName: "49", headsign: "Downtown", departures: []))
-        await open.value
+        service.opened(bookmark.id)
 
         let donation = try #require(donor.nextDepartures.first)
-        #expect(donation.bookmark.name == "Morning commute")
-        #expect(donation.summary == NextDeparturesSummary.text(for: .departures(
-            bookmarkName: "Morning commute", routeShortName: "49", headsign: "Downtown", departures: []
-        ), now: now))
-    }
-
-    @Test func `Refreshing departures does not donate another explicit open`() async throws {
-        let bookmark = try trip()
-        let cachedDepartures = NextDeparturesStore(fetch: { _ in
-            .departures(bookmarkName: "Library", routeShortName: "49", headsign: "Downtown", departures: [])
-        })
-        let service = service(load: { await cachedDepartures.load(.bookmark($0)) })
-        let open = try #require(service.opened(bookmark.id))
-        await open.value
-        #expect(donor.nextDepartures.count == 1)
-
-        _ = await cachedDepartures.refresh(.bookmark(bookmark.id))
-        _ = await cachedDepartures.outcome(.bookmark(bookmark.id))
-        #expect(donor.nextDepartures.count == 1)
-    }
-
-    @Test(arguments: [true, false])
-    func `Deleting a bookmark or changing region during a load prevents donation`(deleteBookmark: Bool) async throws {
-        let bookmark = try trip()
-        let gate = DepartureLoadGate()
-        let service = service(load: { _ in await gate.load() })
-        let open = try #require(service.opened(bookmark.id))
-        await gate.waitUntilStarted()
-        if deleteBookmark {
-            store.delete(bookmark: bookmark)
-        } else {
-            regionID = 2
-        }
-        gate.finish(.departures(bookmarkName: "Library", routeShortName: "49", headsign: "Downtown", departures: []))
-        await open.value
-        #expect(donor.nextDepartures.isEmpty)
-    }
-
-    @Test(arguments: [NextDeparturesSummary.Outcome.noRegion, .loadFailed(name: "Library"), .bookmarkUnavailable])
-    func `An unsuccessful load is not donated`(outcome: NextDeparturesSummary.Outcome) async throws {
-        let bookmark = try trip()
-        let service = service(load: { _ in outcome })
-        let open = try #require(service.opened(bookmark.id))
-        await open.value
-        #expect(donor.nextDepartures.isEmpty)
+        #expect(donation.name == "Morning commute")
     }
 
     @Test func `Only a stored trip bookmark in the current region can be opened`() throws {
@@ -135,10 +77,12 @@ final class BookmarkIntentDonationsTests {
         let stop = Bookmark(name: "Stop", regionIdentifier: 1, stop: trip.stop, dateCreated: now)
         store.add(stop, to: nil)
         let service = service()
-        #expect(service.opened(stop.id) == nil)
-        #expect(service.opened(UUID()) == nil)
+        service.opened(stop.id)
+        service.opened(UUID())
+        #expect(donor.nextDepartures.isEmpty)
         regionID = 2
-        #expect(service.opened(trip.id) == nil)
+        service.opened(trip.id)
+        #expect(donor.nextDepartures.isEmpty)
     }
 
     @Test func `A plain stop link never infers a bookmark from a matching stop`() throws {

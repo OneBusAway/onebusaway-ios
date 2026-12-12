@@ -14,7 +14,7 @@ import Foundation
 final class FakeIntentDonor: IntentDonor {
     /// The entity id of each stop donated, in order.
     private(set) var openedStops: [String] = []
-    private(set) var nextDepartures: [(bookmark: BookmarkEntity, summary: String)] = []
+    private(set) var nextDepartures: [BookmarkEntity] = []
     private(set) var trackedBookmarks: [BookmarkEntity] = []
     private(set) var deletedBookmarks: [Set<UUID>] = []
     var onDelete: ((Set<UUID>) -> Void)?
@@ -24,8 +24,8 @@ final class FakeIntentDonor: IntentDonor {
         openedStops.append(stop.id)
     }
 
-    func donateNextDepartures(_ bookmark: BookmarkEntity, summary: String) {
-        nextDepartures.append((bookmark, summary))
+    func donateNextDepartures(_ bookmark: BookmarkEntity) {
+        nextDepartures.append(bookmark)
         onNextDepartures?(bookmark)
     }
 

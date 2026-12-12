@@ -15,7 +15,7 @@ import OBAKitCore
 /// Tests substitute a fake that records each donation.
 protocol IntentDonor {
     func donateOpenStop(_ stop: StopEntity)
-    func donateNextDepartures(_ bookmark: BookmarkEntity, summary: String)
+    func donateNextDepartures(_ bookmark: BookmarkEntity)
     func donateTrackBookmark(_ bookmark: BookmarkEntity)
     func deleteBookmarkDonations(for identifiers: Set<UUID>)
 }
@@ -36,11 +36,11 @@ final class SystemIntentDonor: IntentDonor {
         }
     }
 
-    func donateNextDepartures(_ bookmark: BookmarkEntity, summary: String) {
+    func donateNextDepartures(_ bookmark: BookmarkEntity) {
         let intent = NextDeparturesIntent(bookmark: bookmark)
         queue.enqueue {
             do {
-                try await IntentDonationManager.shared.donate(intent: intent, result: .result(value: summary))
+                try await IntentDonationManager.shared.donate(intent: intent)
             } catch {
                 Logger.error("Couldn't donate Next Departures for \(bookmark.id): \(error)")
             }

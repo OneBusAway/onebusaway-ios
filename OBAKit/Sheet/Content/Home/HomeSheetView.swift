@@ -541,7 +541,7 @@ struct HomeSheetView: View {
         Section {
             HomeBookmarkCards(
                 rows: viewModel.bookmarks.rows,
-                onSelect: { coordinator.push(.stopDetails(stopID: $0.stopID)) },
+                onSelect: Self.makeBookmarkSelectionHandler(application: application, coordinator: coordinator),
                 onTogglePin: { viewModel.bookmarks.togglePin($0.bookmark) }
             )
             .listRowInsets(EdgeInsets())
@@ -553,6 +553,17 @@ struct HomeSheetView: View {
             .homeHeaderInsets()
         }
         .textCase(nil)
+    }
+
+    static func makeBookmarkSelectionHandler(
+        application: Application,
+        coordinator: SheetCoordinator<AppSheetRoute>
+    ) -> (BookmarkRowViewModel) -> Void {
+        let actions = BookmarkActions(application: application)
+        return { row in
+            coordinator.push(.stopDetails(stopID: row.stopID))
+            actions.reportOpen(of: row.bookmark)
+        }
     }
 
     /// Shown only when every section is empty at once — a first launch, or

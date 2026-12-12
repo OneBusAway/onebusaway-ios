@@ -286,8 +286,7 @@ class OBATestCase {
             store: application.userDataStore,
             userDefaults: application.userDefaults,
             regionID: { [weak application] in application?.currentRegion?.regionIdentifier },
-            donor: { [weak application] in application?.intentDonor },
-            load: { _ in .noRegion }
+            donor: { [weak application] in application?.intentDonor }
         )
         return application
     }

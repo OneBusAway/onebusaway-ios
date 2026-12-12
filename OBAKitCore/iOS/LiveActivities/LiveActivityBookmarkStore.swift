@@ -40,4 +40,4 @@ public enum LiveActivityBookmarkStore {
     }
 }
 
-#endif
+#endif // os(iOS)
