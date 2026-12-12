@@ -132,6 +132,51 @@ final class LocationServiceTests {
         #expect(service.currentLocation == seattle)
     }
 
+    @Test func `Update location rejects out-of-order fixes even when more accurate`() {
+        let (_, service) = makeService()
+        let locManager = CLLocationManager()
+        let timestamp = Date()
+        let current = CLLocation(coordinate: TestData.seattleCoordinate, altitude: 0, horizontalAccuracy: 50, verticalAccuracy: 10, timestamp: timestamp)
+        let stale = CLLocation(coordinate: TestData.tampaCoordinate, altitude: 0, horizontalAccuracy: 5, verticalAccuracy: 10, timestamp: timestamp.addingTimeInterval(-30))
+
+        service.locationManager(locManager, didUpdateLocations: [current])
+        service.locationManager(locManager, didUpdateLocations: [stale])
+
+        #expect(service.currentLocation === current)
+    }
+
+    @Test func `Update location rejects invalid accuracy without poisoning valid updates`() {
+        let (_, service) = makeService()
+        let locManager = CLLocationManager()
+        let timestamp = Date()
+        let invalid = CLLocation(coordinate: TestData.seattleCoordinate, altitude: 0, horizontalAccuracy: -1, verticalAccuracy: 10, timestamp: timestamp)
+        let valid = CLLocation(coordinate: TestData.seattleCoordinate, altitude: 0, horizontalAccuracy: 10, verticalAccuracy: 10, timestamp: timestamp.addingTimeInterval(1))
+
+        service.locationManager(locManager, didUpdateLocations: [invalid])
+        #expect(service.currentLocation == nil)
+
+        service.locationManager(locManager, didUpdateLocations: [valid])
+        #expect(service.currentLocation === valid)
+
+        let invalidNewer = CLLocation(coordinate: TestData.tampaCoordinate, altitude: 0, horizontalAccuracy: -1, verticalAccuracy: 10, timestamp: timestamp.addingTimeInterval(2))
+        service.locationManager(locManager, didUpdateLocations: [invalidNewer])
+        #expect(service.currentLocation === valid)
+
+        let invalidNaN = CLLocation(coordinate: TestData.tampaCoordinate, altitude: 0, horizontalAccuracy: .nan, verticalAccuracy: 10, timestamp: timestamp.addingTimeInterval(3))
+        service.locationManager(locManager, didUpdateLocations: [invalidNaN])
+        #expect(service.currentLocation === valid)
+    }
+
+    @Test func `Update location accepts zero accuracy`() {
+        let (_, service) = makeService()
+        let locManager = CLLocationManager()
+        let zeroAccuracy = CLLocation(coordinate: TestData.seattleCoordinate, altitude: 0, horizontalAccuracy: 0, verticalAccuracy: 10, timestamp: Date())
+
+        service.locationManager(locManager, didUpdateLocations: [zeroAccuracy])
+
+        #expect(service.currentLocation === zeroAccuracy)
+    }
+
     @Test func `Stop updates disables updates`() {
         let locationManagerMock = AuthorizableLocationManagerMock(updateLocation: TestData.mockSeattleLocation, updateHeading: TestData.mockHeading)
         let service = LocationService(userDefaults: UserDefaults(), locationManager: locationManagerMock)
