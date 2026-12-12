@@ -72,6 +72,33 @@ final class BookmarkArrivalsLoaderTests: OBATestCase {
         #expect(delivered.count == 2)
     }
 
+    /// Home's Nearby section fetches through this loader with the realtime
+    /// policy, which skips the URL cache while vehicle estimation is on.
+    @Test func `A cache policy reaches the arrivals request, with or without saved arrivals`() async {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "BookmarkArrivalsLoaderTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        for savedArrivals in [nil, SavedArrivalsStore(directory: directory)] {
+            let dataLoader = MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+            mockArrivals(dataLoader, log: RequestLog())
+            let loader = BookmarkArrivalsLoader(savedArrivals: savedArrivals, cachePolicy: .reloadIgnoringLocalCacheData)
+
+            for await _ in loader.arrivals(for: [BookmarkArrivalsRequest(stopID: "1_75414")], using: buildRESTService(dataLoader: dataLoader)) {}
+
+            let arrivalsRequests = dataLoader.recordedRequests.filter { $0.url?.path.contains(arrivalsPath) ?? false }
+            #expect(arrivalsRequests.map(\.cachePolicy) == [.reloadIgnoringLocalCacheData])
+        }
+    }
+
+    @Test func `Without a cache policy, arrivals use the protocol's`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        mockArrivals(dataLoader, log: RequestLog())
+
+        for await _ in BookmarkArrivalsLoader().arrivals(for: [BookmarkArrivalsRequest(stopID: "1_75414")], using: buildRESTService(dataLoader: dataLoader)) {}
+
+        #expect(dataLoader.recordedRequests.map(\.cachePolicy) == [.useProtocolCachePolicy])
+    }
+
     @Test func `No requests finishes immediately with no network calls`() async {
         let dataLoader = MockDataLoader(testName: name)
         let log = RequestLog()
