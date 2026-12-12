@@ -1059,7 +1059,7 @@ struct MapPanelRootView: View {
         // stay off them as they stay off pins (#1753).
         let tripCards: [CGRect] = tripPlannerDisplay.annotations.compactMap { annotation in
             guard let point = proxy.convert(annotation.coordinate, to: .local) else { return nil }
-            return TripPlannerCardMetrics.rect(size: TripPlannerCardMetrics.size(for: annotation), at: point)
+            return TripPlannerCardMetrics.rect(size: annotation.cardSize, at: point)
         }
 
         let placements = MapStopLabelLayout().layout(

@@ -53,7 +53,7 @@ func tripPlannerMapContent(
         Annotation(
             "",
             coordinate: annotation.coordinate,
-            anchor: TripPlannerCardMetrics.anchor(cardHeight: TripPlannerCardMetrics.size(for: annotation).height)
+            anchor: TripPlannerCardMetrics.anchor(cardHeight: annotation.cardSize.height)
         ) {
             tripAnnotationContent(for: annotation)
         }
@@ -132,12 +132,6 @@ enum TripPlannerCardMetrics {
     /// How far above the coordinate the card's bottom edge sits: a pin's
     /// half-height plus the label gap.
     static let reach: CGFloat = ThemeMetrics.defaultMapAnnotationSize / 2 + MapStopLabelLayout.gap
-
-    static func size(for annotation: TripPlannerMapDisplayModel.Annotation) -> CGSize {
-        // The badge only draws with both of its colors.
-        let hasBadge = annotation.routeBackgroundColor != nil && annotation.routeTextColor != nil
-        return size(title: annotation.title, subtitle: annotation.subtitle, routeName: hasBadge ? annotation.routeName : nil)
-    }
 
     static func size(title: String, subtitle: String?, routeName: String?) -> CGSize {
         func measure(_ text: String, _ font: UIFont) -> CGSize {
