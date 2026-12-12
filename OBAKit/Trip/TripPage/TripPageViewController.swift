@@ -496,12 +496,13 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     /// Rebuilds the value-typed inputs the page can't observe for itself. The
     /// view model is observed directly by the view, so this is only for the
     /// action gates and the two pieces of state this controller owns.
-    ///
-    /// Pass `convertible` and `details` when calling from a `@Published` sink,
-    /// which fires in `willSet` before those properties hold their new values.
-    private func render(convertible: TripConvertible? = nil, details: TripDetails? = nil) {
-        let convertible = convertible ?? viewModel.tripConvertible
-        let details = details ?? viewModel.tripDetails
+    private func render() {
+        render(convertible: viewModel.tripConvertible, details: viewModel.tripDetails)
+    }
+
+    /// Pass `convertible` and `details` directly when calling from a `@Published`
+    /// sink, which fires in `willSet` before those properties hold their new values.
+    private func render(convertible: TripConvertible, details: TripDetails?) {
         let departure = convertible.arrivalDeparture
         existingAlarm = lookUpAlarm(for: departure)
         // On the controller the stack shows: embedded, the host's bar reads the
@@ -688,9 +689,11 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     /// is loaded, falling back to trip-level data from `TripConvertible` otherwise.
     /// Returns nil when there is no departure and the trip reference did not
     /// resolve: without a trip there is no trip ID or route to report.
-    private func makeGhostBusReportDraft(convertible: TripConvertible? = nil) -> GhostBusReportDraft? {
-        let convertible = convertible ?? viewModel.tripConvertible
+    private func makeGhostBusReportDraft() -> GhostBusReportDraft? {
+        makeGhostBusReportDraft(convertible: viewModel.tripConvertible)
+    }
 
+    private func makeGhostBusReportDraft(convertible: TripConvertible) -> GhostBusReportDraft? {
         var draft: GhostBusReportDraft
         if let departure = convertible.arrivalDeparture {
             draft = GhostBusReportDraft(tripID: departure.tripID, serviceDate: departure.serviceDate)
