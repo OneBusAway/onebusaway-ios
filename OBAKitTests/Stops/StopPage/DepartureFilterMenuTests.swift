@@ -37,14 +37,21 @@ final class DepartureFilterMenuTests: OBATestCase {
 
     // MARK: - Helpers
 
-    /// Walks the pushed presentation's bar-button menus to the Departure Type
-    /// submenu. Identified by the filter titles it contains rather than by
-    /// position, so reordering the bar items doesn't quietly void these tests.
-    private func departureTypeMenu() throws -> UIMenu {
+    private func makeController() throws -> StopPageViewController {
         let stop = try #require(Fixtures.loadSomeStops().first)
         let controller = StopPageViewController(application: application, stop: stop)
         controller.loadViewIfNeeded()
+        return controller
+    }
 
+    /// Walks the pushed presentation's bar-button menus to the Departure Type
+    /// submenu. Identified by the filter titles it contains rather than by
+    /// position, so reordering the bar items doesn't quietly void these tests.
+    ///
+    /// The menu's actions capture `controller` unowned, so a test that performs
+    /// one keeps the controller alive itself.
+    private func departureTypeMenu(of controller: StopPageViewController? = nil) throws -> UIMenu {
+        let controller = try controller ?? makeController()
         let barItems = try #require(controller.navigationItem.rightBarButtonItems)
         let submenus = barItems.compactMap(\.menu).flatMap { $0.children.compactMap { $0 as? UIMenu } }
 
@@ -67,12 +74,22 @@ final class DepartureFilterMenuTests: OBATestCase {
         #expect(selectedTitles(in: menu) == [ArrivalDepartureFilter.estimatedOnly.displayTitle])
     }
 
-    @Test func `Selecting a different filter moves the selection`() throws {
+    @Test func `Selecting a different filter moves the selection`() async throws {
         application.setArrivalDepartureFilter(.scheduledOnly)
+        let controller = try makeController()
+        let expected = [ArrivalDepartureFilter.estimatedOnly.displayTitle]
+        let estimatedOnly = try #require(try departureTypeMenu(of: controller).children
+            .compactMap { $0 as? UIAction }
+            .first { $0.title == ArrivalDepartureFilter.estimatedOnly.displayTitle })
 
-        let menu = try departureTypeMenu()
+        estimatedOnly.performWithSender(nil, target: nil)
 
-        #expect(selectedTitles(in: menu) == [ArrivalDepartureFilter.scheduledOnly.displayTitle])
+        // The bar menus are rebuilt on the main queue once the filter publishes.
+        await poll(
+            until: { (try? self.selectedTitles(in: self.departureTypeMenu(of: controller))) == expected },
+            "the rebuilt menu should mark the filter just picked"
+        )
+        #expect(application.effectiveArrivalDepartureFilter == .estimatedOnly)
     }
 
     /// An unset preference resolves to the configured default, so the menu still
