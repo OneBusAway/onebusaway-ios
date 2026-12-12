@@ -769,13 +769,6 @@ public class MapRegionManager: NSObject,
             guard let bookmark = annotation as? Bookmark else { return nil }
             return StopAnnotationSync.BookmarkRef(id: bookmark.id, stopID: bookmark.stopID)
         }
-        let selectedStopIDs = Set(existingAnnotations.compactMap { annotation -> StopID? in
-            guard mapView.selectedAnnotations.contains(where: { $0 === annotation }) else { return nil }
-            if let stop = annotation as? Stop { return stop.id }
-            if let bookmark = annotation as? Bookmark { return bookmark.stopID }
-            return nil
-        })
-
         let changes = StopAnnotationSync.changes(
             existingStopIDs: existingStopIDs,
             existingBookmarks: existingBookmarks,
@@ -804,11 +797,9 @@ public class MapRegionManager: NSObject,
         // A bookmark↔stop identity change still needs the surviving view rebound.
         // Only the identity-diff stop IDs — not viewport removals (those annotations
         // are already gone, so scanning for them is wasted main-thread work on every
-        // pan). Skip selected bookmarks: rebinding dismisses an open callout (#1266).
-        var affectedStopIDs = Set(bookmarksToRemove.map(\.stopID))
-        let selectedBookmarkStopIDs = Set(mapView.selectedAnnotations.compactMap { ($0 as? Bookmark)?.stopID })
-        affectedStopIDs.subtract(selectedBookmarkStopIDs)
-
+        // pan). No selected bookmark is among them: one that left was deselected above,
+        // and each stop has one bookmark, so none that stayed shares its stop (#1266).
+        let affectedStopIDs = Set(bookmarksToRemove.map(\.stopID))
         refreshAnnotationViews(for: Array(affectedStopIDs))
         notifyDelegatesStopsChanged()
         notifyMapLayersStopMarkersChanged()
