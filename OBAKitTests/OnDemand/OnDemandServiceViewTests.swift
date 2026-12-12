@@ -128,7 +128,6 @@ final class OnDemandServiceViewTests: OBATestCase {
         let view = makeView(try charlevoixFerry(), timeZone: .some(nil))
         #expect(!view.showsMap)
         #expect(view.bookingLineText == nil, "no zone → unknown line → no deadline line")
-        #expect(view.hasContactDetails)
         #expect(view.summary.phoneNumber == "(231) 547-7244")
         #expect(view.infoURL == URL(string: "https://ccttransit.routematch.com/customer/"))
     }
@@ -167,7 +166,7 @@ final class OnDemandServiceViewTests: OBATestCase {
         #expect(summary.bookingLine == .unknown)
         #expect(summary.phoneNumber == "703-746-5222")
         #expect(summary.bookingURL?.host() == "spare-rider-alexandriadot-production.vercel.app")
-        #expect(controller.rootView.hasContactDetails)
+        #expect(controller.rootView.primaryContact == .call(phone: "703-746-5222", url: try #require(summary.phoneURL)))
     }
 
     // MARK: - Geometry from the probe (dock, bar, picker)
