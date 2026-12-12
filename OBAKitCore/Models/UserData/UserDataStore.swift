@@ -1583,12 +1583,10 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
 
     public var walkingSpeedMetersPerSecond: Double {
         get {
-            let stored = userDefaults.double(forKey: UserDefaultsKeys.walkingSpeedMetersPerSecond)
-            return min(max(stored, WalkingSpeed.validRange.lowerBound), WalkingSpeed.validRange.upperBound)
+            WalkingSpeed.clamped(userDefaults.double(forKey: UserDefaultsKeys.walkingSpeedMetersPerSecond))
         }
         set {
-            let clamped = min(max(newValue, WalkingSpeed.validRange.lowerBound), WalkingSpeed.validRange.upperBound)
-            userDefaults.set(clamped, forKey: UserDefaultsKeys.walkingSpeedMetersPerSecond)
+            userDefaults.set(WalkingSpeed.clamped(newValue), forKey: UserDefaultsKeys.walkingSpeedMetersPerSecond)
         }
     }
 
@@ -1613,12 +1611,10 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
     /// value or the source. The next successful speed sync overwrites them.
     public var bikeSpeedMetersPerSecond: Double {
         get {
-            let stored = userDefaults.double(forKey: UserDefaultsKeys.bikeSpeedMetersPerSecond)
-            return min(max(stored, BikeSpeed.validRange.lowerBound), BikeSpeed.validRange.upperBound)
+            BikeSpeed.clamped(userDefaults.double(forKey: UserDefaultsKeys.bikeSpeedMetersPerSecond))
         }
         set {
-            let clamped = min(max(newValue, BikeSpeed.validRange.lowerBound), BikeSpeed.validRange.upperBound)
-            userDefaults.set(clamped, forKey: UserDefaultsKeys.bikeSpeedMetersPerSecond)
+            userDefaults.set(BikeSpeed.clamped(newValue), forKey: UserDefaultsKeys.bikeSpeedMetersPerSecond)
         }
     }
 
