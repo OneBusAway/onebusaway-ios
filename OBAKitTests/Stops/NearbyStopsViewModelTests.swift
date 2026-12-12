@@ -7,8 +7,9 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import Testing
+import Combine
 import CoreLocation
+import Testing
 @testable import OBAKit
 @testable import OBAKitCore
 
@@ -103,6 +104,21 @@ final class NearbyStopsViewModelTests: OBATestCase {
         await viewModel.loadStops()
 
         #expect(!viewModel.isLoading)
+    }
+
+    /// The end state alone can't tell a load that showed its spinner from one that never set it.
+    @Test @MainActor
+    func `Load stops is loading while the request is in flight`() async {
+        let service = buildRESTService(dataLoader: makeDataLoader(stubStops: true))
+        let viewModel = NearbyStopsViewModel(coordinate: coordinate, apiService: service)
+        var values: [Bool] = []
+        // `@Published` replays the current value first.
+        let subscription = viewModel.$isLoading.sink { values.append($0) }
+        defer { subscription.cancel() }
+
+        await viewModel.loadStops()
+
+        #expect(values == [false, true, false])
     }
 
     // MARK: - Failed load
