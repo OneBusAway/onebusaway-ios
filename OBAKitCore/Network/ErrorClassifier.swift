@@ -55,8 +55,6 @@ public enum ErrorClassifier {
                 return inner.map { category(for: $0) } ?? .offline
             case .captivePortal, .cellularDataRestricted:
                 return .offline
-            case .tlsError:
-                return .unknown
             default:
                 return .unknown
             }
