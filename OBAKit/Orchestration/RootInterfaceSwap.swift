@@ -15,7 +15,8 @@ import UIKit
 /// Settings stacked on it. Whether assigning `window.rootViewController` takes that chain down
 /// is up to UIKit (the iOS 27 simulator does), so the chain is dismissed here first, and the
 /// new root is built and installed once nothing of the old one is on screen. For the map panel
-/// the floating sheet is dismissed through SwiftUI state before UIKit takes down the rest.
+/// the floating sheet is dismissed through SwiftUI state before UIKit takes down the rest, even
+/// when nothing is presented yet.
 public enum RootInterfaceSwap {
 
     private final class PendingSwap {
@@ -23,10 +24,21 @@ public enum RootInterfaceSwap {
         weak var presented: UIViewController?
         var makeRoot: () -> UIViewController
         var completions: [() -> Void]
+        /// True while the map panel's `dismissFloatingSheet()` runs, before any UIKit dismissal.
+        var awaitsPanelSheet = false
+
+        /// Whether the old root is still the one this swap is taking down: the panel's sheet
+        /// dismissal is running, or the presentation being dismissed is still on screen.
+        var isStillPending: Bool {
+            guard let oldRoot else { return false }
+            if awaitsPanelSheet { return true }
+            guard let presented else { return false }
+            return oldRoot.presentedViewController === presented
+        }
 
         init(
             oldRoot: UIViewController,
-            presented: UIViewController,
+            presented: UIViewController?,
             makeRoot: @escaping () -> UIViewController,
             completions: [() -> Void]
         ) {
@@ -65,7 +77,7 @@ public enum RootInterfaceSwap {
     ///   - makeRoot: Builds the new root. Called once the old chain is gone, so the new root
     ///     is never created while the old one is still on screen.
     ///   - completion: Called after the new root is in place: at once when the old root presents
-    ///     nothing, otherwise from the dismissal's completion.
+    ///     nothing and is not the map panel, otherwise once the dismissal finishes.
     public static func replaceRoot(
         of window: UIWindow,
         with makeRoot: @escaping () -> UIViewController,
@@ -94,10 +106,7 @@ public enum RootInterfaceSwap {
         var completions: [() -> Void] = []
 
         if let existing = inFlight.object(forKey: window) {
-            if let oldRoot = existing.oldRoot,
-               let presented = existing.presented,
-               window.rootViewController === oldRoot,
-               oldRoot.presentedViewController === presented {
+            if existing.isStillPending, window.rootViewController === existing.oldRoot {
                 existing.makeRoot = makeRoot
                 existing.completions.append(contentsOf: newCompletions)
                 return
@@ -112,8 +121,38 @@ public enum RootInterfaceSwap {
 
         completions.append(contentsOf: newCompletions)
 
-        guard let oldRoot = window.rootViewController,
-              let presented = oldRoot.presentedViewController else {
+        guard let oldRoot = window.rootViewController else {
+            install(makeRoot, on: window, completions: completions)
+            return
+        }
+
+        // The map panel's floating sheet goes first, through SwiftUI state (#2266): UIKit
+        // yanking it lets SwiftUI re-present it from the departing host, which keeps the
+        // panel, its host and its coordinator alive. It goes even when nothing is presented
+        // yet, so a panel swapped away before its first presentation never presents the sheet.
+        if let panel = oldRoot as? MapPanelRootController {
+            let pending = PendingSwap(
+                oldRoot: panel,
+                presented: panel.presentedViewController,
+                makeRoot: makeRoot,
+                completions: completions
+            )
+            pending.awaitsPanelSheet = true
+            inFlight.setObject(pending, forKey: window)
+            Task {
+                await panel.dismissFloatingSheet()
+                pending.awaitsPanelSheet = false
+                if let presented = panel.presentedViewController {
+                    pending.presented = presented
+                    panel.dismiss(animated: false) { finish(pending, on: window) }
+                } else {
+                    finish(pending, on: window)
+                }
+            }
+            return
+        }
+
+        guard let presented = oldRoot.presentedViewController else {
             install(makeRoot, on: window, completions: completions)
             return
         }
@@ -125,29 +164,14 @@ public enum RootInterfaceSwap {
             completions: completions
         )
         inFlight.setObject(pending, forKey: window)
+        oldRoot.dismiss(animated: false) { finish(pending, on: window) }
+    }
 
-        let finish = {
-            guard inFlight.object(forKey: window) === pending else { return }
-            inFlight.removeObject(forKey: window)
-            install(pending.makeRoot, on: window, completions: pending.completions)
-        }
-
-        // The map panel's floating sheet goes first, through SwiftUI state (#2266): UIKit
-        // yanking it lets SwiftUI re-present it from the departing host, which keeps the
-        // panel, its host and its coordinator alive.
-        if let panel = oldRoot as? MapPanelRootController {
-            Task {
-                await panel.dismissFloatingSheet()
-                if panel.presentedViewController == nil {
-                    finish()
-                } else {
-                    panel.dismiss(animated: false, completion: finish)
-                }
-            }
-            return
-        }
-
-        oldRoot.dismiss(animated: false, completion: finish)
+    /// Installs `pending`'s root, unless a later swap has since replaced it.
+    private static func finish(_ pending: PendingSwap, on window: UIWindow) {
+        guard inFlight.object(forKey: window) === pending else { return }
+        inFlight.removeObject(forKey: window)
+        install(pending.makeRoot, on: window, completions: pending.completions)
     }
 
     private static func install(

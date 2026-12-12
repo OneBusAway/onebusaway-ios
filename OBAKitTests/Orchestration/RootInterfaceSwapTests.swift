@@ -384,6 +384,23 @@ final class RootInterfaceSwapTests: OBATestCase {
         #expect(!panel.coordinator.isFloatingSheetPresented)
     }
 
+    /// Swapped away before SwiftUI's first presentation, a panel presents nothing, but the swap
+    /// must still clear its flag, or the departing host can present the sheet afterwards.
+    @Test(.timeLimit(.minutes(1)))
+    func `Swapping away a panel with nothing presented clears the floating sheet flag`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        answerEverythingElse(dataLoader)
+        let application = buildApplication(queue: OperationQueue(), dataLoader: dataLoader)
+        let panel = MapPanelRootController(application: application)
+        install(panel)
+        try #require(panel.presentedViewController == nil)
+        try #require(panel.coordinator.isFloatingSheetPresented)
+
+        try await swap { UIViewController() }
+
+        #expect(!panel.coordinator.isFloatingSheetPresented)
+    }
+
     /// Panel to classic: the old panel root, its SwiftUI host and its sheet coordinator are freed.
     /// They own the map stops observer, which `MapRegionManager` and `RegionsService` hold only
     /// weakly. If anything keeps them, the test names what survived.
@@ -609,7 +626,8 @@ final class RootInterfaceSwapTests: OBATestCase {
     private static let setupDeadline: Duration = .seconds(20)
 
     /// Counted from the swap. The two teardown tests allow two minutes, so the worst case —
-    /// 20s setup, 5s sheet dismissal, 20s swap, then this 40s — still fits inside the limit.
+    /// 20s setup, 20s swap (the floating sheet's dismissal included), then this 40s — still
+    /// fits inside the limit.
     private static let freeDeadline: Duration = .seconds(40)
 
     /// Waits for the completion handler `start` passes on to UIKit. If it hasn't run by
