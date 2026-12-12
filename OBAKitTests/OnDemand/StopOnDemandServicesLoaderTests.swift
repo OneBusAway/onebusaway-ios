@@ -85,12 +85,50 @@ final class StopOnDemandServicesLoaderTests: OBATestCase {
         #expect(serviceRequests == 0)
     }
 
+    @Test func `Repeated refreshes on a stop without on-demand services report empty once`() async throws {
+        try await refresh([])
+        try await refresh([])
+
+        #expect(reports == [[]])
+        #expect(loader.task == nil)
+        #expect(serviceRequests == 0)
+    }
+
     @Test func `Without an API service it reports an empty list without a request`() async throws {
         loader.refresh(for: try stop(ids: ["CC_CC3"]), apiService: nil)
 
         #expect(reports == [[]])
         #expect(loader.task == nil)
         #expect(serviceRequests == 0)
+    }
+
+    @Test func `A refresh without an API service lets a later refresh with one load`() async throws {
+        try mockService(id: "a", name: "Alpha Paratransit")
+
+        loader.refresh(for: try stop(ids: ["a"]), apiService: nil)
+        #expect(reports == [[]])
+        #expect(loader.task == nil)
+        #expect(serviceRequests == 0)
+
+        try await refresh(["a"])
+        #expect(reports == [[], ["Alpha Paratransit"]])
+        #expect(serviceRequests == 1)
+    }
+
+    @Test func `Switching stops without an API service clears the card and reloads when the service returns`() async throws {
+        try mockService(id: "a", name: "Alpha Paratransit")
+        try mockService(id: "b", name: "Bravo Flex")
+
+        try await refresh(["a"])
+        #expect(reports == [["Alpha Paratransit"]])
+
+        loader.refresh(for: try stop(ids: ["b"]), apiService: nil)
+        #expect(reports == [["Alpha Paratransit"], []])
+        #expect(loader.task == nil)
+
+        try await refresh(["b"])
+        #expect(reports == [["Alpha Paratransit"], [], ["Bravo Flex"]])
+        #expect(serviceRequests == 2)
     }
 
     /// The server's order is the order of the stop's pointers; the card lists
