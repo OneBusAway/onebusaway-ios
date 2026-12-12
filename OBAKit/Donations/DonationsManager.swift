@@ -17,6 +17,7 @@ public class DonationsManager {
     /// - Parameters:
     ///   - bundle: The application bundle. Usually, `Bundle.main`
     ///   - userDefaults: The user defaults object.
+    ///   - obacoService: The Obaco API service used to submit donations, if available.
     ///   - analytics: The Analytics object.
     ///   - appLaunchCount: Returns the number of times the app has been launched.
     ///   - notificationCenter: Where `.donationsEligibilityDidChange` is posted.
@@ -33,6 +34,7 @@ public class DonationsManager {
     ) {
         self.bundle = bundle
         self.userDefaults = userDefaults
+        self.obacoService = obacoService
         self.analytics = analytics
         self.appLaunchCount = appLaunchCount
         self.notificationCenter = notificationCenter
@@ -138,7 +140,7 @@ public class DonationsManager {
 
     /// When true, it means the app should show an inline donation request UI.
     public var shouldRequestDonations: Bool {
-        guard donationsAllowed else { return false }
+        guard donationsEnabled else { return false }
 
         if appLaunchCount() < DonationsManager.minimumAppLaunchesBeforeRequestingDonations { return false }
 
