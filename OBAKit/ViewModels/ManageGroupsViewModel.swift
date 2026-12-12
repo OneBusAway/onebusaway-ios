@@ -53,11 +53,25 @@ final class ManageGroupsViewModel {
     }
 
     func moveDrafts(from source: IndexSet, to destination: Int) {
+        guard !source.isEmpty else { return }
+        guard source.allSatisfy({ drafts.indices.contains($0) }) else {
+            Logger.warn("moveDrafts: ignoring out-of-bounds source \(source) for \(drafts.count) drafts")
+            return
+        }
+        guard (0...drafts.count).contains(destination) else {
+            Logger.warn("moveDrafts: ignoring out-of-bounds destination \(destination) for \(drafts.count) drafts")
+            return
+        }
         drafts.move(fromOffsets: source, toOffset: destination)
     }
 
     func deleteDrafts(at offsets: IndexSet) {
-        drafts.remove(atOffsets: offsets)
+        let validOffsets = IndexSet(offsets.filter { drafts.indices.contains($0) })
+        if validOffsets.count != offsets.count {
+            Logger.warn("deleteDrafts: skipping out-of-bounds offsets \(offsets) for \(drafts.count) drafts")
+        }
+        guard !validOffsets.isEmpty else { return }
+        drafts.remove(atOffsets: validOffsets)
     }
 
     /// Writes `drafts` to the store. Bookmarks in deleted groups are kept and
