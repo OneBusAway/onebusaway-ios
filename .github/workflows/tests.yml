@@ -472,7 +472,7 @@ jobs:
     # publish the per-test GitHub Checks summary; the "Report test slice summaries" step
     # writes a lighter summary to $GITHUB_STEP_SUMMARY instead.
     - name: Annotate Core test failures
-      uses: slidoapp/xcresulttool@0930e06ae335d8c5e2d2f311ee98d495889a6103 # v3.1.1
+      uses: slidoapp/xcresulttool@b98987749a0e149b1eecce5387dbb90aa1d58499 # v3.2.0
       continue-on-error: true
       if: failure() && hashFiles('OBAKitTests-core.xcresult/**') != ''
       with:
@@ -481,7 +481,7 @@ jobs:
          show-code-coverage: false
 
     - name: Annotate App test failures
-      uses: slidoapp/xcresulttool@0930e06ae335d8c5e2d2f311ee98d495889a6103 # v3.1.1
+      uses: slidoapp/xcresulttool@b98987749a0e149b1eecce5387dbb90aa1d58499 # v3.2.0
       continue-on-error: true
       if: failure() && hashFiles('OBAKitTests-app.xcresult/**') != ''
       with:
@@ -490,7 +490,7 @@ jobs:
          show-code-coverage: false
 
     - name: Annotate Widget test failures
-      uses: slidoapp/xcresulttool@0930e06ae335d8c5e2d2f311ee98d495889a6103 # v3.1.1
+      uses: slidoapp/xcresulttool@b98987749a0e149b1eecce5387dbb90aa1d58499 # v3.2.0
       continue-on-error: true
       if: failure() && hashFiles('OBAKitTests-widget.xcresult/**') != ''
       with:
@@ -499,7 +499,7 @@ jobs:
          show-code-coverage: false
 
     - name: Annotate Watch test failures
-      uses: slidoapp/xcresulttool@0930e06ae335d8c5e2d2f311ee98d495889a6103 # v3.1.1
+      uses: slidoapp/xcresulttool@b98987749a0e149b1eecce5387dbb90aa1d58499 # v3.2.0
       continue-on-error: true
       if: failure() && hashFiles('OBAKitTests-watch.xcresult/**') != ''
       with:
