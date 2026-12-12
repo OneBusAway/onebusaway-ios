@@ -792,6 +792,7 @@ final class MapRegionManagerTests: OBATestCase {
     @Test @MainActor
     func `Last visible map rect ignores null serviceRect and invalid rect writes`() async throws {
         let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
         let app = buildApplication(queue: queue, dataLoader: dataLoader)
         let emptyRegion = try Fixtures.makeEmptyBoundsRegion(baseURL: Fixtures.pugetSoundRegion.OBABaseURL.absoluteString)
         try await app.regionsService.add(customRegion: emptyRegion)

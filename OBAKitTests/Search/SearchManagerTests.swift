@@ -275,6 +275,7 @@ final class SearchManagerTests: OBATestCase {
     @Test @MainActor
     func `Stop number search falls back to lastVisibleMapRect when region serviceRect is null`() async throws {
         let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
         let capturedRequest = SendableBox<URLRequest?>(nil)
         let data = Fixtures.loadData(file: "stops_for_location_seattle.json")
         dataLoader.mock(data: data) { request in
@@ -318,6 +319,7 @@ final class SearchManagerTests: OBATestCase {
     @Test @MainActor
     func `Stop number search skips null network request and uses cache when region and viewport lack bounds`() async throws {
         let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
         let didRequestStops = SendableBox(false)
         dataLoader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
             if request.url?.path.contains("/api/where/stops-for-location.json") ?? false {
