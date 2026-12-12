@@ -115,21 +115,8 @@ struct DepartureRowView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText)
-        // `.updatesFrequently` so a focused row re-speaks its changing countdown,
-        // matching the legacy `StopArrivalView`'s `[.button, .updatesFrequently]`.
-        // VoiceOver re-reads only the focused element, so this isn't chatty.
-        .accessibilityAddTraits([.isButton, .updatesFrequently])
+        .tapRowAccessibility(label: accessibilityText, action: onTap)
         .accessibilityIdentifier("departure_row")
-        // THE contract for every tap-driven row on this page, restated nowhere
-        // else: `.isButton` only changes the spoken trait, and the row's tap lives
-        // on `.onTapGesture`, which assistive tech cannot reach — so without an
-        // explicit default action VoiceOver announces "button" and activating does
-        // nothing. A default `.accessibilityAction` touches only the accessibility
-        // layer, so it avoids the nested-Button gesture conflict called out on
-        // `alarmCircleButton`.
-        .accessibilityAction { onTap() }
         .accessibilityActions {
             if showsAlarmAffordance {
                 Button(hasAlarm ? removeAlarmTitle : Strings.addAlarm) {
@@ -261,6 +248,24 @@ struct DepartureRowActions {
 }
 
 extension View {
+    /// THE contract for every tap-driven row on this page: one VoiceOver element
+    /// with `label` that activates like the tap. `.isButton` only changes the
+    /// spoken trait, and the row's tap lives on `.onTapGesture`, which assistive
+    /// tech cannot reach, so without an explicit default action VoiceOver
+    /// announces "button" and activating does nothing. A default
+    /// `.accessibilityAction` touches only the accessibility layer, so it avoids
+    /// the nested-Button gesture conflict called out on `alarmCircleButton`.
+    ///
+    /// `.updatesFrequently` so a focused row re-speaks its changing countdown,
+    /// matching the legacy `StopArrivalView`'s `[.button, .updatesFrequently]`.
+    /// VoiceOver re-reads only the focused element, so this isn't chatty.
+    func tapRowAccessibility(label: String, action: @escaping () -> Void) -> some View {
+        accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits([.isButton, .updatesFrequently])
+            .accessibilityAction { action() }
+    }
+
     func departureRowActions(_ actions: DepartureRowActions) -> some View {
         self
             .contextMenu(menuItems: {
