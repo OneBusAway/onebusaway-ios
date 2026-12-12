@@ -988,6 +988,58 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
             stopTimes[4].departureDate(for: scheduleDate, timeZone: app.formatters.timeZone)
         ])
     }
+
+    /// A stop time whose columns are all behind the forward cursor goes into an
+    /// earlier column that is still empty, and is dropped rather than overwrite
+    /// one that isn't.
+    @Test @MainActor
+    func `Stop times that run against the column order fill only an empty earlier column`() async throws {
+        let stopA = "1_41902"
+        let stopB = "1_41904"
+        let stopC = "1_41908"
+        let responseData = try makeScheduleData(
+            stopIDs: [stopA, stopB, stopC, stopA],
+            trips: [
+                (
+                    tripID: "against_column_order",
+                    stopTimes: [
+                        (stopC, 28_800), // 08:00, moves the cursor past both stopA columns...
+                        (stopB, 29_700)  // 08:15, ...so this lands in the empty stopB column behind it
+                    ]
+                ),
+                (
+                    tripID: "extra_visit",
+                    stopTimes: [
+                        (stopA, 32_400), // 09:00
+                        (stopB, 33_300), // 09:15
+                        (stopC, 34_200), // 09:30
+                        (stopA, 35_100), // 09:45
+                        (stopB, 36_000)  // 10:00, the only stopB column is taken
+                    ]
+                )
+            ]
+        )
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: responseData) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        let rows = viewModel.departureTimes
+        try #require(rows.count == 2)
+        let scheduleDate = try #require(viewModel.scheduleData?.scheduleDate)
+        let trips = try #require(viewModel.currentDirection?.tripsWithStopTimes)
+        let first = trips[0].stopTimes.map { $0.departureDate(for: scheduleDate, timeZone: app.formatters.timeZone) }
+        let second = trips[1].stopTimes.map { $0.departureDate(for: scheduleDate, timeZone: app.formatters.timeZone) }
+
+        #expect(rows[0] == [nil, first[1], first[0], nil])
+        #expect(rows[1] == [second[0], second[1], second[2], second[3]])
+    }
 }
 
 private nonisolated final class DateSplitLoader: NSObject, URLDataLoader, @unchecked Sendable {
