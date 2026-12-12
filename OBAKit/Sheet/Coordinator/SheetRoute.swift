@@ -115,7 +115,9 @@ nonisolated struct TripPlannerRequest: Hashable, Equatable {
 nonisolated struct SheetDetentConfiguration {
     let detents: Set<PresentationDetent>
     let initialDetent: PresentationDetent
-    let showDragIndicator: Bool
+    /// Whether the route always shows or always hides its grabber. `nil` shows
+    /// it unless dismissal is disabled, by the route or by a sheet covering it;
+    /// see `dragIndicatorVisibility(interactiveDismissDisabled:)`.
     let explicitShowDragIndicator: Bool?
     let isDismissDisabled: Bool
     let backgroundInteraction: PresentationBackgroundInteraction
@@ -147,7 +149,6 @@ nonisolated struct SheetDetentConfiguration {
         self.detents = detents
         self.initialDetent = initialDetent
         self.explicitShowDragIndicator = showDragIndicator
-        self.showDragIndicator = showDragIndicator ?? !isDismissDisabled
         self.isDismissDisabled = isDismissDisabled
         self.backgroundInteraction = backgroundInteraction
         self.fullScreenDetent = fullScreenDetent
