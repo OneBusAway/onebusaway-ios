@@ -988,6 +988,82 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
             stopTimes[4].departureDate(for: scheduleDate, timeZone: app.formatters.timeZone)
         ])
     }
+
+    @Test @MainActor
+    func `Missing stop references preserve stopNames column alignment with departureTimes`() async throws {
+        let stopA = "1_41902"
+        let missingStop = "1_missing_stop"
+        let stopB = "1_41904"
+        let responseData = try makeScheduleData(
+            stopIDs: [stopA, missingStop, stopB, stopA],
+            trips: [
+                (
+                    tripID: "missing_ref_trip",
+                    stopTimes: [
+                        (stopA, 28_800),
+                        (missingStop, 29_100),
+                        (stopB, 29_700),
+                        (stopA, 31_500)
+                    ]
+                )
+            ]
+        )
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: responseData) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        let stopsByID = Dictionary(
+            (viewModel.currentDirection?.stops ?? []).map { ($0.id, $0.name) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let stopAName = try #require(stopsByID[stopA])
+        let stopBName = try #require(stopsByID[stopB])
+
+        #expect(viewModel.stopNames == [stopAName, missingStop, stopBName, stopAName])
+        #expect(viewModel.stopNames.count == viewModel.stopIDs.count)
+
+        let row = try #require(viewModel.departureTimes.first)
+        #expect(row.count == viewModel.stopNames.count)
+    }
+
+    @Test @MainActor
+    func `All missing stop references fall back to stopIDs instead of hiding timetable`() async throws {
+        let missingA = "1_missing_a"
+        let missingB = "1_missing_b"
+        let responseData = try makeScheduleData(
+            stopIDs: [missingA, missingB],
+            trips: [
+                (
+                    tripID: "all_missing_refs_trip",
+                    stopTimes: [
+                        (missingA, 28_800),
+                        (missingB, 29_400)
+                    ]
+                )
+            ]
+        )
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: responseData) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        #expect(viewModel.currentDirection?.stops.isEmpty == true)
+        #expect(viewModel.stopNames == [missingA, missingB])
+        #expect(viewModel.departureTimes.first?.count == 2)
+    }
 }
 
 private nonisolated final class DateSplitLoader: NSObject, URLDataLoader, @unchecked Sendable {
