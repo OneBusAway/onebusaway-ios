@@ -208,21 +208,31 @@ public class MapRegionManager: NSObject,
     /// such as the current region's service rect.
     public var lastVisibleMapRect: MKMapRect? {
         get {
-            var lastRect = application.regionsService.currentRegion?.serviceRect
+            let regionFallback = LaunchMapCamera.validServiceRect(for: application.regionsService.currentRegion)
 
             guard let rawValue = application.userDefaults.value(forKey: lastVisibleMapRectKey) as? Data else {
-                return lastRect
+                return regionFallback
             }
 
             do {
-                lastRect = try PropertyListDecoder().decode(MKMapRect.self, from: rawValue)
+                let decoded = try PropertyListDecoder().decode(MKMapRect.self, from: rawValue)
+                if let validRect = LaunchMapCamera.validMapRect(decoded) {
+                    return validRect
+                }
             } catch let error {
                 Logger.error("Unable to decode last visible map rect: \(error)")
             }
 
-            return lastRect
+            return regionFallback
         }
         set {
+            guard let newValue else {
+                application.userDefaults.removeObject(forKey: lastVisibleMapRectKey)
+                return
+            }
+            guard LaunchMapCamera.isValidMapRect(newValue) else {
+                return
+            }
             do {
                 let encodedValue = try PropertyListEncoder().encode(newValue)
                 application.userDefaults.set(encodedValue, forKey: lastVisibleMapRectKey)
@@ -1367,7 +1377,8 @@ public class MapRegionManager: NSObject,
     }
 
     public func regionsService(_ service: RegionsService, updatedRegion region: Region) {
-        mapView.setVisibleMapRect(region.serviceRect, animated: true)
+        guard let rect = LaunchMapCamera.validServiceRect(for: region) else { return }
+        mapView.setVisibleMapRect(rect, animated: true)
     }
 
     @MainActor

@@ -152,6 +152,18 @@ struct TripPlannerSheetView: View {
 
         return (region.openTripPlannerGraphQLURL != nil) || (region.openTripPlannerURL != nil)
     }
+
+    /// Computes the trip-planner search region from `region`'s service bounds when valid,
+    /// falling back to `lastVisibleMapRect`, `visibleRegion`, or `MKMapRect.world`.
+    static func searchRegion(
+        for region: Region,
+        lastVisibleMapRect: MKMapRect?,
+        visibleRegion: MKCoordinateRegion?
+    ) -> MKCoordinateRegion {
+        let fallbackRect = LaunchMapCamera.validMapRect(lastVisibleMapRect)
+            ?? visibleRegion.map { MKMapRect($0) }
+        return MKCoordinateRegion(LaunchMapCamera.safeSearchRect(for: region, fallback: fallbackRect))
+    }
 }
 
 // MARK: - TripPlannerSheetContent
@@ -278,8 +290,12 @@ private struct TripPlannerSheetContent: View {
             enabledModes.append(contentsOf: [.transitBikeRental, .bikeRental])
         }
 
-        // Search region from the current region's service rect.
-        let searchRegion = MKCoordinateRegion(region.serviceRect)
+        // Search region from the current region's valid service rect, falling back to viewport or world.
+        let searchRegion = TripPlannerSheetView.searchRegion(
+            for: region,
+            lastVisibleMapRect: application.mapRegionManager.lastVisibleMapRect,
+            visibleRegion: tripPlannerMapDisplayModel.visibleRegion
+        )
 
         let config = OTPConfiguration(
             otpServerURL: serverURL,

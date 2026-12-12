@@ -141,7 +141,7 @@ final class TripPlannerMapDisplayModel: ObservableObject, OTPMapProvider {
     /// `getCurrentRegion()` is a synchronous read in OTPKit's protocol, and a SwiftUI
     /// `Map` has no equivalent to ask. Recording what the view last reported is the only
     /// way to answer it honestly.
-    private var visibleRegion: MKCoordinateRegion?
+    private(set) var visibleRegion: MKCoordinateRegion?
 
     // MARK: - Interaction
 

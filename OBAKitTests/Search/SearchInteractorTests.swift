@@ -406,4 +406,51 @@ final class SearchInteractorTests: OBATestCase {
         let cachedRowIDs = { interactor.sections.first { $0.id == .cachedStops }?.content.map(\.kind.stableIdentifier) }
         await poll(until: { cachedRowIDs() == longPrefixRows })
     }
+
+    // MARK: - Empty region bounds fallback
+
+    @Test @MainActor
+    func `Placemark search region falls back to viewport mapRect when currentRegion has empty bounds`() throws {
+        let emptyRegion = try Fixtures.makeEmptyBoundsRegion(baseURL: Fixtures.pugetSoundRegion.OBABaseURL.absoluteString)
+        try #require(emptyRegion.serviceRect.isNull)
+
+        let seattleViewport = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321),
+            latitudinalMeters: 2_000,
+            longitudinalMeters: 2_000
+        )
+        let fallbackRegion = SearchInteractor.placemarkSearchRegion(
+            currentRegion: emptyRegion,
+            mapRect: MKMapRect(seattleViewport)
+        )
+        #expect(abs(fallbackRegion.center.latitude - 47.6062) < 0.05)
+        #expect(abs(fallbackRegion.center.longitude - (-122.3321)) < 0.05)
+        #expect(fallbackRegion.span.latitudeDelta > 0 && fallbackRegion.span.latitudeDelta < 1.0)
+
+        let worldFallback = SearchInteractor.placemarkSearchRegion(currentRegion: emptyRegion, mapRect: .null)
+        #expect(CLLocationCoordinate2DIsValid(worldFallback.center))
+        #expect(worldFallback.span.latitudeDelta.isFinite && worldFallback.span.latitudeDelta > 0)
+        #expect(worldFallback.span.longitudeDelta.isFinite && worldFallback.span.longitudeDelta > 0)
+
+        let pugetRegion = SearchInteractor.placemarkSearchRegion(
+            currentRegion: Fixtures.pugetSoundRegion,
+            mapRect: MKMapRect(seattleViewport)
+        )
+        let expectedPuget = MKCoordinateRegion(Fixtures.pugetSoundRegion.serviceRect)
+        #expect(abs(pugetRegion.center.latitude - expectedPuget.center.latitude) < 0.001)
+        #expect(abs(pugetRegion.span.latitudeDelta - expectedPuget.span.latitudeDelta) < 0.001)
+    }
+
+    @Test @MainActor
+    func `Placemark filter preserves results when currentRegion has empty bounds`() throws {
+        let emptyRegion = try Fixtures.makeEmptyBoundsRegion(baseURL: Fixtures.pugetSoundRegion.OBABaseURL.absoluteString)
+        let seattleItem = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321)))
+        let tokyoItem = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 35.6762, longitude: 139.6503)))
+
+        let unfiltered = SearchInteractor.filterPlacemarks([seattleItem, tokyoItem], in: emptyRegion)
+        #expect(unfiltered.count == 2)
+
+        let bounded = SearchInteractor.filterPlacemarks([seattleItem, tokyoItem], in: Fixtures.pugetSoundRegion)
+        #expect(bounded.count == 1)
+    }
 }
