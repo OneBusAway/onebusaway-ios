@@ -539,6 +539,11 @@ final class RootInterfaceSwapTests: OBATestCase {
         )
     }
 
+    private func dismissPanelSheet(application: Application) async {
+        guard let panel = application.viewRouter.mapPanelRootController else { return }
+        await panel.dismissFloatingSheet()
+    }
+
     /// Starts with no stops in the map's memory or cache, so the stops can only come from the
     /// request in `sendSharedServiceChanges`.
     private func makeObserverTestApplication() throws -> Application {
