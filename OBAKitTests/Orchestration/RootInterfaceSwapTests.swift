@@ -415,6 +415,33 @@ final class RootInterfaceSwapTests: OBATestCase {
         #expect(application.viewRouter.mapPanelRootController == nil)
     }
 
+    /// `presentedViewController` goes nil before UIKit releases the sheet's hosting controller.
+    /// This pins the wait itself. `The old map panel root is freed after switching away` composes
+    /// it with the swap, which starting in between the two left the sheet and its coordinator
+    /// alive on slow runners (#2395).
+    @Test(.timeLimit(.minutes(1)))
+    func `Dismissing the floating sheet waits for the sheet controller to be freed`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: Fixtures.loadData(file: "pugetsound-weather.json")) {
+            $0.url?.path.contains("/weather.json") ?? false
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: "ondemand_services_for_location_point.json")) {
+            $0.url?.path.contains("/ondemand/services-for-location") ?? false
+        }
+        answerEverythingElse(dataLoader)
+        let application = buildApplication(queue: OperationQueue(), dataLoader: dataLoader)
+        _ = try await installPanelPresenting(application: application)
+        let sheetFreed: Deallocation
+        do {
+            let sheet = try #require(application.viewRouter.mapPanelRootController?.presentedViewController)
+            sheetFreed = Deallocation(of: sheet)
+        }
+
+        await dismissPanelSheet(application: application)
+
+        #expect(sheetFreed.isFreed)
+    }
+
     /// Classic back to the panel: the old classic tab bar root is freed too.
     @Test(.timeLimit(.minutes(2)))
     func `The old classic root is freed after switching away`() async throws {
