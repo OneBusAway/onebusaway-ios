@@ -79,6 +79,7 @@ public class SearchResponse: NSObject {
 
 public class SearchManager: NSObject {
     private let application: Application
+    private var searchGeneration: UInt64 = 0
 
     public init(application: Application) {
         self.application = application
@@ -101,6 +102,11 @@ public class SearchManager: NSObject {
     /// double alert the `.vehicleID` rule above exists to avoid. It now propagates
     /// like every other failure and lands in the same branch.
     public func search(request: SearchRequest) async {
+        guard !Task.isCancelled else { return }
+
+        searchGeneration &+= 1
+        let generation = searchGeneration
+
         if request.searchType == .vehicleID {
             ProgressHUD.show()
         }
@@ -112,13 +118,16 @@ public class SearchManager: NSObject {
 
         do {
             guard let response = try await fetchResults(for: request) else { return }
+            guard !Task.isCancelled, generation == searchGeneration else { return }
             application.mapRegionManager.searchResponse = response
         } catch {
+            guard !Task.isCancelled, !error.isCancellation, generation == searchGeneration else { return }
             switch request.searchType {
             case .address:
                 application.mapRegionManager.searchResponse = SearchResponse(request: request, results: [], boundingRegion: nil, error: error)
             case .stopNumber:
                 await application.displayError(error)
+                guard !Task.isCancelled, generation == searchGeneration else { return }
                 application.mapRegionManager.searchResponse = SearchResponse(request: request, results: [], boundingRegion: nil, error: error)
             case .route, .vehicleID:
                 await application.displayError(error)
