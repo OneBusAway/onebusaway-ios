@@ -542,7 +542,8 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         }
         defer { NotificationCenter.default.removeObserver(observer) }
 
-        let vm = ManageBookmarksViewModel(application: app, nameSaveDebounceInterval: .milliseconds(50))
+        let clock = TestClock()
+        let vm = ManageBookmarksViewModel(application: app, nameSaveDebounceInterval: .milliseconds(50), clock: clock)
         let targetName = "12345678901234567890"
         #expect(targetName.count == 20)
 
@@ -553,9 +554,14 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         #expect(saveCount == 0)
         #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == "Original")
 
-        try await Task.sleep(for: .milliseconds(150))
+        // Each keystroke cancelled the save before it, so only the last one waits.
+        await poll(until: { clock.sleeperCount == 1 })
+        clock.advance(by: .milliseconds(50))
+        await poll(until: { saveCount == 1 })
+        await Task.yield()
 
         #expect(saveCount == 1)
+        #expect(clock.sleeperCount == 0)
         #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == targetName)
     }
 
@@ -566,7 +572,8 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         let bookmark = Bookmark(name: "Custom", regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
         app.userDataStore.add(bookmark, to: nil)
 
-        let vm = ManageBookmarksViewModel(application: app, nameSaveDebounceInterval: .milliseconds(50))
+        let clock = TestClock()
+        let vm = ManageBookmarksViewModel(application: app, nameSaveDebounceInterval: .milliseconds(50), clock: clock)
         guard case .bookmark(let editable) = vm.rows.first(where: {
             if case .bookmark(let b) = $0 { b.id == bookmark.id } else { false }
         }) else {
@@ -579,7 +586,12 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         vm.scheduleNameChange(bookmarkID: bookmark.id, newName: editable.name)
         vm.commitNameEdit(bookmarkID: bookmark.id)
 
-        try await Task.sleep(for: .milliseconds(100))
+        // Let the cancelled "Temporary" save run, then move past the debounce: nothing is
+        // left waiting to overwrite the restored name.
+        await Task.yield()
+        clock.advance(by: .milliseconds(50))
+        await Task.yield()
+        #expect(clock.sleeperCount == 0)
 
         let expected = Formatters.formattedTitle(stop: stop)
         #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == expected)
