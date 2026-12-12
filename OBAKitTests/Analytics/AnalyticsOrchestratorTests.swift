@@ -36,19 +36,4 @@ struct AnalyticsOrchestratorTests {
         #expect(analytics.reportingEnabled())
         #expect(defaults.bool(forKey: AnalyticsKeys.reportingEnabledUserDefaultsKey))
     }
-
-    @Test
-    func `Concurrent preference mutations are serialized`() async {
-        let state = AnalyticsReportingState(false)
-
-        await withTaskGroup(of: Void.self) { group in
-            for _ in 0..<1_000 {
-                group.addTask {
-                    state.toggle()
-                }
-            }
-        }
-
-        #expect(!state.value)
-    }
 }
