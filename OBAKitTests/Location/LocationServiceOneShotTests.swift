@@ -166,4 +166,77 @@ final class LocationServiceOneShotTests: OBATestCase {
         #expect(service.isLocationUseAuthorized)
         #expect(manager.locationUpdatesStarted)
     }
+
+    @Test func `Already-cancelled task fails immediately without starting a Core Location request`() async {
+        let manager = MockAuthorizedLocationManager(updateLocation: TestData.mockSeattleLocation, updateHeading: TestData.mockHeading)
+        manager.deliversOneShotSynchronously = false
+        let service = LocationService(userDefaults: userDefaults, locationManager: manager, startsUpdatesOnAuthorization: false)
+
+        let task = Task {
+            await Task.yield()
+            return try await service.requestLocation(desiredAccuracy: kCLLocationAccuracyHundredMeters)
+        }
+        task.cancel()
+
+        await #expect(throws: CancellationError.self) {
+            _ = try await task.value
+        }
+        #expect(service.pendingOneShotRequests.isEmpty)
+        #expect(manager.requestLocationCount == 0)
+    }
+
+    @Test func `Cancelling a suspended requestLocation throws CancellationError and cleans up waiter`() async throws {
+        let manager = MockAuthorizedLocationManager(updateLocation: TestData.mockSeattleLocation, updateHeading: TestData.mockHeading)
+        manager.deliversOneShotSynchronously = false
+        let service = LocationService(userDefaults: userDefaults, locationManager: manager, startsUpdatesOnAuthorization: false)
+
+        let task = Task {
+            try await service.requestLocation(desiredAccuracy: kCLLocationAccuracyHundredMeters)
+        }
+        await poll(until: { service.pendingOneShotRequests.count == 1 }, "one-shot waiter did not register")
+        #expect(manager.requestLocationCount == 1)
+
+        task.cancel()
+
+        await #expect(throws: CancellationError.self) {
+            _ = try await task.value
+        }
+        await poll(until: { service.pendingOneShotRequests.isEmpty }, "cancelled waiter was not removed")
+
+        // A new request after cancellation must trigger a fresh Core Location request.
+        let followUp = Task {
+            try await service.requestLocation(desiredAccuracy: kCLLocationAccuracyHundredMeters)
+        }
+        await poll(until: { service.pendingOneShotRequests.count == 1 }, "follow-up waiter did not register")
+        #expect(manager.requestLocationCount == 2)
+        manager.deliverPendingOneShot()
+        let fix = try await followUp.value
+        #expect(fix === TestData.mockSeattleLocation)
+    }
+
+    @Test func `Cancelling one concurrent caller leaves remaining waiter intact`() async throws {
+        let manager = MockAuthorizedLocationManager(updateLocation: TestData.mockSeattleLocation, updateHeading: TestData.mockHeading)
+        manager.deliversOneShotSynchronously = false
+        let service = LocationService(userDefaults: userDefaults, locationManager: manager, startsUpdatesOnAuthorization: false)
+
+        let first = Task {
+            try await service.requestLocation(desiredAccuracy: kCLLocationAccuracyHundredMeters)
+        }
+        let second = Task {
+            try await service.requestLocation(desiredAccuracy: kCLLocationAccuracyHundredMeters)
+        }
+        await poll(until: { service.pendingOneShotRequests.count == 2 }, "both waiters did not register")
+
+        first.cancel()
+
+        await #expect(throws: CancellationError.self) {
+            _ = try await first.value
+        }
+        await poll(until: { service.pendingOneShotRequests.count == 1 }, "remaining waiter count mismatch")
+
+        manager.deliverPendingOneShot()
+        let fix = try await second.value
+        #expect(fix === TestData.mockSeattleLocation)
+        #expect(service.pendingOneShotRequests.isEmpty)
+    }
 }
