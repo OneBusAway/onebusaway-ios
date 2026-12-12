@@ -310,6 +310,9 @@ public enum OnDemandGeometry {
 
     /// `floor((bearing + 22.5) / 45) mod 8`, after normalising the bearing.
     public static func compassDirection(bearingDegrees: Double) -> CompassDirection {
+        // A nonfinite bearing cannot name a compass point; `Int(Double.nan)`
+        // and `Int(Double.infinity)` would trap. Fall back to north.
+        guard bearingDegrees.isFinite else { return .north }
         let wrapped = bearingDegrees.truncatingRemainder(dividingBy: 360)
         let positive = wrapped < 0 ? wrapped + 360 : wrapped
         let bucket = Int(floor((positive + 22.5) / 45)) % 8
