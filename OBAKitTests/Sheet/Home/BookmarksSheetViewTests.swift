@@ -77,6 +77,55 @@ final class BookmarksSheetViewTests: OBATestCase {
         #expect(coordinator.stackedRoutes == [.stopDetails(stopID: bookmark.stopID)])
     }
 
+    @Test
+    func `Selecting a trip bookmark donates its next departures after navigation`() throws {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: "arrivals-and-departures-for-stop-1_10914.json")
+        let arrival = try #require(arrivals.arrivalsAndDepartures.first)
+        let bookmark = try #require(Bookmark(name: "Library", regionIdentifier: 1, arrivalDeparture: arrival))
+        application.userDataStore.add(bookmark, to: nil)
+        let donor = FakeIntentDonor()
+        application.intentDonor = donor
+        application.bookmarkIntentDonations = BookmarkIntentDonations(
+            store: application.userDataStore, userDefaults: application.userDefaults,
+            regionID: { 1 }, donor: { donor }
+        )
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+
+        makeHandler(application: application, coordinator: coordinator).selectBookmark(bookmark)
+
+        #expect(coordinator.stackedRoutes == [.stopDetails(stopID: bookmark.stopID)])
+        #expect(donor.nextDepartures.count == 1)
+        #expect(donor.nextDepartures.first?.id == bookmark.id)
+    }
+
+    @Test @MainActor func `Selecting a home bookmark card donates its next departures`() throws {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: "arrivals-and-departures-for-stop-1_10914.json")
+        let arrival = try #require(arrivals.arrivalsAndDepartures.first)
+        let bookmark = try #require(Bookmark(name: "Library", regionIdentifier: 1, arrivalDeparture: arrival))
+        application.userDataStore.add(bookmark, to: nil)
+        let donor = FakeIntentDonor()
+        application.intentDonor = donor
+        application.bookmarkIntentDonations = BookmarkIntentDonations(
+            store: application.userDataStore,
+            userDefaults: application.userDefaults,
+            regionID: { Fixtures.pugetSoundRegion.regionIdentifier },
+            donor: { donor }
+        )
+        let row = BookmarkRowViewModel(
+            bookmark: bookmark,
+            arrivalDepartures: arrivals.arrivalsAndDepartures,
+            highlightedTripIDs: []
+        )
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+
+        HomeSheetView.makeBookmarkSelectionHandler(application: application, coordinator: coordinator)(row)
+
+        #expect(coordinator.stackedRoutes == [.stopDetails(stopID: bookmark.stopID)])
+        #expect(donor.nextDepartures.map(\.id) == [bookmark.id])
+    }
+
     /// Pinning from the sheet writes through to the store, which is what the
     /// home sheet's bookmarks preview reads.
     @Test @MainActor func `Toggling a pin writes through to the store`() throws {

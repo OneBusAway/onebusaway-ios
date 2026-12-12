@@ -22,11 +22,13 @@ extension Notification.Name {
 public enum BookmarkControlOpenRequest {
     public static let stopIDUserInfoKey = "stopID"
     public static let regionIDUserInfoKey = "regionID"
+    public static let bookmarkIDUserInfoKey = "bookmarkID"
 
     public static func post(_ bookmark: Bookmark, notificationCenter: NotificationCenter = .default) {
         notificationCenter.post(name: .bookmarkControlOpenRequested, object: nil, userInfo: [
             stopIDUserInfoKey: bookmark.stopID,
-            regionIDUserInfoKey: bookmark.regionIdentifier
+            regionIDUserInfoKey: bookmark.regionIdentifier,
+            bookmarkIDUserInfoKey: bookmark.id.uuidString
         ])
     }
 }

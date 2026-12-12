@@ -120,6 +120,14 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// See `donateOpenStop(_:publishing:replacing:)`. Internal so tests can install a fake.
     var intentDonor: any IntentDonor = SystemIntentDonor()
 
+    lazy var bookmarkIntentDonations = BookmarkIntentDonations(
+        store: userDataStore,
+        userDefaults: userDefaults,
+        regionID: { [weak self] in self?.currentRegion?.regionIdentifier },
+        donor: { [weak self] in self?.intentDonor },
+        regionsService: regionsService
+    )
+
     /// The stop `OpenStopIntent` last asked to open, until that stop's page takes
     /// it. See `donateOpenStop(_:publishing:replacing:)`.
     var stopOpenedByIntent: AppLinksRouter.StopDestination?
@@ -395,6 +403,7 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// historically did not carry a region. When set, drain refuses to open the
     /// stop against a different region's API.
     var pendingStopRegionID: Int?
+    var pendingStopBookmarkID: UUID?
     /// A trip navigation (Handoff, state restoration, or a trip deep link) received
     /// before the root view controller was installed, or before `currentRegion` and
     /// its API service had loaded. Drained once all of them exist, like `pendingStopID`.
@@ -503,6 +512,7 @@ public class Application: CoreApplication, PushServiceDelegate {
 
     @objc public func application(_ application: UIApplication, didFinishLaunching options: [AnyHashable: Any]) {
         application.shortcutItems = nil
+        startBookmarkIntentDonations()
 
         configurePushNotifications(launchOptions: options)
         reloadRootUserInterface()
@@ -638,13 +648,15 @@ public class Application: CoreApplication, PushServiceDelegate {
         let currentRegionID = currentRegion?.regionIdentifier
         let stopAwaitsRegion = pendingStopRegionID != nil && currentRegionID == nil
         if let stopID = pendingStopID, topViewController != nil, !stopAwaitsRegion {
+            let bookmarkID = pendingStopBookmarkID
             let wrongRegion = pendingStopRegionID.map { $0 != currentRegionID } ?? false
             pendingStopID = nil
             pendingStopRegionID = nil
+            pendingStopBookmarkID = nil
             if !wrongRegion {
                 // While a modal is on its way out, anything presented from it goes with
                 // it, so stop here; the dismissal re-runs this drain for the rest.
-                let dismissing = pushStopFromOutside(stopID) { [weak self] in
+                let dismissing = pushStopFromOutside(stopID, bookmarkID: bookmarkID) { [weak self] in
                     self?.drainPendingUIPresentations()
                 }
                 if dismissing { return }
@@ -744,8 +756,10 @@ public class Application: CoreApplication, PushServiceDelegate {
                 Logger.warn("Bookmark control request has no stop; nothing to open.")
                 return
             }
+            let bookmarkID = (notification.userInfo?[BookmarkControlOpenRequest.bookmarkIDUserInfoKey] as? String)
+                .flatMap(UUID.init(uuidString:))
             MainActor.assumeIsolated {
-                self.queueOrOpenStop(AppLinksRouter.StopDestination(stopID: stopID, regionID: regionID))
+                self.queueOrOpenStop(AppLinksRouter.StopDestination(stopID: stopID, regionID: regionID, bookmarkID: bookmarkID))
             }
         }
     }
@@ -819,12 +833,13 @@ public class Application: CoreApplication, PushServiceDelegate {
         // drain picks the stash up once onboarding finishes.
         let isMatchingRegion = destination.regionID == nil || currentRegion?.regionIdentifier == destination.regionID
         if topViewController != nil, !isOnboardingRoot, isMatchingRegion, currentRegion != nil {
-            pushStopFromOutside(destination.stopID)
+            pushStopFromOutside(destination.stopID, bookmarkID: destination.bookmarkID)
             return
         }
 
         pendingStopID = destination.stopID
         pendingStopRegionID = destination.regionID
+        pendingStopBookmarkID = destination.bookmarkID
     }
 
     /// Opens the trip in `deepLink` now, or stashes it until the root UI, the
@@ -873,7 +888,17 @@ public class Application: CoreApplication, PushServiceDelegate {
             // Shares the stash, region check, and onboarding guard every other
             // stop entry point uses, rather than navigating against whichever
             // region happens to be selected.
-            queueOrOpenStop(AppLinksRouter.StopDestination(stopID: stopData.stopID, regionID: stopData.regionID))
+            let bookmarkID: UUID?
+            if stopData.bookmarkID != nil || stopData.activityID != nil {
+                bookmarkID = bookmarkIntentDonations.bookmarkID(for: stopData)
+            } else {
+                bookmarkID = nil
+            }
+            queueOrOpenStop(AppLinksRouter.StopDestination(
+                stopID: stopData.stopID,
+                regionID: stopData.regionID,
+                bookmarkID: bookmarkID
+            ))
             return true
         case .viewRentals(let coordinate):
             pendingRentalsCoordinate = coordinate

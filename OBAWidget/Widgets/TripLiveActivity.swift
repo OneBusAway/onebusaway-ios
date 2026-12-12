@@ -32,10 +32,7 @@ struct TripLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TripAttributes.self) { context in
             TripLiveActivityContentView(context: context)
-                .widgetURL(
-                    URLSchemeRouter(scheme: Bundle.main.extensionURLScheme!)
-                        .encodeViewStop(stopID: context.attributes.staticData.stopID, regionID: context.attributes.staticData.regionID)
-                )
+                .widgetURL(activityURL(context))
         } dynamicIsland: { context in
             let now = Date()
             let upcoming = context.state.upcomingArrivals(now: now)
@@ -209,10 +206,19 @@ struct TripLiveActivity: Widget {
                         .accessibilityLabel(accessibilityLabel)
                 }
             }
+            .widgetURL(activityURL(context))
         }
         // Without `.small`, the Watch Smart Stack and CarPlay fall back to the
         // compact Island pair: a bare route and minutes.
         .supplementalActivityFamilies([.small])
+    }
+
+    private func activityURL(_ context: ActivityViewContext<TripAttributes>) -> URL {
+        URLSchemeRouter(scheme: Bundle.main.extensionURLScheme!).encodeViewStop(
+            stopID: context.attributes.staticData.stopID,
+            regionID: context.attributes.staticData.regionID,
+            activityID: context.activityID
+        )
     }
 }
 
