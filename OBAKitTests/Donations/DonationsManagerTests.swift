@@ -50,13 +50,14 @@ final class DonationsManagerTests: OBATestCase {
     private func buildManager(
         appLaunchCount: Int,
         donationsEnabled: Bool = true,
+        includeObacoService: Bool = true,
         storefront: String? = "USA",
         notificationCenter: NotificationCenter = NotificationCenter()
     ) async throws -> DonationsManager {
         let manager = DonationsManager(
             bundle: try DonationsConfigBundle.create(donationsEnabled: donationsEnabled),
             userDefaults: userDefaults,
-            obacoService: obacoService,
+            obacoService: includeObacoService ? obacoService : nil,
             analytics: nil,
             appLaunchCount: { appLaunchCount },
             notificationCenter: notificationCenter,
@@ -159,5 +160,30 @@ final class DonationsManagerTests: OBATestCase {
 
         _ = try await buildManager(appLaunchCount: 3, storefront: "USA", notificationCenter: center)
         #expect(posts == 0)
+    }
+
+    // MARK: - Obaco Service Gating
+
+    @Test func `Init retains the injected obacoService`() async throws {
+        let manager = try await buildManager(appLaunchCount: 3)
+        #expect(manager.obacoService != nil)
+        #expect(manager.donationsEnabled)
+        #expect(manager.buildObservableDonationModel() != nil)
+    }
+
+    @Test func `Should request donations is false when obacoService is nil`() async throws {
+        let manager = try await buildManager(appLaunchCount: 3, includeObacoService: false)
+        #expect(manager.storefrontAllowsDonations)
+        #expect(manager.donationsEnabled == false)
+        #expect(manager.shouldRequestDonations == false)
+    }
+
+    @Test func `Should request donations becomes false when obacoService is cleared`() async throws {
+        let manager = try await buildManager(appLaunchCount: 3)
+        #expect(manager.shouldRequestDonations)
+
+        manager.obacoService = nil
+        #expect(manager.donationsEnabled == false)
+        #expect(manager.shouldRequestDonations == false)
     }
 }
