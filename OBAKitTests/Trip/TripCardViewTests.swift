@@ -32,4 +32,23 @@ final class TripCardViewTests {
         let title3 = TripCardView.routeToHeadsign("", "Downtown")
         #expect(title3 == String(format: fmt, "", "Downtown"))
     }
+
+    /// Reached from vehicle search there's no stop, so no arrival to count down
+    /// to: the card says the route and headsign, then the provenance if any.
+    @Test func `Without a departure the card reads its route, headsign and provenance`() {
+        func card(provenance: String?) -> TripCardView {
+            TripCardView(
+                departure: nil,
+                routeShortName: "10",
+                headsign: "Capitol Hill",
+                routeColor: .blue,
+                routeTextColor: nil,
+                provenance: provenance
+            )
+        }
+        let routeToHeadsign = TripCardView.routeToHeadsign("10", "Capitol Hill")
+
+        #expect(card(provenance: nil).accessibilityText == routeToHeadsign)
+        #expect(card(provenance: "Shared trip").accessibilityText == "\(routeToHeadsign), Shared trip")
+    }
 }
