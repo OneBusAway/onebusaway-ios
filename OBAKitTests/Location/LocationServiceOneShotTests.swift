@@ -239,4 +239,25 @@ final class LocationServiceOneShotTests: OBATestCase {
         #expect(fix === TestData.mockSeattleLocation)
         #expect(service.pendingOneShotRequests.isEmpty)
     }
+
+    @Test func `Already-cancelled unauthorized request fails with CancellationError while active unauthorized fails with notAuthorized`() async {
+        let manager = AuthorizableLocationManagerMock(updateLocation: TestData.mockSeattleLocation, updateHeading: TestData.mockHeading)
+        manager._authorizationStatus = .denied
+        let service = LocationService(userDefaults: userDefaults, locationManager: manager)
+
+        let cancelledTask = Task {
+            await Task.yield()
+            return try await service.requestLocation(desiredAccuracy: kCLLocationAccuracyHundredMeters)
+        }
+        cancelledTask.cancel()
+
+        await #expect(throws: CancellationError.self) {
+            _ = try await cancelledTask.value
+        }
+
+        await #expect(throws: LocationServiceError.notAuthorized) {
+            _ = try await service.requestLocation(desiredAccuracy: kCLLocationAccuracyHundredMeters)
+        }
+        #expect(service.pendingOneShotRequests.isEmpty)
+    }
 }

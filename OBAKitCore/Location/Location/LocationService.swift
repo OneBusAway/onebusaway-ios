@@ -501,10 +501,10 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     /// - throws: ``LocationServiceError/notAuthorized`` when the app may not use
     ///   location, or the manager's error from `didFailWithError`.
     public func requestLocation(desiredAccuracy: CLLocationAccuracy) async throws -> CLLocation {
+        try Task.checkCancellation()
         guard isLocationUseAuthorized else {
             throw LocationServiceError.notAuthorized
         }
-        try Task.checkCancellation()
 
         let requestID = UUID()
         return try await withTaskCancellationHandler {
