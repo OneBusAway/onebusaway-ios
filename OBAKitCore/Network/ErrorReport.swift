@@ -593,24 +593,27 @@ public struct ErrorReport: Sendable {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
         components.query = nil
         components.fragment = nil
+        components.user = nil
+        components.password = nil
         return components.url ?? url
     }
 
     // MARK: - Crash Reporting
 
-    /// `error` with the query stripped from every failing request URL in its
-    /// userInfo, its underlying error's, and so on down (#1710).
+    /// `error` with sensitive components removed from every failing request
+    /// URL in its userInfo, its underlying error's, and so on down (#1710).
     ///
     /// Crashlytics writes each userInfo value's `description`, and a nested
     /// error's description includes its own userInfo. The query holds the
     /// region's API key and, for calls like stops-for-location, the rider's
-    /// coordinates. Same domain and code, so reports still group together.
-    /// Returned as is when there is nothing to strip.
+    /// coordinates. User info can also contain credentials. Same domain and
+    /// code, so reports still group together.
+    /// Returned as is when there is nothing to remove.
     public static func sanitizedForReporting(_ error: Error) -> Error {
         sanitized(error as NSError) ?? error
     }
 
-    /// Nil when `error` has no URL with a query to strip.
+    /// Nil when `error` has no URL with sensitive components to remove.
     private static func sanitized(_ error: NSError) -> NSError? {
         var userInfo = error.userInfo
         var changed = false
