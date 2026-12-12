@@ -118,6 +118,8 @@ class SearchInteractor: NSObject {
     private var localSearch: MKLocalSearch?
     private var debounceTimer: Timer?
     private let debounceInterval: TimeInterval = 0.35
+    /// The shortest query that starts a place search.
+    private static let minimumPlaceQueryLength = 2
 
     private var cachedPlacemarks: [MKMapItem] = []
     private var cachedStopSuggestions: [Stop] = []
@@ -151,7 +153,7 @@ class SearchInteractor: NSObject {
         lastQuery = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         lastScope = scope
 
-        if !scope.includesPlaces || lastQuery.isEmpty || lastQuery.count < 2 {
+        if !scope.includesPlaces || lastQuery.count < Self.minimumPlaceQueryLength {
             cancelPendingPlacemarkSearch()
         }
 
@@ -366,7 +368,7 @@ class SearchInteractor: NSObject {
     private func placemarkSearch(searchText: String, mapRect: MKMapRect) {
         guard
             searchText != lastSearchText,
-            searchText.count >= 2
+            searchText.count >= Self.minimumPlaceQueryLength
         else {
             return
         }
