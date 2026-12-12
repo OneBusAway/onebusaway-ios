@@ -33,6 +33,9 @@ private nonisolated class DonationsConfigBundle: Bundle, @unchecked Sendable {
     static func create(donationsEnabled: Bool) throws -> DonationsConfigBundle {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        // `Bundle(path:)` needs the directory only to exist at init; the config
+        // comes from the override above, so it can go straight away.
+        defer { try? FileManager.default.removeItem(at: dir) }
         let bundle = try #require(DonationsConfigBundle(path: dir.path))
         bundle.donationsEnabledValue = donationsEnabled
         return bundle
