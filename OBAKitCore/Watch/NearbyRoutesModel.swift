@@ -11,33 +11,63 @@ import CoreLocation
 import Foundation
 import Observation
 
-/// Cadence policy governing active, low-power, and offline polling intervals.
+/// Cadence policy governing active, low-power, flapping, and offline polling intervals.
 public struct NearbyPollingCadencePolicy: Sendable, Equatable {
     public var activeInterval: Duration
     public var lowPowerInterval: Duration
     public var offlineInterval: Duration
+    public var flappingInterval: Duration
+    public var maxBackoffInterval: Duration
 
     public static let standard = NearbyPollingCadencePolicy(
         activeInterval: .seconds(60),
         lowPowerInterval: .seconds(180),
-        offlineInterval: .seconds(60)
+        offlineInterval: .seconds(60),
+        flappingInterval: .seconds(120),
+        maxBackoffInterval: .seconds(240)
     )
 
     public init(
         activeInterval: Duration = .seconds(60),
         lowPowerInterval: Duration = .seconds(180),
-        offlineInterval: Duration = .seconds(60)
+        offlineInterval: Duration = .seconds(60),
+        flappingInterval: Duration = .seconds(120),
+        maxBackoffInterval: Duration = .seconds(240)
     ) {
         self.activeInterval = activeInterval
         self.lowPowerInterval = lowPowerInterval
         self.offlineInterval = offlineInterval
+        self.flappingInterval = flappingInterval
+        self.maxBackoffInterval = maxBackoffInterval
     }
 
     public func interval(isLowPower: Bool, isOffline: Bool) -> Duration {
-        if isOffline {
-            return offlineInterval
+        interval(isLowPower: isLowPower, isOffline: isOffline, isFlapping: false, consecutiveErrors: 0)
+    }
+
+    public func interval(
+        isLowPower: Bool,
+        isOffline: Bool,
+        isFlapping: Bool,
+        consecutiveErrors: Int
+    ) -> Duration {
+        let baseInterval: Duration
+        if isFlapping {
+            baseInterval = max(flappingInterval, isLowPower ? lowPowerInterval : .zero)
+        } else if isOffline {
+            baseInterval = offlineInterval
+        } else if isLowPower {
+            baseInterval = lowPowerInterval
+        } else {
+            baseInterval = activeInterval
         }
-        return isLowPower ? lowPowerInterval : activeInterval
+
+        guard consecutiveErrors > 1 else {
+            return baseInterval
+        }
+        let shift = min(consecutiveErrors - 1, 5)
+        let backoff = min(baseInterval * (1 << shift), maxBackoffInterval)
+        return max(baseInterval, backoff)
     }
 }
 
@@ -97,6 +127,7 @@ public final class NearbyRoutesModel {
     @ObservationIgnored private var pollTask: Task<Void, Never>?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var isLastRefreshOffline = false
+    @ObservationIgnored private var stabilityTracker = PollingStabilityTracker()
     @ObservationIgnored private var currentRefreshID = 0
 
     public init(
@@ -204,9 +235,22 @@ public final class NearbyRoutesModel {
     private func sleepForCadence() async throws {
         let stopwatch = clock.stopwatch()
         while true {
-            let interval = cadencePolicy.interval(isLowPower: powerStateProvider(), isOffline: isLastRefreshOffline)
+            let interval = cadencePolicy.interval(
+                isLowPower: powerStateProvider(),
+                isOffline: isLastRefreshOffline,
+                isFlapping: stabilityTracker.isFlapping,
+                consecutiveErrors: stabilityTracker.consecutiveErrors
+            )
             guard interval > stopwatch.elapsed() else { return }
             guard try await sleep(untilElapsed: interval, on: stopwatch) == .powerStateChanged else { return }
+        }
+    }
+
+    private func recordFetchOutcome(succeeded: Bool) {
+        if succeeded {
+            stabilityTracker.recordSuccess()
+        } else {
+            stabilityTracker.recordFailure()
         }
     }
 
@@ -335,6 +379,7 @@ public final class NearbyRoutesModel {
             origin = fix
             self.apiService = apiService
             isLastRefreshOffline = false
+            recordFetchOutcome(succeeded: true)
             loadedAt = Date()
             isStale = false
             phase = directions.isEmpty ? .empty : .loaded(directions)
@@ -342,6 +387,7 @@ public final class NearbyRoutesModel {
             guard !Task.isCancelled, currentRefreshID == refreshID else { return }
             let isOffline = ErrorClassifier.category(for: error) == .offline
             isLastRefreshOffline = isOffline
+            recordFetchOutcome(succeeded: false)
             if case .loaded = phase {
                 // Preserve loaded directions across transient background fetch failures
                 isStale = true

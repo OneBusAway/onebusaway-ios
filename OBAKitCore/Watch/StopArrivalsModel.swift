@@ -10,7 +10,54 @@
 import Foundation
 import Observation
 
-/// Drives the stop screen: a 30-second poll while the scene is active.
+/// Cadence and error-backoff policy governing stop arrival polling on Apple Watch.
+public struct StopPollingCadencePolicy: Sendable, Equatable {
+    public var activeInterval: Duration
+    public var lowPowerInterval: Duration
+    public var flappingInterval: Duration
+    public var maxBackoffInterval: Duration
+
+    public static let standard = StopPollingCadencePolicy(
+        activeInterval: .seconds(30),
+        lowPowerInterval: .seconds(120),
+        flappingInterval: .seconds(120),
+        maxBackoffInterval: .seconds(240)
+    )
+
+    public init(
+        activeInterval: Duration = .seconds(30),
+        lowPowerInterval: Duration = .seconds(120),
+        flappingInterval: Duration = .seconds(120),
+        maxBackoffInterval: Duration = .seconds(240)
+    ) {
+        self.activeInterval = activeInterval
+        self.lowPowerInterval = lowPowerInterval
+        self.flappingInterval = flappingInterval
+        self.maxBackoffInterval = maxBackoffInterval
+    }
+
+    /// Computes the next polling delay from power mode, network flapping state, and
+    /// consecutive fetch error count.
+    public func interval(
+        isLowPower: Bool,
+        isFlapping: Bool = false,
+        consecutiveErrors: Int = 0
+    ) -> Duration {
+        let throttledFloor = max(
+            isLowPower ? lowPowerInterval : activeInterval,
+            isFlapping ? flappingInterval : activeInterval
+        )
+        guard consecutiveErrors > 0 else {
+            return throttledFloor
+        }
+        let shift = min(consecutiveErrors, 6)
+        let backoff = min(activeInterval * (1 << shift), maxBackoffInterval)
+        return max(throttledFloor, backoff)
+    }
+}
+
+/// Drives the stop screen: power-aware polling (30s active, 120s Low Power / flapping)
+/// with exponential error backoff while the scene is active.
 @MainActor
 @Observable
 public final class StopArrivalsModel {
@@ -25,14 +72,17 @@ public final class StopArrivalsModel {
     }
 
     public typealias APIServiceProvider = @MainActor () -> RESTAPIService?
+    public typealias PowerStateProvider = @Sendable () -> Bool
 
     public let stop: Stop
     public private(set) var phase: Phase
 
     @ObservationIgnored private let apiServiceProvider: APIServiceProvider
-    @ObservationIgnored private let interval: Duration
+    @ObservationIgnored public let cadencePolicy: StopPollingCadencePolicy
     @ObservationIgnored private let poller: StopArrivalsPoller
     @ObservationIgnored private let clock: any Clock<Duration> & Sendable
+    @ObservationIgnored private let powerStateProvider: PowerStateProvider
+    @ObservationIgnored private let notificationCenter: NotificationCenter
     @ObservationIgnored private var pollTask: Task<Void, Never>?
 
     /// Continuations for the streams forwarded to the running poller. These
@@ -52,14 +102,25 @@ public final class StopArrivalsModel {
         stop: Stop,
         apiServiceProvider: @escaping APIServiceProvider,
         interval: Duration = .seconds(30),
+        cadencePolicy: StopPollingCadencePolicy? = nil,
         poller: StopArrivalsPoller = StopArrivalsPoller(),
-        clock: any Clock<Duration> & Sendable = ContinuousClock()
+        clock: any Clock<Duration> & Sendable = ContinuousClock(),
+        powerStateProvider: @escaping PowerStateProvider = { ProcessInfo.processInfo.isLowPowerModeEnabled },
+        notificationCenter: NotificationCenter = .default
     ) {
         self.stop = stop
         self.apiServiceProvider = apiServiceProvider
-        self.interval = interval
+        if let cadencePolicy {
+            self.cadencePolicy = cadencePolicy
+        } else {
+            var policy = StopPollingCadencePolicy.standard
+            policy.activeInterval = interval
+            self.cadencePolicy = policy
+        }
         self.poller = poller
         self.clock = clock
+        self.powerStateProvider = powerStateProvider
+        self.notificationCenter = notificationCenter
         self.phase = .loading
     }
 
@@ -67,10 +128,22 @@ public final class StopArrivalsModel {
         stop: Stop,
         apiService: RESTAPIService?,
         interval: Duration = .seconds(30),
+        cadencePolicy: StopPollingCadencePolicy? = nil,
         poller: StopArrivalsPoller = StopArrivalsPoller(),
-        clock: any Clock<Duration> & Sendable = ContinuousClock()
+        clock: any Clock<Duration> & Sendable = ContinuousClock(),
+        powerStateProvider: @escaping PowerStateProvider = { ProcessInfo.processInfo.isLowPowerModeEnabled },
+        notificationCenter: NotificationCenter = .default
     ) {
-        self.init(stop: stop, apiServiceProvider: { apiService }, interval: interval, poller: poller, clock: clock)
+        self.init(
+            stop: stop,
+            apiServiceProvider: { apiService },
+            interval: interval,
+            cadencePolicy: cadencePolicy,
+            poller: poller,
+            clock: clock,
+            powerStateProvider: powerStateProvider,
+            notificationCenter: notificationCenter
+        )
     }
 
     public func startPolling() {
@@ -90,7 +163,26 @@ public final class StopArrivalsModel {
         self.refreshContinuation = refreshContinuation
         scenePhaseContinuation.yield(currentPhase)
 
-        let stream = poller.arrivals(for: stop.id, every: interval, using: apiService, clock: clock, scenePhaseStream: scenePhaseStream, refreshSignal: refreshStream, initialScenePhase: currentPhase)
+        let policy = cadencePolicy
+        let stream = poller.arrivals(
+            for: stop.id,
+            every: policy.activeInterval,
+            using: apiService,
+            clock: clock,
+            powerStateProvider: powerStateProvider,
+            scenePhaseStream: scenePhaseStream,
+            refreshSignal: refreshStream,
+            notificationCenter: notificationCenter,
+            initialScenePhase: currentPhase,
+            cadenceResolver: { isLowPower, consecutiveErrors, isFlapping in
+                policy.interval(
+                    isLowPower: isLowPower,
+                    isFlapping: isFlapping,
+                    consecutiveErrors: consecutiveErrors
+                )
+            },
+            recomputesSleepOnPowerChange: true
+        )
         pollTask = Task { [weak self] in
             for await result in stream {
                 guard let self, !Task.isCancelled else { return }
