@@ -86,15 +86,22 @@ final class LiveActivityModelOperationTests: OBATestCase {
     /// Parses an `application/x-www-form-urlencoded` request body (as produced by
     /// `NetworkHelpers.dictionary(toHTTPBodyData:)`) into a `[String: String]` for
     /// per-key assertions, since dictionary key order isn't guaranteed.
+    ///
+    /// Splits each pair on its first `=` only, so a value containing `=` (a
+    /// base64 push token) survives, and decodes `+` as a space before the
+    /// percent escapes, as form encoding requires.
     private func formParams(from body: String) -> [String: String] {
         var result = [String: String]()
-        for pair in body.components(separatedBy: "&") {
-            let parts = pair.components(separatedBy: "=")
+        for pair in body.split(separator: "&") {
+            let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
             guard parts.count == 2 else { continue }
-            let key = parts[0].removingPercentEncoding ?? parts[0]
-            let value = parts[1].removingPercentEncoding ?? parts[1]
-            result[key] = value
+            result[decodeFormComponent(parts[0])] = decodeFormComponent(parts[1])
         }
         return result
+    }
+
+    private func decodeFormComponent(_ component: Substring) -> String {
+        let spaced = component.replacingOccurrences(of: "+", with: " ")
+        return spaced.removingPercentEncoding ?? spaced
     }
 }
