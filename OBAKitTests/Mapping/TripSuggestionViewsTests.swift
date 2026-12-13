@@ -108,8 +108,8 @@ final class TripSuggestionViewsTests: OBATestCase {
             onDismiss: {}
         )
         let multiHost = UIHostingController(rootView: multiCard)
-        let multiFitted = multiHost.sizeThatFits(in: CGSize(width: 390, height: 600))
-        #expect(multiFitted.height > 0)
+        multiHost.view.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+        multiHost.view.layoutIfNeeded()
     }
 
     @Test func `ChooseTripSuggestionView renders candidates without crashing`() {

@@ -77,10 +77,11 @@ final class SurveyLauncherCardViewTests: OBATestCase {
 
         let buttons = findButtons(in: card)
         #expect(buttons.count == 2)
-        for button in buttons {
-            button.sendActions(for: .touchUpInside)
-        }
+        buttons[0].sendActions(for: .touchUpInside)
+        #expect(takeCount == 1)
+        #expect(dismissCount == 0)
 
+        buttons[1].sendActions(for: .touchUpInside)
         #expect(takeCount == 1)
         #expect(dismissCount == 1)
     }
