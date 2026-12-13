@@ -12,16 +12,28 @@ import OBAKitCore
 
 public struct WatchBookmarksView: View {
     let model: WatchBookmarksModel
+    private let onSelectRegion: () -> Void
     @Environment(WatchAppHost.self) private var host
 
-    public init(model: WatchBookmarksModel) {
+    public init(model: WatchBookmarksModel, onSelectRegion: @escaping () -> Void = {}) {
         self.model = model
+        self.onSelectRegion = onSelectRegion
     }
 
     public var body: some View {
         content
             .navigationTitle(OBALoc("bookmarks.title", value: "Bookmarks", comment: "Bookmarks navigation title"))
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        onSelectRegion()
+                    } label: {
+                        Label(
+                            OBALoc("region.picker.change", value: "Region", comment: "Toolbar button label to switch transit region"),
+                            systemImage: "map"
+                        )
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         model.refresh()
@@ -45,7 +57,9 @@ public struct WatchBookmarksView: View {
         case .noRegion:
             MessageView(
                 text: Strings.noTransitRegion,
-                systemImage: "map"
+                systemImage: "map",
+                actionTitle: OBALoc("region.picker.select_button", value: "Select Region", comment: "Button title opening the manual region picker"),
+                action: onSelectRegion
             )
         case .loaded(let sections):
             List {

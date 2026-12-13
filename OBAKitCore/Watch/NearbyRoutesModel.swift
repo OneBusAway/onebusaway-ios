@@ -165,6 +165,19 @@ public final class NearbyRoutesModel {
         refreshTask = nil
     }
 
+    /// Clears region-owned directions and timestamps when the active transit
+    /// region changes so stale results from the previous region are never shown.
+    public func clearForRegionChange() {
+        stopPolling()
+        currentRefreshID += 1
+        origin = nil
+        loadedAt = nil
+        apiService = nil
+        isStale = false
+        isLastRefreshOffline = false
+        phase = .locating
+    }
+
     /// Re-requests location and reloads. If a poll is running, restarts it
     /// to immediately fetch and reset the cadence timer.
     public func refresh() {
