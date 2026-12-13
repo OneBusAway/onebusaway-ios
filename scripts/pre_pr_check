@@ -296,6 +296,7 @@ from pathlib import Path
 catalogs = [
     (Path("OBAKitCore/OBAKitCore.docc"), "OBAKitCore.md"),
     (Path("OBAKit/OBAKit.docc"), "OBAKit.md"),
+    (Path("OBAKitWatch/OBAKitWatch.docc"), "OBAKitWatch.md"),
 ]
 
 errors = []
@@ -344,7 +345,7 @@ if errors:
         print(f"ERROR: {err}", file=sys.stderr)
     sys.exit(1)
 
-print("Verified OBAKitCore.docc and OBAKit.docc catalog structure and article links.")
+print("Verified OBAKitCore.docc, OBAKit.docc, and OBAKitWatch.docc catalog structure and article links.")
 PYEOF
 
   log_success "DocC catalog checks passed."
