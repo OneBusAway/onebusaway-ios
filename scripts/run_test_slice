@@ -14,10 +14,10 @@ $stderr.sync = true
 # .xctestrun artifact, or outputs the -only-testing filter arguments for xcodebuild.
 #
 # Usage:
-#   scripts/run_test_slice <slice|verify-coverage|verify-results|self-test> [--filter-args] [--list]
+#   scripts/run_test_slice <slice|verify-coverage|verify-results|self-test> [--filter-args] [--list] [--slice <name>]
 #   scripts/run_test_slice <slice> [XCTESTRUN] [SIMULATOR_UDID] [RESULT_BUNDLE_PATH] [LOG_PATH]
 #   scripts/run_test_slice verify-coverage [XCTESTRUN] [SIMULATOR_UDID]
-#   scripts/run_test_slice verify-results [RESULT_DIR] [MANIFEST_PATH]
+#   scripts/run_test_slice verify-results [RESULT_DIR] [MANIFEST_PATH] [--slice <name>]
 #   scripts/run_test_slice self-test
 #
 # Slices:
@@ -32,15 +32,38 @@ $stderr.sync = true
 #   self-test       - Checks the enumeration and result-bundle parsers against built-in fixtures (no Xcode needed).
 
 VALID_COMMANDS = %w[core app widget watch all verify-coverage verify-results self-test].freeze
+VALID_SLICES = %w[core app widget watch].freeze
 
 command = ARGV[0]&.downcase
 unless command && VALID_COMMANDS.include?(command)
-  abort "Usage: #{$PROGRAM_NAME} <core|app|widget|watch|all|verify-coverage|verify-results|self-test> [--filter-args|--list] [XCTESTRUN] [SIMULATOR_UDID] [RESULT_BUNDLE_PATH] [LOG_PATH]"
+  abort "Usage: #{$PROGRAM_NAME} <core|app|widget|watch|all|verify-coverage|verify-results|self-test> [--filter-args|--list|--slice <name>] [XCTESTRUN] [SIMULATOR_UDID] [RESULT_BUNDLE_PATH] [LOG_PATH]"
 end
 
 MODE_FILTER_ARGS = ARGV.include?("--filter-args")
 MODE_LIST = ARGV.include?("--list")
-pos_args = ARGV[1..].reject { |a| a.start_with?("--") }
+SLICE_FILTER = begin
+  idx = ARGV.index("--slice")
+  if idx
+    ARGV[idx + 1]
+  elsif (eq = ARGV.find { |a| a.start_with?("--slice=") })
+    eq.split("=", 2)[1]
+  end
+end&.downcase
+
+pos_args = []
+arg_i = 1
+while arg_i < ARGV.length
+  arg = ARGV[arg_i]
+  if arg == "--slice"
+    arg_i += 2
+    next
+  elsif arg.start_with?("--")
+    arg_i += 1
+    next
+  end
+  pos_args << arg
+  arg_i += 1
+end
 
 CORE_PREFIXES = %w[
   Modeling/
@@ -345,6 +368,15 @@ def slice_identifier_errors(slice_name, expected, actual)
   errors
 end
 
+def resolve_verify_slices(slice_filter)
+  return VALID_SLICES if slice_filter.nil? || slice_filter.empty?
+  unless VALID_SLICES.include?(slice_filter)
+    raise ArgumentError, "Unknown slice '#{slice_filter}'. Expected one of: #{VALID_SLICES.join(', ')}."
+  end
+
+  [slice_filter]
+end
+
 # Special Command: self-test
 # Fixture checks for the parsers above; needs no Xcode, so the lint job runs it.
 if command == "self-test"
@@ -393,6 +425,16 @@ if command == "self-test"
   errors = slice_identifier_errors("core", expected, actual - ["PolylinePerformanceTests/testDecode"])
   check.call("a missed test is reported", errors.count { |e| e.include?("missed 1 test(s)") && e.include?("testDecode") }, 1)
 
+  check.call("resolve_verify_slices nil returns all 4 slices", resolve_verify_slices(nil), VALID_SLICES)
+  check.call("resolve_verify_slices watch returns watch only", resolve_verify_slices("watch"), ["watch"])
+  invalid_caught = false
+  begin
+    resolve_verify_slices("unknown")
+  rescue ArgumentError
+    invalid_caught = true
+  end
+  check.call("resolve_verify_slices rejects unknown slice", invalid_caught, true)
+
   abort "Error: #{failures.size} run_test_slice self-test(s) failed." if failures.any?
   puts "✓ run_test_slice self-test passed."
   exit 0
@@ -411,15 +453,20 @@ if command == "verify-results"
   end
 
   manifest = JSON.parse(File.read(manifest_path))
-  total_enumerated_tests = manifest["total_tests"]
+  target_slices = begin
+    resolve_verify_slices(SLICE_FILTER)
+  rescue ArgumentError => e
+    abort "Error: #{e.message}"
+  end
+  total_enumerated_tests = target_slices.sum { |s| slices_meta.dig(s, "tests") || 0 }
   slices_meta = manifest["slices"]
 
-  puts "==> Verifying the tests each slice ran against the enumerated manifest (#{manifest['total_suites']} suites, #{total_enumerated_tests} tests)..."
+  puts "==> Verifying ran tests against manifest (#{target_slices.join(', ')}; #{total_enumerated_tests} expected tests)..."
 
   total_actual_tests = 0
   errors = []
 
-  %w[core app widget watch].each do |slice_name|
+  target_slices.each do |slice_name|
     expected = slices_meta.dig(slice_name, "test_identifiers")
     unless expected
       errors << "The manifest has no test identifiers for slice '#{slice_name}'; it was written by the text enumeration fallback."
