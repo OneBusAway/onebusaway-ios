@@ -984,6 +984,48 @@ final class URLSchemeRouterTests {
         #expect(data.stopID == "123")
         #expect(data.regionID == 1)
     }
+
+    @Test func `Decode URL type add region trims padded required and optional URLs`() throws {
+        var components = URLComponents()
+        components.scheme = "onebusaway"
+        components.host = "add-region"
+        components.queryItems = [
+            URLQueryItem(name: "name", value: "Test Region"),
+            URLQueryItem(name: "oba-url", value: "  https://oba.example.com  "),
+            URLQueryItem(name: "otp-url", value: "\thttps://otp.example.com\n"),
+            URLQueryItem(name: "sidecar-url", value: " https://obaco.example.com "),
+            URLQueryItem(name: "umami-url", value: "  https://analytics.example.com  ")
+        ]
+
+        let url = try #require(components.url)
+        guard case .addRegion(let data)? = router.decodeURLType(from: url), let data else {
+            Issue.record("Expected non-nil addRegion payload")
+            return
+        }
+
+        #expect(data.obaURL.absoluteString == "https://oba.example.com")
+        #expect(data.otpURL?.absoluteString == "https://otp.example.com")
+        #expect(data.sidecarURL?.absoluteString == "https://obaco.example.com")
+        #expect(data.umamiURL?.absoluteString == "https://analytics.example.com")
+    }
+
+    @Test func `Decode URL type add region trims padded path OBAURL`() throws {
+        var components = URLComponents()
+        components.scheme = "onebusaway"
+        components.host = "add-region"
+        components.queryItems = [
+            URLQueryItem(name: "name", value: "Test Region"),
+            URLQueryItem(name: "oba-url", value: "  /api/oba  ")
+        ]
+
+        let url = try #require(components.url)
+        guard case .addRegion(let data)? = router.decodeURLType(from: url), let data else {
+            Issue.record("Expected non-nil addRegion payload")
+            return
+        }
+
+        #expect(data.obaURL.absoluteString == "/api/oba")
+    }
 }
 
 // MARK: - Helper Extensions
