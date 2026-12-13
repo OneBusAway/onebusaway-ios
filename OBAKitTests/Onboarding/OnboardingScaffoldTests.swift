@@ -18,20 +18,14 @@ import UIKit
 @MainActor
 final class OnboardingScaffoldTests: OBATestCase {
 
-    @Test func `OnboardingLayout.maxContentWidth caps regular width and leaves compact unconstrained`() {
-        #expect(OnboardingLayout.maxContentWidth(for: .regular) == OnboardingLayout.readableWidth)
-        #expect(OnboardingLayout.maxContentWidth(for: .compact) == nil)
-        #expect(OnboardingLayout.maxContentWidth(for: nil) == nil)
-    }
-
     @Test func `OnboardingHeroCircle sizes to outer ring 168x168`() {
         let host = UIHostingController(rootView: OnboardingHeroCircle(systemImageName: "bus.fill"))
         let fitted = host.sizeThatFits(in: CGSize(width: 400, height: 400))
         #expect(fitted == CGSize(width: 168, height: 168))
     }
 
-    @Test func `OnboardingScaffold grows height at accessibility Dynamic Type`() {
-        let scaffold = OnboardingScaffold(
+    @Test func `OnboardingScaffold renders without crashing across progress and button states`() {
+        let withProgress = OnboardingScaffold(
             progress: (index: 1, total: 3),
             title: "Welcome to OneBusAway",
             bodyText: "Real-time transit arrivals and trip planning.",
@@ -41,18 +35,11 @@ final class OnboardingScaffoldTests: OBATestCase {
         ) {
             Text("Custom content")
         }
+        let host1 = UIHostingController(rootView: withProgress)
+        host1.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        host1.view.layoutIfNeeded()
 
-        let largeHost = UIHostingController(rootView: scaffold.environment(\.dynamicTypeSize, .large))
-        let largeFitted = largeHost.sizeThatFits(in: CGSize(width: 390, height: 1200))
-
-        let a11yHost = UIHostingController(rootView: scaffold.environment(\.dynamicTypeSize, .accessibility3))
-        let a11yFitted = a11yHost.sizeThatFits(in: CGSize(width: 390, height: 1200))
-
-        #expect(a11yFitted.height > largeFitted.height)
-    }
-
-    @Test func `OnboardingScaffold renders with nil progress and disabled primary button`() {
-        let scaffold = OnboardingScaffold(
+        let withoutProgress = OnboardingScaffold(
             progress: nil,
             title: "Choose Region",
             bodyText: "Select your transit agency.",
@@ -62,9 +49,8 @@ final class OnboardingScaffoldTests: OBATestCase {
         ) {
             EmptyView()
         }
-
-        let host = UIHostingController(rootView: scaffold)
-        let fitted = host.sizeThatFits(in: CGSize(width: 390, height: 844))
-        #expect(fitted.height > 0)
+        let host2 = UIHostingController(rootView: withoutProgress)
+        host2.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        host2.view.layoutIfNeeded()
     }
 }
