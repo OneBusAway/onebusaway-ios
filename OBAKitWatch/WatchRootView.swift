@@ -84,10 +84,15 @@ public struct WatchRootView: View {
                 let nbModel = NearbyRoutesModel(host: host)
                 nearby = nbModel
             }
+
+            host.resolvePendingDeepLinkIfReady()
+            applyPendingStopRoute()
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 bookmarksModel?.refresh()
+                host.resolvePendingDeepLinkIfReady()
+                applyPendingStopRoute()
             }
         }
         .onChange(of: host.authorizationStatus) { _, _ in
@@ -97,9 +102,22 @@ public struct WatchRootView: View {
         }
         .onChange(of: host.bookmarkStore.payload?.revision) { _, _ in
             bookmarksModel?.refresh()
+            host.resolvePendingDeepLinkIfReady()
         }
         .onChange(of: host.currentRegion) { _, _ in
             bookmarksModel?.refresh()
+            host.resolvePendingDeepLinkIfReady()
         }
+        .onChange(of: host.pendingStopRoute) { _, _ in
+            applyPendingStopRoute()
+        }
+    }
+
+    private func applyPendingStopRoute() {
+        guard let target = host.consumePendingStopRoute() else { return }
+        tab = .bookmarks
+        var nextPath = NavigationPath()
+        nextPath.append(target.stop)
+        bookmarksPath = nextPath
     }
 }

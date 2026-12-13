@@ -24,6 +24,7 @@ public final class WatchRegionCoordinator: NSObject, RegionsServiceDelegate {
     private let bookmarkStore: WatchBookmarkStore
     private let userDefaults: UserDefaults
     private var isApplyingSyncedRegion = false
+    private var isPreservingSyncOrigin = false
 
     static let isRegionFromSyncUserDefaultsKey = "WatchAppHost.isRegionFromSync"
 
@@ -55,6 +56,26 @@ public final class WatchRegionCoordinator: NSObject, RegionsServiceDelegate {
 
         self.apiServiceProvider.sync(with: initialRegion)
         regionsService.addDelegate(self)
+    }
+
+    /// Switches to `region` for an incoming deep link while preserving whether
+    /// region selection originated from companion phone sync.
+    public func applyDeepLinkRegion(_ region: Region) {
+        let preservedSyncFlag = currentRegion == nil ? true : isRegionFromSync
+        isPreservingSyncOrigin = true
+        defer { isPreservingSyncOrigin = false }
+
+        if region.isCustom == true {
+            do {
+                try regionsService.saveCustomRegion(region)
+            } catch {
+                Logger.error("WatchRegionCoordinator: Failed to register custom region for deep link: \(error)")
+                return
+            }
+        }
+
+        regionsService.currentRegion = region
+        setRegionState(region, isFromSync: preservedSyncFlag)
     }
 
     /// Applies `region` received from the companion app when no region is
@@ -126,7 +147,8 @@ public final class WatchRegionCoordinator: NSObject, RegionsServiceDelegate {
     // MARK: - RegionsServiceDelegate
 
     public func regionsService(_ service: RegionsService, updatedRegion region: Region) {
-        setRegionState(region, isFromSync: isApplyingSyncedRegion ? isRegionFromSync : false)
+        let preserveSync = isApplyingSyncedRegion || isPreservingSyncOrigin
+        setRegionState(region, isFromSync: preserveSync ? isRegionFromSync : false)
     }
 
     public func regionsServiceUnableToSelectRegion(_ service: RegionsService) {

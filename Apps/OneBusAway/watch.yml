@@ -30,9 +30,14 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.org.onebusaway.iphone
+        com.apple.developer.associated-domains:
+          - applinks:onebusaway.co
+          - applinks:www.onebusaway.co
+          - applinks:sidecar.onebusaway.org
     info:
       properties:
         CFBundleDisplayName: OneBusAway
+        CFBundleURLTypes: [{CFBundleTypeRole: "Editor", CFBundleURLIconFile: "", CFBundleURLName: "onebusaway", CFBundleURLSchemes: ["onebusaway"]}]
         WKCompanionAppBundleIdentifier: org.onebusaway.iphone
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: false
@@ -49,6 +54,7 @@ targets:
         OBAKitConfig:
           AppGroup: group.org.onebusaway.iphone
           BundledRegionsFileName: regions.json
+          ExtensionURLScheme: onebusaway
           RESTServerAPIKey: org.onebusaway.iphone
           RegionsServerBaseAddress: https://regions.onebusaway.org
           RegionsServerAPIPath: /regions-v3.json

@@ -48,22 +48,41 @@ public struct WatchBookmarksView: View {
                 systemImage: "map"
             )
         case .loaded(let sections):
-            List {
-                ForEach(sections) { section in
-                    if section.title.isEmpty {
-                        ForEach(section.bookmarks) { bookmarkArrival in
-                            NavigationLink(value: bookmarkArrival.bookmark.stop) {
-                                WatchBookmarkRow(bookmarkArrival: bookmarkArrival, formatters: host.formatters)
-                            }
-                        }
-                    } else {
-                        Section(section.title) {
+            ScrollViewReader { proxy in
+                List {
+                    ForEach(sections) { section in
+                        if section.title.isEmpty {
                             ForEach(section.bookmarks) { bookmarkArrival in
                                 NavigationLink(value: bookmarkArrival.bookmark.stop) {
                                     WatchBookmarkRow(bookmarkArrival: bookmarkArrival, formatters: host.formatters)
                                 }
+                                .id(bookmarkArrival.id)
+                                .listRowBackground(
+                                    host.selectedBookmarkID == bookmarkArrival.id
+                                        ? Color.accentColor.opacity(0.18)
+                                        : nil
+                                )
+                            }
+                        } else {
+                            Section(section.title) {
+                                ForEach(section.bookmarks) { bookmarkArrival in
+                                    NavigationLink(value: bookmarkArrival.bookmark.stop) {
+                                        WatchBookmarkRow(bookmarkArrival: bookmarkArrival, formatters: host.formatters)
+                                    }
+                                    .id(bookmarkArrival.id)
+                                    .listRowBackground(
+                                        host.selectedBookmarkID == bookmarkArrival.id
+                                            ? Color.accentColor.opacity(0.18)
+                                            : nil
+                                    )
+                                }
                             }
                         }
+                    }
+                }
+                .onChange(of: host.selectedBookmarkID) { _, selectedID in
+                    if let selectedID {
+                        proxy.scrollTo(selectedID, anchor: .center)
                     }
                 }
             }
