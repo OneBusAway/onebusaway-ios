@@ -877,6 +877,35 @@ final class ArrivalDepartureTests: OBATestCase {
         #expect(withNeither.routeDisplayName == "route_1")
     }
 
+    @Test func `Decode arrival departure succeeds when vehicleId is omitted or null`() throws {
+        let baseData: [String: Any] = [
+            "arrivalEnabled": true,
+            "blockTripSequence": 1,
+            "departureEnabled": true,
+            "distanceFromStop": 100.0,
+            "lastUpdateTime": 1_700_000_000,
+            "numberOfStopsAway": 1,
+            "predicted": false,
+            "routeId": "route_scheduled",
+            "scheduledArrivalTime": 1_700_000_060,
+            "scheduledDepartureTime": 1_700_000_090,
+            "serviceDate": 1_700_000_000,
+            "situationIds": [],
+            "status": "SCHEDULED",
+            "stopId": "stop_scheduled",
+            "stopSequence": 1,
+            "tripId": "trip_scheduled"
+        ]
+
+        let withoutVehicleID = try Fixtures.dictionaryToModel(type: ArrivalDeparture.self, dictionary: baseData)
+        #expect(withoutVehicleID.vehicleID == nil)
+
+        var nullVehicleData = baseData
+        nullVehicleData["vehicleId"] = NSNull()
+        let withNullVehicleID = try Fixtures.dictionaryToModel(type: ArrivalDeparture.self, dictionary: nullVehicleData)
+        #expect(withNullVehicleID.vehicleID == nil)
+    }
+
     private func arrival(routeShortName: String?, routeLongName: String?) throws -> ArrivalDeparture {
         var dictionary: [String: Any] = [
             "arrivalEnabled": true,
