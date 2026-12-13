@@ -63,7 +63,13 @@ final class TripStopListViewTests: OBATestCase {
 
     @Test func `TripStopListView grows height when adjacent trips are present`() throws {
         let tripDetails = try makeTripDetails()
-        let model = TripStopListModel.make(convertible: nil, details: tripDetails, sharedDestinationStopID: nil)
+        let model = TripStopListModel.make(
+            stopTimes: tripDetails.stopTimes,
+            userStopID: nil,
+            userStopSequence: nil,
+            closestStopID: nil,
+            sharedDestinationStopID: nil
+        )
 
         let plainFitted = hostList(model: model).sizeThatFits(in: CGSize(width: 390, height: 4000))
 
@@ -83,7 +89,13 @@ final class TripStopListViewTests: OBATestCase {
 
     @Test func `TripStopListView grows height at accessibility Dynamic Type and renders in RTL`() throws {
         let tripDetails = try makeTripDetails()
-        let model = TripStopListModel.make(convertible: nil, details: tripDetails, sharedDestinationStopID: nil)
+        let model = TripStopListModel.make(
+            stopTimes: tripDetails.stopTimes,
+            userStopID: nil,
+            userStopSequence: nil,
+            closestStopID: nil,
+            sharedDestinationStopID: nil
+        )
 
         let largeFitted = hostList(model: model, dynamicTypeSize: .large)
             .sizeThatFits(in: CGSize(width: 390, height: 6000))
@@ -95,7 +107,13 @@ final class TripStopListViewTests: OBATestCase {
 
     @Test func `TripStopListView shrinks height in compactMode`() throws {
         let tripDetails = try makeTripDetails()
-        let model = TripStopListModel.make(convertible: nil, details: tripDetails, sharedDestinationStopID: nil)
+        let model = TripStopListModel.make(
+            stopTimes: tripDetails.stopTimes,
+            userStopID: nil,
+            userStopSequence: nil,
+            closestStopID: nil,
+            sharedDestinationStopID: nil
+        )
 
         let normalFitted = hostList(model: model)
             .sizeThatFits(in: CGSize(width: 390, height: 4000))

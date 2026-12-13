@@ -97,7 +97,7 @@ final class HomeBookmarkCardsTests: OBATestCase {
         )
 
         let largeFitted = hostCards(rows: [liveRow, offlineRow], dynamicTypeSize: .large)
-            .sizeThatFits(in: CGSize(width: 390, height: 400))
+            .sizeThatFits(in: CGSize(width: 390, height: 600))
         let a11yFitted = hostCards(rows: [liveRow, offlineRow], dynamicTypeSize: .accessibility3)
             .sizeThatFits(in: CGSize(width: 390, height: 600))
 
