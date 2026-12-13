@@ -127,4 +127,28 @@ final class LoggerTests {
         #expect(!logged.contains("SECRETKEY"))
         #expect(logged.contains(Self.bareURL))
     }
+
+    @Test func `URL userinfo credentials are redacted with or without a query`() {
+        #expect(
+            Logger.redactingURLQueries(in: "Request failed: https://rider:hunter2@api.example.com/api/where/stops.json?key=SECRETKEY")
+                == "Request failed: https://api.example.com/api/where/stops.json"
+        )
+        #expect(
+            Logger.redactingURLQueries(in: "Base URL: https://rider:hunter2@api.example.com/api/where/stops.json")
+                == "Base URL: https://api.example.com/api/where/stops.json"
+        )
+        #expect(
+            Logger.redactingURLQueries(in: "User only: HTTPS://rider@api.example.com:8443/stops")
+                == "User only: HTTPS://api.example.com:8443/stops"
+        )
+        // Emails, path `@` segments, and query-free fragments must stay untouched.
+        let preserved = [
+            "Contact transit@example.com for details",
+            "Route page https://example.com/@route/1_44",
+            "Map item at https://example.com/path#user@anchor"
+        ]
+        for message in preserved {
+            #expect(Logger.redactingURLQueries(in: message) == message)
+        }
+    }
 }
