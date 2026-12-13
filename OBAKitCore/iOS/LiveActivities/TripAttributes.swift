@@ -142,7 +142,9 @@ public struct TripAttributes: ActivityAttributes, Sendable {
         /// Push updates and stale content states may include already-departed
         /// trips; use this for display rather than `arrivals` directly.
         public func upcomingArrivals(now: Date = Date()) -> [ArrivalInfo] {
-            arrivals.filter { $0.departureDate >= now }
+            arrivals
+                .filter { $0.departureDate >= now }
+                .sorted { $0.departureTime < $1.departureTime }
         }
 
         enum CodingKeys: String, CodingKey {
