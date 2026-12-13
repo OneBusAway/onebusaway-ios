@@ -17,7 +17,16 @@ struct RouteDirectionView: View {
     let model: RouteDirectionModel
     @Environment(WatchAppHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isVisible = false
+
+    private var headerMetrics: WatchRowLayoutMetrics {
+        WatchRowLayoutMetrics(
+            screenWidth: WatchScreenMetrics.width,
+            dynamicTypeSize: dynamicTypeSize,
+            cardBadge: true
+        )
+    }
 
     /// Departures listed for the nearest stop; later ones are noise on a watch.
     private let departureLimit = 3
@@ -111,14 +120,36 @@ struct RouteDirectionView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            RouteDirectionBadge(route: model.direction.route)
-            Text(model.direction.headsign)
-                .font(.headline)
+        let metrics = headerMetrics
+        return Group {
+            if metrics.usesStackedLayout {
+                VStack(alignment: .leading, spacing: metrics.verticalSpacing) {
+                    badgeView(metrics: metrics)
+                    headsignText
+                }
+            } else {
+                HStack(spacing: metrics.horizontalSpacing) {
+                    badgeView(metrics: metrics)
+                    headsignText
+                }
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(RouteDirectionBadge.accessibilityLabel(route: model.direction.route, headsign: model.direction.headsign))
         .accessibilityAddTraits(.isHeader)
+    }
+
+    private func badgeView(metrics: WatchRowLayoutMetrics) -> some View {
+        RouteDirectionBadge(
+            route: model.direction.route,
+            size: metrics.routeBadgeSize,
+            maxScale: metrics.badgeMaxScale
+        )
+    }
+
+    private var headsignText: some View {
+        Text(model.direction.headsign)
+            .font(.headline)
     }
 
     private func stopHeader(_ stop: RouteDirectionStop) -> some View {
