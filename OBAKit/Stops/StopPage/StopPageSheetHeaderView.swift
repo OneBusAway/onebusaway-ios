@@ -27,6 +27,8 @@ nonisolated enum StopSheetHeaderMetrics {
     static let expandedBottomPadding: CGFloat = 10
     /// Between the expanded header's blocks; shared with the placeholder too.
     static let blockSpacing: CGFloat = 8
+    /// Between the stop's name and the subtitle under it; shared with the placeholder too.
+    static let titleSubtitleSpacing: CGFloat = 2
     /// The close button's fixed size, and so the floor on the collapsed header's content row.
     static let closeButtonSize: CGFloat = 30
 
@@ -135,7 +137,7 @@ struct StopPageSheetHeaderView: View {
                     // Name and stop code/direction combined into one VoiceOver element — they
                     // describe one identity and should be read as a unit rather than two
                     // separate focus stops.
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: StopSheetHeaderMetrics.titleSubtitleSpacing) {
                         Text(stop.name)
                             .font(.stopPageTitle)
                             .foregroundStyle(.primary)
@@ -494,12 +496,18 @@ struct StopPageSheetHeaderPlaceholderView: View {
 
     private var skeleton: some View {
         VStack(alignment: .leading, spacing: StopSheetHeaderMetrics.blockSpacing) {
-            skeletonLine(width: 220, height: nameLineHeight)
-            if !isCollapsed {
-                HStack(spacing: 8) {
-                    skeletonLine(width: 96, height: subtitleLineHeight)
-                    skeletonLine(width: 130, height: subtitleLineHeight)
+            // Name and subtitle are one block in the real header, closer together
+            // than the blocks are to each other.
+            VStack(alignment: .leading, spacing: StopSheetHeaderMetrics.titleSubtitleSpacing) {
+                skeletonLine(width: 220, height: nameLineHeight)
+                if !isCollapsed {
+                    HStack(spacing: 8) {
+                        skeletonLine(width: 96, height: subtitleLineHeight)
+                        skeletonLine(width: 130, height: subtitleLineHeight)
+                    }
                 }
+            }
+            if !isCollapsed {
                 HStack(spacing: 6) {
                     ForEach(0..<4, id: \.self) { _ in
                         skeletonLine(width: 34, height: subtitleLineHeight)
