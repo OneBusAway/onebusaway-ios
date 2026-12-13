@@ -70,6 +70,7 @@ RUN_LINT=true
 RUN_LOCALIZATIONS=true
 RUN_DOCC=true
 RUN_PROJECT=true
+RUN_WHITELABEL=true
 RUN_TARGETS=true
 REQUIRE_CLEAN=false
 INSTALL_HOOK=false
@@ -87,12 +88,14 @@ Options:
   --lint-only           Run only SwiftLint errors and custom rules check
   --localizations-only  Run only app and watch localization validation
   --docc-only           Run only DocC catalog integrity checks
+  --whitelabel-only     Run only white-label configuration validation
   --project-only        Run only project generation matrix validation
   --targets-only        Run only changed-target and working copy checks
   --skip-boundaries     Skip module boundary checks
   --skip-lint           Skip SwiftLint check
   --skip-localizations  Skip localization validation
   --skip-docc           Skip DocC catalog check
+  --skip-whitelabel     Skip white-label configuration validation
   --skip-project        Skip project generation check
   --require-clean       Fail if git working copy has uncommitted changes (honored in all modes)
   --install-hook        Install .git/hooks/pre-push for boundary & target checks (scans working tree)
@@ -107,6 +110,7 @@ while [[ $# -gt 0 ]]; do
       RUN_LINT=false
       RUN_LOCALIZATIONS=false
       RUN_DOCC=false
+      RUN_WHITELABEL=false
       RUN_PROJECT=false
       RUN_TARGETS=false
       shift
@@ -116,6 +120,7 @@ while [[ $# -gt 0 ]]; do
       RUN_LINT=true
       RUN_LOCALIZATIONS=false
       RUN_DOCC=false
+      RUN_WHITELABEL=false
       RUN_PROJECT=false
       RUN_TARGETS=false
       shift
@@ -125,6 +130,7 @@ while [[ $# -gt 0 ]]; do
       RUN_LINT=false
       RUN_LOCALIZATIONS=true
       RUN_DOCC=false
+      RUN_WHITELABEL=false
       RUN_PROJECT=false
       RUN_TARGETS=false
       shift
@@ -134,6 +140,17 @@ while [[ $# -gt 0 ]]; do
       RUN_LINT=false
       RUN_LOCALIZATIONS=false
       RUN_DOCC=true
+      RUN_WHITELABEL=false
+      RUN_PROJECT=false
+      RUN_TARGETS=false
+      shift
+      ;;
+    --whitelabel-only)
+      RUN_BOUNDARIES=false
+      RUN_LINT=false
+      RUN_LOCALIZATIONS=false
+      RUN_DOCC=false
+      RUN_WHITELABEL=true
       RUN_PROJECT=false
       RUN_TARGETS=false
       shift
@@ -143,6 +160,7 @@ while [[ $# -gt 0 ]]; do
       RUN_LINT=false
       RUN_LOCALIZATIONS=false
       RUN_DOCC=false
+      RUN_WHITELABEL=false
       RUN_PROJECT=true
       RUN_TARGETS=false
       shift
@@ -152,6 +170,7 @@ while [[ $# -gt 0 ]]; do
       RUN_LINT=false
       RUN_LOCALIZATIONS=false
       RUN_DOCC=false
+      RUN_WHITELABEL=false
       RUN_PROJECT=false
       RUN_TARGETS=true
       shift
@@ -170,6 +189,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --skip-docc)
       RUN_DOCC=false
+      shift
+      ;;
+    --skip-whitelabel)
+      RUN_WHITELABEL=false
       shift
       ;;
     --skip-project)
@@ -348,6 +371,19 @@ print("Verified OBAKitCore.docc and OBAKit.docc catalog structure and article li
 PYEOF
 
   log_success "DocC catalog checks passed."
+}
+
+run_whitelabel_checks() {
+  log_info "Validating white-label configurations across Apps/*..."
+
+  if [ ! -x "scripts/validate_whitelabel_config" ]; then
+    log_error "scripts/validate_whitelabel_config not found or not executable."
+    exit 1
+  fi
+
+  scripts/validate_whitelabel_config
+  scripts/validate_whitelabel_config --self-test
+  log_success "White-label configuration checks passed."
 }
 
 # Step 5: Project generation matrix validation
@@ -739,6 +775,11 @@ main() {
 
   if [ "$RUN_DOCC" = true ]; then
     run_docc_checks
+    echo ""
+  fi
+
+  if [ "$RUN_WHITELABEL" = true ]; then
+    run_whitelabel_checks
     echo ""
   fi
 
