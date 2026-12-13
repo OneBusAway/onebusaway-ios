@@ -179,3 +179,99 @@ public final class WatchBookmarkStore {
         userDefaults.removeObject(forKey: Self.quarantineMetadataKey)
     }
 }
+
+/// Evaluates watch bookmark arrival batch results to transition cleanly between
+/// fresh, stale-retained, offline, and error phases without silently wiping departures.
+public struct WatchBookmarkOfflineStateTracker: Equatable, Sendable {
+    public enum Status: Equatable, Sendable {
+        /// `updatedAt` is omitted when no fresh fetch timestamp or saved departure
+        /// timestamp exists so callers never display `now` for unrefreshed data.
+        case loaded(stale: Bool, updatedAt: Date?)
+        case offline
+        case failed
+    }
+
+    public struct Evaluation: Equatable, Sendable {
+        public let departures: [UUID: WatchBookmarkDeparture]
+        public let status: Status
+    }
+
+    private var lastGoodDepartures: [UUID: WatchBookmarkDeparture] = [:]
+    private var lastGoodAt: Date?
+    private var consecutiveTotalOfflineFailures = 0
+
+    /// Number of consecutive all-offline batches during which still-upcoming last-good
+    /// departures are retained under a stale banner before transitioning to the explicit
+    /// `.offline` screen. A default of 1 bridges single transient drops while ensuring a
+    /// persistent outage surfaces recovery instead of keeping stale data indefinitely.
+    private let maxRetainedOfflineFailures: Int
+
+    public init(maxRetainedOfflineFailures: Int = 1) {
+        self.maxRetainedOfflineFailures = maxRetainedOfflineFailures
+    }
+
+    public mutating func reset() {
+        lastGoodDepartures.removeAll()
+        lastGoodAt = nil
+        consecutiveTotalOfflineFailures = 0
+    }
+
+    public mutating func evaluate(
+        batch: WatchBookmarkDeparturesBatch,
+        now: Date = Date()
+    ) -> Evaluation {
+        // Complete live fetch with no failures and no saved fallbacks.
+        if !batch.hasAnyFailure {
+            consecutiveTotalOfflineFailures = 0
+            lastGoodDepartures = batch.departures
+            lastGoodAt = now
+            return Evaluation(departures: batch.departures, status: .loaded(stale: false, updatedAt: now))
+        }
+
+        // Total offline failure with no saved fallback arrivals.
+        if batch.allStopsFailedOffline {
+            consecutiveTotalOfflineFailures += 1
+            let retained = activeLastGoodDepartures(at: now)
+            if !retained.isEmpty, consecutiveTotalOfflineFailures <= maxRetainedOfflineFailures {
+                let timestamp = lastGoodAt ?? retained.values.compactMap(\.savedAt).min()
+                return Evaluation(
+                    departures: retained,
+                    status: .loaded(stale: true, updatedAt: timestamp)
+                )
+            }
+            return Evaluation(departures: [:], status: .offline)
+        }
+
+        // Partial failure or saved-arrivals fallback: merge fresh/fallback departures
+        // with any still-upcoming last-good departures for failed stops.
+        consecutiveTotalOfflineFailures = 0
+        var merged = batch.departures
+        for (bookmarkID, prior) in activeLastGoodDepartures(at: now) where merged[bookmarkID] == nil {
+            merged[bookmarkID] = prior
+        }
+        if !merged.isEmpty {
+            lastGoodDepartures = merged
+            let timestamp = lastGoodAt ?? merged.values.compactMap(\.savedAt).min()
+            return Evaluation(departures: merged, status: .loaded(stale: true, updatedAt: timestamp))
+        }
+
+        if batch.offlineStopCount > 0 {
+            return Evaluation(departures: [:], status: .offline)
+        }
+
+        return Evaluation(departures: [:], status: .failed)
+    }
+
+    private func activeLastGoodDepartures(at now: Date) -> [UUID: WatchBookmarkDeparture] {
+        var active = [UUID: WatchBookmarkDeparture]()
+        for (bookmarkID, departure) in lastGoodDepartures {
+            guard let date = departure.date, date > now else { continue }
+            active[bookmarkID] = WatchBookmarkDeparture(
+                arrival: departure.arrival,
+                scheduledDeparture: departure.scheduledDeparture,
+                savedAt: departure.savedAt ?? lastGoodAt
+            )
+        }
+        return active
+    }
+}

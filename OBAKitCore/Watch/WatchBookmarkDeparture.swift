@@ -35,6 +35,38 @@ public struct WatchBookmarkDeparture: Equatable, Sendable {
     }
 }
 
+/// Batch result yielded by `BookmarkArrivalsLoader.nextDepartureBatchByWatchBookmark`
+/// preserving per-stop failure and offline counts alongside resolved departures.
+public struct WatchBookmarkDeparturesBatch: Equatable, Sendable {
+    public let departures: [UUID: WatchBookmarkDeparture]
+    public let totalStopCount: Int
+    public let failedStopCount: Int
+    public let offlineStopCount: Int
+    public let firstFailureMessage: String?
+
+    public init(
+        departures: [UUID: WatchBookmarkDeparture],
+        totalStopCount: Int,
+        failedStopCount: Int,
+        offlineStopCount: Int,
+        firstFailureMessage: String? = nil
+    ) {
+        self.departures = departures
+        self.totalStopCount = totalStopCount
+        self.failedStopCount = failedStopCount
+        self.offlineStopCount = offlineStopCount
+        self.firstFailureMessage = firstFailureMessage
+    }
+
+    public var hasAnyFailure: Bool {
+        failedStopCount > 0 || departures.values.contains { $0.savedAt != nil }
+    }
+
+    public var allStopsFailedOffline: Bool {
+        totalStopCount > 0 && offlineStopCount == totalStopCount && departures.isEmpty
+    }
+}
+
 extension BookmarkArrivalsLoader {
     /// Each watch bookmark's next departure after `now`, yielded once every
     /// bookmarked stop has reported. A bookmark whose stop failed with nothing
@@ -50,13 +82,56 @@ extension BookmarkArrivalsLoader {
         using apiService: RESTAPIService,
         now: Date = Date()
     ) -> AsyncStream<[UUID: WatchBookmarkDeparture]> {
-        let requests = bookmarks.map { ($0.id, BookmarkArrivalsRequest(watchBookmark: $0)) }
         let (stream, continuation) = AsyncStream<[UUID: WatchBookmarkDeparture]>.makeStream()
+        let upstream = nextDepartureBatchByWatchBookmark(for: bookmarks, using: apiService, now: now)
+        let task = Task {
+            for await batch in upstream {
+                continuation.yield(batch.departures)
+            }
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return stream
+    }
+
+    /// Streams `WatchBookmarkDeparturesBatch` updates including offline/failure stop counts
+    /// so callers can surface explicit stale and offline states instead of empty rows.
+    public func nextDepartureBatchByWatchBookmark(
+        for bookmarks: [WatchBookmark],
+        using apiService: RESTAPIService,
+        now: Date = Date()
+    ) -> AsyncStream<WatchBookmarkDeparturesBatch> {
+        let requests = bookmarks.map { ($0.id, BookmarkArrivalsRequest(watchBookmark: $0)) }
+        let (stream, continuation) = AsyncStream<WatchBookmarkDeparturesBatch>.makeStream()
 
         let task = Task {
             var departures = [UUID: WatchBookmarkDeparture]()
             var pendingStops = Set(requests.map(\.1.stopID))
+            let totalStops = pendingStops.count
+            var failedStops = Set<StopID>()
+            var offlineStops = Set<StopID>()
+            var firstFailureMessage: String?
+
             for await (stopID, result) in arrivals(for: requests.map(\.1), using: apiService) {
+                switch result {
+                case .success:
+                    break
+                case .failure(let fallback as SavedArrivalsFallback):
+                    failedStops.insert(stopID)
+                    if Self.isOfflineError(fallback.underlyingError) {
+                        offlineStops.insert(stopID)
+                    } else if firstFailureMessage == nil {
+                        firstFailureMessage = fallback.underlyingError.localizedDescription
+                    }
+                case .failure(let error):
+                    failedStops.insert(stopID)
+                    if Self.isOfflineError(error) {
+                        offlineStops.insert(stopID)
+                    } else if firstFailureMessage == nil {
+                        firstFailureMessage = error.localizedDescription
+                    }
+                }
+
                 for (bookmarkID, request) in requests where request.stopID == stopID {
                     if let departure = Self.departure(for: request, result: result, now: now) {
                         departures[bookmarkID] = departure
@@ -64,7 +139,13 @@ extension BookmarkArrivalsLoader {
                 }
                 pendingStops.remove(stopID)
                 if pendingStops.isEmpty {
-                    continuation.yield(departures)
+                    continuation.yield(WatchBookmarkDeparturesBatch(
+                        departures: departures,
+                        totalStopCount: totalStops,
+                        failedStopCount: failedStops.count,
+                        offlineStopCount: offlineStops.count,
+                        firstFailureMessage: firstFailureMessage
+                    ))
                 }
             }
             continuation.finish()
@@ -73,6 +154,11 @@ extension BookmarkArrivalsLoader {
         continuation.onTermination = { _ in task.cancel() }
 
         return stream
+    }
+
+    private static func isOfflineError(_ error: Error) -> Bool {
+        let category = ErrorClassifier.category(for: error)
+        return category == .offline || category == .timeout
     }
 
     /// What one stop's result means for a bookmark at it: the next live

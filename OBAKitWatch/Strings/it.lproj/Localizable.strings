@@ -66,3 +66,9 @@
 
 /* The saved departures have left; the time is from the saved timetable */
 "bookmarks.offline_timetable" = "Offline, orari programmati";
+
+/* Banner title shown on watch bookmarks when showing stale cached arrivals offline */
+"bookmarks.offline_banner_title" = "Connessione non disponibile";
+
+/* Banner subtitle explaining that cached departures are shown while offline */
+"bookmarks.offline_banner_subtitle" = "Visualizzazione partenze salvate.";

@@ -66,3 +66,9 @@
 
 /* The saved departures have left; the time is from the saved timetable */
 "bookmarks.offline_timetable" = "離線，依時刻表";
+
+/* Banner title shown on watch bookmarks when showing stale cached arrivals offline */
+"bookmarks.offline_banner_title" = "無法連線";
+
+/* Banner subtitle explaining that cached departures are shown while offline */
+"bookmarks.offline_banner_subtitle" = "正在顯示已儲存的班次。";

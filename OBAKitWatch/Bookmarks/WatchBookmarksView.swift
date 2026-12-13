@@ -47,8 +47,28 @@ public struct WatchBookmarksView: View {
                 text: Strings.noTransitRegion,
                 systemImage: "map"
             )
-        case .loaded(let sections):
+        case .offline:
+            MessageView(
+                text: Strings.offlineTitle,
+                secondaryText: Strings.offlineSummary,
+                systemImage: "wifi.slash",
+                actionTitle: Strings.retry,
+                action: { model.retry() }
+            )
+        case .failed(let message):
+            MessageView(
+                text: message,
+                systemImage: "exclamationmark.triangle",
+                actionTitle: Strings.retry,
+                action: { model.retry() }
+            )
+        case .loaded(let sections, let stale):
             List {
+                if stale {
+                    Section {
+                        offlineRecoveryBanner
+                    }
+                }
                 ForEach(sections) { section in
                     if section.title.isEmpty {
                         ForEach(section.bookmarks) { bookmarkArrival in
@@ -66,8 +86,41 @@ public struct WatchBookmarksView: View {
                         }
                     }
                 }
+                if let lastUpdatedAt = model.lastUpdatedAt {
+                    Section {
+                        EmptyView()
+                    } footer: {
+                        Text(String(
+                            format: OBALoc("arrivals.updated_at_fmt", value: "Updated at %@", comment: "%@ is a short time, e.g. 3:42 PM"),
+                            host.formatters.timeFormatter.string(from: lastUpdatedAt)
+                        ))
+                        .font(.caption2)
+                        .foregroundStyle(stale ? .orange : .secondary)
+                    }
+                }
             }
         }
+    }
+
+    private var offlineRecoveryBanner: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "wifi.slash")
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
+                Text(OBALoc("bookmarks.offline_banner_title", value: "Connection unavailable", comment: "Banner title shown on watch bookmarks when showing stale cached arrivals offline"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.orange)
+            }
+            Text(OBALoc("bookmarks.offline_banner_subtitle", value: "Showing saved departures.", comment: "Banner subtitle explaining that cached departures are shown while offline"))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Button(Strings.retry) {
+                model.retry()
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(.vertical, 2)
     }
 }
 
