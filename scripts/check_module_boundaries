@@ -765,6 +765,14 @@ def scan_tree(root_dir: Path, verbose: bool = False) -> List[Violation]:
 # Self-Test Suite & Fixture Validation
 # ============================================================================
 
+def _configure_stdio() -> None:
+    """Configure UTF-8 stdio with replacement fallback for non-UTF-8 consoles (e.g. cp1252)."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def run_self_tests(repo_root: Path) -> bool:
     """
     Validates checker accuracy:
@@ -772,6 +780,8 @@ def run_self_tests(repo_root: Path) -> bool:
       2. Asserts actionable failure on synthetic intentional violating fixtures.
     """
     import tempfile
+
+    _configure_stdio()
 
     print("==> Running self-test: validating current repository tree...")
     current_violations = scan_tree(repo_root, verbose=True)
@@ -1192,6 +1202,7 @@ def find_repo_root(start_dir: Optional[Path] = None) -> Optional[Path]:
 
 
 def main() -> None:
+    _configure_stdio()
     parser = argparse.ArgumentParser(
         description="Enforce architectural module boundaries across OBAKit frameworks and targets."
     )
