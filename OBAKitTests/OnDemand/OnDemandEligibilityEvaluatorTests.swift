@@ -62,38 +62,38 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
     // MARK: - evaluateService Tests
 
     @Test func `Evaluate service with missing timezone returns unavailable`() throws {
-        let service = try charlevoix("CC_CC1")
-        let reason = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: nil, now: now)
+        let service = try self.charlevoix("CC_CC1")
+        let reason = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: nil, now: self.now)
 
         #expect(reason == .unavailable(.missingTimeZone))
     }
 
     @Test func `Evaluate service with certification required returns unavailable`() throws {
-        let service = try charlevoix("CC_CC1") { json in
+        let service = try self.charlevoix("CC_CC1") { json in
             var body = json["data"] as! [String: Any]
             var list = body["list"] as! [[String: Any]]
             list[0]["eligibility"] = ["requirement": "certificationRequired", "infoUrl": NSNull()]
             body["list"] = list
             json["data"] = body
         }
-        let reason = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: detroit, now: now)
+        let reason = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: self.detroit, now: self.now)
 
         #expect(reason == .unavailable(.certificationRequired))
     }
 
     @Test func `Evaluate service with empty rules returns unavailable`() throws {
-        let service = try charlevoix("CC_CC1") { json in
-            rewriteRules(&json) { rule in
+        let service = try self.charlevoix("CC_CC1") { json in
+            self.rewriteRules(&json) { rule in
                 rule["rules"] = []
             }
         }
-        let reason = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: detroit, now: now)
+        let reason = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: self.detroit, now: self.now)
 
         #expect(reason == .unavailable(.noRules))
     }
 
     @Test func `Evaluate service with no usable calendar returns serviceEnded`() throws {
-        let service = try charlevoix("CC_CC1") { json in
+        let service = try self.charlevoix("CC_CC1") { json in
             // Remove all calendars to make them unusable
             var body = json["data"] as! [String: Any]
             var references = body["references"] as! [String: Any]
@@ -101,34 +101,34 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
             body["references"] = references
             json["data"] = body
         }
-        let reason = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: detroit, now: now)
+        let reason = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: self.detroit, now: self.now)
 
         #expect(reason == .unavailable(.serviceEnded))
     }
 
     @Test func `Evaluate service with inactive date returns noServiceOnDate`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let sunday = ServiceDate("2026-03-15")! // Sunday
-        let reason = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: detroit, travelDate: sunday, now: now)
+        let reason = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: self.detroit, travelDate: sunday, now: self.now)
 
         #expect(reason == .unavailable(.noServiceOnDate(sunday)))
     }
 
     @Test func `Evaluate service with date after calendar end returns serviceEnded`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let expired = ServiceDate("2030-01-01")!
-        let reason = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: detroit, travelDate: expired, now: now)
+        let reason = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: self.detroit, travelDate: expired, now: self.now)
 
         #expect(reason == .unavailable(.serviceEnded))
     }
 
     @Test func `Evaluate service with eligible rules returns eligible with earliest cutoff`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let travelDate = ServiceDate("2026-03-10")!
-        let eligibleNow = instant("2026-03-10T16:00:00Z")
-        let expectedCutoff = instant("2026-03-10T19:10:00Z")
+        let eligibleNow = self.instant("2026-03-10T16:00:00Z")
+        let expectedCutoff = self.instant("2026-03-10T19:10:00Z")
 
-        let reason = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: detroit, travelDate: travelDate, now: eligibleNow)
+        let reason = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: self.detroit, travelDate: travelDate, now: eligibleNow)
 
         if case .eligible(let cutoff) = reason {
             #expect(cutoff == expectedCutoff)
@@ -140,36 +140,36 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
     // MARK: - evaluateRules Tests
 
     @Test func `Evaluate rules subset with missing timezone returns unavailable`() throws {
-        let service = try charlevoix("CC_CC1")
-        let reason = OnDemandEligibilityEvaluator.evaluateRules(service.rules, in: service, timeZone: nil, now: now)
+        let service = try self.charlevoix("CC_CC1")
+        let reason = OnDemandEligibilityEvaluator.evaluateRules(service.rules, in: service, timeZone: nil, now: self.now)
 
         #expect(reason == .unavailable(.missingTimeZone))
     }
 
     @Test func `Evaluate rules subset with certification returns unavailable`() throws {
-        let service = try charlevoix("CC_CC1") { json in
+        let service = try self.charlevoix("CC_CC1") { json in
             var body = json["data"] as! [String: Any]
             var list = body["list"] as! [[String: Any]]
             list[0]["eligibility"] = ["requirement": "certificationRequired", "infoUrl": NSNull()]
             body["list"] = list
             json["data"] = body
         }
-        let reason = OnDemandEligibilityEvaluator.evaluateRules(service.rules, in: service, timeZone: detroit, now: now)
+        let reason = OnDemandEligibilityEvaluator.evaluateRules(service.rules, in: service, timeZone: self.detroit, now: self.now)
 
         #expect(reason == .unavailable(.certificationRequired))
     }
 
     @Test func `Evaluate rules subset with empty rules returns unavailable`() throws {
-        let service = try charlevoix("CC_CC1")
-        let reason = OnDemandEligibilityEvaluator.evaluateRules([], in: service, timeZone: detroit, now: now)
+        let service = try self.charlevoix("CC_CC1")
+        let reason = OnDemandEligibilityEvaluator.evaluateRules([], in: service, timeZone: self.detroit, now: self.now)
 
         #expect(reason == .unavailable(.noRules))
     }
 
     @Test func `Evaluate rules subset filters to active rules on travel date`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let travelDate = ServiceDate("2026-03-15")! // Sunday - weekday rules inactive
-        let reason = OnDemandEligibilityEvaluator.evaluateRules(service.rules, in: service, timeZone: detroit, travelDate: travelDate, now: now)
+        let reason = OnDemandEligibilityEvaluator.evaluateRules(service.rules, in: service, timeZone: self.detroit, travelDate: travelDate, now: self.now)
 
         #expect(reason == .unavailable(.noServiceOnDate(travelDate)))
     }
@@ -177,47 +177,47 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
     // MARK: - evaluateTrip (with OnDemandServiceMatch) Tests
 
     @Test func `Evaluate trip with both endpoints missing returns missingEndpoint both`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let reason = OnDemandEligibilityEvaluator.evaluateTrip(
             service: service,
             originMatch: nil,
             destinationMatch: nil,
-            now: now
+            now: self.now
         )
 
         #expect(reason == .missingEndpoint(.both))
     }
 
     @Test func `Evaluate trip with origin missing returns missingEndpoint origin`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let destMatch = OnDemandServiceMatch(service: service, availability: .unknown)
 
         let reason = OnDemandEligibilityEvaluator.evaluateTrip(
             service: service,
             originMatch: nil,
             destinationMatch: destMatch,
-            now: now
+            now: self.now
         )
 
         #expect(reason == .missingEndpoint(.origin))
     }
 
     @Test func `Evaluate trip with destination missing returns missingEndpoint destination`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let originMatch = OnDemandServiceMatch(service: service, availability: .unknown)
 
         let reason = OnDemandEligibilityEvaluator.evaluateTrip(
             service: service,
             originMatch: originMatch,
             destinationMatch: nil,
-            now: now
+            now: self.now
         )
 
         #expect(reason == .missingEndpoint(.destination))
     }
 
     @Test func `Evaluate trip with origin outside returns outsideZone originOutside`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let originMatch = OnDemandServiceMatch(service: service, matchReason: .areaNearby, distanceToArea: 1000.0, nearestPointOnBoundary: nil, availability: .unknown)
         let destMatch = OnDemandServiceMatch(service: service, matchReason: .areaContainsPoint, distanceToArea: 0.0, nearestPointOnBoundary: nil, availability: .unknown)
 
@@ -225,14 +225,14 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
             service: service,
             originMatch: originMatch,
             destinationMatch: destMatch,
-            now: now
+            now: self.now
         )
 
         #expect(reason == .outsideZone(.originOutside))
     }
 
     @Test func `Evaluate trip with destination outside returns outsideZone destinationOutside`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let originMatch = OnDemandServiceMatch(service: service, matchReason: .areaContainsPoint, distanceToArea: 0.0, nearestPointOnBoundary: nil, availability: .unknown)
         let destMatch = OnDemandServiceMatch(service: service, matchReason: .areaNearby, distanceToArea: 1000.0, nearestPointOnBoundary: nil, availability: .unknown)
 
@@ -240,20 +240,20 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
             service: service,
             originMatch: originMatch,
             destinationMatch: destMatch,
-            now: now
+            now: self.now
         )
 
         #expect(reason == .outsideZone(.destinationOutside))
     }
 
     @Test func `Evaluate trip with no connecting rules returns outsideZone disconnected`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let originMatch = OnDemandServiceMatch(service: service, matchReason: .areaContainsPoint, distanceToArea: 0.0, nearestPointOnBoundary: nil, availability: .unknown)
         let destMatch = OnDemandServiceMatch(service: service, matchReason: .areaContainsPoint, distanceToArea: 0.0, nearestPointOnBoundary: nil, availability: .unknown)
 
         // Create a service with rules that don't connect these areas
-        let disconnectedService = try charlevoix("CC_CC1") { json in
-            rewriteRules(&json) { rule in
+        let disconnectedService = try self.charlevoix("CC_CC1") { json in
+            self.rewriteRules(&json) { rule in
                 rule["fromIds"] = ["other_area"]
                 rule["toIds"] = ["another_area"]
             }
@@ -262,7 +262,7 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
             service: disconnectedService,
             originMatch: originMatch,
             destinationMatch: destMatch,
-            now: now
+            now: self.now
         )
 
         #expect(reason == .outsideZone(.disconnected))
@@ -270,7 +270,7 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
 
     @Test func `Evaluate trip delegates to evaluateRules for connecting rules`() throws {
         // Set up service with area distances so endpoint IDs can be matched
-        let service = try charlevoix("CC_CC1") { json in
+        let service = try self.charlevoix("CC_CC1") { json in
             var body = json["data"] as! [String: Any]
             var references = body["references"] as! [String: Any]
             var areas = references["serviceAreas"] as! [[String: Any]]
@@ -289,7 +289,7 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
         let destMatch = OnDemandServiceMatch(service: service, matchReason: .areaContainsPoint, distanceToArea: 0.0, nearestPointOnBoundary: nil, availability: .unknown)
 
         let travelDate = ServiceDate("2026-03-10")!
-        let eligibleNow = instant("2026-03-10T16:00:00Z")
+        let eligibleNow = self.instant("2026-03-10T16:00:00Z")
 
         let reason = OnDemandEligibilityEvaluator.evaluateTrip(
             service: service,
@@ -300,7 +300,7 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
         )
 
         if case .eligible(let cutoff) = reason {
-            #expect(cutoff == instant("2026-03-10T19:10:00Z"))
+            #expect(cutoff == self.instant("2026-03-10T19:10:00Z"))
         } else {
             Issue.record("Expected .eligible, got \(reason)")
         }
@@ -309,21 +309,21 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
     // MARK: - evaluateTrip (with coordinates) Tests
 
     @Test func `Evaluate trip with coordinates missing both returns missingEndpoint both`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let reason = OnDemandEligibilityEvaluator.evaluateTrip(
             service: service,
             originCoordinate: nil,
             destinationCoordinate: nil,
             originInside: nil,
             destinationInside: nil,
-            now: now
+            now: self.now
         )
 
         #expect(reason == .missingEndpoint(.both))
     }
 
     @Test func `Evaluate trip with origin coordinate missing returns missingEndpoint origin`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let destCoord = CLLocationCoordinate2D(latitude: 45.4, longitude: -85.1)
 
         let reason = OnDemandEligibilityEvaluator.evaluateTrip(
@@ -332,14 +332,14 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
             destinationCoordinate: destCoord,
             originInside: nil,
             destinationInside: true,
-            now: now
+            now: self.now
         )
 
         #expect(reason == .missingEndpoint(.origin))
     }
 
     @Test func `Evaluate trip with destination coordinate missing returns missingEndpoint destination`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let originCoord = CLLocationCoordinate2D(latitude: 45.3, longitude: -85.2)
 
         let reason = OnDemandEligibilityEvaluator.evaluateTrip(
@@ -348,14 +348,14 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
             destinationCoordinate: nil,
             originInside: true,
             destinationInside: nil,
-            now: now
+            now: self.now
         )
 
         #expect(reason == .missingEndpoint(.destination))
     }
 
     @Test func `Evaluate trip with originInside false returns outsideZone originOutside`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let originCoord = CLLocationCoordinate2D(latitude: 45.3, longitude: -85.2)
         let destCoord = CLLocationCoordinate2D(latitude: 45.4, longitude: -85.1)
 
@@ -365,14 +365,14 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
             destinationCoordinate: destCoord,
             originInside: false,
             destinationInside: true,
-            now: now
+            now: self.now
         )
 
         #expect(reason == .outsideZone(.originOutside))
     }
 
     @Test func `Evaluate trip with destinationInside false returns outsideZone destinationOutside`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let originCoord = CLLocationCoordinate2D(latitude: 45.3, longitude: -85.2)
         let destCoord = CLLocationCoordinate2D(latitude: 45.4, longitude: -85.1)
 
@@ -382,14 +382,14 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
             destinationCoordinate: destCoord,
             originInside: true,
             destinationInside: false,
-            now: now
+            now: self.now
         )
 
         #expect(reason == .outsideZone(.destinationOutside))
     }
 
     @Test func `Evaluate trip with connectsZones false returns outsideZone disconnected`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let originCoord = CLLocationCoordinate2D(latitude: 45.3, longitude: -85.2)
         let destCoord = CLLocationCoordinate2D(latitude: 45.4, longitude: -85.1)
 
@@ -400,18 +400,18 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
             originInside: true,
             destinationInside: true,
             connectsZones: false,
-            now: now
+            now: self.now
         )
 
         #expect(reason == .outsideZone(.disconnected))
     }
 
     @Test func `Evaluate trip with valid coordinates delegates to evaluateService`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let originCoord = CLLocationCoordinate2D(latitude: 45.3, longitude: -85.2)
         let destCoord = CLLocationCoordinate2D(latitude: 45.4, longitude: -85.1)
         let travelDate = ServiceDate("2026-03-10")!
-        let eligibleNow = instant("2026-03-10T16:00:00Z")
+        let eligibleNow = self.instant("2026-03-10T16:00:00Z")
 
         let reason = OnDemandEligibilityEvaluator.evaluateTrip(
             service: service,
@@ -425,7 +425,7 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
         )
 
         if case .eligible(let cutoff) = reason {
-            #expect(cutoff == instant("2026-03-10T19:10:00Z"))
+            #expect(cutoff == self.instant("2026-03-10T19:10:00Z"))
         } else {
             Issue.record("Expected .eligible, got \(reason)")
         }
@@ -434,36 +434,36 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
     // MARK: - evaluatePoint Tests
 
     @Test func `Evaluate point with missing coordinate returns missingEndpoint origin`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let reason = OnDemandEligibilityEvaluator.evaluatePoint(
             service: service,
             coordinate: nil,
             isInside: nil,
-            now: now
+            now: self.now
         )
 
         #expect(reason == .missingEndpoint(.origin))
     }
 
     @Test func `Evaluate point with isInside false returns outsideZone pointOutside`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let coord = CLLocationCoordinate2D(latitude: 45.3, longitude: -85.2)
 
         let reason = OnDemandEligibilityEvaluator.evaluatePoint(
             service: service,
             coordinate: coord,
             isInside: false,
-            now: now
+            now: self.now
         )
 
         #expect(reason == .outsideZone(.pointOutside))
     }
 
     @Test func `Evaluate point with valid coordinate delegates to evaluateService`() throws {
-        let service = try charlevoix("CC_CC1")
+        let service = try self.charlevoix("CC_CC1")
         let coord = CLLocationCoordinate2D(latitude: 45.3, longitude: -85.2)
         let travelDate = ServiceDate("2026-03-10")!
-        let eligibleNow = instant("2026-03-10T16:00:00Z")
+        let eligibleNow = self.instant("2026-03-10T16:00:00Z")
 
         let reason = OnDemandEligibilityEvaluator.evaluatePoint(
             service: service,
@@ -474,7 +474,7 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
         )
 
         if case .eligible(let cutoff) = reason {
-            #expect(cutoff == instant("2026-03-10T19:10:00Z"))
+            #expect(cutoff == self.instant("2026-03-10T19:10:00Z"))
         } else {
             Issue.record("Expected .eligible, got \(reason)")
         }

@@ -90,34 +90,34 @@ final class OnDemandBookingResolutionTests: OBATestCase {
     // MARK: - resolve() Tests
 
     @Test func `Resolve with empty rules returns unknown`() throws {
-        let service = try charlevoix("CC_CC1") { json in
-            rewriteRules(&json) { rule in
+        let service = try self.charlevoix("CC_CC1") { json in
+            self.rewriteRules(&json) { rule in
                 // Empty the rules array
                 rule["rules"] = []
             }
         }
-        let evaluator = BookingDeadlineEvaluator(timeZone: detroit, calendars: service.calendars)
-        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: now)
+        let evaluator = BookingDeadlineEvaluator(timeZone: self.detroit, calendars: service.calendars)
+        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: self.now)
 
         #expect(outcome.resolution == .unknown)
         #expect(outcome.nextChangeInstant == nil)
     }
 
     @Test func `Resolve with unresolved booking rule returns unknown`() throws {
-        let service = try charlevoix("CC_CC1") { json in
-            rewriteRules(&json) { rule in
+        let service = try self.charlevoix("CC_CC1") { json in
+            self.rewriteRules(&json) { rule in
                 rule["pickupBookingRuleId"] = "nonexistent_rule"
             }
         }
-        let evaluator = BookingDeadlineEvaluator(timeZone: detroit, calendars: service.calendars)
-        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: now)
+        let evaluator = BookingDeadlineEvaluator(timeZone: self.detroit, calendars: service.calendars)
+        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: self.now)
 
         #expect(outcome.resolution == .unknown)
         #expect(outcome.nextChangeInstant == nil)
     }
 
     @Test func `Resolve with rule with no usable calendar returns closed`() throws {
-        let service = try charlevoix("CC_CC1") { json in
+        let service = try self.charlevoix("CC_CC1") { json in
             // Remove all calendars to make them unusable
             var body = json["data"] as! [String: Any]
             var references = body["references"] as! [String: Any]
@@ -125,52 +125,52 @@ final class OnDemandBookingResolutionTests: OBATestCase {
             body["references"] = references
             json["data"] = body
         }
-        let evaluator = BookingDeadlineEvaluator(timeZone: detroit, calendars: service.calendars)
-        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: now)
+        let evaluator = BookingDeadlineEvaluator(timeZone: self.detroit, calendars: service.calendars)
+        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: self.now)
 
         #expect(outcome.resolution == .closed)
         #expect(outcome.nextChangeInstant == nil)
     }
 
     @Test func `Resolve with real-time rule (no booking rule) returns noNoticeRequired`() throws {
-        let service = try charlevoix("CC_CC1") { json in
-            rewriteRules(&json) { rule in
+        let service = try self.charlevoix("CC_CC1") { json in
+            self.rewriteRules(&json) { rule in
                 rule["pickupBookingRuleId"] = NSNull()
             }
         }
-        let evaluator = BookingDeadlineEvaluator(timeZone: detroit, calendars: service.calendars)
-        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: now)
+        let evaluator = BookingDeadlineEvaluator(timeZone: self.detroit, calendars: service.calendars)
+        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: self.now)
 
         #expect(outcome.resolution == .noNoticeRequired)
     }
 
     @Test func `Resolve with advance booking rule returns bookBy with earliest cutoff`() throws {
-        let service = try charlevoix("CC_CC1")
-        let evaluator = BookingDeadlineEvaluator(timeZone: detroit, calendars: service.calendars)
-        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: now)
+        let service = try self.charlevoix("CC_CC1")
+        let evaluator = BookingDeadlineEvaluator(timeZone: self.detroit, calendars: service.calendars)
+        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: self.now)
 
         if case .bookBy(let cutoff, let travelDate) = outcome.resolution {
             #expect(travelDate == ServiceDate("2026-03-10")!)
-            #expect(cutoff == instant("2026-03-10T19:10:00Z"))
+            #expect(cutoff == self.instant("2026-03-10T19:10:00Z"))
         } else {
             Issue.record("Expected .bookBy, got \(outcome.resolution)")
         }
 
         // nextChangeInstant should be the earliest cutoff
-        #expect(outcome.nextChangeInstant == instant("2026-03-10T19:10:00Z"))
+        #expect(outcome.nextChangeInstant == self.instant("2026-03-10T19:10:00Z"))
     }
 
     @Test func `Resolve with same-day booking rule returns bookBy for prior day cutoff`() throws {
-        let service = try alexandria()
-        let evaluator = BookingDeadlineEvaluator(timeZone: losAngeles, calendars: service.calendars)
-        let now = instant("2026-03-14T12:00:00Z") // Saturday
+        let service = try self.alexandria()
+        let evaluator = BookingDeadlineEvaluator(timeZone: self.losAngeles, calendars: service.calendars)
+        let now = self.instant("2026-03-14T12:00:00Z") // Saturday
 
         let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: now)
 
         if case .bookBy(let cutoff, let travelDate) = outcome.resolution {
             // Alexandria advance booking: cutoff is previous day at 17:00
             #expect(travelDate == ServiceDate("2026-03-15")!) // Sunday
-            #expect(cutoff == instant("2026-03-14T16:00:00Z")) // Saturday 09:00 PDT = 16:00 UTC
+            #expect(cutoff == self.instant("2026-03-14T16:00:00Z")) // Saturday 09:00 PDT = 16:00 UTC
         } else {
             Issue.record("Expected .bookBy, got \(outcome.resolution)")
         }
@@ -178,7 +178,7 @@ final class OnDemandBookingResolutionTests: OBATestCase {
 
     @Test func `Resolve with future opening returns opensAt`() throws {
         // Create a service where booking hasn't opened yet for the first available date
-        let service = try alexandria { json in
+        let service = try self.alexandria { json in
             // Use a same-day booking rule with priorNoticeStartDay = 1
             // But make it so the booking for tomorrow hasn't opened yet
             // We need to set the rule to same-day with notice
@@ -193,14 +193,14 @@ final class OnDemandBookingResolutionTests: OBATestCase {
             body["references"] = references
             json["data"] = body
         }
-        let evaluator = BookingDeadlineEvaluator(timeZone: losAngeles, calendars: service.calendars)
-        let now = instant("2026-03-14T12:00:00Z") // Saturday
+        let evaluator = BookingDeadlineEvaluator(timeZone: self.losAngeles, calendars: service.calendars)
+        let now = self.instant("2026-03-14T12:00:00Z") // Saturday
 
         let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: now)
 
         if case .opensAt(let openInstant) = outcome.resolution {
             // Booking opens 1 day before at 09:00 PDT = 16:00 UTC
-            let expectedOpen = instant("2026-03-14T16:00:00Z") // Saturday 09:00 PDT
+            let expectedOpen = self.instant("2026-03-14T16:00:00Z") // Saturday 09:00 PDT
             #expect(openInstant == expectedOpen)
         } else {
             Issue.record("Expected .opensAt, got \(outcome.resolution)")
@@ -211,7 +211,7 @@ final class OnDemandBookingResolutionTests: OBATestCase {
 
     @Test func `Resolve with calendar ending today returns closed after cutoff`() throws {
         // Limit calendar to only today (March 10) and test after its cutoff
-        let service = try charlevoix("CC_CC1") { json in
+        let service = try self.charlevoix("CC_CC1") { json in
             var body = json["data"] as! [String: Any]
             var references = body["references"] as! [String: Any]
             var calendars = references["calendars"] as! [[String: Any]]
@@ -224,8 +224,8 @@ final class OnDemandBookingResolutionTests: OBATestCase {
             body["references"] = references
             json["data"] = body
         }
-        let evaluator = BookingDeadlineEvaluator(timeZone: detroit, calendars: service.calendars)
-        let lateNow = instant("2026-03-10T20:00:00Z") // After cutoff of 19:10 UTC
+        let evaluator = BookingDeadlineEvaluator(timeZone: self.detroit, calendars: service.calendars)
+        let lateNow = self.instant("2026-03-10T20:00:00Z") // After cutoff of 19:10 UTC
 
         let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: lateNow)
 
@@ -234,39 +234,39 @@ final class OnDemandBookingResolutionTests: OBATestCase {
     }
 
     @Test func `Resolve nextChangeInstant includes earliest boundary`() throws {
-        let service = try charlevoix("CC_CC1")
-        let evaluator = BookingDeadlineEvaluator(timeZone: detroit, calendars: service.calendars)
-        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: now)
+        let service = try self.charlevoix("CC_CC1")
+        let evaluator = BookingDeadlineEvaluator(timeZone: self.detroit, calendars: service.calendars)
+        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: self.now)
 
         // nextChangeInstant should be the earliest cutoff or opening after now
         #expect(outcome.nextChangeInstant != nil)
-        #expect(outcome.nextChangeInstant! > now)
+        #expect(outcome.nextChangeInstant! > self.now)
     }
 
     // MARK: - Multiple Rules Tests
 
     @Test func `Resolve with multiple rules picks earliest bookable candidate`() throws {
-        let service = try charlevoix("CC_CC1") { json in
-            rewriteRules(&json) { rule in
+        let service = try self.charlevoix("CC_CC1") { json in
+            self.rewriteRules(&json) { rule in
                 // Keep the existing advance booking rule
                 // The fixture already has CC_advance_booking (booking type 2, same-day 90 min notice)
             }
         }
-        let evaluator = BookingDeadlineEvaluator(timeZone: detroit, calendars: service.calendars)
-        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: now)
+        let evaluator = BookingDeadlineEvaluator(timeZone: self.detroit, calendars: service.calendars)
+        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: self.now)
 
         // Should pick the earliest bookable date
         if case .bookBy(let cutoff, let travelDate) = outcome.resolution {
             #expect(travelDate == ServiceDate("2026-03-10")!)
-            #expect(cutoff == instant("2026-03-10T19:10:00Z"))
+            #expect(cutoff == self.instant("2026-03-10T19:10:00Z"))
         } else {
             Issue.record("Expected .bookBy, got \(outcome.resolution)")
         }
     }
 
     @Test func `Resolve with one rule unresolved and one valid returns bookable from valid rule`() throws {
-        let service = try charlevoix("CC_CC1") { json in
-            rewriteRules(&json) { rule in
+        let service = try self.charlevoix("CC_CC1") { json in
+            self.rewriteRules(&json) { rule in
                 // First rule has unresolved booking rule
                 // We need to duplicate rules - but the fixture only has one rule
                 // So this test is not directly testable with single rule fixture
@@ -274,20 +274,21 @@ final class OnDemandBookingResolutionTests: OBATestCase {
             }
         }
         // With single rule, unresolved -> unknown
-        let evaluator = BookingDeadlineEvaluator(timeZone: detroit, calendars: service.calendars)
-        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: now)
+        let evaluator = BookingDeadlineEvaluator(timeZone: self.detroit, calendars: service.calendars)
+        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: self.now)
 
         // Just verify it doesn't crash
-        #expect([.bookBy, .noNoticeRequired, .opensAt, .closed, .unknown].contains(outcome.resolution))
+        let resolution = outcome.resolution
+        #expect(resolution == .bookBy || resolution == .noNoticeRequired || resolution == .opensAt || resolution == .closed || resolution == .unknown)
     }
 
     @Test func `Resolve with yesterday's window still running checks yesterday first`() throws {
         // Service running past midnight into today
-        let service = try charlevoix("CC_CC1")
-        let evaluator = BookingDeadlineEvaluator(timeZone: detroit, calendars: service.calendars)
+        let service = try self.charlevoix("CC_CC1")
+        let evaluator = BookingDeadlineEvaluator(timeZone: self.detroit, calendars: service.calendars)
 
         // Now is early morning after midnight, yesterday's window might still be running
-        let earlyMorning = instant("2026-03-11T05:00:00Z") // 1:00 AM EDT March 11
+        let earlyMorning = self.instant("2026-03-11T05:00:00Z") // 1:00 AM EDT March 11
         let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: earlyMorning)
 
         // Should still find yesterday's date bookable if window hasn't ended
@@ -305,20 +306,20 @@ final class OnDemandBookingResolutionTests: OBATestCase {
         // The fixture has one rule with advance booking (CC_advance_booking)
         // To test real-time + advance, we'd need two rules
         // This test verifies the advance rule works
-        let service = try charlevoix("CC_CC1")
-        let evaluator = BookingDeadlineEvaluator(timeZone: detroit, calendars: service.calendars)
-        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: now)
+        let service = try self.charlevoix("CC_CC1")
+        let evaluator = BookingDeadlineEvaluator(timeZone: self.detroit, calendars: service.calendars)
+        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: self.now)
 
         if case .bookBy(let cutoff, let travelDate) = outcome.resolution {
             #expect(travelDate == ServiceDate("2026-03-10")!)
-            #expect(cutoff == instant("2026-03-10T19:10:00Z"))
+            #expect(cutoff == self.instant("2026-03-10T19:10:00Z"))
         } else {
             Issue.record("Expected .bookBy from advance rule, got \(outcome.resolution)")
         }
     }
 
     @Test func `Resolve outcome nextChangeInstant considers cutoffs and opensAt`() throws {
-        let service = try alexandria { json in
+        let service = try self.alexandria { json in
             var body = json["data"] as! [String: Any]
             var references = body["references"] as! [String: Any]
             references["bookingRules"] = (references["bookingRules"] as! [[String: Any]]).map { rule in
@@ -330,8 +331,8 @@ final class OnDemandBookingResolutionTests: OBATestCase {
             body["references"] = references
             json["data"] = body
         }
-        let evaluator = BookingDeadlineEvaluator(timeZone: losAngeles, calendars: service.calendars)
-        let now = instant("2026-03-14T12:00:00Z") // Saturday
+        let evaluator = BookingDeadlineEvaluator(timeZone: self.losAngeles, calendars: service.calendars)
+        let now = self.instant("2026-03-14T12:00:00Z") // Saturday
 
         let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: now)
 
