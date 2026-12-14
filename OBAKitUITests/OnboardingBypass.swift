@@ -10,10 +10,9 @@
 import Foundation
 import XCTest
 
-/// Configures launch arguments and UserDefaults (both standard and active App Group
-/// suites) so UI tests launch past onboarding directly onto the main map UI across
-/// clean and existing simulator instances and across white-label targets
-/// (OneBusAway and KiedyBus).
+/// Configures launch arguments and environment overrides so UI tests launch past
+/// onboarding directly onto the main map UI across clean and existing simulator
+/// states and across white-label targets (OneBusAway and KiedyBus).
 ///
 /// Injecting the current region is not enough. `OnboardingStepStore.backfillIfNeeded`
 /// only marks `.welcome`, `.location`, `.region` and `.done` as seen, deliberately
@@ -22,16 +21,17 @@ import XCTest
 /// fresh simulator, so the app launches into "Stay ahead of disruptions" and no test
 /// that waits on the main UI can ever pass.
 ///
-/// Writing the seen-version store directly through both `UserDefaults` suites and the
-/// `NSArgumentDomain` makes every registry step seen, so the computed flow is empty.
-/// The keys mirror `OnboardingStepID`'s raw values; a UI test bundle cannot import
-/// OBAKit's internals, so adding a step to the registry means adding it here too.
+/// Because XCUITest code runs in a separate runner process without access to the app's
+/// App Group container, `OnboardingBypass` injects the region, seen-step dictionary,
+/// and UI experience flags via launch arguments (`NSArgumentDomain`). `UserDefaults`
+/// resolves `NSArgumentDomain` ahead of persisted App Group suite values, overriding any
+/// existing simulator state. The keys mirror `OnboardingStepID`'s raw values; a UI test
+/// bundle cannot import OBAKit's internals, so adding a step to the registry means
+/// adding it here too.
 /// `nonisolated` so the `nonisolated` XCTestCase subclasses can read it: the target
 /// defaults to main-actor isolation, which would otherwise make these properties
 /// unreachable from `setUpWithError()`.
 nonisolated enum OnboardingBypass {
-
-    private final class BundleToken {}
 
     static let defaultRegionID = 1
     static let currentRegionIdentifierKey = "OBACurrentRegionIdentifierUserDefaultsKey"
@@ -39,24 +39,8 @@ nonisolated enum OnboardingBypass {
     static let seenStepVersionsKey = "OBAOnboardingSeenStepVersions"
     static let useMapPanelExperienceKey = "OBAUseMapPanelExperience"
 
-    /// Known white-label App Group suites so repeated UI runs prime any host suite
-    /// even when the UI test runner derives a target bundle ID dynamically.
-    static let knownAppGroupIdentifiers: [String] = [
-        "group.org.onebusaway.iphone",
-        "group.pl.kiedybus.iphone"
-    ]
-
     /// Keep in sync with `OnboardingStepID`. `.migration` is omitted on purpose: it
     /// does not track seen state and is only eligible when there is data to migrate.
-    static let seenStepVersionsDictionary: [String: Int] = [
-        "welcome": 1,
-        "location": 1,
-        "region": 1,
-        "notifications": 1,
-        "mapPanelIntro": 1,
-        "done": 1
-    ]
-
     static let seenStepVersions = """
         <dict>\
         <key>welcome</key><integer>1</integer>\
@@ -96,58 +80,8 @@ nonisolated enum OnboardingBypass {
         return args
     }
 
-    /// Resolves the active App Group identifier from the running test bundle
-    /// (supporting OneBusAway, KiedyBus, and custom white-label forks), falling
-    /// back to known white-label suites.
-    static func resolvedAppGroupIdentifiers(
-        bundle: Bundle = Bundle(for: BundleToken.self),
-        extraSuites: [String] = []
-    ) -> [String] {
-        var suites: [String] = []
-
-        if let config = bundle.object(forInfoDictionaryKey: "OBAKitConfig") as? [String: Any],
-           let explicitGroup = config["AppGroup"] as? String,
-           !explicitGroup.isEmpty {
-            suites.append(explicitGroup)
-        }
-
-        if let bundleID = bundle.bundleIdentifier {
-            // UI test runners use "<hostBundleID>.OBAKitUITests" or "...UITests-Runner".
-            let trimmed = bundleID
-                .replacingOccurrences(of: ".OBAKitUITests-Runner", with: "")
-                .replacingOccurrences(of: ".OBAKitUITests", with: "")
-                .replacingOccurrences(of: "-Runner", with: "")
-            if !trimmed.isEmpty, trimmed != bundleID {
-                suites.append("group.\(trimmed)")
-            }
-        }
-
-        suites.append(contentsOf: knownAppGroupIdentifiers)
-        suites.append(contentsOf: extraSuites)
-
-        var seen = Set<String>()
-        return suites.filter { seen.insert($0).inserted }
-    }
-
-    /// Writes onboarding completion flags and default region ID into both
-    /// `UserDefaults.standard` and resolved target App Group suites.
-    static func seedDefaults(
-        regionID: Int = defaultRegionID,
-        useClassicUI: Bool = true,
-        extraSuites: [String] = []
-    ) {
-        let targetDefaults = [UserDefaults.standard] + resolvedAppGroupIdentifiers(extraSuites: extraSuites)
-            .compactMap { UserDefaults(suiteName: $0) }
-
-        for defaults in targetDefaults {
-            defaults.set(regionID, forKey: currentRegionIdentifierKey)
-            defaults.set(false, forKey: automaticallySelectRegionKey)
-            defaults.set(seenStepVersionsDictionary, forKey: seenStepVersionsKey)
-            defaults.set(!useClassicUI, forKey: useMapPanelExperienceKey)
-        }
-    }
-
-    /// Configures `app` to bypass onboarding across clean and existing simulator states.
+    /// Configures `app` to bypass onboarding via `NSArgumentDomain` launch arguments
+    /// and deterministic test environment flags.
     @MainActor
     static func configure(
         _ app: XCUIApplication,
@@ -155,10 +89,8 @@ nonisolated enum OnboardingBypass {
         useClassicUI: Bool = true,
         suppressTips: Bool = false,
         suppressAlertBulletins: Bool = true,
-        skipStateRestoration: Bool = true,
-        extraSuites: [String] = []
+        skipStateRestoration: Bool = true
     ) {
-        seedDefaults(regionID: regionID, useClassicUI: useClassicUI, extraSuites: extraSuites)
         app.launchArguments += launchArguments(
             regionID: regionID,
             useClassicUI: useClassicUI,

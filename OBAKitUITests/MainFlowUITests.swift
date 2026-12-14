@@ -25,6 +25,10 @@ nonisolated final class MainFlowUITests: XCTestCase {
         continueAfterFailure = false
 
         app = XCUIApplication()
+        // These tests run against the live network: a real high-severity alert in
+        // the region would otherwise pop a modal bulletin over the UI mid-test
+        // unless TEST_SUPPRESS_ALERT_BULLETINS is enabled (default in configure).
+        // The bulletin itself is covered by test_regionWideAlertBulletin_appears_andIsDismissible.
         OnboardingBypass.configure(app, useClassicUI: true)
 
         // The map requests location authorization on first appearance; dismiss the
@@ -61,10 +65,9 @@ nonisolated final class MainFlowUITests: XCTestCase {
         mapPanelApp.launch()
 
         let mapSearch = mapPanelApp.buttons["home_search_button"]
-        let tabBar = mapPanelApp.tabBars.firstMatch
         XCTAssertTrue(
-            mapSearch.waitForExistence(timeout: 30) || tabBar.waitForExistence(timeout: 5),
-            "Map panel search or tab UI should appear on launch without onboarding")
+            mapSearch.waitForExistence(timeout: 30),
+            "Map panel search button should appear on launch without onboarding")
         XCTAssertFalse(mapPanelApp.staticTexts["Choose Region"].exists)
         XCTAssertFalse(mapPanelApp.staticTexts["Welcome!"].exists)
     }
