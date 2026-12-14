@@ -4,7 +4,7 @@
 //
 //  Copyright © Open Transit Software Foundation
 //  This source code is licensed under the Apache 2.0 license found in the
-//  LICENSE file in the root directory of this source tree.
+// LICENSE file in the root directory of this source tree.
 //
 
 import CoreLocation
@@ -38,6 +38,27 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
         return try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<OnDemandService>.self, from: JSONSerialization.data(withJSONObject: json)).entry
     }
 
+    /// Rewrites every rule of every service in the response, preserving references.
+    private func rewriteRules(_ json: inout [String: Any], _ transform: (inout [String: Any]) -> Void) {
+        var body = json["data"] as! [String: Any]
+        func rewritten(_ service: [String: Any]) -> [String: Any] {
+            var service = service
+            service["rules"] = (service["rules"] as! [[String: Any]]).map { rule in
+                var rule = rule
+                transform(&rule)
+                return rule
+            }
+            return service
+        }
+        if let entry = body["entry"] as? [String: Any] {
+            body["entry"] = rewritten(entry)
+        }
+        if let list = body["list"] as? [[String: Any]] {
+            body["list"] = list.map(rewritten)
+        }
+        json["data"] = body
+    }
+
     // MARK: - evaluateService Tests
 
     @Test func `Evaluate service with missing timezone returns unavailable`() throws {
@@ -49,11 +70,11 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
 
     @Test func `Evaluate service with certification required returns unavailable`() throws {
         let service = try charlevoix("CC_CC1") { json in
-            var list = (json["data"] as! [String: Any])["list"] as! [[String: Any]]
+            var body = json["data"] as! [String: Any]
+            var list = body["list"] as! [[String: Any]]
             list[0]["eligibility"] = ["requirement": "certificationRequired", "infoUrl": NSNull()]
-            var data = json["data"] as! [String: Any]
-            data["list"] = list
-            json["data"] = data
+            body["list"] = list
+            json["data"] = body
         }
         let reason = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: detroit, now: now)
 
@@ -62,34 +83,27 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
 
     @Test func `Evaluate service with empty rules returns unavailable`() throws {
         let service = try charlevoix("CC_CC1") { json in
-            var list = (json["data"] as! [String: Any])["list"] as! [[String: Any]]
-            list[0]["rules"] = []
-            var data = json["data"] as! [String: Any]
-            data["list"] = list
-            json["data"] = data
+            rewriteRules(&json) { rule in
+                rule["rules"] = []
+            }
         }
         let reason = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: detroit, now: now)
 
         #expect(reason == .unavailable(.noRules))
     }
 
-    @Test func `Evaluate service with no usable calendar returns unavailable`() throws {
+    @Test func `Evaluate service with no usable calendar returns serviceEnded`() throws {
         let service = try charlevoix("CC_CC1") { json in
+            // Remove all calendars to make them unusable
             var body = json["data"] as! [String: Any]
             var references = body["references"] as! [String: Any]
-            var calendars = references["calendars"] as! [[String: Any]]
-            calendars = calendars.map { cal in
-                var cal = cal
-                cal["endDate"] = "2020-12-31"
-                return cal
-            }
-            references["calendars"] = calendars
+            references["calendars"] = []
             body["references"] = references
             json["data"] = body
         }
         let reason = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: detroit, now: now)
 
-        #expect(reason == .unavailable(.unresolvedBookingRule))
+        #expect(reason == .unavailable(.serviceEnded))
     }
 
     @Test func `Evaluate service with inactive date returns noServiceOnDate`() throws {
@@ -134,11 +148,11 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
 
     @Test func `Evaluate rules subset with certification returns unavailable`() throws {
         let service = try charlevoix("CC_CC1") { json in
-            var list = (json["data"] as! [String: Any])["list"] as! [[String: Any]]
+            var body = json["data"] as! [String: Any]
+            var list = body["list"] as! [[String: Any]]
             list[0]["eligibility"] = ["requirement": "certificationRequired", "infoUrl": NSNull()]
-            var data = json["data"] as! [String: Any]
-            data["list"] = list
-            json["data"] = data
+            body["list"] = list
+            json["data"] = body
         }
         let reason = OnDemandEligibilityEvaluator.evaluateRules(service.rules, in: service, timeZone: detroit, now: now)
 
@@ -204,7 +218,7 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
 
     @Test func `Evaluate trip with origin outside returns outsideZone originOutside`() throws {
         let service = try charlevoix("CC_CC1")
-        let originMatch = OnDemandServiceMatch(service: service, matchReason: .nearbyPoint, distanceToArea: 1000.0, nearestPointOnBoundary: nil, availability: .unknown)
+        let originMatch = OnDemandServiceMatch(service: service, matchReason: .areaNearby, distanceToArea: 1000.0, nearestPointOnBoundary: nil, availability: .unknown)
         let destMatch = OnDemandServiceMatch(service: service, matchReason: .areaContainsPoint, distanceToArea: 0.0, nearestPointOnBoundary: nil, availability: .unknown)
 
         let reason = OnDemandEligibilityEvaluator.evaluateTrip(
@@ -220,7 +234,7 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
     @Test func `Evaluate trip with destination outside returns outsideZone destinationOutside`() throws {
         let service = try charlevoix("CC_CC1")
         let originMatch = OnDemandServiceMatch(service: service, matchReason: .areaContainsPoint, distanceToArea: 0.0, nearestPointOnBoundary: nil, availability: .unknown)
-        let destMatch = OnDemandServiceMatch(service: service, matchReason: .nearbyPoint, distanceToArea: 1000.0, nearestPointOnBoundary: nil, availability: .unknown)
+        let destMatch = OnDemandServiceMatch(service: service, matchReason: .areaNearby, distanceToArea: 1000.0, nearestPointOnBoundary: nil, availability: .unknown)
 
         let reason = OnDemandEligibilityEvaluator.evaluateTrip(
             service: service,
@@ -239,21 +253,10 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
 
         // Create a service with rules that don't connect these areas
         let disconnectedService = try charlevoix("CC_CC1") { json in
-            var list = (json["data"] as! [String: Any])["list"] as! [[String: Any]]
-            var s0 = list[0]
-            s0["rules"] = [
-                [
-                    "fromIds": ["other_area"],
-                    "toIds": ["another_area"],
-                    "startPickupTime": "08:00:00",
-                    "endPickupTime": "18:00:00",
-                    "calendarIds": ["CC_mon-tues-wed-thurs-fri"],
-                    "pickupType": 2,
-                    "dropOffType": 2
-                ]
-            ]
-            list[0] = s0
-            json["data"] = ["list": list]
+            rewriteRules(&json) { rule in
+                rule["fromIds"] = ["other_area"]
+                rule["toIds"] = ["another_area"]
+            }
         }
         let reason = OnDemandEligibilityEvaluator.evaluateTrip(
             service: disconnectedService,
@@ -266,7 +269,22 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
     }
 
     @Test func `Evaluate trip delegates to evaluateRules for connecting rules`() throws {
-        let service = try charlevoix("CC_CC1")
+        // Set up service with area distances so endpoint IDs can be matched
+        let service = try charlevoix("CC_CC1") { json in
+            var body = json["data"] as! [String: Any]
+            var references = body["references"] as! [String: Any]
+            var areas = references["serviceAreas"] as! [[String: Any]]
+            for i in 0..<areas.count {
+                if (areas[i]["id"] as? String) == "CC_charlevoix_county" {
+                    areas[i]["distanceToArea"] = 0.0
+                } else if (areas[i]["id"] as? String) == "CC_petoskey" {
+                    areas[i]["distanceToArea"] = 0.0
+                }
+            }
+            references["serviceAreas"] = areas
+            body["references"] = references
+            json["data"] = body
+        }
         let originMatch = OnDemandServiceMatch(service: service, matchReason: .areaContainsPoint, distanceToArea: 0.0, nearestPointOnBoundary: nil, availability: .unknown)
         let destMatch = OnDemandServiceMatch(service: service, matchReason: .areaContainsPoint, distanceToArea: 0.0, nearestPointOnBoundary: nil, availability: .unknown)
 
