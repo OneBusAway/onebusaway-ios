@@ -377,6 +377,52 @@ def resolve_verify_slices(slice_filter)
   [slice_filter]
 end
 
+def verify_results_for_manifest(result_dir, manifest, slice_filter, &fetch_tests_json)
+  target_slices = resolve_verify_slices(slice_filter)
+  slices_meta = manifest["slices"] || {}
+  total_enumerated_tests = target_slices.sum { |s| slices_meta.dig(s, "tests") || 0 }
+
+  total_actual_tests = 0
+  errors = []
+  slice_lines = []
+
+  target_slices.each do |slice_name|
+    expected = slices_meta.dig(slice_name, "test_identifiers")
+    unless expected
+      errors << "The manifest has no test identifiers for slice '#{slice_name}'; it was written by the text enumeration fallback."
+      next
+    end
+
+    bundle = File.join(result_dir, "OBAKitTests-#{slice_name}.xcresult")
+    unless File.exist?(bundle)
+      errors << "Missing result bundle for slice '#{slice_name}': #{bundle}"
+      next
+    end
+
+    json_str, err_msg = fetch_tests_json.call(bundle)
+    if err_msg
+      errors << err_msg
+      next
+    end
+
+    actual = xcresult_test_identifiers(JSON.parse(json_str))
+    total_actual_tests += actual.size
+    slice_errors = slice_identifier_errors(slice_name, expected, actual)
+    errors.concat(slice_errors)
+
+    mark = slice_errors.empty? ? "✓" : "✗"
+    slice_lines << "    #{slice_name.capitalize.ljust(8)}: #{mark} ran #{actual.size} of #{expected.size} expected tests"
+  end
+
+  {
+    target_slices: target_slices,
+    total_enumerated_tests: total_enumerated_tests,
+    total_actual_tests: total_actual_tests,
+    errors: errors,
+    slice_lines: slice_lines
+  }
+end
+
 # Special Command: self-test
 # Fixture checks for the parsers above; needs no Xcode, so the lint job runs it.
 if command == "self-test"
@@ -435,6 +481,19 @@ if command == "self-test"
   end
   check.call("resolve_verify_slices rejects unknown slice", invalid_caught, true)
 
+  Dir.mktmpdir("run_test_slice_verify") do |tmp|
+    manifest = {
+      "slices" => {
+        "core" => { "tests" => expected.size, "test_identifiers" => expected },
+        "watch" => { "tests" => 0, "test_identifiers" => [] }
+      }
+    }
+    FileUtils.mkdir_p(File.join(tmp, "OBAKitTests-core.xcresult"))
+    verify_res = verify_results_for_manifest(tmp, manifest, "core") { |_bundle| [JSON.generate(xcresult), nil] }
+    check.call("verify_results_for_manifest --slice core succeeds", verify_res[:errors], [])
+    check.call("verify_results_for_manifest --slice core counts tests", verify_res[:total_actual_tests], expected.size)
+  end
+
   abort "Error: #{failures.size} run_test_slice self-test(s) failed." if failures.any?
   puts "✓ run_test_slice self-test passed."
   exit 0
@@ -453,54 +512,28 @@ if command == "verify-results"
   end
 
   manifest = JSON.parse(File.read(manifest_path))
-  target_slices = begin
-    resolve_verify_slices(SLICE_FILTER)
+  result = begin
+    verify_results_for_manifest(result_dir, manifest, SLICE_FILTER) do |bundle|
+      stdout_str, stderr_str, status = Open3.capture3("xcrun", "xcresulttool", "get", "test-results", "tests", "--path", bundle)
+      if status.success?
+        [stdout_str, nil]
+      else
+        [nil, "xcresulttool could not read #{bundle}: #{stderr_str.strip}"]
+      end
+    end
   rescue ArgumentError => e
     abort "Error: #{e.message}"
   end
-  total_enumerated_tests = target_slices.sum { |s| slices_meta.dig(s, "tests") || 0 }
-  slices_meta = manifest["slices"]
 
-  puts "==> Verifying ran tests against manifest (#{target_slices.join(', ')}; #{total_enumerated_tests} expected tests)..."
+  puts "==> Verifying ran tests against manifest (#{result[:target_slices].join(', ')}; #{result[:total_enumerated_tests]} expected tests)..."
+  result[:slice_lines].each { |line| puts line }
+  puts "    Total tests run across slices: #{result[:total_actual_tests]} / #{result[:total_enumerated_tests]}"
 
-  total_actual_tests = 0
-  errors = []
-
-  target_slices.each do |slice_name|
-    expected = slices_meta.dig(slice_name, "test_identifiers")
-    unless expected
-      errors << "The manifest has no test identifiers for slice '#{slice_name}'; it was written by the text enumeration fallback."
-      next
-    end
-
-    bundle = File.join(result_dir, "OBAKitTests-#{slice_name}.xcresult")
-    unless File.exist?(bundle)
-      errors << "Missing result bundle for slice '#{slice_name}': #{bundle}"
-      next
-    end
-
-    stdout_str, stderr_str, status = Open3.capture3("xcrun", "xcresulttool", "get", "test-results", "tests", "--path", bundle)
-    unless status.success?
-      errors << "xcresulttool could not read #{bundle}: #{stderr_str.strip}"
-      next
-    end
-
-    actual = xcresult_test_identifiers(JSON.parse(stdout_str))
-    total_actual_tests += actual.size
-    slice_errors = slice_identifier_errors(slice_name, expected, actual)
-    errors.concat(slice_errors)
-
-    mark = slice_errors.empty? ? "✓" : "✗"
-    puts "    #{slice_name.capitalize.ljust(8)}: #{mark} ran #{actual.size} of #{expected.size} expected tests"
+  if result[:errors].any?
+    abort "Error: Test execution verification failed with #{result[:errors].size} error(s):\n" + result[:errors].map { |e| "  • #{e}" }.join("\n")
   end
 
-  puts "    Total tests run across slices: #{total_actual_tests} / #{total_enumerated_tests}"
-
-  if errors.any?
-    abort "Error: Test execution verification failed with #{errors.size} error(s):\n" + errors.map { |e| "  • #{e}" }.join("\n")
-  end
-
-  puts "✓ 100% test execution verified: every one of the #{total_enumerated_tests} enumerated tests ran in its slice, and nothing else did."
+  puts "✓ 100% test execution verified: every one of the #{result[:total_enumerated_tests]} enumerated tests ran in its slice, and nothing else did."
   exit 0
 end
 

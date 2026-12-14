@@ -11,12 +11,14 @@ on:
 # The `xcode-27` image (arm64, public preview) is documented at:
 # https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-Readme.md
 #
-# Four jobs. `build` builds the shipping iOS app and its tests, `test` runs
-# them on a runner of its own in focused test slices (Core, App, Widget,
-# Watch), `watch` builds the Swift package on its own, compiles and launches
-# the watch stack, and checks project generation, and `lint` lints. `test`
-# needs `build`'s products, so it starts when `build` finishes; the other three
-# start together. GitHub requires them all to pass.
+# Six jobs. `lint` lints and runs script self-tests on Ubuntu; `build` builds
+# the shipping iOS app and its tests; `watch` builds the Swift package on its
+# own, compiles and launches the watch stack, and checks project generation.
+# Those three start together. Once `build` finishes, `test-slice` (4 parallel
+# matrix legs: Core, App, Widget, Watch) and `smoke` (`App Smoke Tests`) run
+# concurrently, and `test` aggregates their logs and outcomes under the
+# required `test` check name. GitHub requires `lint`, `build`, `watch`, and
+# `test` to pass.
 #
 # The build jobs carry Xcode's compilation cache (the CAS) between runs; it is
 # off unless COMPILATION_CACHE_ENABLE_CACHING is set. A cached DerivedData
@@ -237,13 +239,16 @@ jobs:
         key: cas-ios-${{ steps.keys.outputs.xcode }}-${{ steps.keys.outputs.image }}-${{ steps.keys.outputs.month }}-${{ github.run_id }}
 
   # Runs all four focused test slices (`core`, `app`, `widget`, `watch`) in parallel
-  # on independent `xcode-27` runners once `build` finishes, reducing critical-path
-  # wall time vs sequential execution while isolating slice failures and summaries.
+  # on independent `xcode-27` runners once `build` finishes (`needs: build` ensures
+  # no slice holds a macOS runner while `build` is queued, #2266), reducing
+  # critical-path wall time vs sequential execution while isolating slice failures
+  # and summaries. Each leg fits runtime download, boot, and slice execution inside
+  # 120 minutes.
   test-slice:
     name: "Test Slice (${{ matrix.slice }})"
     needs: build
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 120
     permissions:
       actions: read
       checks: write
@@ -296,6 +301,11 @@ jobs:
 
     # Downloads the newest test-products artifact. Newest rather than this
     # attempt's: re-running only the failed jobs re-runs slices without `build`.
+    #
+    # This step and the next two raise their own priority (`renice` on the
+    # step's shell; what it starts inherits it, still as the runner user):
+    # beside the booting simulator's services, the download and unpack were
+    # several times slower.
     - name: Download the test products
       id: products
       timeout-minutes: 15
@@ -327,6 +337,12 @@ jobs:
         [ "$(echo "$XCTESTRUN" | wc -l)" -eq 1 ] || { echo "expected one .xctestrun, found: $XCTESTRUN" >&2; exit 1; }
         scripts/run_test_slice verify-coverage "$XCTESTRUN" "${SIMULATOR_UDID}"
 
+    # Output is teed to a log so the `test` aggregator's summary can surface
+    # per-test timing; scripts/run_test_slice passes `-collect-test-diagnostics never`
+    # (on any failure xcodebuild otherwise runs `simctl diagnose` and waits on it
+    # until this step times out — it cost failing runs ~9 idle minutes, and the
+    # per-test failures are already in the log and the result bundle).
+    # `set -o pipefail` keeps the runner's exit code through any pipe.
     - name: "Run test slice: ${{ matrix.slice }}"
       id: run_slice
       if: steps.verify_coverage.outcome == 'success'
@@ -349,10 +365,12 @@ jobs:
       if: always()
       run: |
         mkdir -p test-logs
-        if [ "${{ steps.run_slice.outcome }}" = "success" ] && [ "${{ steps.verify_slice.outcome }}" = "success" ]; then
-          echo "success" > "test-logs/${{ matrix.slice }}.status"
-        else
+        if [ "${{ steps.run_slice.outcome }}" = "success" ]; then
+          echo "${{ steps.verify_slice.outcome }}" > "test-logs/${{ matrix.slice }}.status"
+        elif [ "${{ steps.run_slice.outcome }}" != "skipped" ]; then
           echo "${{ steps.run_slice.outcome }}" > "test-logs/${{ matrix.slice }}.status"
+        else
+          echo "${{ job.status }}" > "test-logs/${{ matrix.slice }}.status"
         fi
 
     - name: Annotate slice test failures
@@ -372,6 +390,9 @@ jobs:
         path: test-logs/
         retention-days: 1
 
+    # Publish raw .xcresult bundles only on failure so contributors can download
+    # full Xcode test hierarchies and UI/layout attachments locally without
+    # adding artifact overhead to green runs.
     - name: Upload slice result bundle on failure
       if: failure() && hashFiles(format('OBAKitTests-{0}.xcresult/**', matrix.slice)) != ''
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -381,11 +402,13 @@ jobs:
         retention-days: 7
 
   # Runs app launch smoke tests on iPhone, iPad, and iOS 18 concurrently with `test-slice`.
+  # Each step reuses `build`'s products (--skip-build); 120 min leaves room for
+  # cold iOS 27+ and iOS 18 runtime downloads.
   smoke:
     name: App Smoke Tests
     needs: build
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 120
     permissions:
       actions: read
       contents: read
@@ -393,6 +416,11 @@ jobs:
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+    # A simulator's first boot can starve the runner's own agent badly
+    # enough that GitHub loses contact with it and fails the job ("The hosted
+    # runner lost communication with the server"), which happened to a watch
+    # smoke test. The agent's processes, and mDNSResponder, which every
+    # network call waits on for DNS, go ahead of the simulator's services.
     - name: Keep the runner agent responsive
       run: |
         pids=$(pgrep -a -f 'Runner\.(Listener|Worker)|provjobd|hosted-compute-agent|mDNSResponder' | tr '\n' ' ' || true)
@@ -406,6 +434,11 @@ jobs:
       with:
         xcode-version: 'latest'
 
+    # resolve_simulator_udid picks an iPhone on the NEWEST installed runtime — an
+    # SDK-matched runtime is required, since an older one routes `isolated
+    # deinit` through the back-deployment shim that double-freed under Xcode
+    # 26.2 (2026-07-16). The UDID reaches later steps only through $GITHUB_ENV.
+    # `simctl boot` itself blocks for minutes, so it runs in the background.
     - name: Pick the iOS Simulator and start booting it
       run: |
         set -euo pipefail
@@ -417,6 +450,13 @@ jobs:
         echo "SIMULATOR_UDID=$UDID" >> "$GITHUB_ENV"
         nohup xcrun simctl boot "$UDID" > "$RUNNER_TEMP/simctl-boot.log" 2>&1 &
 
+    # Downloads the newest test-products artifact. Newest rather than this
+    # attempt's: re-running only the failed jobs re-runs smoke without `build`.
+    #
+    # This step and the next two raise their own priority (`renice` on the
+    # step's shell; what it starts inherits it, still as the runner user):
+    # beside the booting simulator's services, the download and unpack were
+    # several times slower.
     - name: Download the test products
       id: products
       timeout-minutes: 15
@@ -437,6 +477,11 @@ jobs:
         xcrun simctl bootstatus "$SIMULATOR_UDID" -b
         cat "$RUNNER_TEMP/simctl-boot.log" || true
 
+    # Launch smoke tests of the built App.app: first on the already-booted
+    # iPhone simulator, then on devices the slices never use (an iPad and
+    # the iOS 18 deployment target in Apps/Shared/app_shared.yml). They reuse
+    # `build`'s products (--skip-build), laid out where scripts/app_smoke_test
+    # looks for them, rather than building again.
     - name: Lay out the built app for the smoke tests
       id: smoke_layout
       if: steps.products.outcome == 'success'
@@ -446,6 +491,9 @@ jobs:
         ln -sfn "$RUNNER_TEMP/products" "$RUNNER_TEMP/smoke/Build/Products"
         test -d "$RUNNER_TEMP/smoke/Build/Products/Debug-iphonesimulator/App.app"
 
+    # Primary iPhone launch check on the already-booted simulator: asserts the
+    # bundled App.app launches and stays alive (catching dyld, Info.plist, or
+    # missing-rpath crashes) before shutting the iPhone down ahead of iPad boot.
     - name: App launch smoke test
       if: steps.smoke_layout.outcome == 'success'
       timeout-minutes: 10
@@ -455,6 +503,7 @@ jobs:
         scripts/app_smoke_test "$RUNNER_TEMP/smoke" --skip-build -u "${SIMULATOR_UDID}" \
           --screenshot-dir "$GITHUB_WORKSPACE/smoke_screenshots"
 
+    # iPad: a multi-scene layout the iPhone slices cannot reach.
     - name: iPad app launch smoke test
       if: (success() || failure()) && steps.smoke_layout.outcome == 'success'
       timeout-minutes: 15
@@ -467,6 +516,20 @@ jobs:
           --screenshot-dir "$GITHUB_WORKSPACE/smoke_screenshots"
         xcrun simctl shutdown "$UDID" || true
 
+    # iOS 18: the oldest supported runtime, which routes `isolated deinit`
+    # through the back-deployment shim the slices deliberately avoid (see
+    # "Pick the iOS Simulator and start booting it"). The image carries no
+    # iOS 18 runtime, and Apple's download catalog serves a given Xcode only
+    # some iOS 18 releases — for Xcode 27.2, none. So an installed runtime is
+    # used as is; failing that, each of IOS_18_RUNTIMES is tried, newest
+    # first (edit the list as the catalog changes). If none downloads, the
+    # step warns and passes: a runtime the image cannot supply is not a
+    # regression, and a job that is always red is a job nobody reads. Once a
+    # runtime is present the step is strict again — a missing device or a
+    # failed launch fails it. A freshly installed runtime can report Ready
+    # before its simulators exist, as watchOS does; if none appears, one is
+    # created from the runtime's own iPad types. The timeout leaves room for
+    # one several-GB download; a refused candidate fails in seconds.
     - name: iOS 18 runtime launch smoke test
       if: (success() || failure()) && steps.smoke_layout.outcome == 'success'
       timeout-minutes: 45
