@@ -251,8 +251,10 @@ final class OnDemandServiceMatchTests: OBATestCase {
         #expect(matches[1].id == "alexandria")
 
         // Verify availability was evaluated with time zones
-        #expect(matches[0].availability != OnDemandAvailability.unknown || matches[0].availability == OnDemandAvailability.unknown)
-        #expect(matches[1].availability != OnDemandAvailability.unknown || matches[1].availability == OnDemandAvailability.unknown)
+        let expectedAvail1 = OnDemandAvailability.evaluate(service: service1, timeZone: service1.timeZone, now: now)
+        let expectedAvail2 = OnDemandAvailability.evaluate(service: service2, timeZone: service2.timeZone, now: now)
+        #expect(matches[0].availability == expectedAvail1)
+        #expect(matches[1].availability == expectedAvail2)
     }
 
     // MARK: - sortedSoonestUsable Tests

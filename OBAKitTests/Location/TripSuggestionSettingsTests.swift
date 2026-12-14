@@ -129,7 +129,7 @@ struct TripSuggestionSettingsTests {
             }
         }
 
-        // Final value should be one of the written values
+        // Final value should be one of the written values - verify it's a valid boolean
         let defaults = UserDefaults(suiteName: suiteName)!
         let finalValue = TripSuggestionSettings.isEnabled(userDefaults: defaults)
         #expect(finalValue == true || finalValue == false)

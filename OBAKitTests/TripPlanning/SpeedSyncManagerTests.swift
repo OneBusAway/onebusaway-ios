@@ -30,8 +30,8 @@ final class SpeedSyncManagerTests: OBATestCase {
     // MARK: - Walking Speed Sync Tests
 
     @Test func `Walking speed sync succeeds with valid provider response`() async throws {
+        let walkingProvider = FakeSpeedProvider(sampleSpeed: 1.4)
         let manager = makeWalkingManager(provider: walkingProvider)
-        walkingProvider.sampleSpeed = 1.4 // m/s, within valid range
 
         let result = await manager.requestAuthorizationAndSync()
 
@@ -41,8 +41,8 @@ final class SpeedSyncManagerTests: OBATestCase {
     }
 
     @Test func `Walking speed sync fails when provider returns speed outside valid range`() async throws {
+        let walkingProvider = FakeSpeedProvider(sampleSpeed: 10.0) // Outside valid range (0.5...5.0)
         let manager = makeWalkingManager(provider: walkingProvider)
-        walkingProvider.sampleSpeed = 10.0 // Outside valid range (0.5...5.0)
 
         let result = await manager.requestAuthorizationAndSync()
 
@@ -60,8 +60,8 @@ final class SpeedSyncManagerTests: OBATestCase {
     }
 
     @Test func `Walking speed sync fails when authorization throws`() async throws {
+        let walkingProvider = FakeSpeedProvider(authorizationError: NSError(domain: "TestError", code: -1, userInfo: nil))
         let manager = makeWalkingManager(provider: walkingProvider)
-        walkingProvider.authorizationError = NSError(domain: "TestError", code: -1, userInfo: nil)
 
         let result = await manager.requestAuthorizationAndSync()
 
@@ -84,7 +84,7 @@ final class SpeedSyncManagerTests: OBATestCase {
         manager.stopSyncing()
 
         // Release the fetch
-        gate.resume(returning: 1.4)
+        await gate.resume(returning: 1.4)
 
         let result = await syncTask.value
 
@@ -93,8 +93,8 @@ final class SpeedSyncManagerTests: OBATestCase {
     }
 
     @Test func `Walking speed refresh does not downgrade source to manual`() async throws {
+        let walkingProvider = FakeSpeedProvider(sampleSpeed: 1.4)
         let manager = makeWalkingManager(provider: walkingProvider)
-        walkingProvider.sampleSpeed = 1.4
 
         // Initial sync
         let initialResult = await manager.requestAuthorizationAndSync()
@@ -112,8 +112,8 @@ final class SpeedSyncManagerTests: OBATestCase {
     }
 
     @Test func `Walking speed refresh updates speed when new valid sample available`() async throws {
+        let walkingProvider = FakeSpeedProvider(sampleSpeed: 1.4)
         let manager = makeWalkingManager(provider: walkingProvider)
-        walkingProvider.sampleSpeed = 1.4
 
         // Initial sync
         let initialResult = await manager.requestAuthorizationAndSync()
@@ -131,10 +131,9 @@ final class SpeedSyncManagerTests: OBATestCase {
 
     @Test func `Walking stopSyncing applies speedAfterStopping transformation`() async throws {
         let manager = makeWalkingManager(
-            provider: walkingProvider,
+            provider: FakeSpeedProvider(sampleSpeed: 1.4),
             speedAfterStopping: { $0 * 0.5 }
         )
-        walkingProvider.sampleSpeed = 1.4
 
         await manager.requestAuthorizationAndSync()
         #expect(userDefaultsStore.walkingSpeedMetersPerSecond == 1.4)
@@ -148,8 +147,7 @@ final class SpeedSyncManagerTests: OBATestCase {
     // MARK: - Bike Speed Sync Tests
 
     @Test func `Bike speed sync succeeds with valid provider response`() async throws {
-        let manager = makeBikeManager(provider: bikeProvider)
-        bikeProvider.sampleSpeed = 5.0 // m/s, within valid range (2.0...20.0)
+        let manager = makeBikeManager(provider: FakeSpeedProvider(sampleSpeed: 5.0)) // m/s, within valid range (2.0...20.0)
 
         let result = await manager.requestAuthorizationAndSync()
 
@@ -159,8 +157,7 @@ final class SpeedSyncManagerTests: OBATestCase {
     }
 
     @Test func `Bike speed sync fails when provider returns speed outside valid range`() async throws {
-        let manager = makeBikeManager(provider: bikeProvider)
-        bikeProvider.sampleSpeed = BikeSpeed.validRange.upperBound + 1 // 21.0, outside valid range
+        let manager = makeBikeManager(provider: FakeSpeedProvider(sampleSpeed: BikeSpeed.validRange.upperBound + 1)) // 21.0, outside valid range
 
         let result = await manager.requestAuthorizationAndSync()
 
@@ -183,7 +180,7 @@ final class SpeedSyncManagerTests: OBATestCase {
         manager.stopSyncing()
 
         // Release the fetch
-        gate.resume(returning: 5.0)
+        await gate.resume(returning: 5.0)
 
         let result = await syncTask.value
 
@@ -193,10 +190,9 @@ final class SpeedSyncManagerTests: OBATestCase {
 
     @Test func `Bike stopSyncing applies speedAfterStopping transformation`() async throws {
         let manager = makeBikeManager(
-            provider: bikeProvider,
+            provider: FakeSpeedProvider(sampleSpeed: 5.0),
             speedAfterStopping: { max($0 - 1.0, 1.0) }
         )
-        bikeProvider.sampleSpeed = 5.0
 
         await manager.requestAuthorizationAndSync()
         #expect(userDefaultsStore.bikeSpeedMetersPerSecond == 5.0)
@@ -218,18 +214,18 @@ final class SpeedSyncManagerTests: OBATestCase {
         let sync1 = Task { await manager.requestAuthorizationAndSync() }
         await gate.waitUntilFetching()
         manager.stopSyncing()
-        gate.resume(returning: 1.4)
+        await gate.resume(returning: 1.4)
 
         // Start second sync
         let sync2 = Task { await manager.requestAuthorizationAndSync() }
         await gate.waitUntilFetching()
         manager.stopSyncing()
-        gate.resume(returning: 1.4)
+        await gate.resume(returning: 1.4)
 
         // Start third sync
         let sync3 = Task { await manager.requestAuthorizationAndSync() }
         await gate.waitUntilFetching()
-        gate.resume(returning: 1.4)
+        await gate.resume(returning: 1.4)
 
         let r1 = await sync1.value
         let r2 = await sync2.value
