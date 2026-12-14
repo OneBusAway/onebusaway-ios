@@ -20,18 +20,22 @@ import UIKit
 final class OnboardingRegionViewTests: OBATestCase {
 
     // Test provider with no current region or location - makes Continue disabled
-    private struct EmptyRegionProvider: RegionProvider {
+    private final class EmptyRegionProvider: RegionProvider {
         var allRegions: [Region] = []
         var currentRegion: Region? = nil
         var currentLocation: CLLocation? = nil
     }
 
     // Fixture provider with a single region - makes Continue enabled when region is selected
-    private struct SingleRegionProvider: RegionProvider {
+    private final class SingleRegionProvider: RegionProvider {
         let region: Region
         var allRegions: [Region] { [region] }
         var currentRegion: Region? = nil
         var currentLocation: CLLocation? = nil
+        
+        init(region: Region) {
+            self.region = region
+        }
     }
 
     @Test func `OnboardingRegionView renders with RegionPickerCoordinator`() {
