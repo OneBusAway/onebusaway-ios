@@ -470,6 +470,58 @@ final class SearchManagerTests: OBATestCase {
         #expect(application.mapRegionManager.searchResponse?.request.searchType == .stopNumber)
         #expect(analytics.reportedErrors.isEmpty)
     }
+
+    @Test @MainActor
+    func `Single-match vehicle search missing tripId throws noTripsAvailable while other missing keys throw DecodingError`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+
+        let vehicles = #"[{"id": "1", "name": "Metro Transit", "vehicle_id": "1_4351"}]"#
+        dataLoader.mock(data: Data(vehicles.utf8)) { request in
+            request.url?.path.contains("/vehicles") ?? false
+        }
+
+        let noTripVehicleJSON = #"""
+        {"code":200,"currentTime":1588888802143,"data":{"entry":{"lastUpdateTime":1588888744000,"lastLocationUpdateTime":1588888744000,"phase":"in_progress","status":"SCHEDULED","tripStatus":{"activeTripId":"","blockTripSequence":0,"closestStop":"","closestStopTimeOffset":0,"distanceAlongTrip":0,"lastKnownDistanceAlongTrip":0,"lastLocationUpdateTime":0,"lastUpdateTime":0,"nextStop":"","nextStopTimeOffset":0,"orientation":0,"phase":"","position":{"lat":0,"lon":0},"predicted":false,"scheduleDeviation":0,"scheduledDistanceAlongTrip":0,"serviceDate":0,"situationIds":[],"status":"","totalDistanceAlongTrip":0,"vehicleId":""},"vehicleId":"1_4351"},"references":{"agencies":[],"routes":[],"situations":[],"stops":[],"trips":[]}},"text":"OK","version":2}
+        """#
+        dataLoader.mock(data: Data(noTripVehicleJSON.utf8)) { request in
+            request.url?.path.contains("/api/where/vehicle/") ?? false
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let manager = SearchManager(application: application)
+
+        await #expect(throws: SearchError.noTripsAvailable) {
+            _ = try await manager.fetchResults(for: SearchRequest(query: "4351", type: .vehicleID))
+        }
+
+        // Other missing keys (e.g. missing `phase`) must continue surfacing `DecodingError`.
+        let malformedLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: malformedLoader)
+        malformedLoader.mock(data: Data(vehicles.utf8)) { request in
+            request.url?.path.contains("/vehicles") ?? false
+        }
+        let missingPhaseJSON = #"""
+        {"code":200,"currentTime":1588888802143,"data":{"entry":{"lastUpdateTime":1588888744000,"lastLocationUpdateTime":1588888744000,"status":"SCHEDULED","tripId":"1_trip","tripStatus":{"activeTripId":"","blockTripSequence":0,"closestStop":"","closestStopTimeOffset":0,"distanceAlongTrip":0,"lastKnownDistanceAlongTrip":0,"lastLocationUpdateTime":0,"lastUpdateTime":0,"nextStop":"","nextStopTimeOffset":0,"orientation":0,"phase":"","position":{"lat":0,"lon":0},"predicted":false,"scheduleDeviation":0,"scheduledDistanceAlongTrip":0,"serviceDate":0,"situationIds":[],"status":"","totalDistanceAlongTrip":0,"vehicleId":""},"vehicleId":"1_4351"},"references":{"agencies":[],"routes":[],"situations":[],"stops":[],"trips":[]}},"text":"OK","version":2}
+        """#
+        malformedLoader.mock(data: Data(missingPhaseJSON.utf8)) { request in
+            request.url?.path.contains("/api/where/vehicle/") ?? false
+        }
+
+        let malformedApp = buildApplication(queue: queue, dataLoader: malformedLoader)
+        let malformedManager = SearchManager(application: malformedApp)
+
+        do {
+            _ = try await malformedManager.fetchResults(for: SearchRequest(query: "4351", type: .vehicleID))
+            Issue.record("Expected DecodingError when phase is missing")
+        } catch let error as DecodingError {
+            if case let .keyNotFound(key, _) = error {
+                #expect(key.stringValue == "phase")
+            } else {
+                Issue.record("Expected keyNotFound, got \(error)")
+            }
+        }
+    }
 }
 
 private nonisolated final class SearchManagerRequestGate: @unchecked Sendable {
