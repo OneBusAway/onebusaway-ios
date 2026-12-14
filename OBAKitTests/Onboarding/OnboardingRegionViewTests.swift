@@ -24,18 +24,59 @@ final class OnboardingRegionViewTests: OBATestCase {
         var allRegions: [Region] = []
         var currentRegion: Region? = nil
         var currentLocation: CLLocation? = nil
+        var automaticallySelectRegion: Bool = false
+
+        func refreshRegions() async throws {}
+
+        func setCurrentRegion(to newRegion: Region) async throws {}
+
+        func add(customRegion newRegion: Region) async throws {}
+
+        func delete(customRegion region: Region) async throws {}
+
+        func fetchAgenciesWithCoverage(baseURL: URL) async throws -> [AgencyWithCoverage] {
+            return []
+        }
+
+        func isTripPlanningEnabled(for region: Region) -> Bool {
+            return false
+        }
+
+        func setTripPlanningEnabled(_ enabled: Bool, for region: Region) {}
     }
 
     // Fixture provider with a single region - makes Continue enabled when region is selected
     private final class SingleRegionProvider: RegionProvider {
         let region: Region
         var allRegions: [Region] { [region] }
-        var currentRegion: Region? = nil
+        var currentRegion: Region?
         var currentLocation: CLLocation? = nil
-        
+        var automaticallySelectRegion: Bool = false
+
         init(region: Region) {
             self.region = region
+            self.currentRegion = region // Pre-select the region so the card shows
         }
+
+        func refreshRegions() async throws {}
+
+        func setCurrentRegion(to newRegion: Region) async throws {
+            currentRegion = newRegion
+        }
+
+        func add(customRegion newRegion: Region) async throws {}
+
+        func delete(customRegion region: Region) async throws {}
+
+        func fetchAgenciesWithCoverage(baseURL: URL) async throws -> [AgencyWithCoverage] {
+            return []
+        }
+
+        func isTripPlanningEnabled(for region: Region) -> Bool {
+            return false
+        }
+
+        func setTripPlanningEnabled(_ enabled: Bool, for region: Region) {}
     }
 
     @Test func `OnboardingRegionView renders with RegionPickerCoordinator`() {

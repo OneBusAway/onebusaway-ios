@@ -109,6 +109,13 @@ final class OnboardingScaffoldTests: OBATestCase {
         #expect(button?.isEnabled == false, "Primary button should be disabled when primaryDisabled is true")
     }
 
+    @Test func `OnboardingHeroCircle sizes to outer ring 168x168`() {
+        let host = UIHostingController(rootView: OnboardingHeroCircle(systemImageName: "bus.fill"))
+        let fitted = host.sizeThatFits(in: CGSize(width: 400, height: 400))
+        #expect(fitted == CGSize(width: 168, height: 168))
+    }
+}
+
 // MARK: - View Hierarchy Helpers
 
 extension UIView {
