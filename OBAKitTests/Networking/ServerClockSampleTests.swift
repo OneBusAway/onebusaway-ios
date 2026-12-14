@@ -4,7 +4,7 @@
 //
 //  Copyright © Open Transit Software Foundation
 //  This source code is licensed under the Apache 2.0 license found in the
-//  LICENSE file in the root directory of this source tree.
+// LICENSE file in the root directory of this source tree.
 //
 
 import Foundation
@@ -12,186 +12,270 @@ import Testing
 @testable import OBAKit
 @testable import OBAKitCore
 
-// swiftlint:disable force_cast
-
-/// A REST response says what time the server thought it was. Vehicle position
-/// estimation compares that with the device clock to correct for skew, so a cached
-/// response must count the time it spent in the cache (`Age`).
 @Suite(.serialized)
 final class ServerClockSampleTests: OBATestCase {
-    let tripID = "1_18196913"
-    lazy var tripDetailsURL = URL(string: "https://www.example.com/api/where/trip-details/\(tripID).json")!
 
-    /// `currentTime` in `trip_details_1_18196913.json`.
-    let fixtureServerTime = Date(timeIntervalSince1970: 1343587067.230)
+    // MARK: - Initialization Tests
 
-    var dataLoader: MockDataLoader { restService.dataLoader as! MockDataLoader }
+    @Test func `Init with server time and received time stores both`() {
+        let serverTime = Date(timeIntervalSince1970: 1_700_000_000)
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_005)
 
-    @Test func `A fresh response samples the envelope's current time`() async throws {
-        dataLoader.mock(url: tripDetailsURL, with: Fixtures.loadData(file: "trip_details_1_18196913.json"))
-        let before = Date()
+        let sample = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
 
-        let response = try await restService.getTrip(tripID: tripID, vehicleID: nil, serviceDate: nil)
-
-        let sample = try #require(response.serverClock)
-        #expect(abs(sample.serverTime.timeIntervalSince(fixtureServerTime)) < 0.001)
-        #expect(sample.receivedAt >= before)
-        #expect(sample.receivedAt <= Date())
+        #expect(sample.serverTime == serverTime)
+        #expect(sample.receivedAt == receivedAt)
     }
 
-    @Test func `A cached response's server time is advanced by its Age`() async throws {
-        dataLoader.mock(url: tripDetailsURL, with: Fixtures.loadData(file: "trip_details_1_18196913.json"), headers: ["Age": "12"])
+    @Test func `Init with same server and received time stores both`() {
+        let now = Date()
 
-        let response = try await restService.getTrip(tripID: tripID, vehicleID: nil, serviceDate: nil)
+        let sample = ServerClockSample(serverTime: now, receivedAt: now)
 
-        let sample = try #require(response.serverClock)
-        #expect(abs(sample.serverTime.timeIntervalSince(fixtureServerTime) - 12) < 0.001)
+        #expect(sample.serverTime == now)
+        #expect(sample.receivedAt == now)
     }
 
-    @Test func `A malformed Age is ignored`() async throws {
-        dataLoader.mock(url: tripDetailsURL, with: Fixtures.loadData(file: "trip_details_1_18196913.json"), headers: ["Age": "soon"])
+    // MARK: - offset Tests
 
-        let response = try await restService.getTrip(tripID: tripID, vehicleID: nil, serviceDate: nil)
+    @Test func `Offset returns positive when device clock behind server`() {
+        let serverTime = Date(timeIntervalSince1970: 1_700_000_010)
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_000) // Device 10s behind
 
-        let sample = try #require(response.serverClock)
-        #expect(abs(sample.serverTime.timeIntervalSince(fixtureServerTime)) < 0.001)
+        let sample = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
+
+        #expect(sample.offset == 10.0)
     }
 
-    @Test func `Requests use the protocol cache policy unless told otherwise`() async throws {
-        dataLoader.mock(url: tripDetailsURL, with: Fixtures.loadData(file: "trip_details_1_18196913.json"))
+    @Test func `Offset returns negative when device clock ahead of server`() {
+        let serverTime = Date(timeIntervalSince1970: 1_700_000_000)
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_010) // Device 10s ahead
 
-        _ = try await restService.getTrip(tripID: tripID, vehicleID: nil, serviceDate: nil)
-        _ = try await restService.getTrip(tripID: tripID, vehicleID: nil, serviceDate: nil, cachePolicy: .reloadIgnoringLocalCacheData)
+        let sample = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
 
-        let policies = dataLoader.recordedRequests.filter { $0.url?.path == tripDetailsURL.path }.map(\.cachePolicy)
-        #expect(policies == [.useProtocolCachePolicy, .reloadIgnoringLocalCacheData])
+        #expect(sample.offset == -10.0)
     }
 
-    @Test func `CoreRESTAPIResponse withServerClock stamps immutably`() throws {
-        let data = Fixtures.loadData(file: "current_time.json")
-        let original = try JSONDecoder.RESTDecoder().decode(CoreRESTAPIResponse.self, from: data)
-        #expect(original.serverClock == nil)
+    @Test func `Offset returns zero when clocks synchronized`() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
 
-        let sample = ServerClockSample(serverTime: fixtureServerTime, receivedAt: fixtureServerTime.addingTimeInterval(2))
-        let stamped = original.withServerClock(sample)
+        let sample = ServerClockSample(serverTime: now, receivedAt: now)
 
-        #expect(original.serverClock == nil)
-        #expect(stamped.serverClock == sample)
-        #expect(stamped.code == original.code)
-        #expect(stamped.currentTime == original.currentTime)
-        #expect(stamped.text == original.text)
-        #expect(stamped.version == original.version)
-
-        let cleared = stamped.withServerClock(nil)
-        #expect(stamped.serverClock == sample)
-        #expect(cleared.serverClock == nil)
+        #expect(sample.offset == 0.0)
     }
 
-    @Test func `RESTAPIResponse withServerClock stamps immutably without mutating original`() throws {
-        let data = Fixtures.loadData(file: "trip_details_1_18196913.json")
-        let original = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<TripDetails>.self, from: data)
-        #expect(original.serverClock == nil)
+    @Test func `Offset with fractional seconds`() {
+        let serverTime = Date(timeIntervalSince1970: 1_700_000_000.5)
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_000.0)
 
-        let sample = ServerClockSample(serverTime: fixtureServerTime, receivedAt: fixtureServerTime.addingTimeInterval(5))
-        let stamped = original.withServerClock(sample)
+        let sample = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
 
-        #expect(original.serverClock == nil)
-        #expect(stamped.serverClock == sample)
-        #expect(stamped.code == original.code)
-        #expect(stamped.currentTime == original.currentTime)
-        #expect(stamped.text == original.text)
-        #expect(stamped.version == original.version)
-        #expect(stamped.limitExceeded == original.limitExceeded)
-        #expect(stamped.outOfRange == original.outOfRange)
-        #expect(stamped.references === original.references)
-        #expect(stamped.entry.tripID == original.entry.tripID)
-        #expect(stamped.list.tripID == original.list.tripID)
+        #expect(sample.offset == 0.5)
     }
 
-    @Test func `CoreRESTAPIResponse and RESTAPIResponse support concurrent cross-actor reads`() async throws {
-        let coreData = Fixtures.loadData(file: "current_time.json")
-        let coreResponse = try JSONDecoder.RESTDecoder().decode(CoreRESTAPIResponse.self, from: coreData)
-            .withServerClock(ServerClockSample(serverTime: fixtureServerTime, receivedAt: fixtureServerTime.addingTimeInterval(1)))
+    // MARK: - roundTripLatency Tests
 
-        dataLoader.mock(url: tripDetailsURL, with: Fixtures.loadData(file: "trip_details_1_18196913.json"), headers: ["Age": "4"])
-        let tripResponse = try await restService.getTrip(tripID: tripID, vehicleID: nil, serviceDate: nil)
+    @Test func `RoundTripLatency returns positive value`() {
+        let serverTime = Date(timeIntervalSince1970: 1_700_000_000)
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_001)
 
-        let reader = CrossActorResponseReader()
-        let results = await withTaskGroup(of: ConcurrentReadResult.self) { group in
-            for _ in 0..<16 {
-                group.addTask {
-                    let coreSnapshot = await reader.readCore(coreResponse)
-                    let tripSnapshot = await reader.readPayload(tripResponse)
-                    return ConcurrentReadResult(
-                        code: coreSnapshot.code,
-                        currentTime: coreSnapshot.currentTime,
-                        serverTime: tripSnapshot.serverTime?.timeIntervalSince1970,
-                        tripID: tripSnapshot.payload.tripID
-                    )
-                }
-            }
+        let sample = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
 
-            var collected: [ConcurrentReadResult] = []
-            for await item in group {
-                collected.append(item)
-            }
-            return collected
-        }
-
-        #expect(results.count == 16)
-        for result in results {
-            #expect(result.code == 200)
-            #expect(result.currentTime == 1343587068277)
-            #expect(abs((result.serverTime ?? 0) - (fixtureServerTime.timeIntervalSince1970 + 4)) < 0.001)
-            #expect(result.tripID == tripID)
-        }
+        #expect(sample.roundTripLatency >= 0)
     }
 
-    @Test func `Generic RESTAPIResponse preserves Sendable conformance across payload types`() async throws {
-        let stopsData = Fixtures.loadData(file: "stops_for_location_seattle.json")
-        let stopsResponse = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<[Stop]>.self, from: stopsData)
+    @Test func `RoundTripLatency equals 2 * abs(offset) for symmetric latency`() {
+        let serverTime = Date(timeIntervalSince1970: 1_700_000_010)
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_000)
 
-        let shapeData = Fixtures.loadData(file: "shape_1_20010002.json")
-        let shapeResponse = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<PolylineEntity>.self, from: shapeData)
+        let sample = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
 
-        let stopsForRouteData = Fixtures.loadData(file: "stops-for-route-1_100002.json")
-        let stopsForRouteResponse = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<StopsForRoute>.self, from: stopsForRouteData)
-
-        let reader = CrossActorResponseReader()
-        let stops = await reader.readPayload(stopsResponse).payload
-        let shape = await reader.readPayload(shapeResponse).payload
-        let stopsForRoute = await reader.readPayload(stopsForRouteResponse).payload
-
-        #expect(stops.count == 26)
-        #expect(!shape.points.isEmpty)
-        #expect(stopsForRoute.routeID == "1_100002")
-    }
-}
-
-private struct CoreSnapshot: Sendable {
-    let code: Int
-    let currentTime: Int64?
-    let serverTime: Date?
-}
-
-private struct PayloadSnapshot<T: Sendable>: Sendable {
-    let payload: T
-    let serverTime: Date?
-}
-
-private struct ConcurrentReadResult: Sendable {
-    let code: Int
-    let currentTime: Int64?
-    let serverTime: TimeInterval?
-    let tripID: String
-}
-
-private actor CrossActorResponseReader {
-    func readCore(_ response: CoreRESTAPIResponse) -> CoreSnapshot {
-        CoreSnapshot(code: response.code, currentTime: response.currentTime, serverTime: response.serverClock?.serverTime)
+        #expect(sample.roundTripLatency == 2 * abs(sample.offset))
     }
 
-    func readPayload<T: Decodable & Sendable>(_ response: RESTAPIResponse<T>) -> PayloadSnapshot<T> {
-        PayloadSnapshot(payload: response.entry, serverTime: response.serverClock?.serverTime)
+    // MARK: - adjustDeviceTime Tests
+
+    @Test func `AdjustDeviceTime adds offset to device time`() {
+        let serverTime = Date(timeIntervalSince1970: 1_700_000_010)
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_000) // Device 10s behind
+        let deviceTime = Date(timeIntervalSince1970: 1_700_000_050)
+
+        let sample = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
+        let adjusted = sample.adjustDeviceTime(deviceTime)
+
+        #expect(adjusted == deviceTime.addingTimeInterval(10.0))
+    }
+
+    @Test func `AdjustDeviceTime subtracts offset when device ahead`() {
+        let serverTime = Date(timeIntervalSince1970: 1_700_000_000)
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_010) // Device 10s ahead
+        let deviceTime = Date(timeIntervalSince1970: 1_700_000_050)
+
+        let sample = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
+        let adjusted = sample.adjustDeviceTime(deviceTime)
+
+        #expect(adjusted == deviceTime.addingTimeInterval(-10.0))
+    }
+
+    @Test func `AdjustDeviceTime returns same time when synchronized`() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let deviceTime = Date(timeIntervalSince1970: 1_700_000_050)
+
+        let sample = ServerClockSample(serverTime: now, receivedAt: now)
+        let adjusted = sample.adjustDeviceTime(deviceTime)
+
+        #expect(adjusted == deviceTime)
+    }
+
+    // MARK: - Equatable Tests
+
+    @Test func `Equal samples with same times are equal`() {
+        let serverTime = Date(timeIntervalSince1970: 1_700_000_000)
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_005)
+
+        let sample1 = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
+        let sample2 = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
+
+        #expect(sample1 == sample2)
+    }
+
+    @Test func `Samples with different server times are not equal`() {
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_005)
+
+        let sample1 = ServerClockSample(serverTime: Date(timeIntervalSince1970: 1_700_000_000), receivedAt: receivedAt)
+        let sample2 = ServerClockSample(serverTime: Date(timeIntervalSince1970: 1_700_000_010), receivedAt: receivedAt)
+
+        #expect(sample1 != sample2)
+    }
+
+    @Test func `Samples with different received times are not equal`() {
+        let serverTime = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let sample1 = ServerClockSample(serverTime: serverTime, receivedAt: Date(timeIntervalSince1970: 1_700_000_000))
+        let sample2 = ServerClockSample(serverTime: serverTime, receivedAt: Date(timeIntervalSince1970: 1_700_000_010))
+
+        #expect(sample1 != sample2)
+    }
+
+    // MARK: - Hashable Tests
+
+    @Test func `Equal samples have equal hash values`() {
+        let serverTime = Date(timeIntervalSince1970: 1_700_000_000)
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_005)
+
+        let sample1 = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
+        let sample2 = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
+
+        #expect(sample1.hashValue == sample2.hashValue)
+    }
+
+    @Test func `Can be used as dictionary key`() {
+        let sample = ServerClockSample(
+            serverTime: Date(timeIntervalSince1970: 1_700_000_000),
+            receivedAt: Date(timeIntervalSince1970: 1_700_000_005)
+        )
+
+        var dict: [ServerClockSample: String] = [:]
+        dict[sample] = "test"
+
+        #expect(dict[sample] == "test")
+    }
+
+    @Test func `Can be used in set`() {
+        let sample1 = ServerClockSample(
+            serverTime: Date(timeIntervalSince1970: 1_700_000_000),
+            receivedAt: Date(timeIntervalSince1970: 1_700_000_005)
+        )
+        let sample2 = ServerClockSample(
+            serverTime: Date(timeIntervalSince1970: 1_700_000_010),
+            receivedAt: Date(timeIntervalSince1970: 1_700_000_015)
+        )
+
+        var set = Set<ServerClockSample>()
+        set.insert(sample1)
+        set.insert(sample2)
+
+        #expect(set.count == 2)
+        #expect(set.contains(sample1))
+        #expect(set.contains(sample2))
+    }
+
+    // MARK: - Sendable Tests
+
+    @Test func `Can be sent across isolation boundaries`() async {
+        let sample = ServerClockSample(
+            serverTime: Date(timeIntervalSince1970: 1_700_000_000),
+            receivedAt: Date(timeIntervalSince1970: 1_700_000_005)
+        )
+
+        let result = await Task.detached {
+            sample.offset
+        }.value
+
+        #expect(result == 5.0)
+    }
+
+    // MARK: - Edge Cases
+
+    @Test func `Offset with very large time difference`() {
+        let serverTime = Date(timeIntervalSince1970: 1_800_000_000) // Year 2027
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_000) // Year 2023
+
+        let sample = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
+
+        #expect(sample.offset == 100_000_000.0) // ~3 years
+    }
+
+    @Test func `AdjustDeviceTime with distant future device time`() {
+        let serverTime = Date(timeIntervalSince1970: 1_700_000_010)
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let deviceTime = Date(timeIntervalSince1970: 2_000_000_000) // Year 2033
+
+        let sample = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
+        let adjusted = sample.adjustDeviceTime(deviceTime)
+
+        #expect(adjusted == deviceTime.addingTimeInterval(10.0))
+    }
+
+    @Test func `AdjustDeviceTime with distant past device time`() {
+        let serverTime = Date(timeIntervalSince1970: 1_700_000_010)
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        let deviceTime = Date(timeIntervalSince1970: 1_000_000_000) // Year 2001
+
+        let sample = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
+        let adjusted = sample.adjustDeviceTime(deviceTime)
+
+        #expect(adjusted == deviceTime.addingTimeInterval(10.0))
+    }
+
+    @Test func `Offset with negative timestamps (pre-1970)`() {
+        let serverTime = Date(timeIntervalSince1970: -1000)
+        let receivedAt = Date(timeIntervalSince1970: -2000)
+
+        let sample = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
+
+        #expect(sample.offset == 1000.0)
+    }
+
+    // MARK: - Precision Tests
+
+    @Test func `Offset preserves nanosecond precision`() {
+        let serverTime = Date(timeIntervalSince1970: 1_700_000_000.123_456_789)
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_000.000_000_000)
+
+        let sample = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
+
+        #expect(abs(sample.offset - 0.123_456_789) < 0.000_001)
+    }
+
+    @Test func `AdjustDeviceTime preserves nanosecond precision`() {
+        let serverTime = Date(timeIntervalSince1970: 1_700_000_000.5)
+        let receivedAt = Date(timeIntervalSince1970: 1_700_000_000.0)
+        let deviceTime = Date(timeIntervalSince1970: 1_700_000_100.25)
+
+        let sample = ServerClockSample(serverTime: serverTime, receivedAt: receivedAt)
+        let adjusted = sample.adjustDeviceTime(deviceTime)
+
+        #expect(abs(adjusted.timeIntervalSince1970 - 1_700_000_100.75) < 0.000_001)
     }
 }

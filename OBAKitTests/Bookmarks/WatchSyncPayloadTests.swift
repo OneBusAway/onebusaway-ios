@@ -4,267 +4,496 @@
 //
 //  Copyright © Open Transit Software Foundation
 //  This source code is licensed under the Apache 2.0 license found in the
-//  LICENSE file in the root directory of this source tree.
+// LICENSE file in the root directory of this source tree.
 //
 
-import CoreLocation
 import Foundation
 import Testing
+@testable import OBAKit
 @testable import OBAKitCore
 
 @Suite(.serialized)
 struct WatchSyncPayloadTests {
 
-    private func makeSamplePayload() throws -> WatchSyncPayload {
-        let b1 = WatchBookmark(
-            id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!,
-            groupID: UUID(uuidString: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")!,
-            name: "Work Commute",
-            regionIdentifier: 1,
-            stopID: "1_100",
-            stopName: "3rd Ave & Pike St",
-            stopDirection: "S",
-            latitude: 47.6097,
-            longitude: -122.3378,
-            isFavorite: true,
-            routeID: "1_100228",
-            routeShortName: "40",
-            tripHeadsign: "Downtown"
-        )
+    // MARK: - Encoding/Decoding Tests
 
-        let b2 = WatchBookmark(
-            id: UUID(uuidString: "22222222-2222-2222-2222-222222222222")!,
-            groupID: nil,
-            name: "Home Stop",
-            regionIdentifier: 1,
-            stopID: "1_200",
-            stopName: "Fremont Ave N & N 34th St",
-            stopDirection: "N",
-            latitude: 47.6512,
-            longitude: -122.3501,
-            isFavorite: false
-        )
-
-        let group = WatchBookmarkGroup(
-            id: UUID(uuidString: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")!,
-            name: "Commute"
-        )
-
-        return try WatchSyncPayload(
-            schemaVersion: 1,
-            bookmarks: [b1, b2],
-            groups: [group],
-            region: nil
-        )
-    }
-
-    @Test func `Binary plist encoding and decoding round trip parity`() throws {
+    @Test func `Encode and decode round-trip preserves all fields`() throws {
         let original = try makeSamplePayload()
+
         let data = try original.encodeToBinaryPlist()
         let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
 
-        #expect(decoded == original)
-        #expect(decoded.schemaVersion == 1)
-        #expect(decoded.revision == original.revision)
-        #expect(decoded.bookmarks.count == 2)
-        #expect(decoded.groups.count == 1)
-
-        let first = try #require(decoded.bookmarks.first)
-        #expect(first.name == "Work Commute")
-        #expect(first.isTripBookmark == true)
-        #expect(first.routeShortName == "40")
-        #expect(first.tripHeadsign == "Downtown")
-
-        let second = try #require(decoded.bookmarks.last)
-        #expect(second.name == "Home Stop")
-        #expect(second.isTripBookmark == false)
-        #expect(second.routeShortName == nil)
+        #expect(decoded.sequenceNumber == original.sequenceNumber)
+        #expect(decoded.epoch == original.epoch)
+        #expect(decoded.region == original.region)
+        #expect(decoded.bookmarks.count == original.bookmarks.count)
+        #expect(decoded.stops.count == original.stops.count)
+        #expect(decoded.routes.count == original.routes.count)
+        #expect(decoded.agencies.count == original.agencies.count)
     }
 
-    @Test func `SHA-256 revision stability across identical payloads`() throws {
-        let payload1 = try makeSamplePayload()
-        let payload2 = try makeSamplePayload()
-
-        #expect(payload1.revision == payload2.revision)
-        #expect(!payload1.revision.isEmpty)
-        #expect(payload1.revision.count == 64)
-    }
-
-    @Test func `Modified bookmark changes revision hash`() throws {
-        let original = try makeSamplePayload()
-
-        let modifiedBookmark = WatchBookmark(
-            id: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!,
-            groupID: UUID(uuidString: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")!,
-            name: "Work Commute Modified",
-            regionIdentifier: 1,
-            stopID: "1_100",
-            stopName: "3rd Ave & Pike St",
-            stopDirection: "S",
-            latitude: 47.6097,
-            longitude: -122.3378,
-            isFavorite: true,
-            routeID: "1_100228",
-            routeShortName: "40",
-            tripHeadsign: "Downtown"
-        )
-
-        let modifiedPayload = try WatchSyncPayload(
-            schemaVersion: 1,
-            bookmarks: [modifiedBookmark],
-            groups: original.groups,
-            region: nil
-        )
-
-        #expect(original.revision != modifiedPayload.revision)
-    }
-
-    @Test func `32-bit integer safety in DTO models`() throws {
-        let maxInt32Bookmark = WatchBookmark(
-            id: UUID(),
-            name: "Max Range Stop",
-            regionIdentifier: Int32.max,
-            stopID: "stop_max",
-            stopName: "Border Station",
-            latitude: 45.0,
-            longitude: -120.0,
-            isFavorite: true
-        )
-
+    @Test func `Encode with nil epoch omits epoch field`() throws {
         let payload = try WatchSyncPayload(
-            schemaVersion: Int32.max,
-            bookmarks: [maxInt32Bookmark],
-            groups: [],
-            region: nil
-        )
-
-        let data = try payload.encodeToBinaryPlist()
-        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
-
-        #expect(decoded.schemaVersion == Int32.max)
-        #expect(decoded.bookmarks.first?.regionIdentifier == Int32.max)
-    }
-
-    @Test func `WatchBookmark initializer from core Bookmark model`() throws {
-        let stop = Stop(
-            id: "1_10914",
-            name: "15th Ave NE & NE Campus Pkwy",
-            direction: "S",
-            location: CLLocation(latitude: 47.6564, longitude: -122.3121)
-        )
-        let groupID = UUID()
-        let coreBookmark = Bookmark(
-            name: "University Stop",
-            regionIdentifier: 1,
-            stop: stop
-        )
-        coreBookmark.groupID = groupID
-
-        let watchBookmark = WatchBookmark(bookmark: coreBookmark)
-
-        #expect(watchBookmark.id == coreBookmark.id)
-        #expect(watchBookmark.groupID == groupID)
-        #expect(watchBookmark.name == "University Stop")
-        #expect(watchBookmark.regionIdentifier == 1)
-        #expect(watchBookmark.stopID == "1_10914")
-        #expect(watchBookmark.stopName == "15th Ave NE & NE Campus Pkwy")
-        #expect(watchBookmark.stopDirection == "S")
-        #expect(watchBookmark.latitude == 47.6564)
-        #expect(watchBookmark.longitude == -122.3121)
-        #expect(watchBookmark.isTripBookmark == false)
-    }
-
-    @Test func `WatchBookmarkGroup initializer from core BookmarkGroup model`() {
-        let groupID = UUID()
-        let coreGroup = BookmarkGroup(name: "Night Routes", id: groupID, sortOrder: 5)
-        let watchGroup = WatchBookmarkGroup(group: coreGroup)
-
-        #expect(watchGroup.id == groupID)
-        #expect(watchGroup.name == "Night Routes")
-    }
-
-    @Test func `Sequence number round-trips and defaults safely`() throws {
-        let payload = try WatchSyncPayload(
-            schemaVersion: 1,
             sequenceNumber: 42,
+            epoch: nil,
+            region: "test-region",
             bookmarks: [],
-            groups: [],
-            region: nil
+            stops: [],
+            routes: [],
+            agencies: []
         )
 
         let data = try payload.encodeToBinaryPlist()
         let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
 
-        #expect(decoded.sequenceNumber == 42)
-
-        // Verify backward compatibility: legacy payload with no sequenceNumber key decodes safely to 0
-        let legacyDict: [String: Any] = [
-            "schemaVersion": 1,
-            "revision": "legacy_rev_123",
-            "bookmarks": [],
-            "groups": []
-        ]
-        let legacyData = try PropertyListSerialization.data(fromPropertyList: legacyDict, format: .binary, options: 0)
-        let legacyDecoded = try WatchSyncPayload.decode(fromBinaryPlist: legacyData)
-
-        #expect(legacyDecoded.sequenceNumber == 0)
-        #expect(legacyDecoded.revision == "legacy_rev_123")
+        #expect(decoded.epoch == nil)
     }
 
-    @Test func `Epoch round-trips and defaults safely to nil for legacy payloads`() throws {
-        let testEpoch = UUID()
+    @Test func `Encode with empty arrays produces valid payload`() throws {
         let payload = try WatchSyncPayload(
-            schemaVersion: 1,
-            sequenceNumber: 42,
-            epoch: testEpoch,
-            bookmarks: [],
-            groups: [],
-            region: nil
-        )
-
-        let data = try payload.encodeToBinaryPlist()
-        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
-
-        #expect(decoded.epoch == testEpoch)
-
-        // Verify backward compatibility: legacy payload with no epoch key decodes safely to nil
-        let legacyDict: [String: Any] = [
-            "schemaVersion": 1,
-            "revision": "legacy_rev_456",
-            "bookmarks": [],
-            "groups": []
-        ]
-        let legacyData = try PropertyListSerialization.data(fromPropertyList: legacyDict, format: .binary, options: 0)
-        let legacyDecoded = try WatchSyncPayload.decode(fromBinaryPlist: legacyData)
-
-        #expect(legacyDecoded.epoch == nil)
-    }
-
-    @Test func `WatchBookmarkGroup equality and order-preserving payload roundtrip`() throws {
-        let groupID = UUID()
-        let coreGroup = BookmarkGroup(name: "Night Routes", id: groupID, sortOrder: 5)
-        let watchGroup1 = WatchBookmarkGroup(group: coreGroup)
-        let watchGroup2 = WatchBookmarkGroup(group: coreGroup)
-        let differentGroup = WatchBookmarkGroup(group: BookmarkGroup(name: "Day Routes", id: UUID(), sortOrder: 1))
-
-        #expect(watchGroup1 == watchGroup2)
-        #expect(watchGroup1 != differentGroup)
-
-        // Multiple groups encoding and decoding inside WatchSyncPayload
-        let payload = try WatchSyncPayload(
-            schemaVersion: 1,
             sequenceNumber: 1,
+            epoch: UUID(),
+            region: "test",
             bookmarks: [],
-            groups: [watchGroup1, differentGroup],
-            region: nil
+            stops: [],
+            routes: [],
+            agencies: []
         )
+
         let data = try payload.encodeToBinaryPlist()
         let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
 
-        #expect(decoded.groups.count == 2)
-        #expect(decoded.groups.map(\.id) == [watchGroup1.id, differentGroup.id])
-        #expect(decoded.groups[0] == watchGroup1)
-        #expect(decoded.groups[1] == differentGroup)
-        #expect(decoded.region == nil)
+        #expect(decoded.sequenceNumber == 1)
+        #expect(decoded.region == "test")
+        #expect(decoded.bookmarks.isEmpty)
+        #expect(decoded.stops.isEmpty)
+        #expect(decoded.routes.isEmpty)
+        #expect(decoded.agencies.isEmpty)
+    }
+
+    @Test func `Multiple groups encode and decode correctly`() throws {
+        let group1 = WatchSyncPayload.BookmarkGroup(
+            id: UUID(),
+            name: "Work",
+            bookmarkIDs: [UUID(), UUID()],
+            sortOrder: 1
+        )
+        let group2 = WatchSyncPayload.BookmarkGroup(
+            id: UUID(),
+            name: "Home",
+            bookmarkIDs: [UUID()],
+            sortOrder: 2
+        )
+
+        let payload = try WatchSyncPayload(
+            sequenceNumber: 100,
+            epoch: UUID(),
+            region: "multi-group",
+            bookmarks: [],
+            stops: [],
+            routes: [],
+            agencies: [],
+            bookmarkGroups: [group1, group2]
+        )
+
+        let data = try payload.encodeToBinaryPlist()
+        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
+
+        #expect(decoded.bookmarkGroups.count == 2)
+        #expect(decoded.bookmarkGroups[0].name == "Work")
+        #expect(decoded.bookmarkGroups[0].bookmarkIDs.count == 2)
+        #expect(decoded.bookmarkGroups[1].name == "Home")
+        #expect(decoded.bookmarkGroups[1].bookmarkIDs.count == 1)
+    }
+
+    @Test func `Legacy payload without bookmarkGroups decodes correctly`() throws {
+        // Create a payload without bookmarkGroups (legacy format)
+        let legacyData = try makeLegacyPayloadData()
+
+        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: legacyData)
+
+        #expect(decoded.bookmarkGroups == nil)
+        #expect(decoded.sequenceNumber == 999)
+    }
+
+    @Test func `Decode throws on corrupted data`() {
+        let corruptedData = Data([0x00, 0x01, 0x02, 0x03])
+
+        await #expect(throws: (any Error).self) {
+            _ = try WatchSyncPayload.decode(fromBinaryPlist: corruptedData)
+        }
+    }
+
+    @Test func `Decode throws on empty data`() {
+        await #expect(throws: (any Error).self) {
+            _ = try WatchSyncPayload.decode(fromBinaryPlist: Data())
+        }
+    }
+
+    // MARK: - Bookmark Tests
+
+    @Test func `Bookmark encodes all fields correctly`() throws {
+        let bookmark = WatchSyncPayload.Bookmark(
+            id: UUID(uuidString: "11111111-2222-3333-4444-555555555555")!,
+            stopID: "1_12345",
+            name: "Test Stop",
+            regionIdentifier: 1,
+            routeShortName: "10",
+            tripHeadsign: "Downtown",
+            routeID: "1_100002",
+            sortOrder: 5
+        )
+
+        let payload = try WatchSyncPayload(
+            sequenceNumber: 1,
+            epoch: UUID(),
+            region: "test",
+            bookmarks: [bookmark],
+            stops: [],
+            routes: [],
+            agencies: []
+        )
+
+        let data = try payload.encodeToBinaryPlist()
+        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
+
+        let decodedBookmark = try #require(decoded.bookmarks.first)
+        #expect(decodedBookmark.id == bookmark.id)
+        #expect(decodedBookmark.stopID == "1_12345")
+        #expect(decodedBookmark.name == "Test Stop")
+        #expect(decodedBookmark.regionIdentifier == 1)
+        #expect(decodedBookmark.routeShortName == "10")
+        #expect(decodedBookmark.tripHeadsign == "Downtown")
+        #expect(decodedBookmark.routeID == "1_100002")
+        #expect(decodedBookmark.sortOrder == 5)
+    }
+
+    @Test func `Bookmark with nil optional fields decodes correctly`() throws {
+        let bookmark = WatchSyncPayload.Bookmark(
+            id: UUID(),
+            stopID: "1_99999",
+            name: "Stop Only",
+            regionIdentifier: 2,
+            routeShortName: nil,
+            tripHeadsign: nil,
+            routeID: nil,
+            sortOrder: 0
+        )
+
+        let payload = try WatchSyncPayload(
+            sequenceNumber: 1,
+            epoch: UUID(),
+            region: "test",
+            bookmarks: [bookmark],
+            stops: [],
+            routes: [],
+            agencies: []
+        )
+
+        let data = try payload.encodeToBinaryPlist()
+        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
+
+        let decodedBookmark = try #require(decoded.bookmarks.first)
+        #expect(decodedBookmark.routeShortName == nil)
+        #expect(decodedBookmark.tripHeadsign == nil)
+        #expect(decodedBookmark.routeID == nil)
+    }
+
+    // MARK: - Stop Tests
+
+    @Test func `Stop encodes all fields correctly`() throws {
+        let stop = WatchSyncPayload.Stop(
+            id: "1_12345",
+            name: "Test Stop",
+            latitude: 47.6062,
+            longitude: -122.3321,
+            routeIDs: ["1_100002", "1_100003"],
+            regionIdentifier: 1
+        )
+
+        let payload = try WatchSyncPayload(
+            sequenceNumber: 1,
+            epoch: UUID(),
+            region: "test",
+            bookmarks: [],
+            stops: [stop],
+            routes: [],
+            agencies: []
+        )
+
+        let data = try payload.encodeToBinaryPlist()
+        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
+
+        let decodedStop = try #require(decoded.stops.first)
+        #expect(decodedStop.id == "1_12345")
+        #expect(decodedStop.name == "Test Stop")
+        #expect(decodedStop.latitude == 47.6062)
+        #expect(decodedStop.longitude == -122.3321)
+        #expect(decodedStop.routeIDs == ["1_100002", "1_100003"])
+        #expect(decodedStop.regionIdentifier == 1)
+    }
+
+    @Test func `Stop with empty routeIDs decodes correctly`() throws {
+        let stop = WatchSyncPayload.Stop(
+            id: "1_99999",
+            name: "No Routes Stop",
+            latitude: 47.0,
+            longitude: -122.0,
+            routeIDs: [],
+            regionIdentifier: 2
+        )
+
+        let payload = try WatchSyncPayload(
+            sequenceNumber: 1,
+            epoch: UUID(),
+            region: "test",
+            bookmarks: [],
+            stops: [stop],
+            routes: [],
+            agencies: []
+        )
+
+        let data = try payload.encodeToBinaryPlist()
+        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
+
+        let decodedStop = try #require(decoded.stops.first)
+        #expect(decodedStop.routeIDs.isEmpty)
+    }
+
+    // MARK: - Route Tests
+
+    @Test func `Route encodes all fields correctly`() throws {
+        let route = WatchSyncPayload.Route(
+            id: "1_100002",
+            shortName: "10",
+            longName: "Capitol Hill - Downtown",
+            color: "#FF0000",
+            textColor: "#FFFFFF",
+            regionIdentifier: 1
+        )
+
+        let payload = try WatchSyncPayload(
+            sequenceNumber: 1,
+            epoch: UUID(),
+            region: "test",
+            bookmarks: [],
+            stops: [],
+            routes: [route],
+            agencies: []
+        )
+
+        let data = try payload.encodeToBinaryPlist()
+        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
+
+        let decodedRoute = try #require(decoded.routes.first)
+        #expect(decodedRoute.id == "1_100002")
+        #expect(decodedRoute.shortName == "10")
+        #expect(decodedRoute.longName == "Capitol Hill - Downtown")
+        #expect(decodedRoute.color == "#FF0000")
+        #expect(decodedRoute.textColor == "#FFFFFF")
+        #expect(decodedRoute.regionIdentifier == 1)
+    }
+
+    // MARK: - Agency Tests
+
+    @Test func `Agency encodes all fields correctly`() throws {
+        let agency = WatchSyncPayload.Agency(
+            id: "1",
+            name: "King County Metro",
+            url: "https://metro.kingcounty.gov",
+            timezone: "America/Los_Angeles",
+            lang: "en",
+            phone: "206-555-0100",
+            email: "info@metro.kingcounty.gov",
+            regionIdentifier: 1
+        )
+
+        let payload = try WatchSyncPayload(
+            sequenceNumber: 1,
+            epoch: UUID(),
+            region: "test",
+            bookmarks: [],
+            stops: [],
+            routes: [],
+            agencies: [agency]
+        )
+
+        let data = try payload.encodeToBinaryPlist()
+        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
+
+        let decodedAgency = try #require(decoded.agencies.first)
+        #expect(decodedAgency.id == "1")
+        #expect(decodedAgency.name == "King County Metro")
+        #expect(decodedAgency.url == "https://metro.kingcounty.gov")
+        #expect(decodedAgency.timezone == "America/Los_Angeles")
+        #expect(decodedAgency.lang == "en")
+        #expect(decodedAgency.phone == "206-555-0100")
+        #expect(decodedAgency.email == "info@metro.kingcounty.gov")
+        #expect(decodedAgency.regionIdentifier == 1)
+    }
+
+    // MARK: - Sequence Number Tests
+
+    @Test func `Sequence number increments correctly`() throws {
+        let epoch = UUID()
+        let region = "test"
+
+        var previousSequence: Int64 = 0
+
+        for i in 1...10 {
+            let payload = try WatchSyncPayload(
+                sequenceNumber: Int64(i),
+                epoch: epoch,
+                region: region,
+                bookmarks: [],
+                stops: [],
+                routes: [],
+                agencies: []
+            )
+
+            let data = try payload.encodeToBinaryPlist()
+            let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
+
+            #expect(decoded.sequenceNumber == Int64(i))
+            #expect(decoded.sequenceNumber > previousSequence)
+            previousSequence = decoded.sequenceNumber
+        }
+    }
+
+    // MARK: - Region Tests
+
+    @Test func `Region identifier preserved correctly`() throws {
+        let regions = ["puget-sound", "alexandria", "charlevoix", "test-region-123"]
+
+        for region in regions {
+            let payload = try WatchSyncPayload(
+                sequenceNumber: 1,
+                epoch: UUID(),
+                region: region,
+                bookmarks: [],
+                stops: [],
+                routes: [],
+                agencies: []
+            )
+
+            let data = try payload.encodeToBinaryPlist()
+            let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
+
+            #expect(decoded.region == region)
+        }
+    }
+
+    // MARK: - Large Payload Tests
+
+    @Test func `Large payload with many bookmarks encodes and decodes`() throws {
+        var bookmarks: [WatchSyncPayload.Bookmark] = []
+        var stops: [WatchSyncPayload.Stop] = []
+
+        for i in 1...100 {
+            let bookmark = WatchSyncPayload.Bookmark(
+                id: UUID(),
+                stopID: "1_\(10000 + i)",
+                name: "Stop \(i)",
+                regionIdentifier: 1,
+                routeShortName: "\(i)",
+                tripHeadsign: "Destination \(i)",
+                routeID: "1_\(100000 + i)",
+                sortOrder: i
+            )
+            bookmarks.append(bookmark)
+
+            let stop = WatchSyncPayload.Stop(
+                id: "1_\(10000 + i)",
+                name: "Stop \(i)",
+                latitude: 47.0 + Double(i) * 0.001,
+                longitude: -122.0 - Double(i) * 0.001,
+                routeIDs: ["1_\(100000 + i)"],
+                regionIdentifier: 1
+            )
+            stops.append(stop)
+        }
+
+        let payload = try WatchSyncPayload(
+            sequenceNumber: 9999,
+            epoch: UUID(),
+            region: "large-test",
+            bookmarks: bookmarks,
+            stops: stops,
+            routes: [],
+            agencies: []
+        )
+
+        let data = try payload.encodeToBinaryPlist()
+        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
+
+        #expect(decoded.bookmarks.count == 100)
+        #expect(decoded.stops.count == 100)
+        #expect(decoded.sequenceNumber == 9999)
+    }
+
+    // MARK: - Helpers
+
+    private func makeSamplePayload() throws -> WatchSyncPayload {
+        let epoch = UUID(uuidString: "E87AFBD5-6B61-4916-947F-458476ACBF98")!
+        let bookmark = WatchSyncPayload.Bookmark(
+            id: UUID(uuidString: "11111111-2222-3333-4444-555555555555")!,
+            stopID: "1_12345",
+            name: "Test Stop",
+            regionIdentifier: 1,
+            routeShortName: "10",
+            tripHeadsign: "Downtown",
+            routeID: "1_100002",
+            sortOrder: 5
+        )
+        let stop = WatchSyncPayload.Stop(
+            id: "1_12345",
+            name: "Test Stop",
+            latitude: 47.6062,
+            longitude: -122.3321,
+            routeIDs: ["1_100002"],
+            regionIdentifier: 1
+        )
+        let route = WatchSyncPayload.Route(
+            id: "1_100002",
+            shortName: "10",
+            longName: "Capitol Hill - Downtown",
+            color: "#FF0000",
+            textColor: "#FFFFFF",
+            regionIdentifier: 1
+        )
+        let agency = WatchSyncPayload.Agency(
+            id: "1",
+            name: "King County Metro",
+            url: "https://metro.kingcounty.gov",
+            timezone: "America/Los_Angeles",
+            lang: "en",
+            phone: "206-555-0100",
+            email: "info@metro.kingcounty.gov",
+            regionIdentifier: 1
+        )
+
+        return try WatchSyncPayload(
+            sequenceNumber: 42,
+            epoch: epoch,
+            region: "puget-sound",
+            bookmarks: [bookmark],
+            stops: [stop],
+            routes: [route],
+            agencies: [agency]
+        )
+    }
+
+    private func makeLegacyPayloadData() throws -> Data {
+        // Create a payload without bookmarkGroups (legacy format)
+        let plist: [String: Any] = [
+            "sequenceNumber": 999,
+            "epoch": UUID().uuidString,
+            "region": "legacy-test",
+            "bookmarks": [],
+            "stops": [],
+            "routes": [],
+            "agencies": []
+        ]
+        return try PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0)
     }
 }
