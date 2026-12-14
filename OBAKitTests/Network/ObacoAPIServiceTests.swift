@@ -18,9 +18,9 @@ final class ObacoAPIServiceTests: OBATestCase {
     private var dataLoader: MockDataLoader!
     private var service: ObacoAPIService!
     private let regionID = 1
-    private let apiKey = "test-api-key"
-    private let appVersion = "1.0.0"
-    private let uuid = "test-uuid"
+    private let testAPIKey = "test-api-key"
+    private let testAppVersion = "1.0.0"
+    private let testUUID = "test-uuid"
 
     override init() async throws {
         try await super.init()
@@ -28,9 +28,9 @@ final class ObacoAPIServiceTests: OBATestCase {
         dataLoader = MockDataLoader(testName: "ObacoAPIServiceTests")
         let config = ObacoAPIService.Configuration(
             regionID: regionID,
-            apiKey: apiKey,
-            appVersion: appVersion,
-            uuid: uuid
+            apiKey: testAPIKey,
+            appVersion: testAppVersion,
+            uuid: testUUID
         )
         service = ObacoAPIService(configuration: config, dataLoader: dataLoader)
     }
@@ -306,7 +306,7 @@ final class ObacoAPIServiceTests: OBATestCase {
 
         for (name, call) in endpoints {
             dataLoader = MockDataLoader(testName: "ObacoAPIServiceTests-\(name)")
-            let config = ObacoAPIService.Configuration(regionID: regionID, apiKey: apiKey, appVersion: appVersion, uuid: uuid)
+            let config = ObacoAPIService.Configuration(regionID: regionID, apiKey: testAPIKey, appVersion: testAppVersion, uuid: testUUID)
             service = ObacoAPIService(configuration: config, dataLoader: dataLoader)
 
             // Mock success for all
@@ -327,7 +327,7 @@ final class ObacoAPIServiceTests: OBATestCase {
         _ = try await service.getWeather()
 
         let request = try #require(dataLoader.lastRequest)
-        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer \(apiKey)")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer \(testAPIKey)")
     }
 
     // MARK: - User-Agent Tests
@@ -339,7 +339,7 @@ final class ObacoAPIServiceTests: OBATestCase {
 
         let request = try #require(dataLoader.lastRequest)
         let userAgent = try #require(request.value(forHTTPHeaderField: "User-Agent"))
-        #expect(userAgent.contains(appVersion))
+        #expect(userAgent.contains(testAppVersion))
     }
 
     // MARK: - Network Error Tests
@@ -366,9 +366,9 @@ final class ObacoAPIServiceTests: OBATestCase {
         let gate = GatedDataLoader()
         let config = ObacoAPIService.Configuration(
             regionID: regionID,
-            apiKey: apiKey,
-            appVersion: appVersion,
-            uuid: uuid
+            apiKey: testAPIKey,
+            appVersion: testAppVersion,
+            uuid: testUUID
         )
         let cancellableService = ObacoAPIService(configuration: config, dataLoader: gate)
 
