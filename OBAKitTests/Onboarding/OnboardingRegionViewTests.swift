@@ -9,6 +9,7 @@
 
 import CoreLocation
 import Foundation
+import MapKit
 import SwiftUI
 import Testing
 import UIKit
@@ -49,7 +50,7 @@ final class OnboardingRegionViewTests: OBATestCase {
     private final class SingleRegionProvider: RegionProvider {
         let region: Region
         var allRegions: [Region] { [region] }
-        var currentRegion: Region
+        var currentRegion: Region? = nil
         var currentLocation: CLLocation? = nil
         var automaticallySelectRegion: Bool = false
 
@@ -126,10 +127,7 @@ final class OnboardingRegionViewTests: OBATestCase {
         let pugetSound = Region(
             name: "Puget Sound",
             OBABaseURL: URL(string: "https://api.pugetsound.onebusaway.org/")!,
-            coordinateRegion: MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321),
-                span: MKCoordinateSpan(latitudeDelta: 0.1, longitudeDelta: 0.1)
-            ),
+            coordinateRegion: coordinateRegion,
             contactEmail: "test@example.com",
             regionIdentifier: 1
         )

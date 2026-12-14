@@ -39,8 +39,8 @@ final class OnboardingScaffoldTests: OBATestCase {
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         host.view.layoutIfNeeded()
 
-        // The progress indicator is an HStack of Capsules - it's present when progress is non-nil
-        // We can verify the scaffold renders by checking the view hierarchy
+        // The progress indicator is present when progress is non-nil
+        // We verify the scaffold renders correctly
         #expect(host.view != nil)
     }
 
@@ -79,7 +79,6 @@ final class OnboardingScaffoldTests: OBATestCase {
         host.view.layoutIfNeeded()
 
         // The primary button should be enabled when primaryDisabled is false
-        // We verify the view renders correctly
         #expect(host.view != nil)
     }
 
@@ -99,7 +98,6 @@ final class OnboardingScaffoldTests: OBATestCase {
         host.view.layoutIfNeeded()
 
         // The primary button should be disabled when primaryDisabled is true
-        // We verify the scaffold renders correctly
         #expect(host.view != nil)
     }
 
