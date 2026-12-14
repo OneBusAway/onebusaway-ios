@@ -150,10 +150,14 @@ public final class WatchBookmarksModel {
             let evaluation = offlineTracker.evaluate(batch: batch, now: now)
             switch evaluation.status {
             case .offline:
+                // Stop background polling while offline so the watch waits for an
+                // explicit Retry tap or next app activation rather than burning battery.
                 self.autoRefreshTask?.cancel()
                 self.lastUpdatedAt = nil
                 self.phase = .offline
             case .failed:
+                // Stop automatic retries on terminal server/non-connectivity errors until
+                // the user taps Retry or the view refreshes on next activation.
                 self.autoRefreshTask?.cancel()
                 self.lastUpdatedAt = nil
                 self.phase = .failed(batch.firstFailureMessage ?? Strings.error)

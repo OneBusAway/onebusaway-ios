@@ -145,17 +145,63 @@ final class WatchBookmarkOfflineTests: OBATestCase {
         )
         let eval = tracker.evaluate(batch: savedFallbackBatch, now: pollNow)
         #expect(eval.status == .loaded(stale: true, updatedAt: savedAt))
+    }
 
-        // Partial failure where live stop returns a departure without savedAt on cold start -> updatedAt stays nil.
+    @Test func `non offline partial failure treats live departures as fresh and advances updatedAt`() throws {
+        let initialNow = Date(timeIntervalSince1970: 1_700_000_000)
+        let pollNow = initialNow.addingTimeInterval(60)
+        let liveBookmarkID = UUID()
+        let failingBookmarkID = UUID()
+        let liveArrival = try makeArrival(minutesFromNow: 15, now: pollNow)
+        let priorArrival = try makeArrival(minutesFromNow: 20, now: pollNow)
+
+        // Cold start: 1 of 2 stops fails with a non-offline error (e.g. 404/500), 1 returns live.
         var freshTracker = WatchBookmarkOfflineStateTracker()
-        let partialBatch = WatchBookmarkDeparturesBatch(
-            departures: [bookmarkID: WatchBookmarkDeparture(arrival: savedArrival)],
+        let coldPartialBatch = WatchBookmarkDeparturesBatch(
+            departures: [liveBookmarkID: WatchBookmarkDeparture(arrival: liveArrival)],
             totalStopCount: 2,
             failedStopCount: 1,
+            offlineStopCount: 0,
+            firstFailureMessage: "HTTP 404"
+        )
+        let coldEval = freshTracker.evaluate(batch: coldPartialBatch, now: pollNow)
+        #expect(coldEval.status == .loaded(stale: false, updatedAt: pollNow))
+        #expect(coldEval.departures[liveBookmarkID]?.savedAt == nil)
+
+        // Warm cache: stop 2 fails with a non-offline error after succeeding previously.
+        // Live list remains non-stale and updatedAt advances to pollNow, while retained stop 2 keeps initialNow.
+        var warmTracker = WatchBookmarkOfflineStateTracker()
+        let initialBatch = WatchBookmarkDeparturesBatch(
+            departures: [
+                liveBookmarkID: WatchBookmarkDeparture(arrival: liveArrival),
+                failingBookmarkID: WatchBookmarkDeparture(arrival: priorArrival)
+            ],
+            totalStopCount: 2,
+            failedStopCount: 0,
             offlineStopCount: 0
         )
-        let partialEval = freshTracker.evaluate(batch: partialBatch, now: pollNow)
-        #expect(partialEval.status == .loaded(stale: true, updatedAt: nil))
+        _ = warmTracker.evaluate(batch: initialBatch, now: initialNow)
+
+        let warmPartialEval = warmTracker.evaluate(batch: coldPartialBatch, now: pollNow)
+        #expect(warmPartialEval.status == .loaded(stale: false, updatedAt: pollNow))
+        #expect(warmPartialEval.departures[liveBookmarkID]?.savedAt == nil)
+        #expect(warmPartialEval.departures[failingBookmarkID]?.savedAt == initialNow)
+    }
+
+    @Test func `offline partial failure shows stale banner while advancing updatedAt for live stops`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let liveBookmarkID = UUID()
+        let liveArrival = try makeArrival(minutesFromNow: 15, now: now)
+        var tracker = WatchBookmarkOfflineStateTracker()
+
+        let partialOfflineBatch = WatchBookmarkDeparturesBatch(
+            departures: [liveBookmarkID: WatchBookmarkDeparture(arrival: liveArrival)],
+            totalStopCount: 2,
+            failedStopCount: 1,
+            offlineStopCount: 1
+        )
+        let eval = tracker.evaluate(batch: partialOfflineBatch, now: now)
+        #expect(eval.status == .loaded(stale: true, updatedAt: now))
     }
 
     @Test func `non connectivity server failure with empty departures transitions to failed`() {

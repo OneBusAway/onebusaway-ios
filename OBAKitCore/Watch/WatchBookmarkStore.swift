@@ -220,14 +220,6 @@ public struct WatchBookmarkOfflineStateTracker: Equatable, Sendable {
         batch: WatchBookmarkDeparturesBatch,
         now: Date = Date()
     ) -> Evaluation {
-        // Complete live fetch with no failures and no saved fallbacks.
-        if !batch.hasAnyFailure {
-            consecutiveTotalOfflineFailures = 0
-            lastGoodDepartures = batch.departures
-            lastGoodAt = now
-            return Evaluation(departures: batch.departures, status: .loaded(stale: false, updatedAt: now))
-        }
-
         // Total offline failure with no saved fallback arrivals.
         if batch.allStopsFailedOffline {
             consecutiveTotalOfflineFailures += 1
@@ -242,24 +234,37 @@ public struct WatchBookmarkOfflineStateTracker: Equatable, Sendable {
             return Evaluation(departures: [:], status: .offline)
         }
 
-        // Partial failure or saved-arrivals fallback: merge fresh/fallback departures
-        // with any still-upcoming last-good departures for failed stops.
         consecutiveTotalOfflineFailures = 0
+
+        // Merge live/fallback departures with any still-upcoming last-good departures
+        // for stops that failed in this batch, preserving the prior lastGoodAt on retained items.
         var merged = batch.departures
         for (bookmarkID, prior) in activeLastGoodDepartures(at: now) where merged[bookmarkID] == nil {
             merged[bookmarkID] = prior
         }
-        if !merged.isEmpty {
-            lastGoodDepartures = merged
-            let timestamp = lastGoodAt ?? merged.values.compactMap(\.savedAt).min()
-            return Evaluation(departures: merged, status: .loaded(stale: true, updatedAt: timestamp))
+
+        guard !merged.isEmpty else {
+            return Evaluation(departures: [:], status: batch.offlineStopCount > 0 ? .offline : .failed)
         }
 
-        if batch.offlineStopCount > 0 {
-            return Evaluation(departures: [:], status: .offline)
+        let hasLiveDepartures = batch.hasLiveDepartures
+        if hasLiveDepartures {
+            lastGoodAt = now
         }
+        lastGoodDepartures = merged
 
-        return Evaluation(departures: [:], status: .failed)
+        // Only surface the offline banner when at least one stop failed due to connectivity;
+        // a non-network partial failure (e.g. a removed stop returning 404 or 5xx) keeps
+        // the list live so one bad stop doesn't show "Connection unavailable" over live data.
+        let isStale = batch.offlineStopCount > 0
+        let updatedAt = hasLiveDepartures
+            ? now
+            : (lastGoodAt ?? merged.values.compactMap(\.savedAt).min())
+
+        return Evaluation(
+            departures: merged,
+            status: .loaded(stale: isStale, updatedAt: updatedAt)
+        )
     }
 
     private func activeLastGoodDepartures(at now: Date) -> [UUID: WatchBookmarkDeparture] {

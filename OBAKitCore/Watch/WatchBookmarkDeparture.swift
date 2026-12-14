@@ -62,6 +62,10 @@ public struct WatchBookmarkDeparturesBatch: Equatable, Sendable {
         failedStopCount > 0 || departures.values.contains { $0.savedAt != nil }
     }
 
+    public var hasLiveDepartures: Bool {
+        departures.values.contains { $0.savedAt == nil }
+    }
+
     public var allStopsFailedOffline: Bool {
         totalStopCount > 0 && offlineStopCount == totalStopCount && departures.isEmpty
     }
