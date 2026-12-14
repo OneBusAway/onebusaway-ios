@@ -115,8 +115,8 @@ struct StackedSheetLayer<Route: SheetRouteable, SheetContent: View>: ViewModifie
     private func detentBinding(for route: Route) -> Binding<PresentationDetent> {
         let fallback = route.detentConfiguration.initialDetent
         return Binding(
-            get: { [weak coordinator] in coordinator?.stackedDetent(at: depth, fallback: fallback) ?? fallback },
-            set: { [weak coordinator] newValue in
+            get: { [weak coordinator, depth] in coordinator?.stackedDetent(at: depth, fallback: fallback) ?? fallback },
+            set: { [weak coordinator, depth] newValue in
                 coordinator?.setStackedDetent(newValue, at: depth)
             }
         )
