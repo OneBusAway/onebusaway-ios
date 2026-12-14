@@ -35,7 +35,7 @@ final class OnboardingScaffoldTests: OBATestCase {
         ) {
             Text("Custom content")
         }
-        let host = UIHostingController(rootView: withProgress)
+        let host = UIHostingController(rootView: scaffold)
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         host.view.layoutIfNeeded()
 
@@ -58,7 +58,7 @@ final class OnboardingScaffoldTests: OBATestCase {
         ) {
             EmptyView()
         }
-        let host = UIHostingController(rootView: withoutProgress)
+        let host = UIHostingController(rootView: scaffold)
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         host.view.layoutIfNeeded()
 
@@ -80,7 +80,7 @@ final class OnboardingScaffoldTests: OBATestCase {
         ) {
             Text("Custom content")
         }
-        let host = UIHostingController(rootView: withProgress)
+        let host = UIHostingController(rootView: scaffold)
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         host.view.layoutIfNeeded()
 
@@ -100,7 +100,7 @@ final class OnboardingScaffoldTests: OBATestCase {
         ) {
             EmptyView()
         }
-        let host = UIHostingController(rootView: withoutProgress)
+        let host = UIHostingController(rootView: scaffold)
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         host.view.layoutIfNeeded()
 

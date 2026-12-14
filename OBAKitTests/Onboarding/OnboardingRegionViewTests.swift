@@ -19,6 +19,21 @@ import UIKit
 @MainActor
 final class OnboardingRegionViewTests: OBATestCase {
 
+    // Test provider with no current region or location - makes Continue disabled
+    private struct EmptyRegionProvider: RegionProvider {
+        var allRegions: [Region] = []
+        var currentRegion: Region? = nil
+        var currentLocation: CLLocation? = nil
+    }
+
+    // Fixture provider with a single region - makes Continue enabled when region is selected
+    private struct SingleRegionProvider: RegionProvider {
+        let region: Region
+        var allRegions: [Region] { [region] }
+        var currentRegion: Region? = nil
+        var currentLocation: CLLocation? = nil
+    }
+
     @Test func `OnboardingRegionView renders with RegionPickerCoordinator`() {
         let dataLoader = MockDataLoader(testName: name)
         let queue = OperationQueue()
@@ -41,15 +56,11 @@ final class OnboardingRegionViewTests: OBATestCase {
     }
 
     @Test func `OnboardingRegionView disables Continue button when no region selected`() {
-        let dataLoader = MockDataLoader(testName: name)
-        let queue = OperationQueue()
-        queue.maxConcurrentOperationCount = 1
-        let app = buildApplication(queue: queue, dataLoader: dataLoader)
-        let coordinator = RegionPickerCoordinator(regionsService: app.regionsService)
+        let provider = EmptyRegionProvider()
 
         let view = OnboardingRegionView(
             progress: (index: 0, total: 3),
-            regionProvider: coordinator,
+            regionProvider: provider,
             advance: {}
         )
 
@@ -64,15 +75,18 @@ final class OnboardingRegionViewTests: OBATestCase {
     }
 
     @Test func `OnboardingRegionView shows region card when region is selected`() {
-        let dataLoader = MockDataLoader(testName: name)
-        let queue = OperationQueue()
-        queue.maxConcurrentOperationCount = 1
-        let app = buildApplication(queue: queue, dataLoader: dataLoader)
-        let coordinator = RegionPickerCoordinator(regionsService: app.regionsService)
+        let pugetSound = Region(
+            name: "Puget Sound",
+            regionIdentifier: 1,
+            obaBaseURL: URL(string: "https://api.pugetsound.onebusaway.org/")!,
+            otpBaseURL: URL(string: "https://otp.pugetsound.onebusaway.org/")!,
+            timeZone: TimeZone(identifier: "America/Los_Angeles")!
+        )
+        let provider = SingleRegionProvider(region: pugetSound)
 
         let view = OnboardingRegionView(
             progress: (index: 0, total: 3),
-            regionProvider: coordinator,
+            regionProvider: provider,
             advance: {}
         )
 
@@ -80,22 +94,10 @@ final class OnboardingRegionViewTests: OBATestCase {
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         host.view.layoutIfNeeded()
 
-        // The view should render without crashing
-        #expect(host.view != nil)
-    }
-}
-
-// MARK: - View Hierarchy Helpers
-
-extension UIView {
-    func findViews<T: UIView>(ofType type: T.Type) -> [T] {
-        var results: [T] = []
-        if let view = self as? T {
-            results.append(view)
+        // Assert that the selected region card's content exists
+        let cardText = host.view.findViews(ofType: UILabel.self).first { label in
+            label.text?.contains("Puget Sound") == true
         }
-        for subview in subviews {
-            results.append(contentsOf: subview.findViews(ofType: type))
-        }
-        return results
+        #expect(cardText != nil, "Selected region card should display the region name")
     }
 }
