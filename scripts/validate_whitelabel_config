@@ -5,7 +5,7 @@
 #
 # Validates required white-label configuration invariants across Apps/* (excluding Shared):
 #   1. Bundle ID prefixes and target bundle hierarchy (App, OBAWidget, optional WatchApp)
-#   2. App Group entitlements consistency across project.yml, watch.yml, *.entitlements, and OBAKitConfig
+#   2. App Group entitlements consistency across project.yml, watch.yml, *.entitlements (when present), and OBAKitConfig
 #   3. Required OBAKitConfig keys and URLs
 #   4. Valid PrivacyInfo.xcprivacy plist structure and required privacy keys
 #   5. Valid bundled regions.json schema and region bounds
@@ -20,6 +20,7 @@ require "rexml/document"
 require "uri"
 require "fileutils"
 require "tmpdir"
+require "optparse"
 
 $stdout.sync = true
 $stderr.sync = true
@@ -120,6 +121,11 @@ module WhitelabelValidator
       return
     end
 
+    unless payload["version"].is_a?(Integer)
+      errors << "#{app_name}: #{path} must have top-level integer 'version'"
+      return
+    end
+
     list = payload.dig("data", "list")
     unless list.is_a?(Array) && !list.empty?
       errors << "#{app_name}: #{path} must contain a non-empty 'data.list' array"
@@ -136,6 +142,20 @@ module WhitelabelValidator
       errors << "#{prefix} missing non-empty 'regionName'" unless non_empty_string?(region["regionName"])
       errors << "#{prefix} missing valid 'obaBaseUrl'" unless valid_http_url?(region["obaBaseUrl"])
       errors << "#{prefix} missing boolean 'active'" unless [true, false].include?(region["active"])
+      errors << "#{prefix} missing boolean 'experimental'" unless [true, false].include?(region["experimental"])
+
+      %w[
+        supportsEmbeddedSocial
+        supportsObaRealtimeApis
+        supportsObaDiscoveryApis
+        supportsSiriRealtimeApis
+      ].each do |bool_field|
+        errors << "#{prefix} missing boolean '#{bool_field}'" unless [true, false].include?(region[bool_field])
+      end
+
+      %w[contactEmail language obaVersionInfo].each do |string_field|
+        errors << "#{prefix} missing string '#{string_field}'" unless region[string_field].is_a?(String)
+      end
 
       bounds = region["bounds"]
       unless bounds.is_a?(Array) && !bounds.empty?
@@ -217,10 +237,9 @@ module WhitelabelValidator
     return unless non_empty_string?(entitlements_rel)
 
     entitlements_path = resolve_app_relative_path(app_dir, entitlements_rel)
-    unless File.file?(entitlements_path)
-      errors << "#{app_name}: #{target_name} entitlements file missing at #{entitlements_path}"
-      return
-    end
+    # Generated .entitlements plists are gitignored and absent on a fresh clone
+    # or for targets not generated in the workspace (e.g. KiedyBus or --no-watch).
+    return unless File.file?(entitlements_path)
 
     begin
       plist = parse_plist_dict(entitlements_path)
@@ -242,6 +261,20 @@ module WhitelabelValidator
       File.expand_path(configured_path, app_dir)
     ]
     candidates.find { |candidate| File.exist?(candidate) } || candidates.first
+  end
+
+  def validate_target_regions(target_name, target_config, app_dir, app_name, validated_paths, errors)
+    regions_file = target_config&.dig("BundledRegionsFileName")
+    return unless non_empty_string?(regions_file)
+
+    resources_candidate = File.join(app_dir, "Resources", regions_file)
+    direct_candidate = File.join(app_dir, regions_file)
+    regions_path = File.file?(resources_candidate) ? resources_candidate : direct_candidate
+    return if validated_paths[regions_path]
+
+    validated_paths[regions_path] = true
+    label = target_name == "App" ? app_name : "#{app_name} (#{target_name})"
+    validate_regions_json(regions_path, label, errors)
   end
 
   def validate_app_dir(app_dir)
@@ -307,11 +340,13 @@ module WhitelabelValidator
     app_config = validate_target_config("App", app_target, app_group, REQUIRED_APP_CONFIG_KEYS, app_name, errors)
     validate_entitlements("App", app_target, app_dir, app_group, app_name, errors) if non_empty_string?(app_group)
 
+    widget_config = nil
     if widget_target.is_a?(Hash)
-      validate_target_config("OBAWidget", widget_target, app_group, REQUIRED_EXTENSION_CONFIG_KEYS, app_name, errors)
+      widget_config = validate_target_config("OBAWidget", widget_target, app_group, REQUIRED_EXTENSION_CONFIG_KEYS, app_name, errors)
       validate_entitlements("OBAWidget", widget_target, app_dir, app_group, app_name, errors) if non_empty_string?(app_group)
     end
 
+    watch_config = nil
     watch_yml_path = File.join(app_dir, "watch.yml")
     if File.file?(watch_yml_path)
       begin
@@ -334,7 +369,7 @@ module WhitelabelValidator
           if non_empty_string?(app_bundle_id) && companion_id != app_bundle_id
             errors << "#{app_name}: WatchApp WKCompanionAppBundleIdentifier (#{companion_id.inspect}) must equal '#{app_bundle_id}'"
           end
-          validate_target_config("WatchApp", watch_target, app_group, REQUIRED_EXTENSION_CONFIG_KEYS, app_name, errors)
+          watch_config = validate_target_config("WatchApp", watch_target, app_group, REQUIRED_EXTENSION_CONFIG_KEYS, app_name, errors)
           validate_entitlements("WatchApp", watch_target, app_dir, app_group, app_name, errors) if non_empty_string?(app_group)
         end
       end
@@ -342,13 +377,10 @@ module WhitelabelValidator
 
     validate_privacy_info(File.join(app_dir, "PrivacyInfo.xcprivacy"), app_name, errors)
 
-    regions_file = app_config&.dig("BundledRegionsFileName")
-    if non_empty_string?(regions_file)
-      resources_candidate = File.join(app_dir, "Resources", regions_file)
-      direct_candidate = File.join(app_dir, regions_file)
-      regions_path = File.file?(resources_candidate) ? resources_candidate : direct_candidate
-      validate_regions_json(regions_path, app_name, errors)
-    end
+    validated_regions_paths = {}
+    validate_target_regions("App", app_config, app_dir, app_name, validated_regions_paths, errors)
+    validate_target_regions("OBAWidget", widget_config, app_dir, app_name, validated_regions_paths, errors)
+    validate_target_regions("WatchApp", watch_config, app_dir, app_name, validated_regions_paths, errors)
 
     errors
   end
@@ -370,22 +402,24 @@ module WhitelabelValidator
     { apps: app_dirs.map { |d| File.basename(d) }, errors: all_errors }
   end
 
-  def build_valid_fixture(root_dir, app_name = "TestTransit")
+  def build_valid_fixture(root_dir, app_name = "TestTransit", include_generated_entitlements: false, include_watch: false)
     app_dir = File.join(root_dir, "Apps", app_name)
     FileUtils.mkdir_p(File.join(app_dir, "Resources"))
 
-    File.write(File.join(app_dir, "#{app_name}.entitlements"), <<~PLIST)
-      <?xml version="1.0" encoding="UTF-8"?>
-      <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-      <plist version="1.0">
-      <dict>
-        <key>com.apple.security.application-groups</key>
-        <array>
-          <string>group.org.example.app</string>
-        </array>
-      </dict>
-      </plist>
-    PLIST
+    if include_generated_entitlements
+      File.write(File.join(app_dir, "#{app_name}.entitlements"), <<~PLIST)
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+          <key>com.apple.security.application-groups</key>
+          <array>
+            <string>group.org.example.app</string>
+          </array>
+        </dict>
+        </plist>
+      PLIST
+    end
 
     File.write(File.join(app_dir, "PrivacyInfo.xcprivacy"), <<~PLIST)
       <?xml version="1.0" encoding="UTF-8"?>
@@ -413,11 +447,43 @@ module WhitelabelValidator
             regionName: "Test Region",
             obaBaseUrl: "https://api.example.org/",
             active: true,
+            experimental: false,
+            supportsEmbeddedSocial: false,
+            supportsObaRealtimeApis: true,
+            supportsObaDiscoveryApis: true,
+            supportsSiriRealtimeApis: false,
+            contactEmail: "support@example.org",
+            language: "en_US",
+            obaVersionInfo: "2.0.0",
             bounds: [{ lat: 47.6, lon: -122.3, latSpan: 0.5, lonSpan: 0.5 }]
           }
         ]
       }
     ))
+
+    if include_watch
+      File.write(File.join(app_dir, "watch.yml"), <<~YAML)
+        targets:
+          WatchApp:
+            entitlements:
+              path: Apps/#{app_name}/WatchApp.entitlements
+              properties:
+                com.apple.security.application-groups:
+                  - group.org.example.app
+            info:
+              properties:
+                WKCompanionAppBundleIdentifier: org.example.app
+                OBAKitConfig:
+                  AppGroup: group.org.example.app
+                  BundledRegionsFileName: regions.json
+                  RESTServerAPIKey: test-key
+                  RegionsServerBaseAddress: https://regions.example.org
+                  RegionsServerAPIPath: /regions-v3.json
+            settings:
+              base:
+                PRODUCT_BUNDLE_IDENTIFIER: org.example.app.watchkitapp
+      YAML
+    end
 
     File.write(File.join(app_dir, "project.yml"), <<~YAML)
       options:
@@ -476,21 +542,31 @@ module WhitelabelValidator
     end
 
     Dir.mktmpdir("whitelabel-selftest") do |tmp|
-      # 1. Clean valid fixture passes
-      build_valid_fixture(tmp)
+      # 1. Clean valid fixture passes without generated .entitlements files (fresh clone)
+      build_valid_fixture(tmp, "TestTransit", include_generated_entitlements: false, include_watch: true)
       clean_result = validate_apps_directory(File.join(tmp, "Apps"))
-      check.call("valid fixture passes with 0 errors", clean_result[:errors].empty?, clean_result[:errors].join("; "))
+      check.call("valid fresh-clone fixture passes with 0 errors", clean_result[:errors].empty?, clean_result[:errors].join("; "))
 
-      # 2. Missing App Group entitlement caught
-      app_dir = build_valid_fixture(File.join(tmp, "missing_entitlement"))
+      # 2. Missing App Group in YAML entitlements.properties caught without generated plist
+      app_dir = build_valid_fixture(File.join(tmp, "missing_yml_entitlement"))
+      yml = File.read(File.join(app_dir, "project.yml")).sub(
+        "          - group.org.example.app",
+        "          - group.org.example.wrong"
+      )
+      File.write(File.join(app_dir, "project.yml"), yml)
+      err = validate_app_dir(app_dir)
+      check.call("planted missing YAML App Group entitlement caught", err.any? { |e| e.include?("entitlements.properties") }, err.join("; "))
+
+      # 3. Generated .entitlements plist drift caught when file exists on disk
+      app_dir = build_valid_fixture(File.join(tmp, "missing_entitlement"), include_generated_entitlements: true)
       File.write(File.join(app_dir, "TestTransit.entitlements"), <<~PLIST)
         <?xml version="1.0" encoding="UTF-8"?>
         <plist version="1.0"><dict></dict></plist>
       PLIST
       err = validate_app_dir(app_dir)
-      check.call("planted missing App Group entitlement caught", err.any? { |e| e.include?("application-groups") }, err.join("; "))
+      check.call("planted missing App Group in existing .entitlements caught", err.any? { |e| e.include?("application-groups") }, err.join("; "))
 
-      # 3. Mismatched bundle ID prefix caught
+      # 4. Mismatched bundle ID prefix caught
       app_dir = build_valid_fixture(File.join(tmp, "bad_prefix"))
       yml = File.read(File.join(app_dir, "project.yml")).sub(
         "PRODUCT_BUNDLE_IDENTIFIER: org.example.app",
@@ -500,19 +576,43 @@ module WhitelabelValidator
       err = validate_app_dir(app_dir)
       check.call("planted bundle ID prefix mismatch caught", err.any? { |e| e.include?("bundleIdPrefix") }, err.join("; "))
 
-      # 4. Missing PrivacyInfo key caught
+      # 5. Missing PrivacyInfo key caught
       app_dir = build_valid_fixture(File.join(tmp, "bad_privacy"))
       File.write(File.join(app_dir, "PrivacyInfo.xcprivacy"), "<plist version=\"1.0\"><dict/></plist>")
       err = validate_app_dir(app_dir)
       check.call("planted incomplete PrivacyInfo.xcprivacy caught", err.any? { |e| e.include?("NSPrivacyTracking") }, err.join("; "))
 
-      # 5. Invalid regions.json caught
+      # 6. Invalid regions.json caught (syntax error + missing required runtime fields)
       app_dir = build_valid_fixture(File.join(tmp, "bad_regions"))
       File.write(File.join(app_dir, "Resources", "regions.json"), "{ not valid json")
       err = validate_app_dir(app_dir)
       check.call("planted invalid regions.json caught", err.any? { |e| e.include?("Invalid JSON") }, err.join("; "))
 
-      # 6. Missing required OBAKitConfig key caught
+      app_dir = build_valid_fixture(File.join(tmp, "missing_region_version"))
+      regions = JSON.parse(File.read(File.join(app_dir, "Resources", "regions.json")))
+      regions.delete("version")
+      File.write(File.join(app_dir, "Resources", "regions.json"), JSON.generate(regions))
+      err = validate_app_dir(app_dir)
+      check.call("planted missing regions.json version caught", err.any? { |e| e.include?("version") }, err.join("; "))
+
+      app_dir = build_valid_fixture(File.join(tmp, "missing_region_field"))
+      regions = JSON.parse(File.read(File.join(app_dir, "Resources", "regions.json")))
+      regions["data"]["list"][0].delete("experimental")
+      File.write(File.join(app_dir, "Resources", "regions.json"), JSON.generate(regions))
+      err = validate_app_dir(app_dir)
+      check.call("planted missing region 'experimental' field caught", err.any? { |e| e.include?("experimental") }, err.join("; "))
+
+      # 7. Missing WatchApp BundledRegionsFileName caught
+      app_dir = build_valid_fixture(File.join(tmp, "bad_watch_regions"), include_watch: true)
+      watch_yml = File.read(File.join(app_dir, "watch.yml")).sub(
+        "BundledRegionsFileName: regions.json",
+        "BundledRegionsFileName: missing-watch-regions.json"
+      )
+      File.write(File.join(app_dir, "watch.yml"), watch_yml)
+      err = validate_app_dir(app_dir)
+      check.call("planted missing WatchApp BundledRegionsFileName caught", err.any? { |e| e.include?("missing-watch-regions.json") }, err.join("; "))
+
+      # 8. Missing required OBAKitConfig key caught
       app_dir = build_valid_fixture(File.join(tmp, "bad_config"))
       yml = File.read(File.join(app_dir, "project.yml")).sub(/^\s*PrivacyPolicyURL:.*\n/, "")
       File.write(File.join(app_dir, "project.yml"), yml)
@@ -528,18 +628,41 @@ module WhitelabelValidator
   end
 end
 
-if ARGV.include?("--test") || ARGV.include?("--self-test")
+options = {
+  apps_dir: File.join(File.expand_path("..", __dir__), "Apps"),
+  self_test: false
+}
+
+parser = OptionParser.new do |opts|
+  opts.banner = "Usage: #{$PROGRAM_NAME} [--apps-dir PATH] [--test | --self-test]"
+  opts.on("--apps-dir PATH", "Path to Apps directory (defaults to repo Apps/)") do |path|
+    options[:apps_dir] = path
+  end
+  opts.on("--test", "--self-test", "Run internal validator self-tests") do
+    options[:self_test] = true
+  end
+  opts.on("-h", "--help", "Show this help message") do
+    puts opts
+    exit 0
+  end
+end
+
+begin
+  parser.parse!(ARGV)
+rescue OptionParser::ParseError => e
+  abort "Error: #{e.message}\n#{parser}"
+end
+
+unless ARGV.empty?
+  abort "Error: unexpected argument(s): #{ARGV.join(' ')}\n#{parser}"
+end
+
+if options[:self_test]
   WhitelabelValidator.run_self_tests
   exit 0
 end
 
-repo_root = File.expand_path("..", __dir__)
-apps_dir = File.join(repo_root, "Apps")
-if (idx = ARGV.index("--apps-dir"))
-  apps_dir = ARGV[idx + 1] or abort "Usage: #{$PROGRAM_NAME} [--apps-dir PATH] [--test]"
-end
-
-result = WhitelabelValidator.validate_apps_directory(apps_dir)
+result = WhitelabelValidator.validate_apps_directory(options[:apps_dir])
 if result[:errors].any?
   warn "✗ White-label configuration validation failed (#{result[:errors].size} error(s)):"
   result[:errors].each { |err| warn "  • #{err}" }

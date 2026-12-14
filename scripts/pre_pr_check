@@ -7,9 +7,10 @@
 # 2. SwiftLint error & custom rules checks (matching CI linux/swiftlint checks).
 # 3. App and watchOS localization completeness & format specifier validation.
 # 4. DocC catalog and link integrity validation.
-# 5. Project generation validation matrix (OneBusAway, OneBusAway --no-watch, KiedyBus).
+# 5. White-label configuration validation across Apps/* + self-tests.
+# 6. Project generation validation matrix (OneBusAway, OneBusAway --no-watch, KiedyBus).
 #    Preserves the developer's exact active project configuration upon exit.
-# 6. Changed-target classification and working copy verification.
+# 7. Changed-target classification and working copy verification.
 #
 
 set -euo pipefail
@@ -80,8 +81,9 @@ display_usage() {
 Usage: scripts/pre_pr_check [OPTIONS]
 
 Unified pre-PR check: validates module boundaries, lints code,
-checks app/watch localizations and DocC catalogs, validates the project
-generation matrix, and checks changed targets and working copy cleanliness.
+checks app/watch localizations and DocC catalogs, validates white-label
+configurations, validates the project generation matrix, and checks
+changed targets and working copy cleanliness.
 
 Options:
   --boundaries-only     Run only module boundary checks
@@ -98,7 +100,7 @@ Options:
   --skip-whitelabel     Skip white-label configuration validation
   --skip-project        Skip project generation check
   --require-clean       Fail if git working copy has uncommitted changes (honored in all modes)
-  --install-hook        Install .git/hooks/pre-push for boundary & target checks (scans working tree)
+  --install-hook        Install .git/hooks/pre-push for boundary, white-label & target checks (scans working tree)
   -h, --help            Show this help message
 EOF
 }
@@ -221,7 +223,7 @@ done
 
 # Step 1: Module boundary checks
 run_boundary_checks() {
-  log_info "[1/6] Checking module boundaries and architectural invariants..."
+  log_info "[1/7] Checking module boundaries and architectural invariants..."
 
   if [ ! -x "scripts/check_module_boundaries" ]; then
     log_error "scripts/check_module_boundaries not found or not executable."
@@ -236,7 +238,7 @@ run_boundary_checks() {
 
 # Step 2: SwiftLint checks
 run_lint_checks() {
-  log_info "[2/6] Running SwiftLint (errors and custom rules)..."
+  log_info "[2/7] Running SwiftLint (errors and custom rules)..."
 
   if ! command -v swiftlint >/dev/null 2>&1; then
     log_error "SwiftLint not found. Install via Homebrew: brew install swiftlint"
@@ -279,7 +281,7 @@ run_lint_checks() {
 
 # Step 3: Localization completeness & format specifier validation
 run_localization_checks() {
-  log_info "[3/6] Validating app and watch localization completeness..."
+  log_info "[3/7] Validating app and watch localization completeness..."
 
   local validator
   for validator in scripts/validate_app_localizations scripts/validate_watch_localizations; do
@@ -304,7 +306,7 @@ run_localization_checks() {
 
 # Step 4: DocC catalog integrity checks
 run_docc_checks() {
-  log_info "[4/6] Validating DocC catalogs and documentation links..."
+  log_info "[4/7] Validating DocC catalogs and documentation links..."
 
   if ! command -v python3 >/dev/null 2>&1; then
     log_error "python3 not found; required for DocC catalog validation."
@@ -374,7 +376,7 @@ PYEOF
 }
 
 run_whitelabel_checks() {
-  log_info "Validating white-label configurations across Apps/*..."
+  log_info "[5/7] Validating white-label configurations across Apps/*..."
 
   if [ ! -x "scripts/validate_whitelabel_config" ]; then
     log_error "scripts/validate_whitelabel_config not found or not executable."
@@ -466,7 +468,7 @@ run_matrix_step() {
 }
 
 run_project_generation_checks() {
-  log_info "[5/6] Validating project generation matrix..."
+  log_info "[6/7] Validating project generation matrix..."
 
   if ! command -v xcodegen >/dev/null 2>&1; then
     log_error "XcodeGen not found. Install via Homebrew: brew install xcodegen"
@@ -601,7 +603,7 @@ run_project_generation_checks() {
 
 # Step 6: Changed-target classification & working copy checks
 run_target_and_cleanliness_checks() {
-  log_info "[6/6] Inspecting changed targets and working copy status..."
+  log_info "[7/7] Inspecting changed targets and working copy status..."
 
   local base_ref="HEAD"
   if git rev-parse --verify upstream/main >/dev/null 2>&1; then
@@ -744,7 +746,7 @@ EOF
 
   chmod +x "$hook_path"
   log_success "Installed executable pre-push hook at ${hook_path}"
-  echo "It runs 'scripts/pre_pr_check --skip-lint --skip-localizations --skip-docc --skip-project' (boundaries + target checks) before pushing."
+  echo "It runs 'scripts/pre_pr_check --skip-lint --skip-localizations --skip-docc --skip-project' (boundaries + white-label + target checks) before pushing."
 }
 
 main() {
