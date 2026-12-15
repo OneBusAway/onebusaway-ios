@@ -10,7 +10,7 @@ The arrivals flow presents upcoming departures for a selected stop and refreshes
 
 - `StopArrivalsScreen` bridges `StopArrivalsModel` from `OBAKitCore` into SwiftUI using `WatchAppHost`'s current `RESTAPIService`.
 - Polling pauses when SwiftUI `scenePhase` leaves `.active` (such as wrist-down `.inactive` or `.background`) and resumes with an immediate fetch upon reactivation.
-- Manual pull-to-refresh or Retry actions trigger an immediate poll without tearing down active streams.
+- Manual Retry actions trigger an immediate poll without tearing down active streams.
 
 ### Offline Resilience and Bookmarks
 

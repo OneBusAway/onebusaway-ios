@@ -13,4 +13,3 @@ builder:
       documentation_targets: [OBAKitCore, OBAKit]
     - platform: watchos
       scheme: OBAKitWatch
-      documentation_targets: [OBAKitWatch]
