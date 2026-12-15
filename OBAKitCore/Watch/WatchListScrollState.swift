@@ -54,6 +54,9 @@ public struct WatchListScrollState<ItemID: Hashable & Sendable>: Equatable, Send
         if newIDs.isEmpty {
             focusedItemID = nil
             anchorIndex = 0
+        } else if previousIndex == 0 {
+            focusedItemID = newIDs[0]
+            anchorIndex = 0
         } else if let previousFocus, let preservedIndex = newIDs.firstIndex(of: previousFocus) {
             focusedItemID = previousFocus
             anchorIndex = preservedIndex
@@ -85,6 +88,13 @@ public struct WatchListScrollState<ItemID: Hashable & Sendable>: Equatable, Send
     public mutating func endRefresh(isLoaded: Bool) -> Bool {
         isRefreshing = false
         guard isLoaded, !itemIDs.isEmpty else {
+            if !isLoaded {
+                itemIDs = []
+                focusedItemID = nil
+                anchorIndex = 0
+                visibleItemIDs.removeAll()
+            }
+            isFocusBound = false
             return false
         }
         isFocusBound = true
@@ -117,6 +127,13 @@ public struct WatchListScrollState<ItemID: Hashable & Sendable>: Equatable, Send
     private mutating func updateAnchorFromVisibleRows() {
         let visibleIndices = itemIDs.indices.filter { visibleItemIDs.contains(itemIDs[$0]) }
         guard !visibleIndices.isEmpty else { return }
+        // Keep the anchor at row 0 whenever the first row is visible so pre-rendered
+        // rows ahead of the viewport do not pull the list away from the top on refresh.
+        if visibleIndices.first == 0 {
+            focusedItemID = itemIDs[0]
+            anchorIndex = 0
+            return
+        }
         let middle = visibleIndices[visibleIndices.count / 2]
         focusedItemID = itemIDs[middle]
         anchorIndex = middle

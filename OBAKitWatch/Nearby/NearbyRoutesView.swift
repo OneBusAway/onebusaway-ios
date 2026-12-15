@@ -119,9 +119,17 @@ struct NearbyRoutesView: View {
                         }
                     }
                 }
-                .watchCrownList(isFocused: isListFocused, scrollState: scrollState) {
-                    await model.performRefresh(userInitiated: true)
-                }
+                .watchCrownList(
+                    isFocused: isListFocused,
+                    scrollState: scrollState,
+                    isLoaded: {
+                        if case .loaded = model.phase { return true }
+                        return false
+                    },
+                    onRefresh: {
+                        await model.performRefresh(userInitiated: true)
+                    }
+                )
             }
         }
     }

@@ -89,4 +89,42 @@ struct WatchListScrollStateTests {
         #expect(state.focusedItemID == "b")
         #expect(state.anchorIndex == 1)
     }
+
+    @Test func `first row visible keeps anchor at top across pre-rendered rows and refresh`() {
+        var state = WatchListScrollState<String>()
+        _ = state.update(items: ["a", "b", "c", "d", "e"], isLoaded: true)
+
+        // Pre-rendered rows appearing alongside row 0 must keep anchor at index 0.
+        state.rowAppeared("a")
+        state.rowAppeared("b")
+        state.rowAppeared("c")
+        state.rowAppeared("d")
+        #expect(state.anchorIndex == 0)
+        #expect(state.focusedItemID == "a")
+
+        // Pull-to-refresh at the top stays at index 0 even when new rows are prepended.
+        state.beginRefresh()
+        let shouldRebind = state.update(items: ["new-0", "a", "b", "c"], isLoaded: true)
+        #expect(shouldRebind)
+        #expect(state.anchorIndex == 0)
+        #expect(state.focusedItemID == "new-0")
+    }
+
+    @Test func `refresh ending unloaded clears stale IDs and allows focus rebind on reload`() {
+        var state = WatchListScrollState<String>()
+        _ = state.update(items: ["a", "b"], isLoaded: true)
+        #expect(state.isFocusBound)
+
+        state.beginRefresh()
+        _ = state.update(items: [], isLoaded: false)
+        let shouldBindOnFailure = state.endRefresh(isLoaded: false)
+        #expect(!shouldBindOnFailure)
+        #expect(!state.isFocusBound)
+        #expect(state.itemIDs.isEmpty)
+
+        let shouldBindOnRecovery = state.update(items: ["c"], isLoaded: true)
+        #expect(shouldBindOnRecovery)
+        #expect(state.isFocusBound)
+        #expect(state.focusedItemID == "c")
+    }
 }

@@ -78,9 +78,17 @@ public struct WatchBookmarksView: View {
                         }
                     }
                 }
-                .watchCrownList(isFocused: isListFocused, scrollState: scrollState) {
-                    await model.refreshAndWait()
-                }
+                .watchCrownList(
+                    isFocused: isListFocused,
+                    scrollState: scrollState,
+                    isLoaded: {
+                        if case .loaded = model.phase { return true }
+                        return false
+                    },
+                    onRefresh: {
+                        await model.refreshAndWait()
+                    }
+                )
             }
         }
     }

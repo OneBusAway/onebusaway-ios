@@ -66,6 +66,7 @@ extension View {
     func watchCrownList<ItemID: Hashable & Sendable>(
         isFocused: FocusState<Bool>.Binding,
         scrollState: Binding<WatchListScrollState<ItemID>>,
+        isLoaded: @escaping () -> Bool = { true },
         onRefresh: (() async -> Void)? = nil
     ) -> some View {
         self
@@ -74,6 +75,7 @@ extension View {
             .modifier(WatchOptionalRefreshableModifier(
                 isFocused: isFocused,
                 scrollState: scrollState,
+                isLoaded: isLoaded,
                 onRefresh: onRefresh
             ))
     }
@@ -101,6 +103,7 @@ extension View {
 private struct WatchOptionalRefreshableModifier<ItemID: Hashable & Sendable>: ViewModifier {
     let isFocused: FocusState<Bool>.Binding
     @Binding var scrollState: WatchListScrollState<ItemID>
+    let isLoaded: () -> Bool
     let onRefresh: (() async -> Void)?
 
     func body(content: Content) -> some View {
@@ -108,7 +111,7 @@ private struct WatchOptionalRefreshableModifier<ItemID: Hashable & Sendable>: Vi
             content.refreshable {
                 scrollState.beginRefresh()
                 await onRefresh()
-                if scrollState.endRefresh(isLoaded: !scrollState.itemIDs.isEmpty) {
+                if scrollState.endRefresh(isLoaded: isLoaded()) {
                     isFocused.wrappedValue = true
                 }
             }

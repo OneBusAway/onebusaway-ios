@@ -110,9 +110,17 @@ struct StopArrivalsView: View {
                             .foregroundStyle(stale ? .orange : .secondary)
                     }
                 }
-                .watchCrownList(isFocused: isListFocused, scrollState: scrollState) {
-                    await model.refreshAndWait()
-                }
+                .watchCrownList(
+                    isFocused: isListFocused,
+                    scrollState: scrollState,
+                    isLoaded: {
+                        if case .loaded = model.phase { return true }
+                        return false
+                    },
+                    onRefresh: {
+                        await model.refreshAndWait()
+                    }
+                )
             }
         }
     }
