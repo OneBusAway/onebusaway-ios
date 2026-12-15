@@ -11,6 +11,8 @@ import Foundation
 import Testing
 @testable import OBAKitCore
 
+// Not `.serialized`: each test builds its own `TestClock`, and `TestData` is
+// constants only, so the tests share no state.
 @Suite
 struct TestClockTests {
 
@@ -120,7 +122,7 @@ struct TestClockTests {
 
         ready.value = true
         clock.advance(by: .seconds(5))
-        await poller.value
+        await awaitForwardingCancellation(poller)
 
         #expect(checks.value == 3)
         #expect(start.duration(to: clock.now) == .seconds(10))
@@ -156,7 +158,7 @@ struct TestClockTests {
 
         await clock.waitForSleepers(count: 1)
         poller.cancel()
-        await poller.value
+        await awaitForwardingCancellation(poller)
 
         #expect(clock.sleeperCount == 0)
         #expect(clock.now == start)
@@ -180,7 +182,7 @@ struct TestClockTests {
             )
         }
 
-        await poller.value
+        await awaitForwardingCancellation(poller)
         #expect(!evaluated.value)
         #expect(clock.sleeperCount == 0)
     }
@@ -210,11 +212,22 @@ struct TestClockTests {
             clock.advance(by: .milliseconds(500))
             await clock.waitForSleepers(count: 1)
             clock.advance(by: .milliseconds(200))
-            await poller.value
+            await awaitForwardingCancellation(poller)
         }
 
         // Three loop checks (0ms, 500ms, 1000ms) plus final deadline check at 1200ms.
         #expect(checks.value == 4)
         #expect(clock.sleeperCount == 0)
+    }
+
+    /// Awaits `poller`, cancelling it if the test is cancelled. An unstructured
+    /// `Task` doesn't inherit the test's cancellation, so without this a `poll`
+    /// that never returned would outlive `.timeLimit` and hang the run.
+    private func awaitForwardingCancellation(_ poller: Task<Void, Never>) async {
+        await withTaskCancellationHandler {
+            await poller.value
+        } onCancel: {
+            poller.cancel()
+        }
     }
 }

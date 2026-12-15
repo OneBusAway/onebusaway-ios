@@ -21,17 +21,34 @@ struct FloatingSheetContainer<Route: SheetRouteable, SheetContent: View>: ViewMo
     @ObservedObject var coordinator: SheetCoordinator<Route>
     let sheetContent: (Route) -> SheetContent
 
+    /// SwiftUI keeps the sheet's bindings in its environment, which can outlive the sheet
+    /// (see `SheetCoordinatorReference`), so they hold the coordinator weakly.
+    private var isPresented: Binding<Bool> {
+        Binding(
+            get: { [weak coordinator] in coordinator?.isFloatingSheetPresented ?? false },
+            set: { [weak coordinator] in coordinator?.isFloatingSheetPresented = $0 }
+        )
+    }
+
+    private var detent: Binding<PresentationDetent> {
+        let fallback = coordinator.currentDetent
+        return Binding(
+            get: { [weak coordinator] in coordinator?.currentDetent ?? fallback },
+            set: { [weak coordinator] in coordinator?.currentDetent = $0 }
+        )
+    }
+
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: $coordinator.isFloatingSheetPresented) {
+            .sheet(isPresented: isPresented) {
                 sheetContent(coordinator.currentRoute)
                     .sheetBackground(coordinator.currentRoute.sheetBackground)
                     .applyDetentConfig(
                         coordinator.currentRoute.detentConfiguration,
-                        selection: $coordinator.currentDetent,
+                        selection: detent,
                         interactiveDismissDisabled: coordinator.currentRoute.detentConfiguration.isDismissDisabled
                     )
-                    .environmentObject(coordinator)
+                    .environmentObject(coordinator.environmentReference)
                     .environment(\.isCoveredBySheet, !coordinator.stackedRoutes.isEmpty)
                     .modifier(
                         StackedSheetLayer(
@@ -76,11 +93,11 @@ struct StackedSheetLayer<Route: SheetRouteable, SheetContent: View>: ViewModifie
     ) -> Binding<SheetRouteItem<Route>?> {
         let activeEntryID = coordinator.stackedEntryID(at: depth)
         return Binding(
-            get: {
-                coordinator.stackedRoute(at: depth).map(SheetRouteItem.init)
+            get: { [weak coordinator] in
+                coordinator?.stackedRoute(at: depth).map(SheetRouteItem.init)
             },
-            set: { newValue in
-                guard newValue == nil else { return }
+            set: { [weak coordinator] newValue in
+                guard newValue == nil, let coordinator else { return }
                 guard let expectedID = presentedEntryID ?? activeEntryID else { return }
                 coordinator.dismissStackedLayer(atDepth: depth, expectedEntryID: expectedID)
             }
@@ -96,10 +113,11 @@ struct StackedSheetLayer<Route: SheetRouteable, SheetContent: View>: ViewModifie
     }
 
     private func detentBinding(for route: Route) -> Binding<PresentationDetent> {
-        Binding(
-            get: { coordinator.stackedDetent(at: depth, fallback: route.detentConfiguration.initialDetent) },
-            set: { newValue in
-                coordinator.setStackedDetent(newValue, at: depth)
+        let fallback = route.detentConfiguration.initialDetent
+        return Binding(
+            get: { [weak coordinator, depth] in coordinator?.stackedDetent(at: depth, fallback: fallback) ?? fallback },
+            set: { [weak coordinator, depth] newValue in
+                coordinator?.setStackedDetent(newValue, at: depth)
             }
         )
     }
@@ -125,7 +143,7 @@ struct StackedSheetLayer<Route: SheetRouteable, SheetContent: View>: ViewModifie
                     interactiveDismissDisabled: route.detentConfiguration.isDismissDisabled
                         || coordinator.isStackedSheetCovered(atDepth: depth)
                 )
-                .environmentObject(coordinator)
+                .environmentObject(coordinator.environmentReference)
                 .environment(\.isCoveredBySheet, coordinator.isStackedSheetCovered(atDepth: depth))
                 .onAppear {
                     presentedEntryID = coordinator.stackedEntryID(at: depth)

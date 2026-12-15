@@ -654,6 +654,10 @@ final class SearchResultsSheetViewTests: OBATestCase {
         gateB.release()
         await taskB.value
 
+        // Without the early return, the cancelled tap would bump the selection
+        // generation and route B below would never be presented; those checks
+        // catch it. This request check can't on its own: `RetryPolicy` stops a
+        // cancelled task before its request reaches any loader.
         #expect(dataLoader.recordedRequestURLs.filter { $0.path.contains("/api/where/stops-for-route/1_100002") }.isEmpty)
         #expect(selection.error == nil)
         #expect(coordinator.currentRoute == .home)
