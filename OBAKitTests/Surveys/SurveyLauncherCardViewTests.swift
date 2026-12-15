@@ -4,7 +4,7 @@
 //
 //  Copyright © Open Transit Software Foundation
 //  This source code is licensed under the Apache 2.0 license found in the
-//  LICENSE file in the root directory of this source tree.
+// LICENSE file in the root directory of this source tree.
 //
 
 import Foundation
@@ -29,6 +29,17 @@ final class SurveyLauncherCardViewTests: OBATestCase {
             withHorizontalFittingPriority: .required,
             verticalFittingPriority: .fittingSizeLevel
         )
+    }
+
+    private func findButtons(in view: UIView) -> [UIButton] {
+        var result: [UIButton] = []
+        for subview in view.subviews {
+            if let button = subview as? UIButton {
+                result.append(button)
+            }
+            result.append(contentsOf: findButtons(in: subview))
+        }
+        return result
     }
 
     @Test func `configure(title:subtitle:) increases height when subtitle is non-empty`() {
@@ -64,24 +75,21 @@ final class SurveyLauncherCardViewTests: OBATestCase {
         card.onTakeSurvey = { takeCount += 1 }
         card.onDismiss = { dismissCount += 1 }
 
-        func findButtons(in view: UIView) -> [UIButton] {
-            var result: [UIButton] = []
-            for subview in view.subviews {
-                if let button = subview as? UIButton {
-                    result.append(button)
-                }
-                result.append(contentsOf: findButtons(in: subview))
-            }
-            return result
-        }
-
         let buttons = findButtons(in: card)
-        #expect(buttons.count == 2)
-        buttons[0].sendActions(for: .touchUpInside)
+        #require(buttons.count == 2, "Expected exactly two buttons")
+
+        // Find buttons by their titles to avoid relying on order
+        let takeSurveyButton = buttons.first { $0.titleLabel?.text == Strings.takeSurvey }
+        let dismissButton = buttons.first { $0.titleLabel?.text == Strings.notNow }
+
+        #require(takeSurveyButton != nil, "Take Survey button not found")
+        #require(dismissButton != nil, "Dismiss button not found")
+
+        takeSurveyButton!.sendActions(for: .touchUpInside)
         #expect(takeCount == 1)
         #expect(dismissCount == 0)
 
-        buttons[1].sendActions(for: .touchUpInside)
+        dismissButton!.sendActions(for: .touchUpInside)
         #expect(takeCount == 1)
         #expect(dismissCount == 1)
     }
