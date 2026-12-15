@@ -26,7 +26,7 @@ struct BookmarksSheetView: View {
     let application: Application
 
     @StateObject private var viewModel: BookmarksViewModel
-    @EnvironmentObject var coordinator: SheetCoordinator<AppSheetRoute>
+    @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isHomeSheetTab) private var isHomeSheetTab
     @Environment(\.isCoveredBySheet) private var isCoveredBySheet
@@ -125,7 +125,7 @@ struct BookmarksSheetView: View {
     }
 
     /// Computed (rebuilt on each body evaluation) to capture current environment and
-    /// state values. `coordinator` is an `@EnvironmentObject` and `editingBookmark`,
+    /// state values. `coordinator` comes from `@SheetCoordinatorEnvironment` and `editingBookmark`,
     /// `isShowingTrackError` are `@State` — none are available in `init()`, and the
     /// latter two must be written through their projected bindings, which exist only
     /// during body evaluation. Rebuilding the handler's eight closures is cheap (stack

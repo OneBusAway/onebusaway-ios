@@ -15,7 +15,7 @@ import Testing
 /// `Icons` force-unwraps `UIImage(systemName:)`, so a symbol name that doesn't
 /// resolve on the running OS is a crash the first time the icon is drawn rather
 /// than a build failure. These pin the departure-type and proximity-alert pairs.
-@Suite
+@Suite(.serialized)
 struct IconsTests {
 
     /// Asserts on the names rather than the rendered images: two `UIImage`s built
