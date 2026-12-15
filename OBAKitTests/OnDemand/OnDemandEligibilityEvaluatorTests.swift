@@ -178,9 +178,10 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
     @Test func `Evaluate service with empty rules returns unavailable`() throws {
         let service = try self.charlevoix("CC_CC1") { json in
             var body = json["data"] as! [String: Any]
-            var entry = body["entry"] as! [String: Any]
-            entry["rules"] = []
-            body["entry"] = entry
+            if var list = body["list"] as? [[String: Any]] {
+                list[0]["rules"] = []
+                body["list"] = list
+            }
             json["data"] = body
         }
         let result = OnDemandEligibilityEvaluator.evaluateService(service: service, timeZone: self.detroit, now: self.now)
@@ -341,7 +342,14 @@ final class OnDemandEligibilityEvaluatorTests: OBATestCase {
     }
 
     @Test func `Evaluate rules delegates to evaluateRules for connecting rules`() throws {
-        let service = try self.charlevoix("CC_CC1")
+        // Set up a service with areas that have distanceToArea = 0
+        let service = try self.charlevoix("CC_CC1") { json in
+            self.rewriteReferences(&json, "serviceAreas") { area in
+                if area["id"] as? String == "CC_charlevoix_county" {
+                    area["distanceToArea"] = 0.0
+                }
+            }
+        }
         let originMatch = OnDemandServiceMatch(service: service, matchReason: .areaContainsPoint, distanceToArea: 0.0, nearestPointOnBoundary: nil, availability: .unknown)
         let destMatch = OnDemandServiceMatch(service: service, matchReason: .areaContainsPoint, distanceToArea: 0.0, nearestPointOnBoundary: nil, availability: .unknown)
 

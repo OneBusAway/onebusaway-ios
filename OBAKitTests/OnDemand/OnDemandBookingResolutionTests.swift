@@ -77,9 +77,10 @@ final class OnDemandBookingResolutionTests: OBATestCase {
     @Test func `Resolve with empty rules returns unknown`() throws {
         let service = try self.charlevoix("CC_CC1") { json in
             var body = json["data"] as! [String: Any]
-            var entry = body["entry"] as! [String: Any]
-            entry["rules"] = []
-            body["entry"] = entry
+            if var list = body["list"] as? [[String: Any]] {
+                list[0]["rules"] = []
+                body["list"] = list
+            }
             json["data"] = body
         }
         let evaluator = BookingDeadlineEvaluator(timeZone: self.detroit, calendars: service.calendars)
@@ -163,7 +164,7 @@ final class OnDemandBookingResolutionTests: OBATestCase {
 
     // MARK: - Closed
 
-    @Test func `Resolve with all deadlines passed returns closed`() throws {
+    @Test func `Resolve with all deadlines passed returns bookBy for next day`() throws {
         let service = try self.charlevoix("CC_CC1")
         let evaluator = BookingDeadlineEvaluator(timeZone: self.detroit, calendars: service.calendars)
         let lateNow = self.instant("2026-03-10T20:00:00Z") // After cutoff of 19:10 UTC
@@ -240,6 +241,9 @@ final class OnDemandBookingResolutionTests: OBATestCase {
         let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: self.now)
 
         let resolution = outcome.resolution
-        #expect(resolution == .bookBy || resolution == .noNoticeRequired || resolution == .opensAt || resolution == .closed || resolution == .unknown)
+        #expect(
+            resolution == .bookBy || resolution == .noNoticeRequired ||
+            resolution == .opensAt || resolution == .closed || resolution == .unknown
+        )
     }
 }

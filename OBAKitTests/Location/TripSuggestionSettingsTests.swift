@@ -87,6 +87,9 @@ final class TripSuggestionSettingsTests: OBATestCase {
         let finalValue = TripSuggestionSettings.isEnabled(userDefaults: defaults)
         #expect(finalValue == true || finalValue == false)
 
+        // Also verify the key was actually persisted
+        #expect(defaults.object(forKey: TripSuggestionSettings.enabledKey) != nil)
+
         defaults.removePersistentDomain(forName: suiteName)
     }
 }

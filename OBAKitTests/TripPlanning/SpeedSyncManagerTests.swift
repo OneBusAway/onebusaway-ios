@@ -27,7 +27,7 @@ final class SpeedSyncManagerTests: OBATestCase {
     }
 
     private func makeWalkingManager(
-        provider: FakeSpeedProvider?,
+        provider: (any SpeedProviding)?,
         speedAfterStopping: ((Double) -> Double)? = nil
     ) -> SpeedSyncManager {
         SpeedSyncManager(
@@ -42,7 +42,7 @@ final class SpeedSyncManagerTests: OBATestCase {
     }
 
     private func makeBikeManager(
-        provider: FakeSpeedProvider?,
+        provider: (any SpeedProviding)?,
         speedAfterStopping: ((Double) -> Double)? = nil
     ) -> SpeedSyncManager {
         SpeedSyncManager(
@@ -306,18 +306,18 @@ final class SpeedSyncManagerTests: OBATestCase {
         let provider1 = GatedSpeedProvider(gate: gate1)
         let provider2 = GatedSpeedProvider(gate: gate2)
 
-        let manager = makeWalkingManager(provider: provider1)
+        let manager1 = makeWalkingManager(provider: provider1)
 
         // Start first sync
-        let sync1 = Task { await manager.requestAuthorizationAndSync() }
+        let sync1 = Task { await manager1.requestAuthorizationAndSync() }
         await gate1.waitUntilFetching()
 
         // Opt out (increments generation)
-        manager.stopSyncing()
+        manager1.stopSyncing()
 
         // Start second sync with new provider
-        manager = makeWalkingManager(provider: provider2)
-        let sync2 = Task { await manager.requestAuthorizationAndSync() }
+        let manager2 = makeWalkingManager(provider: provider2)
+        let sync2 = Task { await manager2.requestAuthorizationAndSync() }
         await gate2.waitUntilFetching()
 
         // Release first fetch - should be abandoned due to generation mismatch
