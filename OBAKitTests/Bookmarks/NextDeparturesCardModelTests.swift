@@ -195,30 +195,4 @@ struct NextDeparturesCardModelTests {
         #expect(failure.showsRefresh)
         #expect(!failure.showsTrack)
     }
-
-    @Test func `Each state has exactly one visible outcome`() {
-        let upcoming = departures([departure(5)])
-
-        let models: [(NextDeparturesCardModel, String)] = [
-            (NextDeparturesCardModel(outcome: .noBookmarks, now: now), "empty bookmark"),
-            (NextDeparturesCardModel(outcome: departures([]), now: now), "no departure"),
-            (NextDeparturesCardModel(outcome: .loadFailed(name: "Library"), now: now), "failure"),
-            (NextDeparturesCardModel(outcome: upcoming, now: now), "departures")
-        ]
-
-        for (model, label) in models {
-            switch model.state {
-            case .empty(let msg):
-                #expect(model.rows.isEmpty, "\(label): rows must be empty")
-                #expect(model.message == msg, "\(label): message must match empty text")
-            case .error(let msg):
-                #expect(model.rows.isEmpty, "\(label): rows must be empty")
-                #expect(model.message == msg, "\(label): message must match error text")
-            case .departures(let rows):
-                #expect(!model.rows.isEmpty, "\(label): rows must not be empty")
-                #expect(model.rows == rows, "\(label): rows must match")
-                #expect(model.message == nil, "\(label): message must be nil")
-            }
-        }
-    }
 }

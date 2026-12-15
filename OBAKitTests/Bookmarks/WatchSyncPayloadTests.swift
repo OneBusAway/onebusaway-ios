@@ -261,7 +261,7 @@ struct WatchSyncPayloadTests {
         let data = try payload.encodeToBinaryPlist()
         let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
 
-        #expect(decoded.groups.count == 2)
+        try #require(decoded.groups.count == 2)
         #expect(decoded.groups.map(\.id) == [watchGroup1.id, differentGroup.id])
         #expect(decoded.groups[0] == watchGroup1)
         #expect(decoded.groups[1] == differentGroup)

@@ -106,6 +106,9 @@ public class MapRegionManager: NSObject,
     /// Debounced request task for SwiftUI hosts driving `scheduleStopsRequest(in:)`.
     private var pendingStopsRequestTask: Task<Void, Never>?
 
+    /// In-flight stops-for-route fetch started by `loadSearchResponse(_:route:)`.
+    private var routeSearchTask: Task<Void, Never>?
+
     private var userLocationAnnotationView: PulsingAnnotationView? {
         didSet {
             updateUserHeadingDisplay()
@@ -310,6 +313,7 @@ public class MapRegionManager: NSObject,
         application.alertsStore.removeDelegate(self)
         regionChangeRequestTimer?.invalidate()
         pendingStopsRequestTask?.cancel()
+        routeSearchTask?.cancel()
 
         // Cancel all ongoing geocoding operations
         for geocoder in activeGeocoders.values {
@@ -877,6 +881,8 @@ public class MapRegionManager: NSObject,
     // MARK: - Search
 
     public func cancelSearch() {
+        routeSearchTask?.cancel()
+        routeSearchTask = nil
         searchResponse = nil
         mapView.removeAllAnnotations()
         mapView.removeOverlays(mapView.overlays)
@@ -925,6 +931,9 @@ public class MapRegionManager: NSObject,
 
     public var searchResponse: SearchResponse? {
         didSet {
+            routeSearchTask?.cancel()
+            routeSearchTask = nil
+
             guard let searchResponse = searchResponse else {
                 return
             }
@@ -1017,16 +1026,23 @@ public class MapRegionManager: NSObject,
 
         do {
             let response = try await apiService.getStopsForRoute(routeID: route.id)
-            await MainActor.run {
-                self.searchResponse = SearchResponse(response: searchResponse, substituteResult: response.entry)
+            guard !Task.isCancelled, self.searchResponse === searchResponse else {
+                return
             }
+            routeSearchTask = nil
+            self.searchResponse = SearchResponse(response: searchResponse, substituteResult: response.entry)
         } catch {
+            guard !Task.isCancelled, !error.isCancellation, self.searchResponse === searchResponse else {
+                return
+            }
+            routeSearchTask = nil
             await self.application.displayError(error)
         }
     }
 
     func loadSearchResponse(_ searchResponse: SearchResponse, route: Route) {
-        Task {
+        routeSearchTask?.cancel()
+        routeSearchTask = Task {
             await _loadSearchResponse(searchResponse, route: route)
         }
     }

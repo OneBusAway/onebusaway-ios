@@ -19,7 +19,7 @@ nonisolated final class TestClock: Clock, @unchecked Sendable {
     struct Instant: InstantProtocol, Sendable {
         var offset: Duration
 
-        init(offset: Duration = .zero) {
+        init(offset: Duration) {
             self.offset = offset
         }
 
@@ -54,8 +54,6 @@ nonisolated final class TestClock: Clock, @unchecked Sendable {
     private var currentInstant = Instant(offset: .zero)
     private var sleepers: [Sleeper] = []
     private var waiters: [Waiter] = []
-
-    init() {}
 
     var now: Instant {
         lock.withLock { currentInstant }
