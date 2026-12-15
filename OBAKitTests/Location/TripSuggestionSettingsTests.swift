@@ -18,8 +18,9 @@ final class TripSuggestionSettingsTests: OBATestCase {
     // MARK: - Default State
 
     @Test func `Default state is enabled`() {
-        let defaults = UserDefaults(suiteName: "TripSuggestionSettingsTests.default.\(UUID().uuidString)")!
-        defer { defaults.removePersistentDomain(forName: defaults.suiteName!) }
+        let suiteName = "TripSuggestionSettingsTests.default.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
 
         #expect(TripSuggestionSettings.isEnabled(userDefaults: defaults) == true)
     }
@@ -27,8 +28,9 @@ final class TripSuggestionSettingsTests: OBATestCase {
     // MARK: - Toggling
 
     @Test func `setEnabled changes the value`() {
-        let defaults = UserDefaults(suiteName: "TripSuggestionSettingsTests.toggle.\(UUID().uuidString)")!
-        defer { defaults.removePersistentDomain(forName: defaults.suiteName!) }
+        let suiteName = "TripSuggestionSettingsTests.toggle.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
 
         TripSuggestionSettings.setEnabled(false, userDefaults: defaults)
         #expect(TripSuggestionSettings.isEnabled(userDefaults: defaults) == false)
@@ -40,11 +42,13 @@ final class TripSuggestionSettingsTests: OBATestCase {
     // MARK: - UserDefaults Suite Isolation
 
     @Test func `Settings are isolated per UserDefaults suite`() {
-        let suite1 = UserDefaults(suiteName: "TripSuggestionSettingsTests.isolation.\(UUID().uuidString)")!
-        let suite2 = UserDefaults(suiteName: "TripSuggestionSettingsTests.isolation.\(UUID().uuidString)")!
+        let suiteName1 = "TripSuggestionSettingsTests.isolation.\(UUID().uuidString)"
+        let suiteName2 = "TripSuggestionSettingsTests.isolation.\(UUID().uuidString)"
+        let suite1 = UserDefaults(suiteName: suiteName1)!
+        let suite2 = UserDefaults(suiteName: suiteName2)!
         defer {
-            suite1.removePersistentDomain(forName: suite1.suiteName!)
-            suite2.removePersistentDomain(forName: suite2.suiteName!)
+            suite1.removePersistentDomain(forName: suiteName1)
+            suite2.removePersistentDomain(forName: suiteName2)
         }
 
         TripSuggestionSettings.setEnabled(false, userDefaults: suite1)

@@ -121,9 +121,9 @@ final class OnDemandServiceMatchTests: OBATestCase {
         #expect(sorted.count == 2)
         // service2 runs tomorrow at 07:20 EDT (11:20 UTC)
         // service1 runs day after tomorrow
-        if let s1Start = sorted[0].availability.nextRunStart, let s2Start = sorted[1].availability.nextRunStart {
-            #expect(s1Start < s2Start)
-        }
+        let s1Start = try #require(sorted[0].availability.nextRunStart)
+        let s2Start = try #require(sorted[1].availability.nextRunStart)
+        #expect(s1Start < s2Start)
     }
 
     @Test func `sortedSoonestUsable handles nil nextRunStart`() throws {
@@ -171,9 +171,9 @@ final class OnDemandServiceMatchTests: OBATestCase {
 
         #expect(sorted.count == 2)
         // Both are advance tier, the one with earlier nextBookableServiceDate should come first
-        if let date1 = sorted[0].availability.nextBookableServiceDate, let date2 = sorted[1].availability.nextBookableServiceDate {
-            #expect(date1 <= date2)
-        }
+        let date1 = try #require(sorted[0].availability.nextBookableServiceDate)
+        let date2 = try #require(sorted[1].availability.nextBookableServiceDate)
+        #expect(date1 <= date2)
     }
 
     // MARK: - Fixture helpers

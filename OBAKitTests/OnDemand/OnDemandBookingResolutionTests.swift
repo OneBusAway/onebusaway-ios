@@ -235,15 +235,4 @@ final class OnDemandBookingResolutionTests: OBATestCase {
         #expect(outcome.nextChangeInstant == self.instant("2026-03-10T19:10:00Z"))
     }
 
-    @Test func `Resolve resolution is always one of the known cases`() throws {
-        let service = try self.charlevoix("CC_CC1")
-        let evaluator = BookingDeadlineEvaluator(timeZone: self.detroit, calendars: service.calendars)
-        let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: self.now)
-
-        let resolution = outcome.resolution
-        #expect(
-            resolution == .bookBy || resolution == .noNoticeRequired ||
-            resolution == .opensAt || resolution == .closed || resolution == .unknown
-        )
     }
-}
