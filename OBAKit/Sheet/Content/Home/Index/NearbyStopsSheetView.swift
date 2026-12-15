@@ -77,7 +77,7 @@ struct NearbyStopsSheetView: View {
 /// build one when there's no coordinate.
 private struct NearbyStopsSheetContent: View {
     @StateObject private var viewModel: NearbyStopsViewModel
-    @EnvironmentObject var coordinator: SheetCoordinator<AppSheetRoute>
+    @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.isHomeSheetTab) private var isHomeSheetTab
     @State private var searchText = ""
 

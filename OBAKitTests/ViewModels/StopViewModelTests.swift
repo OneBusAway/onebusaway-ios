@@ -1885,10 +1885,12 @@ final class StopViewModelTests: OBATestCase {
         #expect(!viewModel.isLoading)
     }
 
-    /// A stale response from a deactivated refresh unwinding after a newer refresh has
+    /// A stale response from a superseded refresh unwinding after a newer refresh has
     /// already succeeded must not overwrite arrivals, error state, or `isLoading`.
-    @Test(.timeLimit(.minutes(1))) @MainActor
-    func `Deactivated stale refresh cannot overwrite newer refresh response`() async throws {
+    /// `deactivate()` also cancels the stale task; superseding it without cancelling
+    /// leaves only the refresh generation to stop it.
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false]) @MainActor
+    func `Stale refresh cannot overwrite newer refresh response`(cancelsStaleTask: Bool) async throws {
         let dataLoader = MockDataLoader(testName: name)
         let gateEnabled = SendableBox(true)
         let gate = GatedDataLoader(
@@ -1911,7 +1913,11 @@ final class StopViewModelTests: OBATestCase {
         await gate.waitForRequest()
         #expect(viewModel.isLoading)
 
-        viewModel.deactivate()
+        if cancelsStaleTask {
+            viewModel.deactivate()
+        } else {
+            viewModel.supersedeInFlightRefreshForTesting()
+        }
         #expect(!viewModel.isLoading)
 
         dataLoader.replaceMappedResponses { staging in

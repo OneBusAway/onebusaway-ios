@@ -305,4 +305,159 @@ final class MapFloatingPanelControllerTests: OBATestCase {
         #expect(collectionView.numberOfItems(inSection: 0) == 2, "Expected alert header + 1 alert row")
         #expect(collectionView.backgroundView == nil)
     }
+
+    @Test func `Cancelling search mode cancels in-flight performSearch`() async throws {
+        let dataLoader = PanelSearchGatedMockDataLoader(
+            testName: name,
+            gating: "/api/where/stops-for-location.json",
+            gateInitially: false
+        )
+        defer { dataLoader.gate.release() }
+
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-location.json") ?? false
+        }
+
+        let delegate = SpyMapPanelDelegate()
+        let (application, controller, searchBar) = try makeController(dataLoader: dataLoader, delegate: delegate)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+
+        controller.searchBarTextDidBeginEditing(searchBar)
+        searchBar.text = "1000"
+        dataLoader.setGatingEnabled(true)
+
+        controller.performSearch(request: SearchRequest(query: "1000", type: .stopNumber))
+        await dataLoader.gate.waitUntilEntered()
+
+        controller.searchBarCancelButtonClicked(searchBar)
+        dataLoader.gate.release()
+        try await Task.sleep(for: .milliseconds(50))
+        for _ in 0..<10 { await Task.yield() }
+
+        #expect(!controller.inSearchMode)
+        #expect(application.mapRegionManager.searchResponse == nil)
+        #expect(analytics.reportedErrors.isEmpty)
+    }
+
+    @Test func `Starting a second performSearch cancels and supersedes the previous search`() async throws {
+        let dataLoader = PanelSearchGatedMockDataLoader(
+            testName: name,
+            gating: "/api/where/routes-for-location.json",
+            gateInitially: true
+        )
+        defer { dataLoader.gate.release() }
+
+        dataLoader.mock(data: Fixtures.loadData(file: "routes_for_location_query.json")) { request in
+            request.url?.path.contains("/api/where/routes-for-location.json") ?? false
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-location.json") ?? false
+        }
+
+        let delegate = SpyMapPanelDelegate()
+        let (application, controller, searchBar) = try makeController(dataLoader: dataLoader, delegate: delegate)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+
+        controller.searchBarTextDidBeginEditing(searchBar)
+        searchBar.text = "44"
+        controller.performSearch(request: SearchRequest(query: "44", type: .route))
+        await dataLoader.gate.waitUntilEntered()
+
+        dataLoader.setGatingEnabled(false)
+        searchBar.text = "1000"
+        controller.performSearch(request: SearchRequest(query: "1000", type: .stopNumber))
+
+        await poll(until: {
+            application.mapRegionManager.searchResponse?.request.searchType == .stopNumber
+        }, "superseding performSearch never published stop-number response")
+
+        dataLoader.gate.release()
+        try await Task.sleep(for: .milliseconds(50))
+        for _ in 0..<10 { await Task.yield() }
+
+        #expect(application.mapRegionManager.searchResponse?.request.searchType == .stopNumber)
+        #expect(analytics.reportedErrors.isEmpty)
+    }
+}
+
+private nonisolated final class PanelSearchRequestGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entered = false
+    private var released = false
+    private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
+    private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func enterAndWait() async {
+        let waitersToResume: [CheckedContinuation<Void, Never>] = lock.withLock {
+            entered = true
+            let waiters = enteredWaiters
+            enteredWaiters.removeAll()
+            return waiters
+        }
+        for waiter in waitersToResume {
+            waiter.resume()
+        }
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let shouldResume = lock.withLock { () -> Bool in
+                if released { return true }
+                releaseWaiters.append(continuation)
+                return false
+            }
+            if shouldResume {
+                continuation.resume()
+            }
+        }
+    }
+
+    func waitUntilEntered() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let shouldResume = lock.withLock { () -> Bool in
+                if entered { return true }
+                enteredWaiters.append(continuation)
+                return false
+            }
+            if shouldResume {
+                continuation.resume()
+            }
+        }
+    }
+
+    func release() {
+        let waitersToResume: [CheckedContinuation<Void, Never>] = lock.withLock {
+            released = true
+            let waiters = releaseWaiters
+            releaseWaiters.removeAll()
+            return waiters
+        }
+        for waiter in waitersToResume {
+            waiter.resume()
+        }
+    }
+}
+
+private nonisolated final class PanelSearchGatedMockDataLoader: MockDataLoader, @unchecked Sendable {
+    let gate = PanelSearchRequestGate()
+    private let lock = NSLock()
+    private let gatedPathSubstring: String
+    private var gatingEnabled: Bool
+
+    init(testName: String, gating pathSubstring: String, gateInitially: Bool) {
+        self.gatedPathSubstring = pathSubstring
+        self.gatingEnabled = gateInitially
+        super.init(testName: testName)
+    }
+
+    func setGatingEnabled(_ enabled: Bool) {
+        lock.withLock { gatingEnabled = enabled }
+    }
+
+    override func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let result = try await super.data(for: request)
+        let shouldGate = lock.withLock { gatingEnabled }
+        if shouldGate, request.url?.path.contains(gatedPathSubstring) == true {
+            await gate.enterAndWait()
+        }
+        return result
+    }
 }

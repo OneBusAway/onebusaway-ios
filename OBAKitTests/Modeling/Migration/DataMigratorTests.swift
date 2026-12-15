@@ -261,7 +261,8 @@ final class DataMigrator_Tests: OBATestCase {
     }
 
     @Test func `Migration throws noMigrationPending when migration not pending and forceMigration is false`() async throws {
-        // When forceMigration is true, it proceeds even if subsequent runs are not pending
+        // `isMigrationPending` is still true from the registered default here, so
+        // this first run would proceed without `forceMigration` too.
         let forcedParams = DataMigrator.MigrationParameters(
             forceMigration: true,
             regionIdentifier: pugetSoundRegionIdentifier,
@@ -286,6 +287,10 @@ final class DataMigrator_Tests: OBATestCase {
             guard case DataMigrationError.noMigrationPending = error else { return false }
             return true
         }
+
+        // With the flag cleared, `forceMigration` still proceeds.
+        let forcedAgain = try await self.migrator.performMigration(forcedParams, apiService: self.restService)
+        #expect(forcedAgain.isFinished)
     }
 
     // MARK: - TestDelegate
