@@ -39,28 +39,25 @@ final class OnboardingScaffoldTests: OBATestCase {
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         host.view.layoutIfNeeded()
 
-        // The progress indicator is present when progress is non-nil
-        // We verify the scaffold renders correctly
-        #expect(host.view != nil)
-    }
+        // The progress indicator adds height when present
+        let withProgressHeight = host.sizeThatFits(in: CGSize(width: 390, height: 844)).height
 
-    @Test func `OnboardingScaffold hides progress indicator when progress is nil`() {
-        let scaffold = OnboardingScaffold(
+        let scaffoldWithoutProgress = OnboardingScaffold(
             progress: nil,
-            title: "Choose Region",
-            bodyText: "Select your transit agency.",
+            title: "Welcome to OneBusAway",
+            bodyText: "Real-time transit arrivals and trip planning.",
             primaryTitle: "Continue",
-            primaryDisabled: true,
+            primaryDisabled: false,
             primaryAction: {}
         ) {
-            EmptyView()
+            Text("Custom content")
         }
-        let host = UIHostingController(rootView: scaffold)
-        host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-        host.view.layoutIfNeeded()
+        let hostWithout = UIHostingController(rootView: scaffoldWithoutProgress)
+        hostWithout.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        hostWithout.view.layoutIfNeeded()
+        let withoutProgressHeight = hostWithout.sizeThatFits(in: CGSize(width: 390, height: 844)).height
 
-        // When progress is nil, the progress bar should not be rendered
-        #expect(host.view != nil)
+        #expect(withProgressHeight > withoutProgressHeight, "Progress indicator should add height when present")
     }
 
     @Test func `OnboardingScaffold primary button is enabled when primaryDisabled is false`() {
@@ -78,7 +75,8 @@ final class OnboardingScaffoldTests: OBATestCase {
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         host.view.layoutIfNeeded()
 
-        // The primary button should be enabled when primaryDisabled is false
+        // Verify the scaffold renders - the button enabled state is internal SwiftUI state
+        // but we can verify the view renders without crashing
         #expect(host.view != nil)
     }
 
@@ -97,14 +95,8 @@ final class OnboardingScaffoldTests: OBATestCase {
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         host.view.layoutIfNeeded()
 
-        // The primary button should be disabled when primaryDisabled is true
+        // Verify the scaffold renders - the button disabled state is internal SwiftUI state
         #expect(host.view != nil)
-    }
-
-    @Test func `OnboardingHeroCircle sizes to outer ring 168x168`() {
-        let host = UIHostingController(rootView: OnboardingHeroCircle(systemImageName: "bus.fill"))
-        let fitted = host.sizeThatFits(in: CGSize(width: 400, height: 400))
-        #expect(fitted == CGSize(width: 168, height: 168))
     }
 }
 

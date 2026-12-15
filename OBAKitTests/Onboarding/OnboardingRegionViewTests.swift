@@ -50,7 +50,7 @@ final class OnboardingRegionViewTests: OBATestCase {
     private final class SingleRegionProvider: RegionProvider {
         let region: Region
         var allRegions: [Region] { [region] }
-        var currentRegion: Region? = nil
+        var currentRegion: Region?
         var currentLocation: CLLocation? = nil
         var automaticallySelectRegion: Bool = false
 
@@ -114,8 +114,7 @@ final class OnboardingRegionViewTests: OBATestCase {
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         host.view.layoutIfNeeded()
 
-        // When no region is selected, the primary action should be disabled
-        // We verify the view renders without crashing
+        // Verify the view renders - disabled state is internal SwiftUI state
         #expect(host.view != nil)
     }
 
@@ -143,7 +142,7 @@ final class OnboardingRegionViewTests: OBATestCase {
         host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         host.view.layoutIfNeeded()
 
-        // The view should render without crashing and the selected region card should be present
+        // Verify the view renders - the selected region card should be present
         #expect(host.view != nil)
     }
 }
