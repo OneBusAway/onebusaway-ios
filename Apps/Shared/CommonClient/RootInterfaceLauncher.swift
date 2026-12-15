@@ -42,19 +42,7 @@ enum RootInterfaceLauncher {
         OnboardingFlowController.evaluate(application: application) { onboarding in
             guard let onboarding else {
                 // Mid-session (the map experience toggle) the old root may still be presenting
-                // sheets; they have to go before the new root goes in. When the old root is the
-                // map panel, its floating sheet goes first through SwiftUI state (#2266):
-                // UIKit yanking it lets SwiftUI re-present it from the departing host, which
-                // keeps the panel alive.
-                if let panel = window.rootViewController as? MapPanelRootController {
-                    Task { @MainActor in
-                        await panel.dismissFloatingSheet()
-                        RootInterfaceSwap.replaceRoot(of: window, with: makeRootController) {
-                            application.rootUserInterfaceDidLoad()
-                        }
-                    }
-                    return
-                }
+                // sheets; RootInterfaceSwap takes them down before the new root goes in.
                 RootInterfaceSwap.replaceRoot(of: window, with: makeRootController) {
                     application.rootUserInterfaceDidLoad()
                 }

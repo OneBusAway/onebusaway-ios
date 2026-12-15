@@ -191,5 +191,9 @@ final class TripLiveActivitySmallCardTests {
         #expect(activeSize.height > 0)
         #expect(elapsedSize.height > 0)
         #expect(staleSize.height > 0)
+        // The elapsed and stale states swap text in place, so neither should
+        // grow the card past the active layout (1 pt allows for rounding).
+        #expect(elapsedSize.height <= activeSize.height + 1)
+        #expect(staleSize.height <= activeSize.height + 1)
     }
 }
