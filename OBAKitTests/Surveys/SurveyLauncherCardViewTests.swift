@@ -66,7 +66,7 @@ final class SurveyLauncherCardViewTests: OBATestCase {
         #expect(size.height >= 88)
     }
 
-    @Test func `action buttons invoke onTakeSurvey and onDismiss callbacks`() {
+    @Test func `action buttons invoke onTakeSurvey and onDismiss callbacks`() throws {
         let card = makeCard(style: .floating)
         card.configure(title: "Rider Survey", subtitle: nil)
 
@@ -76,20 +76,17 @@ final class SurveyLauncherCardViewTests: OBATestCase {
         card.onDismiss = { dismissCount += 1 }
 
         let buttons = findButtons(in: card)
-        #require(buttons.count == 2, "Expected exactly two buttons")
+        try #require(buttons.count == 2, "Expected exactly two buttons")
 
-        // Find buttons by their titles to avoid relying on order
-        let takeSurveyButton = buttons.first { $0.titleLabel?.text == Strings.takeSurvey }
-        let dismissButton = buttons.first { $0.titleLabel?.text == Strings.notNow }
+        // Find buttons by their configuration titles to avoid relying on order
+        let takeSurveyButton = try #require(buttons.first { $0.configuration?.title == "Take survey" })
+        let dismissButton = try #require(buttons.first { $0.configuration?.title == "Not now" })
 
-        #require(takeSurveyButton != nil, "Take Survey button not found")
-        #require(dismissButton != nil, "Dismiss button not found")
-
-        takeSurveyButton!.sendActions(for: .touchUpInside)
+        takeSurveyButton.sendActions(for: .touchUpInside)
         #expect(takeCount == 1)
         #expect(dismissCount == 0)
 
-        dismissButton!.sendActions(for: .touchUpInside)
+        dismissButton.sendActions(for: .touchUpInside)
         #expect(takeCount == 1)
         #expect(dismissCount == 1)
     }
