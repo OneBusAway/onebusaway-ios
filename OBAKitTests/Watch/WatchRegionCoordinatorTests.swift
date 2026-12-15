@@ -348,25 +348,26 @@ final class WatchRegionCoordinatorTests: OBATestCase {
             regionsService: regionsService,
             store: ResolvedRegionStore(userDefaults: userDefaults)
         )
-        _ = persister
-        let coordinator = makeCoordinator(regionsService: regionsService, provider: provider)
+        withExtendedLifetime(persister) {
+            let coordinator = makeCoordinator(regionsService: regionsService, provider: provider)
 
-        #expect(coordinator.currentRegion == nil)
-        #expect(provider.apiService == nil)
+            #expect(coordinator.currentRegion == nil)
+            #expect(provider.apiService == nil)
 
-        coordinator.selectRegionManually(tampa)
+            coordinator.selectRegionManually(tampa)
 
-        #expect(coordinator.currentRegion?.regionIdentifier == tampa.regionIdentifier)
-        #expect(!coordinator.isRegionFromSync)
-        #expect(!regionsService.automaticallySelectRegion)
-        #expect(provider.apiService?.regionIdentifier == tampa.regionIdentifier)
-        #expect(provider.apiService?.baseURL == tampa.OBABaseURL)
-        #expect(userDefaults.integer(forKey: RegionsService.currentRegionIdentifierUserDefaultsKey) == tampa.regionIdentifier)
-        #expect(ResolvedRegionStore(userDefaults: userDefaults).storedRegion?.regionIdentifier == tampa.regionIdentifier)
+            #expect(coordinator.currentRegion?.regionIdentifier == tampa.regionIdentifier)
+            #expect(!coordinator.isRegionFromSync)
+            #expect(!regionsService.automaticallySelectRegion)
+            #expect(provider.apiService?.regionIdentifier == tampa.regionIdentifier)
+            #expect(provider.apiService?.baseURL == tampa.OBABaseURL)
+            #expect(userDefaults.integer(forKey: RegionsService.currentRegionIdentifierUserDefaultsKey) == tampa.regionIdentifier)
+            #expect(ResolvedRegionStore(userDefaults: userDefaults).storedRegion?.regionIdentifier == tampa.regionIdentifier)
 
-        // Companion sync for another region must not override explicit manual selection.
-        #expect(!coordinator.applySyncedRegionIfNeeded(mtaNewYork))
-        #expect(coordinator.currentRegion?.regionIdentifier == tampa.regionIdentifier)
+            // Companion sync for another region must not override explicit manual selection.
+            #expect(!coordinator.applySyncedRegionIfNeeded(mtaNewYork))
+            #expect(coordinator.currentRegion?.regionIdentifier == tampa.regionIdentifier)
+        }
 
         // Simulate standalone relaunch against the same app-group UserDefaults.
         let relaunchedService = makeRegionsService()

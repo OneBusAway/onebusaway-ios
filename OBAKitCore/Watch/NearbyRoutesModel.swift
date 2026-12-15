@@ -167,7 +167,9 @@ public final class NearbyRoutesModel {
 
     /// Clears region-owned directions and timestamps when the active transit
     /// region changes so stale results from the previous region are never shown.
+    /// Preserves an active polling loop so visible views continue updating.
     public func clearForRegionChange() {
+        let wasPolling = pollTask != nil
         stopPolling()
         currentRefreshID += 1
         origin = nil
@@ -176,6 +178,9 @@ public final class NearbyRoutesModel {
         isStale = false
         isLastRefreshOffline = false
         phase = .locating
+        if wasPolling {
+            startPolling()
+        }
     }
 
     /// Re-requests location and reloads. If a poll is running, restarts it
