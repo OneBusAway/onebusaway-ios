@@ -242,16 +242,23 @@ public extension HTTPURLResponse {
 
     /// Returns true if this object has a Content-Type header field set with the value `application/json` or `text/json`.
     var hasJSONContentType: Bool {
-        guard let contentType = contentType else {
+        guard let contentType else {
             return false
         }
 
-        return contentType.hasPrefix("application/json") ||
-               contentType.hasPrefix("text/json")
+        let mediaType = contentType
+            .split(separator: ";", maxSplits: 1, omittingEmptySubsequences: false)
+            .first?
+            .trimmingCharacters(in: .whitespaces)
+            .lowercased()
+
+        return mediaType == "application/json" || mediaType == "text/json"
     }
 
     /// Returns the value of the `Content-Type` header field.
-    var contentType: String? { allHeaderFields["Content-Type"] as? String ?? nil }
+    var contentType: String? {
+        value(forHTTPHeaderField: "Content-Type")
+    }
 }
 
 // MARK: - MeasurementFormatter

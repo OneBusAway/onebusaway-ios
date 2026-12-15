@@ -27,7 +27,7 @@ struct MapItemSheetView: View {
     /// The on-demand address check (spec 3.7); nil hides the coverage line.
     let coverageProbe: OnDemandCoverageProbe?
 
-    @EnvironmentObject var coordinator: SheetCoordinator<AppSheetRoute>
+    @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.dismiss) private var dismiss
 
     @State private var website: WebsiteLink?
