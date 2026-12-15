@@ -22,6 +22,13 @@ import OBAKitCore
 nonisolated enum StopSheetHeaderMetrics {
     static let topPadding: CGFloat = 4
     static let collapsedBottomPadding: CGFloat = 10
+    /// Under the expanded header's last block. Shared with the loading
+    /// placeholder, so the header doesn't shift when the stop arrives.
+    static let expandedBottomPadding: CGFloat = 10
+    /// Between the expanded header's blocks; shared with the placeholder too.
+    static let blockSpacing: CGFloat = 8
+    /// Between the stop's name and the subtitle under it; shared with the placeholder too.
+    static let titleSubtitleSpacing: CGFloat = 2
     /// The close button's fixed size, and so the floor on the collapsed header's content row.
     static let closeButtonSize: CGFloat = 30
 
@@ -123,14 +130,14 @@ struct StopPageSheetHeaderView: View {
         // `spacing: 0` with an explicit trailing `Divider()`: inside a VStack the divider is
         // unambiguously horizontal, where an `.overlay` gives it no axis to infer one from.
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: StopSheetHeaderMetrics.blockSpacing) {
                 // The close button shares the name's line rather than sitting above it, so the
                 // header costs no vertical space beyond its content.
                 HStack(alignment: .top, spacing: 12) {
                     // Name and stop code/direction combined into one VoiceOver element — they
                     // describe one identity and should be read as a unit rather than two
                     // separate focus stops.
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: StopSheetHeaderMetrics.titleSubtitleSpacing) {
                         Text(stop.name)
                             .font(.stopPageTitle)
                             .foregroundStyle(.primary)
@@ -203,7 +210,7 @@ struct StopPageSheetHeaderView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.top, StopSheetHeaderMetrics.topPadding)
-            .padding(.bottom, isCollapsed ? StopSheetHeaderMetrics.collapsedBottomPadding : 14)
+            .padding(.bottom, isCollapsed ? StopSheetHeaderMetrics.collapsedBottomPadding : StopSheetHeaderMetrics.expandedBottomPadding)
 
             // Separates the identity block from the scrolling departures below it. The sheet has
             // no nav bar hairline to do this job — its one bar is pinned above.
@@ -476,7 +483,7 @@ struct StopPageSheetHeaderPlaceholderView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, StopSheetHeaderMetrics.topPadding)
-        .padding(.bottom, isCollapsed ? StopSheetHeaderMetrics.collapsedBottomPadding : 14)
+        .padding(.bottom, isCollapsed ? StopSheetHeaderMetrics.collapsedBottomPadding : StopSheetHeaderMetrics.expandedBottomPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .bottom) { Divider() }
         .onAppear {
@@ -488,13 +495,19 @@ struct StopPageSheetHeaderPlaceholderView: View {
     }
 
     private var skeleton: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            skeletonLine(width: 220, height: nameLineHeight)
-            if !isCollapsed {
-                HStack(spacing: 8) {
-                    skeletonLine(width: 96, height: subtitleLineHeight)
-                    skeletonLine(width: 130, height: subtitleLineHeight)
+        VStack(alignment: .leading, spacing: StopSheetHeaderMetrics.blockSpacing) {
+            // Name and subtitle are one block in the real header, closer together
+            // than the blocks are to each other.
+            VStack(alignment: .leading, spacing: StopSheetHeaderMetrics.titleSubtitleSpacing) {
+                skeletonLine(width: 220, height: nameLineHeight)
+                if !isCollapsed {
+                    HStack(spacing: 8) {
+                        skeletonLine(width: 96, height: subtitleLineHeight)
+                        skeletonLine(width: 130, height: subtitleLineHeight)
+                    }
                 }
+            }
+            if !isCollapsed {
                 HStack(spacing: 6) {
                     ForEach(0..<4, id: \.self) { _ in
                         skeletonLine(width: 34, height: subtitleLineHeight)

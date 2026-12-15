@@ -30,7 +30,7 @@ nonisolated struct UnmatchedMockRequestError: Error, Sendable, CustomStringConve
 // `nonisolated`: built and matched from `URLDataLoader`'s nonisolated methods,
 // which run on whatever task the app's background work happens to be on. The
 // test target defaults to main-actor isolation, which would be wrong here.
-nonisolated struct MockDataResponse: @unchecked Sendable {
+nonisolated struct MockDataResponse: Sendable {
     let data: Data?
     let urlResponse: URLResponse?
     let error: Error?
@@ -96,8 +96,9 @@ nonisolated class MockDataLoader: NSObject, URLDataLoader, @unchecked Sendable {
 
     typealias UnmatchedRequestHandler = @Sendable (URLRequest, String) throws -> Void
 
-    /// Default unmatched-request handler that throws `UnmatchedMockRequestError`
-    /// with the formatted diagnostic instead of crashing the test process.
+    /// An unmatched-request handler that throws `UnmatchedMockRequestError` with
+    /// the formatted diagnostic instead of crashing the test process. Pass it as
+    /// `onUnmatchedRequest`; the default (`nil`) crashes.
     static let throwOnUnmatchedRequest: UnmatchedRequestHandler = { request, diagnostic in
         throw UnmatchedMockRequestError(request: request, diagnostic: diagnostic)
     }

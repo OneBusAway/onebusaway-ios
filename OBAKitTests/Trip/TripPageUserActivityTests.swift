@@ -99,6 +99,7 @@ final class TripPageUserActivityTests: OBATestCase {
             application: application,
             arrivalDeparture: arrivalDeparture
         )
-        #expect(controller.viewModel.shouldSkipProgrammaticRefresh != nil)
+        let shouldSkip = try #require(controller.viewModel.shouldSkipProgrammaticRefresh)
+        #expect(shouldSkip() == UIAccessibility.isVoiceOverRunning)
     }
 }

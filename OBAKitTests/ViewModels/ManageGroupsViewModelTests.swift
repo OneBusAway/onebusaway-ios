@@ -236,4 +236,39 @@ final class ManageGroupsViewModelTests: OBATestCase {
         #expect(app.userDataStore.bookmarkGroups.isEmpty)
         #expect(app.userDataStore.findBookmark(id: bookmark.id) != nil)
     }
+
+    @Test @MainActor
+    func `Move drafts ignores out-of-bounds source and destination`() {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        let work = BookmarkGroup(name: "Work", sortOrder: 0)
+        let home = BookmarkGroup(name: "Home", sortOrder: 1)
+        app.userDataStore.replaceBookmarkGroups(with: [work, home])
+        let vm = ManageGroupsViewModel(application: app)
+
+        vm.moveDrafts(from: IndexSet(integer: 5), to: 0)
+        #expect(vm.drafts.map(\.name) == ["Work", "Home"])
+
+        vm.moveDrafts(from: IndexSet(integer: 0), to: -1)
+        #expect(vm.drafts.map(\.name) == ["Work", "Home"])
+
+        vm.moveDrafts(from: IndexSet(integer: 0), to: 99)
+        #expect(vm.drafts.map(\.name) == ["Work", "Home"])
+    }
+
+    @Test @MainActor
+    func `Delete drafts skips out-of-bounds offsets without crashing`() {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        let work = BookmarkGroup(name: "Work", sortOrder: 0)
+        let home = BookmarkGroup(name: "Home", sortOrder: 1)
+        app.userDataStore.replaceBookmarkGroups(with: [work, home])
+        let vm = ManageGroupsViewModel(application: app)
+
+        vm.deleteDrafts(at: IndexSet(integer: 10))
+        #expect(vm.drafts.map(\.name) == ["Work", "Home"])
+
+        vm.deleteDrafts(at: IndexSet([0, 10]))
+        #expect(vm.drafts.map(\.name) == ["Home"])
+    }
 }

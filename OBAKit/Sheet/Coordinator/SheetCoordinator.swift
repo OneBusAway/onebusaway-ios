@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import Combine
 import SwiftUI
 
 // MARK: - SheetCoordinator
@@ -39,6 +40,9 @@ final class SheetCoordinator<Route: SheetRouteable>: ObservableObject {
     /// away (#2266): UIKit yanking it out from under SwiftUI lets SwiftUI
     /// re-present it from the departing host, which keeps the panel alive.
     @Published var isFloatingSheetPresented = true
+
+    /// What sheet content gets through the environment. See `SheetCoordinatorReference`.
+    private(set) lazy var environmentReference = SheetCoordinatorReference(self)
 
     var currentRoute: Route { additionalRoutes.last ?? root }
     var routeStack: [Route] { [root] + additionalRoutes }
@@ -386,4 +390,43 @@ nonisolated enum StackedSheetReturn {
     static func wasUncovered(previousDepth: Int, depth: Int) -> Bool {
         depth < previousDepth
     }
+}
+
+// MARK: - Environment
+
+/// Hands the coordinator to sheet content without the environment owning it.
+///
+/// SwiftUI copies a sheet's environment into UIKit trait collections, and UIKit can keep
+/// those after the sheet and the panel are gone. With the coordinator itself in the
+/// environment, that kept it alive long after a swap (#2483). This holds it weakly and
+/// passes its changes through, so views still redraw when it changes.
+@MainActor
+final class SheetCoordinatorReference<Route: SheetRouteable>: ObservableObject {
+    private weak var coordinator: SheetCoordinator<Route>?
+    private let root: Route
+    let objectWillChange: ObservableObjectPublisher
+
+    init(_ coordinator: SheetCoordinator<Route>) {
+        self.coordinator = coordinator
+        root = coordinator.root
+        objectWillChange = coordinator.objectWillChange
+    }
+
+    /// The coordinator, or a detached one if a departing sheet draws after it's gone.
+    /// Changes made to a detached coordinator go nowhere, which is fine for a sheet on its way out.
+    var resolved: SheetCoordinator<Route> {
+        coordinator ?? SheetCoordinator(root: root)
+    }
+}
+
+/// Reads the sheet coordinator from the environment. Use it in place of
+/// `@EnvironmentObject` for `SheetCoordinator`; see `SheetCoordinatorReference`.
+@MainActor
+@propertyWrapper
+struct SheetCoordinatorEnvironment<Route: SheetRouteable>: DynamicProperty {
+    @EnvironmentObject private var reference: SheetCoordinatorReference<Route>
+
+    init() {}
+
+    var wrappedValue: SheetCoordinator<Route> { reference.resolved }
 }

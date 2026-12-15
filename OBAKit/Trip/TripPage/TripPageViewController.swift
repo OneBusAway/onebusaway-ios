@@ -163,7 +163,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
             .sink { [weak self] convertible, details, shape in
                 guard let self else { return }
                 publishMapFocus(convertible: convertible, details: details, shape: shape)
-                render()
+                render(convertible: convertible, details: details)
             }
             .store(in: &cancellables)
 
@@ -497,17 +497,24 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     /// view model is observed directly by the view, so this is only for the
     /// action gates and the two pieces of state this controller owns.
     private func render() {
-        existingAlarm = lookUpAlarm()
+        render(convertible: viewModel.tripConvertible, details: viewModel.tripDetails)
+    }
+
+    /// Pass `convertible` and `details` directly when calling from a `@Published`
+    /// sink, which fires in `willSet` before those properties hold their new values.
+    private func render(convertible: TripConvertible, details: TripDetails?) {
+        let departure = convertible.arrivalDeparture
+        existingAlarm = lookUpAlarm(for: departure)
         // On the controller the stack shows: embedded, the host's bar reads the
         // host's item, and a page pushed over it takes its back title from there.
-        stackEntry.title = pageTitle
+        stackEntry.title = pageTitle(for: departure)
         stackEntry.navigationItem.rightBarButtonItem = showsSystemNavigationBar ? refreshBarButton : nil
         rootView = TripPageRootView(
             viewModel: viewModel,
             userDefaults: application.userDefaults,
             formatters: application.formatters,
             originTitle: originTitle,
-            actions: makeActions(),
+            actions: makeActions(convertible: convertible, details: details),
             backBehavior: backBehavior,
             showsBackRow: !showsSystemNavigationBar,
             hasAlarm: existingAlarm != nil,
@@ -521,6 +528,10 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     /// drawn, but it names the page on the back button of anything pushed on top
     /// of it, which otherwise said only "Back", and in the iPhone Duo's side bar.
     private var pageTitle: String? {
+        pageTitle(for: departure)
+    }
+
+    private func pageTitle(for departure: ArrivalDeparture?) -> String? {
         // `routeShortName` and `tripHeadsign` fall back to the route and trip
         // references, which trap until they've loaded; this runs from `init`.
         guard let departure, (departure.route as Route?) != nil, (departure.trip as Trip?) != nil else { return nil }
@@ -582,11 +593,13 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
 
     /// Constructs the actions available to the trip page based on available departure details and region capabilities.
     /// - Returns: Configured `TripPageActions` for user interactions on the trip sheet.
-    private func makeActions() -> TripPageActions {
+    private func makeActions(convertible: TripConvertible, details: TripDetails?) -> TripPageActions {
         var actions = TripPageActions()
 
-        let stopID = departure?.stopID ?? viewModel.tripDetails?.stopTimes.first?.stopID
-        actions.canSchedule = routeID != nil && ScheduleViewControllerFactory.canPresentSchedule(stopID: stopID, application: application)
+        let departure = convertible.arrivalDeparture
+        let stopID = departure?.stopID ?? details?.stopTimes.first?.stopID
+        actions.canSchedule = routeID(convertible: convertible, details: details) != nil
+            && ScheduleViewControllerFactory.canPresentSchedule(stopID: stopID, application: application)
         // An alarm already set can always be removed, even once it's too late to set one.
         actions.canAlarm = existingAlarm != nil || (departure.map(canCreateAlarm) ?? false)
         // A Live Activity reports a countdown to a stop. Without a departure
@@ -595,7 +608,8 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         // Only offer the report when a draft can actually be built: a
         // details-backed page whose trip reference did not resolve has no
         // departure and no trip to report, so the action would silently no-op.
-        actions.canReportGhostBus = application.features.obaco == .running && makeGhostBusReportDraft() != nil
+        actions.canReportGhostBus = application.features.obaco == .running
+            && makeGhostBusReportDraft(convertible: convertible) != nil
 
         actions.onBack = { [weak self] in self?.goBack() }
         actions.onSelectStop = { [weak self] row in self?.openStop(row) }
@@ -627,20 +641,21 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
 
     /// Resolves the route identifier from available departure or trip information.
     private var routeID: RouteID? {
-        if let departure {
+        routeID(convertible: viewModel.tripConvertible, details: viewModel.tripDetails)
+    }
+
+    private func routeID(convertible: TripConvertible, details: TripDetails?) -> RouteID? {
+        if let departure = convertible.arrivalDeparture {
             return departure.routeID
         }
-        if let trip = viewModel.tripDetails?.trip {
+        if let trip = details?.trip {
             return trip.routeID
         }
-        if let trip = viewModel.tripConvertible.tripDetails?.trip {
+        if let trip = convertible.tripDetails?.trip {
             return trip.routeID
         }
-        if let trip = viewModel.tripConvertible.vehicleStatus?.trip {
+        if let trip = convertible.vehicleStatus?.trip {
             return trip.routeID
-        }
-        if let arrivalDeparture = viewModel.tripConvertible.arrivalDeparture {
-            return arrivalDeparture.routeID
         }
         return nil
     }
@@ -675,10 +690,12 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     /// Returns nil when there is no departure and the trip reference did not
     /// resolve: without a trip there is no trip ID or route to report.
     private func makeGhostBusReportDraft() -> GhostBusReportDraft? {
-        let convertible = viewModel.tripConvertible
+        makeGhostBusReportDraft(convertible: viewModel.tripConvertible)
+    }
 
+    private func makeGhostBusReportDraft(convertible: TripConvertible) -> GhostBusReportDraft? {
         var draft: GhostBusReportDraft
-        if let departure {
+        if let departure = convertible.arrivalDeparture {
             draft = GhostBusReportDraft(tripID: departure.tripID, serviceDate: departure.serviceDate)
             draft.stopID = departure.stopID
             draft.routeID = departure.routeID
@@ -823,7 +840,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
 
     private var isRemovingAlarm = false
 
-    private func lookUpAlarm() -> Alarm? {
+    private func lookUpAlarm(for departure: ArrivalDeparture?) -> Alarm? {
         guard let departure, let regionID = application.currentRegion?.regionIdentifier else { return nil }
         let store = application.userDataStore
         guard !store.alarms.isEmpty else { return nil }

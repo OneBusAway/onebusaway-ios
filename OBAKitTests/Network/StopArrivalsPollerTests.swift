@@ -12,7 +12,7 @@ import Testing
 @testable import OBAKit
 @testable import OBAKitCore
 
-@Suite(.serialized)
+@Suite(.serialized, .timeLimit(.minutes(1)))
 final class StopArrivalsPollerTests: OBATestCase {
 
     private let stopID = "1_75414"

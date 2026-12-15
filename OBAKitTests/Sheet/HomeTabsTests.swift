@@ -95,6 +95,18 @@ struct HomeTabsTests {
         #expect(!HomeTabs.shouldPoll(isOnScreen: false, isCovered: false, isCollapsed: false))
     }
 
+    /// The trip-planner tip points at the home sheet's search field, so it may
+    /// only open while that field is what the rider is looking at.
+    @Test func `The trip planner tip shows only on an uncovered Home tab`() {
+        #expect(HomeTabs.showsTripPlannerTip(offersTripPlanning: true, visibleTab: .home, isCovered: false))
+        // A stop or trip sheet is stacked over the home sheet.
+        #expect(!HomeTabs.showsTripPlannerTip(offersTripPlanning: true, visibleTab: .home, isCovered: true))
+        // Another tab is showing.
+        #expect(!HomeTabs.showsTripPlannerTip(offersTripPlanning: true, visibleTab: .recent, isCovered: false))
+        // The region has no trip planner to announce.
+        #expect(!HomeTabs.showsTripPlannerTip(offersTripPlanning: false, visibleTab: .home, isCovered: false))
+    }
+
     /// A floating sheet stops short of the screen's edge and the home indicator
     /// may cross it, as in Find My, so the bar needs no room under it there; a
     /// sheet reaching the screen's edge does.
