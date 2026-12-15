@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import Combine
 import Foundation
 import Testing
 import CoreLocation
@@ -42,8 +43,13 @@ final class VehiclesViewModelTests: OBATestCase {
     /// With `withRegion: false`, no region can ever resolve: the fixed region name
     /// matches nothing and the location manager is unauthorized, so location-based
     /// auto-selection cannot kick in asynchronously and re-enable network fetches.
+    ///
+    /// The app starts on the fixture regions list and skips its launch-time refresh.
+    /// `currentRegion` is looked up by ID in whichever list is loaded, and the app
+    /// bundle's `regions.json` has Tampa at a different URL than the fixture. A refresh
+    /// landing after a test switched to Tampa would also auto-select Puget Sound again.
     private func createApplication(dataLoader: MockDataLoader, transport: URLDataLoader? = nil, withRegion: Bool = true) -> Application {
-        stubRegions(dataLoader: dataLoader)
+        userDefaults.set(Date(), forKey: RegionsService.regionsUpdatedAtUserDefaultsKey)
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
         Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
 
@@ -60,7 +66,7 @@ final class VehiclesViewModelTests: OBATestCase {
             analytics: AnalyticsMock(),
             queue: queue,
             locationService: locationService,
-            bundledRegionsFilePath: bundledRegionsPath,
+            bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"),
             regionsAPIPath: regionsAPIPath,
             dataLoader: transport ?? dataLoader,
             fixedRegionName: withRegion ? Fixtures.pugetSoundRegion.name : "Nonexistent Region Name"
@@ -414,6 +420,78 @@ final class VehiclesViewModelTests: OBATestCase {
         #expect(viewModel.feedStatuses.isEmpty)
     }
 
+    @Test @MainActor
+    func `Region change during a failing fetch does not surface the stale region error`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        // Register the failing Puget Sound stub before createApplication() adds
+        // its default success stub (MockDataLoader uses first-match order).
+        let pugetHost = Fixtures.pugetSoundRegion.OBABaseURL.host
+        dataLoader.mock(response: MockDataResponse(
+            data: nil,
+            urlResponse: nil,
+            error: URLError(.badServerResponse),
+            matcher: { request in
+                request.url?.host == pugetHost && (request.url?.path.contains("agencies-with-coverage.json") ?? false)
+            },
+            label: "failing Puget Sound agencies-with-coverage"
+        ))
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.tampaRegion.OBABaseURL)
+
+        let gateEnabled = SendableBox(true)
+        let gate = GatedDataLoader(dataLoader) { [gateEnabled] request in
+            guard gateEnabled.value else { return false }
+            return request.url?.host == pugetHost && (request.url?.path.contains("agencies-with-coverage.json") ?? false)
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        try disableAllAgencies(in: app)
+        let viewModel = VehiclesViewModel(application: app)
+
+        var publishedErrors: [Error] = []
+        let cancellable = viewModel.$error
+            .compactMap { $0 }
+            .sink { publishedErrors.append($0) }
+        defer { cancellable.cancel() }
+
+        let initialFetch = Task { await viewModel.fetchVehicles() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        // The region changes while the Puget Sound coverage request is still in flight.
+        app.regionsService.currentRegion = Fixtures.tampaRegion
+
+        gateEnabled.value = false
+        gate.releaseRequest()
+
+        await initialFetch.value
+
+        #expect(publishedErrors.isEmpty)
+        #expect(viewModel.error == nil)
+        #expect(viewModel.hasLoadedAgencies)
+    }
+
+    @Test @MainActor
+    func `Cancelling an active fetch does not record a cancellation error`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let gate = GatedDataLoader(dataLoader) { request in
+            request.url?.path.contains("agencies-with-coverage.json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        try disableAllAgencies(in: app)
+        let viewModel = VehiclesViewModel(application: app)
+
+        let fetchTask = Task { await viewModel.fetchVehicles() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        fetchTask.cancel()
+        gate.releaseRequest()
+
+        await fetchTask.value
+
+        #expect(viewModel.error == nil)
+        #expect(!viewModel.isLoading)
+    }
+
     // MARK: - Auto-Refresh Lifecycle
 
     @Test @MainActor
@@ -432,6 +510,29 @@ final class VehiclesViewModelTests: OBATestCase {
 
         // Stopping twice (or without having started) must be safe.
         viewModel.stopAutoRefresh()
+    }
+
+    @Test @MainActor
+    func `ViewModel deallocates without calling stopAutoRefresh`() async throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        try disableAllAgencies(in: app)
+
+        weak var weakViewModel: VehiclesViewModel?
+        do {
+            let viewModel = VehiclesViewModel(application: app)
+            weakViewModel = viewModel
+            viewModel.startAutoRefresh()
+
+            // Wait until the first fetch finishes and the auto-refresh loop
+            // enters its sleep interval.
+            await poll(until: { viewModel.lastUpdated != nil && !viewModel.isLoading }, "startAutoRefresh never finished its first fetch")
+        }
+
+        // Dropping the last external reference must deallocate the view model
+        // (and cancel refreshTask in deinit) instead of retaining self forever
+        // inside the auto-refresh loop.
+        await poll(until: { weakViewModel == nil }, "VehiclesViewModel leaked while auto-refresh was running")
+        #expect(weakViewModel == nil)
     }
 
     @Test @MainActor

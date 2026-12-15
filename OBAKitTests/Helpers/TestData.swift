@@ -43,21 +43,18 @@ nonisolated class TestData: NSObject {
 
     // MARK: - Live Activity Fixture Builders
 
-    /// Builds a `TripAttributes.ContentState` from a list of second departure offsets.
+    /// Builds a `TripAttributes.ContentState` of on-time departures from a list of second departure offsets.
     /// Offsets are sorted in ascending order so the soonest departure appears first.
     static func buildActivityContentState(
         departureOffsets: [Int] = [600],
-        baseTimestamp: Int = frozenTimestamp,
-        scheduleStatus: TripAttributes.ContentState.ScheduleStatusValue = .onTime,
-        scheduleDeviation: Int = 0,
-        isArrival: Bool = false
+        baseTimestamp: Int = frozenTimestamp
     ) -> TripAttributes.ContentState {
         let arrivals = departureOffsets.sorted().map { offset in
             TripAttributes.ContentState.ArrivalInfo(
                 departureTime: baseTimestamp + offset,
-                scheduleStatus: scheduleStatus,
-                scheduleDeviation: scheduleDeviation,
-                isArrival: isArrival
+                scheduleStatus: .onTime,
+                scheduleDeviation: 0,
+                isArrival: false
             )
         }
         return TripAttributes.ContentState(arrivals: arrivals)

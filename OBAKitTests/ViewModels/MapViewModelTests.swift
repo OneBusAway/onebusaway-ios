@@ -791,4 +791,185 @@ final class MapViewModelTests: OBATestCase {
         #expect(viewModel.topPillState == .hidden)
     }
 
+    @Test @MainActor
+    func `Stale weather fetch does not resurrect weatherDisplay after switching to region without Obaco`() async throws {
+        let dataLoader = WeatherGatedMockDataLoader(testName: name, gating: "/weather.json", gateInitially: true)
+        defer { dataLoader.gate.release() }
+
+        let app = createApplication(dataLoader: dataLoader)
+        try #require(app.obacoService != nil)
+        stubWeatherSuccess(dataLoader: dataLoader)
+
+        let viewModel = MapViewModel(application: app)
+        let staleTask = Task { await viewModel.loadWeather() }
+        await dataLoader.gate.waitUntilEntered()
+
+        let noSidecarRegion = try Fixtures.makeEmptyBoundsRegion(
+            id: 999,
+            baseURL: Fixtures.pugetSoundRegion.OBABaseURL.absoluteString
+        )
+        try await app.regionsService.add(customRegion: noSidecarRegion)
+        app.regionsService.currentRegion = noSidecarRegion
+        try #require(app.obacoService == nil)
+
+        await viewModel.loadWeather()
+        #expect(viewModel.weatherDisplay == nil)
+
+        dataLoader.gate.release()
+        await staleTask.value
+
+        #expect(viewModel.weatherDisplay == nil)
+    }
+
+    @Test @MainActor
+    func `Superseded weather fetch does not overwrite newer forecast in same region`() async throws {
+        let dataLoader = WeatherGatedMockDataLoader(testName: name, gating: "/weather.json", gateInitially: true)
+        defer { dataLoader.gate.release() }
+
+        let app = createApplication(dataLoader: dataLoader)
+        let fixtureData = Fixtures.loadData(file: "pugetsound-weather.json")
+        let staleJSON = String(decoding: fixtureData, as: UTF8.self)
+            .replacingOccurrences(of: "\"Puget Sound\"", with: "\"Stale Region\"")
+        dataLoader.mock(data: Data(staleJSON.utf8)) { request in
+            request.url?.path.contains("/weather.json") ?? false
+        }
+
+        let viewModel = MapViewModel(application: app)
+        let staleTask = Task { await viewModel.loadWeather() }
+        await dataLoader.gate.waitUntilEntered()
+
+        dataLoader.setGatingEnabled(false)
+        dataLoader.replaceMappedResponses { staging in
+            self.stubRegions(dataLoader: staging)
+            self.stubAgenciesWithCoverage(dataLoader: staging, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+            Fixtures.stubAllAgencyAlerts(dataLoader: staging)
+            self.stubWeatherSuccess(dataLoader: staging)
+        }
+
+        await viewModel.loadWeather()
+        #expect(viewModel.weatherDisplay?.header.regionName == "Puget Sound")
+
+        dataLoader.gate.release()
+        await staleTask.value
+
+        #expect(viewModel.weatherDisplay?.header.regionName == "Puget Sound")
+    }
+
+    @Test @MainActor
+    func `Cancelled loadWeather task leaves prior forecast intact`() async throws {
+        let dataLoader = WeatherGatedMockDataLoader(testName: name, gating: "/weather.json", gateInitially: false)
+        defer { dataLoader.gate.release() }
+
+        let app = createApplication(dataLoader: dataLoader)
+        stubWeatherSuccess(dataLoader: dataLoader)
+
+        let viewModel = MapViewModel(application: app)
+        await viewModel.loadWeather()
+        #expect(viewModel.weatherDisplay?.header.regionName == "Puget Sound")
+
+        let fixtureData = Fixtures.loadData(file: "pugetsound-weather.json")
+        let staleJSON = String(decoding: fixtureData, as: UTF8.self)
+            .replacingOccurrences(of: "\"Puget Sound\"", with: "\"Cancelled Region\"")
+        dataLoader.replaceMappedResponses { staging in
+            self.stubRegions(dataLoader: staging)
+            self.stubAgenciesWithCoverage(dataLoader: staging, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+            Fixtures.stubAllAgencyAlerts(dataLoader: staging)
+            staging.mock(data: Data(staleJSON.utf8)) { request in
+                request.url?.path.contains("/weather.json") ?? false
+            }
+        }
+        dataLoader.setGatingEnabled(true)
+
+        let cancelledTask = Task { await viewModel.loadWeather() }
+        await dataLoader.gate.waitUntilEntered()
+
+        cancelledTask.cancel()
+        dataLoader.gate.release()
+        await cancelledTask.value
+
+        #expect(viewModel.weatherDisplay?.header.regionName == "Puget Sound")
+    }
+
+}
+
+private nonisolated final class WeatherRequestGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entered = false
+    private var released = false
+    private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
+    private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func enterAndWait() async {
+        let waitersToResume: [CheckedContinuation<Void, Never>] = lock.withLock {
+            entered = true
+            let waiters = enteredWaiters
+            enteredWaiters.removeAll()
+            return waiters
+        }
+        for waiter in waitersToResume {
+            waiter.resume()
+        }
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let shouldResume = lock.withLock { () -> Bool in
+                if released { return true }
+                releaseWaiters.append(continuation)
+                return false
+            }
+            if shouldResume {
+                continuation.resume()
+            }
+        }
+    }
+
+    func waitUntilEntered() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let shouldResume = lock.withLock { () -> Bool in
+                if entered { return true }
+                enteredWaiters.append(continuation)
+                return false
+            }
+            if shouldResume {
+                continuation.resume()
+            }
+        }
+    }
+
+    func release() {
+        let waitersToResume: [CheckedContinuation<Void, Never>] = lock.withLock {
+            released = true
+            let waiters = releaseWaiters
+            releaseWaiters.removeAll()
+            return waiters
+        }
+        for waiter in waitersToResume {
+            waiter.resume()
+        }
+    }
+}
+
+private nonisolated final class WeatherGatedMockDataLoader: MockDataLoader, @unchecked Sendable {
+    let gate = WeatherRequestGate()
+    private let lock = NSLock()
+    private let gatedPathSubstring: String
+    private var gatingEnabled: Bool
+
+    init(testName: String, gating pathSubstring: String, gateInitially: Bool) {
+        self.gatedPathSubstring = pathSubstring
+        self.gatingEnabled = gateInitially
+        super.init(testName: testName)
+    }
+
+    func setGatingEnabled(_ enabled: Bool) {
+        lock.withLock { gatingEnabled = enabled }
+    }
+
+    override func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let result = try await super.data(for: request)
+        let shouldGate = lock.withLock { gatingEnabled }
+        if shouldGate, request.url?.path.contains(gatedPathSubstring) == true {
+            await gate.enterAndWait()
+        }
+        return result
+    }
 }

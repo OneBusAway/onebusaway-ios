@@ -200,12 +200,13 @@ struct MockDataLoaderTests {
         loader.mock(url: endpointURL, with: Data("v1".utf8), label: "Status v1")
         loader.mock(url: legacyURL, with: Data("legacy".utf8), label: "Legacy")
 
-        let readerTask = Task {
+        // Detached, so the reader runs off the main actor alongside the swaps
+        // below instead of only between them.
+        let readerTask = Task.detached {
             var seenPayloads = Set<String>()
             for _ in 0..<200 {
                 let (data, _) = try await loader.data(for: URLRequest(url: endpointURL))
-                let payload = try #require(String(data: data, encoding: .utf8))
-                seenPayloads.insert(payload)
+                seenPayloads.insert(String(bytes: data, encoding: .utf8) ?? "<not UTF-8>")
                 await Task.yield()
             }
             return seenPayloads
