@@ -33,6 +33,41 @@ class StringsParserTests(unittest.TestCase):
         self.assertEqual(parsed["shorthand_key"], "shorthand_key")
         self.assertEqual(parsed["octal_key"], "A B")
 
+    def test_line_comments_handle_cr_and_unicode_separators(self):
+        sample = (
+            '// cr comment\r"k_cr" = "v1";\r'
+            '// ls comment\u2028"k_ls" = "v2";\u2028'
+            '// ps comment\u2029"k_ps" = "v3";'
+        )
+        self.assertEqual(
+            parse_strings_text(sample),
+            {"k_cr": "v1", "k_ls": "v2", "k_ps": "v3"},
+        )
+
+    def test_combines_escaped_utf16_surrogate_pairs(self):
+        sample = r'"siren" = "\UD83D\UDEA8 %@"; "literal" = "🚨";'
+        parsed = parse_strings_text(sample)
+        self.assertEqual(parsed["siren"], "🚨 %@")
+        self.assertEqual(parsed["literal"], "🚨")
+
+    def test_decodes_nextstep_octal_escapes(self):
+        sample = r'"nbsp" = "\200"; "ellipsis" = "\274"; "space" = "A\040B";'
+        parsed = parse_strings_text(sample)
+        self.assertEqual(parsed["nbsp"], "\u00a0")
+        self.assertEqual(parsed["nbsp"].strip(), "")
+        self.assertEqual(parsed["ellipsis"], "\u2026")
+        self.assertEqual(parsed["space"], "A B")
+
+    def test_parses_extended_bare_tokens_preserving_comments(self):
+        sample = (
+            "$price/unit:v1 = route/name;\n"
+            "bare_a/b/*mid*/ = /*lead*/val:1//tail\n;"
+        )
+        self.assertEqual(
+            parse_strings_text(sample),
+            {"$price/unit:v1": "route/name", "bare_a/b": "val:1"},
+        )
+
     def test_parse_strings_file_utf16_without_plutil(self):
         content = '"greeting" = "Hello\\nWorld";\n'
         with tempfile.TemporaryDirectory() as tmpdir:
