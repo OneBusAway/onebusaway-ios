@@ -149,4 +149,33 @@ final class ArrivalDepartureDeepLinkTests: OBATestCase {
         #expect(link1.isEqual(link2) == true)
         #expect(link1.hash == link2.hash)
     }
+
+    @Test func `Equality and hash normalize serviceDate via timeIntervalSince1970`() throws {
+        let baseDate = Date(timeIntervalSinceReferenceDate: 100.0)
+        let driftedDate = Date(timeIntervalSinceReferenceDate: 100.0 + 1e-12)
+        try #require(baseDate != driftedDate)
+        try #require(baseDate.timeIntervalSince1970 == driftedDate.timeIntervalSince1970)
+
+        let link1 = ArrivalDepartureDeepLink(
+            title: "10", regionID: 1, stopID: "A", tripID: "T",
+            serviceDate: baseDate,
+            stopSequence: 1, vehicleID: "V1"
+        )
+        let link2 = ArrivalDepartureDeepLink(
+            title: "10", regionID: 1, stopID: "A", tripID: "T",
+            serviceDate: driftedDate,
+            stopSequence: 1, vehicleID: "V1"
+        )
+
+        #expect(link1.isEqual(link2))
+        #expect(link1.hash == link2.hash)
+
+        let distinctDate = Date(timeIntervalSinceReferenceDate: 101.0)
+        let link3 = ArrivalDepartureDeepLink(
+            title: "10", regionID: 1, stopID: "A", tripID: "T",
+            serviceDate: distinctDate,
+            stopSequence: 1, vehicleID: "V1"
+        )
+        #expect(!link1.isEqual(link3))
+    }
 }

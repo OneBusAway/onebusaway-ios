@@ -19,7 +19,7 @@ import OBAKitCore
 /// the map's options, settings and More. See `HomeTab`.
 struct HomeSheetView: View {
     @StateObject private var viewModel: HomeSheetViewModel
-    @EnvironmentObject var coordinator: SheetCoordinator<AppSheetRoute>
+    @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.isCoveredBySheet) private var isCoveredBySheet

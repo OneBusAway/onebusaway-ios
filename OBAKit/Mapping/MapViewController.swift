@@ -995,8 +995,8 @@ class MapViewController: UIViewController,
     /// `presentIfEligible`'s own `presentedViewController == nil` check can't see any of this:
     /// the stop sheet and the semi-modal panels are FloatingPanel *children* of this controller,
     /// not modal presentations. The spec's rule that the prompt never appears on the stop screen
-    /// depends entirely on the first three clauses here.
-    private var mapIsAtANaturalStoppingPoint: Bool {
+    /// depends entirely on the first three clauses here. Internal for tests.
+    var mapIsAtANaturalStoppingPoint: Bool {
         !stopSheet.isPresenting
             && semiModalPanel == nil
             && semiModalMapItemController == nil

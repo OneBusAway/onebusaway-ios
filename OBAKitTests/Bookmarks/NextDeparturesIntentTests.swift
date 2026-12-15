@@ -102,7 +102,9 @@ struct NextDeparturesIntentTests {
         let candidate1 = BookmarkEntity(id: UUID(), name: "49 to Downtown")
         let candidate2 = BookmarkEntity(id: UUID(), name: "8 to Seattle Center")
 
-        #expect(throws: (any Error).self) {
+        let prompt = "Which bookmark?"
+
+        #expect(throws: intent.$bookmark.needsValueError("\(prompt)")) {
             try intent.resolveBookmarkID(candidates: [candidate1, candidate2])
         }
     }
