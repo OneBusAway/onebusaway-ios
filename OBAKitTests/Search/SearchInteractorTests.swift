@@ -372,11 +372,40 @@ final class SearchInteractorTests: OBATestCase {
 
         application.stopCacheRepository?.saveStops(stops, regionId: region.regionIdentifier)
 
+        // Hold the first lookup until the second has started, so the first
+        // finishes stale and only the stale-result guard keeps it out.
+        let gate = LookupGate(holding: prefix)
+        interactor.cachedStopLookup = { repository, codePrefix, regionID, limit in
+            gate.record(codePrefix)
+            gate.waitIfHeld(codePrefix)
+            return repository.stops(codePrefix: codePrefix, regionId: regionID, limit: limit)
+        }
+
         interactor.searchModeObjects(text: prefix, scope: .stops)
+        while gate.lookups.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         interactor.searchModeObjects(text: "999999", scope: .stops)
-        try await Task.sleep(for: .milliseconds(150))
+        while gate.lookups.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        gate.release()
+        try await Task.sleep(for: .milliseconds(200))
 
         #expect(!interactor.sections.contains { $0.id == .cachedStops })
+        // A stale result that got through would re-run the lookup for the current query.
+        #expect(gate.lookups == [prefix, "999999"])
+    }
+
+    /// Blocks the lookup for one prefix until released, and records every lookup.
+    private nonisolated final class LookupGate: @unchecked Sendable {
+        private let held: String
+        private let semaphore = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var recorded: [String] = []
+
+        init(holding held: String) { self.held = held }
+
+        var lookups: [String] { lock.withLock { recorded } }
+        func record(_ prefix: String) { lock.withLock { recorded.append(prefix) } }
+        func waitIfHeld(_ prefix: String) { if prefix == held { semaphore.wait() } }
+        func release() { semaphore.signal() }
     }
 
     /// "29" matches seven stops in the fixture and "292" four of them.

@@ -37,16 +37,47 @@ class ModuleBoundaryCheckerTests(unittest.TestCase):
     def test_cli_executable_clean_run(self):
         """Runs the CLI executable on current tree and expects exit code 0."""
         script_path = REPO_ROOT / "scripts" / "check_module_boundaries"
-        res = subprocess.run([sys.executable, str(script_path)], capture_output=True, text=True)
+        res = subprocess.run(
+            [sys.executable, str(script_path)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
         self.assertEqual(res.returncode, 0, f"CLI failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
         self.assertIn("Module boundary check passed", res.stdout)
 
     def test_cli_test_flag(self):
         """Runs scripts/check_module_boundaries --test and expects exit code 0."""
         script_path = REPO_ROOT / "scripts" / "check_module_boundaries"
-        res = subprocess.run([sys.executable, str(script_path), "--test"], capture_output=True, text=True)
+        res = subprocess.run(
+            [sys.executable, str(script_path), "--test"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
         self.assertEqual(res.returncode, 0, f"CLI --test failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
         self.assertIn("All 42 intentional violation fixtures caught", res.stdout)
+
+    def test_cli_succeeds_under_cp1252_encoding(self):
+        """Runs clean check and --test when PYTHONIOENCODING forces cp1252."""
+        script_path = REPO_ROOT / "scripts" / "check_module_boundaries"
+        env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
+        for args in ([], ["--test"]):
+            res = subprocess.run(
+                [sys.executable, str(script_path), *args],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=env,
+            )
+            self.assertEqual(
+                res.returncode,
+                0,
+                f"CLI {args} failed under cp1252:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}",
+            )
 
     def test_sanitizer_removes_comments_and_strings_accurately(self):
         """Tests that comments and string literals are sanitized without shifting lines or columns."""
