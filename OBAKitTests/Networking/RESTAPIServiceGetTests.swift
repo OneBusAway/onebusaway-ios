@@ -7,11 +7,8 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import CoreLocation
 import Foundation
-import MapKit
 import Testing
-@testable import OBAKit
 @testable import OBAKitCore
 
 @Suite(.serialized)
