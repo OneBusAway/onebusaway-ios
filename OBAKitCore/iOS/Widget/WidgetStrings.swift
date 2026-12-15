@@ -78,6 +78,16 @@ public enum WidgetStrings {
         return String(format: fmt, locale: .current, current, total)
     }
 
+    /// Name of the Lock Screen / StandBy next departure widget in the Add Widget gallery.
+    public static var nextDepartureDisplayName: String {
+        OBALoc("widget.next_departure.display_name", value: "Next Departure", comment: "Name of the Lock Screen and StandBy next departure widget in the iOS Add Widget gallery.")
+    }
+
+    /// Description of the Lock Screen / StandBy next departure widget in the Add Widget gallery.
+    public static var nextDepartureDescription: String {
+        OBALoc("widget.next_departure.description", value: "See the next upcoming departure for your top bookmark.", comment: "Description of the Lock Screen and StandBy next departure widget in the iOS Add Widget gallery.")
+    }
+
     // MARK: - Bookmark control
 
     /// The control's label before a bookmark is picked for it, or after it was deleted.

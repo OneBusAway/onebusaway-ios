@@ -613,6 +613,12 @@
 /* Name of the bookmarks widget in the iOS Add Widget gallery. */
 "widget.gallery.display_name" = "書籤";
 
+/* Description of the Lock Screen and StandBy next departure widget in the iOS Add Widget gallery. */
+"widget.next_departure.description" = "查看您置頂書籤的下一班即將出發車次。";
+
+/* Name of the Lock Screen and StandBy next departure widget in the iOS Add Widget gallery. */
+"widget.next_departure.display_name" = "下一班車";
+
 /* Widget header showing when departures were last fetched. %@ is a clock time such as 9:41 AM. */
 "widget.last_updated_fmt" = "上次更新：%@";
 

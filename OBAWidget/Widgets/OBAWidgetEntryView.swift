@@ -22,6 +22,15 @@ struct OBAWidgetEntryView: View {
     }
 
     var body: some View {
+        switch widgetFamily {
+        case .accessoryRectangular, .accessoryCircular, .accessoryInline:
+            NextDepartureComplicationView(entry: entry, formatters: formatters)
+        default:
+            homeScreenBody
+        }
+    }
+
+    private var homeScreenBody: some View {
         VStack(alignment: .leading) {
             // MARK: Header View
             HStack(spacing: 6) {

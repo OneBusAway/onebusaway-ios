@@ -17,8 +17,11 @@ public enum WidgetKinds {
     /// Registered `kind` of the Home Screen bookmarks widget (`OBAWidget`).
     public static let bookmarksWidget = "OBAWidget"
 
-    /// Every Home Screen widget timeline kind registered by the widget extension.
-    public static let timelineKinds = [bookmarksWidget]
+    /// Registered `kind` of the Lock Screen / StandBy next-departure accessory widget (`NextDepartureWidget`).
+    public static let nextDepartureWidget = "OBANextDepartureWidget"
+
+    /// Every timeline widget kind registered by the widget extension.
+    public static let timelineKinds = [bookmarksWidget, nextDepartureWidget]
 
     /// Registered `kind` of the Control Center / Lock Screen / Action button
     /// Bookmark control (`BookmarkControl`).

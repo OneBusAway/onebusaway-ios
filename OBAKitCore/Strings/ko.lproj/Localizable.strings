@@ -613,6 +613,12 @@
 /* Name of the bookmarks widget in the iOS Add Widget gallery. */
 "widget.gallery.display_name" = "즐겨찾기";
 
+/* Description of the Lock Screen and StandBy next departure widget in the iOS Add Widget gallery. */
+"widget.next_departure.description" = "대표 즐겨찾기의 다음 출발 예정 시간을 확인합니다.";
+
+/* Name of the Lock Screen and StandBy next departure widget in the iOS Add Widget gallery. */
+"widget.next_departure.display_name" = "다음 출발";
+
 /* Widget header showing when departures were last fetched. %@ is a clock time such as 9:41 AM. */
 "widget.last_updated_fmt" = "마지막 업데이트: %@";
 

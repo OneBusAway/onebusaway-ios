@@ -613,6 +613,12 @@
 /* Name of the bookmarks widget in the iOS Add Widget gallery. */
 "widget.gallery.display_name" = "Zakładki";
 
+/* Description of the Lock Screen and StandBy next departure widget in the iOS Add Widget gallery. */
+"widget.next_departure.description" = "Zobacz najbliższy odjazd dla swojej głównej zakładki.";
+
+/* Name of the Lock Screen and StandBy next departure widget in the iOS Add Widget gallery. */
+"widget.next_departure.display_name" = "Następny odjazd";
+
 /* Widget header showing when departures were last fetched. %@ is a clock time such as 9:41 AM. */
 "widget.last_updated_fmt" = "Ostatnia aktualizacja: %@";
 
