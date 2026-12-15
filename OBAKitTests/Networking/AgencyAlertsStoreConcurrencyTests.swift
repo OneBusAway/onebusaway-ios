@@ -206,11 +206,15 @@ final class AgencyAlertsStoreConcurrencyTests: OBATestCase {
 
     private actor AsyncLatch {
         private var isOpen = false
-        private var waiters: [CheckedContinuation<Void, any Error>] = []
+        // Keyed by waiter, so cancelling one wait leaves the others parked.
+        private var waiters: [Int: CheckedContinuation<Void, any Error>] = [:]
+        private var nextWaiterID = 0
 
         func wait() async throws {
             try Task.checkCancellation()
             if isOpen { return }
+            let id = nextWaiterID
+            nextWaiterID += 1
             try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { continuation in
                     if isOpen {
@@ -218,11 +222,11 @@ final class AgencyAlertsStoreConcurrencyTests: OBATestCase {
                     } else if Task.isCancelled {
                         continuation.resume(throwing: CancellationError())
                     } else {
-                        waiters.append(continuation)
+                        waiters[id] = continuation
                     }
                 }
             } onCancel: {
-                Task { await self.cancelWaiters() }
+                Task { await self.cancelWaiter(id) }
             }
         }
 
@@ -234,19 +238,15 @@ final class AgencyAlertsStoreConcurrencyTests: OBATestCase {
 
         func open() {
             isOpen = true
-            let pending = waiters
+            let pending = waiters.values
             waiters.removeAll()
             for waiter in pending {
                 waiter.resume()
             }
         }
 
-        private func cancelWaiters() {
-            let pending = waiters
-            waiters.removeAll()
-            for waiter in pending {
-                waiter.resume(throwing: CancellationError())
-            }
+        private func cancelWaiter(_ id: Int) {
+            waiters.removeValue(forKey: id)?.resume(throwing: CancellationError())
         }
     }
 

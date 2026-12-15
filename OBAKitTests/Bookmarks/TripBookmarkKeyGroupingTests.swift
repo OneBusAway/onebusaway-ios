@@ -233,7 +233,7 @@ final class TripBookmarkKeyGroupingTests: OBATestCase {
         #expect(set.contains(keyB))
     }
 
-    @Test func `TripBookmarkKey returns nil when WatchBookmark is missing routeShortName or routeID`() {
+    @Test func `TripBookmarkKey returns nil when WatchBookmark is missing routeShortName, routeID or tripHeadsign`() {
         let baseWatchBookmark = WatchBookmark(
             id: UUID(),
             name: "Route 44",
@@ -280,5 +280,21 @@ final class TripBookmarkKeyGroupingTests: OBATestCase {
             tripHeadsign: "Ballard"
         )
         #expect(TripBookmarkKey(watchBookmark: missingRouteID) == nil)
+
+        // Missing tripHeadsign
+        let missingHeadsign = WatchBookmark(
+            id: UUID(),
+            name: "Route 44",
+            regionIdentifier: 1,
+            stopID: "1_100",
+            stopName: "Transit Center",
+            latitude: 47.6097,
+            longitude: -122.3331,
+            isFavorite: false,
+            routeID: "1_44",
+            routeShortName: "44",
+            tripHeadsign: nil
+        )
+        #expect(TripBookmarkKey(watchBookmark: missingHeadsign) == nil)
     }
 }
