@@ -23,6 +23,10 @@ final class SearchViewModel: ObservableObject {
     /// offer a retry rather than dead-ending the user.
     @Published private(set) var failedVehicleID: String?
 
+    /// Monotonic token incremented whenever the active lookup changes or is cancelled,
+    /// so cancelled or superseded fetches never publish results or errors.
+    private var vehicleLookupGeneration: UInt64 = 0
+
     let subtitle: String
     let results: [Any]
     var query: String { searchResponse.request.query }
@@ -45,8 +49,13 @@ final class SearchViewModel: ObservableObject {
         SearchResponse(response: searchResponse, substituteResult: item)
     }
 
+    func cancelVehicleLookup() {
+        vehicleLookupGeneration &+= 1
+        loadingVehicleID = nil
+    }
+
     func selectVehicle(vehicleID: String) async {
-        guard loadingVehicleID == nil else { return }
+        guard !Task.isCancelled, loadingVehicleID == nil else { return }
         guard let apiService else {
             // Misconfiguration (no API service available). Surface it through the same
             // error channel as a request failure so the screen doesn't silently no-op.
@@ -58,14 +67,25 @@ final class SearchViewModel: ObservableObject {
             ))
             return
         }
+        vehicleLookupGeneration &+= 1
+        let generation = vehicleLookupGeneration
         loadingVehicleID = vehicleID
         vehicleError = nil
         failedVehicleID = nil
         vehicleSearchResponse = nil
-        defer { loadingVehicleID = nil }
+        defer {
+            if vehicleLookupGeneration == generation {
+                loadingVehicleID = nil
+            }
+        }
         do {
             let vehicle = try await apiService.getVehicle(vehicleID: vehicleID).entry
+            guard !Task.isCancelled, generation == vehicleLookupGeneration else { return }
             vehicleSearchResponse = SearchResponse(response: searchResponse, substituteResult: vehicle)
+        } catch is CancellationError {
+            return
+        } catch let error where error.isCancellation || Task.isCancelled || generation != vehicleLookupGeneration {
+            return
         } catch let DecodingError.keyNotFound(key, _) where key.stringValue == "tripId" {
             // VehicleStatus requires `tripId`; its absence means the vehicle isn't on
             // any trip right now. Any *other* missing key signals a real decode failure
