@@ -43,8 +43,13 @@ final class VehiclesViewModelTests: OBATestCase {
     /// With `withRegion: false`, no region can ever resolve: the fixed region name
     /// matches nothing and the location manager is unauthorized, so location-based
     /// auto-selection cannot kick in asynchronously and re-enable network fetches.
+    ///
+    /// The app starts on the fixture regions list and skips its launch-time refresh.
+    /// `currentRegion` is looked up by ID in whichever list is loaded, and the app
+    /// bundle's `regions.json` has Tampa at a different URL than the fixture. A refresh
+    /// landing after a test switched to Tampa would also auto-select Puget Sound again.
     private func createApplication(dataLoader: MockDataLoader, transport: URLDataLoader? = nil, withRegion: Bool = true) -> Application {
-        stubRegions(dataLoader: dataLoader)
+        userDefaults.set(Date(), forKey: RegionsService.regionsUpdatedAtUserDefaultsKey)
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
         Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
 
@@ -61,7 +66,7 @@ final class VehiclesViewModelTests: OBATestCase {
             analytics: AnalyticsMock(),
             queue: queue,
             locationService: locationService,
-            bundledRegionsFilePath: bundledRegionsPath,
+            bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"),
             regionsAPIPath: regionsAPIPath,
             dataLoader: transport ?? dataLoader,
             fixedRegionName: withRegion ? Fixtures.pugetSoundRegion.name : "Nonexistent Region Name"

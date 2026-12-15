@@ -439,6 +439,7 @@ public class RegionsService: NSObject, LocationServiceDelegate {
             return loaded
         } catch {
             Logger.error("RegionsService: Failed to load custom regions: \(error)")
+            // Deliberately not cached, unlike a successful load: the next access retries.
             return []
         }
     }
