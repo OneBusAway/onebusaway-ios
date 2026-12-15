@@ -75,6 +75,7 @@ struct ChronologicalListView: View {
             )
             .departureRowActions(actions)
             .departureRowBackground(isHighlighted: isTransferTrip)
+            .departureRowInsets()
         }
     }
 }

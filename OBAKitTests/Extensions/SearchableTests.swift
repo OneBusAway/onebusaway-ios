@@ -97,13 +97,17 @@ final class SearchableTests: OBATestCase {
             fileName: "arrivals-and-departures-for-stop-1_10914.json"
         )
         let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
-        let tripBookmark = try #require(Bookmark(
-            name: "49 to Downtown",
+        // A stop with no routes and a name without "49", so only the bookmark's
+        // own routeShortName can match "49".
+        let tripBookmark = Bookmark(
+            name: "Morning ride",
             regionIdentifier: pugetSoundRegionIdentifier,
-            arrivalDeparture: arrivalDep
-        ))
+            arrivalDeparture: arrivalDep,
+            stop: try makeStop()
+        )
 
         #expect(tripBookmark.matchesQuery(nil))
+        #expect(tripBookmark.routeShortName == "49")
         #expect(tripBookmark.matchesQuery("49"))
         let headsign = try #require(tripBookmark.tripHeadsign)
         #expect(tripBookmark.matchesQuery(headsign))

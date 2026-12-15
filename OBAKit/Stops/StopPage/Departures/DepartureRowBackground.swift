@@ -20,6 +20,24 @@ extension View {
     }
 }
 
+extension View {
+    /// A chronological departure row's list insets: the page's 16pt side
+    /// margins, and `StopTripSpacing.departureRowVertical` above and below in
+    /// place of the List's roomier default.
+    func departureRowInsets() -> some View {
+        modifier(DepartureRowInsets())
+    }
+}
+
+private struct DepartureRowInsets: ViewModifier {
+    @AppStorage(UserDefaultsStore.stopTripCompactModeKey) private var compactMode = false
+
+    func body(content: Content) -> some View {
+        let vertical = StopTripSpacing.departureRowVertical(compactMode)
+        content.listRowInsets(EdgeInsets(top: vertical, leading: 16, bottom: vertical, trailing: 16))
+    }
+}
+
 private struct DepartureRowBackground: ViewModifier {
     let isHighlighted: Bool
     @Environment(\.drawsOnSheetGlass) private var onSheetGlass

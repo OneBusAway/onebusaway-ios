@@ -23,21 +23,31 @@ private final class AlertsOutcomeDelegate: NSObject, AgencyAlertsDelegate {
 
     private var continuation: CheckedContinuation<Outcome, Never>?
 
+    /// A cancelled wait, such as a test past its time limit, ends as
+    /// `.failed(CancellationError())`: `withCheckedContinuation` ignores
+    /// cancellation, and would otherwise wait for a callback that never comes.
     func wait(for action: () -> Void) async -> Outcome {
-        await withCheckedContinuation { continuation in
-            self.continuation = continuation
-            action()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                self.continuation = continuation
+                action()
+            }
+        } onCancel: {
+            Task { @MainActor in self.resume(with: .failed(CancellationError())) }
         }
     }
 
-    func agencyAlertsUpdated() {
-        continuation?.resume(returning: .updated)
+    private func resume(with outcome: Outcome) {
+        continuation?.resume(returning: outcome)
         continuation = nil
     }
 
+    func agencyAlertsUpdated() {
+        resume(with: .updated)
+    }
+
     func agencyAlertsStore(_ store: AgencyAlertsStore, displayError error: Error) {
-        continuation?.resume(returning: .failed(error))
-        continuation = nil
+        resume(with: .failed(error))
     }
 }
 

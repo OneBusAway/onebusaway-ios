@@ -23,7 +23,7 @@ struct RecentStopsSheetView: View {
     let application: Application
 
     @StateObject private var viewModel: RecentStopsViewModel
-    @EnvironmentObject var coordinator: SheetCoordinator<AppSheetRoute>
+    @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isHomeSheetTab) private var isHomeSheetTab
 
