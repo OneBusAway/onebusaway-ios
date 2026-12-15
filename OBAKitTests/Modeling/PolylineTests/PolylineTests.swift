@@ -274,6 +274,30 @@ final class PolylineTests {
         #expect(sut.levels == nil, "Level array should be nil for invalid string")
     }
 
+    @Test func `Out-of-range ASCII and non-ASCII level characters return nil instead of trapping`() {
+        let invalidInputs = ["\0", " ", "!", "0", "\u{007F}", "é", "😀", "B!A", "~\u{007F}"]
+        for input in invalidInputs {
+            #expect(decodeLevels(input) == nil, "Expected nil for invalid levels input \(input.debugDescription)")
+        }
+    }
+
+    @Test func `Overlong or overflowing level chunks return nil instead of trapping`() {
+        #expect(decodeLevels("~~~~~~C") == nil)
+        #expect(decodeLevels("~~~~~~~~?") == nil)
+    }
+
+    @Test func `Decode max UInt32 level succeeds without signed overflow trap`() {
+        #expect(decodeLevels("~~~~~~B") == [UInt32.max])
+        let sut = Polyline(encodedPolyline: "", encodedLevels: "~~~~~~B")
+        #expect(sut.levels == [UInt32.max])
+    }
+
+    @Test func `Round-trip levels up to Int32 max succeeds`() {
+        let expected: [UInt32] = [0, 1, 31, 32, UInt32(Int32.max)]
+        let encoded = encodeLevels(expected)
+        #expect(decodeLevels(encoded) == expected)
+    }
+
     @Test func `Valid levels should return valid level array`() {
         let sut = Polyline(encodedPolyline: "", encodedLevels: "?@AB~F")
 
