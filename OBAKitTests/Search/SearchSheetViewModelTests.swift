@@ -32,9 +32,10 @@ final class SearchSheetViewModelTests: OBATestCase {
     @MainActor
     private func makeViewModel(
         dataLoader: MockDataLoader,
-        voiceSearch: VoiceSearchControlling = MockVoiceSearchController()
+        voiceSearch: VoiceSearchControlling = MockVoiceSearchController(),
+        bundledRegionsFilePath: String? = nil
     ) -> (SearchSheetViewModel, Application, SheetCoordinator<AppSheetRoute>, MockVoiceSearchController?) {
-        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader, bundledRegionsFilePath: bundledRegionsFilePath)
         let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
         let displayModel = MapSearchDisplayModel()
         let router = SearchResultRouter(
@@ -68,6 +69,22 @@ final class SearchSheetViewModelTests: OBATestCase {
         let (viewModel, application, _, _) = makeViewModel(dataLoader: MockDataLoader(testName: name))
 
         #expect(viewModel.isVehicleSearchAvailable == (application.features.obaco == .running))
+    }
+
+    /// A spoken vehicle query used to search vehicles even where typed search
+    /// offers no vehicle search.
+    @Test @MainActor
+    func `A spoken vehicle query isn't a vehicle search where none is available`() throws {
+        // A region without an Obaco sidecar has no vehicle search.
+        let (viewModel, _, _, _) = makeViewModel(
+            dataLoader: MockDataLoader(testName: name),
+            bundledRegionsFilePath: Fixtures.path(to: "regions-puget-sound-no-sidecar.json")
+        )
+        try #require(!viewModel.isVehicleSearchAvailable)
+
+        let request = viewModel.voiceSearchRequest(from: "vehicle 4351")
+
+        #expect(request.searchType == .address)
     }
 
     @Test @MainActor

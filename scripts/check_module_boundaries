@@ -132,6 +132,13 @@ def sanitize_code(code: str) -> str:
     it compiles like any other code. Raw strings (`#"..."#`) end only at a quote
     followed by the same number of `#`, and a backslash in them is literal unless
     it is followed by those `#` too.
+
+    Regex literals are stripped too, so a quote inside one (`/"/`) doesn't open a
+    string. `#/.../#` always starts one. A bare `/` starts one only where an
+    operand must begin (after `(`, `[`, `{`, `,`, `:`, `;` or `=`, or at the start
+    of the file) and isn't followed by whitespace, and the literal ends at the next
+    unescaped `/` on the same line. Any other `/` is division. A `/` inside a
+    character class (`/[/"]/`) still ends a bare literal early.
     """
     res: List[str] = list(code)
     n = len(code)
@@ -140,6 +147,32 @@ def sanitize_code(code: str) -> str:
         for j in range(start, min(stop, n)):
             if res[j] != "\n":
                 res[j] = " "
+
+    def regex_literal_end(start: int, hashes: int) -> Optional[int]:
+        body = start + hashes
+        if not code.startswith("/", body):
+            return None
+        if hashes:
+            stop = code.find("/" + "#" * hashes, body + 1)
+            return None if stop == -1 else stop + 1 + hashes
+        if body + 1 >= n or code[body + 1] in " \t\n":
+            return None
+        k = start - 1
+        while k >= 0 and code[k] in " \t\n":
+            k -= 1
+        if k >= 0 and code[k] not in "([{,:;=":
+            return None
+        line_end = code.find("\n", body)
+        line_end = n if line_end == -1 else line_end
+        j = body + 1
+        while j < line_end:
+            if code[j] == "\\":
+                j += 2
+            elif code[j] == "/":
+                return j + 1
+            else:
+                j += 1
+        return None
 
     # Each frame is either ("code", paren_depth) or ("string", hashes, multiline).
     # Code frames above the bottom one are string interpolations.
@@ -174,7 +207,11 @@ def sanitize_code(code: str) -> str:
                 hashes = 0
                 while i + hashes < n and code[i + hashes] == "#":
                     hashes += 1
-                if code.startswith('"', i + hashes):
+                regex_end = regex_literal_end(i, hashes)
+                if regex_end is not None:
+                    blank(i, regex_end)
+                    i = regex_end
+                elif code.startswith('"', i + hashes):
                     multiline = code.startswith('"""', i + hashes)
                     if multiline and hashes:
                         # Like Swift's lexer: a raw `"""` whose line also holds
@@ -910,6 +947,12 @@ def run_self_tests(repo_root: Path) -> bool:
             "let quote = #\"\"\"#\nimport ActivityKit",
             "CORE_FORBIDDEN_IMPORT_ACTIVITYKIT",
             "import after a single-line raw string #\"\"\"# in portable core"
+        ),
+        (
+            "OBAKitCore/Models/QuoteRegex.swift",
+            "let quote = /\"/\nimport ActivityKit",
+            "CORE_FORBIDDEN_IMPORT_ACTIVITYKIT",
+            "import after a regex literal /\"/ in portable core"
         ),
         (
             "OBAKitWatch/Screens/PackageImport.swift",

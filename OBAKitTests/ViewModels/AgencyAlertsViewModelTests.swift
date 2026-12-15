@@ -72,7 +72,7 @@ final class AgencyAlertsViewModelTests: OBATestCase {
     }
 
     /// Wraps `makeAgencyAlert` in a `TransitAlertDataListViewModel` for use in
-    /// `shareActivityItems` assertions. Uses a UUID-based id so each call is unique.
+    /// `shareActivityItems` assertions.
     private func makeAlertVM(
         title: String,
         body: String,

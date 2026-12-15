@@ -428,10 +428,10 @@ final class BookmarkActionsTests: OBATestCase {
         #expect(delegate.editedCount == 0)
     }
 
-    // MARK: - Pinning & Atomic Mutations
+    // MARK: - Pinning & Rollback on Failure
 
-    /// Toggling a pin through `BookmarkActions` updates both in-memory instance and store atomically.
-    @Test @MainActor func `Toggle pin changes bookmark pinned state atomically`() throws {
+    /// Toggling a pin through `BookmarkActions` updates both the in-memory instance and the store.
+    @Test @MainActor func `Toggle pin changes bookmark pinned state in memory and in the store`() throws {
         let dataLoader = MockDataLoader(testName: name)
         let application = buildApplication(queue: queue, dataLoader: dataLoader)
         let bookmark = try makeStopBookmark(application: application)

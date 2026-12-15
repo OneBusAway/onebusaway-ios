@@ -344,6 +344,26 @@ final class BookmarkDataLoaderTests: OBATestCase {
         return try JSONSerialization.data(withJSONObject: payload)
     }
 
+    /// `upcomingArrivalsData()` with its departure repeated once per trip in
+    /// `tripIDs`, each a minute after the one before.
+    private func upcomingArrivalsData(tripIDs: [String]) throws -> Data {
+        var payload = try #require(try JSONSerialization.jsonObject(with: upcomingArrivalsData()) as? [String: Any])
+        var payloadData = try #require(payload["data"] as? [String: Any])
+        var entry = try #require(payloadData["entry"] as? [String: Any])
+        let departure = try #require((entry["arrivalsAndDepartures"] as? [[String: Any]])?.first)
+        entry["arrivalsAndDepartures"] = tripIDs.enumerated().map { index, tripID in
+            var arrival = departure
+            arrival["tripId"] = tripID
+            for key in ["scheduledArrivalTime", "scheduledDepartureTime", "predictedArrivalTime", "predictedDepartureTime"] {
+                arrival[key] = (arrival[key] as? Int ?? 0) + index * 60_000
+            }
+            return arrival
+        }
+        payloadData["entry"] = entry
+        payload["data"] = payloadData
+        return try JSONSerialization.data(withJSONObject: payload)
+    }
+
     /// A minimal trip-details payload whose schedule visits `stopIDs` in order,
     /// one stop every 2 minutes. Mirrors `DestinationStopPickerControllerTests`.
     private func makeTripDetailsData(stopIDs: [String], tripID: String = "1_40984902") throws -> Data {
@@ -493,6 +513,54 @@ final class BookmarkDataLoaderTests: OBATestCase {
 
         let lookup = try await waitForDestinationArrival(loader, bookmark: bookmark, destinationStopID: destination.id)
         #expect(lookup == .notServed)
+    }
+
+    /// Only `destinationLookupLimit` departures are looked up at a time. One that
+    /// turns out not to reach the destination frees its place within the same
+    /// pass, so a later departure doesn't wait for the next refresh.
+    @Test @MainActor
+    func `Short-turn trips free their places for a later departure in the same pass`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let destination = try #require(try Fixtures.loadSomeStops().first)
+        let bookmark = try makeDestinationBookmark(destination: destination)
+
+        // Four departures of the bookmarked route: three short turns, then one
+        // that reaches the destination.
+        let tripIDs = ["1_short_1", "1_short_2", "1_short_3", "1_full"]
+        dataLoader.mock(data: try upcomingArrivalsData(tripIDs: tripIDs)) { request in
+            request.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false
+        }
+        let tripRequests = RequestCounter()
+        let shortTurn = ["1_before_1", "1_before_2", "1_before_3", "1_10914", "1_middle"]
+        for tripID in tripIDs {
+            let schedule = tripID == "1_full" ? shortTurn + [destination.id] : shortTurn
+            dataLoader.mock(data: try makeTripDetailsData(stopIDs: schedule, tripID: tripID)) { request in
+                let matches = request.url?.path.hasSuffix("/api/where/trip-details/\(tripID).json") ?? false
+                if matches { tripRequests.increment() }
+                return matches
+            }
+        }
+
+        let delegate = RecordingDelegate()
+        let loader = BookmarkDataLoader(application: application, delegate: delegate, bookmarkProvider: { [bookmark] }, autoRefreshes: false)
+
+        await loader.loadDataAndWait()
+        // Once for the arrivals, once more when the pass's schedules landed.
+        await poll(until: { delegate.updateCount == 2 }, "the trip schedules never loaded")
+
+        let tripKey = try #require(TripBookmarkKey(bookmark: bookmark))
+        let departures = loader.dataForKey(tripKey)
+        let departureCount = departures.count
+        try #require(departureCount == 4)
+        let lookups = departures.map { loader.destinationArrival(for: $0, destinationStopID: destination.id) }
+        #expect(Array(lookups.prefix(3)) == [.notServed, .notServed, .notServed])
+        guard case .arrives = lookups[3] else {
+            Issue.record("The fourth departure's schedule wasn't fetched in the same pass")
+            return
+        }
+        let requestCount = tripRequests.count
+        #expect(requestCount == 4)
     }
 
     /// A trip whose details can't be fetched must stop reading as "loading", and

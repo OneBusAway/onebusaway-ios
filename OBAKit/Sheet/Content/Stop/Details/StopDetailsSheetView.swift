@@ -89,7 +89,7 @@ struct StopDetailsSheetView: View {
 
     @Environment(\.isCoveredBySheet) private var isCoveredBySheet
     @StateObject private var viewModel: StopViewModel
-    @EnvironmentObject private var coordinator: SheetCoordinator<AppSheetRoute>
+    @SheetCoordinatorEnvironment private var coordinator: SheetCoordinator<AppSheetRoute>
 
     /// `@StateObject`, not a plain `let`, for the same reason `viewModel` is
     /// one: `MapPanelRootView.body` re-evaluates on every map camera update,
@@ -250,6 +250,14 @@ struct StopDetailsSheetView: View {
                 userDefaults: userDefaults,
                 transientToast: viewModel.transientToast
             )
+            .stopDeparturesAccessibility(
+                content: content,
+                walkMinutes: viewModel.walkTime?.walkMinutes,
+                pastCollapsed: pastCollapsed,
+                arrivalDepartureFilter: StopPageContent.appliedDepartureFilter(for: viewModel),
+                isListFiltered: viewModel.isListFiltered,
+                formatters: formatters
+            )
             .keepsScreenAwake()
             .environment(\.obaFormatters, formatters)
             .onChange(of: content.routeGroupIDs) { _, ids in reconcileExpandedGroup(against: ids) }
@@ -327,7 +335,7 @@ struct StopDetailsSheetView: View {
 
         Task {
             let started = ContinuousClock.now
-            await viewModel.refresh()
+            await StopPageView.refreshAndAnnounce(viewModel: viewModel)
 
             let elapsed = ContinuousClock.now - started
             if elapsed < Self.minimumSpinnerDuration {
@@ -481,7 +489,7 @@ struct StopDetailsSheetView: View {
                 routeCount: viewModel.stop?.routes.count ?? 0,
                 hasHiddenRoutes: viewModel.stopPreferences.hasHiddenRoutes,
                 isListFiltered: viewModel.isListFiltered,
-                departureFilter: viewModel.arrivalDepartureFilter,
+                departureFilter: StopPageContent.appliedDepartureFilter(for: viewModel),
                 hasServiceAlerts: !(viewModel.stopArrivals?.serviceAlerts ?? []).isEmpty
             ),
             onSchedule: navigation.showScheduleForStop,
@@ -546,9 +554,9 @@ private extension View {
             safeAreaBar(edge: .top, spacing: 0, content: top)
                 // A no-op where the sheet is opaque: a List's own background
                 // is already transparent in an iOS 26 sheet, which is why the
-                // opaque case needs the sheet painted.
+                // opaque case needs the sheet painted (by the route's
+                // `SheetBackground`).
                 .scrollContentBackground(.hidden)
-                .sheetGlassBackground(opaque: Color(uiColor: .systemBackground))
         } else {
             safeAreaInset(edge: .top, spacing: 0, content: top)
         }

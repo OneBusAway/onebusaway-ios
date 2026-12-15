@@ -14,7 +14,7 @@ import OBAKitCore
 /// submit button. Answers go to `SurveyViewModel` as they change; submission
 /// outcomes and the Close button belong to `SurveyViewController`.
 struct SurveyView: View {
-    @ObservedObject var viewModel: SurveyViewModel
+    let viewModel: SurveyViewModel
     let openExternalSurvey: () -> Void
 
     /// The questions as of opening. `questionsToShow` drops the hero question
@@ -63,16 +63,26 @@ struct SurveyView: View {
     }
 }
 
-/// The rows for one question. Holds the question's on-screen answer; every
-/// change is reported to the view model, which owns the submitted answers.
+/// The rows for one question. They show the answer the view model holds and
+/// send every change to it, so what's on screen is what gets submitted.
 private struct SurveyQuestionRows: View {
     let question: SurveyQuestion
     let viewModel: SurveyViewModel
     let openExternalSurvey: () -> Void
 
-    @State private var choice: String?
-    @State private var checked: Set<String> = []
-    @State private var text = ""
+    private var choice: Binding<String?> {
+        Binding(
+            get: { viewModel.storedAnswer(for: question) },
+            set: { if let choice = $0 { viewModel.updateAnswer(for: question, answer: choice) } }
+        )
+    }
+
+    private var text: Binding<String> {
+        Binding(
+            get: { viewModel.text(for: question) },
+            set: { viewModel.updateAnswer(for: question, answer: $0) }
+        )
+    }
 
     private var options: [String] { question.content.options ?? [] }
 
@@ -84,18 +94,14 @@ private struct SurveyQuestionRows: View {
         case .radio:
             prompt
             if options.count <= 3 {
-                Picker(question.content.labelText, selection: $choice) {
+                Picker(question.content.labelText, selection: choice) {
                     ForEach(options, id: \.self) { Text($0).tag(Optional($0)) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .onChange(of: choice) { _, choice in
-                    if let choice { viewModel.updateAnswer(for: question, answer: choice) }
-                }
             } else {
                 ForEach(Array(options.enumerated()), id: \.offset) { _, option in
-                    CheckmarkRow(title: option, isChecked: choice == option) {
-                        choice = option
+                    CheckmarkRow(title: option, isChecked: choice.wrappedValue == option) {
                         viewModel.updateAnswer(for: question, answer: option)
                     }
                 }
@@ -104,10 +110,8 @@ private struct SurveyQuestionRows: View {
         case .checkbox:
             prompt
             ForEach(Array(options.enumerated()), id: \.offset) { _, option in
-                CheckmarkRow(title: option, isChecked: checked.contains(option)) {
-                    let isChecked = !checked.contains(option)
-                    if isChecked { checked.insert(option) } else { checked.remove(option) }
-                    viewModel.toggleCheckbox(option: option, selected: isChecked, for: question)
+                CheckmarkRow(title: option, isChecked: viewModel.isChecked(option, for: question)) {
+                    viewModel.toggleCheckbox(option: option, selected: !viewModel.isChecked(option, for: question), for: question)
                 }
             }
 
@@ -115,13 +119,10 @@ private struct SurveyQuestionRows: View {
             prompt
             TextField(
                 OBALoc("survey_vc.text_placeholder", value: "Enter your answer...", comment: "Placeholder for text answer field"),
-                text: $text,
+                text: text,
                 axis: .vertical
             )
             .lineLimit(3...8)
-            .onChange(of: text) { _, text in
-                viewModel.updateAnswer(for: question, answer: text)
-            }
 
         case .externalSurvey:
             Text(question.content.labelText)

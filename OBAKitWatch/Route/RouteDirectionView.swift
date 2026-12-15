@@ -192,8 +192,7 @@ private struct AlsoNearbyRow: View {
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     var body: some View {
-        let next = stop.departures[0]
-        let countdownColor = Color(uiColor: formatters.colorForScheduleStatus(next.scheduleStatus))
+        let next = stop.departures.first
         VStack(alignment: .leading, spacing: 2) {
             Text(stop.stop.nameWithLocalizedDirectionAbbreviation)
                 .font(.footnote)
@@ -203,27 +202,30 @@ private struct AlsoNearbyRow: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 4)
-                // A single-child stack lays out exactly as the bare countdown, so
-                // the row is unchanged unless the glyph is drawn.
-                HStack(spacing: 2) {
-                    // Schedule-only countdowns already carry a clock glyph.
-                    if differentiateWithoutColor, next.predicted {
-                        Image(systemName: next.scheduleStatus.differentiateWithoutColorGlyphName(isRealTime: true))
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(countdownColor)
-                            .accessibilityHidden(true)
+                if let next {
+                    let countdownColor = Color(uiColor: formatters.colorForScheduleStatus(next.scheduleStatus))
+                    // A single-child stack lays out exactly as the bare countdown, so
+                    // the row is unchanged unless the glyph is drawn.
+                    HStack(spacing: 2) {
+                        // Schedule-only countdowns already carry a clock glyph.
+                        if differentiateWithoutColor, next.predicted {
+                            Image(systemName: next.scheduleStatus.differentiateWithoutColorGlyphName(isRealTime: true))
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(countdownColor)
+                                .accessibilityHidden(true)
+                        }
+                        CountdownView(
+                            departure: next.arrivalDepartureDate,
+                            isRealTime: next.predicted,
+                            color: countdownColor,
+                            emphasized: false
+                        )
                     }
-                    CountdownView(
-                        departure: next.arrivalDepartureDate,
-                        isRealTime: next.predicted,
-                        color: countdownColor,
-                        emphasized: false
-                    )
                 }
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(stop.stop.nameWithLocalizedDirectionAbbreviation)
-        .accessibilityValue(formatters.formattedTime(until: next))
+        .accessibilityValue(next.map(formatters.formattedTime(until:)) ?? "")
     }
 }

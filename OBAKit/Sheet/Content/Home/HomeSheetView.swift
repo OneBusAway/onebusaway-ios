@@ -19,9 +19,10 @@ import OBAKitCore
 /// the map's options, settings and More. See `HomeTab`.
 struct HomeSheetView: View {
     @StateObject private var viewModel: HomeSheetViewModel
-    @EnvironmentObject var coordinator: SheetCoordinator<AppSheetRoute>
+    @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isCoveredBySheet) private var isCoveredBySheet
     /// See `EnvironmentValues.showsHomeTabs`.
     @Environment(\.showsHomeTabs) private var showsTabs
 
@@ -126,9 +127,6 @@ struct HomeSheetView: View {
             .onGeometryChange(for: CGFloat.self) { [screenBottom] proxy in
                 HomeTabs.bottomClearance(sheetBottom: proxy.frame(in: .global).maxY, screen: screenBottom)
             } action: { bottomClearance = $0 }
-            // On the whole sheet, not just the pages: the tab bar sits on it. A no-op
-            // where the sheet's Liquid Glass is the background (iOS 26, light mode).
-            .searchSheetBackground()
             .ignoresSafeArea(.container, edges: showsTabs ? [] : .bottom)
             .onReceive(application.notificationCenter.publisher(for: .donationsEligibilityDidChange)) { _ in
                 offersDonations = application.donationsManager.donationsEnabled
@@ -348,8 +346,16 @@ struct HomeSheetView: View {
         //
         // Withheld, too, while another tab is showing: the page is still in the
         // hierarchy, hidden, and the tip would both pop up over that tab and
-        // leave this field reachable by VoiceOver.
-        .popoverTip(viewModel.offersTripPlanning && visibleTab == .home ? TripPlannerTip() : nil)
+        // leave this field reachable by VoiceOver. And while a stop or trip
+        // sheet covers this one, for the same reason: the popover would open
+        // over that sheet.
+        .popoverTip(
+            HomeTabs.showsTripPlannerTip(
+                offersTripPlanning: viewModel.offersTripPlanning,
+                visibleTab: visibleTab,
+                isCovered: isCoveredBySheet
+            ) ? TripPlannerTip() : nil
+        )
     }
 
     // MARK: - Sections

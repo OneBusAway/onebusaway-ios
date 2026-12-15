@@ -528,11 +528,16 @@ public class BookmarkDataLoader: NSObject {
         var didChange = false
 
         for destination in destinations {
-            for arrivalDeparture in departuresNeedingSchedules(for: destination) {
+            // Picked again after every fetch: a trip found not to reach the
+            // destination frees its place for the next departure in this pass,
+            // instead of leaving that one on "Loading" until the next refresh.
+            // Each trip is requested once, so the loop ends.
+            while let arrivalDeparture = departuresNeedingSchedules(for: destination)
+                .first(where: { !requested.contains(TripScheduleKey(arrivalDeparture: $0)) }) {
                 guard batchID == currentBatchID else { return }
 
                 let key = TripScheduleKey(arrivalDeparture: arrivalDeparture)
-                guard requested.insert(key).inserted else { continue }
+                requested.insert(key)
 
                 do {
                     let tripDetails = try await apiService.getTrip(

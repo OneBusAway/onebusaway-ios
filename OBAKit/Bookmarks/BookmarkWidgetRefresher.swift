@@ -30,10 +30,11 @@ import OBAKitCore
 /// separately reloads on each completed arrival-data batch, which is what keeps
 /// the *times* current. This type covers changes to the bookmark set itself.
 ///
-/// It also reloads the Bookmark control when the persisted region changes,
-/// since the control only lists bookmarks in the current region. That reload
-/// comes from `ResolvedRegionPersister.onRegionIdentifierChanged`, which
-/// `Application` wires to `reloadBookmarkControls()`.
+/// It also reloads both the widget timeline and the Bookmark control when the
+/// persisted region changes, since each only lists bookmarks in the current
+/// region. Those reloads come from
+/// `ResolvedRegionPersister.onRegionIdentifierChanged`, which `Application`
+/// wires to both `reloadTimelines()` and `reloadBookmarkControls()`.
 @MainActor
 final class BookmarkWidgetRefresher {
 

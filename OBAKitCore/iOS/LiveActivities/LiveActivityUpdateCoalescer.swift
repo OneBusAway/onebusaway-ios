@@ -21,8 +21,6 @@ import Foundation
 public actor LiveActivityUpdateCoalescer {
     public typealias Apply = @Sendable (String, TripAttributes.ContentState) async -> Void
 
-    public static let shared = LiveActivityUpdateCoalescer()
-
     private var mailbox = LiveActivityUpdateMailbox()
     private var draining: Set<String> = []
     private let applyState: Apply

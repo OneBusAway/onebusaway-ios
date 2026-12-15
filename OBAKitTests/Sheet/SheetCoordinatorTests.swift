@@ -39,6 +39,23 @@ final class SheetCoordinatorTests {
         #expect(coordinator.stackedDetents.isEmpty)
     }
 
+    // MARK: - Environment reference
+
+    /// UIKit can keep a sheet's environment after the sheet is gone (#2483), so what the
+    /// environment carries must not keep the coordinator alive.
+    @Test func `The environment reference does not keep the coordinator alive`() {
+        weak var weakCoordinator: SheetCoordinator<AppSheetRoute>?
+        var reference: SheetCoordinatorReference<AppSheetRoute>?
+        do {
+            let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+            weakCoordinator = coordinator
+            reference = coordinator.environmentReference
+            #expect(reference?.resolved === coordinator)
+        }
+        #expect(weakCoordinator == nil)
+        #expect(reference?.resolved.currentRoute == .home)
+    }
+
     // MARK: - Push dispatches by prefersStacking
 
     @Test func `Push non stacking route appends content stack and resets detent`() {
@@ -370,6 +387,44 @@ final class SheetCoordinatorTests {
 
         #expect(coordinator.currentDetent == AppSheetRoute.homeCollapsedDetent)
         #expect(coordinator.baseDetentBeforeStacking == nil)
+    }
+
+    /// Each base entry keeps the detent it had before a stacked sheet rested it, as
+    /// each stacked entry keeps its own, so a change to the base stack while it was
+    /// covered doesn't lose it.
+    @Test func `A rested base route gets its detent back after the base stack changed under a stacked sheet`() {
+        let coordinator = SheetCoordinator<BaseAndDetailRoute>(root: .root)
+        coordinator.push(.base)
+        coordinator.currentDetent = .medium
+        coordinator.push(.detail)
+        // A base route pushed while the stacked sheet is still up.
+        coordinator.push(.other)
+
+        coordinator.truncateStacked(toDepth: 0)
+        #expect(coordinator.currentRoute == .other)
+        #expect(coordinator.currentDetent == .large)
+
+        coordinator.pop()
+        #expect(coordinator.currentRoute == .base)
+        #expect(coordinator.currentDetent == .medium)
+    }
+
+    /// `restoreRoute` unwinding to a base entry trims the saved detents by one more
+    /// than the routes, since root's comes first. That entry must survive the trim,
+    /// so the base route gets its own detent back rather than its initial one.
+    @Test func `Restoring a rested base route under a stacked sheet gives it its detent back`() {
+        let coordinator = SheetCoordinator<BaseAndDetailRoute>(root: .root)
+        coordinator.push(.base)
+        coordinator.currentDetent = .medium
+        coordinator.push(.detail)
+        // A base route pushed while the stacked sheet is still up.
+        coordinator.push(.other)
+
+        coordinator.restoreRoute(.base)
+
+        #expect(coordinator.stackedRoutes.isEmpty)
+        #expect(coordinator.currentRoute == .base)
+        #expect(coordinator.currentDetent == .medium)
     }
 
     // MARK: - truncateStacked (OS-driven dismiss)
@@ -900,8 +955,10 @@ final class SheetCoordinatorTests {
         #expect(coordinator.currentDetent == .medium)
     }
 
-    /// Restoring a route that is already on top does not clear lastChangeWasPopToRoot.
-    @Test func `Restore route does not clear lastChangeWasPopToRoot on no-op early return`() {
+    /// Restoring the root goes through `popToRoot()` again, so the flag stays set. No
+    /// other restore is a no-op straight after `popToRoot()`, which leaves nothing
+    /// stacked and only the root showing, so this is the case that keeps the flag.
+    @Test func `Restoring the root after popToRoot keeps lastChangeWasPopToRoot`() {
         let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
 
         // Pop to root sets flag
@@ -1020,10 +1077,10 @@ final class SheetCoordinatorTests {
     }
 }
 
-/// A root, a non-stacking base sheet that opens large and can be dragged to medium,
+/// A root, two non-stacking base sheets that open large and can be dragged to medium,
 /// and a stacked detail.
 private nonisolated enum BaseAndDetailRoute: String, SheetRouteable {
-    case root, base, detail
+    case root, base, other, detail
 
     var id: String { rawValue }
 

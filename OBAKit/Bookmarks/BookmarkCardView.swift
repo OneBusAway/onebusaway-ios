@@ -41,8 +41,19 @@ struct BookmarkCardView: View {
     /// A timetable time has no prediction, so it reads as schedule data.
     private static let timetableStatus = DepartureStatus(isRealTime: false, scheduleStatus: .unknown, deviationMinutes: 0)
 
+    /// The route whose colour the badge wears, if either departure's has one.
+    private var badgeRoute: Route? {
+        [primary?.route, scheduledPrimary?.route].lazy.compactMap { $0 }.first { $0.color != nil }
+    }
+
     private var routeColor: Color {
-        Color(uiColor: primary?.route?.color ?? scheduledPrimary?.route?.color ?? ThemeColors.shared.brand)
+        Color(uiColor: badgeRoute?.color ?? ThemeColors.shared.brand)
+    }
+
+    /// The agency's text colour for that route. Nil over the brand fallback, so
+    /// the badge picks a contrasting one itself.
+    private var routeTextColor: Color? {
+        badgeRoute?.textColor.map { Color(uiColor: $0) }
     }
 
     var body: some View {
@@ -92,7 +103,8 @@ struct BookmarkCardView: View {
         HStack(alignment: .center, spacing: 12) {
             RouteBadgeView(
                 routeShortName: row.routeShortName ?? row.name,
-                routeColor: routeColor
+                routeColor: routeColor,
+                routeTextColor: routeTextColor
             )
             VStack(alignment: .leading, spacing: 3) {
                 nameText
@@ -133,7 +145,8 @@ struct BookmarkCardView: View {
             HStack(alignment: .center) {
                 RouteBadgeView(
                     routeShortName: row.routeShortName ?? row.name,
-                    routeColor: routeColor
+                    routeColor: routeColor,
+                    routeTextColor: routeTextColor
                 )
                 Spacer(minLength: 8)
                 if let primary {

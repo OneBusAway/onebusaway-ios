@@ -257,6 +257,26 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == expected)
     }
 
+    @Test @MainActor
+    func `Restore transit name leaves out a blank headsign`() throws {
+        let arrivalDep = try makeArrivalDeparture()
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        let vm = ManageBookmarksViewModel(application: app)
+
+        // The headsign is immutable, so blank it through the bookmark's stored form.
+        let original = try #require(Bookmark(name: "Custom", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
+        var stored = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+        stored["tripHeadsign"] = ""
+        let bookmark = try JSONDecoder().decode(Bookmark.self, from: JSONSerialization.data(withJSONObject: stored))
+        try #require(bookmark.isTripBookmark)
+        app.userDataStore.add(bookmark, to: nil)
+
+        vm.restoreTransitName(for: bookmark)
+
+        #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == arrivalDep.routeShortName)
+    }
+
     // MARK: - moveBookmark
 
     @Test @MainActor
@@ -417,6 +437,49 @@ final class ManageBookmarksViewModelTests: OBATestCase {
     }
 
     @Test @MainActor
+    func `Move rows rejects invalid destinations without trapping`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        _ = try makeGroupedBookmarks(app)
+        let vm = ManageBookmarksViewModel(application: app)
+        let before = rowSummary(vm)
+        let source = IndexSet(integer: 1)
+
+        vm.moveRows(from: source, to: -1)
+        #expect(rowSummary(vm) == before)
+
+        vm.moveRows(from: source, to: vm.rows.count + 1)
+        #expect(rowSummary(vm) == before)
+
+        vm.moveRows(from: source, to: Int.max)
+        #expect(rowSummary(vm) == before)
+    }
+
+    @Test @MainActor
+    func `Delete rows skips invalid offsets without trapping`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let fixture = try makeGroupedBookmarks(app)
+        let vm = ManageBookmarksViewModel(application: app)
+
+        vm.deleteRows(at: IndexSet([vm.rows.count, vm.rows.count + 1, 0, 1]))
+
+        // Valid bookmark offsets in the same call still apply; invalid ones are skipped.
+        #expect(app.userDataStore.findBookmark(id: fixture.a.id) == nil)
+        #expect(app.userDataStore.findBookmark(id: fixture.b.id) != nil)
+    }
+
+    @Test @MainActor
+    func `Delete rows only out-of-range offsets leaves bookmarks intact`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        _ = try makeGroupedBookmarks(app)
+        let vm = ManageBookmarksViewModel(application: app)
+        let before = rowSummary(vm)
+
+        vm.deleteRows(at: IndexSet([vm.rows.count, vm.rows.count + 1]))
+
+        #expect(rowSummary(vm) == before)
+    }
+
+    @Test @MainActor
     func `Restore empty bookmark names restores only blank rows`() throws {
         let app = createApplication(dataLoader: MockDataLoader(testName: name))
         let fixture = try makeGroupedBookmarks(app)
@@ -479,7 +542,8 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         }
         defer { NotificationCenter.default.removeObserver(observer) }
 
-        let vm = ManageBookmarksViewModel(application: app, nameSaveDebounceInterval: .milliseconds(50))
+        let clock = TestClock()
+        let vm = ManageBookmarksViewModel(application: app, nameSaveDebounceInterval: .milliseconds(50), clock: clock)
         let targetName = "12345678901234567890"
         #expect(targetName.count == 20)
 
@@ -490,9 +554,14 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         #expect(saveCount == 0)
         #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == "Original")
 
-        try await Task.sleep(for: .milliseconds(150))
+        // Each keystroke cancelled the save before it, so only the last one waits.
+        await poll(until: { clock.sleeperCount == 1 })
+        clock.advance(by: .milliseconds(50))
+        await poll(until: { saveCount == 1 })
+        await Task.yield()
 
         #expect(saveCount == 1)
+        #expect(clock.sleeperCount == 0)
         #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == targetName)
     }
 
@@ -503,7 +572,8 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         let bookmark = Bookmark(name: "Custom", regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
         app.userDataStore.add(bookmark, to: nil)
 
-        let vm = ManageBookmarksViewModel(application: app, nameSaveDebounceInterval: .milliseconds(50))
+        let clock = TestClock()
+        let vm = ManageBookmarksViewModel(application: app, nameSaveDebounceInterval: .milliseconds(50), clock: clock)
         guard case .bookmark(let editable) = vm.rows.first(where: {
             if case .bookmark(let b) = $0 { b.id == bookmark.id } else { false }
         }) else {
@@ -516,7 +586,12 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         vm.scheduleNameChange(bookmarkID: bookmark.id, newName: editable.name)
         vm.commitNameEdit(bookmarkID: bookmark.id)
 
-        try await Task.sleep(for: .milliseconds(100))
+        // Let the cancelled "Temporary" save run, then move past the debounce: nothing is
+        // left waiting to overwrite the restored name.
+        await Task.yield()
+        clock.advance(by: .milliseconds(50))
+        await Task.yield()
+        #expect(clock.sleeperCount == 0)
 
         let expected = Formatters.formattedTitle(stop: stop)
         #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == expected)

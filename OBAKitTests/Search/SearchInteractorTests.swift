@@ -52,6 +52,19 @@ final class SearchInteractorTests: OBATestCase {
         return (SearchInteractor(application: application, delegate: stub), application)
     }
 
+    /// The fixture's stops, tagged with Puget Sound as the API tags them. Recent
+    /// stops show only in their own region, and a fixture stop has none.
+    private func pugetSoundStops() throws -> [Stop] {
+        try stops(regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier)
+    }
+
+    private func stops(regionIdentifier: Int) throws -> [Stop] {
+        let data = Fixtures.loadData(file: "stops_for_location_seattle.json")
+        return try JSONDecoder.RESTDecoder(regionIdentifier: regionIdentifier)
+            .decode(RESTAPIResponse<[Stop]>.self, from: data)
+            .list
+    }
+
     // MARK: - Empty query
 
     /// The empty query offers recent *searches* and nothing else — matching the UIKit
@@ -65,7 +78,7 @@ final class SearchInteractorTests: OBATestCase {
         application.userDataStore.addRecentMapItem(item)
 
         // Present, and deliberately not offered on an empty query.
-        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let stop = try #require(try pugetSoundStops().first)
         application.userDataStore.addRecentStop(stop, region: Fixtures.pugetSoundRegion)
 
         interactor.searchModeObjects(text: "")
@@ -80,7 +93,7 @@ final class SearchInteractorTests: OBATestCase {
         let (interactor, application) = makeInteractor()
         application.userDataStore.deleteAllRecentMapItems()
 
-        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let stop = try #require(try pugetSoundStops().first)
         application.userDataStore.addRecentStop(stop, region: Fixtures.pugetSoundRegion)
 
         interactor.searchModeObjects(text: "")
@@ -95,7 +108,7 @@ final class SearchInteractorTests: OBATestCase {
     @Test @MainActor
     func `A query matches recent stops by name`() throws {
         let (interactor, application) = makeInteractor()
-        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let stop = try #require(try pugetSoundStops().first)
         application.userDataStore.addRecentStop(stop, region: Fixtures.pugetSoundRegion)
 
         interactor.searchModeObjects(text: stop.name)
@@ -111,7 +124,7 @@ final class SearchInteractorTests: OBATestCase {
     func `Recent stops sharing a name get distinct row ids`() throws {
         let (interactor, application) = makeInteractor()
 
-        let stops = try Fixtures.loadSomeStops()
+        let stops = try pugetSoundStops()
         let sharedName = try #require(
             Dictionary(grouping: stops, by: \.name).first { $0.value.count > 1 }?.value,
             "Fixture no longer contains two stops sharing a name; pick another fixture."
@@ -127,12 +140,40 @@ final class SearchInteractorTests: OBATestCase {
         #expect(Set(section.content.map(\.id)).count == section.content.count)
     }
 
+    /// Recents and bookmarks are kept for every region the rider has used; only
+    /// the current region's show, typed or not.
+    @Test(arguments: [false, true]) @MainActor
+    func `Stops scope shows only the current region's recent stops and bookmarks`(typed: Bool) throws {
+        let (interactor, application) = makeInteractor()
+        let region = try #require(application.currentRegion)
+        let otherRegionID = region.regionIdentifier + 1000
+        let sameNameStops = try #require(
+            Dictionary(grouping: try pugetSoundStops(), by: \.name).first { $0.value.count > 1 }?.value,
+            "Fixture no longer contains two stops sharing a name; pick another fixture."
+        )
+        let here = sameNameStops[0]
+        let elsewhere = try #require(try stops(regionIdentifier: otherRegionID).first { $0.id == sameNameStops[1].id })
+
+        let store = application.userDataStore
+        store.addRecentStop(elsewhere, region: region)
+        store.addRecentStop(here, region: region)
+        store.add(Bookmark(name: "Elsewhere", regionIdentifier: otherRegionID, stop: elsewhere), to: nil)
+        store.add(Bookmark(name: "Here", regionIdentifier: region.regionIdentifier, stop: here), to: nil)
+
+        interactor.searchModeObjects(text: typed ? here.name : "", scope: .stops)
+
+        let recents = try #require(interactor.sections.first { $0.id == .recentStops })
+        let bookmarks = try #require(interactor.sections.first { $0.id == .bookmarks })
+        #expect(recents.content.map(\.kind.stableIdentifier) == ["recentStop-\(here.id)"])
+        #expect(bookmarks.content.map(\.title) == ["Here"])
+    }
+
     // MARK: - Scoping tags
 
     @Test @MainActor
     func `Stops scope filters quick search to stop number and shows recent stops and bookmarks`() throws {
         let (interactor, application) = makeInteractor()
-        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let stop = try #require(try pugetSoundStops().first)
         application.userDataStore.addRecentStop(stop, region: Fixtures.pugetSoundRegion)
         let bookmark = Bookmark(name: stop.name, regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier, stop: stop)
         application.userDataStore.add(bookmark, to: nil)
@@ -156,7 +197,7 @@ final class SearchInteractorTests: OBATestCase {
         item.name = "Pike Place Market"
         application.userDataStore.addRecentMapItem(item)
 
-        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let stop = try #require(try pugetSoundStops().first)
         application.userDataStore.addRecentStop(stop, region: Fixtures.pugetSoundRegion)
 
         interactor.searchModeObjects(text: "", scope: .stops)
@@ -167,7 +208,7 @@ final class SearchInteractorTests: OBATestCase {
     @Test @MainActor
     func `Routes scope filters quick search to route and excludes stops, bookmarks, and placemarks`() throws {
         let (interactor, application) = makeInteractor()
-        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let stop = try #require(try pugetSoundStops().first)
         application.userDataStore.addRecentStop(stop, region: Fixtures.pugetSoundRegion)
         application.mapRegionManager.lastVisibleMapRect = MKMapRect.world
 
@@ -181,7 +222,7 @@ final class SearchInteractorTests: OBATestCase {
     @Test @MainActor
     func `Places scope filters quick search to address and excludes recent stops and bookmarks`() throws {
         let (interactor, application) = makeInteractor()
-        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let stop = try #require(try pugetSoundStops().first)
         application.userDataStore.addRecentStop(stop, region: Fixtures.pugetSoundRegion)
 
         interactor.searchModeObjects(text: stop.name, scope: .places)
@@ -240,7 +281,7 @@ final class SearchInteractorTests: OBATestCase {
     @Test @MainActor
     func `Recent stops rows include the recent leading icon`() throws {
         let (interactor, application) = makeInteractor()
-        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let stop = try #require(try pugetSoundStops().first)
         application.userDataStore.addRecentStop(stop, region: Fixtures.pugetSoundRegion)
 
         interactor.searchModeObjects(text: stop.name)
@@ -255,7 +296,7 @@ final class SearchInteractorTests: OBATestCase {
     @Test @MainActor
     func `Bookmark rows include the bookmark leading icon`() throws {
         let (interactor, application) = makeInteractor()
-        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let stop = try #require(try pugetSoundStops().first)
         let bookmark = Bookmark(name: "Work", regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier, stop: stop)
         application.userDataStore.add(bookmark, to: nil)
 
@@ -331,10 +372,114 @@ final class SearchInteractorTests: OBATestCase {
 
         application.stopCacheRepository?.saveStops(stops, regionId: region.regionIdentifier)
 
+        // Hold the first lookup until the second has started, so the first
+        // finishes stale and only the stale-result guard keeps it out.
+        let gate = LookupGate(holding: prefix)
+        interactor.cachedStopLookup = { repository, codePrefix, regionID, limit in
+            gate.record(codePrefix)
+            gate.waitIfHeld(codePrefix)
+            return repository.stops(codePrefix: codePrefix, regionId: regionID, limit: limit)
+        }
+
         interactor.searchModeObjects(text: prefix, scope: .stops)
+        while gate.lookups.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         interactor.searchModeObjects(text: "999999", scope: .stops)
-        try await Task.sleep(for: .milliseconds(150))
+        while gate.lookups.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        gate.release()
+        try await Task.sleep(for: .milliseconds(200))
 
         #expect(!interactor.sections.contains { $0.id == .cachedStops })
+        // A stale result that got through would re-run the lookup for the current query.
+        #expect(gate.lookups == [prefix, "999999"])
+    }
+
+    /// Blocks the lookup for one prefix until released, and records every lookup.
+    private nonisolated final class LookupGate: @unchecked Sendable {
+        private let held: String
+        private let semaphore = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var recorded: [String] = []
+
+        init(holding held: String) { self.held = held }
+
+        var lookups: [String] { lock.withLock { recorded } }
+        func record(_ prefix: String) { lock.withLock { recorded.append(prefix) } }
+        func waitIfHeld(_ prefix: String) { if prefix == held { semaphore.wait() } }
+        func release() { semaphore.signal() }
+    }
+
+    /// "29" matches seven stops in the fixture and "292" four of them.
+    @Test @MainActor
+    func `Typing on keeps the cached stop rows until the new lookup replaces them`() async throws {
+        let (interactor, application) = makeInteractor()
+        let stops = try Fixtures.loadSomeStops()
+        let region = try #require(application.currentRegion)
+        let stopCache = try #require(application.stopCacheRepository)
+        stopCache.saveStops(stops, regionId: region.regionIdentifier)
+        let rowIDs = { (prefix: String) in
+            stopCache.stops(codePrefix: prefix, regionId: region.regionIdentifier, limit: 20).map { "searchResult-\($0.id)" }
+        }
+        let shortPrefixRows = rowIDs("29")
+        let longPrefixRows = rowIDs("292")
+        try #require(shortPrefixRows.count == 7)
+        try #require(longPrefixRows.count == 4)
+
+        interactor.searchModeObjects(text: "29", scope: .stops)
+        let shortSection = try #require(await waitForCachedStopsSection(in: interactor))
+        #expect(shortSection.content.map(\.kind.stableIdentifier) == shortPrefixRows)
+
+        interactor.searchModeObjects(text: "292", scope: .stops)
+        let keptSection = try #require(interactor.sections.first { $0.id == .cachedStops })
+        #expect(keptSection.content.map(\.kind.stableIdentifier) == shortPrefixRows)
+
+        let cachedRowIDs = { interactor.sections.first { $0.id == .cachedStops }?.content.map(\.kind.stableIdentifier) }
+        await poll(until: { cachedRowIDs() == longPrefixRows })
+    }
+
+    // MARK: - Empty region bounds fallback
+
+    @Test @MainActor
+    func `Placemark search region falls back to viewport mapRect when currentRegion has empty bounds`() throws {
+        let emptyRegion = try Fixtures.makeEmptyBoundsRegion(baseURL: Fixtures.pugetSoundRegion.OBABaseURL.absoluteString)
+        try #require(emptyRegion.serviceRect.isNull)
+
+        let seattleViewport = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321),
+            latitudinalMeters: 2_000,
+            longitudinalMeters: 2_000
+        )
+        let fallbackRegion = SearchInteractor.placemarkSearchRegion(
+            currentRegion: emptyRegion,
+            mapRect: MKMapRect(seattleViewport)
+        )
+        #expect(abs(fallbackRegion.center.latitude - 47.6062) < 0.05)
+        #expect(abs(fallbackRegion.center.longitude - (-122.3321)) < 0.05)
+        #expect(fallbackRegion.span.latitudeDelta > 0 && fallbackRegion.span.latitudeDelta < 1.0)
+
+        let worldFallback = SearchInteractor.placemarkSearchRegion(currentRegion: emptyRegion, mapRect: .null)
+        #expect(CLLocationCoordinate2DIsValid(worldFallback.center))
+        #expect(worldFallback.span.latitudeDelta.isFinite && worldFallback.span.latitudeDelta > 0)
+        #expect(worldFallback.span.longitudeDelta.isFinite && worldFallback.span.longitudeDelta > 0)
+
+        let pugetRegion = SearchInteractor.placemarkSearchRegion(
+            currentRegion: Fixtures.pugetSoundRegion,
+            mapRect: MKMapRect(seattleViewport)
+        )
+        let expectedPuget = MKCoordinateRegion(Fixtures.pugetSoundRegion.serviceRect)
+        #expect(abs(pugetRegion.center.latitude - expectedPuget.center.latitude) < 0.001)
+        #expect(abs(pugetRegion.span.latitudeDelta - expectedPuget.span.latitudeDelta) < 0.001)
+    }
+
+    @Test @MainActor
+    func `Placemark filter preserves results when currentRegion has empty bounds`() throws {
+        let emptyRegion = try Fixtures.makeEmptyBoundsRegion(baseURL: Fixtures.pugetSoundRegion.OBABaseURL.absoluteString)
+        let seattleItem = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321)))
+        let tokyoItem = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 35.6762, longitude: 139.6503)))
+
+        let unfiltered = SearchInteractor.filterPlacemarks([seattleItem, tokyoItem], in: emptyRegion)
+        #expect(unfiltered.count == 2)
+
+        let bounded = SearchInteractor.filterPlacemarks([seattleItem, tokyoItem], in: Fixtures.pugetSoundRegion)
+        #expect(bounded.count == 1)
     }
 }

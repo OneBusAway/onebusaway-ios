@@ -417,7 +417,7 @@ final class MapPanelLayersModelTests: OBATestCase {
         #expect(route.prefersStacking)
         #expect(route.detentConfiguration.detents == [.medium, .large])
         #expect(route.detentConfiguration.initialDetent == .medium)
-        #expect(route.detentConfiguration.showDragIndicator)
+        #expect(route.detentConfiguration.dragIndicatorVisibility(interactiveDismissDisabled: false) == .visible)
 
         model.viewportDidChange(MKMapRect(x: 0, y: 0, width: 5_000_000, height: 5_000_000))
         #expect(model.onDemandServiceRoute(forMarkerID: marker.id) == nil, "a marker that left the map resolves to nothing")

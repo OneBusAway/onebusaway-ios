@@ -19,10 +19,9 @@ enum PanelDetent: Equatable {
     case full
 }
 
-/// Shared ViewModel for the map bottom panel (nearby stops + search).
+/// ViewModel for the map bottom panel (nearby stops + search).
 ///
-/// Consumed by `MapFloatingPanelController` (UIKit, via Combine `sink`) and by
-/// future `HomeSheetView` (SwiftUI, via `@StateObject`).
+/// Consumed by `MapFloatingPanelController` (UIKit, via Combine `sink`).
 @MainActor
 class MapPanelViewModel: ObservableObject {
 

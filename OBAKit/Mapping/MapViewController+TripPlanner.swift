@@ -99,7 +99,7 @@ extension MapViewController {
             enabledModes.append(contentsOf: [.transitBikeRental, .bikeRental])
         }
 
-        let searchRect = application.currentRegion?.serviceRect ?? mapRegionManager.mapView.visibleMapRect
+        let searchRect = LaunchMapCamera.safeSearchRect(for: region, fallback: mapRegionManager.mapView.visibleMapRect)
 
         let config = OTPConfiguration(
             otpServerURL: serverURL,

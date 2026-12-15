@@ -63,7 +63,8 @@ class StopArrivalView: UIView {
     /// First line in the view; contains route and headsign information.
     ///
     /// For example, this might contain the text `10 - Downtown Seattle`.
-    /// Capped at 2 lines for standard text sizes and unlimited in accessibility sizes.
+    /// Capped at 2 lines below the Extra Large text size and unlimited from Extra Large up,
+    /// the same `isAccessibility` threshold as the view's one-column layout.
     let routeHeadsignLabel: UILabel = {
         let label = buildLabel(textStyle: .headline)
         label.numberOfLines = 2
@@ -187,7 +188,6 @@ class StopArrivalView: UIView {
 
         registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in
             self.layoutAccessibilityElements()
-            self.invalidateIntrinsicContentSize()
         }
 
         if kUseDebugColors {

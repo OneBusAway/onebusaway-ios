@@ -17,8 +17,7 @@ import TipKit
 
 // MARK: - Protocols
 
-@objc(OBAApplicationDelegate)
-public protocol ApplicationDelegate {
+@objc public protocol ApplicationDelegate {
 
     /// Provides access to the `UIApplication` object.
     @objc var uiApplication: UIApplication? { get }
@@ -56,7 +55,6 @@ public protocol ApplicationDelegate {
 /// Responsible for creating the entire application 'stack': API service, regions, push notifications, UI, and everything else that makes the app run.
 ///
 /// - Note: See `OBAKitCore.CoreApplication` for a version of this class suitable for running in an application extension.
-@objc(OBAApplication)
 public class Application: CoreApplication, PushServiceDelegate {
 
     // MARK: - Private Properties
@@ -230,6 +228,9 @@ public class Application: CoreApplication, PushServiceDelegate {
             regionsService: regionsService,
             store: ResolvedRegionStore(userDefaults: userDefaults),
             onRegionIdentifierChanged: { [bookmarkWidgetRefresher] in
+                // The widget timeline shows bookmarks filtered to the resolved
+                // region, not just the control, so both must reload (#2372).
+                bookmarkWidgetRefresher.reloadTimelines()
                 bookmarkWidgetRefresher.reloadBookmarkControls()
             }
         )
@@ -476,12 +477,14 @@ public class Application: CoreApplication, PushServiceDelegate {
     }
 
     /// Presents an agency alert URL safely (`SFSafariViewController` for `http`/`https`,
-    /// `open(_:)` for non-blocked external schemes, and ignoring blocked schemes).
+    /// `open(_:)` for non-blocked external schemes, and logging and ignoring blocked schemes).
     func openAgencyAlertURL(_ url: URL) {
         if let topViewController {
             viewRouter.openURL(url, from: topViewController, isModal: true)
         } else if !url.isBlockedExternalURL {
             open(url, options: [:], completionHandler: nil)
+        } else {
+            Logger.info("Ignored an agency alert link with a blocked scheme: \(url.scheme ?? "none")")
         }
     }
 
@@ -629,14 +632,13 @@ public class Application: CoreApplication, PushServiceDelegate {
     private func drainPendingUIPresentations() {
         guard !isOnboardingRoot else { return }
 
-        if let stopID = pendingStopID, topViewController != nil {
-            var wrongRegion = false
-            if let neededRegion = pendingStopRegionID {
-                // Region still loading: wait. Loaded but different: drop — do not
-                // fetch this stop against the wrong region's API, but keep draining.
-                guard let current = currentRegion?.regionIdentifier else { return }
-                wrongRegion = current != neededRegion
-            }
+        // Region still loading: the stop waits for a later drain, but the rest
+        // below still runs. Loaded but different: drop it — do not fetch this stop
+        // against the wrong region's API, but keep draining.
+        let currentRegionID = currentRegion?.regionIdentifier
+        let stopAwaitsRegion = pendingStopRegionID != nil && currentRegionID == nil
+        if let stopID = pendingStopID, topViewController != nil, !stopAwaitsRegion {
+            let wrongRegion = pendingStopRegionID.map { $0 != currentRegionID } ?? false
             pendingStopID = nil
             pendingStopRegionID = nil
             if !wrongRegion {
@@ -919,10 +921,14 @@ public class Application: CoreApplication, PushServiceDelegate {
         if let analytics {
             analytics.updateServer?(region: region)
 
-            analytics.reportSetRegion(region.name)
+            // Saving an edit to the current custom region rebuilds the services
+            // like a switch does, but the rider hasn't selected a region.
+            if !service.isEditingCurrentRegion {
+                analytics.reportSetRegion(region.name)
 
-            if !regionsService.automaticallySelectRegion {
-                analytics.reportEvent(pageURL: "app://localhost/regions", label: AnalyticsLabels.manuallySelectedRegionChanged, value: region.name)
+                if !regionsService.automaticallySelectRegion {
+                    analytics.reportEvent(pageURL: "app://localhost/regions", label: AnalyticsLabels.manuallySelectedRegionChanged, value: region.name)
+                }
             }
         }
 

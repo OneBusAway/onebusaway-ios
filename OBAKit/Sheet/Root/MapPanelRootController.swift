@@ -174,6 +174,40 @@ public final class MapPanelRootController: UIViewController {
         host.didMove(toParent: self)
     }
 
+    /// Dismisses the floating sheet through SwiftUI state, so a root swap
+    /// doesn't have UIKit yank a sheet SwiftUI still believes is presented
+    /// (#2266): on the swap, SwiftUI can re-present the sheet from the
+    /// departing host, which keeps the panel, its host and its coordinator
+    /// alive. Waits until the presentation is actually gone (or a timeout),
+    /// then returns; the swap proceeds either way. Teardown-only — the sheet
+    /// is persistent while the panel is on screen.
+    @MainActor
+    public func dismissFloatingSheet() async {
+        // Set before the guard: a panel swapped away before SwiftUI's first presentation
+        // must not present the sheet afterwards.
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            coordinator.isFloatingSheetPresented = false
+        }
+        // `presentedViewController` goes nil before UIKit releases the sheet's hosting
+        // controller. That controller's content holds the coordinator, so a swap that starts
+        // in between can replace the root while the sheet is still being torn down, and a
+        // slow runner can leave the presentation and the coordinator behind (#2395). Wait for
+        // the controller itself, not just the panel's pointer to it.
+        weak var presented: UIViewController?
+        presented = presentedViewController
+        guard presented != nil else { return }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while presented != nil {
+            if ContinuousClock.now >= deadline {
+                Logger.warn("MapPanelRootController: the floating sheet's controller is still alive 5 seconds after dismissal; swapping the root anyway.")
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
     /// Navigates to the specified route within the sheet coordinator.
     ///
     /// If separate modal controllers (such as alerts or Safari view controllers)

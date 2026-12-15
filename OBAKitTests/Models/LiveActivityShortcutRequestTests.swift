@@ -111,8 +111,8 @@ struct LiveActivityShortcutRequestTests {
         }
     }
 
-    /// `peek` is called from become-active, Bookmarks `viewWillAppear`, and
-    /// the 30s arrivals tick. An empty suite must not `removeObject`.
+    /// `peek` is called from become-active, `rootUserInterfaceDidLoad`, and the
+    /// Shortcut's store notification. An empty suite must not `removeObject`.
     @Test func `Peek on an empty suite does not write`() {
         withDefaults { userDefaults in
             #expect(LiveActivityShortcutRequest.peek(userDefaults: userDefaults) == nil)

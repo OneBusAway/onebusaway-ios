@@ -10,7 +10,9 @@
 @testable import OBAKit
 @testable import OBAKitCore
 import Foundation
+import MapKit
 import Testing
+import UIKit
 
 /// The rules that tie Settings rows to each other, and the write-through that
 /// replaced saving on dismissal. Speed sync and the Experimental flags have
@@ -185,5 +187,63 @@ final class SettingsViewModelTests: OBATestCase {
 
         #expect(self.defaults.string(forKey: TemperatureUnitPreference.defaultsKey) == preference.rawValue)
         #expect(makeViewModel().temperatureUnitPreference == preference)
+    }
+
+    // MARK: - Map Layers
+
+    /// A layer whose availability the test controls.
+    private final class StubLayer: NSObject, MapLayer {
+        let id: String
+        var availability: MapLayerAvailability
+        init(id: String, availability: MapLayerAvailability) {
+            self.id = id
+            self.availability = availability
+        }
+        var title: String { id }
+        var iconName: String { "questionmark" }
+        var tintColor: UIColor { .black }
+        var group: MapLayerGroup { .otherModes }
+        var isEnabledByDefault: Bool { false }
+        var zoomWindow: MapLayerZoomWindow { MapLayerZoomWindow(maxVisibleHeight: 1) }
+        var densityBudget: Int { 1 }
+        var isClusterable: Bool { false }
+        var refreshPolicy: MapLayerRefreshPolicy { .static }
+        var staleAfter: Duration? { nil }
+        func annotationView(for annotation: MKAnnotation, in mapView: MKMapView) -> MKAnnotationView? { nil }
+        func detailViewController(for annotation: MKAnnotation) -> UIViewController? { nil }
+        func activate() { }
+        func deactivate() { }
+        func viewportDidChange(_ mapRect: MKMapRect?) { }
+        func mapAnnotationsWereCleared() { }
+    }
+
+    /// The Map sheet's rule: it says why, and can be switched off but not on.
+    @Test func `An unavailable layer's switch says why and only turns off`() throws {
+        let mapRegionManager = application.mapRegionManager
+        mapRegionManager.registerMapLayer(StubLayer(id: "stub", availability: .unavailable(reason: "Down")))
+
+        let vm = makeViewModel()
+        let off = try #require(vm.mapLayers.first { $0.id == "stub" })
+        #expect(off.unavailableReason == "Down")
+        #expect(!off.isTapEnabled)
+
+        vm.setMapLayer("stub", enabled: true)
+        #expect(!mapRegionManager.isMapLayerEnabled(id: "stub"))
+
+        mapRegionManager.setMapLayerEnabled(true, id: "stub")
+        let reopened = makeViewModel()
+        #expect(reopened.mapLayers.first { $0.id == "stub" }?.isTapEnabled == true)
+
+        reopened.setMapLayer("stub", enabled: false)
+        #expect(!mapRegionManager.isMapLayerEnabled(id: "stub"))
+        let switchedOff = try #require(reopened.mapLayers.first { $0.id == "stub" })
+        #expect(!switchedOff.isEnabled)
+        #expect(!switchedOff.isTapEnabled)
+    }
+
+    @Test func `An unsupported layer gets no switch`() {
+        application.mapRegionManager.registerMapLayer(StubLayer(id: "stub", availability: .unsupported))
+
+        #expect(!makeViewModel().mapLayers.contains { $0.id == "stub" })
     }
 }

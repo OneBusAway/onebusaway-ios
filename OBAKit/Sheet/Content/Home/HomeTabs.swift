@@ -96,6 +96,15 @@ enum HomeTabs {
         isOnScreen && !isCovered && !isCollapsed
     }
 
+    /// Whether the search field may show its trip-planner tip: only where the
+    /// region plans trips, on the Home tab, and while no stacked sheet covers
+    /// the home sheet. A covered home sheet is still in the hierarchy, so the
+    /// tip's popover would otherwise open over the stop or trip sheet on top,
+    /// pointing at a field the rider can't see.
+    static func showsTripPlannerTip(offersTripPlanning: Bool, visibleTab: HomeTab, isCovered: Bool) -> Bool {
+        offersTripPlanning && visibleTab == .home && !isCovered
+    }
+
     /// Under the search field, over the tab bar.
     nonisolated static let searchRowBottomPadding: CGFloat = 4
 
@@ -544,7 +553,7 @@ extension View {
     /// A home sheet tab page's background: the sheet's own, so the tab bar and the
     /// page under them sit on one surface. `TabView` gives each page an opaque white. On iOS 26 and
     /// later it's cleared, showing the sheet's Liquid Glass or, in dark mode, its
-    /// opaque gray (see `searchSheetBackground()`); before, it's painted over
+    /// opaque gray (see `SheetBackground.grouped`); before, it's painted over
     /// with the sheet's gray.
     @ViewBuilder
     func tabPageBackground() -> some View {

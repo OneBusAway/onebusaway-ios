@@ -56,6 +56,10 @@ struct StopPageContent {
     /// when the page is live, and under the real-time-only filter.
     let scheduledDepartures: [ScheduledDeparture]
 
+    /// Saved departures stand in for live ones, so there is nothing for
+    /// "Load more" to fetch.
+    let showsSavedArrivals: Bool
+
     /// A refresh failed while departures from an earlier fetch are still on
     /// screen. Those rows keep counting down as if live, so the list shows
     /// `StopStaleArrivalsNotice` above them. Never set alongside an empty list:
@@ -83,7 +87,8 @@ struct StopPageContent {
         hasError: Bool,
         isBrokenBookmark: Bool,
         stopIsMissing: Bool = false,
-        scheduledDepartures: [ScheduledDeparture] = []
+        scheduledDepartures: [ScheduledDeparture] = [],
+        showsSavedArrivals: Bool = false
     ) {
         let visible = isListFiltered ? allDepartures.filter(preferences: preferences) : allDepartures
         // Terminal dedup deliberately runs downstream, after the Departure Type
@@ -140,6 +145,7 @@ struct StopPageContent {
             $0.minutes >= 0 && !(isListFiltered && preferences.isRouteIDHidden($0.routeID))
         }
 
+        self.showsSavedArrivals = showsSavedArrivals
         self.fillsPage = stop == nil
         self.attributionText = Self.attribution(for: stop)
     }
@@ -158,27 +164,36 @@ struct StopPageContent {
 }
 
 extension StopPageContent {
+    /// The Departure Type filter the list applies, and the one every filter
+    /// control shows.
+    ///
+    /// A departure saved with a prediction renders as schedule data like the
+    /// rest, and the timetable already skips trips the saved departures cover.
+    /// The "Scheduled only" filter would remove it from the list too, so offline
+    /// the rider would see neither: it is bypassed while saved data stands in
+    /// for live, and the controls read as off rather than claiming a filter the
+    /// list ignores.
+    @MainActor
+    static func appliedDepartureFilter(for viewModel: StopViewModel) -> ArrivalDepartureFilter {
+        viewModel.savedArrivals != nil && viewModel.arrivalDepartureFilter == .scheduledOnly ? .all : viewModel.arrivalDepartureFilter
+    }
+
     /// Convenience for the view layer, which holds the view model.
     @MainActor
     init(viewModel: StopViewModel) {
-        // A saved departure saved with a prediction renders as schedule data
-        // like the rest, and the timetable already skips trips the saved
-        // departures cover. The "Scheduled only" filter would remove it from
-        // the list too, so offline the rider would see neither: bypass it
-        // while saved data stands in for live.
-        let departureFilter: ArrivalDepartureFilter = viewModel.savedArrivals != nil && viewModel.arrivalDepartureFilter == .scheduledOnly ? .all : viewModel.arrivalDepartureFilter
         self.init(
             stop: viewModel.stop,
             allDepartures: viewModel.stopArrivals?.arrivalsAndDepartures ?? viewModel.savedArrivals?.arrivals ?? [],
             hasLoadedArrivals: viewModel.stopArrivals != nil || viewModel.savedArrivals != nil,
             preferences: viewModel.stopPreferences,
             isListFiltered: viewModel.isListFiltered,
-            arrivalDepartureFilter: departureFilter,
+            arrivalDepartureFilter: Self.appliedDepartureFilter(for: viewModel),
             isLoading: viewModel.isLoading,
             hasError: viewModel.operationError != nil,
             isBrokenBookmark: viewModel.isBrokenBookmark,
             stopIsMissing: viewModel.stopIsMissing,
-            scheduledDepartures: viewModel.savedArrivals?.scheduledDepartures ?? []
+            scheduledDepartures: viewModel.savedArrivals?.scheduledDepartures ?? [],
+            showsSavedArrivals: viewModel.savedArrivals != nil
         )
     }
 }

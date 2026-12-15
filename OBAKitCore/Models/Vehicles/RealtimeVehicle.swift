@@ -34,13 +34,13 @@ public struct RealtimeVehicle: Identifiable, Hashable, Sendable {
 
     /// Validates whether the given coordinate is within valid geographic bounds
     /// (latitude in [-90.0, 90.0], longitude in [-180.0, 180.0]) and is not Null Island (0.0, 0.0).
-    public static func isValidCoordinate(_ coordinate: CLLocationCoordinate2D) -> Bool {
+    static func isValidCoordinate(_ coordinate: CLLocationCoordinate2D) -> Bool {
         isValidCoordinate(latitude: coordinate.latitude, longitude: coordinate.longitude)
     }
 
     /// Validates whether latitude and longitude are within valid geographic bounds
     /// (latitude in [-90.0, 90.0], longitude in [-180.0, 180.0]) and is not Null Island (0.0, 0.0).
-    public static func isValidCoordinate(latitude: Double, longitude: Double) -> Bool {
+    static func isValidCoordinate(latitude: Double, longitude: Double) -> Bool {
         guard latitude.isFinite, longitude.isFinite else {
             return false
         }
@@ -53,20 +53,15 @@ public struct RealtimeVehicle: Identifiable, Hashable, Sendable {
         return true
     }
 
-    /// Convenience validator for Float coordinates from Protobuf messages.
-    public static func isValidCoordinate(latitude: Float, longitude: Float) -> Bool {
-        isValidCoordinate(latitude: Double(latitude), longitude: Double(longitude))
-    }
-
     /// Normalises a bearing in degrees into the half-open interval `[0.0, 360.0)`.
-    public static func normalizeBearing(_ bearing: Float) -> Float {
+    static func normalizeBearing(_ bearing: Float) -> Float {
         guard bearing.isFinite else { return 0.0 }
         let remainder = (bearing.truncatingRemainder(dividingBy: 360.0) + 360.0).truncatingRemainder(dividingBy: 360.0)
         return remainder == 0.0 ? 0.0 : remainder
     }
 
     /// Normalises a bearing in degrees into the half-open interval `[0.0, 360.0)`.
-    public static func normalizeBearing(_ bearing: Double) -> Double {
+    static func normalizeBearing(_ bearing: Double) -> Double {
         guard bearing.isFinite else { return 0.0 }
         let remainder = (bearing.truncatingRemainder(dividingBy: 360.0) + 360.0).truncatingRemainder(dividingBy: 360.0)
         return remainder == 0.0 ? 0.0 : remainder
@@ -151,7 +146,7 @@ public struct RealtimeVehicle: Identifiable, Hashable, Sendable {
 
     // MARK: - Computed Properties
 
-    /// Returns the bearing formatted as a compass direction (e.g., "Northeast (45°)")
+    /// Returns the bearing formatted as a compass direction (e.g., "NE (45°)")
     public var bearingDescription: String? {
         guard let bearing = bearing else { return nil }
         let directions = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]

@@ -60,7 +60,6 @@ final class LocalizationTests {
     private static let pluralKeys: Set<String> = [
         "stop_page.service_alerts.summary_fmt",
         "stop_page.service_alerts.show_all_fmt",
-        "stop_page.timeline.skipped_stops_fmt",
         "stop_page.past_toggle_show_a11y_fmt",
         "stop_page.a11y.past_shown_fmt",
         "stop_page.empty.no_departures_fmt",
@@ -544,7 +543,6 @@ final class LocalizationTests {
     @Test func `Stringsdict is bundled so singulars resolve`() {
         let bundle = Bundle.obaKit
         let expectedSingulars = [
-            "stop_page.timeline.skipped_stops_fmt": "1 stop",
             "stop_page.service_alerts.summary_fmt": "1 service alert"
         ]
 

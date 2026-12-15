@@ -10,7 +10,7 @@
 import Foundation
 
 /// The trip card's footer: which route, which trip, which vehicle, and how fresh
-/// the position is — "RapidRide H · Vehicle 6821 · position updated 12s ago".
+/// the position is — "Sounder S Line · Trip 1519 · Vehicle 1402 · position updated 12s ago".
 ///
 /// Every clause is optional in practice. A schedule-only trip has no vehicle and
 /// no position age; some feeds omit the route's long name. Joining these by

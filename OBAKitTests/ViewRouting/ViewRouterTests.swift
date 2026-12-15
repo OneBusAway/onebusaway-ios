@@ -347,6 +347,27 @@ final class ViewRouterTests: OBATestCase {
         #expect(nav.viewControllers.count == 2)
     }
 
+    /// In classic mode, a stop route's transfer context reaches the pushed stop screen.
+    @Test func `navigate to stopDetails hands the transfer context to the stop screen in classic mode`() throws {
+        let application = buildApplication(queue: OperationQueue(), dataLoader: MockDataLoader(testName: "ViewRouterTests"))
+        #expect(application.userDataStore.highlightTransferTrip)
+
+        let root = UIViewController()
+        let navigation = UINavigationController(rootViewController: root)
+        let context = TransferContext(
+            arrivalTime: Date(timeIntervalSince1970: 1_700_000_000),
+            fromRouteShortName: "49",
+            fromTripHeadsign: "Downtown Seattle Broadway",
+            fromTripID: "1_40984902"
+        )
+
+        let handled = application.viewRouter.navigate(to: .stopDetails(stopID: "1_4321", transferContext: context), from: root)
+
+        #expect(handled)
+        let pushed = try #require(navigation.viewControllers.last as? StopPageViewController)
+        #expect(pushed.transferContext == context)
+    }
+
     @Test func `openURL presents Safari only for HTTP(S), opens safe schemes, and drops blocked schemes`() throws {
         let application = buildApplication(queue: OperationQueue(), dataLoader: MockDataLoader(testName: "ViewRouterTests"))
         let delegate = ViewRouterURLDelegate()

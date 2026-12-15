@@ -287,13 +287,16 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
 
     /// Opens `url` in `SFSafariViewController` for `http`/`https` schemes, or delegates
     /// non-blocked external schemes (such as `tel:` and `mailto:`) to `application.open(_:)`.
-    /// Unsafe schemes (`javascript:`, `data:`, missing scheme, or the app's own URL scheme) are ignored.
+    /// Unsafe schemes (`javascript:`, `data:`, missing scheme, or the app's own URL scheme) are
+    /// logged and ignored.
     public func openURL(_ url: URL, from fromController: UIViewController, isModal: Bool = false) {
         if url.isHTTPOrHTTPS {
             let safari = SFSafariViewController(url: url)
             present(safari, from: fromController, isModal: isModal)
         } else if !url.isBlockedExternalURL {
             application.open(url, options: [:], completionHandler: nil)
+        } else {
+            Logger.info("Ignored a link with a blocked scheme: \(url.scheme ?? "none")")
         }
     }
 
@@ -457,9 +460,9 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
         case .more:
             rootNavigateTo(page: .more, from: context)
             return true
-        case .stopDetails(let stopID, _):
+        case .stopDetails(let stopID, let transferContext):
             if let target = pushTarget(from: context) {
-                navigateTo(stopID: stopID, from: target)
+                navigateTo(stopID: stopID, from: target, transferContext: transferContext)
                 return true
             }
             application.pushStopFromOutside(stopID)

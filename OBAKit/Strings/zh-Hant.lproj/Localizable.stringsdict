@@ -412,20 +412,6 @@
 			<string>%d 則服務警示</string>
 		</dict>
 	</dict>
-	<key>stop_page.timeline.skipped_stops_fmt</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>other</key>
-			<string>%d 站</string>
-		</dict>
-	</dict>
 	<key>trip_page.card.a11y_fmt</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

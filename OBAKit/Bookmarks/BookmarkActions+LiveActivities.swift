@@ -72,8 +72,9 @@ extension BookmarkActions {
                 // before applying content, so its current relevance score is
                 // preserved across the asynchronous hop (#1197).
                 let activityID = activity.id
+                let coalescer = application.liveActivityUpdateCoalescer
                 Task {
-                    await LiveActivityUpdateCoalescer.shared.schedule(
+                    await coalescer.schedule(
                         activityID: activityID,
                         state: contentState
                     )

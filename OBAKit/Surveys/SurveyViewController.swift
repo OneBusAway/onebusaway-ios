@@ -74,6 +74,10 @@ class SurveyViewController: UIHostingController<SurveyView> {
     }
 
     @objc private func cancelTapped() {
+        // Close must not postpone a survey whose submission has already
+        // completed, or dismiss over a later success/error result. Keep the
+        // form in place until `submit()` finishes; retry is still available.
+        guard !viewModel.isSubmitting else { return }
         viewModel.cancel()
         dismiss(animated: true)
     }

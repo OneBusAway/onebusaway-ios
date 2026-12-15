@@ -76,6 +76,27 @@ enum TripMapFocusFixture {
         ).tripStatus
     }
 
+    /// A real `TripStatus` whose `lastKnownLocation` is absent (so `coordinate` is null island).
+    static func vehicleWithoutLocation() throws -> TripStatus {
+        let data = Fixtures.loadData(file: "api_where_vehicle_1_4351.json")
+        guard var json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              var payload = json["data"] as? [String: Any],
+              var entry = payload["entry"] as? [String: Any],
+              var tripStatus = entry["tripStatus"] as? [String: Any] else {
+            throw FixtureError.malformedPayload
+        }
+        tripStatus.removeValue(forKey: "lastKnownLocation")
+        entry["tripStatus"] = tripStatus
+        payload["entry"] = entry
+        json["data"] = payload
+        let modified = try JSONSerialization.data(withJSONObject: json)
+        return try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<VehicleStatus>.self, from: modified).list.tripStatus
+    }
+
+    private enum FixtureError: Error {
+        case malformedPayload
+    }
+
     /// An estimate at `coordinate`, as `VehicleTrack` would publish it.
     static func estimate(
         at coordinate: CLLocationCoordinate2D,

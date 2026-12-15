@@ -482,7 +482,11 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     /// Callers suspended in `requestLocation(desiredAccuracy:)`. All resolve on
     /// the next `didUpdateLocations` / `didFailWithError`, whichever comes first.
     /// Internal read access so tests can wait until every caller is suspended.
-    private(set) var pendingOneShotRequests: [CheckedContinuation<CLLocation, Error>] = []
+    private var pendingOneShotEntries: [(id: UUID, continuation: CheckedContinuation<CLLocation, Error>)] = []
+
+    var pendingOneShotRequests: [CheckedContinuation<CLLocation, Error>] {
+        pendingOneShotEntries.map(\.continuation)
+    }
 
     /// Requests a single fix and suspends until the manager delivers one.
     ///
@@ -497,39 +501,58 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     /// - throws: ``LocationServiceError/notAuthorized`` when the app may not use
     ///   location, or the manager's error from `didFailWithError`.
     public func requestLocation(desiredAccuracy: CLLocationAccuracy) async throws -> CLLocation {
+        try Task.checkCancellation()
         guard isLocationUseAuthorized else {
             throw LocationServiceError.notAuthorized
         }
 
-        return try await withCheckedThrowingContinuation { continuation in
-            pendingOneShotRequests.append(continuation)
-            if pendingOneShotRequests.count == 1 {
-                locationManager.desiredAccuracy = desiredAccuracy
-                locationManager.requestLocation()
+        let requestID = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                pendingOneShotEntries.append((id: requestID, continuation: continuation))
+                if pendingOneShotEntries.count == 1 {
+                    locationManager.desiredAccuracy = desiredAccuracy
+                    locationManager.requestLocation()
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.cancelOneShotRequest(id: requestID)
             }
         }
     }
 
+    private func cancelOneShotRequest(id: UUID) {
+        guard let index = pendingOneShotEntries.firstIndex(where: { $0.id == id }) else { return }
+        let entry = pendingOneShotEntries.remove(at: index)
+        entry.continuation.resume(throwing: CancellationError())
+        stopStreamUpdatesIfNoSubscribers()
+    }
+
     private func resolveOneShotRequests(with location: CLLocation) {
-        let waiters = pendingOneShotRequests
-        pendingOneShotRequests.removeAll()
+        let waiters = pendingOneShotEntries
+        pendingOneShotEntries.removeAll()
         for waiter in waiters {
-            waiter.resume(returning: location)
+            waiter.continuation.resume(returning: location)
         }
         stopStreamUpdatesIfNoSubscribers()
     }
 
     private func failOneShotRequests(with error: Error) {
-        let waiters = pendingOneShotRequests
-        pendingOneShotRequests.removeAll()
+        let waiters = pendingOneShotEntries
+        pendingOneShotEntries.removeAll()
         for waiter in waiters {
-            waiter.resume(throwing: error)
+            waiter.continuation.resume(throwing: error)
         }
         stopStreamUpdatesIfNoSubscribers()
     }
 
     private func stopStreamUpdatesIfNoSubscribers() {
-        if locationStreamContinuations.isEmpty && streamStartedLocationUpdates && pendingOneShotRequests.isEmpty {
+        if locationStreamContinuations.isEmpty && streamStartedLocationUpdates && pendingOneShotEntries.isEmpty {
             streamStartedLocationUpdates = false
             isUpdatingLocation = false
             locationManager.stopUpdatingLocation()
@@ -563,6 +586,16 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
 
     // MARK: - Delegate
 
+    /// The in-flight probe, if any.
+    ///
+    /// Probes are single-flight by cancel-and-replace. Three call sites can start
+    /// one — the authorization callback, `retryIfLocationServicesDenied()`, and
+    /// foregrounding by way of the latter — and unstructured tasks have no
+    /// ordering guarantee at the `await`, so an older read could land after a
+    /// newer one and clobber the latch with stale state. Cancelling the previous
+    /// probe makes the newest read the only one that applies.
+    private var servicesProbeTask: Task<Void, Never>?
+
     /// Reconciles the denied latch against the system-wide Location Services
     /// switch, read off the main thread.
     ///
@@ -577,16 +610,6 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     /// The read is a blocking XPC call, hence off the main thread; the result is
     /// applied back on the main actor. It reconciles both directions, so a single
     /// call covers "services came back on" and "services are off."
-    /// The in-flight probe, if any.
-    ///
-    /// Probes are single-flight by cancel-and-replace. Three call sites can start
-    /// one — the authorization callback, `retryIfLocationServicesDenied()`, and
-    /// foregrounding by way of the latter — and unstructured tasks have no
-    /// ordering guarantee at the `await`, so an older read could land after a
-    /// newer one and clobber the latch with stale state. Cancelling the previous
-    /// probe makes the newest read the only one that applies.
-    private var servicesProbeTask: Task<Void, Never>?
-
     private func refreshLocationServicesEnabled() {
         // The latch is only meaningful while the app is itself authorized; when it
         // isn't, `authorizationStatus` reports the raw status directly and there is
@@ -607,20 +630,23 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
         }
     }
 
-    /// Attempts to recover from a latched `denied` error, e.g. when the app
-    /// returns to the foreground after the user visited Settings.
+    /// Re-reads the system-wide Location Services switch when the app returns to
+    /// the foreground, after the user may have visited Settings. Despite the
+    /// name, it checks both ways, latched or not.
     ///
     /// Toggling Location Services back on system-wide does not change the app's
     /// per-app authorization, so Core Location may deliver no authorization
     /// callback at all — nothing would otherwise clear the latch, and the locate
     /// button and user dot would stay hidden until the app was force-quit.
+    /// Turning it off while the app is in the background is caught the same way,
+    /// so the locate button doesn't stay up for a switch that is off.
     ///
     /// Recovery goes through the off-main `locationServicesEnabled` probe rather
     /// than optimistically restarting updates: the latch stays set until the probe
     /// answers, so the UI never flashes location affordances on and back off, and
-    /// the probe clears the latch even when no GPS fix will arrive (indoors).
+    /// the probe clears the latch even when no GPS fix will arrive (indoors). The
+    /// probe returns at once unless the app itself is authorized.
     public func retryIfLocationServicesDenied() {
-        guard locationServicesDenied, isPerAppAuthorized else { return }
         refreshLocationServicesEnabled()
     }
 
@@ -673,14 +699,32 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
         // A requested fix is delivered as-is: the prune below exists for
         // continuous streams, where a coarse reading trailing a fine one is
         // noise. Here somebody asked for exactly this reading.
-        if !pendingOneShotRequests.isEmpty {
+        if !pendingOneShotEntries.isEmpty {
             self.currentLocation = newLocation
             resolveOneShotRequests(with: newLocation)
             return
         }
 
         guard let currentLocation = currentLocation else {
+            // An invalid fix must not become the baseline a later valid fix
+            // has to displace.
+            guard newLocation.horizontalAccuracy.isFinite, newLocation.horizontalAccuracy >= 0 else {
+                Logger.info("Pruning location reading with invalid accuracy.")
+                return
+            }
             self.currentLocation = newLocation
+            return
+        }
+
+        // Core Location uses negative accuracy for invalid fixes; ignore
+        // those, and never let cached/out-of-order fixes move us backwards.
+        guard newLocation.horizontalAccuracy.isFinite, newLocation.horizontalAccuracy >= 0 else {
+            Logger.info("Pruning location reading with invalid accuracy.")
+            return
+        }
+
+        if newLocation.timestamp < currentLocation.timestamp {
+            Logger.info("Pruning out-of-order location reading.")
             return
         }
 
@@ -689,7 +733,11 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
         // completed before cell-tower-localization.  We want to ignore the low-accuracy
         // reading.
         let interval = newLocation.timestamp.timeIntervalSince(currentLocation.timestamp)
-        if interval < successiveLocationComparisonWindow && currentLocation.horizontalAccuracy < newLocation.horizontalAccuracy {
+        if interval >= 0,
+           interval < successiveLocationComparisonWindow,
+           currentLocation.horizontalAccuracy.isFinite,
+           currentLocation.horizontalAccuracy >= 0,
+           currentLocation.horizontalAccuracy < newLocation.horizontalAccuracy {
             Logger.info("Pruning location reading with low accuracy.")
             return
         }

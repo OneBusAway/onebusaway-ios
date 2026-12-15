@@ -1183,6 +1183,49 @@ final class ApplicationTests: OBATestCase {
         #expect(mockAnalytics.reportedEvents.count >= 2)
     }
 
+    /// Saving an edit to the current custom region rebuilds the services as a
+    /// switch does, but the rider hasn't selected a region, so none is reported.
+    @Test func `Editing the current custom region reports no region selection`() throws {
+        let mockAnalytics = AnalyticsMock()
+        // The region change rebuilds services for the custom region, whose
+        // requests nothing here answers.
+        let dataLoader = MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+        stubRegions(dataLoader: dataLoader)
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: LocationManagerMock())
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: mockAnalytics, queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let app = Application(config: config)
+        let region = Fixtures.customMinneapolisRegion
+
+        try app.regionsService.saveCustomRegion(region)
+        app.regionsService.currentRegion = region
+        #expect(mockAnalytics.reportedRegionNames == [region.name])
+        let eventsAfterSwitch = mockAnalytics.reportedEvents.count
+
+        try app.regionsService.saveCustomRegion(region)
+
+        #expect(mockAnalytics.reportedRegionNames == [region.name])
+        #expect(mockAnalytics.reportedEvents.count == eventsAfterSwitch)
+        #expect(!app.regionsService.isEditingCurrentRegion)
+    }
+
+    /// On a cold launch the stored custom region doesn't resolve until it's
+    /// saved, so that save is the first time the app is in the region.
+    @Test func `Saving the stored custom region before it resolves reports a selection`() throws {
+        let mockAnalytics = AnalyticsMock()
+        let dataLoader = MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+        stubRegions(dataLoader: dataLoader)
+        let region = Fixtures.customMinneapolisRegion
+        userDefaults.set(region.regionIdentifier, forKey: RegionsService.currentRegionIdentifierUserDefaultsKey)
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: LocationManagerMock())
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: mockAnalytics, queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let app = Application(config: config)
+        #expect(app.regionsService.currentRegion == nil)
+
+        try app.regionsService.saveCustomRegion(region)
+
+        #expect(mockAnalytics.reportedRegionNames == [region.name])
+    }
+
     @Test func `Regions service updated region`() {
         let mockAnalytics = AnalyticsMock()
         let dataLoader = MockDataLoader(testName: name)

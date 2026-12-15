@@ -422,5 +422,70 @@ final class TripFocusMapLayerTests {
         focus.applyVehicleEstimate(TripMapFocusFixture.estimate(at: alongShape))
         #expect(reportedPositions.isEmpty)
     }
+
+    @Test func `Beginning with a focus that is already estimating places the vehicle and reported positions from its estimate`() throws {
+        let status = try vehicle()
+        let focus = TripMapFocus()
+        focus.apply(TripMapFocusFixture.content(
+            shape: shape(),
+            progress: 0.2,
+            vehicle: status,
+            showsReportedPositions: true
+        ))
+        focus.applyVehicleEstimate(TripMapFocusFixture.estimate(at: alongShape, progress: 0.6, mode: .frozen))
+
+        layer = TripFocusMapLayer(mapView: mapView)
+        layer.begin(focus: focus)
+
+        let marker = try #require(vehicleAnnotations.first)
+        #expect(marker.coordinate.latitude == alongShape.latitude)
+        #expect(marker.coordinate.longitude == alongShape.longitude)
+        #expect(reportedPositions.count == 2)
+        #expect(mapView.visibleMapRect.contains(MKMapPoint(alongShape)))
+        #expect(!mapView.visibleMapRect.contains(MKMapPoint(status.coordinate)))
+    }
+
+    @Test func `A dequeued vehicle annotation view reflects an already-active estimate`() throws {
+        mapView.register(
+            PulsingVehicleAnnotationView.self,
+            forAnnotationViewWithReuseIdentifier: MKMapView.reuseIdentifier(for: PulsingVehicleAnnotationView.self)
+        )
+        let status = try vehicle()
+        let focus = TripMapFocus()
+        focus.apply(TripMapFocusFixture.content(shape: shape(), progress: 0.2, vehicle: status))
+        focus.applyVehicleEstimate(TripMapFocusFixture.estimate(at: alongShape, progress: 0.6, mode: .frozen))
+
+        layer = TripFocusMapLayer(mapView: mapView)
+        layer.begin(focus: focus)
+
+        let marker = try #require(vehicleAnnotations.first)
+        let view = try #require(layer.annotationView(for: marker, in: mapView) as? PulsingVehicleAnnotationView)
+        #expect(view.alpha == VehicleMarkerStaleness.frozenAlpha)
+        #expect(view.delayBetweenPulseCycles == .infinity)
+    }
+
+    @Test func `An estimate renders and clears the vehicle marker when the feed has no coordinate`() throws {
+        let status = try TripMapFocusFixture.vehicleWithoutLocation()
+        #expect(status.coordinate.isNullIsland)
+
+        let focus = TripMapFocus()
+        focus.apply(TripMapFocusFixture.content(shape: shape(), progress: 0.2, vehicle: status))
+        focus.applyVehicleEstimate(TripMapFocusFixture.estimate(at: alongShape, progress: 0.6))
+
+        layer = TripFocusMapLayer(mapView: mapView)
+        layer.begin(focus: focus)
+
+        let marker = try #require(vehicleAnnotations.first)
+        #expect(marker.coordinate.latitude == alongShape.latitude)
+        #expect(marker.coordinate.longitude == alongShape.longitude)
+        #expect(mapView.visibleMapRect.contains(MKMapPoint(alongShape)))
+
+        focus.applyVehicleEstimate(nil)
+        #expect(vehicleAnnotations.isEmpty)
+
+        focus.applyVehicleEstimate(TripMapFocusFixture.estimate(at: alongShape, progress: 0.65))
+        let restored = try #require(vehicleAnnotations.first)
+        #expect(restored.coordinate.longitude == alongShape.longitude)
+    }
 }
 

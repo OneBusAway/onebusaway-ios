@@ -43,12 +43,20 @@ final class StopOnDemandServicesLoader {
 
         task?.cancel()
         task = nil
-        requestedIDs = ids
 
-        guard !ids.isEmpty, let apiService else {
+        guard !ids.isEmpty else {
+            requestedIDs = ids
             onLoad([])
             return
         }
+
+        guard let apiService else {
+            requestedIDs = nil
+            onLoad([])
+            return
+        }
+
+        requestedIDs = ids
 
         task = Task { [weak self] in
             // Simplified geometry: the service page this row opens draws the zones.

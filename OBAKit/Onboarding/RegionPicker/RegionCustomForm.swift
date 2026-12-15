@@ -225,7 +225,11 @@ struct RegionCustomForm: View {
         if let editingRegion {
             regionName = editingRegion.name
             baseURLString = displayString(for: editingRegion.OBABaseURL)
-            serviceArea = editingRegion.serviceRect
+            if let validRect = LaunchMapCamera.validServiceRect(for: editingRegion) {
+                serviceArea = validRect
+            } else if let location = regionProvider.currentLocation {
+                serviceArea = MKMapRect(MKCoordinateRegion(center: location.coordinate, latitudinalMeters: 2000, longitudinalMeters: 2000))
+            }
             if let sidecarBaseURL = editingRegion.sidecarBaseURL {
                 sidecarURLString = displayString(for: sidecarBaseURL)
             }

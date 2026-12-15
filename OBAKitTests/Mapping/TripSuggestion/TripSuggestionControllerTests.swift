@@ -20,6 +20,9 @@ private final class FakeTripSuggestionDataSource: TripSuggestionDataSource {
     /// The confirming reading for each vehicle, by candidate id. Missing means none.
     var laterSightings: [String: VehicleSighting] = [:]
     private(set) var searchCount = 0
+    /// The most second readings in progress at once.
+    private(set) var mostConcurrentSightings = 0
+    private var sightingsInProgress = 0
 
     func nearbyVehicles(around coordinate: CLLocationCoordinate2D) async throws -> [TripSuggestionCandidate] {
         searchCount += 1
@@ -27,7 +30,14 @@ private final class FakeTripSuggestionDataSource: TripSuggestionDataSource {
     }
 
     func currentSighting(of candidate: TripSuggestionCandidate) async throws -> VehicleSighting? {
-        laterSightings[candidate.id]
+        sightingsInProgress += 1
+        mostConcurrentSightings = max(mostConcurrentSightings, sightingsInProgress)
+        defer { sightingsInProgress -= 1 }
+        // Stands in for the network: gives any other reading a chance to start.
+        for _ in 0 ..< 10 {
+            await Task.yield()
+        }
+        return laterSightings[candidate.id]
     }
 }
 
@@ -174,6 +184,22 @@ final class TripSuggestionControllerTests {
         await ride(from: 30, through: 30)
 
         #expect(controller.suggestion.map(\.id) == ["near", "far"])
+    }
+
+    /// Each second reading is a network request. Taken one after another, a few
+    /// candidates cost the rider a round trip each.
+    @Test func `candidates are confirmed at the same time`() async {
+        await ride(from: 0, through: 25)
+        let first = vehicle(id: "first", metersAhead: 10)
+        let second = vehicle(id: "second", metersAhead: 30)
+        dataSource.vehicles = [first, second]
+        keepsUp(first)
+        keepsUp(second)
+
+        await ride(from: 30, through: 30)
+
+        #expect(dataSource.mostConcurrentSightings == 2)
+        #expect(Set(controller.suggestion.map(\.id)) == ["first", "second"])
     }
 
     @Test func `searches are spaced a minute apart`() async {

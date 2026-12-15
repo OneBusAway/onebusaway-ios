@@ -30,13 +30,13 @@ The `xcodebuild` and `xcodebuildmcp` blocks below need a simulator UDID —
 SIMULATOR_UDID=$(scripts/resolve_simulator_udid)
 ```
 
-That prints the first iPhone on the newest installed iOS runtime — the same
-selection `.github/workflows/tests.yml` makes, from the same implementation, so
-the two cannot drift apart.
+That prints the first iPhone on the newest installed iOS runtime, preferring one
+that is already booted — the same selection `.github/workflows/tests.yml` makes,
+from the same implementation, so the two cannot drift apart.
 
 The resolver supports explicit overrides across machines:
 - `-u, --udid <UDID>`: Explicit simulator UDID override.
-- `-n, --name <NAME>`: Named simulator override (e.g. `--name "iPhone 18 Pro"`).
+- `-n, --name <NAME>`: Named simulator override (`--name "<device name>"`).
 - `--pro`: Select newest iPhone Pro.
 - `--duo`: Select newest iPhone Duo.
 - `--ipad`: Select an iPad (an iPad Pro when the runtime has one).
@@ -183,7 +183,7 @@ Pre-release smoke tests assert that built apps boot, install, launch, and stay a
 # Smoke test the main iOS app
 scripts/app_smoke_test [DerivedData]               # Build, install, launch and verify liveness
 scripts/app_smoke_test --skip-build                # Use existing build in DerivedData
-scripts/app_smoke_test --name "iPhone 18 Pro"      # Target specific simulator by name
+scripts/app_smoke_test --name "<device name>"      # Target specific simulator by name
 scripts/app_smoke_test --udid "$SIMULATOR_UDID"    # Target specific simulator by UDID
 scripts/app_smoke_test --ipad                      # Target an iPad on the newest runtime
 scripts/app_smoke_test --ipad --os 18 --skip-build # Reuse the build on an iPadOS 18 simulator (deployment target)
@@ -289,7 +289,7 @@ scripts/app_store_screenshots         # App Store slides: capture, frame, captio
 ## Third-Party Dependencies
 
 **UI Libraries**: FloatingPanel
-**Vendored**: BulletinBoard 5.0.0 (`e8ba81d`) lives in `OBAKit/ThirdParty/BulletinBoard/`, compiled into OBAKit with internal access, so there is no `import BLTNBoard`. It has been modified for Swift 6 and fixes; changes are marked `OBA:` in comments. Its MIT license is in that directory and on the Credits screen (`OBAKit/Settings/OBAKit_Credits.plist`). Hyperconnectivity 1.2.0 (`0503595`) is vendored the same way in `OBAKit/ThirdParty/Hyperconnectivity/` (no `import Hyperconnectivity`), trimmed to the connectivity publisher, with the same `OBA:` markers and Credits entry. MarqueeLabel 4.5.3 (`c6b4da4`, the last upstream release) is vendored the same way in `OBAKit/ThirdParty/MarqueeLabel/` (no `import MarqueeLabel`), with Interface Builder support and deprecated API removed. Unlike upstream, it does not scroll while Reduce Motion is on
+**Vendored**: BulletinBoard 5.0.0 (`e8ba81d`) lives in `OBAKit/ThirdParty/BulletinBoard/`, compiled into OBAKit with internal access, so there is no `import BLTNBoard`. It has been modified for Swift 6 and fixes; changes are marked `OBA:` in comments. Its MIT license is in that directory and on the Credits screen (`OBAKit/Settings/OBAKit_Credits.plist`). MarqueeLabel 4.5.3 (`c6b4da4`, the last upstream release) is vendored the same way in `OBAKit/ThirdParty/MarqueeLabel/` (no `import MarqueeLabel`), with Interface Builder support and deprecated API removed. Unlike upstream, it does not scroll while Reduce Motion is on
 **Networking**: CocoaLumberjack, SwiftProtobuf
 **Testing**: Swift Testing (first-party; Nimble was removed)
 

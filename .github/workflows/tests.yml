@@ -11,13 +11,12 @@ on:
 # The `xcode-27` image (arm64, public preview) is documented at:
 # https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-Readme.md
 #
-# Four jobs that start together, so wall time is the slowest one, not the sum.
-# `build` builds the shipping iOS app and its tests, `test` runs them on a
-# runner of its own in focused test slices (Core, App, Widget, Watch), `watch`
-# builds the Swift package on its own, compiles and launches the watch stack,
-# and checks project generation, and `lint` lints. None `needs:` another
-# (`test` waits for `build`'s products itself); GitHub still requires them all
-# to pass.
+# Four jobs. `build` builds the shipping iOS app and its tests, `test` runs
+# them on a runner of its own in focused test slices (Core, App, Widget,
+# Watch), `watch` builds the Swift package on its own, compiles and launches
+# the watch stack, and checks project generation, and `lint` lints. `test`
+# needs `build`'s products, so it starts when `build` finishes; the other three
+# start together. GitHub requires them all to pass.
 #
 # The build jobs carry Xcode's compilation cache (the CAS) between runs; it is
 # off unless COMPILATION_CACHE_ENABLE_CACHING is set. A cached DerivedData
@@ -71,22 +70,24 @@ jobs:
         # no app change (#1340). Bump SWIFTLINT_PIN deliberately after reviewing
         # new rules.
         SWIFTLINT_PIN="0.65.1"
+        # SHA-256 of that release's swiftlint_linux_amd64.zip. Update it with the pin.
+        SWIFTLINT_ZIP_SHA256="caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d"
         # Swift 6.1.3; pinned by digest like the actions above.
         SWIFT_IMAGE="swift@sha256:6e43114610e161e38ad41636ebcafd6940dc67dfab355eace3a0ca100b2263db"
         # GitHub release asset downloads occasionally return a truncated/HTML body
         # (unzip exit 9: "End-of-central-directory signature not found"). Retry
-        # and refuse to unzip until the payload looks like a zip.
+        # and refuse to unzip until the payload matches the recorded checksum.
         for attempt in 1 2 3; do
           curl -fL --retry 3 --retry-delay 2 \
             "https://github.com/realm/SwiftLint/releases/download/${SWIFTLINT_PIN}/swiftlint_linux_amd64.zip" \
             -o /tmp/swiftlint.zip
-          if file /tmp/swiftlint.zip | grep -qi 'Zip archive'; then
+          if echo "${SWIFTLINT_ZIP_SHA256}  /tmp/swiftlint.zip" | sha256sum -c --quiet; then
             break
           fi
-          echo "SwiftLint zip download looked corrupt (attempt ${attempt}); retrying…" >&2
+          echo "SwiftLint zip did not match its checksum (attempt ${attempt}); retrying…" >&2
           sleep $((attempt * 2))
         done
-        file /tmp/swiftlint.zip | grep -qi 'Zip archive'
+        echo "${SWIFTLINT_ZIP_SHA256}  /tmp/swiftlint.zip" | sha256sum -c --quiet
         unzip -qo /tmp/swiftlint.zip -d /tmp/swiftlint
         # The reporter prints paths relative to the working directory, so they
         # resolve to PR annotations whatever the mount point.
@@ -219,7 +220,7 @@ jobs:
           -czf "$RUNNER_TEMP/test-products.tgz" *.xctestrun Debug-iphonesimulator
         ls -lh "$RUNNER_TEMP/test-products.tgz"
 
-    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: test-products-${{ github.run_attempt }}
         path: ${{ runner.temp }}/test-products.tgz
@@ -239,17 +240,23 @@ jobs:
   # a three-core runner saturated for five to eight minutes while its system
   # services start, and anything else on that machine slows to a crawl beside
   # it; booted alongside the build, it tripled the build and the cache
-  # restores. So this job starts with the boot and then only waits: for the
-  # simulator to settle, and for `build` to upload the products. No `needs:`,
-  # which would start the boot only after the build finished.
+  # restores. So the boot gets this job's runner, not `build`'s.
+  #
+  # It needs `build` (#2266). Without that it started with the other jobs and
+  # held an xcode-27 runner while it waited for the products. Under a backlog
+  # the org's capped macOS runners filled with test jobs waiting on builds
+  # that could not start, some for 150 minutes. The cost is that the boot no
+  # longer overlaps the build: five to eight minutes of wall time on an idle
+  # queue. A failed build skips this job; `build` is a required check of its
+  # own, so the pull request still shows red.
   test:
+    needs: build
     runs-on: xcode-27
     # Every step that can hang has its own timeout; this caps the whole job
     # well under GitHub's 6-hour default in case one is missed. It has to fit
-    # the wait step's 150 minute backstop plus the steps after it (about 140
-    # minutes of step timeouts), or a long `build` queue cancels a run whose
-    # build succeeded.
-    timeout-minutes: 300
+    # the step timeouts (about 155 minutes) plus the setup and the boot, which
+    # have none and can include downloading an iOS runtime.
+    timeout-minutes: 240
     permissions:
       actions: read
       checks: write
@@ -296,54 +303,21 @@ jobs:
         echo "Using simulator UDID: $UDID"
         nohup xcrun simctl boot "$UDID" > "$RUNNER_TEMP/simctl-boot.log" 2>&1 &
 
-    # Waits for this attempt's `build` job, then downloads the newest
-    # test-products artifact. Newest rather than this attempt's: re-running
-    # only the failed jobs re-runs `test` without `build`.
-    #
-    # The 40 minute budget starts when `build` starts running, not when this
-    # step does. macOS runners are capped per org, so `build` can sit queued
-    # for an hour or more behind other runs while this job already has its
-    # runner; counting that queue time failed runs whose build then succeeded.
-    # The step's own timeout is only a backstop for a build that never starts.
+    # Downloads the newest test-products artifact. Newest rather than this
+    # attempt's: re-running only the failed jobs re-runs `test` without `build`.
     #
     # This step and the next two raise their own priority (`renice` on the
     # step's shell; what it starts inherits it, still as the runner user):
-    # beside the booting simulator's services, each poll and the download
-    # and unpack were several times slower.
-    - name: Wait for the test products
+    # beside the booting simulator's services, the download and unpack were
+    # several times slower.
+    - name: Download the test products
       id: products
-      timeout-minutes: 150
+      timeout-minutes: 15
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
         sudo renice -n -10 -p $$ >/dev/null
-        jobs_url="repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs"
-        # A failed poll is retried, not fatal: one transient API error would
-        # otherwise fail the job while `build` is still compiling.
-        build_running_since=
-        while :; do
-          if out=$(curl -fsS --max-time 30 -H "Authorization: Bearer $GH_TOKEN" \
-                "https://api.github.com/$jobs_url" \
-                | jq -r '.jobs[] | select(.name == "build") | "\(.status) \(.conclusion // "-")"' 2>&1); then
-            read -r status conclusion <<< "$out" || true
-            [ "${status:-}" = completed ] && break
-            if [ "${status:-}" = in_progress ]; then
-              build_running_since=${build_running_since:-$SECONDS}
-              if [ $((SECONDS - build_running_since)) -gt 2400 ]; then
-                echo "::error::the build job has been running for over 40 minutes"
-                exit 1
-              fi
-            fi
-          else
-            echo "polling the build job failed, retrying: $out"
-          fi
-          sleep 5
-        done
-        if [ "$conclusion" != success ]; then
-          echo "::error::the build job finished with '$conclusion'; there is nothing to test"
-          exit 1
-        fi
         name=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
           --jq '[.artifacts[] | select(.name | startswith("test-products-"))] | sort_by(.name | ltrimstr("test-products-") | tonumber) | last | .name')
         echo "Downloading $name"
@@ -500,7 +474,7 @@ jobs:
     # publish the per-test GitHub Checks summary; the "Report test slice summaries" step
     # writes a lighter summary to $GITHUB_STEP_SUMMARY instead.
     - name: Annotate Core test failures
-      uses: slidoapp/xcresulttool@0930e06ae335d8c5e2d2f311ee98d495889a6103 # v3.1.1
+      uses: slidoapp/xcresulttool@b98987749a0e149b1eecce5387dbb90aa1d58499 # v3.2.0
       continue-on-error: true
       if: failure() && hashFiles('OBAKitTests-core.xcresult/**') != ''
       with:
@@ -509,7 +483,7 @@ jobs:
          show-code-coverage: false
 
     - name: Annotate App test failures
-      uses: slidoapp/xcresulttool@0930e06ae335d8c5e2d2f311ee98d495889a6103 # v3.1.1
+      uses: slidoapp/xcresulttool@b98987749a0e149b1eecce5387dbb90aa1d58499 # v3.2.0
       continue-on-error: true
       if: failure() && hashFiles('OBAKitTests-app.xcresult/**') != ''
       with:
@@ -518,7 +492,7 @@ jobs:
          show-code-coverage: false
 
     - name: Annotate Widget test failures
-      uses: slidoapp/xcresulttool@0930e06ae335d8c5e2d2f311ee98d495889a6103 # v3.1.1
+      uses: slidoapp/xcresulttool@b98987749a0e149b1eecce5387dbb90aa1d58499 # v3.2.0
       continue-on-error: true
       if: failure() && hashFiles('OBAKitTests-widget.xcresult/**') != ''
       with:
@@ -527,7 +501,7 @@ jobs:
          show-code-coverage: false
 
     - name: Annotate Watch test failures
-      uses: slidoapp/xcresulttool@0930e06ae335d8c5e2d2f311ee98d495889a6103 # v3.1.1
+      uses: slidoapp/xcresulttool@b98987749a0e149b1eecce5387dbb90aa1d58499 # v3.2.0
       continue-on-error: true
       if: failure() && hashFiles('OBAKitTests-watch.xcresult/**') != ''
       with:
@@ -571,7 +545,7 @@ jobs:
     # adding artifact overhead to green runs.
     - name: Upload test result bundles on failure
       if: failure() && hashFiles('OBAKitTests-*.xcresult/**') != ''
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: test-results-${{ github.run_attempt }}
         path: OBAKitTests-*.xcresult
@@ -690,7 +664,7 @@ jobs:
 
     - name: Upload smoke test screenshots on failure
       if: failure() && hashFiles('smoke_screenshots/**') != ''
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: smoke-test-screenshots-${{ github.run_attempt }}
         path: smoke_screenshots/

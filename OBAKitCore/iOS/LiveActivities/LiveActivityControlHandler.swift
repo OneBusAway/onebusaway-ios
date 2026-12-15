@@ -238,7 +238,7 @@ public struct LiveActivityControlHandler: Sendable {
             return .notFound
         }
 
-        let regionID = loadStaticData(activityID)?.regionID ?? 0
+        let regionID = loadStaticData(activityID)?.regionID
 
         let ended = await endActivity(activityID, Self.endDismissalPolicy)
         guard ended else {
@@ -246,7 +246,14 @@ public struct LiveActivityControlHandler: Sendable {
             return .notFound
         }
 
-        await onDidEnd?(activityID, regionID)
+        if let regionID {
+            await onDidEnd?(activityID, regionID)
+        } else {
+            // Without the static data the activity's region is unknown, and region 0
+            // would send the unregister to the current region's sidecar. The registry
+            // keeps the subscription, and `reconcile()` deletes it on a later pass.
+            Logger.info("Live Activity \(activityID) has no static data; skipping sidecar unregister.")
+        }
         Logger.info("Ended Live Activity \(activityID) with immediate dismissal.")
         return .ended
     }

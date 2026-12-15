@@ -126,8 +126,9 @@ final class NearbyStopsListViewControllerTests: OBATestCase {
 
     // MARK: - Data Source & Section Layout
 
-    @Test func `Empty data source renders zero sections`() throws {
+    @Test func `Emptying the data source renders zero sections`() throws {
         let dataSource = MockDataSource()
+        dataSource.stops = [try makeStop(id: "1_1", name: "First Ave")]
         let delegate = MockDelegate()
         let (vc, collectionView, window) = try makeViewController(dataSource: dataSource, delegate: delegate)
         defer {
@@ -135,6 +136,13 @@ final class NearbyStopsListViewControllerTests: OBATestCase {
             window.rootViewController = nil
         }
 
+        vc.updateList()
+        collectionView.layoutIfNeeded()
+        // Start from a populated list, so an updateList() that skips empty
+        // snapshots would leave this section behind.
+        #expect(collectionView.numberOfSections == 1)
+
+        dataSource.stops = []
         vc.updateList()
         collectionView.layoutIfNeeded()
         #expect(collectionView.numberOfSections == 0)
@@ -259,6 +267,7 @@ final class NearbyStopsListViewControllerTests: OBATestCase {
         #expect(alertRowMenu == nil)
         #expect(stopHeaderMenu == nil)
         #expect(stopRowMenu != nil)
+        #expect(delegate.previewRequestedStopIDs == ["1_99"])
     }
 
     // MARK: - Accessibility Label

@@ -70,4 +70,50 @@ final class StopArrivalsTests: OBATestCase {
         let stop = try #require(arrivals.stop)
         #expect(stop.id == "stop_1")
     }
+
+    // MARK: - Decode Order
+
+    /// Implausible dates are dropped before duplicate reports collapse. The collapse
+    /// keeps the most recently updated report, so in the other order a newer
+    /// epoch-sentinel twin would win and then be dropped, taking the real arrival with it.
+    @Test func `A newer epoch sentinel twin does not take the real arrival with it`() throws {
+        let arrivals = try Fixtures.dictionaryToModel(
+            type: StopArrivals.self,
+            dictionary: [
+                "arrivalsAndDepartures": [
+                    Self.report(vehicleID: "coach_real", lastUpdateTime: 1_700_000_000, time: 1_700_000_000),
+                    Self.report(vehicleID: "coach_sentinel", lastUpdateTime: 1_700_000_500, time: 0)
+                ],
+                "nearbyStopIds": [],
+                "situationIds": [],
+                "stopId": "stop_1"
+            ]
+        )
+
+        #expect(arrivals.arrivalsAndDepartures.count == 1)
+        #expect(arrivals.arrivalsAndDepartures.first?.vehicleID == "coach_real")
+    }
+
+    /// One report for the same trip visit, so two of them share an `id`.
+    private static func report(vehicleID: String, lastUpdateTime: Int64, time: Int64) -> [String: Any] {
+        [
+            "arrivalEnabled": true,
+            "blockTripSequence": 1,
+            "departureEnabled": true,
+            "distanceFromStop": 50.0,
+            "lastUpdateTime": lastUpdateTime,
+            "numberOfStopsAway": 1,
+            "predicted": false,
+            "routeId": "route_1",
+            "scheduledArrivalTime": time,
+            "scheduledDepartureTime": time,
+            "serviceDate": 1_700_000_000,
+            "situationIds": [],
+            "status": "SCHEDULED",
+            "stopId": "stop_1",
+            "stopSequence": 1,
+            "tripId": "trip_dup",
+            "vehicleId": vehicleID
+        ]
+    }
 }

@@ -18,8 +18,13 @@ abort "Cannot combine --all with an app name.\n#{usage_line}" if sync_all && app
 abort "--no-watch is only valid with --all.\n#{usage_line}" if no_watch && !sync_all
 
 if sync_all
-  available_apps.each { |target_app| resolve_and_sync_app(target_app, no_watch: no_watch) }
-  restore_default_project(no_watch: no_watch)
+  begin
+    available_apps.each { |target_app| resolve_and_sync_app(target_app, no_watch: no_watch) }
+  ensure
+    # Also runs when an app aborts (`abort` raises SystemExit), so a failure
+    # partway doesn't leave OBAKit.xcodeproj generated for that app.
+    restore_default_project(no_watch: no_watch)
+  end
   puts "Synchronized Package.resolved for apps: #{available_apps.join(', ')}."
   exit 0
 end

@@ -393,6 +393,17 @@ final class StopSpotlightIndexerTests: OBATestCase {
         #expect(aWeek == [.deleteAll, .index([entityID("1_a", in: puget)], priority: 3)])
     }
 
+    /// A replace dated after the launch, from a clock set back since, isn't
+    /// recent: its age is unknown.
+    @Test func `A launch dated before the last replace clears first`() async {
+        let store = makeStore(bookmarked: [makeStop("1_a", in: puget)], region: puget)
+        await finishReplace(of: puget, store: store, at: start)
+
+        let log = await launch(in: puget, store: store, at: start.addingTimeInterval(-1))
+
+        #expect(log == [.deleteAll, .index([entityID("1_a", in: puget)], priority: 3)])
+    }
+
     /// Only a replace removes stale stops, so a launch that kept the index
     /// mustn't push the next replace back.
     @Test func `A launch that keeps the index doesn't restart the week`() async {

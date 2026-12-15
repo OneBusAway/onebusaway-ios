@@ -118,12 +118,19 @@ class SearchInteractor: NSObject {
     private var localSearch: MKLocalSearch?
     private var debounceTimer: Timer?
     private let debounceInterval: TimeInterval = 0.35
+    /// The shortest query that starts a place search.
+    private static let minimumPlaceQueryLength = 2
 
     private var cachedPlacemarks: [MKMapItem] = []
     private var cachedStopSuggestions: [Stop] = []
     private var cachedStopSuggestionsQuery: String = ""
     private var cachedStopSuggestionsRegionID: Int?
     private var cachedStopLookupTask: Task<Void, Never>?
+
+    /// Runs the cached stop lookup off the main actor. This exists for tests, which replace it to hold a lookup.
+    var cachedStopLookup: @Sendable (StopCacheRepository, String, Int, Int) -> [Stop] = { repository, prefix, regionID, limit in
+        repository.stops(codePrefix: prefix, regionId: regionID, limit: limit)
+    }
 
     private(set) var sections: [SearchListSection] = []
 
@@ -151,7 +158,7 @@ class SearchInteractor: NSObject {
         lastQuery = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         lastScope = scope
 
-        if !scope.includesPlaces || lastQuery.isEmpty || lastQuery.count < 2 {
+        if !scope.includesPlaces || lastQuery.count < Self.minimumPlaceQueryLength {
             cancelPendingPlacemarkSearch()
         }
 
@@ -174,7 +181,8 @@ class SearchInteractor: NSObject {
             cancelPendingCachedStopLookup()
         }
 
-        if scope.includesPlaces, let mapRect = application.mapRegionManager.lastVisibleMapRect {
+        if scope.includesPlaces {
+            let mapRect = LaunchMapCamera.validMapRect(application.mapRegionManager.lastVisibleMapRect) ?? .null
             placemarkSearch(searchText: lastQuery, mapRect: mapRect)
             newSections.append(buildPlacemarksSection())
         }
@@ -206,10 +214,14 @@ class SearchInteractor: NSObject {
     }
 
     // MARK: - Recent Stops
+
+    /// Recents and bookmarks are kept for every region the rider has used; the
+    /// list shows only the current region's.
     private func buildRecentStopsSection(searchText: String) -> SearchListSection? {
+        let regionStops = userDataStore.recentStops(in: application.currentRegion)
         let matchingStops = searchText.isEmpty
-            ? userDataStore.recentStops
-            : userDataStore.findRecentStops(matching: searchText)
+            ? regionStops
+            : regionStops.filter { $0.matchesQuery(searchText) }
         let recentStops = matchingStops.map { stop in
             SearchListRow(
                 kind: .recentStop(id: stop.id),
@@ -231,9 +243,10 @@ class SearchInteractor: NSObject {
 
     // MARK: - Bookmarks
     private func buildBookmarksSection(searchText: String) -> SearchListSection? {
+        let regionBookmarks = userDataStore.findBookmarks(in: application.currentRegion)
         let matchingBookmarks = searchText.isEmpty
-            ? userDataStore.bookmarks
-            : userDataStore.findBookmarks(matching: searchText)
+            ? regionBookmarks
+            : regionBookmarks.filter { $0.matchesQuery(searchText) }
         let bookmarks = matchingBookmarks.map { bookmark in
             SearchListRow(
                 kind: .bookmark(id: bookmark.id.uuidString),
@@ -285,18 +298,19 @@ class SearchInteractor: NSObject {
         }
 
         cachedStopLookupTask?.cancel()
-        cachedStopSuggestions = []
-        cachedStopSuggestionsQuery = ""
-        cachedStopSuggestionsRegionID = nil
+        // The rows stay up until this lookup replaces them, so the section doesn't
+        // blink on every keystroke. Another region's rows go at once.
+        if cachedStopSuggestionsRegionID != regionID {
+            cachedStopSuggestions = []
+            cachedStopSuggestionsQuery = ""
+            cachedStopSuggestionsRegionID = nil
+        }
 
         let limit = Self.maxCachedStopSuggestions
+        let lookup = cachedStopLookup
         cachedStopLookupTask = Task { [weak self] in
             let matchingStops = await Task.detached(priority: .userInitiated) {
-                stopCache.stops(
-                    codePrefix: searchText,
-                    regionId: regionID,
-                    limit: limit
-                )
+                lookup(stopCache, searchText, regionID, limit)
             }.value
 
             guard !Task.isCancelled, let self else { return }
@@ -353,11 +367,11 @@ class SearchInteractor: NSObject {
 
     // MARK: - Placemarks Section
 
-    // swiftlint:disable:next cyclomatic_complexity function_body_length
+    // swiftlint:disable:next function_body_length
     private func placemarkSearch(searchText: String, mapRect: MKMapRect) {
         guard
             searchText != lastSearchText,
-            searchText.count >= 2
+            searchText.count >= Self.minimumPlaceQueryLength
         else {
             return
         }
@@ -383,15 +397,11 @@ class SearchInteractor: NSObject {
             let searchRequest = MKLocalSearch.Request()
             searchRequest.naturalLanguageQuery = searchText
             // Use the current OBA region's service bounds instead of the visible map area
-            // to constrain search results to the transit agency's coverage area
-            let searchRegion: MKCoordinateRegion
-            if let currentRegion = self.application.currentRegion {
-                searchRegion = MKCoordinateRegion(currentRegion.serviceRect)
-            } else {
-                // Fallback to visible map area if no region is set
-                searchRegion = MKCoordinateRegion(mapRect)
-            }
-            searchRequest.region = searchRegion
+            // to constrain search results to the transit agency's coverage area, falling
+            // back to the visible map area if no valid region bounds are set. Read once,
+            // so the results are filtered below by the same region they were searched in.
+            let currentRegion = self.application.currentRegion
+            searchRequest.region = Self.placemarkSearchRegion(currentRegion: currentRegion, mapRect: mapRect)
             let search = MKLocalSearch(request: searchRequest)
             self.localSearch = search
             search.start { [weak self, weak search] response, error in
@@ -411,14 +421,7 @@ class SearchInteractor: NSObject {
                         return
                     }
 
-                    // Filter results to only include items within the current region's bounds
-                    var filteredItems = response.mapItems
-                    if let currentRegion = self.application.currentRegion {
-                        filteredItems = response.mapItems.filter { mapItem in
-                            guard let location = mapItem.placemark.location else { return false }
-                            return currentRegion.contains(location: location)
-                        }
-                    }
+                    let filteredItems = Self.filterPlacemarks(response.mapItems, in: currentRegion)
 
                     if filteredItems.isEmpty {
                         self.placemarkSearchState = .noResults
@@ -429,6 +432,23 @@ class SearchInteractor: NSObject {
 
                 }
             }
+        }
+    }
+
+    /// Resolves the `MKCoordinateRegion` for a placemark search, preferring valid `currentRegion` bounds
+    /// and falling back to `mapRect` (or world) when the region has empty or invalid bounds.
+    static func placemarkSearchRegion(currentRegion: Region?, mapRect: MKMapRect) -> MKCoordinateRegion {
+        MKCoordinateRegion(LaunchMapCamera.safeSearchRect(for: currentRegion, fallback: mapRect))
+    }
+
+    /// Filters placemark search results to `currentRegion` only when its bounds are valid.
+    static func filterPlacemarks(_ mapItems: [MKMapItem], in currentRegion: Region?) -> [MKMapItem] {
+        guard let currentRegion, LaunchMapCamera.isValidRegion(currentRegion) else {
+            return mapItems
+        }
+        return mapItems.filter { mapItem in
+            guard let location = mapItem.placemark.location else { return false }
+            return currentRegion.contains(location: location)
         }
     }
 

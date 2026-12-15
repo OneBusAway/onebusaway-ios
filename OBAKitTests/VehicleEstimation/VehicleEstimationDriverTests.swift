@@ -45,11 +45,13 @@ final class VehicleEstimationDriverTests {
     private func input(
         tripID: String = "trip",
         vehicleKey: String? = nil,
+        vehicleID: String? = nil,
         fixes: [VehicleFix] = [F.fix(north: 200, at: 0)]
     ) -> VehicleEstimationDriver.Input {
         VehicleEstimationDriver.Input(
             vehicleKey: vehicleKey ?? tripID,
             tripID: tripID,
+            vehicleID: vehicleID,
             shape: F.straightLine().coordinates,
             stopTimes: [F.stop(0, at: 0), F.stop(1000, at: 100)],
             serverTripLength: 1000,
@@ -265,6 +267,62 @@ final class VehicleEstimationDriverTests {
         // The same fix again: not a new vehicle, so no snap, and it has moved on.
         #expect(estimates["bus 1"]?.shouldSnap == false)
         expectClose(estimates["bus 1"]?.distanceAlongShape, 250, within: 0.5)
+    }
+
+    // MARK: - Mid-trip vehicle swap
+
+    @Test func `Switching to a different vehicle with no fix drops the old estimate`() {
+        driver.update(input(vehicleID: "bus A", fixes: [F.fix(north: 200, at: 0, vehicleID: "bus A")]))
+        expectClose(published.last??.distanceAlongShape, 200, within: 0.5)
+
+        device.now += 10
+        driver.update(input(vehicleID: "bus B", fixes: []))
+        #expect(published.last! == nil)
+
+        // Once the new vehicle reports a fix, estimation starts fresh with a snap.
+        device.now += 5
+        driver.update(input(vehicleID: "bus B", fixes: [F.fix(north: 600, at: 15, vehicleID: "bus B")]))
+        expectClose(published.last??.distanceAlongShape, 600, within: 0.5)
+        #expect(published.last??.shouldSnap == true)
+    }
+
+    @Test func `The same vehicle with no fix keeps its estimate`() {
+        driver.update(input(vehicleID: "bus A", fixes: [F.fix(north: 200, at: 0, vehicleID: "bus A")]))
+
+        device.now += 10
+        driver.update(input(vehicleID: "bus A", fixes: []))
+        expectClose(published.last??.distanceAlongShape, 300, within: 0.5)
+    }
+
+    @Test func `A poll without a vehicle ID keeps the track, and a later swap still drops it`() {
+        driver.update(input(vehicleID: "bus A", fixes: [F.fix(north: 200, at: 0, vehicleID: "bus A")]))
+
+        device.now += 5
+        driver.update(input(vehicleID: nil, fixes: []))
+        expectClose(published.last??.distanceAlongShape, 250, within: 0.5)
+
+        device.now += 5
+        driver.update(input(vehicleID: "bus B", fixes: []))
+        #expect(published.last! == nil)
+    }
+
+    @Test func `A stale fix from the previous vehicle does not seed the new vehicle's track`() {
+        driver.update(input(vehicleID: "bus A", fixes: [F.fix(north: 200, at: 0, vehicleID: "bus A")]))
+
+        device.now += 10
+        // Simulates convertible.tripStatus switching to bus B (no fix) while
+        // details?.status still carries bus A's fix.
+        driver.update(input(vehicleID: "bus B", fixes: [F.fix(north: 200, at: 0, vehicleID: "bus A")]))
+        #expect(published.last! == nil)
+    }
+
+    @Test func `A track whose first poll omitted vehicleID learns it from the fix and drops on swap`() {
+        driver.update(input(vehicleID: nil, fixes: [F.fix(north: 200, at: 0, vehicleID: "bus A")]))
+        expectClose(published.last??.distanceAlongShape, 200, within: 0.5)
+
+        device.now += 10
+        driver.update(input(vehicleID: "bus B", fixes: []))
+        #expect(published.last! == nil)
     }
 }
 

@@ -60,11 +60,17 @@ struct SettingsView: View {
             Toggle(OBALoc("settings_controller.map_section.shows_traffic", value: "Shows traffic", comment: "Settings > Map section > Shows traffic"), isOn: $viewModel.mapShowsTraffic)
             Toggle(OBALoc("settings_controller.map_section.shows_heading", value: "Show my current heading", comment: "Settings > Map section > Show my current heading"), isOn: $viewModel.mapShowsHeading)
             Toggle(OBALoc("settings_controller.map_section.shows_points_of_interest", value: "Points of Interest", comment: "Settings > Map section > Show Apple MapKit Points of Interest"), isOn: $viewModel.mapShowsPointsOfInterest)
-            ForEach(viewModel.mapLayers, id: \.id) { layer in
-                Toggle(layer.title, isOn: Binding(
-                    get: { viewModel.mapLayerEnabled[layer.id] ?? false },
+            ForEach(viewModel.mapLayers) { layer in
+                Toggle(isOn: Binding(
+                    get: { layer.isEnabled },
                     set: { viewModel.setMapLayer(layer.id, enabled: $0) }
-                ))
+                )) {
+                    Text(layer.title)
+                    if let reason = layer.unavailableReason {
+                        Text(reason)
+                    }
+                }
+                .disabled(!layer.isTapEnabled)
             }
         }
     }

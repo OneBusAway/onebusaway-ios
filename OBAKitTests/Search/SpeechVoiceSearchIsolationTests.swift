@@ -90,6 +90,19 @@ struct SpeechVoiceSearchIsolationTests {
         #expect(received == .oldDeviceUnavailable)
     }
 
+    /// A reset leaves the engine unusable, so the live engine builds a new one,
+    /// even with no search running.
+    @MainActor
+    @Test func `A media services reset replaces the live audio engine`() async {
+        let center = NotificationCenter()
+        let engine = LiveAudioCaptureEngine(notificationCenter: center)
+        let original = engine.configurationChangeObject
+
+        center.post(name: AVAudioSession.mediaServicesWereResetNotification, object: AVAudioSession.sharedInstance())
+
+        await poll(until: { engine.configurationChangeObject !== original })
+    }
+
     // MARK: - Mock Audio Engine & Session Guard Tests
 
     @MainActor

@@ -55,6 +55,7 @@ class MapFloatingPanelController: VisualEffectViewController,
     var userLocation: CLLocation? { application.locationService.currentLocation }
 
     private var resetFudgeFactorWorkItem: DispatchWorkItem?
+    private var searchTask: Task<Void, Never>?
 
     // Search
     private var searchListViewController: UIHostingController<SearchListView>!
@@ -79,6 +80,7 @@ class MapFloatingPanelController: VisualEffectViewController,
     // isolated: the body touches main-actor state (delegate lists).
     isolated deinit {
         resetFudgeFactorWorkItem?.cancel()
+        searchTask?.cancel()
         mapRegionManager.removeDelegate(self)
         application.regionsService.removeDelegate(self)
         application.alertsStore.removeDelegate(self)
@@ -287,7 +289,9 @@ class MapFloatingPanelController: VisualEffectViewController,
         searchBar.resignFirstResponder()
         mapPanelDelegate?.mapPanelController(self, moveTo: .half, animated: true)
 
-        Task {
+        searchTask?.cancel()
+        searchTask = Task { [weak application = self.application] in
+            guard let application else { return }
             await application.searchManager.search(request: request)
         }
     }
@@ -337,6 +341,8 @@ class MapFloatingPanelController: VisualEffectViewController,
     /// `searchBar.resignFirstResponder()` in `performSearch`) intentionally stays
     /// in search mode until an explicit exit (`exitSearchMode()`).
     public func exitSearchMode() {
+        searchTask?.cancel()
+        searchTask = nil
         searchBar.text = nil
         searchBar.resignFirstResponder()
         searchBar.showsCancelButton = false
@@ -383,7 +389,7 @@ private extension MapFloatingPanelController {
     }
 
     func bindPanelDetent() {
-        // EC11: map PanelDetent to FloatingPanel state so UIKit and future SwiftUI share the same source of truth.
+        // Map PanelDetent to FloatingPanel state here, so the view model stays free of FloatingPanel.
         viewModel.$requestedPanelDetent
             .dropFirst()
             // Re-publishing the same detent shouldn't re-trigger a `move(to:)` animation.

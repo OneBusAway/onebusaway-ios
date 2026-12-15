@@ -136,7 +136,7 @@ public struct RegionPickerView<Provider: RegionProvider>: View, OnboardingView {
                     RegionPickerMap(
                         mapRect: Binding(
                             get: {
-                                selectedRegion?.serviceRect
+                                LaunchMapCamera.validServiceRect(for: selectedRegion)
                             }, set: { _ in }), mapHeight: 200,
                         isMapExpanded: false
                     )

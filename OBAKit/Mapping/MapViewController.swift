@@ -240,6 +240,11 @@ class MapViewController: UIViewController,
         updateVoiceover()
         showMapLayersTipIfNeeded()
         showExternallyRequestedContent()
+
+        if armsFeedbackPromptOnReturn {
+            armsFeedbackPromptOnReturn = false
+            scheduleFeedbackPrompt()
+        }
         Task { @MainActor [weak viewModel] in await viewModel?.checkForSurveyPrompt() }
     }
 
@@ -253,6 +258,12 @@ class MapViewController: UIViewController,
         // A rider who dismisses a stop sheet and immediately switches tabs shouldn't be
         // chased by an alert from a screen they've left.
         cancelScheduledFeedbackPrompt()
+
+        // A launch route still loading would be drawn behind wherever the rider
+        // went. One not claimed yet, still waiting for a region, can show later.
+        if application.launchRouteGate.isClaimed {
+            application.launchRouteGate.suppress()
+        }
 
         mapLayersTipPresenter.stop()
     }
@@ -408,24 +419,19 @@ class MapViewController: UIViewController,
 
     @objc func didTapMapStatus(_ sender: Any) {
         guard isLoadedAndOnScreen else { return }
-        let mapStatusViewState = mapStatusView.state(for: application.locationService)
-
-        // Where iOS can still prompt, raise the system prompt directly. A custom
-        // alert in front of it with a way out is what App Review rejects under
-        // guideline 5.1.1(iv); the rider declines in the system prompt instead.
-        switch mapStatusViewState {
-        case .notDetermined:
+        // See `MapStatusTapAction` for the App Review rule this follows.
+        switch MapStatusTapAction(mapStatusView.state(for: application.locationService)) {
+        case .requestAuthorization:
             application.locationService.requestInUseAuthorization()
-        case .impreciseLocation:
+        case .requestFullAccuracy:
             application.locationService.requestTemporaryFullAccuracyAuthorization(withPurposeKey: MapStatusView.fullAccuracyPurposeKey)
-        case .locationServicesOff:
-            // iOS won't prompt again: offer Settings.
+        case .offerSettings:
             let alert = MapStatusView.locationServicesOffAlert { [weak self] in
                 guard let self, let url = URL(string: UIApplication.openSettingsURLString) else { return }
                 self.application.open(url, options: [:], completionHandler: nil)
             }
             topmostPresentedController.present(alert, animated: true)
-        case .locationServicesUnavailable, .locationServicesOn:
+        case .nothing:
             break
         }
     }
@@ -714,6 +720,11 @@ class MapViewController: UIViewController,
         UIAccessibility.isVoiceOverRunning
     }
 
+    /// Set while a pushed stop page covers the map. Coming back from it is a
+    /// stopping point, as closing the stop sheet is, so it arms the feedback
+    /// prompt too.
+    private var armsFeedbackPromptOnReturn = false
+
     /// Clears the map of what the sheet path would have replaced, because a full-screen push
     /// covers it just as thoroughly.
     ///
@@ -725,9 +736,10 @@ class MapViewController: UIViewController,
     /// opens then pushes over it.
     ///
     /// Deselecting for the same reason: leaving the tapped pin selected only strands a highlight
-    /// for the rider to find on the way back.
-    private func prepareMapForPushedStopPage(deselecting annotation: MKAnnotation?) {
+    /// for the rider to find on the way back. Internal for tests.
+    func prepareMapForPushedStopPage(deselecting annotation: MKAnnotation?) {
         dismissStopSheetForReplacement()
+        armsFeedbackPromptOnReturn = true
 
         guard let annotation else { return }
         mapRegionManager.mapView.deselectAnnotation(annotation, animated: false)
@@ -936,8 +948,8 @@ class MapViewController: UIViewController,
     // MARK: - Feedback Prompt
 
     /// The pending delayed presentation, held so it can be cancelled when the map fills
-    /// the space the dismissed sheet left behind.
-    private var feedbackPromptWorkItem: DispatchWorkItem?
+    /// the space the dismissed sheet left behind. Readable for tests.
+    private(set) var feedbackPromptWorkItem: DispatchWorkItem?
 
     /// Arms the feedback prompt a beat after a stop sheet leaves the screen.
     ///
@@ -983,8 +995,8 @@ class MapViewController: UIViewController,
     /// `presentIfEligible`'s own `presentedViewController == nil` check can't see any of this:
     /// the stop sheet and the semi-modal panels are FloatingPanel *children* of this controller,
     /// not modal presentations. The spec's rule that the prompt never appears on the stop screen
-    /// depends entirely on the first three clauses here.
-    private var mapIsAtANaturalStoppingPoint: Bool {
+    /// depends entirely on the first three clauses here. Internal for tests.
+    var mapIsAtANaturalStoppingPoint: Bool {
         !stopSheet.isPresenting
             && semiModalPanel == nil
             && semiModalMapItemController == nil
@@ -1306,6 +1318,11 @@ class MapViewController: UIViewController,
     var loadingIndicatorTimer: Timer?
 
     public func mapRegionManagerDataLoadingStarted(_ manager: MapRegionManager) {
+        // Overlapping loads would otherwise orphan an earlier timer, which
+        // could show the spinner after all loads have finished.
+        loadingIndicatorTimer?.invalidate()
+        loadingIndicatorTimer = nil
+
         // If loading takes more than a second, show the activity indicator.
         loadingIndicatorTimer = Timer.scheduledMainActorTimer(withTimeInterval: 1, repeats: false) { [weak self] in
             guard let self = self else { return }
@@ -1336,7 +1353,13 @@ class MapViewController: UIViewController,
     /// camera must not be yanked to the device by the next GPS fix.
     var initialMapChangeMade = false
 
-    private var promptUserOnRegionMismatch = true
+    private(set) var promptUserOnRegionMismatch = true
+
+    /// Whether `applyLaunchCamera` has had a usable fix. Only the first fix is a
+    /// launch: a rider who opened the map in the region and later walks out of
+    /// it isn't asked to change region mid-session, whether the next look comes
+    /// from a location update or from the map reappearing.
+    private var hasAppliedLaunchFix = false
 
     private static let programmaticRadiusInMeters = 200.0
 
@@ -1352,7 +1375,11 @@ class MapViewController: UIViewController,
     /// to call `programmaticallyUpdateVisibleMapRegion` unconditionally, which
     /// is why a Taipei GPS with Puget Sound selected opened on Taipei (#615).
     private func applyLaunchCamera(userLocation: CLLocation?) {
-        guard let currentRegion = application.regionsService.currentRegion else { return }
+        guard !hasAppliedLaunchFix,
+              let currentRegion = application.regionsService.currentRegion else { return }
+        if LaunchMapCamera.isValidLocation(userLocation) {
+            hasAppliedLaunchFix = true
+        }
 
         switch LaunchMapCamera.target(
             selectedRegion: currentRegion,
@@ -1556,8 +1583,9 @@ extension MapViewController {
         else { return nil }
 
         let previewController = { () -> UIViewController in
-            // Built for the sheet, because that's where committing the peek lands it. The
-            // toolbar stays suppressed until `exitPreviewMode()`, so the glance itself is bare.
+            // Built for the sheet, because that's where committing the peek lands it unless
+            // VoiceOver is on. The toolbar stays suppressed until `exitPreviewMode()`, so the
+            // glance itself is bare.
             let stopController = self.application.viewRouter.makeStopController(stop: stop, showToolbarOnBottom: true)
             (stopController as? Previewable)?.enterPreviewMode()
             return stopController
@@ -1570,14 +1598,20 @@ extension MapViewController {
         guard let viewController = animator.previewViewController else { return }
 
         animator.addCompletion {
-            if let previewable = viewController as? Previewable {
-                previewable.exitPreviewMode()
-            }
-
             // The preview controller was built by `makeStopController`, so it lands in the same
             // sheet a tap would produce — peek-and-pop and tap shouldn't disagree about what
-            // opening a stop looks like.
+            // opening a stop looks like. With VoiceOver on, a tap pushes the stop page
+            // instead, and the preview was built for the sheet, so `show(stop:)` builds the
+            // pushed one.
             let annotation = (interaction.view as? MKAnnotationView)?.annotation
+            if self.prefersPushedStopPage, let stop = annotation as? Stop {
+                // The preview is discarded, so it stays in preview mode: leaving it
+                // would donate `OpenStopIntent` once its stop loads, on top of the
+                // pushed page's own donation.
+                self.show(stop: stop, deselecting: annotation)
+                return
+            }
+            (viewController as? Previewable)?.exitPreviewMode()
             self.present(stopController: viewController, deselecting: annotation)
         }
     }

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Prints the UDID of the first available iPhone simulator on the newest
-# installed iOS runtime, for use in an xcodebuild `-destination`.
+# installed iOS runtime, for use in an xcodebuild `-destination`. A booted
+# iPhone on that runtime wins over the first-listed one.
 #
 # Usage:
 #   SIMULATOR_UDID=$(scripts/resolve_simulator_udid)

@@ -43,7 +43,7 @@ public final class WatchRegionCoordinator: NSObject, RegionsServiceDelegate {
 
         if let syncedRegion = bookmarkStore.syncedRegion, syncedRegion.isCustom == true {
             do {
-                try regionsService.registerCustomRegionIfNeeded(syncedRegion)
+                try regionsService.saveCustomRegion(syncedRegion)
             } catch {
                 Logger.error("WatchRegionCoordinator: Failed to register synced custom region: \(error)")
             }
@@ -96,7 +96,7 @@ public final class WatchRegionCoordinator: NSObject, RegionsServiceDelegate {
 
         if region.isCustom == true {
             do {
-                try regionsService.registerCustomRegionIfNeeded(region)
+                try regionsService.saveCustomRegion(region)
             } catch {
                 Logger.error("WatchRegionCoordinator: Failed to register custom region during sync: \(error)")
                 return false

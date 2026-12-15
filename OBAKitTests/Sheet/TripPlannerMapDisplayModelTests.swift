@@ -148,6 +148,44 @@ struct TripPlannerMapDisplayModelTests {
         #expect(model.annotations.map(\.identifier) == ["destination"])
     }
 
+    // MARK: - Card size
+
+    @Test("An annotation's card is measured when it is added, badge and all")
+    func cardSizeIsMeasuredOnAdd() throws {
+        let model = makeModel()
+        model.addAnnotation(
+            coordinate: seattle,
+            title: "Westlake",
+            subtitle: "Board the 40",
+            identifier: "station_from_0",
+            type: .origin,
+            routeName: "40",
+            routeBackgroundColor: .systemBlue,
+            routeTextColor: .white
+        )
+
+        let annotation = try #require(model.annotations.first)
+        #expect(annotation.cardSize == TripPlannerCardMetrics.size(title: "Westlake", subtitle: "Board the 40", routeName: "40"))
+    }
+
+    @Test("A route badge without both colors isn't drawn, so isn't measured")
+    func cardSizeLeavesOutAnUndrawnBadge() throws {
+        let model = makeModel()
+        model.addAnnotation(
+            coordinate: seattle,
+            title: "Westlake",
+            subtitle: nil,
+            identifier: "station_from_0",
+            type: .origin,
+            routeName: "40",
+            routeBackgroundColor: .systemBlue,
+            routeTextColor: nil
+        )
+
+        let annotation = try #require(model.annotations.first)
+        #expect(annotation.cardSize == TripPlannerCardMetrics.size(title: "Westlake", subtitle: nil, routeName: nil))
+    }
+
     @Test("clearAllRoutes leaves annotations alone, and vice versa")
     func clearAllIsScopedToItsCollection() {
         let model = makeModel()

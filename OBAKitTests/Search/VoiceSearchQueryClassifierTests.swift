@@ -62,6 +62,23 @@ struct VoiceSearchQueryClassifierTests {
         #expect(request.query == "4351")
     }
 
+    /// Typed search offers a vehicle search only where the region has one.
+    @Test
+    func `Vehicle cue is no cue where vehicle search isn't available`() {
+        let request = VoiceSearchQueryClassifier.request(from: "vehicle 4351", allowsVehicleSearch: false)
+
+        #expect(request.searchType == .address)
+        #expect(request.query == "vehicle 4351")
+    }
+
+    @Test
+    func `A spoken route still searches routes where vehicle search isn't available`() {
+        let request = VoiceSearchQueryClassifier.request(from: "route 40", allowsVehicleSearch: false)
+
+        #expect(request.searchType == .route)
+        #expect(request.query == "40")
+    }
+
     @Test
     func `Plain place names default to address search`() {
         let request = VoiceSearchQueryClassifier.request(from: "Pike Place Market")

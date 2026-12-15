@@ -122,6 +122,10 @@ final class TripFocusMapLayer: NSObject, MapLayer {
     func begin(focus: TripMapFocus) {
         reset()
         self.focus = focus
+        // Read before the first render: a focus already estimating when it is
+        // shown places its vehicle at the current estimate, and
+        // `$vehicleEstimate` drops its initial replay.
+        estimate = focus.vehicleEstimate
 
         focus.$content
             .sink { [weak self] content in self?.render(content) }
@@ -232,7 +236,7 @@ final class TripFocusMapLayer: NSObject, MapLayer {
     }
 
     private func drawVehicle(_ content: TripMapFocus.Content) {
-        guard let status = content.vehicle, let coord = content.vehicleCoordinate else {
+        guard let status = content.vehicle, let coord = content.vehicleCoordinate(estimate: estimate) else {
             removeVehicle()
             return
         }
@@ -245,7 +249,7 @@ final class TripFocusMapLayer: NSObject, MapLayer {
             existing.tripStatus = status
             existing.coordinate = from
             // An estimate moves the marker itself; the reported fix is older.
-            if estimate == nil {
+            if estimate == nil || estimate?.coordinate.isNullIsland == true {
                 VehicleCoordinateUpdate.apply(from: from, to: coord, on: existing)
             }
             if let view = mapView.view(for: existing) as? PulsingVehicleAnnotationView {
@@ -258,7 +262,7 @@ final class TripFocusMapLayer: NSObject, MapLayer {
 
         removeVehicle()
         let annotation = VehicleAnnotation(tripStatus: status)
-        if let estimate { annotation.coordinate = estimate.coordinate }
+        annotation.coordinate = coord
         vehicleAnnotation = annotation
         mapView.addAnnotation(annotation)
     }
@@ -270,7 +274,7 @@ final class TripFocusMapLayer: NSObject, MapLayer {
 
         if let vehicleAnnotation {
             let view = mapView.view(for: vehicleAnnotation) as? PulsingVehicleAnnotationView
-            if let estimate {
+            if let estimate, !estimate.coordinate.isNullIsland {
                 VehicleCoordinateUpdate.follow(
                     vehicleAnnotation, to: estimate.coordinate, snap: estimate.shouldSnap,
                     duration: VehicleEstimationDriver.glideDuration(for: estimate), in: mapView
@@ -280,7 +284,11 @@ final class TripFocusMapLayer: NSObject, MapLayer {
                 VehicleCoordinateUpdate.apply(from: vehicleAnnotation.coordinate, to: coordinate, on: vehicleAnnotation)
                 if let status = content.vehicle { view?.applyTripStatus(status) }
                 view?.applyEstimate(nil)
+            } else {
+                removeVehicle()
             }
+        } else if let content = focus?.content, content.vehicleCoordinate(estimate: estimate) != nil {
+            drawVehicle(content)
         }
 
         if (estimate != nil) != wasEstimating { drawReportedPositions(focus?.content) }
@@ -331,10 +339,10 @@ final class TripFocusMapLayer: NSObject, MapLayer {
     /// Unset, the framing respects the safe area and nothing else.
     var cameraInsets: (() -> UIEdgeInsets)?
 
-    /// See `TripMapFocus.Content.framingRect(split:userLocation:)` for what is framed.
+    /// See `TripMapFocus.Content.framingRect(split:userLocation:estimate:)` for what is framed.
     private func frameCameraIfNeeded(_ content: TripMapFocus.Content, split: TripShapeSplit.Result) {
         guard framedTripID != content.tripID,
-              let rect = content.framingRect(split: split, userLocation: userCoordinate) else { return }
+              let rect = content.framingRect(split: split, userLocation: userCoordinate, estimate: estimate) else { return }
 
         framedTripID = content.tripID
         mapView.setVisibleMapRect(rect, edgePadding: framingInsets(), animated: true)
@@ -429,6 +437,7 @@ final class TripFocusMapLayer: NSObject, MapLayer {
             for: annotation
         ) as? PulsingVehicleAnnotationView
         view?.realTimeAnnotationColor = focus?.content?.routeColor ?? tintColor
+        view?.applyEstimate(estimate)
         return view
     }
 

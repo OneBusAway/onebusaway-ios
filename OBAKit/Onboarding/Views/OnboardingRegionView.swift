@@ -19,6 +19,11 @@ struct OnboardingRegionView<Provider: RegionProvider>: View {
 
     @State private var selectedRegion: Region?
     @State private var error: Error?
+    /// The regions refresh's failure, kept apart from `error` so its alert can
+    /// offer Retry. The bundled regions still list, but they may be out of date.
+    @State private var refreshError: Error?
+    /// Bumped by Retry to run the refresh `.task` again.
+    @State private var refreshAttempt = 0
     @State private var isSettingRegion = false
 
     /// The region the card shows and how the app arrived at it.
@@ -108,23 +113,32 @@ struct OnboardingRegionView<Provider: RegionProvider>: View {
                 .padding(.top, 20)
             }
         }
-        .task {
+        .task(id: refreshAttempt) {
             do {
                 try await regionProvider.refreshRegions()
             } catch {
                 Logger.error("Onboarding region refresh failed: \(error)")
-                self.error = error
+                refreshError = error
             }
         }
         .disabled(isSettingRegion)
         .errorAlert(error: $error)
+        .alert(
+            isPresented: Binding(get: { refreshError != nil }, set: { if !$0 { refreshError = nil } }),
+            error: LocalizedAlertError(error: refreshError)
+        ) { _ in
+            Button(Strings.retry) { refreshAttempt += 1 }
+            Button(Strings.cancel, role: .cancel) {}
+        } message: { error in
+            Text(error.recoverySuggestion ?? "")
+        }
     }
 
     private func selectedCard(for selection: OnboardingRegionSelection) -> some View {
         VStack(spacing: 0) {
             // Live map preview, preferred over MKMapSnapshotter because snapshots
             // don't adapt to dark mode.
-            RegionPickerMap(mapRect: .constant(selection.region.serviceRect), mapHeight: 108)
+            RegionPickerMap(mapRect: .constant(LaunchMapCamera.validServiceRect(for: selection.region)), mapHeight: 108)
                 .allowsHitTesting(false)
                 .frame(height: 108)
                 .clipped()

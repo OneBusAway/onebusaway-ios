@@ -39,6 +39,18 @@ struct StopArrivalsView: View {
                     model.startPolling()
                 }
             }
+            .onChange(of: host.currentRegion) { _, _ in
+                // Unlike RouteDirectionView, StopArrivalsView keeps its poll
+                // alive across non-active scene phases (pausing via
+                // setScenePhase(_:)). On wrist-down `.inactive` or while
+                // backgrounded, a region payload arriving from the phone must
+                // still restart the poll so the new region's provider is picked
+                // up; `startPolling()` replays `currentPhase` so a backgrounded
+                // restart stays paused until foregrounding (#2374).
+                guard isVisible else { return }
+                model.stopPolling()
+                model.startPolling()
+            }
     }
 
     @ViewBuilder

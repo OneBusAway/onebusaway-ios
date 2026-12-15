@@ -20,14 +20,12 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
     }
 
     // MARK: Snapshot
+    /// Also draws the widget gallery's preview. WidgetKit wants that fast, so the
+    /// gallery gets the rider's own bookmarks from local data, with no fetch.
     func snapshot(for configuration: ConfigurationAppIntent, in context: Context) async -> BookmarkEntry {
-        // The widget gallery asks for a snapshot to draw a preview. It wants it
-        // fast and it is not the user's data, so don't spend a fetch on it.
-        guard !context.isPreview else {
-            return BookmarkEntry(date: .now, bookmarks: [])
-        }
-
-        let content = await dataProvider.load(for: context.family)
+        let content = context.isPreview
+            ? dataProvider.localContent(for: context.family)
+            : await dataProvider.load(for: context.family)
         return BookmarkEntry(
             date: .now,
             bookmarks: content.bookmarks,

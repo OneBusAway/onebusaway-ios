@@ -98,7 +98,7 @@ The watch app's screens and host, for watchOS.
 OBAKit defines two Siri and Shortcuts actions: **Track Bookmark**, which starts a Live Activity for a bookmarked trip, and **Next Departures**, which answers "when is my next bus?". Apple's tools put three requirements on where their pieces live, and each one fails silently: the app builds, launches and passes its tests, and the actions simply never appear in Siri or the Shortcuts app.
 
 1. **The App Shortcuts provider must be in your app target.** Xcode drops an `AppShortcutsProvider` compiled into a Swift package. Ours is `Apps/Shared/CommonClient/OBAAppShortcuts.swift`.
-2. **Your app must hand the provider to OBAKit**, so OBAKit can keep the list of bookmarks that Siri offers up to date. In your `AppDelegate`, after creating the `AppConfig`:
+2. **Your app must hand the provider to OBAKit**, so OBAKit can keep the list of bookmarks that Siri offers up to date. `BaseAppDelegate`, in `Apps/Shared/CommonClient`, does this when it builds the `AppConfig`, so an `AppDelegate` that subclasses it needs nothing more. Declare the subclass's initializer `@objc init()`: `UIApplicationMain` creates the delegate with Objective-C's `-init`, and without `@objc` the app stops at launch on an unimplemented initializer. An `AppDelegate` that doesn't subclass it sets the provider itself, after creating the `AppConfig`:
 
    ```swift
    appConfig.appShortcutsProvider = OBAAppShortcuts.self

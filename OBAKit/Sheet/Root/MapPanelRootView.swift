@@ -61,6 +61,11 @@ func paddedMapRect(
 /// Computes detent-aware bottom safe-area padding for `MapPanelRootView`'s Map,
 /// ensuring map annotations, user location, and camera viewports remain visible above
 /// the currently active sheet without slipping underneath.
+///
+/// That holds for the sheet's height when something is framed. Once the camera
+/// has settled, a sheet that grows later keeps the map still
+/// (`MapPanelCameraCompensation`) rather than refitting it, so an earlier
+/// framing can end up partly under the sheet.
 struct MapPanelBottomPadding {
     /// Minimum height (in points) of visible map retained at the top of the screen
     /// when the sheet is expanded to `.large` or `largeDetent`, avoiding viewport collapse.
@@ -178,7 +183,9 @@ struct MapPanelRootView: View {
     @ObservedObject private var tripFocusDisplay: TripFocusMapDisplayModel
     @ObservedObject private var stopFocusDisplay: StopFocusMapDisplayModel
     @ObservedObject private var probeController: OnDemandProbeController
-    private let tripPlanEmptyFallback: TripPlanEmptyFallback
+    /// In `@State` so a rebuilt view keeps the instance the planner's `onChange`
+    /// started, rather than handing it a fresh one that never ran.
+    @State private var tripPlanEmptyFallback: TripPlanEmptyFallback
 
     /// Presentation state only. The popup reads its data from
     /// `mapViewModel.weatherDisplay` so a refresh that finishes while the card
@@ -252,6 +259,10 @@ struct MapPanelRootView: View {
 
     // Location-permission alert presentation state. Owned by the root.
     @State private var isLocationOffAlertPresented = false
+
+    /// Bumped when agency alerts load. The pins read their alerts from
+    /// `MapRegionManager`, which SwiftUI doesn't observe; see `hasAlert(_:)`.
+    @State private var stopAlertsGeneration = 0
 
     // Live sheet height, clamped to `[0, halfScreenHeight]`. Seeded to the
     // collapsed detent so overlays render at their resting position on the
@@ -369,11 +380,11 @@ struct MapPanelRootView: View {
         self.factory = factory
         self.viewportRecorder = MapViewportRecorder(application: application)
         _headingObserver = State(initialValue: MapPanelHeadingObserver(locationService: application.locationService))
-        self.tripPlanEmptyFallback = MapPanelOnDemandPlanner.makeFallback(
+        _tripPlanEmptyFallback = State(initialValue: MapPanelOnDemandPlanner.makeFallback(
             probeController: probeController,
             notificationCenter: application.notificationCenter,
             coordinator: coordinator
-        )
+        ))
         _prompts = StateObject(wrappedValue: MapPanelPrompts(
             application: application,
             mapViewModel: mapViewModel,
@@ -383,7 +394,7 @@ struct MapPanelRootView: View {
         // Frame the selected region unless GPS is already inside it.
         // `.userLocation` follows the device, which is what opened Taipei
         // over Puget Sound (#615).
-        let fallback: MapCameraPosition = application.currentRegion.map { .rect($0.serviceRect) } ?? .automatic
+        let fallback: MapCameraPosition = LaunchMapCamera.validServiceRect(for: application.currentRegion).map { .rect($0) } ?? .automatic
         let initialPosition: MapCameraPosition
         if let selected = application.currentRegion {
             switch LaunchMapCamera.target(
@@ -558,9 +569,7 @@ struct MapPanelRootView: View {
         // Stops arrive after the camera settles, and selection and text size
         // change without it moving: lay labels out again for each.
         .modifier(StopLabelLayoutTriggers(inputs: .init(
-            stopIDs: stopsObserver.renderStops.map(\.id),
-            routeLabels: stopsObserver.renderStops.map(\.routeLabel),
-            bookmarkIDs: stopsObserver.bookmarks.map(\.stop.id),
+            stopsVersion: stopsObserver.renderVersion,
             tripAnnotationIDs: tripPlannerDisplay.annotations.map(\.id),
             selection: mapSelection,
             showsLabels: showStopLabels,
@@ -584,6 +593,9 @@ struct MapPanelRootView: View {
             guard let visibleMapRectHeight else { return }
             updateRentalZoomHint(visibleMapRectHeight: visibleMapRectHeight)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .mapStopAlertsDidChange, object: application.mapRegionManager)) { _ in
+            stopAlertsGeneration &+= 1
+        }
         .onChange(of: mismatchCamera.applyLaunch) { _, flag in
             guard flag else { return }
             mismatchCamera.applyLaunch = false
@@ -593,9 +605,10 @@ struct MapPanelRootView: View {
         .onChange(of: mismatchCamera.showSelectedServiceRect) { _, flag in
             guard flag else { return }
             mismatchCamera.showSelectedServiceRect = false
-            guard let selected = application.currentRegion else { return }
-            cameraPosition = .rect(selected.serviceRect)
-            viewportRecorder.record(selected.serviceRect)
+            guard let selected = application.currentRegion,
+                  let serviceRect = LaunchMapCamera.validServiceRect(for: selected) else { return }
+            cameraPosition = .rect(serviceRect)
+            viewportRecorder.record(serviceRect)
         }
         .onChange(of: mapSelection) {
             guard let selection = mapSelection else { return }
@@ -635,7 +648,7 @@ struct MapPanelRootView: View {
         // rather than clearing from the owning sheet's `onDisappear` — keeps the
         // drawing alive across the content teardowns the sheet system performs
         // without dismissing anything, and still clears on a real exit, including
-        // the drag-down the OS routes through `truncateStacked`.
+        // the drag-down the OS routes through `dismissStackedLayer`.
         .onChange(of: coordinator.stackedRoutes) { _, _ in
             searchDisplay.clearIfOwnerAbsent(from: coordinator.allRoutes)
             // Clear the trip planner when `.tripPlanner` is no longer on the stack.
@@ -847,6 +860,13 @@ struct MapPanelRootView: View {
         case routes(MapRouteLabel?)
     }
 
+    /// Whether `stop` has an alert. Reads `stopAlertsGeneration`, so the pins
+    /// are drawn again when alerts load after them.
+    private func hasAlert(_ stop: Stop) -> Bool {
+        _ = stopAlertsGeneration
+        return application.mapRegionManager.hasAlert(for: stop)
+    }
+
     /// A stop pin with an optional label. The empty `Annotation` title
     /// suppresses MapKit's callout; VoiceOver reads `accessibilityLabel` on the
     /// icon, which already includes the stop's full route list, so the visible
@@ -858,6 +878,8 @@ struct MapPanelRootView: View {
         label: StopPinLabel,
         accessibilityLabel: String
     ) -> some MapContent {
+        // Out here, where the map's body reads it, so an alert update redraws the pin.
+        let alertState = StopAnnotationView.alertState(hasAlert: hasAlert(stop))
         Annotation("", coordinate: stop.coordinate) {
             let pin = Image(uiImage: application.stopIconFactory.buildSquircleIcon(
                 for: stop,
@@ -883,6 +905,8 @@ struct MapPanelRootView: View {
             // `accessibilityHidden` didn't keep their text out of VoiceOver.
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibilityLabel)
+            // "Service alert", as the UIKit pin says.
+            .accessibilityValue(Text(alertState ?? ""))
             // Selecting the pin opens the stop, as the rental markers say.
             .accessibilityAddTraits(.isButton)
             .accessibilityHint(StopAnnotationView.accessibilityHint)
@@ -1034,7 +1058,7 @@ struct MapPanelRootView: View {
         // stay off them as they stay off pins (#1753).
         let tripCards: [CGRect] = tripPlannerDisplay.annotations.compactMap { annotation in
             guard let point = proxy.convert(annotation.coordinate, to: .local) else { return nil }
-            return TripPlannerCardMetrics.rect(size: TripPlannerCardMetrics.size(for: annotation), at: point)
+            return TripPlannerCardMetrics.rect(size: annotation.cardSize, at: point)
         }
 
         let placements = MapStopLabelLayout().layout(
@@ -1148,17 +1172,11 @@ struct MapPanelRootView: View {
         }
     }
 
-    /// The sheet everything else sits under: the top stacked sheet, or the base
-    /// sheet's current route when nothing is stacked.
-    private var topmostRoute: AppSheetRoute {
-        coordinator.stackedRoutes.last ?? coordinator.currentRoute
-    }
-
     /// `binding` on the topmost sheet, and a constant `false` on every other
     /// layer, so a presentation shared by all layers has exactly one host and
-    /// that host can present.
-    private func topmostBinding(_ binding: Binding<Bool>, for route: AppSheetRoute) -> Binding<Bool> {
-        route == topmostRoute ? binding : .constant(false)
+    /// that host can present. See `TopmostSheetLayerReader`.
+    private func topmostBinding(_ binding: Binding<Bool>, isTopmost: Bool) -> Binding<Bool> {
+        isTopmost ? binding : .constant(false)
     }
 
     /// Extracted from the `.floatingSheet` closure to keep `body` under Swift's
@@ -1167,6 +1185,13 @@ struct MapPanelRootView: View {
     /// `.onChange(of: selectedStopID)` were added.
     @ViewBuilder
     private func buildSheetContent(for route: AppSheetRoute) -> some View {
+        TopmostSheetLayerReader { isTopmost in
+            layerContent(for: route, isTopmost: isTopmost)
+        }
+    }
+
+    @ViewBuilder
+    private func layerContent(for route: AppSheetRoute, isTopmost: Bool) -> some View {
         factory.view(for: route)
             // Settings writes display preferences (compact mode, reduced colors)
             // to the app's defaults suite; without this, sheet content reading
@@ -1180,7 +1205,7 @@ struct MapPanelRootView: View {
             // the same cover at once; and a layer with a sheet over it can't
             // present at all, so the alert, bound to the base layer, silently
             // failed whenever a stop or other stacked sheet was open.
-            .fullScreenCover(isPresented: topmostBinding($isWeatherPopupPresented, for: route)) {
+            .fullScreenCover(isPresented: topmostBinding($isWeatherPopupPresented, isTopmost: isTopmost)) {
                 WeatherDetailPopup(
                     display: mapViewModel.weatherDisplay,
                     isPresented: $isWeatherPopupPresented
@@ -1188,7 +1213,7 @@ struct MapPanelRootView: View {
                 .presentationBackground(.clear)
             }
             .mapPermissionAlert(
-                isPresented: topmostBinding($isLocationOffAlertPresented, for: route),
+                isPresented: topmostBinding($isLocationOffAlertPresented, isTopmost: isTopmost),
                 onOpenSettings: openSettings
             )
             .onGeometryChange(for: CGFloat.self) { [halfScreenHeight] proxy in
@@ -1240,23 +1265,19 @@ extension MapPanelRootView {
 
     // MARK: - Permission Tap
 
-    /// Where iOS can still prompt (`.notDetermined`, `.impreciseLocation`), the
-    /// pill's tap raises the system prompt directly. A custom alert in front of
-    /// it with a way out ("Keep Location Off") is what App Review rejects under
-    /// guideline 5.1.1(iv); the rider declines in the system prompt instead.
-    /// `.locationServicesOff` has no re-prompt path on iOS, so it sets
-    /// `isLocationOffAlertPresented`, and the alert attached inside the floating sheet
-    /// offers Settings. `.hidden` and `.zoomInForStops` are routed elsewhere
-    /// by `MapStatusPill` and never reach this handler.
+    /// Follows `MapStatusTapAction`, which holds the App Review rule. Offering
+    /// Settings sets `isLocationOffAlertPresented`, and the alert attached inside
+    /// the floating sheet offers it. `.hidden` and `.zoomInForStops` are routed
+    /// elsewhere by `MapStatusPill` and never reach this handler.
     private func handlePermissionTap(_ state: MapViewModel.TopPillState) {
-        switch state {
-        case .notDetermined:
+        switch MapStatusTapAction(state) {
+        case .requestAuthorization:
             mapViewModel.requestLocationAuthorization()
-        case .impreciseLocation:
+        case .requestFullAccuracy:
             mapViewModel.requestTemporaryFullAccuracy(purposeKey: MapStatusView.fullAccuracyPurposeKey)
-        case .locationServicesOff:
+        case .offerSettings:
             isLocationOffAlertPresented = true
-        case .hidden, .zoomInForStops, .zoomInForRentals, .locationServicesUnavailable:
+        case .nothing:
             break
         }
     }
@@ -1714,6 +1735,21 @@ private final class RegionMismatchCameraActions: ObservableObject {
     @Published var showSelectedServiceRect = false
 }
 
+// MARK: - Topmost sheet layer
+
+/// Hands a sheet layer's content whether it is the topmost layer, the one no
+/// other sheet covers. Every layer runs the same builder, so its route can't
+/// tell which layer is on top when the same route is stacked twice. The
+/// container sets `isCoveredBySheet` from each layer's place in the pile.
+private struct TopmostSheetLayerReader<Content: View>: View {
+    @Environment(\.isCoveredBySheet) private var isCoveredBySheet
+    @ViewBuilder let content: (_ isTopmost: Bool) -> Content
+
+    var body: some View {
+        content(!isCoveredBySheet)
+    }
+}
+
 // MARK: - Stop label layout triggers
 
 /// Calls `relayout` when anything other than the camera changes where stop
@@ -1721,10 +1757,9 @@ private final class RegionMismatchCameraActions: ObservableObject {
 /// type checker's budget.
 private struct StopLabelLayoutTriggers: ViewModifier {
     struct Inputs: Equatable {
-        let stopIDs: [StopID]
-        /// A stop can keep its ID but gain a route, which widens its pill.
-        let routeLabels: [MapRouteLabel?]
-        let bookmarkIDs: [StopID]
+        /// Moves with the stops, their routes and the bookmarks; see
+        /// `MapStopsObserver.renderVersion`.
+        let stopsVersion: Int
         /// Trip planner cards are obstacles for route pills.
         let tripAnnotationIDs: [String]
         let selection: MapPinSelection?

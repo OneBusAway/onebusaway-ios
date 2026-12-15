@@ -1162,11 +1162,13 @@ final class StopCacheRepositoryTests {
         #expect(results.map(\.name) == ["Stop Three", "Stop One", "Stop Four"])
     }
 
+    /// One ID takes the single-stop lookup and more than one the batch query,
+    /// so this checks both, and asks each region for the other's stop as well.
     @Test func `Batch stop lookup isolates by regionId`() {
         let stopRegion1 = makeStop(id: "stop_common", name: "Region 1 Stop")
         let stopRegion2 = makeStop(id: "stop_common", name: "Region 2 Stop")
-        repository.saveStops([stopRegion1], regionId: 1)
-        repository.saveStops([stopRegion2], regionId: 2)
+        repository.saveStops([stopRegion1, makeStop(id: "stop_region1", name: "Region 1 Only")], regionId: 1)
+        repository.saveStops([stopRegion2, makeStop(id: "stop_region2", name: "Region 2 Only")], regionId: 2)
 
         let region1Results = repository.stops(stopIDs: ["stop_common"], regionId: 1)
         #expect(region1Results.count == 1)
@@ -1177,6 +1179,18 @@ final class StopCacheRepositoryTests {
         #expect(region2Results.count == 1)
         #expect(region2Results.first?.name == "Region 2 Stop")
         #expect(region2Results.first?.regionIdentifier == 2)
+
+        let requestedIDs = ["stop_common", "stop_region1", "stop_region2"]
+
+        let region1Batch = repository.stops(stopIDs: requestedIDs, regionId: 1)
+        #expect(region1Batch.map(\.id) == ["stop_common", "stop_region1"])
+        #expect(region1Batch.map(\.name) == ["Region 1 Stop", "Region 1 Only"])
+        #expect(region1Batch.map(\.regionIdentifier) == [1, 1])
+
+        let region2Batch = repository.stops(stopIDs: requestedIDs, regionId: 2)
+        #expect(region2Batch.map(\.id) == ["stop_common", "stop_region2"])
+        #expect(region2Batch.map(\.name) == ["Region 2 Stop", "Region 2 Only"])
+        #expect(region2Batch.map(\.regionIdentifier) == [2, 2])
     }
 
     @Test func `Batch stop lookup merges main and staged snapshots across multiple stops`() throws {

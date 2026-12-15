@@ -41,6 +41,31 @@ struct MapLayerTile: Identifiable, Equatable {
         if let unavailableReason { return unavailableReason }
         return isEnabled ? Strings.mapLayersStateOn : Strings.mapLayersStateOff
     }
+
+    /// `layer` as `mapRegionManager` has it now. The Map sheet's tiles and the
+    /// switches in Settings are both built here, so they agree on an
+    /// unavailable layer: it says why, and can be switched off but not on.
+    init(layer: MapLayer, mapRegionManager: MapRegionManager) {
+        let reason: String? = {
+            if case .unavailable(let reason) = layer.availability { return reason }
+            return nil
+        }()
+        self.init(
+            id: layer.id,
+            title: layer.title,
+            iconName: layer.iconName,
+            isEnabled: mapRegionManager.isMapLayerEnabled(id: layer.id),
+            unavailableReason: reason,
+            isTapEnabled: mapRegionManager.canToggleMapLayer(id: layer.id)
+        )
+    }
+
+    /// Whether `layer` gets a tile, or a switch in Settings. Unsupported layers
+    /// get neither: a row for something that can never load isn't a feature,
+    /// it's a bug report.
+    static func isShown(_ layer: MapLayer) -> Bool {
+        layer.availability != .unsupported
+    }
 }
 
 /// The Map sheet: basemap styles on top, stackable layer toggles below.
@@ -130,10 +155,9 @@ struct MapLayerTile: Identifiable, Equatable {
 
     // MARK: - Layers
 
-    /// Layers to show for a group. Unsupported layers are hidden entirely —
-    /// a row for something that can never load isn't a feature, it's a bug report.
+    /// Layers to show for a group; see `MapLayerTile.isShown(_:)`.
     func visibleLayers(in group: MapLayerGroup) -> [MapLayer] {
-        mapRegionManager.mapLayers.filter { $0.group == group && $0.availability != .unsupported }
+        mapRegionManager.mapLayers.filter { $0.group == group && MapLayerTile.isShown($0) }
     }
 
     func isEnabled(_ layer: MapLayer) -> Bool {
@@ -146,20 +170,7 @@ struct MapLayerTile: Identifiable, Equatable {
     }
 
     func tiles(in group: MapLayerGroup) -> [MapLayerTile] {
-        visibleLayers(in: group).map { layer in
-            let reason: String? = {
-                if case .unavailable(let reason) = layer.availability { return reason }
-                return nil
-            }()
-            return MapLayerTile(
-                id: layer.id,
-                title: layer.title,
-                iconName: layer.iconName,
-                isEnabled: isEnabled(layer),
-                unavailableReason: reason,
-                isTapEnabled: mapRegionManager.canToggleMapLayer(id: layer.id)
-            )
-        }
+        visibleLayers(in: group).map { MapLayerTile(layer: $0, mapRegionManager: mapRegionManager) }
     }
 
     func toggle(_ tile: MapLayerTile) {

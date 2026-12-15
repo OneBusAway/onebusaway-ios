@@ -321,12 +321,7 @@ public struct OnDemandAvailability: Equatable, Sendable {
         if rule.pickupBookingRuleID != nil, bookingRule == nil { return nil }
 
         func isBookable(_ date: ServiceDate, _ evaluation: BookingEvaluation) -> Bool {
-            guard evaluation.state == .open else { return false }
-            guard bookingRule == nil else { return true }
-            if case .tooLate = evaluator.evaluateEligibility(rule: rule, bookingRule: nil, travelDate: date, now: now) {
-                return false
-            }
-            return true
+            evaluator.isBookable(rule: rule, bookingRule: bookingRule, travelDate: date, evaluation: evaluation, now: now)
         }
 
         if isRunning(rule, on: yesterday, evaluator: evaluator, now: now) {

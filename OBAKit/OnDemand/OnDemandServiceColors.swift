@@ -36,14 +36,16 @@ enum OnDemandServiceColors {
     }
 
     static func resolvedColors(for services: [OnDemandService], brand: UIColor = ThemeColors.shared.brand) -> [String: UIColor] {
-        var used = Set<String>()
+        // Keyed by hex. `toHex()` is nil only outside RGB and greyscale, which
+        // route, brand and palette colours never are.
+        var used = Set<String?>()
         var result: [String: UIColor] = [:]
         var nextFallback = 0
 
         for service in services.sorted(by: { $0.id < $1.id }) {
             var color = baseColor(for: service, brand: brand)
-            if used.contains(color.rgbKey) {
-                while nextFallback < fallbackPalette.count, used.contains(fallbackPalette[nextFallback].rgbKey) {
+            if used.contains(color.toHex()) {
+                while nextFallback < fallbackPalette.count, used.contains(fallbackPalette[nextFallback].toHex()) {
                     nextFallback += 1
                 }
                 if nextFallback < fallbackPalette.count {
@@ -51,7 +53,7 @@ enum OnDemandServiceColors {
                     nextFallback += 1
                 }
             }
-            used.insert(color.rgbKey)
+            used.insert(color.toHex())
             result[service.id] = color
         }
         return result
@@ -64,13 +66,5 @@ enum OnDemandServiceColors {
             return textColor
         }
         return background.badgeTextColor(preferring: nil, minimumRatio: minimumContrastRatio)
-    }
-}
-
-private extension UIColor {
-    var rgbKey: String {
-        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-        getRed(&red, green: &green, blue: &blue, alpha: &alpha)
-        return String(format: "%02X%02X%02X", Int(red * 255), Int(green * 255), Int(blue * 255))
     }
 }

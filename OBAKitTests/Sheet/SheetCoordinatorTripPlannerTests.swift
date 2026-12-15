@@ -161,4 +161,51 @@ final class SheetCoordinatorTripPlannerTests {
         #expect(SheetRouteItem(route: walk).id != SheetRouteItem(route: bike).id)
         #expect(SheetRouteItem(route: bike).id == SheetRouteItem(route: bikeCopy).id)
     }
+
+    @Test func `Trip planner searchRegion falls back cleanly when region bounds are empty`() throws {
+        let emptyRegion = try Fixtures.makeEmptyBoundsRegion()
+        try #require(emptyRegion.serviceRect.isNull)
+
+        let viewport = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321),
+            latitudinalMeters: 2_000,
+            longitudinalMeters: 2_000
+        )
+        let lastRect = MKMapRect(viewport)
+
+        let fromLastRect = TripPlannerSheetView.searchRegion(
+            for: emptyRegion,
+            lastVisibleMapRect: lastRect,
+            visibleRegion: nil
+        )
+        #expect(abs(fromLastRect.center.latitude - 47.6062) < 0.05)
+        #expect(abs(fromLastRect.center.longitude - (-122.3321)) < 0.05)
+        #expect(fromLastRect.span.latitudeDelta > 0 && fromLastRect.span.latitudeDelta < 1.0)
+
+        let fromVisibleRegion = TripPlannerSheetView.searchRegion(
+            for: emptyRegion,
+            lastVisibleMapRect: nil,
+            visibleRegion: viewport
+        )
+        #expect(abs(fromVisibleRegion.center.latitude - 47.6062) < 0.05)
+        #expect(fromVisibleRegion.span.latitudeDelta > 0 && fromVisibleRegion.span.latitudeDelta < 1.0)
+
+        let fromWorldFallback = TripPlannerSheetView.searchRegion(
+            for: emptyRegion,
+            lastVisibleMapRect: .null,
+            visibleRegion: nil
+        )
+        #expect(CLLocationCoordinate2DIsValid(fromWorldFallback.center))
+        #expect(fromWorldFallback.span.latitudeDelta.isFinite && fromWorldFallback.span.latitudeDelta > 0)
+        #expect(fromWorldFallback.span.longitudeDelta.isFinite && fromWorldFallback.span.longitudeDelta > 0)
+
+        let fromBoundedRegion = TripPlannerSheetView.searchRegion(
+            for: Fixtures.pugetSoundRegion,
+            lastVisibleMapRect: lastRect,
+            visibleRegion: nil
+        )
+        let expectedPuget = MKCoordinateRegion(Fixtures.pugetSoundRegion.serviceRect)
+        #expect(abs(fromBoundedRegion.center.latitude - expectedPuget.center.latitude) < 0.001)
+        #expect(abs(fromBoundedRegion.span.latitudeDelta - expectedPuget.span.latitudeDelta) < 0.001)
+    }
 }

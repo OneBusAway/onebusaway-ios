@@ -70,7 +70,7 @@ struct StopDeparturesBuilder {
             isLoading: viewModel.isLoading,
             pastCollapsed: pastCollapsed,
             expandedGroupID: expandedGroupID,
-            highlightedTripID: TransferTripHighlight.tripID(from: viewModel.transferContext),
+            highlightedDepartureID: TransferTripHighlight.departureID(in: content.departures, context: viewModel.transferContext),
             statusProvider: statusProvider,
             alarmLookup: { viewModel.alarm(for: $0) },
             alarmLeadTime: { viewModel.alarmLeadTimeMinutes($0) },

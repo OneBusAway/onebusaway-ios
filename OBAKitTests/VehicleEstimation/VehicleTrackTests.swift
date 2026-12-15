@@ -351,6 +351,26 @@ struct VehicleTrackTests {
         #expect(resumed?.shouldSnap == true)
     }
 
+    /// 2 km out, 10 m across, and 2 km back down a parallel street, run on
+    /// schedule at 5 m/s, with every fix 70 s old when it arrives. The marker
+    /// runs about 350 m ahead of each new fix, farther than
+    /// `maxBackwardJumpMeters`, and each fix must still land on the outbound leg.
+    @Test func `On a shape that doubles back, fixes well behind the marker stay on the vehicle's leg`() throws {
+        let shape = try #require(ShapeLine(coordinates: [
+            F.point(north: 0), F.point(north: 2000), F.point(north: 2000, east: 10), F.point(north: 0, east: 10)
+        ]))
+        let geometry = TripGeometry(shape: shape, stopTimes: [F.stop(0, at: 0), F.stop(shape.length, at: shape.length / 5)], serverTripLength: shape.length)
+        var track = track(geometry)
+
+        for fixTime in stride(from: 100.0, through: 310, by: 30) {
+            let arrival = fixTime + 70
+            _ = track.ingest(F.fix(north: 5 * fixTime, at: fixTime), now: F.t0 + arrival)
+            // Drawn a second before the next fix arrives, as the map's tick would.
+            let drawn = arrival + 29
+            expectClose(s(&track, at: drawn), 5 * drawn, within: 1)
+        }
+    }
+
     // MARK: - Output
 
     @Test func `Heading follows the shape, in OBA's orientation too`() throws {

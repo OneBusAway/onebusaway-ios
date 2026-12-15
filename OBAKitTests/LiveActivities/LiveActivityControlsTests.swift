@@ -80,6 +80,25 @@ final class LiveActivityControlsTests: OBATestCase {
         #expect(endCallCount.value == 1)
     }
 
+    /// Without the static data the activity's region is unknown, so the sidecar
+    /// unregister is skipped rather than sent to the current region.
+    @Test func `End handler skips onDidEnd when the activity's static data is missing`() async {
+        let didEndRegionIDs = SendableBox<[Int]>([])
+
+        let handler = LiveActivityControlHandler(
+            endActivity: { _, _ in true },
+            onDidEnd: { _, regionID in
+                didEndRegionIDs.value.append(regionID)
+            },
+            loadStaticData: { _ in nil },
+            fetchStopArrivals: { _, _ in [] },
+            updateActivity: { _, _, _ in false }
+        )
+
+        #expect(await handler.end(activityID: "activity-without-static-data") == .ended)
+        #expect(didEndRegionIDs.value.isEmpty)
+    }
+
     @Test func `End handler unregisters using activity staticData regionID when store holds another region`() async throws {
         // Store currently points to a custom region without an Obaco sidecar, while the ended
         // Live Activity belongs to Puget Sound (region 1).

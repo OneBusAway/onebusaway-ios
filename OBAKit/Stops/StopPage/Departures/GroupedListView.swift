@@ -20,7 +20,7 @@ import OBAKitCore
 struct GroupedListView: View {
     let groups: [StopPageListBuilder.RouteGroup<ArrivalDeparture>]
     let expandedGroupID: String?
-    let highlightedTripID: TripIdentifier?
+    let highlightedDepartureID: String?
     let statusProvider: (ArrivalDeparture) -> DepartureStatus
     let alarmLookup: (ArrivalDeparture) -> Alarm?
     let alarmLeadTime: (Alarm) -> Int
@@ -53,7 +53,7 @@ struct GroupedListView: View {
     private var isAccessibilitySize: Bool { dynamicTypeSize.isAccessibilitySize }
 
     private func isTransferTrip(_ departure: ArrivalDeparture) -> Bool {
-        highlightedTripID == departure.tripID
+        highlightedDepartureID == departure.id
     }
 
     /// Whether this departure should show an alarm affordance: it can take a new
@@ -106,14 +106,8 @@ struct GroupedListView: View {
         .departureRowBackground(isHighlighted: isTransferTrip(next))
         .contentShape(Rectangle())
         .onTapGesture { onToggleGroup(group.id) }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(groupAccessibilityLabel(group, status: status))
-        // `.updatesFrequently` so a focused card re-speaks its changing countdown,
-        // matching the legacy `StopArrivalView` and the flat departure rows.
-        .accessibilityAddTraits([.isButton, .updatesFrequently])
-        // Activation expands the card. See `DepartureRowView` for why a tap-driven
-        // row needs this on top of `.isButton`.
-        .accessibilityAction { onToggleGroup(group.id) }
+        // Activation expands the card.
+        .tapRowAccessibility(label: groupAccessibilityLabel(group, status: status)) { onToggleGroup(group.id) }
         // Disclosure state: the card header's activation toggles the list of
         // departures beneath it, so announce which way it will go.
         .accessibilityValue(expandedGroupID == group.id
@@ -334,16 +328,10 @@ struct GroupedListView: View {
             }
             .departureRowBackground(isHighlighted: isTransferTrip(departure))
             // Make the whole expanded row a single VoiceOver activation target
-            // that opens the trip screen, mirroring the card
-            // header (`children: .ignore` + explicit label + `.isButton`). The
+            // that opens the trip screen, mirroring the card header. The
             // combined element swallows the inner alarm Button, so it's re-exposed
             // as a custom action just like the header's alarm pill.
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(expandedRowAccessibilityLabel(departure, status: status))
-            .accessibilityAddTraits([.isButton, .updatesFrequently])
-            // Activation opens the trip. See `DepartureRowView` for why a
-            // tap-driven row needs this on top of `.isButton`.
-            .accessibilityAction { onSelectDeparture(departure) }
+            .tapRowAccessibility(label: expandedRowAccessibilityLabel(departure, status: status)) { onSelectDeparture(departure) }
             .accessibilityActions {
                 if showsAlarmAffordance(for: departure) {
                     Button(alarmActionName(for: alarmLookup(departure))) {

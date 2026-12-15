@@ -327,7 +327,11 @@ final class StopSpotlightIndexer {
               let replacedAt = userDefaults.object(forKey: Self.lastReplaceDateKey) as? Date else {
             return false
         }
-        return now().timeIntervalSince(replacedAt) < Self.replaceInterval
+        // A date still to come means the clock went back since the replace, so
+        // its age is unknown; treating it as recent would skip clears until the
+        // clock caught up.
+        let age = now().timeIntervalSince(replacedAt)
+        return age >= 0 && age < Self.replaceInterval
     }
 
     private func forgetLastReplace() {
@@ -402,7 +406,7 @@ final class StopSpotlightIndexer {
     }
 
     /// Pages through the region's cached stops, skipping any already indexed at
-    /// a higher priority, and checks for cancellation between pages. With
+    /// a higher priority, and checks for cancellation before each read. With
     /// `wanted`, it indexes only those stops.
     nonisolated private static func indexCachedStops(
         of snapshot: Snapshot,
@@ -415,6 +419,7 @@ final class StopSpotlightIndexer {
         if let wanted {
             let neededIDs = Array(wanted.subtracting(indexedIDs))
             guard !neededIDs.isEmpty else { return }
+            try Task.checkCancellation()
             let stops = stopCache.stops(stopIDs: neededIDs, regionId: snapshot.regionID)
             let entities = stops.map { StopEntityMapping.entity(for: $0, regionID: snapshot.regionID) }
             try await Self.submit(entities, priority: 1, to: index)

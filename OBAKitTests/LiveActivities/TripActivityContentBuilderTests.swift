@@ -113,6 +113,7 @@ final class TripActivityContentBuilderTests: OBATestCase {
     }
 
     @Test func `buildContentState maps scheduleStatus, deviationSeconds, and isArrival`() throws {
+        // `isArrival` comes from `stopSequence` alone (0 is a departure); the enabled flags don't drive it.
         let delayedDeparture = try makeArrivalDeparture(
             tripID: "trip_delayed",
             scheduledDate: referenceDate,

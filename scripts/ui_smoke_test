@@ -606,6 +606,8 @@ check_runner_crash_reports() {
 
 run_marker="${log_path%.log}.start"
 touch "$run_marker"
+# The marker only bounds this run's crash-report search; don't leave it beside the logs.
+trap 'rm -f "$run_marker"' EXIT
 
 echo "Running UI smoke tests ($target_summary) on simulator $udid (timeout=${timeout}s)..."
 echo "Result bundle: $result_bundle"

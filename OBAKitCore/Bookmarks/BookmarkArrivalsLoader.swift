@@ -50,6 +50,7 @@ public struct BookmarkArrivalsLoader: Sendable {
     private let savedArrivals: SavedArrivalsStore?
     private let timeZone: TimeZone
     private let agencyTimeZoneProvider: AgencyTimeZoneProvider?
+    private let cachePolicy: URLRequest.CachePolicy
     private let now: @Sendable () -> Date
 
     /// Days are judged in the effective zone: a timetable saved for a service
@@ -76,16 +77,20 @@ public struct BookmarkArrivalsLoader: Sendable {
     ///   resolved lazily through it — the first time a saved timetable's day
     ///   has to be judged — and cached per region (#2018). Before resolution,
     ///   or when the lookup fails, the day checks fall back to `timeZone`.
+    /// - Parameter cachePolicy: For the arrivals requests. A caller whose
+    ///   departures carry vehicle positions on to an estimate passes
+    ///   `FeatureFlags.realtimeCachePolicy(userDefaults:)`.
     /// - Parameter now: The current instant the day checks judge "today"
     ///   against. Defaults to the real clock; tests pass a fixed instant so
     ///   the day-boundary fixtures don't depend on when they run. Same
     ///   pattern as `RegionStopSyncService`.
-    public init(minutesBefore: UInt = 0, minutesAfter: UInt = 60, savedArrivals: SavedArrivalsStore? = nil, timeZone: TimeZone = .autoupdatingCurrent, agencyTimeZoneProvider: AgencyTimeZoneProvider? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(minutesBefore: UInt = 0, minutesAfter: UInt = 60, savedArrivals: SavedArrivalsStore? = nil, timeZone: TimeZone = .autoupdatingCurrent, agencyTimeZoneProvider: AgencyTimeZoneProvider? = nil, cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy, now: @escaping @Sendable () -> Date = { Date() }) {
         self.minutesBefore = minutesBefore
         self.minutesAfter = minutesAfter
         self.savedArrivals = savedArrivals
         self.timeZone = timeZone
         self.agencyTimeZoneProvider = agencyTimeZoneProvider
+        self.cachePolicy = cachePolicy
         self.now = now
     }
 
@@ -133,14 +138,16 @@ public struct BookmarkArrivalsLoader: Sendable {
             return try await apiService.getArrivalsAndDeparturesForStop(
                 id: stopID,
                 minutesBefore: minutesBefore,
-                minutesAfter: minutesAfter
+                minutesAfter: minutesAfter,
+                cachePolicy: cachePolicy
             ).entry.arrivalsAndDepartures
         }
 
         let (response, body) = try await apiService.getArrivalsAndDeparturesForStopKeepingBody(
             id: stopID,
             minutesBefore: minutesBefore,
-            minutesAfter: minutesAfter
+            minutesAfter: minutesAfter,
+            cachePolicy: cachePolicy
         )
         if let body {
             savedArrivals.save(body, stopID: stopID, regionID: regionID)

@@ -1,3 +1,10 @@
+#!/bin/bash
+# Fail on the first failed step. Without this, a failing `genstrings` or
+# `iconv` is ignored: `iconv ... > file.new` truncates file.new before it runs,
+# so a failed iconv followed by `mv` replaces the real .strings file with a
+# partial or empty one, and the script still exits 0.
+set -euo pipefail
+
 find OBAKitCore -name "*.swift" -print0 | xargs -0 genstrings -s OBALoc -o OBAKitCore/Strings/en.lproj
 iconv -f UTF-16 -t UTF-8 OBAKitCore/Strings/en.lproj/Localizable.strings > OBAKitCore/Strings/en.lproj/Localizable.strings.new
 mv -f OBAKitCore/Strings/en.lproj/Localizable.strings.new OBAKitCore/Strings/en.lproj/Localizable.strings

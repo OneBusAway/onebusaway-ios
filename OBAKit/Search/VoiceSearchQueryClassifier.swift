@@ -12,7 +12,11 @@ import Foundation
 /// Maps a spoken utterance to a `SearchRequest` for voice search (#1129).
 enum VoiceSearchQueryClassifier {
 
-    static func request(from utterance: String) -> SearchRequest {
+    /// - Parameter allowsVehicleSearch: Whether the region can look vehicles up.
+    ///   Typed search only offers a vehicle search when it can; without it a
+    ///   vehicle cue is no cue, and the utterance goes on to the other cues and,
+    ///   failing those, an address search.
+    static func request(from utterance: String, allowsVehicleSearch: Bool = true) -> SearchRequest {
         let trimmed = utterance.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             return SearchRequest(query: "", type: .address)
@@ -20,11 +24,11 @@ enum VoiceSearchQueryClassifier {
 
         if let withoutSuffix = strippingSuffix(from: trimmed, suffixes: Self.commandSuffixes),
            !withoutSuffix.isEmpty,
-           let matched = classifyCue(in: withoutSuffix, fallback: trimmed, isCommandPath: true) {
+           let matched = classifyCue(in: withoutSuffix, fallback: trimmed, isCommandPath: true, allowsVehicleSearch: allowsVehicleSearch) {
             return matched
         }
 
-        if let matched = classifyCue(in: trimmed, fallback: trimmed) {
+        if let matched = classifyCue(in: trimmed, fallback: trimmed, allowsVehicleSearch: allowsVehicleSearch) {
             return matched
         }
 
@@ -34,7 +38,7 @@ enum VoiceSearchQueryClassifier {
             allowIdeographicBoundary: true
         ), !withoutCommand.isEmpty {
             let candidate = strippingCue(from: withoutCommand, cues: Self.connectors) ?? withoutCommand
-            if let matched = classifyCue(in: candidate, fallback: trimmed, isCommandPath: true) {
+            if let matched = classifyCue(in: candidate, fallback: trimmed, isCommandPath: true, allowsVehicleSearch: allowsVehicleSearch) {
                 return matched
             }
         }
@@ -46,8 +50,13 @@ enum VoiceSearchQueryClassifier {
         return SearchRequest(query: trimmed, type: .address)
     }
 
-    private static func classifyCue(in text: String, fallback: String, isCommandPath: Bool = false) -> SearchRequest? {
-        if let remainder = strippingCue(from: text, cues: Self.vehicleCues) {
+    private static func classifyCue(
+        in text: String,
+        fallback: String,
+        isCommandPath: Bool = false,
+        allowsVehicleSearch: Bool
+    ) -> SearchRequest? {
+        if allowsVehicleSearch, let remainder = strippingCue(from: text, cues: Self.vehicleCues) {
             if isCommandPath {
                 guard !remainder.isEmpty, isLikelyVehicleIdentifier(remainder) else {
                     return nil

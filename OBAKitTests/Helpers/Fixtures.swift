@@ -275,4 +275,29 @@ class Fixtures {
         ]
         return try dictionaryToModel(type: Route.self, dictionary: dictionary)
     }
+
+    /// Creates a decoded custom `Region` with empty `bounds` (`serviceRect == .null`) for testing.
+    class func makeEmptyBoundsRegion(
+        id: Int = 999,
+        baseURL: String = "https://example.com/api/"
+    ) throws -> Region {
+        try dictionaryToModel(type: Region.self, dictionary: [
+            "regionName": "Empty Bounds",
+            "id": id,
+            "custom": true,
+            "obaBaseUrl": baseURL,
+            "siriBaseUrl": "",
+            "bounds": [] as [[String: Double]],
+            "language": "en_US",
+            "contactEmail": "test@example.com",
+            "supportsObaDiscoveryApis": true,
+            "supportsObaRealtimeApis": true,
+            "supportsSiriRealtimeApis": false,
+            "supportsEmbeddedSocial": false,
+            "supportsOtpBikeshare": false,
+            "active": true,
+            "experimental": false,
+            "obaVersionInfo": "2.4.0|2|4|0"
+        ])
+    }
 }

@@ -106,6 +106,9 @@ public class MapRegionManager: NSObject,
     /// Debounced request task for SwiftUI hosts driving `scheduleStopsRequest(in:)`.
     private var pendingStopsRequestTask: Task<Void, Never>?
 
+    /// In-flight stops-for-route fetch started by `loadSearchResponse(_:route:)`.
+    private var routeSearchTask: Task<Void, Never>?
+
     private var userLocationAnnotationView: PulsingAnnotationView? {
         didSet {
             updateUserHeadingDisplay()
@@ -208,21 +211,31 @@ public class MapRegionManager: NSObject,
     /// such as the current region's service rect.
     public var lastVisibleMapRect: MKMapRect? {
         get {
-            var lastRect = application.regionsService.currentRegion?.serviceRect
+            let regionFallback = LaunchMapCamera.validServiceRect(for: application.regionsService.currentRegion)
 
             guard let rawValue = application.userDefaults.value(forKey: lastVisibleMapRectKey) as? Data else {
-                return lastRect
+                return regionFallback
             }
 
             do {
-                lastRect = try PropertyListDecoder().decode(MKMapRect.self, from: rawValue)
+                let decoded = try PropertyListDecoder().decode(MKMapRect.self, from: rawValue)
+                if let validRect = LaunchMapCamera.validMapRect(decoded) {
+                    return validRect
+                }
             } catch let error {
                 Logger.error("Unable to decode last visible map rect: \(error)")
             }
 
-            return lastRect
+            return regionFallback
         }
         set {
+            guard let newValue else {
+                application.userDefaults.removeObject(forKey: lastVisibleMapRectKey)
+                return
+            }
+            guard LaunchMapCamera.isValidMapRect(newValue) else {
+                return
+            }
             do {
                 let encodedValue = try PropertyListEncoder().encode(newValue)
                 application.userDefaults.set(encodedValue, forKey: lastVisibleMapRectKey)
@@ -261,6 +274,7 @@ public class MapRegionManager: NSObject,
 
         application.locationService.addDelegate(self)
         application.regionsService.addDelegate(self)
+        application.alertsStore.addDelegate(self)
 
         mapView.showsUserLocation = application.locationService.isLocationUseAuthorized
         mapView.showsScale = mapViewShowsScale
@@ -296,8 +310,10 @@ public class MapRegionManager: NSObject,
         delegates.removeAllObjects()
         application.locationService.removeDelegate(self)
         application.regionsService.removeDelegate(self)
+        application.alertsStore.removeDelegate(self)
         regionChangeRequestTimer?.invalidate()
         pendingStopsRequestTask?.cancel()
+        routeSearchTask?.cancel()
 
         // Cancel all ongoing geocoding operations
         for geocoder in activeGeocoders.values {
@@ -489,6 +505,12 @@ public class MapRegionManager: NSObject,
         visibilityState.isEnabled(id: id)
     }
 
+    /// Turns a registered layer on or off and saves the choice. A layer that is
+    /// unsupported, or already in the requested state, is left as it is.
+    ///
+    /// Only layers passed to `registerMapLayer(_:)` can change. For any other ID
+    /// this does nothing and saves nothing, and `isMapLayerEnabled(id:)` returns
+    /// `false` for it, so a preference set before its layer registers is dropped.
     public func setMapLayerEnabled(_ enabled: Bool, id: String) {
         synchronizeLayerAvailability(for: id)
         guard visibilityState.setEnabled(enabled, id: id) else { return }
@@ -761,13 +783,6 @@ public class MapRegionManager: NSObject,
             guard let bookmark = annotation as? Bookmark else { return nil }
             return StopAnnotationSync.BookmarkRef(id: bookmark.id, stopID: bookmark.stopID)
         }
-        let selectedStopIDs = Set(existingAnnotations.compactMap { annotation -> StopID? in
-            guard mapView.selectedAnnotations.contains(where: { $0 === annotation }) else { return nil }
-            if let stop = annotation as? Stop { return stop.id }
-            if let bookmark = annotation as? Bookmark { return bookmark.stopID }
-            return nil
-        })
-
         let changes = StopAnnotationSync.changes(
             existingStopIDs: existingStopIDs,
             existingBookmarks: existingBookmarks,
@@ -796,11 +811,9 @@ public class MapRegionManager: NSObject,
         // A bookmark↔stop identity change still needs the surviving view rebound.
         // Only the identity-diff stop IDs — not viewport removals (those annotations
         // are already gone, so scanning for them is wasted main-thread work on every
-        // pan). Skip selected bookmarks: rebinding dismisses an open callout (#1266).
-        var affectedStopIDs = Set(bookmarksToRemove.map(\.stopID))
-        let selectedBookmarkStopIDs = Set(mapView.selectedAnnotations.compactMap { ($0 as? Bookmark)?.stopID })
-        affectedStopIDs.subtract(selectedBookmarkStopIDs)
-
+        // pan). No selected bookmark is among them: one that left was deselected above,
+        // and each stop has one bookmark, so none that stayed shares its stop (#1266).
+        let affectedStopIDs = Set(bookmarksToRemove.map(\.stopID))
         refreshAnnotationViews(for: Array(affectedStopIDs))
         notifyDelegatesStopsChanged()
         notifyMapLayersStopMarkersChanged()
@@ -868,6 +881,8 @@ public class MapRegionManager: NSObject,
     // MARK: - Search
 
     public func cancelSearch() {
+        routeSearchTask?.cancel()
+        routeSearchTask = nil
         searchResponse = nil
         mapView.removeAllAnnotations()
         mapView.removeOverlays(mapView.overlays)
@@ -916,6 +931,9 @@ public class MapRegionManager: NSObject,
 
     public var searchResponse: SearchResponse? {
         didSet {
+            routeSearchTask?.cancel()
+            routeSearchTask = nil
+
             guard let searchResponse = searchResponse else {
                 return
             }
@@ -1008,16 +1026,23 @@ public class MapRegionManager: NSObject,
 
         do {
             let response = try await apiService.getStopsForRoute(routeID: route.id)
-            await MainActor.run {
-                self.searchResponse = SearchResponse(response: searchResponse, substituteResult: response.entry)
+            guard !Task.isCancelled, self.searchResponse === searchResponse else {
+                return
             }
+            routeSearchTask = nil
+            self.searchResponse = SearchResponse(response: searchResponse, substituteResult: response.entry)
         } catch {
+            guard !Task.isCancelled, !error.isCancellation, self.searchResponse === searchResponse else {
+                return
+            }
+            routeSearchTask = nil
             await self.application.displayError(error)
         }
     }
 
     func loadSearchResponse(_ searchResponse: SearchResponse, route: Route) {
-        Task {
+        routeSearchTask?.cancel()
+        routeSearchTask = Task {
             await _loadSearchResponse(searchResponse, route: route)
         }
     }
@@ -1368,7 +1393,8 @@ public class MapRegionManager: NSObject,
     }
 
     public func regionsService(_ service: RegionsService, updatedRegion region: Region) {
-        mapView.setVisibleMapRect(region.serviceRect, animated: true)
+        guard let rect = LaunchMapCamera.validServiceRect(for: region) else { return }
+        mapView.setVisibleMapRect(rect, animated: true)
     }
 
     @MainActor
@@ -1925,6 +1951,25 @@ extension MapRegionManager: LocationServiceDelegate {
 
         annotationView.showUserHeading(heading)
     }
+}
+
+// MARK: - Agency Alerts Delegate
+
+extension MapRegionManager: AgencyAlertsDelegate {
+    /// Pins on screen worked out their alert when they were shown; bring them up
+    /// to date, so VoiceOver reads an alert that loaded since.
+    public func agencyAlertsUpdated() {
+        for annotation in mapView.annotations {
+            (mapView.view(for: annotation) as? StopAnnotationView)?.refreshAlert()
+        }
+        NotificationCenter.default.post(name: .mapStopAlertsDidChange, object: self)
+    }
+}
+
+extension Notification.Name {
+    /// Posted (object: the `MapRegionManager`) when agency alerts load, so the
+    /// SwiftUI map, which has no annotation views to refresh, draws its pins again.
+    static let mapStopAlertsDidChange = Notification.Name("OBAMapStopAlertsDidChange")
 }
 
 // swiftlint:enable file_length
