@@ -80,44 +80,6 @@ final class OnboardingRegionViewTests: OBATestCase {
         func setTripPlanningEnabled(_ enabled: Bool, for region: Region) {}
     }
 
-    @Test func `OnboardingRegionView renders with RegionPickerCoordinator`() {
-        let dataLoader = MockDataLoader(testName: name)
-        let queue = OperationQueue()
-        queue.maxConcurrentOperationCount = 1
-        let app = buildApplication(queue: queue, dataLoader: dataLoader)
-        let coordinator = RegionPickerCoordinator(regionsService: app.regionsService)
-
-        let view = OnboardingRegionView(
-            progress: (index: 0, total: 3),
-            regionProvider: coordinator,
-            advance: {}
-        )
-
-        let host = UIHostingController(rootView: view)
-        host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-        host.view.layoutIfNeeded()
-
-        // Verify view is created without crashing
-        #expect(host.view != nil)
-    }
-
-    @Test func `OnboardingRegionView disables Continue button when no region selected`() {
-        let provider = EmptyRegionProvider()
-
-        let view = OnboardingRegionView(
-            progress: (index: 0, total: 3),
-            regionProvider: provider,
-            advance: {}
-        )
-
-        let host = UIHostingController(rootView: view)
-        host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-        host.view.layoutIfNeeded()
-
-        // Verify the view renders - disabled state is internal SwiftUI state
-        #expect(host.view != nil)
-    }
-
     @Test func `OnboardingRegionView shows region card when region is selected`() {
         let coordinateRegion = MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321),
@@ -130,19 +92,30 @@ final class OnboardingRegionViewTests: OBATestCase {
             contactEmail: "test@example.com",
             regionIdentifier: 1
         )
-        let provider = SingleRegionProvider(region: pugetSound)
 
-        let view = OnboardingRegionView(
+        // Test with region selected
+        let providerWithSelection = SingleRegionProvider(region: pugetSound)
+        let viewWithSelection = OnboardingRegionView(
             progress: (index: 0, total: 3),
-            regionProvider: provider,
+            regionProvider: providerWithSelection,
             advance: {}
         )
+        .fixedSize(horizontal: false, vertical: true)
+        let hostWithSelection = UIHostingController(rootView: viewWithSelection)
+        let withSelectionHeight = hostWithSelection.sizeThatFits(in: CGSize(width: 390, height: .greatestFiniteMagnitude)).height
 
-        let host = UIHostingController(rootView: view)
-        host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-        host.view.layoutIfNeeded()
+        // Test without region selected
+        let providerWithoutSelection = EmptyRegionProvider()
+        let viewWithoutSelection = OnboardingRegionView(
+            progress: (index: 0, total: 3),
+            regionProvider: providerWithoutSelection,
+            advance: {}
+        )
+        .fixedSize(horizontal: false, vertical: true)
+        let hostWithoutSelection = UIHostingController(rootView: viewWithoutSelection)
+        let withoutSelectionHeight = hostWithoutSelection.sizeThatFits(in: CGSize(width: 390, height: .greatestFiniteMagnitude)).height
 
-        // Verify the view renders - the selected region card should be present
-        #expect(host.view != nil)
+        // The region card should add height when a region is selected
+        #expect(withSelectionHeight > withoutSelectionHeight, "Region card should add height when region is selected")
     }
 }
