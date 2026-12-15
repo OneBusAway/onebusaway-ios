@@ -228,6 +228,8 @@ final class BookmarkWidgetRefresherTests: OBATestCase {
 
     @Test @MainActor func `Control kind matches the registered extension kind`() {
         #expect(WidgetKinds.bookmarkControl == "OBABookmarkControl")
+        #expect(WidgetKinds.nextBusControl == "OBANextBusControl")
+        #expect(WidgetKinds.controlKinds == ["OBABookmarkControl", "OBANextBusControl"])
     }
 
     @Test @MainActor func `Reloading bookmark controls does not reload widget timelines`() {

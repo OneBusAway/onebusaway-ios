@@ -84,6 +84,23 @@ public enum WidgetStrings {
     public static var controlChooseBookmark: String {
         OBALoc("widget.control.choose_bookmark", value: "Choose Bookmark", comment: "Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted.")
     }
+
+    // MARK: - Next bus control
+
+    /// Primary label of the Next Bus control when no bookmark exists in the active region.
+    public static var controlNextBusEmptyTitle: String {
+        OBALoc("widget.control.next_bus.empty_title", value: "Next Departure", comment: "Title of the Next Departure Control Center control when no bookmarks are saved.")
+    }
+
+    /// Secondary label of the Next Bus control when no bookmark exists in the active region.
+    public static var controlNextBusEmptySubtitle: String {
+        OBALoc("widget.control.next_bus.empty_subtitle", value: "Add a bookmark", comment: "Subtitle of the Next Departure Control Center control prompting the rider to add a bookmark.")
+    }
+
+    /// Secondary label of the Next Bus control when the primary bookmark has no upcoming departures.
+    public static var controlNextBusNoDepartures: String {
+        OBALoc("widget.control.next_bus.no_departures", value: "No upcoming departures", comment: "Subtitle of the Next Departure Control Center control when no departures are scheduled soon.")
+    }
 }
 
 #endif // os(iOS)

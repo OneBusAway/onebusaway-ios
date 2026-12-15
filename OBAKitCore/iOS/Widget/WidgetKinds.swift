@@ -23,6 +23,13 @@ public enum WidgetKinds {
     /// Registered `kind` of the Control Center / Lock Screen / Action button
     /// Bookmark control (`BookmarkControl`).
     public static let bookmarkControl = "OBABookmarkControl"
+
+    /// Registered `kind` of the Control Center / Lock Screen Next Bus quick-action
+    /// control (`NextBusControlWidget`).
+    public static let nextBusControl = "OBANextBusControl"
+
+    /// Every Control Center / Lock Screen control kind registered by the widget extension.
+    public static let controlKinds = [bookmarkControl, nextBusControl]
 }
 
 #endif // os(iOS)

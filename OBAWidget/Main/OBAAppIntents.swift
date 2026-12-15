@@ -37,6 +37,22 @@ struct RefreshWidgetIntent: AppIntent {
     }
 }
 
+/// Reloads the Control Center Next Departure control so its countdown updates on demand.
+struct RefreshNextBusControlIntent: AppIntent {
+    static let title = LocalizedStringResource(
+        "refresh_next_bus_control_intent.title",
+        defaultValue: "Refresh Next Departure",
+        table: "AppIntents",
+        bundle: #bundle
+    )
+    static let isDiscoverable = false
+
+    func perform() async throws -> some IntentResult {
+        ControlCenter.shared.reloadControls(ofKind: WidgetKinds.nextBusControl)
+        return .result()
+    }
+}
+
 // MARK: - Pagination Intents
 
 /// Advances `.systemMedium` widget bookmarks to the next page (wrapping to the first page).

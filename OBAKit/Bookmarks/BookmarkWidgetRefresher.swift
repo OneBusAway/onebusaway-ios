@@ -42,10 +42,12 @@ final class BookmarkWidgetRefresher {
     /// reloads without invoking `WidgetCenter`.
     static var defaultReloadKind: (String) -> Void = { WidgetCenter.shared.reloadTimelines(ofKind: $0) }
 
-    /// The default action invoked to reload the Bookmark control. Overridden in tests
+    /// The default action invoked to reload all registered controls. Overridden in tests
     /// to spy on reloads without invoking `ControlCenter`.
     static var defaultReloadControls: () -> Void = {
-        ControlCenter.shared.reloadControls(ofKind: WidgetKinds.bookmarkControl)
+        for kind in WidgetKinds.controlKinds {
+            ControlCenter.shared.reloadControls(ofKind: kind)
+        }
     }
 
     private let reloadControls: () -> Void

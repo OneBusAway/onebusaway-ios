@@ -604,6 +604,15 @@
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "Wybierz zakładkę";
 
+/* Subtitle of the Next Departure Control Center control prompting the rider to add a bookmark. */
+"widget.control.next_bus.empty_subtitle" = "Dodaj zakładkę";
+
+/* Title of the Next Departure Control Center control when no bookmarks are saved. */
+"widget.control.next_bus.empty_title" = "Następny odjazd";
+
+/* Subtitle of the Next Departure Control Center control when no departures are scheduled soon. */
+"widget.control.next_bus.no_departures" = "Brak nadchodzących odjazdów";
+
 /* Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical. */
 "widget.empty_state" = "Włącz „Pokaż w widgecie Widok dnia” dla zakładki, aby ją tu zobaczyć.";
 

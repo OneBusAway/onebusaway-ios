@@ -48,3 +48,12 @@
 
 /* App Intents: parameter title for the Live Activity identifier. */
 "live_activity_intent.activity_id_parameter_title" = "ID attività";
+
+/* App Intents: name of the Next Departure control in the Control Center gallery. */
+"next_bus_control.display_name" = "Prossima partenza";
+
+/* App Intents: description of the Next Departure control in the Control Center gallery. */
+"next_bus_control.description" = "Visualizza il conto alla rovescia della prossima partenza e apri la fermata.";
+
+/* App Intents: name of the action that reloads the Next Departure control. */
+"refresh_next_bus_control_intent.title" = "Aggiorna prossima partenza";
