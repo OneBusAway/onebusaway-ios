@@ -127,6 +127,11 @@ class SearchInteractor: NSObject {
     private var cachedStopSuggestionsRegionID: Int?
     private var cachedStopLookupTask: Task<Void, Never>?
 
+    /// Runs the cached stop lookup off the main actor. This exists for tests, which replace it to hold a lookup.
+    var cachedStopLookup: @Sendable (StopCacheRepository, String, Int, Int) -> [Stop] = { repository, prefix, regionID, limit in
+        repository.stops(codePrefix: prefix, regionId: regionID, limit: limit)
+    }
+
     private(set) var sections: [SearchListSection] = []
 
     // MARK: - Init
@@ -302,13 +307,10 @@ class SearchInteractor: NSObject {
         }
 
         let limit = Self.maxCachedStopSuggestions
+        let lookup = cachedStopLookup
         cachedStopLookupTask = Task { [weak self] in
             let matchingStops = await Task.detached(priority: .userInitiated) {
-                stopCache.stops(
-                    codePrefix: searchText,
-                    regionId: regionID,
-                    limit: limit
-                )
+                lookup(stopCache, searchText, regionID, limit)
             }.value
 
             guard !Task.isCancelled, let self else { return }

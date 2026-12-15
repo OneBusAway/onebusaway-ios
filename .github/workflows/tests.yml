@@ -374,7 +374,7 @@ jobs:
         fi
 
     - name: Annotate slice test failures
-      uses: slidoapp/xcresulttool@0930e06ae335d8c5e2d2f311ee98d495889a6103 # v3.1.1
+      uses: slidoapp/xcresulttool@b98987749a0e149b1eecce5387dbb90aa1d58499 # v3.2.0
       continue-on-error: true
       if: failure() && hashFiles(format('OBAKitTests-{0}.xcresult/**', matrix.slice)) != ''
       with:
@@ -608,12 +608,18 @@ jobs:
     - name: Download slice logs
       env:
         GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
       run: |
         mkdir -p test-logs
         for slice in core app widget watch; do
-          gh run download "${{ github.run_id }}" \
-            -n "slice-log-${slice}-${{ github.run_attempt }}" \
-            -D test-logs || true
+          for attempt in $(seq "${{ github.run_attempt }}" -1 1); do
+            if gh run download "${{ github.run_id }}" \
+              --repo "${{ github.repository }}" \
+              -n "slice-log-${slice}-${attempt}" \
+              -D test-logs; then
+              break
+            fi
+          done
         done
 
     - name: Aggregate test slice summary
