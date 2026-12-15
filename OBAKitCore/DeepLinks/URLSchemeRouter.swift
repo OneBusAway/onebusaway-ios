@@ -14,15 +14,19 @@ import Foundation
 public struct StopURLData: Equatable {
     public let stopID: StopID
     public let regionID: Int?
+    public let bookmarkID: UUID?
+    public let activityID: String?
 
     /// Initializes a `StopURLData` instance.
     ///
     /// - Parameters:
     ///   - stopID: The unique identifier of the target stop.
     ///   - regionID: The optional region identifier hosting the stop.
-    public init(stopID: StopID, regionID: Int? = nil) {
+    public init(stopID: StopID, regionID: Int? = nil, bookmarkID: UUID? = nil, activityID: String? = nil) {
         self.stopID = stopID
         self.regionID = regionID
+        self.bookmarkID = bookmarkID
+        self.activityID = activityID
     }
 }
 
@@ -157,11 +161,17 @@ public class URLSchemeRouter: NSObject {
     /// - Parameters:
     ///   - stopID: The ID for the Stop.
     ///   - regionID: The ID for the Region that hosts the Stop.
-    public func encodeViewStop(stopID: StopID, regionID: Int) -> URL {
+    public func encodeViewStop(stopID: StopID, regionID: Int, bookmarkID: UUID? = nil, activityID: String? = nil) -> URL {
         var components = URLComponents()
         components.scheme = scheme
         components.host = viewStopHost
         components.queryItems = [URLQueryItem(name: "stopID", value: stopID), URLQueryItem(name: "regionID", value: String(regionID))]
+        if let bookmarkID {
+            components.queryItems?.append(URLQueryItem(name: "bookmarkID", value: bookmarkID.uuidString))
+        }
+        if let activityID {
+            components.queryItems?.append(URLQueryItem(name: "activityID", value: activityID))
+        }
 
         return components.url!
     }
@@ -195,7 +205,14 @@ public class URLSchemeRouter: NSObject {
             return nil
         }
 
-        return .viewStop(StopURLData(stopID: stopID, regionID: regionID))
+        let bookmarkID = components.queryItem(named: "bookmarkID")?.value.flatMap(UUID.init(uuidString:))
+        let activityID = components.queryItem(named: "activityID")?.value?.strip()
+        return .viewStop(StopURLData(
+            stopID: stopID,
+            regionID: regionID,
+            bookmarkID: bookmarkID,
+            activityID: activityID?.isEmpty == false ? activityID : nil
+        ))
     }
 
     // MARK: - Add Region URLs

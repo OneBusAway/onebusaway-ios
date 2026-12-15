@@ -74,7 +74,7 @@ enum LiveActivityShortcutDrain {
         }
 
         let result = BookmarkActions(application: application)
-            .startLiveActivity(for: bookmark, arrivalDepartures: arrivals)
+            .startLiveActivity(for: bookmark, arrivalDepartures: arrivals, donateIntent: false)
 
         // Clear only after a successful start/promote. Empty arrivals, a nil
         // apiService, or ActivityKit failure must leave the request so another

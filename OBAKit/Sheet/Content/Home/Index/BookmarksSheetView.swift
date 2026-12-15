@@ -91,6 +91,7 @@ struct BookmarksSheetView: View {
         BookmarksNavigationHandler(
             selectBookmark: { bookmark in
                 coordinator.push(.stopDetails(stopID: bookmark.stopID))
+                actions.reportOpen(of: bookmark)
             },
             editBookmark: onEdit,
             deleteBookmark: { bookmark in

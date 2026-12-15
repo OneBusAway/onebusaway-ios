@@ -933,6 +933,27 @@ final class ApplicationTests: OBATestCase {
 
     // MARK: - User Activity Tests
 
+    @Test func `Bookmark links keep their identity until cold-launch navigation`() throws {
+        let app = makeApplicationForUserActivity()
+        let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: "arrivals-and-departures-for-stop-1_10914.json")
+        let arrival = try #require(arrivals.arrivalsAndDepartures.first)
+        let bookmark = try #require(Bookmark(name: "Library", regionIdentifier: 1, arrivalDeparture: arrival))
+        app.userDataStore.add(bookmark, to: nil)
+        let url = URLSchemeRouter(scheme: "onebusaway").encodeViewStop(stopID: bookmark.stopID, regionID: 1, bookmarkID: bookmark.id)
+
+        #expect(app.application(UIApplication.shared, open: url, options: [:]))
+        #expect(app.pendingStopID == bookmark.stopID)
+        #expect(app.pendingStopBookmarkID == bookmark.id)
+
+        LiveActivityBookmarkStore.associate(bookmark.id, with: "promoted-activity", userDefaults: app.userDefaults)
+        let activityURL = URLSchemeRouter(scheme: "onebusaway").encodeViewStop(stopID: bookmark.stopID, regionID: 1, activityID: "promoted-activity")
+        #expect(app.application(UIApplication.shared, open: activityURL, options: [:]))
+        #expect(app.pendingStopBookmarkID == bookmark.id)
+
+        app.queueOrOpenStop(AppLinksRouter.StopDestination(stopID: bookmark.stopID, regionID: 1))
+        #expect(app.pendingStopBookmarkID == nil, "An ordinary stop link must replace, rather than inherit, bookmark context")
+    }
+
     @Test func `Application continue user activity without app links router`() {
         let dataLoader = MockDataLoader(testName: name)
         stubRegions(dataLoader: dataLoader)
@@ -1089,6 +1110,7 @@ final class ApplicationTests: OBATestCase {
         await poll(until: { app.pendingStopID != nil }, "Bookmark control request was never handled")
         #expect(app.pendingStopID == bookmark.stopID)
         #expect(app.pendingStopRegionID == 1)
+        #expect(app.pendingStopBookmarkID == bookmark.id)
     }
 
     /// A region change is where the previous region's stops leave Spotlight.
@@ -1308,6 +1330,7 @@ final class ApplicationTests: OBATestCase {
         // `Application`, so deleting the handler's explicit clear would leave this
         // test green.
         app.pendingStopRegionID = 999
+        app.pendingStopBookmarkID = UUID()
 
         app.pushService(pushService, receivedProximityAlertForStopID: "1_75403", regionID: nil)
 
@@ -1319,6 +1342,7 @@ final class ApplicationTests: OBATestCase {
         // Cleared, not merely absent: a stale region would make the drain refuse
         // this stop as belonging somewhere else.
         #expect(app.pendingStopRegionID == nil)
+        #expect(app.pendingStopBookmarkID == nil)
     }
 
     @Test func `Push service proximity alert tap stashes the region the alert carries`() {

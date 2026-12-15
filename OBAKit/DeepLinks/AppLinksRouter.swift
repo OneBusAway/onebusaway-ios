@@ -126,10 +126,12 @@ public class AppLinksRouter: NSObject {
     nonisolated struct StopDestination: Equatable, Sendable {
         let stopID: StopID
         let regionID: Int?
+        let bookmarkID: UUID?
 
-        nonisolated init(stopID: StopID, regionID: Int? = nil) {
+        nonisolated init(stopID: StopID, regionID: Int? = nil, bookmarkID: UUID? = nil) {
             self.stopID = stopID
             self.regionID = regionID
+            self.bookmarkID = bookmarkID
         }
     }
 

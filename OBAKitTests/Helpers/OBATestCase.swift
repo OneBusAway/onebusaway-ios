@@ -10,7 +10,7 @@
 import Foundation
 import ObjectiveC
 import Testing
-import OBAKit
+@testable import OBAKit
 @testable import OBAKitCore
 
 /// Pins the process to GMT once, for the lifetime of the test bundle.
@@ -280,7 +280,15 @@ class OBATestCase {
             regionsFileStorage: regionsFileStorage
         )
 
-        return Application(config: config)
+        let application = Application(config: config)
+        application.intentDonor = FakeIntentDonor()
+        application.bookmarkIntentDonations = BookmarkIntentDonations(
+            store: application.userDataStore,
+            userDefaults: application.userDefaults,
+            regionID: { [weak application] in application?.currentRegion?.regionIdentifier },
+            donor: { [weak application] in application?.intentDonor }
+        )
+        return application
     }
 
     // MARK: - Isolated Storage & AppConfig

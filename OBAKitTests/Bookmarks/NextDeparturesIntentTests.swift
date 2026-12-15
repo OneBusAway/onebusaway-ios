@@ -17,6 +17,12 @@ import Testing
 @Suite
 struct NextDeparturesIntentTests {
 
+    @Test func `Donation initializers keep the selected bookmark parameter`() {
+        let bookmark = BookmarkEntity(id: UUID(), name: "Library")
+        #expect(NextDeparturesIntent(bookmark: bookmark).bookmark?.id == bookmark.id)
+        #expect(TrackBookmarkIntent(bookmark: bookmark).bookmark.id == bookmark.id)
+    }
+
     // MARK: - Execution Modes (#1557)
 
     @Test func `App intents declare supportedModes matching their execution mode`() {
