@@ -42,6 +42,7 @@ public struct WatchBookmarkDeparturesBatch: Equatable, Sendable {
     public let totalStopCount: Int
     public let failedStopCount: Int
     public let offlineStopCount: Int
+    public let offlineBookmarkIDs: Set<UUID>
     public let firstFailureMessage: String?
 
     public init(
@@ -49,17 +50,15 @@ public struct WatchBookmarkDeparturesBatch: Equatable, Sendable {
         totalStopCount: Int,
         failedStopCount: Int,
         offlineStopCount: Int,
+        offlineBookmarkIDs: Set<UUID> = [],
         firstFailureMessage: String? = nil
     ) {
         self.departures = departures
         self.totalStopCount = totalStopCount
         self.failedStopCount = failedStopCount
         self.offlineStopCount = offlineStopCount
+        self.offlineBookmarkIDs = offlineBookmarkIDs
         self.firstFailureMessage = firstFailureMessage
-    }
-
-    public var hasAnyFailure: Bool {
-        failedStopCount > 0 || departures.values.contains { $0.savedAt != nil }
     }
 
     public var hasLiveDepartures: Bool {
@@ -114,6 +113,7 @@ extension BookmarkArrivalsLoader {
             let totalStops = pendingStops.count
             var failedStops = Set<StopID>()
             var offlineStops = Set<StopID>()
+            var offlineBookmarkIDs = Set<UUID>()
             var firstFailureMessage: String?
 
             for await (stopID, result) in arrivals(for: requests.map(\.1), using: apiService) {
@@ -124,6 +124,9 @@ extension BookmarkArrivalsLoader {
                     failedStops.insert(stopID)
                     if Self.isOfflineError(fallback.underlyingError) {
                         offlineStops.insert(stopID)
+                        for (bookmarkID, request) in requests where request.stopID == stopID {
+                            offlineBookmarkIDs.insert(bookmarkID)
+                        }
                     } else if firstFailureMessage == nil {
                         firstFailureMessage = fallback.underlyingError.localizedDescription
                     }
@@ -131,6 +134,9 @@ extension BookmarkArrivalsLoader {
                     failedStops.insert(stopID)
                     if Self.isOfflineError(error) {
                         offlineStops.insert(stopID)
+                        for (bookmarkID, request) in requests where request.stopID == stopID {
+                            offlineBookmarkIDs.insert(bookmarkID)
+                        }
                     } else if firstFailureMessage == nil {
                         firstFailureMessage = error.localizedDescription
                     }
@@ -148,6 +154,7 @@ extension BookmarkArrivalsLoader {
                         totalStopCount: totalStops,
                         failedStopCount: failedStops.count,
                         offlineStopCount: offlineStops.count,
+                        offlineBookmarkIDs: offlineBookmarkIDs,
                         firstFailureMessage: firstFailureMessage
                     ))
                 }

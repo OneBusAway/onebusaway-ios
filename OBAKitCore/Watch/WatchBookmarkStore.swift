@@ -236,10 +236,12 @@ public struct WatchBookmarkOfflineStateTracker: Equatable, Sendable {
 
         consecutiveTotalOfflineFailures = 0
 
-        // Merge live/fallback departures with any still-upcoming last-good departures
-        // for stops that failed in this batch, preserving the prior lastGoodAt on retained items.
+        // Retain still-upcoming last-good departures only for bookmarks whose stops failed
+        // due to connectivity; non-network failures (e.g. 404/5xx) drop the row instead of
+        // mislabeling it as "Offline, saved".
         var merged = batch.departures
-        for (bookmarkID, prior) in activeLastGoodDepartures(at: now) where merged[bookmarkID] == nil {
+        for (bookmarkID, prior) in activeLastGoodDepartures(at: now)
+        where merged[bookmarkID] == nil && batch.offlineBookmarkIDs.contains(bookmarkID) {
             merged[bookmarkID] = prior
         }
 

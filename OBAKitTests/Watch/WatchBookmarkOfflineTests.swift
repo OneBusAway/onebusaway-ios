@@ -127,6 +127,7 @@ final class WatchBookmarkOfflineTests: OBATestCase {
         #expect(batches[0].totalStopCount == 1)
         #expect(batches[0].failedStopCount == 1)
         #expect(batches[0].offlineStopCount == 1)
+        #expect(batches[0].offlineBookmarkIDs == [bookmark.id])
         #expect(batches[0].allStopsFailedOffline)
     }
 
@@ -169,7 +170,8 @@ final class WatchBookmarkOfflineTests: OBATestCase {
         #expect(coldEval.departures[liveBookmarkID]?.savedAt == nil)
 
         // Warm cache: stop 2 fails with a non-offline error after succeeding previously.
-        // Live list remains non-stale and updatedAt advances to pollNow, while retained stop 2 keeps initialNow.
+        // Live list remains non-stale, updatedAt advances to pollNow, and the non-offline
+        // failing stop is dropped rather than mislabeled as "Offline, saved".
         var warmTracker = WatchBookmarkOfflineStateTracker()
         let initialBatch = WatchBookmarkDeparturesBatch(
             departures: [
@@ -185,23 +187,99 @@ final class WatchBookmarkOfflineTests: OBATestCase {
         let warmPartialEval = warmTracker.evaluate(batch: coldPartialBatch, now: pollNow)
         #expect(warmPartialEval.status == .loaded(stale: false, updatedAt: pollNow))
         #expect(warmPartialEval.departures[liveBookmarkID]?.savedAt == nil)
-        #expect(warmPartialEval.departures[failingBookmarkID]?.savedAt == initialNow)
+        #expect(warmPartialEval.departures[failingBookmarkID] == nil)
+
+        // All stops returning non-offline errors after a good poll transition to .failed with no rows.
+        let allServerErrorBatch = WatchBookmarkDeparturesBatch(
+            departures: [:],
+            totalStopCount: 2,
+            failedStopCount: 2,
+            offlineStopCount: 0,
+            firstFailureMessage: "HTTP 500"
+        )
+        let allFailedEval = warmTracker.evaluate(batch: allServerErrorBatch, now: pollNow.addingTimeInterval(60))
+        #expect(allFailedEval.status == .failed)
+        #expect(allFailedEval.departures.isEmpty)
     }
 
-    @Test func `offline partial failure shows stale banner while advancing updatedAt for live stops`() throws {
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
+    @Test func `offline partial failure shows stale banner and retains only offline bookmark`() throws {
+        let initialNow = Date(timeIntervalSince1970: 1_700_000_000)
+        let pollNow = initialNow.addingTimeInterval(60)
         let liveBookmarkID = UUID()
-        let liveArrival = try makeArrival(minutesFromNow: 15, now: now)
+        let offlineBookmarkID = UUID()
+        let serverErrorBookmarkID = UUID()
+        let liveArrival = try makeArrival(minutesFromNow: 15, now: pollNow)
+        let priorArrival = try makeArrival(minutesFromNow: 20, now: pollNow)
+
         var tracker = WatchBookmarkOfflineStateTracker()
+        let initialBatch = WatchBookmarkDeparturesBatch(
+            departures: [
+                liveBookmarkID: WatchBookmarkDeparture(arrival: liveArrival),
+                offlineBookmarkID: WatchBookmarkDeparture(arrival: priorArrival),
+                serverErrorBookmarkID: WatchBookmarkDeparture(arrival: priorArrival)
+            ],
+            totalStopCount: 3,
+            failedStopCount: 0,
+            offlineStopCount: 0
+        )
+        _ = tracker.evaluate(batch: initialBatch, now: initialNow)
 
         let partialOfflineBatch = WatchBookmarkDeparturesBatch(
             departures: [liveBookmarkID: WatchBookmarkDeparture(arrival: liveArrival)],
-            totalStopCount: 2,
-            failedStopCount: 1,
-            offlineStopCount: 1
+            totalStopCount: 3,
+            failedStopCount: 2,
+            offlineStopCount: 1,
+            offlineBookmarkIDs: [offlineBookmarkID],
+            firstFailureMessage: "HTTP 500"
         )
-        let eval = tracker.evaluate(batch: partialOfflineBatch, now: now)
-        #expect(eval.status == .loaded(stale: true, updatedAt: now))
+        let eval = tracker.evaluate(batch: partialOfflineBatch, now: pollNow)
+        #expect(eval.status == .loaded(stale: true, updatedAt: pollNow))
+        #expect(eval.departures[liveBookmarkID]?.savedAt == nil)
+        #expect(eval.departures[offlineBookmarkID]?.savedAt == initialNow)
+        #expect(eval.departures[serverErrorBookmarkID] == nil)
+    }
+
+    @Test func `batch loader records offlineBookmarkIDs only for connectivity failures`() async {
+        let offlineStopID: StopID = "1_11420"
+        let serverErrorStopID: StopID = "1_75414"
+        let loader = MockDataLoader(testName: name)
+        loader.mock(response: MockDataResponse(
+            data: nil,
+            urlResponse: nil,
+            error: URLError(.notConnectedToInternet)
+        ) { request in
+            request.url?.path.contains(offlineStopID) == true
+        })
+        loader.mock(response: MockDataResponse(
+            data: Data(),
+            urlResponse: HTTPURLResponse(
+                url: URL(string: "https://example.com")!,
+                statusCode: 500,
+                httpVersion: nil,
+                headerFields: nil
+            ),
+            error: nil
+        ) { request in
+            request.url?.path.contains(serverErrorStopID) == true
+        })
+        let apiService = buildRESTService(dataLoader: loader)
+
+        let offlineBookmark = makeBookmark(stopID: offlineStopID)
+        let serverErrorBookmark = makeBookmark(stopID: serverErrorStopID)
+        let arrivalsLoader = BookmarkArrivalsLoader()
+        var batches: [WatchBookmarkDeparturesBatch] = []
+        for await batch in arrivalsLoader.nextDepartureBatchByWatchBookmark(
+            for: [offlineBookmark, serverErrorBookmark],
+            using: apiService
+        ) {
+            batches.append(batch)
+        }
+
+        #expect(batches.count == 1)
+        #expect(batches[0].totalStopCount == 2)
+        #expect(batches[0].failedStopCount == 2)
+        #expect(batches[0].offlineStopCount == 1)
+        #expect(batches[0].offlineBookmarkIDs == [offlineBookmark.id])
     }
 
     @Test func `non connectivity server failure with empty departures transitions to failed`() {
