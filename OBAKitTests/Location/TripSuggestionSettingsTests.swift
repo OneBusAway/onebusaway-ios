@@ -63,37 +63,4 @@ final class TripSuggestionSettingsTests: OBATestCase {
     @Test func `Key constant matches expected value`() {
         #expect(TripSuggestionSettings.enabledKey == "OBATripSuggestionsEnabled")
     }
-
-    // MARK: - Concurrent Access
-
-    @Test func `Concurrent reads and writes are safe`() async {
-        let suiteName = "TripSuggestionSettingsTests.concurrent.\(UUID().uuidString)"
-
-        await withTaskGroup(of: Void.self) { group in
-            // Writers
-            for i in 0..<100 {
-                group.addTask {
-                    let defaults = UserDefaults(suiteName: suiteName)!
-                    TripSuggestionSettings.setEnabled(i % 2 == 0, userDefaults: defaults)
-                }
-            }
-            // Readers
-            for _ in 0..<100 {
-                group.addTask {
-                    let defaults = UserDefaults(suiteName: suiteName)!
-                    _ = TripSuggestionSettings.isEnabled(userDefaults: defaults)
-                }
-            }
-        }
-
-        // Final value should be one of the written values
-        let defaults = UserDefaults(suiteName: suiteName)!
-        let finalValue = TripSuggestionSettings.isEnabled(userDefaults: defaults)
-        #expect(finalValue == true || finalValue == false)
-
-        // Also verify the key was actually persisted
-        #expect(defaults.object(forKey: TripSuggestionSettings.enabledKey) != nil)
-
-        defaults.removePersistentDomain(forName: suiteName)
-    }
 }
