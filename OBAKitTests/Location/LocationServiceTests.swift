@@ -145,6 +145,33 @@ final class LocationServiceTests {
         #expect(service.currentLocation === current)
     }
 
+    /// The device clock jumped back an hour, so every later fix is stamped before the
+    /// current one. Pruned while the current fix is recent, taken once it is old enough
+    /// by a clock the jump didn't move.
+    @Test func `Update location accepts an out-of-order fix after a long gap`() {
+        let (_, service) = makeService()
+        var now = ContinuousClock.now
+        service.monotonicNow = { now }
+        let locManager = CLLocationManager()
+        let timestamp = Date()
+        let current = CLLocation(coordinate: TestData.seattleCoordinate, altitude: 0, horizontalAccuracy: 10, verticalAccuracy: 10, timestamp: timestamp)
+        let afterJump = CLLocation(coordinate: TestData.tampaCoordinate, altitude: 0, horizontalAccuracy: 10, verticalAccuracy: 10, timestamp: timestamp.addingTimeInterval(-3600))
+        let next = CLLocation(coordinate: TestData.tampaCoordinate, altitude: 0, horizontalAccuracy: 10, verticalAccuracy: 10, timestamp: timestamp.addingTimeInterval(-3599))
+
+        service.locationManager(locManager, didUpdateLocations: [current])
+
+        now = now.advanced(by: LocationService.outOfOrderFixPruneLimit - .seconds(1))
+        service.locationManager(locManager, didUpdateLocations: [afterJump])
+        #expect(service.currentLocation === current)
+
+        now = now.advanced(by: .seconds(1))
+        service.locationManager(locManager, didUpdateLocations: [afterJump])
+        #expect(service.currentLocation === afterJump)
+
+        service.locationManager(locManager, didUpdateLocations: [next])
+        #expect(service.currentLocation === next)
+    }
+
     @Test func `Update location rejects invalid accuracy without poisoning valid updates`() {
         let (_, service) = makeService()
         let locManager = CLLocationManager()
