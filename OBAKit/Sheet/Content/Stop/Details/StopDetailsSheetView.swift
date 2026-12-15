@@ -89,7 +89,7 @@ struct StopDetailsSheetView: View {
 
     @Environment(\.isCoveredBySheet) private var isCoveredBySheet
     @StateObject private var viewModel: StopViewModel
-    @EnvironmentObject private var coordinator: SheetCoordinator<AppSheetRoute>
+    @SheetCoordinatorEnvironment private var coordinator: SheetCoordinator<AppSheetRoute>
 
     /// `@StateObject`, not a plain `let`, for the same reason `viewModel` is
     /// one: `MapPanelRootView.body` re-evaluates on every map camera update,

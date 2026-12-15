@@ -125,7 +125,7 @@ final class CoreLocationExtensionsTests {
         #expect(zeroRegion.identifier == "MapRectRegion")
     }
 
-    @Test func `CL location coordinate 2 d distance symmetry and boundary`() {
+    @Test func `Coordinate distance is symmetric`() {
         let coordA = CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321)
         let coordB = CLLocationCoordinate2D(latitude: 27.9506, longitude: -82.4572) // Tampa
 

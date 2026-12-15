@@ -39,6 +39,23 @@ final class SheetCoordinatorTests {
         #expect(coordinator.stackedDetents.isEmpty)
     }
 
+    // MARK: - Environment reference
+
+    /// UIKit can keep a sheet's environment after the sheet is gone (#2483), so what the
+    /// environment carries must not keep the coordinator alive.
+    @Test func `The environment reference does not keep the coordinator alive`() {
+        weak var weakCoordinator: SheetCoordinator<AppSheetRoute>?
+        var reference: SheetCoordinatorReference<AppSheetRoute>?
+        do {
+            let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+            weakCoordinator = coordinator
+            reference = coordinator.environmentReference
+            #expect(reference?.resolved === coordinator)
+        }
+        #expect(weakCoordinator == nil)
+        #expect(reference?.resolved.currentRoute == .home)
+    }
+
     // MARK: - Push dispatches by prefersStacking
 
     @Test func `Push non stacking route appends content stack and resets detent`() {
