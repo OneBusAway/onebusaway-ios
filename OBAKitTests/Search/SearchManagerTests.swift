@@ -351,4 +351,205 @@ final class SearchManagerTests: OBATestCase {
         let addressResponse = try await manager.fetchResults(for: SearchRequest(query: "Pike", type: .address))
         #expect(addressResponse == nil)
     }
+
+    @Test @MainActor
+    func `Cancelling SearchManager search discards late response and ignores cancellation error`() async throws {
+        let dataLoader = SearchManagerGatedMockDataLoader(testName: name, gating: "/api/where/routes-for-location.json", gateInitially: true)
+        defer { dataLoader.gate.release() }
+
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "routes_for_location_query.json")) { request in
+            request.url?.path.contains("/api/where/routes-for-location.json") ?? false
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+        let manager = SearchManager(application: application)
+
+        let cancelledTask = Task {
+            await manager.search(request: SearchRequest(query: "44", type: .route))
+        }
+        await dataLoader.gate.waitUntilEntered()
+
+        cancelledTask.cancel()
+        dataLoader.gate.release()
+        await cancelledTask.value
+
+        #expect(application.mapRegionManager.searchResponse == nil)
+        #expect(analytics.reportedErrors.isEmpty)
+
+        // Cancelled hanging stop-number search must not publish an error SearchResponse either.
+        let hangingLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: hangingLoader)
+        hangingLoader.mock(hangs: { request in
+            request.url?.path.contains("/api/where/stops-for-location.json") ?? false
+        })
+
+        let hangingApp = buildApplication(queue: queue, dataLoader: hangingLoader)
+        let hangingAnalytics = try #require(hangingApp.analytics as? AnalyticsMock)
+        let hangingManager = SearchManager(application: hangingApp)
+
+        let hangingTask = Task {
+            await hangingManager.search(request: SearchRequest(query: "1000", type: .stopNumber))
+        }
+        await poll(until: {
+            hangingLoader.recordedRequestURLs.contains { $0.path.contains("/api/where/stops-for-location.json") }
+        }, "hanging stop search never started")
+
+        hangingTask.cancel()
+        await hangingTask.value
+
+        #expect(hangingApp.mapRegionManager.searchResponse == nil)
+        #expect(hangingAnalytics.reportedErrors.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Superseded SearchManager search does not overwrite newer searchResponse`() async throws {
+        let dataLoader = SearchManagerGatedMockDataLoader(testName: name, gating: "/api/where/routes-for-location.json", gateInitially: true)
+        defer { dataLoader.gate.release() }
+
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "routes_for_location_query.json")) { request in
+            request.url?.path.contains("/api/where/routes-for-location.json") ?? false
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-location.json") ?? false
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+        let manager = SearchManager(application: application)
+
+        let staleTask = Task {
+            await manager.search(request: SearchRequest(query: "44", type: .route))
+        }
+        await dataLoader.gate.waitUntilEntered()
+
+        dataLoader.setGatingEnabled(false)
+        await manager.search(request: SearchRequest(query: "1000", type: .stopNumber))
+
+        #expect(application.mapRegionManager.searchResponse?.request.searchType == .stopNumber)
+        #expect(!(application.mapRegionManager.searchResponse?.results.isEmpty ?? true))
+
+        dataLoader.gate.release()
+        await staleTask.value
+
+        #expect(application.mapRegionManager.searchResponse?.request.searchType == .stopNumber)
+        #expect(analytics.reportedErrors.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Superseded failing SearchManager search does not display error over newer search`() async throws {
+        let dataLoader = SearchManagerGatedMockDataLoader(testName: name, gating: "/api/where/routes-for-location.json", gateInitially: true)
+        defer { dataLoader.gate.release() }
+
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        dataLoader.mock(data: Data(), statusCode: 500) { request in
+            request.url?.path.contains("/api/where/routes-for-location.json") ?? false
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-location.json") ?? false
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+        let manager = SearchManager(application: application)
+
+        let staleTask = Task {
+            await manager.search(request: SearchRequest(query: "44", type: .route))
+        }
+        await dataLoader.gate.waitUntilEntered()
+
+        dataLoader.setGatingEnabled(false)
+        await manager.search(request: SearchRequest(query: "1000", type: .stopNumber))
+        #expect(application.mapRegionManager.searchResponse?.request.searchType == .stopNumber)
+
+        dataLoader.gate.release()
+        await staleTask.value
+
+        #expect(application.mapRegionManager.searchResponse?.request.searchType == .stopNumber)
+        #expect(analytics.reportedErrors.isEmpty)
+    }
+}
+
+private nonisolated final class SearchManagerRequestGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entered = false
+    private var released = false
+    private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
+    private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func enterAndWait() async {
+        let waitersToResume: [CheckedContinuation<Void, Never>] = lock.withLock {
+            entered = true
+            let waiters = enteredWaiters
+            enteredWaiters.removeAll()
+            return waiters
+        }
+        for waiter in waitersToResume {
+            waiter.resume()
+        }
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let shouldResume = lock.withLock { () -> Bool in
+                if released { return true }
+                releaseWaiters.append(continuation)
+                return false
+            }
+            if shouldResume {
+                continuation.resume()
+            }
+        }
+    }
+
+    func waitUntilEntered() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let shouldResume = lock.withLock { () -> Bool in
+                if entered { return true }
+                enteredWaiters.append(continuation)
+                return false
+            }
+            if shouldResume {
+                continuation.resume()
+            }
+        }
+    }
+
+    func release() {
+        let waitersToResume: [CheckedContinuation<Void, Never>] = lock.withLock {
+            released = true
+            let waiters = releaseWaiters
+            releaseWaiters.removeAll()
+            return waiters
+        }
+        for waiter in waitersToResume {
+            waiter.resume()
+        }
+    }
+}
+
+private nonisolated final class SearchManagerGatedMockDataLoader: MockDataLoader, @unchecked Sendable {
+    let gate = SearchManagerRequestGate()
+    private let lock = NSLock()
+    private let gatedPathSubstring: String
+    private var gatingEnabled: Bool
+
+    init(testName: String, gating pathSubstring: String, gateInitially: Bool) {
+        self.gatedPathSubstring = pathSubstring
+        self.gatingEnabled = gateInitially
+        super.init(testName: testName)
+    }
+
+    func setGatingEnabled(_ enabled: Bool) {
+        lock.withLock { gatingEnabled = enabled }
+    }
+
+    override func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let result = try await super.data(for: request)
+        let shouldGate = lock.withLock { gatingEnabled }
+        if shouldGate, request.url?.path.contains(gatedPathSubstring) == true {
+            await gate.enterAndWait()
+        }
+        return result
+    }
 }

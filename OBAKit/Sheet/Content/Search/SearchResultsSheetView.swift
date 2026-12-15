@@ -20,7 +20,7 @@ struct SearchResultsSheetView: View {
     @StateObject private var viewModel: SearchViewModel
     @StateObject private var selection: SearchResultsSelection
     @State private var selectionTask: Task<Void, Never>?
-    @EnvironmentObject var coordinator: SheetCoordinator<AppSheetRoute>
+    @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.dismiss) private var dismiss
 
     init(application: Application, response: SearchResponse, router: SearchResultRouter) {

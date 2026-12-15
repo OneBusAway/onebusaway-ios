@@ -604,10 +604,11 @@ final class OnDemandAvailabilityTests: OBATestCase {
             json["data"] = body
         }
 
-        // Spring-forward eve 22:00 PST (2026-03-08T06:00:00Z): late window opens at 23:00 PST (07:00Z),
-        // one hour before true midnight (08:00Z).
-        let result = availability(service, at: instant("2026-03-08T06:00:00Z"))
-        let expectedOpening = instant("2026-03-08T07:00:00Z")
+        // An ordinary Tuesday, 22:00 PDT (2026-03-11T05:00:00Z): the late window opens at
+        // 23:00 PDT (06:00Z), an hour before midnight (07:00Z). Not a DST eve, where the
+        // service-day anchor lands an hour early and can hide a missing `nextOpening`.
+        let result = availability(service, at: instant("2026-03-11T05:00:00Z"))
+        let expectedOpening = instant("2026-03-11T06:00:00Z")
         #expect(result.runningNow)
         #expect(result.runningUntil == nil)
         #expect(!result.bookableNow)
