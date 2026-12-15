@@ -25,6 +25,12 @@ enum StopTripSpacing {
     /// Badge-to-copy `HStack` on a departure row or trip card.
     static func hStack(_ compact: Bool) -> CGFloat { compact ? 8 : 13 }
 
+    /// Top and bottom inset of a departure row in the stop page's list. The
+    /// List's own default is about 14pt, which on a two-line row was a quarter
+    /// of its height. The row is its own tap target and stays well over 44pt
+    /// tall at either value.
+    static func departureRowVertical(_ compact: Bool) -> CGFloat { compact ? 5 : 8 }
+
     /// Trip header card's outer `VStack`.
     static func card(_ compact: Bool) -> CGFloat { compact ? 6 : 10 }
 

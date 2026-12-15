@@ -64,9 +64,11 @@ struct MapPanelBottomPaddingTests {
         #expect(padding == 680)
     }
 
-    @Test func `Tallest visible sheet height with detentForRoute retains base detent after stacked sheet dismissal`() {
+    @Test func `Tallest visible sheet height with detentForRoute uses the base detent when only the base route is visible`() {
         let baseRoute = AppSheetRoute.home
-        // Stacked sheet was dismissed, only baseRoute is visible
+        // Only the base route is visible, as after a stacked sheet is dismissed.
+        // The detent comes straight from the closure, so this can't catch the
+        // coordinator losing one across a dismissal.
         let visibleRoutes: [AppSheetRoute] = [baseRoute]
 
         let height = MapPanelBottomPadding.tallestVisibleSheetHeight(

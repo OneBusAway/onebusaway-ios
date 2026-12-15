@@ -61,7 +61,7 @@ final class DepartureTimeDisplayTests {
         #expect(display.scheduledTimeText == formatted(0))
     }
 
-    @Test func `Arabic scheduled time is wrapped in RTL isolates`() {
+    @Test func `Arabic scheduled time is wrapped in RTL isolates`() throws {
         let arabic = Formatters(
             locale: Locale(identifier: "ar_SA"),
             calendar: Calendar(identifier: .gregorian),
@@ -73,9 +73,9 @@ final class DepartureTimeDisplayTests {
             isRealTime: true,
             formatters: arabic
         )
-        let text = try? #require(display.scheduledTimeText)
-        #expect(text?.hasPrefix("\u{2067}") == true)
-        #expect(text?.hasSuffix("\u{2069}") == true)
+        let text = try #require(display.scheduledTimeText)
+        #expect(text.hasPrefix("\u{2067}"))
+        #expect(text.hasSuffix("\u{2069}"))
     }
 
     // MARK: - The "on time" band
