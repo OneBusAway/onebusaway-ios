@@ -221,6 +221,13 @@ final class HomeSheetViewModel: NSObject, ObservableObject, RegionsServiceDelega
 
     /// Whether the bike and scooter layers are on, or `nil` in a region with
     /// none. On when any is: the tile then switches them all off.
+    ///
+    /// It reads the setting, so an `.unavailable` layer the rider switched on
+    /// still counts, as its Map sheet switch still shows on. "On" can then show
+    /// with nothing drawn, when the feed has failed or the map is zoomed out too
+    /// far for rentals. Unlike the Map sheet's switches, the tile can also turn
+    /// an unavailable layer on. That still does what the rider asked: the layer
+    /// draws once its feed recovers or the map zooms in.
     private var rentalsEnabled: Bool? {
         let layers = rentalLayers
         guard !layers.isEmpty else { return nil }
