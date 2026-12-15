@@ -377,6 +377,18 @@ final class UserDefaultsStoreTests: OBATestCase {
         expectClose(self.userDefaultsStore.walkingSpeedMetersPerSecond, WalkingSpeed.validRange.upperBound)
     }
 
+    /// The setter clamps too, so only a value written past it (an older build,
+    /// a restored backup) reaches the getter's own clamp.
+    @Test func `Walking speed stored outside the range reads back clamped`() {
+        let key = "UserDataStore.walkingSpeedMetersPerSecond"
+
+        userDefaults.set(0.0, forKey: key)
+        expectClose(userDefaultsStore.walkingSpeedMetersPerSecond, WalkingSpeed.validRange.lowerBound)
+
+        userDefaults.set(99.0, forKey: key)
+        expectClose(userDefaultsStore.walkingSpeedMetersPerSecond, WalkingSpeed.validRange.upperBound)
+    }
+
     // MARK: - Bike Mode
 
     @Test func `Bike mode enabled default value`() {

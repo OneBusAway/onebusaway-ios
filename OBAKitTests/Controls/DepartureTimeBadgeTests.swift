@@ -565,16 +565,9 @@ struct DepartureTimeBadgeTests {
 
         #expect(arrivalDeparture.scheduleStatus == testCase.expectedScheduleStatus)
 
-        let expectedMinutes = arrivalDeparture.arrivalDepartureMinutes(from: referenceDate)
-        let expectedTemporalState = arrivalDeparture.temporalState(at: referenceDate)
-        let config = DepartureTimeBadge.Configuration(
-            arrivalDepartureMinutes: expectedMinutes,
-            arrivalDepartureStatus: arrivalDeparture.arrivalDepartureStatus,
-            temporalState: expectedTemporalState,
-            scheduleStatus: arrivalDeparture.scheduleStatus,
-            scheduleDeviation: arrivalDeparture.deviationFromScheduleInMinutes,
-            formatters: formatters
-        )
+        // This initializer reads the clock itself. Every case sits 30 s inside its
+        // minute, so the moments since `referenceDate` can't change the result.
+        let config = DepartureTimeBadge.Configuration(withArrivalDeparture: arrivalDeparture, formatters: formatters)
         let expectedColor = formatters.backgroundColorForScheduleStatus(testCase.expectedScheduleStatus).cgColor
 
         #expect(config.displayText == testCase.expectedDisplayText)

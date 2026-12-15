@@ -641,20 +641,34 @@ struct OBAListViewItemTests {
         #expect(OBAListViewCell.ReuseIdentifier == "OBAListViewCell_ReuseIdentifier")
     }
 
-    /// Tests that OBAListViewCell responds cleanly to apply, willDisplayCell, and blink animations.
-    @Test func testOBAListViewCellLifecycleAndAnimations() {
-        let cell = OBAListViewCell()
-        let config = MockContentConfiguration()
+    /// `blink` flashes the background to the color and back, twice, after the
+    /// delay. (The base cell's `apply` and `willDisplayCell` are no-ops, with
+    /// nothing to observe.)
+    @Test func testOBAListViewCellBlinkFlashesBackground() throws {
+        nonisolated final class RecordingLayer: CALayer {
+            var added: [CAAnimation] = []
+            override func add(_ anim: CAAnimation, forKey key: String?) {
+                added.append(anim)
+                super.add(anim, forKey: key)
+            }
+        }
+        final class RecordingCell: OBAListViewCell {
+            override static var layerClass: AnyClass { RecordingLayer.self }
+        }
 
-        // Base cell apply should no-op cleanly without trapping
-        cell.apply(config)
+        let cell = RecordingCell()
+        let layer = try #require(cell.layer as? RecordingLayer)
+        let earliestStart = CACurrentMediaTime() + 0.5
 
-        // Test blink animation executes cleanly
-        cell.blink(.blue, delay: 0.0)
+        cell.blink(.blue, delay: 0.5)
 
-        // willDisplayCell should no-op cleanly
-        let listView = OBAListView()
-        cell.willDisplayCell(in: listView)
+        let flash = try #require(layer.added.last as? CABasicAnimation)
+        #expect(layer.added.count == 1)
+        #expect(flash.keyPath == "backgroundColor")
+        #expect((flash.toValue as AnyObject?)?.isEqual(UIColor.blue.cgColor) == true)
+        #expect(flash.autoreverses)
+        #expect(flash.repeatCount == 2)
+        #expect(flash.beginTime >= earliestStart)
     }
 
     // MARK: - OBAListView Deallocation Safety

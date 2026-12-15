@@ -710,7 +710,7 @@ final class ArrivalDepartureTests: OBATestCase {
                 expectedTripStatusModifier: .default
             ),
             StatusDecodingCase(
-                label: "canceled lowercase clears predictions and boarding",
+                label: "canceled lowercase decodes with unknown schedule status and canceled modifier",
                 status: "canceled",
                 arrivalEnabled: false,
                 departureEnabled: false,

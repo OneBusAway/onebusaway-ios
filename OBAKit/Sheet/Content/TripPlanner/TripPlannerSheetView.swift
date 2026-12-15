@@ -176,7 +176,7 @@ private struct TripPlannerSheetContent: View {
     let tripPlannerMapDisplayModel: TripPlannerMapDisplayModel
 
     @StateObject private var plannerWrapper: TripPlannerObservableWrapper
-    @EnvironmentObject private var coordinator: SheetCoordinator<AppSheetRoute>
+    @SheetCoordinatorEnvironment private var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.dismiss) private var dismiss
 
     init(
