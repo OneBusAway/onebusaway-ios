@@ -230,9 +230,9 @@ final class FoundationExtensionsTests {
 
     // MARK: - HTTPURLResponse.hasJSONContentType
 
-    private func response(contentType: String?) throws -> HTTPURLResponse {
+    private func response(contentType: String?, headerName: String = "Content-Type") throws -> HTTPURLResponse {
         let url = try #require(URL(string: "https://api.example.com/where/stop.json"))
-        let headers = contentType.map { ["Content-Type": $0] }
+        let headers = contentType.map { [headerName: $0] }
         return try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers))
     }
 
@@ -244,12 +244,41 @@ final class FoundationExtensionsTests {
         #expect(try response(contentType: "text/json").hasJSONContentType)
     }
 
+    /// HTTP/2 lowercases header names on the wire, so `contentType` and
+    /// `hasJSONContentType` must match the header name case-insensitively.
+    @Test func `Content type lookup is case insensitive for header names`() throws {
+        let lowercase = try response(contentType: "application/json", headerName: "content-type")
+        #expect(lowercase.contentType == "application/json")
+        #expect(lowercase.hasJSONContentType)
+
+        let uppercase = try response(contentType: "text/json; charset=utf-8", headerName: "CONTENT-TYPE")
+        #expect(uppercase.contentType == "text/json; charset=utf-8")
+        #expect(uppercase.hasJSONContentType)
+    }
+
+    /// Media types are case-insensitive per RFC 9110 and may be surrounded by
+    /// optional whitespace around the `;` parameter delimiter.
+    @Test func `Has JSON content type matches media types case insensitively`() throws {
+        #expect(try response(contentType: "Application/JSON; charset=utf-8").hasJSONContentType)
+        #expect(try response(contentType: "TEXT/JSON").hasJSONContentType)
+        #expect(try response(contentType: " application/json ; charset=utf-8").hasJSONContentType)
+    }
+
     /// A captive portal answers API requests with an HTML login page. That
     /// must be refused before the decoder sees it.
     @Test func `Has JSON content type rejects HTML and a missing header`() throws {
         #expect(try response(contentType: "text/html; charset=utf-8").hasJSONContentType == false)
         #expect(try response(contentType: "text/plain").hasJSONContentType == false)
         #expect(try response(contentType: nil).hasJSONContentType == false)
+    }
+
+    /// Subtypes that only share a prefix with `application/json` or `text/json`
+    /// — or a malformed header with a leading semicolon — are not plain JSON.
+    @Test func `Has JSON content type rejects prefix collisions and malformed headers`() throws {
+        #expect(try response(contentType: "application/json-seq").hasJSONContentType == false)
+        #expect(try response(contentType: "application/jsonlines").hasJSONContentType == false)
+        #expect(try response(contentType: "text/json-extra").hasJSONContentType == false)
+        #expect(try response(contentType: "; application/json").hasJSONContentType == false)
     }
 
     // MARK: - String.isNumeric

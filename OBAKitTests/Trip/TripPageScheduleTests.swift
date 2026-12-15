@@ -256,4 +256,83 @@ final class TripPageScheduleTests: OBATestCase {
         try? await Task.sleep(for: .milliseconds(100))
         #expect(page.presentedViewController == nil)
     }
+
+    @Test func `Unsupported region enables stop-schedule fallback immediately when tripDetails loads without a shape`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader)
+        stubScheduleForRoute(dataLoader: dataLoader)
+        stubStopsForLocation(dataLoader: dataLoader)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        stubAllAgenciesWithCoverage(dataLoader: dataLoader)
+
+        let tripData = Fixtures.loadData(file: "trip_details_1_18196913.json")
+        dataLoader.mock(data: tripData) { request in
+            request.url?.path.contains("/trip-details") ?? false
+        }
+        // Fail the shape request so `$tripDetails` is the final `combineLatest` emission.
+        dataLoader.mock(data: Data(), statusCode: 404) { request in
+            request.url?.path.contains("/shape") ?? false
+        }
+
+        let app = buildApplication(queue: queue, dataLoader: dataLoader)
+        app.regionsService.currentRegion = try await makeSanDiegoRegion(for: app)
+
+        let response = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<TripDetails>.self, from: tripData)
+        let page = TripPageViewController(application: app, tripConvertible: TripConvertible(tripDetails: response.entry))
+        page.loadViewIfNeeded()
+
+        #expect(!page.rootView.actions.canSchedule)
+
+        page.viewModel.loadData()
+        await page.viewModel.loadDataTask?.value
+
+        #expect(page.viewModel.tripDetails != nil)
+        #expect(page.rootView.actions.canSchedule)
+    }
+
+    @Test func `Page title updates immediately when tripConvertible refreshes without a shape`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader)
+        stubScheduleForRoute(dataLoader: dataLoader)
+        stubStopsForLocation(dataLoader: dataLoader)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        stubAllAgenciesWithCoverage(dataLoader: dataLoader)
+
+        let tripData = Fixtures.loadData(file: "trip_details_1_18196913.json")
+        dataLoader.mock(data: tripData) { request in
+            request.url?.path.contains("/trip-details") ?? false
+        }
+
+        // Return a refreshed arrival whose trip headsign differs from the initial departure.
+        let initialData = Fixtures.loadData(file: "arrival-and-departure-for-stop-1_11420.json")
+        let initialDeparture = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<ArrivalDeparture>.self, from: initialData).entry
+
+        var refreshedJSON = try #require(try JSONSerialization.jsonObject(with: initialData) as? [String: Any])
+        var refreshedDataDict = try #require(refreshedJSON["data"] as? [String: Any])
+        var refreshedEntry = try #require(refreshedDataDict["entry"] as? [String: Any])
+        refreshedEntry["tripHeadsign"] = "Updated Destination"
+        refreshedDataDict["entry"] = refreshedEntry
+        refreshedJSON["data"] = refreshedDataDict
+        let refreshedData = try JSONSerialization.data(withJSONObject: refreshedJSON)
+
+        dataLoader.mock(data: refreshedData) { request in
+            request.url?.path.contains("/arrival-and-departure-for-stop") ?? false
+        }
+        // Fail the shape request so `$tripConvertible` is the final `combineLatest` emission.
+        dataLoader.mock(data: Data(), statusCode: 404) { request in
+            request.url?.path.contains("/shape") ?? false
+        }
+
+        let app = buildApplication(queue: queue, dataLoader: dataLoader)
+        let page = TripPageViewController(application: app, arrivalDeparture: initialDeparture)
+        page.loadViewIfNeeded()
+
+        let expectedUpdatedTitle = TripCardView.routeToHeadsign(initialDeparture.routeShortName, "Updated Destination")
+        #expect(page.title != expectedUpdatedTitle)
+
+        page.viewModel.loadData()
+        await page.viewModel.loadDataTask?.value
+
+        #expect(page.title == expectedUpdatedTitle)
+    }
 }

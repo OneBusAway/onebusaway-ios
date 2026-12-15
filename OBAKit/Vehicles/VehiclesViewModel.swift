@@ -129,7 +129,7 @@ class VehiclesViewModel: NSObject, ObservableObject, RegionsServiceDelegate {
         let fetchRegionID = application.currentRegion?.regionIdentifier
         do {
             let agencies = try await apiService.getAgenciesWithCoverage().list
-            guard fetchRegionID == application.currentRegion?.regionIdentifier else { return }
+            guard !Task.isCancelled, fetchRegionID == application.currentRegion?.regionIdentifier else { return }
             self.allAgencyIDs = agencies.map { $0.agencyID }
 
             let (allVehicles, allStatuses) = await fetchAgencyFeeds(
@@ -138,13 +138,15 @@ class VehiclesViewModel: NSObject, ObservableObject, RegionsServiceDelegate {
                 dataLoader: apiService.dataLoader
             )
 
-            guard fetchRegionID == application.currentRegion?.regionIdentifier else { return }
+            guard !Task.isCancelled, fetchRegionID == application.currentRegion?.regionIdentifier else { return }
             withAnimation(.easeInOut(duration: 0.5)) {
                 self.vehicles = allVehicles
             }
             self.feedStatuses = allStatuses.sorted { $0.agencyName < $1.agencyName }
             self.lastUpdated = Date()
         } catch {
+            guard !Task.isCancelled, !error.isCancellation else { return }
+            guard fetchRegionID == application.currentRegion?.regionIdentifier else { return }
             self.error = error
         }
     }
@@ -199,12 +201,12 @@ class VehiclesViewModel: NSObject, ObservableObject, RegionsServiceDelegate {
     func startAutoRefresh() {
         stopAutoRefresh()
 
+        let interval = refreshInterval
         refreshTask = Task { [weak self] in
-            guard let self = self else { return }
-
             while !Task.isCancelled {
-                await self.fetchVehicles()
-                try? await Task.sleep(for: .seconds(self.refreshInterval))
+                await self?.fetchVehicles()
+                guard !Task.isCancelled, self != nil else { return }
+                try? await Task.sleep(for: .seconds(interval))
             }
         }
     }

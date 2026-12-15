@@ -140,7 +140,7 @@ struct StopPageListHeaderRow: View {
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
         // The visible "Arrivals & Departures" title was dropped to save vertical
         // space, which left VoiceOver's Headings rotor with no anchor for the list
         // itself. `.contain` keeps the Past and mode controls individually
