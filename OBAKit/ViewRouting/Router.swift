@@ -465,7 +465,7 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
                 navigateTo(stopID: stopID, from: target, transferContext: transferContext)
                 return true
             }
-            application.pushStopFromOutside(stopID)
+            application.pushStopFromOutside(stopID, transferContext: transferContext)
             return true
         case .tripDetails(let convertible, let destinationStopID):
             let tripVC = makeTripController(tripConvertible: convertible, destinationStopID: destinationStopID)

@@ -72,3 +72,33 @@
 
 /* Banner subtitle explaining that cached departures are shown while offline */
 "bookmarks.offline_banner_subtitle" = "Đang hiển thị các chuyến đã lưu.";
+
+/* Progress text while downloading available transit regions */
+"region.picker.loading" = "Đang tải khu vực…";
+
+/* Shown in the watch region picker when no transit regions are loaded */
+"region.picker.empty" = "Không có khu vực nào.";
+
+/* Automatic location-based region selection row title */
+"region.picker.automatic" = "Tự động";
+
+/* Subtitle explaining automatic region selection */
+"region.picker.automatic_subtitle" = "Dùng vị trí hiện tại";
+
+/* Section header above the list of selectable transit regions */
+"region.picker.regions_header" = "Khu vực giao thông";
+
+/* Navigation title for the standalone watch region picker sheet */
+"region.picker.title" = "Chọn khu vực";
+
+/* Dismiss button in the watch region picker sheet */
+"region.picker.done" = "Xong";
+
+/* Button title opening the manual region picker */
+"region.picker.select_button" = "Chọn khu vực";
+
+/* Toolbar button label to switch transit region */
+"region.picker.change" = "Khu vực";
+
+/* Toggle to reveal experimental transit regions in the watch region picker */
+"region.picker.show_experimental" = "Hiện khu vực thử nghiệm";

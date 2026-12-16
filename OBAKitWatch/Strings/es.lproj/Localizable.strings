@@ -72,3 +72,33 @@
 
 /* Banner subtitle explaining that cached departures are shown while offline */
 "bookmarks.offline_banner_subtitle" = "Mostrando salidas guardadas.";
+
+/* Progress text while downloading available transit regions */
+"region.picker.loading" = "Cargando regiones…";
+
+/* Shown in the watch region picker when no transit regions are loaded */
+"region.picker.empty" = "No hay regiones disponibles.";
+
+/* Automatic location-based region selection row title */
+"region.picker.automatic" = "Automático";
+
+/* Subtitle explaining automatic region selection */
+"region.picker.automatic_subtitle" = "Usar ubicación actual";
+
+/* Section header above the list of selectable transit regions */
+"region.picker.regions_header" = "Regiones de transporte";
+
+/* Navigation title for the standalone watch region picker sheet */
+"region.picker.title" = "Elegir región";
+
+/* Dismiss button in the watch region picker sheet */
+"region.picker.done" = "Listo";
+
+/* Button title opening the manual region picker */
+"region.picker.select_button" = "Elegir región";
+
+/* Toolbar button label to switch transit region */
+"region.picker.change" = "Región";
+
+/* Toggle to reveal experimental transit regions in the watch region picker */
+"region.picker.show_experimental" = "Mostrar experimentales";

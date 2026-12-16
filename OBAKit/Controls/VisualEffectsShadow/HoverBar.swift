@@ -112,15 +112,19 @@ class HoverBarPassThroughView: UIView {
 
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (self: Self, previousTraitCollection: UITraitCollection) in
             if self.traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
-                switch self.traitCollection.userInterfaceStyle {
-                case .light, .unspecified:
-                    self.showShadow = true
-                case .dark:
-                    self.showShadow = false
-                @unknown default:
-                    fatalError()
-                }
+                self.updateShadow(for: self.traitCollection.userInterfaceStyle)
             }
+        }
+    }
+
+    func updateShadow(for userInterfaceStyle: UIUserInterfaceStyle) {
+        switch userInterfaceStyle {
+        case .light, .unspecified:
+            showShadow = true
+        case .dark:
+            showShadow = false
+        @unknown default:
+            showShadow = true
         }
     }
 

@@ -16,6 +16,7 @@ import GRDB
 public final class StopCacheRepository: Sendable {
 
     let database: StopCacheDatabase
+    let syncGate = RegionStopSyncGate()
 
     public init(database: StopCacheDatabase) {
         self.database = database

@@ -72,3 +72,33 @@
 
 /* Banner subtitle explaining that cached departures are shown while offline */
 "bookmarks.offline_banner_subtitle" = "正在顯示已儲存的班次。";
+
+/* Progress text while downloading available transit regions */
+"region.picker.loading" = "正在載入區域…";
+
+/* Shown in the watch region picker when no transit regions are loaded */
+"region.picker.empty" = "沒有可用的區域。";
+
+/* Automatic location-based region selection row title */
+"region.picker.automatic" = "自動";
+
+/* Subtitle explaining automatic region selection */
+"region.picker.automatic_subtitle" = "使用目前位置";
+
+/* Section header above the list of selectable transit regions */
+"region.picker.regions_header" = "交通區域";
+
+/* Navigation title for the standalone watch region picker sheet */
+"region.picker.title" = "選擇區域";
+
+/* Dismiss button in the watch region picker sheet */
+"region.picker.done" = "完成";
+
+/* Button title opening the manual region picker */
+"region.picker.select_button" = "選擇區域";
+
+/* Toolbar button label to switch transit region */
+"region.picker.change" = "區域";
+
+/* Toggle to reveal experimental transit regions in the watch region picker */
+"region.picker.show_experimental" = "顯示實驗性區域";

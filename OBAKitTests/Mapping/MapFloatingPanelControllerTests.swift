@@ -307,7 +307,7 @@ final class MapFloatingPanelControllerTests: OBATestCase {
     }
 
     @Test func `Cancelling search mode cancels in-flight performSearch`() async throws {
-        let dataLoader = PanelSearchGatedMockDataLoader(
+        let dataLoader = PathGatedMockDataLoader(
             testName: name,
             gating: "/api/where/stops-for-location.json",
             gateInitially: false
@@ -327,12 +327,12 @@ final class MapFloatingPanelControllerTests: OBATestCase {
         dataLoader.setGatingEnabled(true)
 
         controller.performSearch(request: SearchRequest(query: "1000", type: .stopNumber))
+        let search = try #require(controller.searchTask)
         await dataLoader.gate.waitUntilEntered()
 
         controller.searchBarCancelButtonClicked(searchBar)
         dataLoader.gate.release()
-        try await Task.sleep(for: .milliseconds(50))
-        for _ in 0..<10 { await Task.yield() }
+        await search.value
 
         #expect(!controller.inSearchMode)
         #expect(application.mapRegionManager.searchResponse == nil)
@@ -340,7 +340,7 @@ final class MapFloatingPanelControllerTests: OBATestCase {
     }
 
     @Test func `Starting a second performSearch cancels and supersedes the previous search`() async throws {
-        let dataLoader = PanelSearchGatedMockDataLoader(
+        let dataLoader = PathGatedMockDataLoader(
             testName: name,
             gating: "/api/where/routes-for-location.json",
             gateInitially: true
@@ -361,6 +361,7 @@ final class MapFloatingPanelControllerTests: OBATestCase {
         controller.searchBarTextDidBeginEditing(searchBar)
         searchBar.text = "44"
         controller.performSearch(request: SearchRequest(query: "44", type: .route))
+        let supersededSearch = try #require(controller.searchTask)
         await dataLoader.gate.waitUntilEntered()
 
         dataLoader.setGatingEnabled(false)
@@ -372,92 +373,9 @@ final class MapFloatingPanelControllerTests: OBATestCase {
         }, "superseding performSearch never published stop-number response")
 
         dataLoader.gate.release()
-        try await Task.sleep(for: .milliseconds(50))
-        for _ in 0..<10 { await Task.yield() }
+        await supersededSearch.value
 
         #expect(application.mapRegionManager.searchResponse?.request.searchType == .stopNumber)
         #expect(analytics.reportedErrors.isEmpty)
-    }
-}
-
-private nonisolated final class PanelSearchRequestGate: @unchecked Sendable {
-    private let lock = NSLock()
-    private var entered = false
-    private var released = false
-    private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
-    private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
-
-    func enterAndWait() async {
-        let waitersToResume: [CheckedContinuation<Void, Never>] = lock.withLock {
-            entered = true
-            let waiters = enteredWaiters
-            enteredWaiters.removeAll()
-            return waiters
-        }
-        for waiter in waitersToResume {
-            waiter.resume()
-        }
-
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            let shouldResume = lock.withLock { () -> Bool in
-                if released { return true }
-                releaseWaiters.append(continuation)
-                return false
-            }
-            if shouldResume {
-                continuation.resume()
-            }
-        }
-    }
-
-    func waitUntilEntered() async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            let shouldResume = lock.withLock { () -> Bool in
-                if entered { return true }
-                enteredWaiters.append(continuation)
-                return false
-            }
-            if shouldResume {
-                continuation.resume()
-            }
-        }
-    }
-
-    func release() {
-        let waitersToResume: [CheckedContinuation<Void, Never>] = lock.withLock {
-            released = true
-            let waiters = releaseWaiters
-            releaseWaiters.removeAll()
-            return waiters
-        }
-        for waiter in waitersToResume {
-            waiter.resume()
-        }
-    }
-}
-
-private nonisolated final class PanelSearchGatedMockDataLoader: MockDataLoader, @unchecked Sendable {
-    let gate = PanelSearchRequestGate()
-    private let lock = NSLock()
-    private let gatedPathSubstring: String
-    private var gatingEnabled: Bool
-
-    init(testName: String, gating pathSubstring: String, gateInitially: Bool) {
-        self.gatedPathSubstring = pathSubstring
-        self.gatingEnabled = gateInitially
-        super.init(testName: testName)
-    }
-
-    func setGatingEnabled(_ enabled: Bool) {
-        lock.withLock { gatingEnabled = enabled }
-    }
-
-    override func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-        let result = try await super.data(for: request)
-        let shouldGate = lock.withLock { gatingEnabled }
-        if shouldGate, request.url?.path.contains(gatedPathSubstring) == true {
-            await gate.enterAndWait()
-        }
-        return result
     }
 }

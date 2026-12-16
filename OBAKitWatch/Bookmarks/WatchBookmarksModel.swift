@@ -64,12 +64,14 @@ public final class WatchBookmarksModel {
 
     public private(set) var phase: Phase
     public private(set) var lastUpdatedAt: Date?
+    public private(set) var lastRefreshOutcome: WatchRefreshOutcome?
 
     @ObservationIgnored private let host: WatchAppHost?
     @ObservationIgnored private let loader: BookmarkArrivalsLoader
     @ObservationIgnored private var offlineTracker = WatchBookmarkOfflineStateTracker()
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var autoRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshSequence: UInt64 = 0
 
     /// The default loader saves each stop's departures on the watch, and shows
     /// them when the watch can't reach the server.
@@ -121,6 +123,7 @@ public final class WatchBookmarksModel {
         guard !allBookmarks.isEmpty else {
             offlineTracker.reset()
             self.phase = .empty
+            recordRefreshOutcome(succeeded: true)
             return
         }
 
@@ -128,12 +131,14 @@ public final class WatchBookmarksModel {
               let bookmarks = host.bookmarkStore.bookmarks(for: host.currentRegion, apiService: apiService) else {
             offlineTracker.reset()
             self.phase = .noRegion
+            recordRefreshOutcome(succeeded: false)
             return
         }
 
         guard !bookmarks.isEmpty else {
             offlineTracker.reset()
             self.phase = .empty
+            recordRefreshOutcome(succeeded: true)
             return
         }
 
@@ -144,10 +149,12 @@ public final class WatchBookmarksModel {
         }
 
         let groups = host.bookmarkStore.groups
+        var latestEvaluation: WatchBookmarkOfflineStateTracker.Evaluation?
         for await batch in loader.nextDepartureBatchByWatchBookmark(for: bookmarks, using: apiService) {
             guard !Task.isCancelled else { return }
             let now = Date()
             let evaluation = offlineTracker.evaluate(batch: batch, now: now)
+            latestEvaluation = evaluation
             switch evaluation.status {
             case .offline:
                 // Stop background polling while offline so the watch waits for an
@@ -172,6 +179,23 @@ public final class WatchBookmarksModel {
                 )
             }
         }
+        guard !Task.isCancelled else { return }
+        switch latestEvaluation?.status {
+        case .loaded(let stale, _) where !stale:
+            let departures = latestEvaluation?.departures ?? [:]
+            let allLive = bookmarks.allSatisfy { bookmark in
+                guard let departure = departures[bookmark.id] else { return false }
+                return departure.savedAt == nil
+            }
+            recordRefreshOutcome(succeeded: allLive)
+        case .loaded, .offline, .failed, .none:
+            recordRefreshOutcome(succeeded: false)
+        }
+    }
+
+    private func recordRefreshOutcome(succeeded: Bool) {
+        refreshSequence &+= 1
+        lastRefreshOutcome = WatchRefreshOutcome(id: refreshSequence, succeeded: succeeded)
     }
 
     /// Rebuilds the tab's sections from the departures and schedules the next
