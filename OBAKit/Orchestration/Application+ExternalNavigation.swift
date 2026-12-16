@@ -86,14 +86,25 @@ extension Application {
     }
 
     /// Pushes the stop page for `stopID` by way of `withPushableTopViewController` or via MapPanel sheet navigation.
+    ///
+    /// - Parameter transferContext: the trip the rider is transferring from, if any,
+    ///   handed to the stop page as `navigateTo(stopID:from:transferContext:)` does.
     @MainActor
     @discardableResult
-    func pushStopFromOutside(_ stopID: StopID, afterDismissal: (@MainActor () -> Void)? = nil) -> Bool {
+    func pushStopFromOutside(
+        _ stopID: StopID,
+        transferContext: TransferContext? = nil,
+        afterDismissal: (@MainActor () -> Void)? = nil
+    ) -> Bool {
         if let mapPanel = viewRouter.mapPanelRootController {
-            return mapPanel.navigate(to: .stopDetails(stopID: stopID), popToRootFirst: false, afterDismissal: afterDismissal)
+            return mapPanel.navigate(
+                to: .stopDetails(stopID: stopID, transferContext: transferContext),
+                popToRootFirst: false,
+                afterDismissal: afterDismissal
+            )
         }
         return withPushableTopViewController({ [weak self] from in
-            self?.viewRouter.navigateTo(stopID: stopID, from: from)
+            self?.viewRouter.navigateTo(stopID: stopID, from: from, transferContext: transferContext)
         }, afterDismissal: afterDismissal)
     }
 
