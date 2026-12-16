@@ -157,8 +157,14 @@ public class RecentStopsViewController: UIViewController, AppContext {
     func showDeepLink(deepLink: ArrivalDepartureDeepLink) async {
         guard !Task.isCancelled else { return }
         guard self.application.currentRegion?.regionIdentifier == deepLink.regionID else {
-            let activeRegion = self.application.currentRegion?.regionIdentifier.map(String.init) ?? "none"
+            let activeRegion = (self.application.currentRegion?.regionIdentifier).map(String.init) ?? "none"
             Logger.warn("Dropping alarm deep link for trip \(deepLink.tripID) in region \(deepLink.regionID) because active region is \(activeRegion).")
+            let message = OBALoc(
+                "recent_stops.alarm_in_other_region",
+                value: "This alarm is in a different region than the one you're using, so it can't be opened.",
+                comment: "Shown when the rider taps a recent alarm that belongs to a transit region other than the currently selected one."
+            )
+            await self.application.displayError(UnstructuredError(message))
             return
         }
         guard let apiService = self.application.apiService else { return }

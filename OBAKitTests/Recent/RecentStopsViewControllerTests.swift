@@ -300,7 +300,14 @@ final class RecentStopsViewControllerTests: OBATestCase {
 
         #expect(countingLoader.arrivalRequestCount == 0)
         #expect(nav.viewControllers.count == 1)
-        #expect(analytics.reportedErrors.isEmpty)
+        #expect(analytics.reportedErrors.count == 1)
+        let reportedError = try #require(analytics.reportedErrors.first as? UnstructuredError)
+        let expectedMessage = OBAKit.OBALoc(
+            "recent_stops.alarm_in_other_region",
+            value: "This alarm is in a different region than the one you're using, so it can't be opened.",
+            comment: "Shown when the rider taps a recent alarm that belongs to a transit region other than the currently selected one."
+        )
+        #expect(reportedError.errorDescription == expectedMessage)
     }
 
     @Test func testShowDeepLinkCancelsCleanlyWithoutReportingError() async throws {
