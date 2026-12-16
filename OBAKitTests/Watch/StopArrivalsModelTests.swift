@@ -640,4 +640,269 @@ final class StopArrivalsModelWiringTests: OBATestCase {
         #expect(firstGate.requests == 1)
         await clock.waitForSleepers(count: 1)
     }
+
+    // MARK: - Power-Aware Cadence & Error Backoff
+
+    private nonisolated final class PowerAndNetworkController: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _isLowPower = false
+        private var _shouldFail = false
+        private var _powerReads = 0
+
+        var isLowPower: Bool {
+            get { lock.withLock { _isLowPower } }
+            set { lock.withLock { _isLowPower = newValue } }
+        }
+
+        var shouldFail: Bool {
+            get { lock.withLock { _shouldFail } }
+            set { lock.withLock { _shouldFail = newValue } }
+        }
+
+        var powerReads: Int {
+            lock.withLock { _powerReads }
+        }
+
+        func readPowerState() -> Bool {
+            lock.withLock {
+                _powerReads += 1
+                return _isLowPower
+            }
+        }
+
+        func waitForPowerReads(atLeast target: Int) async {
+            while powerReads < target && !Task.isCancelled {
+                await Task.yield()
+            }
+        }
+    }
+
+    @Test func `cadence policy scales from 30s to 120s for low power or flapping and backs off exponentially`() {
+        let policy = StopPollingCadencePolicy.standard
+
+        #expect(policy.interval(isLowPower: false, isFlapping: false, consecutiveErrors: 0) == .seconds(30))
+        #expect(policy.interval(isLowPower: true, isFlapping: false, consecutiveErrors: 0) == .seconds(120))
+        #expect(policy.interval(isLowPower: false, isFlapping: true, consecutiveErrors: 0) == .seconds(120))
+
+        // Exponential backoff: 60s -> 120s -> 240s -> capped at 240s
+        #expect(policy.interval(isLowPower: false, isFlapping: false, consecutiveErrors: 1) == .seconds(60))
+        #expect(policy.interval(isLowPower: false, isFlapping: false, consecutiveErrors: 2) == .seconds(120))
+        #expect(policy.interval(isLowPower: false, isFlapping: false, consecutiveErrors: 3) == .seconds(240))
+        #expect(policy.interval(isLowPower: false, isFlapping: false, consecutiveErrors: 5) == .seconds(240))
+
+        // Low power floor holds at >= 120s on first error too
+        #expect(policy.interval(isLowPower: true, isFlapping: false, consecutiveErrors: 1) == .seconds(120))
+        #expect(policy.interval(isLowPower: true, isFlapping: false, consecutiveErrors: 3) == .seconds(240))
+    }
+
+    @Test(.timeLimit(.minutes(1))) func `low power mode notification adjusts polling interval between 30s and 120s`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let gate = Gate()
+        mockArrivals(dataLoader, gate: gate)
+        let clock = TestClock()
+        let controller = PowerAndNetworkController()
+        let center = NotificationCenter()
+
+        let model = StopArrivalsModel(
+            stop: Stop(
+                id: "1_75414",
+                name: "3rd & Pike",
+                direction: "S",
+                location: CLLocation(latitude: 47.6097, longitude: -122.3378)
+            ),
+            apiService: buildRESTService(dataLoader: dataLoader),
+            cadencePolicy: .standard,
+            clock: clock,
+            powerStateProvider: { controller.readPowerState() },
+            notificationCenter: center
+        )
+        defer { model.stopPolling() }
+
+        // Initial fetch starts in normal 30s cadence (1 read at coordinator init + 1 read entering sleep).
+        model.startPolling()
+        await gate.waitForRequests(count: 1)
+        await controller.waitForPowerReads(atLeast: 2)
+        await clock.waitForSleepers(count: 1)
+
+        // Advance 10s into the 30s sleep, then enable Low Power Mode via notification.
+        // Wait until both the notification and the recomputed sleep loop read power state (reads 3 and 4)
+        // and the new 120s sleeper is parked before advancing past the old 30s deadline.
+        clock.advance(by: .seconds(10))
+        let readsBeforeEnable = controller.powerReads
+        controller.isLowPower = true
+        center.post(name: .NSProcessInfoPowerStateDidChange, object: nil)
+        await controller.waitForPowerReads(atLeast: readsBeforeEnable + 2)
+        await clock.waitForSleepers(count: 1)
+
+        // Advancing 30s more (40s total) must keep the 120s sleeper parked instead of waking early.
+        clock.advance(by: .seconds(30))
+        #expect(await clock.sleeperCount == 1)
+        #expect(gate.requests == 1)
+
+        // Disable Low Power Mode past 30s elapsed -> polls immediately.
+        controller.isLowPower = false
+        center.post(name: .NSProcessInfoPowerStateDidChange, object: nil)
+        await gate.waitForRequests(count: 2)
+        await clock.waitForSleepers(count: 1)
+
+        // Enabling Low Power Mode while parked enforces a full 120s delay before request 3.
+        let readsBeforeSecondEnable = controller.powerReads
+        controller.isLowPower = true
+        center.post(name: .NSProcessInfoPowerStateDidChange, object: nil)
+        await controller.waitForPowerReads(atLeast: readsBeforeSecondEnable + 2)
+        await clock.waitForSleepers(count: 1)
+
+        clock.advance(by: .seconds(119))
+        #expect(await clock.sleeperCount == 1)
+        #expect(gate.requests == 2)
+        clock.advance(by: .seconds(1))
+        await gate.waitForRequests(count: 3)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func `consecutive errors back off exponentially and reset on recovery`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let gate = Gate()
+        let controller = PowerAndNetworkController()
+        controller.shouldFail = true
+
+        let successBody = Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_75414.json")
+        dataLoader.mock(response: MockDataResponse(
+            data: nil,
+            urlResponse: nil,
+            error: URLError(.notConnectedToInternet)
+        ) { [arrivalsPath] request in
+            guard request.url?.path.contains(arrivalsPath) == true, controller.shouldFail else { return false }
+            gate.record()
+            return true
+        })
+        dataLoader.mock(data: successBody) { [arrivalsPath] request in
+            guard request.url?.path.contains(arrivalsPath) == true, !controller.shouldFail else { return false }
+            gate.record()
+            return true
+        }
+
+        let clock = TestClock()
+        let model = StopArrivalsModel(
+            stop: Stop(
+                id: "1_75414",
+                name: "3rd & Pike",
+                direction: "S",
+                location: CLLocation(latitude: 47.6097, longitude: -122.3378)
+            ),
+            apiService: buildRESTService(dataLoader: dataLoader),
+            cadencePolicy: .standard,
+            clock: clock,
+            powerStateProvider: { false }
+        )
+        defer { model.stopPolling() }
+
+        // Error 1 -> 60s backoff
+        model.startPolling()
+        await gate.waitForRequests(count: 1)
+        await clock.waitForSleepers(count: 1)
+        clock.advance(by: .seconds(59))
+        #expect(await clock.sleeperCount == 1)
+        #expect(gate.requests == 1)
+        clock.advance(by: .seconds(1))
+
+        // Error 2 -> 120s backoff
+        await gate.waitForRequests(count: 2)
+        await clock.waitForSleepers(count: 1)
+        clock.advance(by: .seconds(119))
+        #expect(await clock.sleeperCount == 1)
+        #expect(gate.requests == 2)
+        clock.advance(by: .seconds(1))
+
+        // Error 3 -> 240s backoff, then recover on request 4
+        await gate.waitForRequests(count: 3)
+        await clock.waitForSleepers(count: 1)
+        controller.shouldFail = false
+        clock.advance(by: .seconds(239))
+        #expect(await clock.sleeperCount == 1)
+        #expect(gate.requests == 3)
+        clock.advance(by: .seconds(1))
+
+        // Recovery resets cadence back to 30s
+        await gate.waitForRequests(count: 4)
+        await clock.waitForSleepers(count: 1)
+        clock.advance(by: .seconds(29))
+        #expect(await clock.sleeperCount == 1)
+        #expect(gate.requests == 4)
+        clock.advance(by: .seconds(1))
+        await gate.waitForRequests(count: 5)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func `flapping network throttles polling interval to 120s`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let gate = Gate()
+        let controller = PowerAndNetworkController()
+        let successBody = Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_75414.json")
+
+        dataLoader.mock(response: MockDataResponse(
+            data: nil,
+            urlResponse: nil,
+            error: URLError(.timedOut)
+        ) { [arrivalsPath] request in
+            guard request.url?.path.contains(arrivalsPath) == true, controller.shouldFail else { return false }
+            gate.record()
+            return true
+        })
+        dataLoader.mock(data: successBody) { [arrivalsPath] request in
+            guard request.url?.path.contains(arrivalsPath) == true, !controller.shouldFail else { return false }
+            gate.record()
+            return true
+        }
+
+        let clock = TestClock()
+        let model = StopArrivalsModel(
+            stop: Stop(
+                id: "1_75414",
+                name: "3rd & Pike",
+                direction: "S",
+                location: CLLocation(latitude: 47.6097, longitude: -122.3378)
+            ),
+            apiService: buildRESTService(dataLoader: dataLoader),
+            cadencePolicy: .standard,
+            clock: clock,
+            powerStateProvider: { false }
+        )
+        defer { model.stopPolling() }
+
+        // 1. Success -> 30s
+        controller.shouldFail = false
+        model.startPolling()
+        await gate.waitForRequests(count: 1)
+        await clock.waitForSleepers(count: 1)
+
+        // 2. Failure (transition #1) -> 60s
+        controller.shouldFail = true
+        clock.advance(by: .seconds(30))
+        await gate.waitForRequests(count: 2)
+        await clock.waitForSleepers(count: 1)
+
+        // 3. Success (transition #2 -> flapping detected) -> throttled to 120s even though last request succeeded!
+        controller.shouldFail = false
+        clock.advance(by: .seconds(60))
+        await gate.waitForRequests(count: 3)
+        await clock.waitForSleepers(count: 1)
+
+        clock.advance(by: .seconds(30))
+        #expect(await clock.sleeperCount == 1)
+        #expect(gate.requests == 3)
+        clock.advance(by: .seconds(89))
+        #expect(await clock.sleeperCount == 1)
+        #expect(gate.requests == 3)
+        clock.advance(by: .seconds(1))
+        await gate.waitForRequests(count: 4)
+    }
+
+    @Test func `nearby cadence policy keeps offline interval precedence over low power`() {
+        let policy = NearbyPollingCadencePolicy(
+            activeInterval: .seconds(60),
+            lowPowerInterval: .seconds(180),
+            offlineInterval: .seconds(45)
+        )
+        #expect(policy.interval(isLowPower: true, isOffline: true) == .seconds(45))
+        #expect(policy.interval(isLowPower: true, isOffline: false) == .seconds(180))
+    }
 }

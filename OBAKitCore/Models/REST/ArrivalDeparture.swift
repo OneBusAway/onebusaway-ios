@@ -247,7 +247,7 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
         tripID = try container.decode(TripIdentifier.self, forKey: .tripID)
 
         tripStatus = try? container.decodeIfPresent(TripStatus.self, forKey: .tripStatus)
-        vehicleID = String.nilifyBlankValue(try container.decode(String.self, forKey: .vehicleID))
+        vehicleID = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .vehicleID))
 
         occupancyStatus = try container.decodeIfPresent(OccupancyStatus.self, forKey: .occupancyStatus)
         historicalOccupancyStatus = try container.decodeIfPresent(OccupancyStatus.self, forKey: .historicalOccupancyStatus)

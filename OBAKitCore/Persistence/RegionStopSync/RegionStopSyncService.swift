@@ -8,6 +8,127 @@
 //
 
 import Foundation
+import Synchronization
+
+/// Serializes stop-cache syncs for the same region on a ``StopCacheRepository``
+/// so foreground (``RegionStopSyncScheduler``) and background
+/// (``BackgroundStopSyncHandler``) syncs never stage rows concurrently or purge
+/// each other's staged snapshots.
+final class RegionStopSyncGate: Sendable {
+    private struct Waiter {
+        let id: UInt64
+        let continuation: CheckedContinuation<Bool, Never>
+    }
+
+    private struct RegionState {
+        var isRunning = false
+        var waiters: [Waiter] = []
+    }
+
+    private struct State {
+        var nextWaiterID: UInt64 = 0
+        var byRegion: [Int: RegionState] = [:]
+    }
+
+    private enum QueueDecision {
+        case acquired
+        case cancelled
+        case queued
+    }
+
+    private let state = Mutex(State())
+
+    /// Acquires exclusive sync ownership for `regionID`, suspending until any
+    /// in-flight sync for that region finishes. Returns `false` if the calling
+    /// task is cancelled before acquiring ownership.
+    func acquire(regionID: Int) async -> Bool {
+        guard !Task.isCancelled else { return false }
+
+        if tryAcquireImmediately(regionID: regionID) {
+            return true
+        }
+
+        let waiterID = nextWaiterID()
+        return await withTaskCancellationHandler {
+            await waitForTurn(regionID: regionID, waiterID: waiterID)
+        } onCancel: {
+            cancelWaiter(regionID: regionID, waiterID: waiterID)
+        }
+    }
+
+    func release(regionID: Int) {
+        let nextContinuation = state.withLock { state -> CheckedContinuation<Bool, Never>? in
+            guard var region = state.byRegion[regionID] else { return nil }
+            if !region.waiters.isEmpty {
+                let next = region.waiters.removeFirst()
+                state.byRegion[regionID] = region
+                // Keep `isRunning == true`: ownership transfers directly to `next`.
+                return next.continuation
+            }
+            state.byRegion.removeValue(forKey: regionID)
+            return nil
+        }
+        nextContinuation?.resume(returning: true)
+    }
+
+    private func tryAcquireImmediately(regionID: Int) -> Bool {
+        state.withLock { state -> Bool in
+            var region = state.byRegion[regionID, default: RegionState()]
+            guard !region.isRunning else { return false }
+            region.isRunning = true
+            state.byRegion[regionID] = region
+            return true
+        }
+    }
+
+    private func nextWaiterID() -> UInt64 {
+        state.withLock { state in
+            let id = state.nextWaiterID
+            state.nextWaiterID &+= 1
+            return id
+        }
+    }
+
+    private func waitForTurn(regionID: Int, waiterID: UInt64) async -> Bool {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            let decision = state.withLock { state -> QueueDecision in
+                if Task.isCancelled {
+                    return .cancelled
+                }
+                var region = state.byRegion[regionID, default: RegionState()]
+                if !region.isRunning {
+                    region.isRunning = true
+                    state.byRegion[regionID] = region
+                    return .acquired
+                }
+                region.waiters.append(Waiter(id: waiterID, continuation: continuation))
+                state.byRegion[regionID] = region
+                return .queued
+            }
+            switch decision {
+            case .acquired:
+                continuation.resume(returning: true)
+            case .cancelled:
+                continuation.resume(returning: false)
+            case .queued:
+                break
+            }
+        }
+    }
+
+    private func cancelWaiter(regionID: Int, waiterID: UInt64) {
+        let cancelledContinuation = state.withLock { state -> CheckedContinuation<Bool, Never>? in
+            guard var region = state.byRegion[regionID],
+                  let index = region.waiters.firstIndex(where: { $0.id == waiterID }) else {
+                return nil
+            }
+            let waiter = region.waiters.remove(at: index)
+            state.byRegion[regionID] = region
+            return waiter.continuation
+        }
+        cancelledContinuation?.resume(returning: false)
+    }
+}
 
 /// The server calls a region sync makes. `RESTAPIService` is the real one; tests
 /// substitute a fake.
@@ -56,6 +177,11 @@ final class RegionStopSyncService: Sendable {
     /// publication marker is committed, the sync completes and reports its result.
     @discardableResult
     func sync(regionID: Int, using fetcher: any StopsForAgencyFetching) async -> Bool {
+        guard await repository.syncGate.acquire(regionID: regionID) else {
+            return false
+        }
+        defer { repository.syncGate.release(regionID: regionID) }
+
         let previous: RegionStopSyncState?
         do {
             previous = try repository.syncState(regionId: regionID)

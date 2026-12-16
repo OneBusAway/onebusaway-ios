@@ -9,28 +9,13 @@
 
 import Foundation
 import Testing
-import WebKit
+import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
 
 // MARK: - Mocks
 
-/// Minimal `WKNavigationAction` subclass that lets tests supply a URL and navigation type.
-private final class MockNavigationAction: WKNavigationAction {
-    private let _request: URLRequest
-    private let _navigationType: WKNavigationType
-
-    init(request: URLRequest, navigationType: WKNavigationType) {
-        self._request = request
-        self._navigationType = navigationType
-        super.init()
-    }
-
-    override var request: URLRequest { _request }
-    override var navigationType: WKNavigationType { _navigationType }
-}
-
-/// Minimal in-memory implementation of `TransitAlertViewModel` for injection tests.
+/// Minimal in-memory implementation of `TransitAlertViewModel` for native rendering tests.
 private struct MockTransitAlert: TransitAlertViewModel {
     var mockTitle: String?
     var mockBody: String?
@@ -111,101 +96,82 @@ struct StringHTMLEscapedTests {
     }
 }
 
-// MARK: - HTML Fragment Tests
+// MARK: - Native Content & Sanitization Tests
 
-/// Tests for `TransitAlertDetailViewController.htmlFragment(for:locale:)`.
-///
-/// This static method is the single place where alert title and body are
-/// assembled into an HTML fragment. Testing it directly (rather than loading
-/// the full VC) gives precise, fast assertions without UIKit setup.
+/// Tests for `TransitAlertDetailContent` and native rendering in `TransitAlertDetailViewController`.
 @Suite(.serialized)
-struct TransitAlertHTMLFragmentTests {
+@MainActor
+struct TransitAlertNativeContentTests {
 
     private let locale = Locale(identifier: "en")
 
-    private func fragment(title: String, body: String) -> String {
-        let alert = MockTransitAlert(mockTitle: title, mockBody: body)
-        return TransitAlertDetailViewController.htmlFragment(for: alert, locale: locale)
+    private func makeAttributedBody(_ body: String) -> NSAttributedString {
+        let alert = MockTransitAlert(mockTitle: "Service Disruption", mockBody: body)
+        let content = TransitAlertDetailContent(alert: alert, locale: locale)
+        return content.attributedBody(compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
     }
 
-    // MARK: - Regression: clean input
-
-    @Test
-    func `Normal title and body appear verbatim in output`() {
-        let html = fragment(title: "Service Disruption", body: "Route 44 delayed.")
-        #expect(html.contains("Service Disruption"))
-        #expect(html.contains("Route 44 delayed."))
-    }
-
-    // MARK: - Title escaping
-
-    @Test
-    func `Script tag in title is escaped`() {
-        let html = fragment(title: "<script>alert('xss')</script>", body: "body")
-        #expect(!html.contains("<script>"))
-        #expect(html.contains("&lt;script&gt;"))
+    private func linkURLs(in attributed: NSAttributedString) -> [URL] {
+        var urls: [URL] = []
+        attributed.enumerateAttribute(.link, in: NSRange(location: 0, length: attributed.length)) { value, _, _ in
+            if let url = value as? URL {
+                urls.append(url)
+            }
+        }
+        return urls
     }
 
     @Test
-    func `img onerror in title is escaped`() {
-        let html = fragment(title: #"<img src=x onerror="evil()">"#, body: "body")
-        #expect(!html.contains("<img"))
-        #expect(html.contains("&lt;img"))
+    func `Normal title, body, and valid destination URL populate content`() {
+        let alert = MockTransitAlert(
+            mockTitle: "Service Disruption",
+            mockBody: "Route 44 delayed.",
+            mockURL: URL(string: "https://alerts.example.com/44")
+        )
+        let content = TransitAlertDetailContent(alert: alert, locale: locale)
+        #expect(content.title == "Service Disruption")
+        #expect(content.body == "Route 44 delayed.")
+        #expect(content.destinationURL == URL(string: "https://alerts.example.com/44"))
     }
 
     @Test
-    func `Ampersand in title is escaped`() {
-        let html = fragment(title: "Buses & Trains", body: "body")
-        #expect(html.contains("Buses &amp; Trains"))
-        #expect(!html.contains("Buses & Trains"))
-    }
-
-    // MARK: - Body escaping
-
-    @Test
-    func `Script tag in body is escaped`() {
-        let html = fragment(title: "title", body: "<script>steal(document.cookie)</script>")
-        #expect(!html.contains("<script>"))
-        #expect(html.contains("&lt;script&gt;"))
+    func `Unsafe destination URL schemes are dropped from content`() {
+        let alert = MockTransitAlert(
+            mockTitle: "Service Disruption",
+            mockBody: "Route 44 delayed.",
+            mockURL: URL(string: "javascript:alert('xss')")
+        )
+        let content = TransitAlertDetailContent(alert: alert, locale: locale)
+        #expect(content.destinationURL == nil)
     }
 
     @Test
-    func `img onerror in body is escaped`() {
-        let html = fragment(title: "title", body: #"<img src=x onerror="fetch('//evil.example')">"#)
-        #expect(!html.contains("<img"))
-        #expect(html.contains("&lt;img"))
+    func `Script and HTML payloads render literally without link attributes`() {
+        let payload = #"<script>steal(document.cookie)</script> <img src=x onerror="fetch('//evil.example')">"#
+        let attributed = makeAttributedBody(payload)
+        #expect(attributed.string == payload)
+        #expect(linkURLs(in: attributed).isEmpty)
     }
 
     @Test
-    func `javascript link in body is escaped`() {
-        let html = fragment(title: "title", body: #"<a href="javascript:alert(1)">click</a>"#)
-        #expect(!html.contains("<a href="))
-        #expect(html.contains("&lt;a href="))
+    func `Javascript markdown link has link attribute stripped`() {
+        let attributed = makeAttributedBody("Click [here](javascript:alert(1)) for details")
+        #expect(attributed.string == "Click here for details")
+        #expect(linkURLs(in: attributed).isEmpty)
     }
 
     @Test
-    func `Malformed HTML in body is escaped`() {
-        let html = fragment(title: "title", body: "<<script>>evil<<")
-        #expect(!html.contains("<<"))
-        #expect(html.contains("&lt;&lt;"))
-    }
-
-    // MARK: - Newline handling
-
-    @Test
-    func `Newlines in body become br tags after escaping`() {
-        let html = fragment(title: "title", body: "Line one\nLine two")
-        // Newlines must be converted to <br> AFTER escaping, so the <br> itself survives
-        #expect(html.contains("Line one<br>Line two"))
+    func `HTTP and HTTPS markdown and bare URLs become clickable links`() {
+        let attributed = makeAttributedBody("Read [notice](https://alerts.example.com/1) or visit http://transit.example.org")
+        let urls = linkURLs(in: attributed)
+        #expect(urls.contains(URL(string: "https://alerts.example.com/1")!))
+        #expect(urls.contains(URL(string: "http://transit.example.org")!))
     }
 
     @Test
-    func `Newline-containing injection payload is escaped before br substitution`() {
-        // If escaping happened AFTER the newline substitution, the injected <br> would
-        // survive in the output. Verify the order is correct.
-        let html = fragment(title: "title", body: "<script>\nsteal()\n</script>")
-        #expect(!html.contains("<script>"))
-        #expect(html.contains("&lt;script&gt;"))
+    func `Newlines in body are preserved`() {
+        let attributed = makeAttributedBody("Line one\nLine two")
+        #expect(attributed.string == "Line one\nLine two")
     }
 }
 
@@ -249,56 +215,101 @@ struct TransitAlertDestinationURLTests {
     }
 }
 
-// MARK: - Navigation Delegate Tests
+// MARK: - Native Rendering, Link Handling, Dark Mode & Dynamic Type Tests
 
-/// Tests for `TransitAlertDetailViewController`'s `WKNavigationDelegate`.
-///
-/// - Non-link navigations (e.g. the initial `loadHTMLString` load) are allowed.
-/// - `http`/`https` link taps are cancelled in the web view and opened in Safari.
-/// - Link taps with any other scheme (e.g. `javascript:`) are cancelled without opening anything.
 @Suite(.serialized)
 @MainActor
-final class TransitAlertNavigationDelegateTests {
+final class TransitAlertNativeRenderingTests {
 
-    private func policy(for url: URL, navigationType: WKNavigationType) async -> WKNavigationActionPolicy {
+    private func hasWKWebView(in view: UIView) -> Bool {
+        if String(describing: type(of: view)).contains("WKWebView") {
+            return true
+        }
+        return view.subviews.contains(where: hasWKWebView(in:))
+    }
+
+    @Test
+    func `View hierarchy renders natively with zero WebKit views`() {
+        let alert = MockTransitAlert(
+            mockTitle: "Route 44 Detour",
+            mockBody: "Buses rerouted via 45th St.",
+            mockURL: URL(string: "https://alerts.example.com/44")
+        )
+        let vc = TransitAlertDetailViewController(alert, locale: .current)
+        _ = vc.view
+
+        #expect(!hasWKWebView(in: vc.view))
+        #expect(vc.testTitleLabel.text == "Route 44 Detour")
+        #expect(vc.testBodyTextView.text == "Buses rerouted via 45th St.")
+        #expect(vc.testLearnMoreButton != nil)
+    }
+
+    @Test
+    func `Learn More button is omitted when alert URL is missing or non-HTTP`() {
+        let noURLVC = TransitAlertDetailViewController(MockTransitAlert(mockTitle: "Alert", mockBody: "Body"))
+        _ = noURLVC.view
+        #expect(noURLVC.testLearnMoreButton == nil)
+
+        let unsafeURLVC = TransitAlertDetailViewController(
+            MockTransitAlert(mockTitle: "Alert", mockBody: "Body", mockURL: URL(string: "javascript:alert(1)"))
+        )
+        _ = unsafeURLVC.view
+        #expect(unsafeURLVC.testLearnMoreButton == nil)
+    }
+
+    @Test
+    func `Dark mode resolves adaptive systemBackground color`() throws {
+        let alert = MockTransitAlert(mockTitle: "Alert", mockBody: "Body")
+        let vc = TransitAlertDetailViewController(alert, locale: .current)
+        _ = vc.view
+
+        let backgroundColor = try #require(vc.view.backgroundColor)
+        let lightColor = backgroundColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+        let darkColor = backgroundColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
+        #expect(lightColor != darkColor)
+    }
+
+    @Test
+    func `Dynamic Type scales title and body fonts`() throws {
+        let alert = MockTransitAlert(mockTitle: "Service Alert", mockBody: "Expect delays.")
+        let vc = TransitAlertDetailViewController(alert, locale: .current)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = vc
+        window.makeKeyAndVisible()
+
+        vc.traitOverrides.preferredContentSizeCategory = .medium
+        vc.updateTraitsIfNeeded()
+        vc.view.layoutIfNeeded()
+
+        let mediumTitleSize = vc.testTitleLabel.font.pointSize
+        let mediumBodyFont = try #require(
+            vc.testBodyTextView.attributedText.attribute(.font, at: 0, effectiveRange: nil) as? UIFont
+        )
+
+        vc.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraLarge
+        vc.updateTraitsIfNeeded()
+        vc.view.layoutIfNeeded()
+
+        let axTitleSize = vc.testTitleLabel.font.pointSize
+        let axBodyFont = try #require(
+            vc.testBodyTextView.attributedText.attribute(.font, at: 0, effectiveRange: nil) as? UIFont
+        )
+
+        #expect(axTitleSize > mediumTitleSize)
+        #expect(axBodyFont.pointSize > mediumBodyFont.pointSize)
+    }
+
+    @Test
+    func `https and http link taps are accepted while non-HTTP schemes are rejected`() {
         let alert = MockTransitAlert(mockTitle: "t", mockBody: "b")
         let vc = TransitAlertDetailViewController(alert, locale: .current)
         _ = vc.view
 
-        return await withCheckedContinuation { continuation in
-            let request = URLRequest(url: url)
-            let action = MockNavigationAction(request: request, navigationType: navigationType)
-            vc.webView(vc.testWebView, decidePolicyFor: action) { policy in
-                continuation.resume(returning: policy)
-            }
-        }
-    }
-
-    @Test
-    func `Non-link navigation is allowed`() async {
-        let result = await policy(for: URL(string: "about:blank")!, navigationType: .other)
-        #expect(result == .allow)
-    }
-
-    @Test
-    func `https link navigation is cancelled and opened externally`() async {
-        let result = await policy(for: URL(string: "https://example.com")!, navigationType: .linkActivated)
-        #expect(result == .cancel)
-    }
-
-    @Test
-    func `http link navigation is cancelled and opened externally`() async {
-        let result = await policy(for: URL(string: "http://example.com")!, navigationType: .linkActivated)
-        #expect(result == .cancel)
-    }
-
-    @Test
-    func `non-http link activation is cancelled`() async {
-        // Non-http/https link taps are cancelled — the web view does not navigate
-        // and no external app is opened. The escaping layer already prevents
-        // injected links from appearing in the DOM; this is the belt-and-suspenders layer.
-        let result = await policy(for: URL(string: "javascript:alert(1)")!, navigationType: .linkActivated)
-        #expect(result == .cancel)
+        #expect(vc.handleLinkTap(URL(string: "https://example.com")!))
+        #expect(vc.handleLinkTap(URL(string: "http://example.com")!))
+        #expect(!vc.handleLinkTap(URL(string: "javascript:alert(1)")!))
+        #expect(!vc.handleLinkTap(URL(string: "ftp://files.example.com/alert.pdf")!))
+        #expect(!vc.handleLinkTap(URL(string: "data:text/html,<script>evil()</script>")!))
     }
 }
 
@@ -420,33 +431,29 @@ struct ServiceAlertURLRoutingTests {
 /// Verifies that `TransitAlertDetailViewController` deallocates after its last
 /// strong reference is released — covering back-button, edge-swipe, and
 /// swipe-to-dismiss exits that never call `close()`.
-///
-/// Before the fix, `userContentController.add(self, name:)` retained `self`
-/// strongly; `deinit` could not run on those dismissal paths and issue #2047
-/// remained open in practice. With `WeakScriptMessageHandler` the proxy holds
-/// only a `weak` reference to the controller, so the controller deallocates
-/// as soon as the last caller-side strong reference drops.
 @Suite(.serialized)
 @MainActor
 final class TransitAlertRetainCycleTests {
 
-    /// Creates a view controller, forces the lazy `webView` to initialise
-    /// (which registers the script-message handler), then releases the only
-    /// strong reference and asserts the controller has been deallocated.
+    /// Creates a view controller, loads its native view hierarchy and button/text
+    /// actions, then releases the only strong reference and asserts deallocation.
     @Test
     func `Controller deallocates when view is loaded and last reference is released`() {
-        let alert = MockTransitAlert(mockTitle: "Service Disruption", mockBody: "Route 44 delayed.")
+        let alert = MockTransitAlert(
+            mockTitle: "Service Disruption",
+            mockBody: "Route 44 delayed.",
+            mockURL: URL(string: "https://alerts.example.com/44")
+        )
         weak var weakVC: TransitAlertDetailViewController?
 
-        // Scope ensures `vc` is released at the end of this block.
-        do {
+        // Scope + autoreleasepool ensures UIKit/ObjC temporary retains drain at exit.
+        autoreleasepool {
             let vc = TransitAlertDetailViewController(alert, locale: .current)
             weakVC = vc
-            // Force the lazy webView (and its WKUserContentController.add) to run.
             _ = vc.view
         }
 
-        // If the retain cycle still exists, `weakVC` remains non-nil here.
-        #expect(weakVC == nil, "TransitAlertDetailViewController was not deallocated — WKUserContentController retain cycle may still be present")
+        // If a retain cycle exists, `weakVC` remains non-nil here.
+        #expect(weakVC == nil, "TransitAlertDetailViewController was not deallocated")
     }
 }

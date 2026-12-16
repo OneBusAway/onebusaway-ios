@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import Foundation
 import Testing
 @testable import OBAKit
 @testable import OBAKitCore
@@ -212,5 +213,32 @@ final class TripTests: OBATestCase {
         
         #expect(trip1.hash == trip2.hash)
         #expect(trip1.hash != trip3.hash)
+    }
+
+    @Test func `Decode trip when optional routeShortName, tripShortName, and timeZone are omitted or null`() throws {
+        let omittedData: [String: Any] = [
+            "id": "omitted_optionals",
+            "blockId": "block_1",
+            "routeId": "route_1",
+            "serviceId": "service_1"
+        ]
+
+        let tripOmitted = try Fixtures.dictionaryToModel(type: Trip.self, dictionary: omittedData)
+        #expect(tripOmitted.routeShortName == nil)
+        #expect(tripOmitted.shapeID == nil)
+        #expect(tripOmitted.shortName == nil)
+        #expect(tripOmitted.timeZone == nil)
+
+        var nullData = omittedData
+        nullData["routeShortName"] = NSNull()
+        nullData["shapeId"] = NSNull()
+        nullData["tripShortName"] = NSNull()
+        nullData["timeZone"] = NSNull()
+
+        let tripNull = try Fixtures.dictionaryToModel(type: Trip.self, dictionary: nullData)
+        #expect(tripNull.routeShortName == nil)
+        #expect(tripNull.shapeID == nil)
+        #expect(tripNull.shortName == nil)
+        #expect(tripNull.timeZone == nil)
     }
 }
