@@ -76,6 +76,11 @@ struct WatchBookmarkRow: View {
     let formatters: Formatters
 
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var layoutMetrics: WatchRowLayoutMetrics {
+        WatchRowLayoutMetrics(screenWidth: WatchScreenMetrics.width, dynamicTypeSize: dynamicTypeSize)
+    }
 
     private var bookmark: WatchBookmark {
         bookmarkArrival.bookmark
@@ -120,56 +125,29 @@ struct WatchBookmarkRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            if !routeShortName.isEmpty {
-                RouteBadgeView(
-                    routeShortName: routeShortName,
-                    routeColor: routeColor,
-                    routeTextColor: routeTextColor,
-                    size: 32
-                )
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(titleText)
-                    .font(.caption)
-                    .lineLimit(2)
-                Text(bookmark.stopName)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                if let savedText {
-                    // Not truncated: the save time is at the end.
-                    Text(savedText)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: 4)
-            if let arrival {
-                // A single-child stack lays out exactly as the bare countdown,
-                // so the row is unchanged unless the glyph is drawn.
-                HStack(spacing: 2) {
-                    // Schedule-only countdowns already carry a clock glyph.
-                    if differentiateWithoutColor, arrival.predicted, bookmarkArrival.savedAt == nil {
-                        Image(systemName: arrival.scheduleStatus.differentiateWithoutColorGlyphName(isRealTime: true))
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(countdownColor)
-                            .accessibilityHidden(true)
+        let metrics = layoutMetrics
+        Group {
+            if metrics.usesStackedLayout {
+                VStack(alignment: .leading, spacing: metrics.verticalSpacing) {
+                    if !routeShortName.isEmpty || arrival != nil || scheduledDeparture != nil {
+                        HStack(alignment: .center, spacing: metrics.horizontalSpacing) {
+                            badgeView(metrics: metrics)
+                            Spacer(minLength: 4)
+                            countdownCluster
+                        }
                     }
-                    CountdownView(
-                        departure: arrival.arrivalDepartureDate,
-                        // A saved prediction is no longer live.
-                        isRealTime: arrival.predicted && bookmarkArrival.savedAt == nil,
-                        color: countdownColor,
-                        emphasized: false
-                    )
+                    textStack(metrics: metrics)
                 }
-            } else if let scheduledDeparture {
-                // A timetable time has no prediction: grey, with the clock glyph.
-                CountdownView(departure: scheduledDeparture.date, isRealTime: false, color: .secondary, emphasized: false)
+            } else {
+                HStack(alignment: .center, spacing: metrics.horizontalSpacing) {
+                    badgeView(metrics: metrics)
+                    textStack(metrics: metrics)
+                    Spacer(minLength: 4)
+                    countdownCluster
+                }
             }
         }
+        .padding(.vertical, metrics.rowVerticalPadding)
         // The route badge and countdown hide themselves from VoiceOver, so the
         // row speaks for them, as `ArrivalRow` does. The enclosing
         // NavigationLink keeps the button trait.
@@ -179,6 +157,67 @@ struct WatchBookmarkRow: View {
         // arrival there is no countdown, so no value either.
         .accessibilityValue(arrival.map { formatters.deviationLabel(for: $0) } ?? "")
         .accessibilityAddTraits(arrival == nil && scheduledDeparture == nil ? [] : .updatesFrequently)
+    }
+
+    @ViewBuilder
+    private func badgeView(metrics: WatchRowLayoutMetrics) -> some View {
+        if !routeShortName.isEmpty {
+            RouteBadgeView(
+                routeShortName: routeShortName,
+                routeColor: routeColor,
+                routeTextColor: routeTextColor,
+                size: metrics.routeBadgeSize,
+                maxScale: metrics.badgeMaxScale
+            )
+        }
+    }
+
+    private func textStack(metrics: WatchRowLayoutMetrics) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(titleText)
+                .font(.caption)
+                .lineLimit(metrics.headsignLineLimit)
+                .fixedSize(horizontal: false, vertical: metrics.usesStackedLayout)
+            Text(bookmark.stopName)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(metrics.stopNameLineLimit)
+                .fixedSize(horizontal: false, vertical: metrics.usesStackedLayout)
+            if let savedText {
+                // Not truncated: the save time is at the end.
+                Text(savedText)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var countdownCluster: some View {
+        if let arrival {
+            // A single-child stack lays out exactly as the bare countdown,
+            // so the row is unchanged unless the glyph is drawn.
+            HStack(spacing: 2) {
+                // Schedule-only countdowns already carry a clock glyph.
+                if differentiateWithoutColor, arrival.predicted, bookmarkArrival.savedAt == nil {
+                    Image(systemName: arrival.scheduleStatus.differentiateWithoutColorGlyphName(isRealTime: true))
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(countdownColor)
+                        .accessibilityHidden(true)
+                }
+                CountdownView(
+                    departure: arrival.arrivalDepartureDate,
+                    // A saved prediction is no longer live.
+                    isRealTime: arrival.predicted && bookmarkArrival.savedAt == nil,
+                    color: countdownColor,
+                    emphasized: false
+                )
+            }
+        } else if let scheduledDeparture {
+            // A timetable time has no prediction: grey, with the clock glyph.
+            CountdownView(departure: scheduledDeparture.date, isRealTime: false, color: .secondary, emphasized: false)
+        }
     }
 
     /// "Offline, saved 8:47 PM" while the departure shown is a saved one, or
