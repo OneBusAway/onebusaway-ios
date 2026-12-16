@@ -522,4 +522,41 @@ final class SearchManagerTests: OBATestCase {
             }
         }
     }
+
+    @Test
+    func `Only a tripId missing from the vehicle entry counts as a vehicle with no trip`() throws {
+        func decodingError(_ json: String) -> DecodingError? {
+            do {
+                _ = try JSONDecoder().decode(TripIDProbe.self, from: Data(json.utf8))
+                return nil
+            } catch {
+                return error as? DecodingError
+            }
+        }
+
+        let missingFromEntry = try #require(decodingError(#"{"data":{"entry":{"phase":"x"}}}"#))
+        #expect(missingFromEntry.isVehicleEntryMissingTripID)
+
+        let missingElsewhere = try #require(decodingError(#"{"data":{"entry":{"tripId":"1_trip","phase":"x"},"references":{"phase":"x"}}}"#))
+        #expect(!missingElsewhere.isVehicleEntryMissingTripID)
+
+        let otherKeyMissingFromEntry = try #require(decodingError(#"{"data":{"entry":{"tripId":"1_trip"}}}"#))
+        #expect(!otherKeyMissingFromEntry.isVehicleEntryMissingTripID)
+    }
+}
+
+/// The shape of a vehicle response, with a second object that also requires
+/// `tripId`, to produce real `keyNotFound` errors at known coding paths.
+private nonisolated struct TripIDProbe: Decodable {
+    nonisolated struct Payload: Decodable {
+        let entry: Trip
+        let references: Trip?
+    }
+
+    nonisolated struct Trip: Decodable {
+        let tripId: String
+        let phase: String
+    }
+
+    let data: Payload
 }

@@ -80,72 +80,102 @@ public struct WatchBookmarksView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch model.phase {
-        case .loading:
-            ProgressView(OBALoc("bookmarks.loading", value: "Loading bookmarks…", comment: "Loading state while bookmark arrivals fetch"))
-        case .empty:
-            MessageView(
-                text: OBALoc("bookmarks.empty", value: "No bookmarks yet. Add bookmarks on your iPhone to see them here.", comment: "Empty state when no bookmarks exist"),
-                systemImage: "bookmark"
-            )
-        case .noRegion:
-            MessageView(
-                text: Strings.noTransitRegion,
-                systemImage: "map",
-                actionTitle: OBALoc("region.picker.select_button", value: "Select Region", comment: "Button title opening the manual region picker"),
-                action: onSelectRegion
-            )
-        case .offline:
-            MessageView(
-                text: Strings.offlineTitle,
-                secondaryText: Strings.offlineSummary,
-                systemImage: "wifi.slash",
-                actionTitle: Strings.retry,
-                action: { model.retry() }
-            )
-        case .failed(let message):
-            MessageView(
-                text: message,
-                systemImage: "exclamationmark.triangle",
-                actionTitle: Strings.retry,
-                action: { model.retry() }
-            )
-        case .loaded(let sections, let stale):
-            List {
-                if stale {
-                    Section {
-                        offlineRecoveryBanner
+        let loadedBookmarkIDs: [UUID] = {
+            if case .loaded(let sections, _) = model.phase {
+                return sections.flatMap(\.bookmarks).map(\.id)
+            }
+            return []
+        }()
+        let isLoaded: Bool = {
+            if case .loaded = model.phase { return true }
+            return false
+        }()
+
+        WatchCrownScrollContainer(
+            itemIDs: loadedBookmarkIDs,
+            isLoaded: isLoaded
+        ) { isListFocused, scrollState in
+            switch model.phase {
+            case .loading:
+                ProgressView(OBALoc("bookmarks.loading", value: "Loading bookmarks…", comment: "Loading state while bookmark arrivals fetch"))
+            case .empty:
+                MessageView(
+                    text: OBALoc("bookmarks.empty", value: "No bookmarks yet. Add bookmarks on your iPhone to see them here.", comment: "Empty state when no bookmarks exist"),
+                    systemImage: "bookmark"
+                )
+            case .noRegion:
+                MessageView(
+                    text: Strings.noTransitRegion,
+                    systemImage: "map",
+                    actionTitle: OBALoc("region.picker.select_button", value: "Select Region", comment: "Button title opening the manual region picker"),
+                    action: onSelectRegion
+                )
+            case .offline:
+                MessageView(
+                    text: Strings.offlineTitle,
+                    secondaryText: Strings.offlineSummary,
+                    systemImage: "wifi.slash",
+                    actionTitle: Strings.retry,
+                    action: {
+                        haptics.beginManualRefresh()
+                        model.retry()
                     }
-                }
-                ForEach(sections) { section in
-                    if section.title.isEmpty {
-                        ForEach(section.bookmarks) { bookmarkArrival in
-                            NavigationLink(value: bookmarkArrival.bookmark.stop) {
-                                WatchBookmarkRow(bookmarkArrival: bookmarkArrival, formatters: host.formatters)
-                            }
+                )
+            case .failed(let message):
+                MessageView(
+                    text: message,
+                    systemImage: "exclamationmark.triangle",
+                    actionTitle: Strings.retry,
+                    action: {
+                        haptics.beginManualRefresh()
+                        model.retry()
+                    }
+                )
+            case .loaded(let sections, let stale):
+                List {
+                    if stale {
+                        Section {
+                            offlineRecoveryBanner
                         }
-                    } else {
-                        Section(section.title) {
+                    }
+                    ForEach(sections) { section in
+                        if section.title.isEmpty {
                             ForEach(section.bookmarks) { bookmarkArrival in
-                                NavigationLink(value: bookmarkArrival.bookmark.stop) {
-                                    WatchBookmarkRow(bookmarkArrival: bookmarkArrival, formatters: host.formatters)
+                                bookmarkRowLink(bookmarkArrival, scrollState: scrollState)
+                            }
+                        } else {
+                            Section(section.title) {
+                                ForEach(section.bookmarks) { bookmarkArrival in
+                                    bookmarkRowLink(bookmarkArrival, scrollState: scrollState)
                                 }
                             }
                         }
                     }
-                }
-                if let lastUpdatedAt = model.lastUpdatedAt {
-                    Section {
-                        EmptyView()
-                    } footer: {
-                        Text(String(
-                            format: OBALoc("arrivals.updated_at_fmt", value: "Updated at %@", comment: "%@ is a short time, e.g. 3:42 PM"),
-                            host.formatters.timeFormatter.string(from: lastUpdatedAt)
-                        ))
-                        .font(.caption2)
-                        .foregroundStyle(stale ? .orange : .secondary)
+                    if let lastUpdatedAt = model.lastUpdatedAt {
+                        Section {
+                            EmptyView()
+                        } footer: {
+                            Text(String(
+                                format: OBALoc("arrivals.updated_at_fmt", value: "Updated at %@", comment: "%@ is a short time, e.g. 3:42 PM"),
+                                host.formatters.timeFormatter.string(from: lastUpdatedAt)
+                            ))
+                            .font(.caption2)
+                            .foregroundStyle(stale ? .orange : .secondary)
+                        }
                     }
                 }
+                .watchCrownList(
+                    isFocused: isListFocused,
+                    scrollState: scrollState,
+                    isLoaded: {
+                        if case .loaded = model.phase { return true }
+                        return false
+                    },
+                    onRefresh: {
+                        haptics.beginManualRefresh()
+                        await model.refreshAndWait()
+                    }
+                )
             }
         }
     }
@@ -164,11 +194,23 @@ public struct WatchBookmarksView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
             Button(Strings.retry) {
+                haptics.beginManualRefresh()
                 model.retry()
             }
             .buttonStyle(.bordered)
         }
         .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private func bookmarkRowLink(
+        _ bookmarkArrival: WatchBookmarkArrival,
+        scrollState: Binding<WatchListScrollState<UUID>>
+    ) -> some View {
+        NavigationLink(value: bookmarkArrival.bookmark.stop) {
+            WatchBookmarkRow(bookmarkArrival: bookmarkArrival, formatters: host.formatters)
+        }
+        .watchCrownRow(id: bookmarkArrival.id, scrollState: scrollState)
     }
 }
 
