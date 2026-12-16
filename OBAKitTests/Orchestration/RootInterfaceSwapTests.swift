@@ -539,6 +539,9 @@ final class RootInterfaceSwapTests: OBATestCase {
         )
     }
 
+    /// Dismisses the panel's floating sheet through SwiftUI state, as `RootInterfaceSwap`
+    /// does before a root swap (#2266). Built in a separate function so the test's own
+    /// frame holds no strong reference to the panel.
     private func dismissPanelSheet(application: Application) async {
         guard let panel = application.viewRouter.mapPanelRootController else { return }
         await panel.dismissFloatingSheet()

@@ -24,7 +24,13 @@ extension NearbyRoutesModel {
                 guard let host else { throw LocationServiceError.notAuthorized }
                 return try await host.locationService.requestLocation(desiredAccuracy: kCLLocationAccuracyHundredMeters)
             },
-            hasRegion: { [weak host] in host?.regionsService.physicallyLocatedRegion != nil },
+            hasRegion: { [weak host] in
+                guard let host else { return false }
+                if host.isAutomaticRegionSelection {
+                    return host.regionsService.physicallyLocatedRegion != nil
+                }
+                return host.currentRegion != nil
+            },
             apiServiceProvider: { [weak host] in host?.apiService },
             cadencePolicy: cadencePolicy,
             powerStateProvider: powerStateProvider

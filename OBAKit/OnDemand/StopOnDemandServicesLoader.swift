@@ -24,7 +24,8 @@ final class StopOnDemandServicesLoader {
 
     /// The pointer set the current or last load was started for — recorded at the
     /// start so refreshes landing mid-load (auto-extension fires several) don't
-    /// restart it. Nil after a load that produced nothing, so the next refresh retries.
+    /// restart it. Nil after a load that produced nothing, or a refresh without an
+    /// API service, so the next refresh retries.
     private var requestedIDs: [String]?
 
     init(onLoad: @escaping ([OnDemandService]) -> Void) {

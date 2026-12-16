@@ -28,6 +28,9 @@ public final class StopArrivalsModel {
 
     public let stop: Stop
     public private(set) var phase: Phase
+    public private(set) var lastRefreshOutcome: WatchRefreshOutcome?
+
+    @ObservationIgnored private var refreshSequence: UInt64 = 0
 
     @ObservationIgnored private let apiServiceProvider: APIServiceProvider
     @ObservationIgnored private let interval: Duration
@@ -77,6 +80,7 @@ public final class StopArrivalsModel {
         guard pollTask == nil else { return }
         guard let apiService = apiServiceProvider() else {
             phase = .failed(Strings.noTransitRegion)
+            recordRefreshOutcome(succeeded: false)
             return
         }
 
@@ -140,6 +144,7 @@ public final class StopArrivalsModel {
         switch result {
         case .success(let arrivals):
             phase = arrivals.isEmpty ? .empty(updatedAt: now) : .loaded(arrivals, updatedAt: now, stale: false)
+            recordRefreshOutcome(succeeded: true)
         case .failure(let error):
             switch phase {
             case .loaded(let arrivals, let updatedAt, _):
@@ -155,6 +160,12 @@ public final class StopArrivalsModel {
                     phase = .failed(error.localizedDescription)
                 }
             }
+            recordRefreshOutcome(succeeded: false)
         }
+    }
+
+    private func recordRefreshOutcome(succeeded: Bool) {
+        refreshSequence &+= 1
+        lastRefreshOutcome = WatchRefreshOutcome(id: refreshSequence, succeeded: succeeded)
     }
 }

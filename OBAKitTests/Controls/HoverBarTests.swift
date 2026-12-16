@@ -106,4 +106,23 @@ final class HoverBarTests {
         #expect(view.frame == .zero)
         #expect(view.subviews.count == 2)
     }
+
+    @Test func hoverBarPassThroughViewUpdateShadowHandlesKnownAndUnknownStyles() throws {
+        let view = HoverBarPassThroughView()
+
+        view.updateShadow(for: .dark)
+        #expect(view.showShadow == false)
+
+        view.updateShadow(for: .light)
+        #expect(view.showShadow == true)
+
+        view.updateShadow(for: .dark)
+        view.updateShadow(for: .unspecified)
+        #expect(view.showShadow == true)
+
+        view.updateShadow(for: .dark)
+        let unknownStyle = try #require(UIUserInterfaceStyle(rawValue: 999))
+        view.updateShadow(for: unknownStyle)
+        #expect(view.showShadow == true)
+    }
 }
