@@ -24,7 +24,7 @@ public enum WidgetKinds {
     /// Bookmark control (`BookmarkControl`).
     public static let bookmarkControl = "OBABookmarkControl"
 
-    /// Registered `kind` of the Control Center / Lock Screen Next Bus quick-action
+    /// Registered `kind` of the Control Center / Lock Screen Primary Bookmark quick-action
     /// control (`NextBusControlWidget`).
     public static let nextBusControl = "OBANextBusControl"
 

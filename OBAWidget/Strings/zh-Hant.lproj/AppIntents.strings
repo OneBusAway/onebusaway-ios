@@ -49,8 +49,8 @@
 /* App Intents: parameter title for the Live Activity identifier. */
 "live_activity_intent.activity_id_parameter_title" = "動態 ID";
 
-/* App Intents: name of the Next Departure control in the Control Center gallery. */
-"next_bus_control.display_name" = "下一班車";
+/* App Intents: name of the Primary Bookmark control in the Control Center gallery. */
+"next_bus_control.display_name" = "主要書籤";
 
-/* App Intents: description of the Next Departure control in the Control Center gallery. */
-"next_bus_control.description" = "查看下一條收藏路線並開啟站點。";
+/* App Intents: description of the Primary Bookmark control in the Control Center gallery. */
+"next_bus_control.description" = "自動追蹤並開啟你的第一個最愛書籤。";

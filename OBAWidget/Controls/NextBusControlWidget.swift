@@ -12,8 +12,8 @@ import OBAKitCore
 import SwiftUI
 import WidgetKit
 
-/// An iOS 18 Control Center, Lock Screen, and Action button control showing the
-/// rider's primary bookmark and next route, opening its stop with live times on tap.
+/// An iOS 18 Control Center, Lock Screen, and Action button control that automatically
+/// follows the rider's first favorited bookmark in the active region and opens its stop.
 struct NextBusControlWidget: ControlWidget {
     static let kind = WidgetKinds.nextBusControl
 
@@ -29,80 +29,27 @@ struct NextBusControlWidget: ControlWidget {
             }
             .tint(.accentColor)
         }
-        .displayName(LocalizedStringResource("next_bus_control.display_name", defaultValue: "Next Departure", table: "AppIntents", bundle: #bundle))
-        .description(LocalizedStringResource("next_bus_control.description", defaultValue: "See your next bookmarked route and open its stop.", table: "AppIntents", bundle: #bundle))
+        .displayName(LocalizedStringResource("next_bus_control.display_name", defaultValue: "Primary Bookmark", table: "AppIntents", bundle: #bundle))
+        .description(LocalizedStringResource("next_bus_control.description", defaultValue: "Automatically follow and open your first favorited bookmark.", table: "AppIntents", bundle: #bundle))
     }
 }
 
 struct NextBusControlValueProvider: ControlValueProvider {
     var previewValue: NextBusControlState {
+        resolvedState()
+    }
+
+    func currentValue() async throws -> NextBusControlState {
+        resolvedState()
+    }
+
+    private func resolvedState() -> NextBusControlState {
         let state = BookmarkControlStore.storedState()
         return NextBusControlResolver.resolve(
             bookmarks: state.bookmarks,
             regionIdentifier: state.region?.regionIdentifier,
-            arrivalsForBookmark: { _ in [] },
-            now: Date(),
             emptyTitle: WidgetStrings.controlNextBusEmptyTitle,
-            emptySubtitle: WidgetStrings.controlNextBusEmptySubtitle,
-            noDeparturesSubtitle: WidgetStrings.controlNextBusNoDepartures
-        )
-    }
-
-    func currentValue() async throws -> NextBusControlState {
-        let state = BookmarkControlStore.storedState()
-        let dataProvider = WidgetDataProvider.shared
-        let now = Date()
-
-        guard let region = state.region,
-              let primary = NextBusControlResolver.primaryBookmark(
-                from: state.bookmarks,
-                regionIdentifier: region.regionIdentifier
-              ),
-              let apiKey = Bundle.main.restServerAPIKey else {
-            return resolve(
-                bookmarks: state.bookmarks,
-                regionIdentifier: state.region?.regionIdentifier,
-                now: now
-            )
-        }
-
-        let service = RESTAPIService.standalone(
-            region: region,
-            apiKey: apiKey,
-            appVersion: Bundle.main.appVersion,
-            uuid: UserUUID.value(in: dataProvider.userDefaults)
-        )
-        let loaded = await BookmarkArrivalsLoader(
-            minutesAfter: 60,
-            savedArrivals: .appDefault,
-            agencyTimeZoneProvider: .shared
-        ).departuresByBookmarkKeepingSaved(for: [primary], using: service)
-
-        return resolve(
-            bookmarks: [primary],
-            regionIdentifier: region.regionIdentifier,
-            arrivalsForBookmark: { loaded.departures[$0.id] ?? [] },
-            scheduledForBookmark: { loaded.scheduledDepartures[$0.id] ?? [] },
-            now: now
-        )
-    }
-
-    private func resolve(
-        bookmarks: [Bookmark],
-        regionIdentifier: Int?,
-        arrivalsForBookmark: (Bookmark) -> [ArrivalDeparture] = { _ in [] },
-        scheduledForBookmark: (Bookmark) -> [ScheduledDeparture] = { _ in [] },
-        now: Date
-    ) -> NextBusControlState {
-        NextBusControlResolver.resolve(
-            bookmarks: bookmarks,
-            regionIdentifier: regionIdentifier,
-            arrivalsForBookmark: arrivalsForBookmark,
-            scheduledForBookmark: scheduledForBookmark,
-            now: now,
-            emptyTitle: WidgetStrings.controlNextBusEmptyTitle,
-            emptySubtitle: WidgetStrings.controlNextBusEmptySubtitle,
-            noDeparturesSubtitle: WidgetStrings.controlNextBusNoDepartures
+            emptySubtitle: WidgetStrings.controlNextBusEmptySubtitle
         )
     }
 }

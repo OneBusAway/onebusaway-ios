@@ -49,8 +49,8 @@
 /* App Intents: parameter title for the Live Activity identifier. */
 "live_activity_intent.activity_id_parameter_title" = "ID attività";
 
-/* App Intents: name of the Next Departure control in the Control Center gallery. */
-"next_bus_control.display_name" = "Prossima partenza";
+/* App Intents: name of the Primary Bookmark control in the Control Center gallery. */
+"next_bus_control.display_name" = "Preferito principale";
 
-/* App Intents: description of the Next Departure control in the Control Center gallery. */
-"next_bus_control.description" = "Visualizza la prossima linea salvata nei preferiti e apri la fermata.";
+/* App Intents: description of the Primary Bookmark control in the Control Center gallery. */
+"next_bus_control.description" = "Segue e apre automaticamente il tuo primo preferito.";

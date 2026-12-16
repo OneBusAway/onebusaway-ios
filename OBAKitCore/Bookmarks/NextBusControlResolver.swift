@@ -9,7 +9,7 @@
 
 import Foundation
 
-/// Resolved state rendered by the Control Center / Lock Screen Next Bus quick-action control.
+/// Resolved state rendered by the Control Center / Lock Screen Primary Bookmark quick-action control.
 public struct NextBusControlState: Equatable, Sendable {
     public let bookmarkID: UUID?
     public let title: String
@@ -29,12 +29,12 @@ public struct NextBusControlState: Equatable, Sendable {
     }
 }
 
-/// Resolves the primary bookmark and its next route label for `NextBusControlWidget`.
+/// Resolves the rider's first favorited bookmark in the active region for `NextBusControlWidget`.
 ///
-/// Controls have no timeline, so relative countdowns are omitted to avoid displaying stale
-/// minutes on the Lock Screen or Control Center; tapping opens the stop with live times.
-/// Lives in `OBAKitCore` so `OBAKitTests` can verify cached-bookmark value resolution
-/// without linking the widget extension target directly.
+/// Controls reload only on interaction, bookmark changes, or region changes, so resolution
+/// uses only the bookmark's stored metadata: route and headsign for trip bookmarks, or the
+/// stop name for whole-stop bookmarks, with no network requests or time-dependent text.
+/// Lives in `OBAKitCore` so `OBAKitTests` can verify resolution without linking the widget extension.
 public enum NextBusControlResolver {
     /// Picks the primary bookmark in `regionIdentifier`, prioritizing favorited bookmarks
     /// in stored order before falling back to the first region bookmark.
@@ -43,16 +43,12 @@ public enum NextBusControlResolver {
         return offered.first(where: \.isFavorite) ?? offered.first
     }
 
-    /// Resolves the control's bookmark title and next route subtitle from cached bookmarks and arrivals.
+    /// Resolves the control's title and static subtitle from cached bookmarks only.
     public static func resolve(
         bookmarks: [Bookmark],
         regionIdentifier: Int?,
-        arrivalsForBookmark: (Bookmark) -> [ArrivalDeparture],
-        scheduledForBookmark: (Bookmark) -> [ScheduledDeparture] = { _ in [] },
-        now: Date = Date(),
         emptyTitle: String,
-        emptySubtitle: String,
-        noDeparturesSubtitle: String
+        emptySubtitle: String
     ) -> NextBusControlState {
         guard let bookmark = primaryBookmark(from: bookmarks, regionIdentifier: regionIdentifier) else {
             return NextBusControlState(
@@ -62,61 +58,20 @@ public enum NextBusControlResolver {
             )
         }
 
-        let candidates: [ArrivalDeparture]
-        if let tripKey = TripBookmarkKey(bookmark: bookmark) {
-            candidates = arrivalsForBookmark(bookmark).tripKeyGroupedElements[tripKey] ?? []
-        } else {
-            candidates = arrivalsForBookmark(bookmark)
-        }
-        let upcomingLive = candidates
-            .filter { $0.arrivalDepartureDate > now }
-            .sorted { $0.arrivalDepartureDate < $1.arrivalDepartureDate }
-
-        if let next = upcomingLive.first {
-            let route = next.routeShortName.isEmpty ? (bookmark.routeShortName ?? "") : next.routeShortName
-            let headsign = next.tripHeadsign ?? bookmark.tripHeadsign ?? ""
-            let subtitle = routeSubtitle(route: route, headsign: headsign, bookmark: bookmark) ?? noDeparturesSubtitle
-            return NextBusControlState(
-                bookmarkID: bookmark.id,
-                title: bookmark.name,
-                subtitle: subtitle
-            )
-        }
-
-        let upcomingScheduled = scheduledForBookmark(bookmark)
-            .filter { $0.date > now }
-            .sorted { $0.date < $1.date }
-
-        if let nextScheduled = upcomingScheduled.first {
-            let route = nextScheduled.route?.shortName ?? bookmark.routeShortName ?? ""
-            let headsign = nextScheduled.tripHeadsign.isEmpty ? (bookmark.tripHeadsign ?? "") : nextScheduled.tripHeadsign
-            let subtitle = routeSubtitle(route: route, headsign: headsign, bookmark: bookmark) ?? noDeparturesSubtitle
-            return NextBusControlState(
-                bookmarkID: bookmark.id,
-                title: bookmark.name,
-                subtitle: subtitle
-            )
-        }
-
-        let fallbackSubtitle = routeSubtitle(
-            route: bookmark.routeShortName ?? "",
-            headsign: bookmark.tripHeadsign ?? "",
-            bookmark: bookmark
-        ) ?? noDeparturesSubtitle
-
         return NextBusControlState(
             bookmarkID: bookmark.id,
             title: bookmark.name,
-            subtitle: fallbackSubtitle
+            subtitle: staticSubtitle(for: bookmark)
         )
     }
 
-    private static func routeSubtitle(route: String, headsign: String, bookmark: Bookmark) -> String? {
-        guard !route.isEmpty else { return nil }
-        let label = headsign.isEmpty ? route : "\(route) · \(headsign)"
-        if label != bookmark.name {
-            return label
+    private static func staticSubtitle(for bookmark: Bookmark) -> String {
+        if bookmark.isTripBookmark,
+           let route = bookmark.routeShortName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !route.isEmpty {
+            let headsign = bookmark.tripHeadsign?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return headsign.isEmpty ? route : "\(route) · \(headsign)"
         }
-        return bookmark.stop.name != bookmark.name ? bookmark.stop.name : nil
+        return bookmark.stop.name
     }
 }

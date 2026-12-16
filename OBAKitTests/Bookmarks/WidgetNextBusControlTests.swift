@@ -8,16 +8,13 @@
 //
 
 import Foundation
-import SwiftUI
 import Testing
-import UIKit
 @testable import OBAKitCore
 
 @MainActor
 @Suite(.serialized)
 final class WidgetNextBusControlTests: OBATestCase {
     private let regionID = Fixtures.pugetSoundRegion.regionIdentifier
-    private let now = Date(timeIntervalSince1970: 1_700_000_000)
 
     private func makeStopBookmark(name: String, isFavorite: Bool, regionIdentifier: Int? = nil) throws -> Bookmark {
         let stop = try #require(try Fixtures.loadSomeStops().first)
@@ -30,11 +27,13 @@ final class WidgetNextBusControlTests: OBATestCase {
         return bookmark
     }
 
-    private func makeArrival(
-        minutesFromNow: TimeInterval,
-        routeShortName: String = "49",
-        tripHeadsign: String = "Downtown Seattle"
-    ) throws -> ArrivalDeparture {
+    private func makeTripBookmark(
+        name: String,
+        routeShortName: String,
+        tripHeadsign: String,
+        isFavorite: Bool = true
+    ) throws -> Bookmark {
+        let stop = try #require(try Fixtures.loadSomeStops().first)
         var root = try #require(
             JSONSerialization.jsonObject(
                 with: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_75414.json")
@@ -44,10 +43,6 @@ final class WidgetNextBusControlTests: OBATestCase {
         var entry = try #require(dataSection["entry"] as? [String: Any])
         var arrivals = try #require(entry["arrivalsAndDepartures"] as? [[String: Any]])
         var first = try #require(arrivals.first)
-        let targetMillis = Int64(now.addingTimeInterval(minutesFromNow * 60).timeIntervalSince1970 * 1000)
-        for key in ["predictedArrivalTime", "predictedDepartureTime", "scheduledArrivalTime", "scheduledDepartureTime"] {
-            first[key] = targetMillis
-        }
         first["routeShortName"] = routeShortName
         first["tripHeadsign"] = tripHeadsign
         arrivals[0] = first
@@ -56,22 +51,16 @@ final class WidgetNextBusControlTests: OBATestCase {
         root["data"] = dataSection
         let body = try JSONSerialization.data(withJSONObject: root)
         let service = buildRESTService(dataLoader: MockDataLoader(testName: name))
-        return try #require(service.decodeKeptBody(StopArrivals.self, from: body).entry.arrivalsAndDepartures.first)
-    }
+        let arrival = try #require(service.decodeKeptBody(StopArrivals.self, from: body).entry.arrivalsAndDepartures.first)
 
-    private func renderControlTemplate(_ state: NextBusControlState) throws -> Data {
-        let label = Label {
-            Text(state.title)
-            Text(state.subtitle)
-        } icon: {
-            Image(systemName: state.systemImageName)
-        }
-        .frame(width: 160, height: 64)
-
-        let renderer = ImageRenderer(content: label)
-        renderer.scale = 2.0
-        let cgImage = try #require(renderer.cgImage)
-        return try #require(UIImage(cgImage: cgImage).pngData())
+        let bookmark = Bookmark(
+            name: name,
+            regionIdentifier: regionID,
+            arrivalDeparture: arrival,
+            stop: stop
+        )
+        bookmark.isFavorite = isFavorite
+        return bookmark
     }
 
     // MARK: - Value Resolution
@@ -94,98 +83,66 @@ final class WidgetNextBusControlTests: OBATestCase {
         let state = NextBusControlResolver.resolve(
             bookmarks: [fav],
             regionIdentifier: nil,
-            arrivalsForBookmark: { _ in [] },
-            now: now,
-            emptyTitle: "Next Departure",
-            emptySubtitle: "Add a bookmark",
-            noDeparturesSubtitle: "No upcoming departures"
+            emptyTitle: "Primary Bookmark",
+            emptySubtitle: "Add a bookmark"
         )
 
         #expect(state.bookmarkID == nil)
-        #expect(state.title == "Next Departure")
+        #expect(state.title == "Primary Bookmark")
         #expect(state.subtitle == "Add a bookmark")
     }
 
-    @Test func `Resolves bookmark and next upcoming route without relative countdown`() throws {
-        let fav = try makeStopBookmark(name: "15th & Galer", isFavorite: true)
-        let pastArrival = try makeArrival(minutesFromNow: -3, routeShortName: "10", tripHeadsign: "Capitol Hill")
-        let soonArrival = try makeArrival(minutesFromNow: 6, routeShortName: "49", tripHeadsign: "Downtown")
-        let laterArrival = try makeArrival(minutesFromNow: 18, routeShortName: "49", tripHeadsign: "Downtown")
+    @Test func `Whole-stop bookmark resolves stop name without arrival lookups`() throws {
+        let fav = try makeStopBookmark(name: "Morning Commute", isFavorite: true)
 
         let state = NextBusControlResolver.resolve(
             bookmarks: [fav],
             regionIdentifier: regionID,
-            arrivalsForBookmark: { _ in [laterArrival, pastArrival, soonArrival] },
-            now: now,
-            emptyTitle: "Next Departure",
-            emptySubtitle: "Add a bookmark",
-            noDeparturesSubtitle: "No upcoming departures"
+            emptyTitle: "Primary Bookmark",
+            emptySubtitle: "Add a bookmark"
         )
 
         #expect(state.bookmarkID == fav.id)
+        #expect(state.title == "Morning Commute")
+        #expect(state.subtitle == fav.stop.name)
+    }
+
+    @Test func `Trip bookmark resolves fixed route and headsign`() throws {
+        let tripBookmark = try makeTripBookmark(
+            name: "15th & Galer",
+            routeShortName: "49",
+            tripHeadsign: "Downtown"
+        )
+
+        let state = NextBusControlResolver.resolve(
+            bookmarks: [tripBookmark],
+            regionIdentifier: regionID,
+            emptyTitle: "Primary Bookmark",
+            emptySubtitle: "Add a bookmark"
+        )
+
+        #expect(state.bookmarkID == tripBookmark.id)
         #expect(state.title == "15th & Galer")
         #expect(state.subtitle == "49 · Downtown")
     }
 
-    @Test func `Falls back to scheduled departure and then no-departures subtitle`() throws {
-        let fav = try makeStopBookmark(name: "15th & Galer", isFavorite: true)
-        let routeData = Data("{\"id\":\"1_49\",\"shortName\":\"49\",\"agencyId\":\"1\",\"type\":3}".utf8)
-        let route = try JSONDecoder().decode(Route.self, from: routeData)
-        let scheduled = ScheduledDeparture(
-            tripID: "trip_1",
-            routeID: "1_49",
-            tripHeadsign: "Downtown",
-            route: route,
-            date: now.addingTimeInterval(9 * 60)
+    @Test func `Trip bookmark with blank headsign shows route short name`() throws {
+        let tripBookmark = try makeTripBookmark(
+            name: "Campus Bus",
+            routeShortName: "44",
+            tripHeadsign: "   "
         )
 
-        let scheduledState = NextBusControlResolver.resolve(
-            bookmarks: [fav],
+        let state = NextBusControlResolver.resolve(
+            bookmarks: [tripBookmark],
             regionIdentifier: regionID,
-            arrivalsForBookmark: { _ in [] },
-            scheduledForBookmark: { _ in [scheduled] },
-            now: now,
-            emptyTitle: "Next Departure",
-            emptySubtitle: "Add a bookmark",
-            noDeparturesSubtitle: "No upcoming departures"
-        )
-        #expect(scheduledState.bookmarkID == fav.id)
-        #expect(scheduledState.title == "15th & Galer")
-        #expect(scheduledState.subtitle == "49 · Downtown")
-
-        let emptyArrivalsState = NextBusControlResolver.resolve(
-            bookmarks: [fav],
-            regionIdentifier: regionID,
-            arrivalsForBookmark: { _ in [] },
-            now: now,
-            emptyTitle: "Next Departure",
-            emptySubtitle: "Add a bookmark",
-            noDeparturesSubtitle: "No upcoming departures"
-        )
-        #expect(emptyArrivalsState.bookmarkID == fav.id)
-        #expect(emptyArrivalsState.title == "15th & Galer")
-        #expect(emptyArrivalsState.subtitle == "No upcoming departures")
-    }
-
-    // MARK: - Template Rendering
-
-    @Test func `Control template renders distinct non-empty outputs across states`() throws {
-        let active = NextBusControlState(
-            bookmarkID: UUID(),
-            title: "15th & Galer",
-            subtitle: "49 · Downtown"
-        )
-        let empty = NextBusControlState(
-            bookmarkID: nil,
-            title: "Next Departure",
-            subtitle: "Add a bookmark"
+            emptyTitle: "Primary Bookmark",
+            emptySubtitle: "Add a bookmark"
         )
 
-        let activeData = try renderControlTemplate(active)
-        let emptyData = try renderControlTemplate(empty)
-        #expect(!activeData.isEmpty)
-        #expect(!emptyData.isEmpty)
-        #expect(activeData != emptyData)
+        #expect(state.bookmarkID == tripBookmark.id)
+        #expect(state.title == "Campus Bus")
+        #expect(state.subtitle == "44")
     }
 
     // MARK: - Intent Action Invocation

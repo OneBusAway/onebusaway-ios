@@ -604,14 +604,12 @@
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "즐겨찾기 선택";
 
-/* Subtitle of the Next Departure Control Center control prompting the rider to add a bookmark. */
+/* Subtitle of the Primary Bookmark Control Center control prompting the rider to add a bookmark. */
 "widget.control.next_bus.empty_subtitle" = "즐겨찾기 추가";
 
-/* Title of the Next Departure Control Center control when no bookmarks are saved. */
-"widget.control.next_bus.empty_title" = "다음 출발";
+/* Title of the Primary Bookmark Control Center control when no bookmarks are saved. */
+"widget.control.next_bus.empty_title" = "기본 북마크";
 
-/* Subtitle of the Next Departure Control Center control when no departures are scheduled soon. */
-"widget.control.next_bus.no_departures" = "예정된 출발 없음";
 
 /* Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical. */
 "widget.empty_state" = "즐겨찾기에서 ‘투데이 보기 위젯에 표시’를 켜면 여기에 표시됩니다.";
