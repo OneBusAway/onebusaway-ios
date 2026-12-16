@@ -34,11 +34,12 @@ extension BookmarkArrivalsLoader {
     /// - Parameter timetableAllowance: How long to let timetable downloads run on
     ///   once every stop has reported. The stream stays open for them, and a widget
     ///   extension has little time to live: waiting for a slow one could lose the
-    ///   departures already in hand. One cut short is tried again on the next load.
+    ///   departures already in hand. One cut short starts over on the next load, so
+    ///   too short a limit would keep a slow server's timetable from ever being saved.
     public func departuresByBookmarkKeepingSaved(
         for bookmarks: [Bookmark],
         using apiService: RESTAPIService,
-        timetableAllowance: Duration = .seconds(3)
+        timetableAllowance: Duration = .seconds(10)
     ) async -> SavedBookmarkDepartures {
         let requests = bookmarks.map { ($0.id, BookmarkArrivalsRequest(bookmark: $0)) }
 
