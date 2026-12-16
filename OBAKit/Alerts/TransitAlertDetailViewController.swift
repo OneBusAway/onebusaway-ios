@@ -6,20 +6,23 @@
 //
 
 import OBAKitCore
-import UIKit
-@preconcurrency import WebKit
 import SafariServices
+import UIKit
 
-/// Renders a full page version of a `TransitAlertViewModel`
+/// Renders a full page version of a `TransitAlertViewModel` using native UIKit
+/// text controls for Dynamic Type, Dark Mode, and VoiceOver support.
 ///
-/// This includes an optional "Learn More" button at the bottom of the page if the transit alert has a value for `url(forLocale:)`.
-class TransitAlertDetailViewController: UIViewController, WKScriptMessageHandler, WKNavigationDelegate {
+/// Includes an optional "Learn More" button below the alert body when the
+/// transit alert provides an `http` or `https` URL for `url(forLocale:)`.
+class TransitAlertDetailViewController: UIViewController, UITextViewDelegate {
     private let locale: Locale
+    let content: TransitAlertDetailContent
     var onClose: (() -> Void)?
 
     init(_ transitAlert: TransitAlertViewModel, locale: Locale = .current, onClose: (() -> Void)? = nil) {
         self.transitAlert = transitAlert
         self.locale = locale
+        self.content = TransitAlertDetailContent(alert: transitAlert, locale: locale)
         self.onClose = onClose
         super.init(nibName: nil, bundle: nil)
 
@@ -29,28 +32,21 @@ class TransitAlertDetailViewController: UIViewController, WKScriptMessageHandler
     }
 
     override func viewDidLoad() {
+        super.viewDidLoad()
+
+        view.backgroundColor = ThemeColors.shared.systemBackground
+
         if navigationItem.rightBarButtonItem == nil {
             navigationItem.rightBarButtonItem = UIBarButtonItem(customView: closeButton)
         }
 
-        view.addSubview(webView)
+        configureLayout()
+        applyDynamicTypeAndAppearance()
 
-        let html = Self.htmlFragment(for: transitAlert, locale: locale)
-        webView.setPageContent(html, actionButtonTitle: destinationURL != nil ? Strings.learnMore : nil)
-    }
-
-    /// Builds the HTML fragment for a transit alert, with all user-supplied strings escaped.
-    /// Exposed as `internal` so tests can assert on the output directly without loading a view.
-    static func htmlFragment(for alert: TransitAlertViewModel, locale: Locale) -> String {
-        let title = (alert.title(forLocale: locale) ?? Strings.serviceAlert).htmlEscaped
-        let rawBody = alert.body(forLocale: locale) ?? OBALoc("transit_alert.no_additional_details.body", value: "No additional details available.", comment: "A notice when a transit alert doesn't have body text.")
-        // Escape first, then convert newlines to <br> so the line breaks survive
-        // HTML rendering without re-introducing any injection surface.
-        let body = rawBody.htmlEscaped.replacingOccurrences(of: "\n", with: "<br>")
-        return """
-        <h1 class='title'>\(title)</h1>
-        <p class='body'>\(body)</p>
-        """
+        registerForTraitChanges(
+            [UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self],
+            action: #selector(applyDynamicTypeAndAppearance)
+        )
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -63,89 +59,151 @@ class TransitAlertDetailViewController: UIViewController, WKScriptMessageHandler
 
     private let transitAlert: TransitAlertViewModel
 
-    /// Returns the alert's URL only when its scheme is `https` or `http`.
-    /// Any other scheme (e.g. `javascript:`) is silently dropped.
-    private var destinationURL: URL? {
-        guard let url = transitAlert.url(forLocale: locale),
-              Self.isValidAlertURL(url) else {
-            return nil
-        }
-        return url
-    }
-
     /// Returns `true` when `url` has an `http` or `https` scheme (case-insensitive).
     /// Exposed as `internal` so tests can assert on scheme-gating directly.
     static func isValidAlertURL(_ url: URL) -> Bool {
-        url.isHTTPOrHTTPS
+        TransitAlertDetailContent.isValidAlertURL(url)
     }
 
-    // MARK: - Web View
+    // MARK: - Native Views
 
-    var testWebView: DocumentWebView { webView }
-
-    private lazy var webView: DocumentWebView = {
-        let configuration = WKWebViewConfiguration()
-        let userContentController = WKUserContentController()
-        userContentController.add(WeakScriptMessageHandler(self), name: DocumentWebView.actionButtonHandlerName)
-        configuration.userContentController = userContentController
-
-        let view = DocumentWebView(frame: view.bounds, configuration: configuration)
-        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.navigationDelegate = self
-        view.isOpaque = false
-        view.backgroundColor = ThemeColors.shared.systemBackground
-        view.isInspectable = true
-
-        return view
+    private lazy var scrollView: UIScrollView = {
+        let scrollView = UIScrollView()
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+        scrollView.alwaysBounceVertical = true
+        return scrollView
     }()
 
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard
-            message.name == DocumentWebView.actionButtonHandlerName,
-            let destinationURL
-        else {
-            return
+    private lazy var contentStack: UIStackView = {
+        let stack = UIStackView()
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.axis = .vertical
+        stack.spacing = 16
+        stack.isLayoutMarginsRelativeArrangement = true
+        stack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 20, leading: 20, bottom: 24, trailing: 20)
+        return stack
+    }()
+
+    private lazy var titleLabel: UILabel = {
+        let label = UILabel.obaLabel(
+            font: Self.titleFont(compatibleWith: traitCollection),
+            textColor: .label
+        )
+        label.text = content.title
+        label.accessibilityTraits.insert(.header)
+        return label
+    }()
+
+    private lazy var bodyTextView: UITextView = {
+        let textView = UITextView()
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.isScrollEnabled = false
+        textView.adjustsFontForContentSizeCategory = true
+        textView.backgroundColor = .clear
+        textView.textContainerInset = .zero
+        textView.textContainer.lineFragmentPadding = 0
+        textView.delegate = self
+        return textView
+    }()
+
+    private lazy var learnMoreButton: UIButton? = {
+        guard content.destinationURL != nil else { return nil }
+        var config = UIButton.Configuration.filled()
+        config.title = Strings.learnMore
+        config.baseBackgroundColor = .accentColor
+        config.baseForegroundColor = UIColor.accentColor.contrastingTextColor
+        config.cornerStyle = .medium
+        config.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16)
+        let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
+            self?.openDestinationURL()
+        })
+        button.titleLabel?.adjustsFontForContentSizeCategory = true
+        return button
+    }()
+
+    var testTitleLabel: UILabel { titleLabel }
+    var testBodyTextView: UITextView { bodyTextView }
+    var testLearnMoreButton: UIButton? { learnMoreButton }
+
+    private func configureLayout() {
+        view.addSubview(scrollView)
+        scrollView.addSubview(contentStack)
+
+        contentStack.addArrangedSubview(titleLabel)
+        contentStack.addArrangedSubview(bodyTextView)
+        if let learnMoreButton {
+            contentStack.addArrangedSubview(learnMoreButton)
         }
 
-        let safari = SFSafariViewController(url: destinationURL)
+        NSLayoutConstraint.activate([
+            scrollView.topAnchor.constraint(equalTo: view.topAnchor),
+            scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+            contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
+            contentStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
+            contentStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
+            contentStack.bottomAnchor.constraint(equalTo: scrollView.contentLayoutGuide.bottomAnchor),
+            contentStack.widthAnchor.constraint(equalTo: scrollView.frameLayoutGuide.widthAnchor)
+        ])
+    }
+
+    @objc private func applyDynamicTypeAndAppearance() {
+        titleLabel.font = Self.titleFont(compatibleWith: traitCollection)
+        bodyTextView.attributedText = content.attributedBody(compatibleWith: traitCollection)
+        bodyTextView.linkTextAttributes = [
+            .foregroundColor: UIColor.accentColor,
+            .underlineStyle: NSUnderlineStyle.single.rawValue
+        ]
+
+        if let learnMoreButton, var config = learnMoreButton.configuration {
+            let buttonFont = UIFont.preferredFont(forTextStyle: .headline, compatibleWith: traitCollection)
+            config.baseBackgroundColor = .accentColor
+            config.baseForegroundColor = UIColor.accentColor.contrastingTextColor
+            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                var outgoing = incoming
+                outgoing.font = buttonFont
+                return outgoing
+            }
+            learnMoreButton.configuration = config
+        }
+    }
+
+    private static func titleFont(compatibleWith traitCollection: UITraitCollection) -> UIFont {
+        UIFont.preferredFont(forTextStyle: .title2, compatibleWith: traitCollection).bold
+    }
+
+    // MARK: - Link Handling
+
+    @discardableResult
+    func handleLinkTap(_ url: URL) -> Bool {
+        guard Self.isValidAlertURL(url) else {
+            return false
+        }
+        let safari = SFSafariViewController(url: url)
         present(safari, animated: true)
+        return true
     }
 
-    // MARK: - WKNavigationDelegate
-
-    /// Handles navigation policy for the alert web view:
-    /// - Non-link navigations (e.g. the initial `loadHTMLString` load) are allowed.
-    /// - User-tapped links with a valid http/https URL are opened in Safari; the
-    ///   in-app navigation is cancelled.
-    /// - User-tapped links with any other scheme are cancelled without opening anything.
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-        // Allow non-link navigations (page load, form submits, etc.).
-        guard navigationAction.navigationType == .linkActivated else {
-            decisionHandler(.allow)
-            return
-        }
-
-        // For link taps, only open http/https URLs in Safari; cancel everything else.
-        if let url = navigationAction.request.url, Self.isValidAlertURL(url) {
-            let safari = SFSafariViewController(url: url)
-            present(safari, animated: true)
-        }
-        decisionHandler(.cancel)
+    private func openDestinationURL() {
+        guard let url = content.destinationURL else { return }
+        handleLinkTap(url)
     }
 
-    // MARK: - Script message handler
+    // MARK: - UITextViewDelegate
 
-    /// `WKUserContentController` retains its `WKScriptMessageHandler` strongly;
-    /// forward through a weak target so it never retains this controller.
-    private final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
-        weak var target: WKScriptMessageHandler?
-
-        init(_ target: WKScriptMessageHandler) {
-            self.target = target
+    func textView(
+        _ textView: UITextView,
+        primaryActionFor textItem: UITextItem,
+        defaultAction: UIAction
+    ) -> UIAction? {
+        guard case .link(let url) = textItem.content else {
+            return defaultAction
         }
-
-        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            target?.userContentController(userContentController, didReceive: message)
+        return UIAction { [weak self] _ in
+            _ = self?.handleLinkTap(url)
         }
     }
 

@@ -948,6 +948,41 @@ final class MapRegionManagerTests: OBATestCase {
         #expect((mgr.searchResponse?.results.first as? StopsForRoute)?.id == "1_44")
         #expect(analytics.reportedErrors.isEmpty)
     }
+
+    /// A route search held at the network must not keep the manager alive, or the
+    /// cancel in `deinit` could never run while a fetch is live.
+    @Test @MainActor
+    func `A route search in flight neither keeps the manager alive nor outlives it`() async throws {
+        let dataLoader = RouteSearchGatedMockDataLoader(testName: name, gating: "/api/where/stops-for-route/1_100002")
+        defer { dataLoader.gate.release() }
+
+        let application = makeSeattleApplication(dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "stops-for-route-1_100002.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-route/1_100002") ?? false
+        }
+
+        let route = try Fixtures.createRoute(id: "1_100002")
+        let searchResponse = SearchResponse(
+            request: SearchRequest(query: "100002", type: .route),
+            results: [route],
+            boundingRegion: nil,
+            error: nil
+        )
+
+        weak var weakManager: MapRegionManager?
+        do {
+            let mgr = MapRegionManager(application: application)
+            weakManager = mgr
+            mgr.searchResponse = searchResponse
+            await dataLoader.gate.waitUntilEntered()
+        }
+
+        await poll(until: { weakManager == nil }, "the manager stayed alive while its route search was held")
+
+        dataLoader.gate.release()
+        await poll(until: { dataLoader.gatedRequestWasCancelled != nil }, "the held route search never resumed")
+        #expect(dataLoader.gatedRequestWasCancelled == true)
+    }
 }
 
 private nonisolated final class RouteSearchGate: @unchecked Sendable {
@@ -1009,16 +1044,26 @@ private nonisolated final class RouteSearchGate: @unchecked Sendable {
 private nonisolated final class RouteSearchGatedMockDataLoader: MockDataLoader, @unchecked Sendable {
     let gate = RouteSearchGate()
     private let gatedPathSubstring: String
+    private let lock = NSLock()
+    private var cancelledAtRelease: Bool?
 
     init(testName: String, gating pathSubstring: String) {
         self.gatedPathSubstring = pathSubstring
         super.init(testName: testName)
     }
 
+    /// Whether the task behind the gated request had been cancelled when the gate
+    /// let it go; nil until then.
+    var gatedRequestWasCancelled: Bool? {
+        lock.withLock { cancelledAtRelease }
+    }
+
     override func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         let result = try await super.data(for: request)
         if request.url?.path.contains(gatedPathSubstring) == true {
             await gate.enterAndWait()
+            let isCancelled = Task.isCancelled
+            lock.withLock { cancelledAtRelease = isCancelled }
         }
         return result
     }

@@ -20,6 +20,7 @@ public struct WatchRootView: View {
     @State private var tab = Tab.bookmarks
     @State private var bookmarksPath = NavigationPath()
     @State private var nearbyPath = NavigationPath()
+    @State private var isRegionPickerPresented = false
 
     enum Tab: Hashable {
         case bookmarks, nearby
@@ -32,7 +33,9 @@ public struct WatchRootView: View {
             NavigationStack(path: $bookmarksPath) {
                 Group {
                     if let bookmarksModel {
-                        WatchBookmarksView(model: bookmarksModel)
+                        WatchBookmarksView(model: bookmarksModel) {
+                            isRegionPickerPresented = true
+                        }
                     } else {
                         ProgressView()
                     }
@@ -49,7 +52,9 @@ public struct WatchRootView: View {
             NavigationStack(path: $nearbyPath) {
                 Group {
                     if let nearby {
-                        NearbyRoutesView(model: nearby)
+                        NearbyRoutesView(model: nearby) {
+                            isRegionPickerPresented = true
+                        }
                     } else {
                         ProgressView()
                     }
@@ -106,10 +111,18 @@ public struct WatchRootView: View {
         }
         .onChange(of: host.currentRegion) { _, _ in
             bookmarksModel?.refresh()
+            nearby?.clearForRegionChange()
+            if tab == .nearby {
+                nearby?.refresh()
+            }
             host.resolvePendingDeepLinkIfReady()
         }
         .onChange(of: host.pendingStopRoute) { _, _ in
             applyPendingStopRoute()
+        }
+        .sheet(isPresented: $isRegionPickerPresented) {
+            WatchRegionPickerView()
+                .environment(host)
         }
     }
 

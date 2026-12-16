@@ -339,4 +339,52 @@ final class WatchDeepLinkResolverTests: OBATestCase {
         #expect(!activated)
         #expect(regionsService.currentRegion?.regionIdentifier == pugetSound.regionIdentifier)
     }
+
+    @Test func `deep link after manual region selection switches region without re-enabling automatic selection`() async throws {
+        let regionsService = makeRegionsService()
+        let tampa = try #require(regionsService.regions.first { $0.name == "Tampa Bay" })
+        let pugetSound = Fixtures.pugetSoundRegion
+        let provider = StandaloneAPIServiceProvider(
+            regionsService: regionsService,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            uuid: uuid,
+            dataLoader: dataLoader,
+            observesRegionChanges: false
+        )
+        let coordinator = WatchRegionCoordinator(
+            regionsService: regionsService,
+            apiServiceProvider: provider,
+            bookmarkStore: bookmarkStore,
+            userDefaults: userDefaults
+        )
+
+        coordinator.selectRegionManually(tampa)
+        #expect(coordinator.currentRegion?.regionIdentifier == tampa.regionIdentifier)
+        #expect(!regionsService.automaticallySelectRegion)
+        #expect(!coordinator.isRegionFromSync)
+
+        dataLoader.mock(data: Fixtures.loadData(file: "stop_1_1121.json")) { request in
+            request.url?.path.contains("/api/where/stop/1_1121") == true
+        }
+
+        let resolver = WatchDeepLinkResolver()
+        let url = try #require(URL(string: "onebusaway://stop?stop_id=1_1121&region_id=\(pugetSound.regionIdentifier)"))
+        #expect(resolver.enqueue(url: url, router: router))
+
+        let target = await resolver.resolvePending(
+            regionsService: regionsService,
+            bookmarkStore: bookmarkStore,
+            currentRegion: coordinator.currentRegion,
+            activateRegion: { coordinator.applyDeepLinkRegion($0) },
+            apiServiceForRegion: { self.makeAPIService(for: $0) }
+        )
+
+        #expect(target?.stop.id == "1_1121")
+        #expect(target?.regionID == pugetSound.regionIdentifier)
+        #expect(coordinator.currentRegion?.regionIdentifier == pugetSound.regionIdentifier)
+        #expect(provider.apiService?.regionIdentifier == pugetSound.regionIdentifier)
+        #expect(!regionsService.automaticallySelectRegion)
+        #expect(!coordinator.isRegionFromSync)
+    }
 }

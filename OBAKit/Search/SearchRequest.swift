@@ -236,7 +236,13 @@ public class SearchManager: NSObject {
         // throw sends it to the `.vehicleID` branch of `search(request:)`, which is
         // where every other vehicle-search failure is already alerted, and lets the
         // SwiftUI sheet report it as the error it is.
-        let vehicle = try await apiService.getVehicle(vehicleID: vehicleID).entry
-        return SearchResponse(request: request, results: [vehicle], boundingRegion: nil, error: nil)
+        do {
+            let vehicle = try await apiService.getVehicle(vehicleID: vehicleID).entry
+            return SearchResponse(request: request, results: [vehicle], boundingRegion: nil, error: nil)
+        } catch let DecodingError.keyNotFound(key, _) where key.stringValue == "tripId" {
+            // VehicleStatus requires `tripId`; when absent the vehicle exists in the
+            // region but isn't assigned to any trip. Match `SearchViewModel.selectVehicle`.
+            throw SearchError.noTripsAvailable
+        }
     }
 }

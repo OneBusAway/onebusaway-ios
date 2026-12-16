@@ -121,6 +121,7 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
 
     public private(set) var currentLocation: CLLocation? {
         didSet {
+            currentLocationSetAt = monotonicNow()
             if let currentLocation = currentLocation {
                 notifyDelegatesLocationChanged(currentLocation)
                 notifyStreamSubscribers(currentLocation)
@@ -481,9 +482,9 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
 
     /// Callers suspended in `requestLocation(desiredAccuracy:)`. All resolve on
     /// the next `didUpdateLocations` / `didFailWithError`, whichever comes first.
-    /// Internal read access so tests can wait until every caller is suspended.
     private var pendingOneShotEntries: [(id: UUID, continuation: CheckedContinuation<CLLocation, Error>)] = []
 
+    /// Internal read access so tests can wait until every caller is suspended.
     var pendingOneShotRequests: [CheckedContinuation<CLLocation, Error>] {
         pendingOneShotEntries.map(\.continuation)
     }
@@ -499,7 +500,8 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     /// fails the waiters with ``LocationServiceError/notAuthorized``.
     ///
     /// - throws: ``LocationServiceError/notAuthorized`` when the app may not use
-    ///   location, or the manager's error from `didFailWithError`.
+    ///   location, `CancellationError` when the calling task is cancelled before
+    ///   a fix arrives, or the manager's error from `didFailWithError`.
     public func requestLocation(desiredAccuracy: CLLocationAccuracy) async throws -> CLLocation {
         try Task.checkCancellation()
         guard isLocationUseAuthorized else {
@@ -686,6 +688,22 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
 
     public var successiveLocationComparisonWindow: TimeInterval = 60.0
 
+    /// How long after `currentLocation` was set a fix stamped earlier than it is
+    /// still pruned as out of order. Past this, the fix is taken anyway: a device
+    /// clock that jumps backwards stamps every later fix earlier than the current
+    /// one, and without a bound none would be accepted until the wall clock caught
+    /// up. Core Location's own out-of-order fixes arrive within seconds.
+    static let outOfOrderFixPruneLimit: Duration = .seconds(60)
+
+    /// When `currentLocation` was last set, on a clock that changing the device's
+    /// time can't move. Starts at creation, which covers a location seeded from
+    /// the manager in `init`.
+    private var currentLocationSetAt = ContinuousClock.now
+
+    /// The monotonic clock behind `currentLocationSetAt`. Internal so tests can
+    /// move it forward.
+    var monotonicNow: () -> ContinuousClock.Instant = { ContinuousClock.now }
+
     public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let newLocation = locations.last else {
             return
@@ -717,13 +735,15 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
         }
 
         // Core Location uses negative accuracy for invalid fixes; ignore
-        // those, and never let cached/out-of-order fixes move us backwards.
+        // those, and don't let cached/out-of-order fixes move us backwards
+        // (up to `outOfOrderFixPruneLimit`).
         guard newLocation.horizontalAccuracy.isFinite, newLocation.horizontalAccuracy >= 0 else {
             Logger.info("Pruning location reading with invalid accuracy.")
             return
         }
 
-        if newLocation.timestamp < currentLocation.timestamp {
+        if newLocation.timestamp < currentLocation.timestamp,
+           currentLocationSetAt.duration(to: monotonicNow()) < Self.outOfOrderFixPruneLimit {
             Logger.info("Pruning out-of-order location reading.")
             return
         }

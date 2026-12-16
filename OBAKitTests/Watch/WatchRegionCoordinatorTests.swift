@@ -336,4 +336,129 @@ final class WatchRegionCoordinatorTests: OBATestCase {
         #expect(coordinator.currentRegion == nil)
         #expect(provider.apiService == nil)
     }
+
+    @Test func `standalone manual region selection persists across relaunch and ignores companion sync`() throws {
+        userDefaults.removeObject(forKey: RegionsService.currentRegionIdentifierUserDefaultsKey)
+        let regionsService = makeRegionsService()
+        let tampa = try #require(regionsService.regions.first { $0.name == "Tampa Bay" })
+        let mtaNewYork = try #require(regionsService.regions.first { $0.name == "MTA New York" })
+
+        let provider = makeProvider(regionsService)
+        let persister = ResolvedRegionPersister(
+            regionsService: regionsService,
+            store: ResolvedRegionStore(userDefaults: userDefaults)
+        )
+        withExtendedLifetime(persister) {
+            let coordinator = makeCoordinator(regionsService: regionsService, provider: provider)
+
+            #expect(coordinator.currentRegion == nil)
+            #expect(provider.apiService == nil)
+
+            coordinator.selectRegionManually(tampa)
+
+            #expect(coordinator.currentRegion?.regionIdentifier == tampa.regionIdentifier)
+            #expect(!coordinator.isRegionFromSync)
+            #expect(!regionsService.automaticallySelectRegion)
+            #expect(provider.apiService?.regionIdentifier == tampa.regionIdentifier)
+            #expect(provider.apiService?.baseURL == tampa.OBABaseURL)
+            #expect(userDefaults.integer(forKey: RegionsService.currentRegionIdentifierUserDefaultsKey) == tampa.regionIdentifier)
+            #expect(ResolvedRegionStore(userDefaults: userDefaults).storedRegion?.regionIdentifier == tampa.regionIdentifier)
+
+            // Companion sync for another region must not override explicit manual selection.
+            #expect(!coordinator.applySyncedRegionIfNeeded(mtaNewYork))
+            #expect(coordinator.currentRegion?.regionIdentifier == tampa.regionIdentifier)
+        }
+
+        // Simulate standalone relaunch against the same app-group UserDefaults.
+        let relaunchedService = makeRegionsService()
+        let relaunchedProvider = makeProvider(relaunchedService)
+        let relaunchedCoordinator = makeCoordinator(regionsService: relaunchedService, provider: relaunchedProvider)
+        #expect(relaunchedCoordinator.currentRegion?.regionIdentifier == tampa.regionIdentifier)
+        #expect(relaunchedProvider.apiService?.regionIdentifier == tampa.regionIdentifier)
+    }
+
+    @Test func `manual region switch invalidates previous apiService and updates endpoints`() throws {
+        let regionsService = makeRegionsService()
+        let tampa = try #require(regionsService.regions.first { $0.name == "Tampa Bay" })
+        let mtaNewYork = try #require(regionsService.regions.first { $0.name == "MTA New York" })
+        let provider = makeProvider(regionsService)
+        let coordinator = makeCoordinator(regionsService: regionsService, provider: provider)
+
+        coordinator.selectRegionManually(tampa)
+        let firstService = try #require(provider.apiService)
+        #expect(firstService.regionIdentifier == tampa.regionIdentifier)
+
+        coordinator.selectRegionManually(mtaNewYork)
+        let secondService = try #require(provider.apiService)
+        #expect(secondService.regionIdentifier == mtaNewYork.regionIdentifier)
+        #expect(secondService.baseURL == mtaNewYork.OBABaseURL)
+        #expect(firstService !== secondService)
+    }
+
+    @Test func `enabling automatic region selection resumes location-based selection`() throws {
+        let regionsService = makeRegionsService()
+        let tampa = try #require(regionsService.regions.first { $0.name == "Tampa Bay" })
+        let provider = makeProvider(regionsService)
+        let coordinator = makeCoordinator(regionsService: regionsService, provider: provider)
+
+        coordinator.selectRegionManually(tampa)
+        #expect(!regionsService.automaticallySelectRegion)
+
+        locationManager.location = seattleLocation()
+        coordinator.enableAutomaticRegionSelection()
+
+        #expect(regionsService.automaticallySelectRegion)
+        #expect(coordinator.currentRegion?.regionIdentifier == pugetSoundRegionIdentifier)
+        #expect(provider.apiService?.regionIdentifier == pugetSoundRegionIdentifier)
+    }
+
+    @Test func `manual pick then automatic with no location clears manual region and allows phone sync`() throws {
+        let regionsService = makeRegionsService()
+        let tampa = try #require(regionsService.regions.first { $0.name == "Tampa Bay" })
+        let mtaNewYork = try #require(regionsService.regions.first { $0.name == "MTA New York" })
+        let provider = makeProvider(regionsService)
+        let coordinator = makeCoordinator(regionsService: regionsService, provider: provider)
+
+        coordinator.selectRegionManually(tampa)
+        #expect(coordinator.currentRegion?.regionIdentifier == tampa.regionIdentifier)
+        #expect(!coordinator.isRegionFromSync)
+
+        // With no location fix and no prior synced region, switching to Automatic
+        // must clear the manual selection and allow later companion payloads to apply.
+        locationManager.location = nil
+        coordinator.enableAutomaticRegionSelection()
+
+        #expect(regionsService.automaticallySelectRegion)
+        #expect(coordinator.currentRegion == nil)
+        #expect(provider.apiService == nil)
+        #expect(ResolvedRegionStore(userDefaults: userDefaults).storedRegion == nil)
+
+        #expect(bookmarkStore.update(payload: try makePayload(sequenceNumber: 1, region: mtaNewYork)))
+        #expect(coordinator.applySyncedRegionIfNeeded(mtaNewYork))
+        #expect(coordinator.currentRegion?.regionIdentifier == mtaNewYork.regionIdentifier)
+        #expect(coordinator.isRegionFromSync)
+        #expect(provider.apiService?.regionIdentifier == mtaNewYork.regionIdentifier)
+    }
+
+    @Test func `tapping automatic while synced with no location preserves phone sync`() throws {
+        let regionsService = makeRegionsService()
+        let tampa = try #require(regionsService.regions.first { $0.name == "Tampa Bay" })
+        let mtaNewYork = try #require(regionsService.regions.first { $0.name == "MTA New York" })
+        let provider = makeProvider(regionsService)
+        let coordinator = makeCoordinator(regionsService: regionsService, provider: provider)
+
+        #expect(bookmarkStore.update(payload: try makePayload(sequenceNumber: 1, region: tampa)))
+        #expect(coordinator.applySyncedRegionIfNeeded(tampa))
+        #expect(coordinator.isRegionFromSync)
+
+        locationManager.location = nil
+        coordinator.enableAutomaticRegionSelection()
+
+        #expect(coordinator.currentRegion?.regionIdentifier == tampa.regionIdentifier)
+        #expect(coordinator.isRegionFromSync)
+
+        #expect(bookmarkStore.update(payload: try makePayload(sequenceNumber: 2, region: mtaNewYork)))
+        #expect(coordinator.applySyncedRegionIfNeeded(mtaNewYork))
+        #expect(coordinator.currentRegion?.regionIdentifier == mtaNewYork.regionIdentifier)
+    }
 }

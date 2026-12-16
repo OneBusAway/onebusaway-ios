@@ -34,6 +34,15 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     /// Mirrors `regionsService.currentRegion` so views can react to region changes.
     public private(set) var currentRegion: Region?
 
+    /// Mirrors `regionsService.allRegions` so the region picker updates as lists refresh.
+    public private(set) var availableRegions: [Region]
+
+    /// True while `refreshRegionsList(force:)` is actively fetching.
+    public private(set) var isRefreshingRegionsList = false
+
+    /// Whether the watch automatically selects a region from location fixes or companion sync.
+    public private(set) var isAutomaticRegionSelection: Bool
+
     /// Mirrors `locationService.authorizationStatus` so views can react to a grant.
     public private(set) var authorizationStatus: CLAuthorizationStatus
 
@@ -141,6 +150,8 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         self.regionCoordinator = coordinator
 
         self.currentRegion = coordinator.currentRegion
+        self.availableRegions = regionsService.allRegions
+        self.isAutomaticRegionSelection = regionsService.automaticallySelectRegion
         self.authorizationStatus = locationService.authorizationStatus
         self.sessionConnectionState = sessionBridge.connectionState
 
@@ -148,6 +159,12 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
 
         coordinator.onCurrentRegionChanged = { [weak self] region in
             self?.currentRegion = region
+        }
+        coordinator.onRegionsListChanged = { [weak self] regions in
+            self?.availableRegions = regions
+        }
+        coordinator.onAutomaticSelectionChanged = { [weak self] value in
+            self?.isAutomaticRegionSelection = value
         }
         locationService.addDelegate(self)
 
@@ -290,9 +307,33 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         return pendingStopRoute
     }
 
-    /// Once per launch. `RegionsService` gates it to once a day on its own.
-    public func refreshRegionsList() {
-        Task { await regionsService.updateRegionsList() }
+    /// Selects a region manually for standalone watch operation and persists it
+    /// in the watch app-group container.
+    public func selectRegion(_ region: Region) {
+        regionCoordinator.selectRegionManually(region)
+        isAutomaticRegionSelection = regionsService.automaticallySelectRegion
+        availableRegions = regionsService.allRegions
+    }
+
+    /// Re-enables location-based and companion-synced automatic region selection.
+    public func enableAutomaticRegionSelection() {
+        regionCoordinator.enableAutomaticRegionSelection()
+        isAutomaticRegionSelection = regionsService.automaticallySelectRegion
+        availableRegions = regionsService.allRegions
+    }
+
+    /// Once per launch unless `force` is true. `RegionsService` gates non-forced refreshes to once a day.
+    public func refreshRegionsList(force: Bool = false) {
+        guard !isRefreshingRegionsList else { return }
+        isRefreshingRegionsList = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                self.isRefreshingRegionsList = false
+                self.availableRegions = self.regionsService.allRegions
+            }
+            await self.regionsService.updateRegionsList(forceUpdate: force)
+        }
     }
 
     /// Creates and returns an `AsyncStream<CLLocation>` from the host's location service.

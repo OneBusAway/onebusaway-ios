@@ -57,11 +57,13 @@ public final class WatchBookmarksModel {
     }
 
     public private(set) var phase: Phase
+    public private(set) var lastRefreshOutcome: WatchRefreshOutcome?
 
     @ObservationIgnored private let host: WatchAppHost?
     @ObservationIgnored private let loader: BookmarkArrivalsLoader
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var autoRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshSequence: UInt64 = 0
 
     /// The default loader saves each stop's departures on the watch, and shows
     /// them when the watch can't reach the server.
@@ -101,17 +103,20 @@ public final class WatchBookmarksModel {
         let allBookmarks = host.bookmarkStore.bookmarks
         guard !allBookmarks.isEmpty else {
             self.phase = .empty
+            recordRefreshOutcome(succeeded: true)
             return
         }
 
         guard let apiService = host.apiService,
               let bookmarks = host.bookmarkStore.bookmarks(for: host.currentRegion, apiService: apiService) else {
             self.phase = .noRegion
+            recordRefreshOutcome(succeeded: false)
             return
         }
 
         guard !bookmarks.isEmpty else {
             self.phase = .empty
+            recordRefreshOutcome(succeeded: true)
             return
         }
 
@@ -122,10 +127,27 @@ public final class WatchBookmarksModel {
         }
 
         let groups = host.bookmarkStore.groups
+        var latestDepartures: [UUID: WatchBookmarkDeparture]?
         for await departures in loader.nextDeparturesByWatchBookmark(for: bookmarks, using: apiService) {
             guard !Task.isCancelled else { return }
+            latestDepartures = departures
             self.publishSections(bookmarks: bookmarks, groups: groups, departures: departures)
         }
+        guard !Task.isCancelled else { return }
+        if let latestDepartures {
+            let allLive = bookmarks.allSatisfy { bookmark in
+                guard let departure = latestDepartures[bookmark.id] else { return false }
+                return departure.savedAt == nil
+            }
+            recordRefreshOutcome(succeeded: allLive)
+        } else {
+            recordRefreshOutcome(succeeded: false)
+        }
+    }
+
+    private func recordRefreshOutcome(succeeded: Bool) {
+        refreshSequence &+= 1
+        lastRefreshOutcome = WatchRefreshOutcome(id: refreshSequence, succeeded: succeeded)
     }
 
     /// Rebuilds the tab's sections from the departures and schedules the next

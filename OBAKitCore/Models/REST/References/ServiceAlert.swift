@@ -199,12 +199,12 @@ public final class ServiceAlert: NSObject, Identifiable, Decodable, HasReference
         public required init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
 
-            agencyID = String.nilifyBlankValue((try container.decode(String.self, forKey: .agencyID)))
-            applicationID = String.nilifyBlankValue((try container.decode(String.self, forKey: .applicationID)))
-            directionID = String.nilifyBlankValue((try container.decode(String.self, forKey: .directionID)))
-            routeID = String.nilifyBlankValue((try container.decode(String.self, forKey: .routeID)))
-            stopID = String.nilifyBlankValue((try container.decode(String.self, forKey: .stopID)))
-            tripID = String.nilifyBlankValue((try container.decode(String.self, forKey: .tripID)))
+            agencyID = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .agencyID))
+            applicationID = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .applicationID))
+            directionID = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .directionID))
+            routeID = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .routeID))
+            stopID = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .stopID))
+            tripID = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .tripID))
         }
 
         public override func isEqual(_ object: Any?) -> Bool {

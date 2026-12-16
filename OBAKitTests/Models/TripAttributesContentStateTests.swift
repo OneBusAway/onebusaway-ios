@@ -43,4 +43,55 @@ final class TripAttributesContentStateTests {
         #expect(TripAttributes.ContentState.ScheduleStatusValue.delayed.scheduleStatus == ScheduleStatus.delayed)
         #expect(TripAttributes.ContentState.ScheduleStatusValue.unknown.scheduleStatus == ScheduleStatus.unknown)
     }
+
+    @Test func `upcomingArrivals returns unsorted arrivals soonest first and filters elapsed ones`() {
+        let base = 1_767_980_000
+        let now = Date(timeIntervalSince1970: TimeInterval(base))
+
+        let departed = TripAttributes.ContentState.ArrivalInfo(
+            departureTime: base - 60,
+            scheduleStatus: .onTime,
+            scheduleDeviation: 0,
+            isArrival: false
+        )
+        let later = TripAttributes.ContentState.ArrivalInfo(
+            departureTime: base + 900,
+            scheduleStatus: .delayed,
+            scheduleDeviation: 120,
+            isArrival: false
+        )
+        let soonest = TripAttributes.ContentState.ArrivalInfo(
+            departureTime: base + 120,
+            scheduleStatus: .early,
+            scheduleDeviation: -60,
+            isArrival: false
+        )
+        let middle = TripAttributes.ContentState.ArrivalInfo(
+            departureTime: base + 420,
+            scheduleStatus: .onTime,
+            scheduleDeviation: 0,
+            isArrival: true
+        )
+
+        let state = TripAttributes.ContentState(arrivals: [later, departed, middle, soonest])
+        let upcoming = state.upcomingArrivals(now: now)
+
+        #expect(upcoming == [soonest, middle, later])
+    }
+
+    @Test func `Decoded out-of-order push payload returns soonest upcoming arrival first`() throws {
+        let json = """
+        {
+          "arrivals": [
+            { "departure_time": 1767980900, "schedule_status": "delayed", "schedule_deviation": 180, "is_arrival": false },
+            { "departure_time": 1767980180, "schedule_status": "on_time", "schedule_deviation": 0, "is_arrival": false },
+            { "departure_time": 1767979900, "schedule_status": "on_time", "schedule_deviation": 0, "is_arrival": false }
+          ]
+        }
+        """
+        let state = try JSONDecoder().decode(TripAttributes.ContentState.self, from: Data(json.utf8))
+        let now = Date(timeIntervalSince1970: 1_767_980_000)
+
+        #expect(state.upcomingArrivals(now: now).map(\.departureTime) == [1_767_980_180, 1_767_980_900])
+    }
 }

@@ -59,7 +59,16 @@ final class SurveyViewModel {
     /// `true` while a submit is in flight. `SurveyView` disables the submit button and
     /// retitles it from this; `submit()` also guards on it, so a second tap on a slow
     /// network is visibly unavailable rather than silently dropped.
-    private(set) var isSubmitting: Bool = false
+    private(set) var isSubmitting: Bool = false {
+        didSet { isSubmittingSubject.send(isSubmitting) }
+    }
+
+    /// Emits `isSubmitting` each time it changes, for `SurveyViewController`, which
+    /// blocks dismissal while a submit is in flight.
+    var isSubmittingChanges: AnyPublisher<Bool, Never> {
+        isSubmittingSubject.eraseToAnyPublisher()
+    }
+    private let isSubmittingSubject = PassthroughSubject<Bool, Never>()
 
     // MARK: - Private State
 
