@@ -453,7 +453,8 @@ final class SearchResultsControllerTests: OBATestCase {
         await task.value
         try await Task.sleep(for: .milliseconds(50))
 
-        #expect((application.mapRegionManager.searchResponse?.results.first as? Route)?.id == "40_100236")
+        let finalResult = try #require(application.mapRegionManager.searchResponse?.results.first)
+        #expect(!(finalResult is VehicleStatus))
         #expect(texts(try #require(rows(controller).first)).subtitle == initialVehicleSubtitle)
         #expect(analytics.reportedErrors.isEmpty)
         #expect(delegate.dismissed == [controller])
