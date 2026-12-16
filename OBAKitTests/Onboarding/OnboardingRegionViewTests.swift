@@ -102,7 +102,7 @@ final class OnboardingRegionViewTests: OBATestCase {
         )
         .fixedSize(horizontal: false, vertical: true)
         let hostWithSelection = UIHostingController(rootView: viewWithSelection)
-        let withSelectionHeight = hostWithSelection.sizeThatFits(in: CGSize(width: 390, height: .greatestFiniteMagnitude)).height
+        let withSelectionHeight = hostWithSelection.sizeThatFits(in: CGSize(width: 390, height: CGFloat.greatestFiniteMagnitude)).height
 
         // Test without region selected
         let providerWithoutSelection = EmptyRegionProvider()
@@ -113,7 +113,7 @@ final class OnboardingRegionViewTests: OBATestCase {
         )
         .fixedSize(horizontal: false, vertical: true)
         let hostWithoutSelection = UIHostingController(rootView: viewWithoutSelection)
-        let withoutSelectionHeight = hostWithoutSelection.sizeThatFits(in: CGSize(width: 390, height: .greatestFiniteMagnitude)).height
+        let withoutSelectionHeight = hostWithoutSelection.sizeThatFits(in: CGSize(width: 390, height: CGFloat.greatestFiniteMagnitude)).height
 
         // The region card should add height when a region is selected
         #expect(withSelectionHeight > withoutSelectionHeight, "Region card should add height when region is selected")

@@ -37,7 +37,7 @@ final class OnboardingScaffoldTests: OBATestCase {
         }
         .fixedSize(horizontal: false, vertical: true)
         let host = UIHostingController(rootView: scaffold)
-        let withProgressHeight = host.sizeThatFits(in: CGSize(width: 390, height: .greatestFiniteMagnitude)).height
+        let withProgressHeight = host.sizeThatFits(in: CGSize(width: 390, height: CGFloat.greatestFiniteMagnitude)).height
 
         let scaffoldWithoutProgress = OnboardingScaffold(
             progress: nil,
@@ -51,7 +51,7 @@ final class OnboardingScaffoldTests: OBATestCase {
         }
         .fixedSize(horizontal: false, vertical: true)
         let hostWithout = UIHostingController(rootView: scaffoldWithoutProgress)
-        let withoutProgressHeight = hostWithout.sizeThatFits(in: CGSize(width: 390, height: .greatestFiniteMagnitude)).height
+        let withoutProgressHeight = hostWithout.sizeThatFits(in: CGSize(width: 390, height: CGFloat.greatestFiniteMagnitude)).height
 
         #expect(withProgressHeight > withoutProgressHeight, "Progress indicator should add height when present")
     }
