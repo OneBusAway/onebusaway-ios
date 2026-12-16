@@ -107,8 +107,9 @@ public enum ErrorClassifier {
 
         // DecodingErrors surface raw Swift messages like
         // "The data couldn't be read because it is missing."
-        // That is bad payload, not an unreachable host (#1276).
-        if error is DecodingError {
+        // That is bad payload, not an unreachable host (#1276). An unusable
+        // GTFS-Realtime feed is the same, with untranslated messages of its own.
+        if error is DecodingError || error is GTFSRealtimeError {
             return classifyDecodingError(error, regionName: regionName)
         }
 

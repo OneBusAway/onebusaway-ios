@@ -606,31 +606,10 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
     ///   triggered this, so a later already-denied attempt re-fires the binding;
     ///   waiting for dismissal would leave the flag latched and swallow the
     ///   second attempt.
-    func showAlarmPermissionDeniedAlert(onPresented: @escaping () -> Void) {
-        let alert = Self.makeAlarmPermissionDeniedAlert(application: application)
+    func showAlarmPermissionDeniedAlert(onPresented: () -> Void = {}) {
+        let alert = UIAlertController.alarmPermissionDenied(application: application)
         presentationHost(for: "alarm permission alert")?.present(alert, animated: true)
         onPresented()
-    }
-
-    /// The alert itself, for the trip page, which sets alarms without this presenter.
-    static func makeAlarmPermissionDeniedAlert(application: Application) -> UIAlertController {
-        let alert = UIAlertController(
-            title: OBALoc("stop_page.alarm_permission_denied.title", value: "Notifications Are Off", comment: "Title of the alert shown when the user tries to set a departure alarm but notifications are denied in Settings."),
-            message: String(
-                format: OBALoc("stop_page.alarm_permission_denied.message", value: "To get departure alarms, allow notifications for %@ in Settings.", comment: "Body of the alert shown when the user tries to set a departure alarm but notifications are denied in Settings. %@ is the app name."),
-                Bundle.main.appName
-            ),
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: Strings.cancel, style: .cancel))
-        alert.addAction(UIAlertAction(
-            title: OBALoc("stop_page.alarm_permission_denied.open_settings", value: "Open Settings", comment: "Button that opens the system Settings app so the user can enable notifications."),
-            style: .default
-        ) { [weak application] _ in
-            guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-            application?.open(url, options: [:], completionHandler: nil)
-        })
-        return alert
     }
 
     func showError(_ error: Error) {
@@ -842,7 +821,7 @@ extension StopPageActionPresenter: AlarmBuilderDelegate {
         Task { @MainActor in
             await alarmBuilder.waitForBulletinDismissal()
             if error as? PushErrors == .authorizationDenied {
-                showAlarmPermissionDeniedAlert(onPresented: {})
+                showAlarmPermissionDeniedAlert()
             } else {
                 showError(error)
             }

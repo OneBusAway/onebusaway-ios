@@ -906,7 +906,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
             await alarmBuilder.waitForBulletinDismissal()
             guard let self else { return }
             if error as? PushErrors == .authorizationDenied {
-                self.present(StopPageActionPresenter.makeAlarmPermissionDeniedAlert(application: self.application), animated: true)
+                self.present(UIAlertController.alarmPermissionDenied(application: self.application), animated: true)
             } else {
                 await AlertPresenter.show(error: error, presentingController: self)
             }

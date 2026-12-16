@@ -151,6 +151,8 @@ final class ErrorReportTests {
         #expect(report.explanation != error.errorDescription)
         #expect(report.summary != error.errorDescription)
         #expect(ErrorClassifier.category(for: error) == .decoding)
+        // Screens that classify without building a report show this message.
+        #expect(ErrorClassifier.classify(error, regionName: region).localizedDescription != error.localizedDescription)
     }
 
     // MARK: - Follow-ups from #1589

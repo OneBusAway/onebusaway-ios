@@ -97,8 +97,8 @@ struct HomeNearbyDepartureRow: View {
 
     /// How soon, then whether it's on time, which the row draws only as a color.
     private var accessibilityValueText: String {
-        [formatters.accessibilityValue(for: arrivalDeparture), formatters.deviationLabel(for: arrivalDeparture)]
-            .joined(separator: " ")
+        [formatters.accessibilityValue(for: arrivalDeparture), status.accessibilityStatusDescription]
+            .joined(separator: ", ")
     }
 
     /// The route and headsign as the stop page speaks them, then the stop and

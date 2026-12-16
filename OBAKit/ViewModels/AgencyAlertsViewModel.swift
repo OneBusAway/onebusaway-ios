@@ -78,8 +78,8 @@ final class AgencyAlertsViewModel: NSObject, ObservableObject, AgencyAlertsDeleg
     // MARK: - AgencyAlertsDelegate
 
     func agencyAlertsUpdated() {
-        loadFailed = false
         alerts = dedupedAlerts()
+        loadFailed = false
         isLoading = false
     }
 

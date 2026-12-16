@@ -361,11 +361,9 @@ struct GroupedListView: View {
                     .accessibilityIdentifier("departure_alarm_bell")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(alarm != nil ? Color.white : Color.secondary)
-                    .frame(width: alarmCircleSize, height: alarmCircleSize)
+                    .glassCircleLabel(diameter: alarmCircleSize)
                     .background(alarm != nil ? Color(uiColor: ThemeColors.shared.departureOnTimeFill) : Color.clear, in: Circle())
                     .overlay(Circle().strokeBorder(Color(uiColor: .separator), lineWidth: alarm != nil ? 0 : 1.5))
-                    // A 44pt target around the smaller circle, as in `DepartureRowView`.
-                    .contentShape(Circle().inset(by: min(0, (alarmCircleSize - GlassCircleMetrics.minimumTouchTarget) / 2)))
             }
             .buttonStyle(.plain)
         }
