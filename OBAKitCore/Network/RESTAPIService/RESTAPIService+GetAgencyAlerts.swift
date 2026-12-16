@@ -50,7 +50,7 @@ extension RESTAPIService {
             }
             return alerts
         } catch {
-            logger.error("getAlerts() failed for \(agencyName, privacy: .public): \(Logger.redactingURLQueries(in: String(describing: error)), privacy: .public)")
+            logger.error("getAlerts() failed for \(agencyName, privacy: .public): \(Logger.redactingSensitiveURLParts(in: String(describing: error)), privacy: .public)")
             return cachedAlertsByAgency.withLock { cache in
                 cache[agency.agencyID] ?? []
             }

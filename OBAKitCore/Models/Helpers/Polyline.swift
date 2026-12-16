@@ -219,7 +219,7 @@ func decodeLevels(_ encodedLevels: String) -> [UInt32]? {
 
         do {
             let chunk = try extractNextChunk(&remainingLevels)
-            let level = decodeLevel(chunk)
+            let level = try decodeLevel(chunk)
             decodedLevels.append(level)
         } catch {
             return nil
@@ -332,8 +332,12 @@ private func extractNextChunk(_ encodedString: inout String.UnicodeScalarView) t
     var currentIndex = encodedString.startIndex
 
     while currentIndex != encodedString.endIndex {
-        let currentCharacterValue = Int32(encodedString[currentIndex].value)
-        if isSeparator(currentCharacterValue) {
+        let scalarValue = encodedString[currentIndex].value
+        guard scalarValue >= 63, scalarValue <= 126 else {
+            throw PolylineError.chunkExtractingError
+        }
+
+        if (scalarValue - 63) & 0x20 == 0 {
             let extractedScalars = encodedString[encodedString.startIndex...currentIndex]
             encodedString = String.UnicodeScalarView(encodedString[encodedString.index(after: currentIndex)..<encodedString.endIndex])
 
@@ -346,25 +350,47 @@ private func extractNextChunk(_ encodedString: inout String.UnicodeScalarView) t
     throw PolylineError.chunkExtractingError
 }
 
-private func decodeLevel(_ encodedLevel: String) -> UInt32 {
-    let scalarArray = [] + encodedLevel.unicodeScalars
-
-    return UInt32(agregateScalarArray(scalarArray))
-}
-
-private func agregateScalarArray(_ scalars: [UnicodeScalar]) -> Int32 {
-    let lastValue = Int32(scalars.last!.value)
-
-    let fiveBitComponents: [Int32] = scalars.map { scalar in
-        let value = Int32(scalar.value)
-        if value != lastValue {
-            return (value - 63) ^ 0x20
-        } else {
-            return value - 63
-        }
+private func decodeLevel(_ encodedLevel: String) throws -> UInt32 {
+    let scalars = Array(encodedLevel.unicodeScalars)
+    guard !scalars.isEmpty else {
+        throw PolylineError.levelDecodingError
     }
 
-    return Array(fiveBitComponents.reversed()).reduce(0) { ($0 << 5 ) | $1 }
+    var result: UInt64 = 0
+    var shift: UInt64 = 0
+
+    for (index, scalar) in scalars.enumerated() {
+        let scalarValue = scalar.value
+        guard scalarValue >= 63, scalarValue <= 126 else {
+            throw PolylineError.levelDecodingError
+        }
+
+        let chunk = UInt64(scalarValue - 63)
+        let isLast = index == scalars.count - 1
+        let hasContinuationBit = (chunk & 0x20) != 0
+        guard hasContinuationBit != isLast else {
+            throw PolylineError.levelDecodingError
+        }
+
+        guard shift < 32 else {
+            throw PolylineError.levelDecodingError
+        }
+
+        let fiveBitComponent = chunk & 0x1F
+        let shifted = fiveBitComponent << shift
+        guard shifted <= UInt64(UInt32.max), result | shifted <= UInt64(UInt32.max) else {
+            throw PolylineError.levelDecodingError
+        }
+
+        result |= shifted
+        shift += 5
+    }
+
+    guard let level = UInt32(exactly: result) else {
+        throw PolylineError.levelDecodingError
+    }
+
+    return level
 }
 
 // MARK: Utilities
@@ -372,6 +398,7 @@ private func agregateScalarArray(_ scalars: [UnicodeScalar]) -> Int32 {
 enum PolylineError: Error {
     case singleCoordinateDecodingError
     case chunkExtractingError
+    case levelDecodingError
 }
 
 private func toCoordinates(_ locations: [CLLocation]) -> [CLLocationCoordinate2D] {

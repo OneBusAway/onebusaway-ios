@@ -55,7 +55,8 @@ class MapFloatingPanelController: VisualEffectViewController,
     var userLocation: CLLocation? { application.locationService.currentLocation }
 
     private var resetFudgeFactorWorkItem: DispatchWorkItem?
-    private var searchTask: Task<Void, Never>?
+    /// The in-flight search; held for cancellation and so tests can await it.
+    private(set) var searchTask: Task<Void, Never>?
 
     // Search
     private var searchListViewController: UIHostingController<SearchListView>!

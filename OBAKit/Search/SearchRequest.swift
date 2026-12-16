@@ -25,6 +25,18 @@ public enum SearchError: Error, LocalizedError, Equatable {
     }
 }
 
+extension DecodingError {
+    /// True when a vehicle response is missing `tripId` on its own entry: the
+    /// vehicle is in the region but isn't on any trip right now.
+    ///
+    /// Checks the coding path, so a `tripId` missing from some other object in
+    /// the payload still surfaces as the decode failure it is.
+    var isVehicleEntryMissingTripID: Bool {
+        guard case let .keyNotFound(key, context) = self else { return false }
+        return key.stringValue == "tripId" && context.codingPath.map(\.stringValue) == ["data", "entry"]
+    }
+}
+
 // MARK: - SearchType
 
 /// Describes what kind of search the user is performing.
@@ -236,7 +248,13 @@ public class SearchManager: NSObject {
         // throw sends it to the `.vehicleID` branch of `search(request:)`, which is
         // where every other vehicle-search failure is already alerted, and lets the
         // SwiftUI sheet report it as the error it is.
-        let vehicle = try await apiService.getVehicle(vehicleID: vehicleID).entry
-        return SearchResponse(request: request, results: [vehicle], boundingRegion: nil, error: nil)
+        do {
+            let vehicle = try await apiService.getVehicle(vehicleID: vehicleID).entry
+            return SearchResponse(request: request, results: [vehicle], boundingRegion: nil, error: nil)
+        } catch let error as DecodingError where error.isVehicleEntryMissingTripID {
+            // VehicleStatus requires `tripId`; when absent the vehicle exists in the
+            // region but isn't assigned to any trip. Match `SearchViewModel.selectVehicle`.
+            throw SearchError.noTripsAvailable
+        }
     }
 }

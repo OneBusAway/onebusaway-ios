@@ -354,7 +354,7 @@ final class SearchManagerTests: OBATestCase {
 
     @Test @MainActor
     func `Cancelling SearchManager search discards late response and ignores cancellation error`() async throws {
-        let dataLoader = SearchManagerGatedMockDataLoader(testName: name, gating: "/api/where/routes-for-location.json", gateInitially: true)
+        let dataLoader = PathGatedMockDataLoader(testName: name, gating: "/api/where/routes-for-location.json", gateInitially: true)
         defer { dataLoader.gate.release() }
 
         Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
@@ -405,7 +405,7 @@ final class SearchManagerTests: OBATestCase {
 
     @Test @MainActor
     func `Superseded SearchManager search does not overwrite newer searchResponse`() async throws {
-        let dataLoader = SearchManagerGatedMockDataLoader(testName: name, gating: "/api/where/routes-for-location.json", gateInitially: true)
+        let dataLoader = PathGatedMockDataLoader(testName: name, gating: "/api/where/routes-for-location.json", gateInitially: true)
         defer { dataLoader.gate.release() }
 
         Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
@@ -440,7 +440,7 @@ final class SearchManagerTests: OBATestCase {
 
     @Test @MainActor
     func `Superseded failing SearchManager search does not display error over newer search`() async throws {
-        let dataLoader = SearchManagerGatedMockDataLoader(testName: name, gating: "/api/where/routes-for-location.json", gateInitially: true)
+        let dataLoader = PathGatedMockDataLoader(testName: name, gating: "/api/where/routes-for-location.json", gateInitially: true)
         defer { dataLoader.gate.release() }
 
         Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
@@ -470,86 +470,93 @@ final class SearchManagerTests: OBATestCase {
         #expect(application.mapRegionManager.searchResponse?.request.searchType == .stopNumber)
         #expect(analytics.reportedErrors.isEmpty)
     }
+
+    @Test @MainActor
+    func `Single-match vehicle search missing tripId throws noTripsAvailable while other missing keys throw DecodingError`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+
+        let vehicles = #"[{"id": "1", "name": "Metro Transit", "vehicle_id": "1_4351"}]"#
+        dataLoader.mock(data: Data(vehicles.utf8)) { request in
+            request.url?.path.contains("/vehicles") ?? false
+        }
+
+        let noTripVehicleJSON = #"""
+        {"code":200,"currentTime":1588888802143,"data":{"entry":{"lastUpdateTime":1588888744000,"lastLocationUpdateTime":1588888744000,"phase":"in_progress","status":"SCHEDULED","tripStatus":{"activeTripId":"","blockTripSequence":0,"closestStop":"","closestStopTimeOffset":0,"distanceAlongTrip":0,"lastKnownDistanceAlongTrip":0,"lastLocationUpdateTime":0,"lastUpdateTime":0,"nextStop":"","nextStopTimeOffset":0,"orientation":0,"phase":"","position":{"lat":0,"lon":0},"predicted":false,"scheduleDeviation":0,"scheduledDistanceAlongTrip":0,"serviceDate":0,"situationIds":[],"status":"","totalDistanceAlongTrip":0,"vehicleId":""},"vehicleId":"1_4351"},"references":{"agencies":[],"routes":[],"situations":[],"stops":[],"trips":[]}},"text":"OK","version":2}
+        """#
+        dataLoader.mock(data: Data(noTripVehicleJSON.utf8)) { request in
+            request.url?.path.contains("/api/where/vehicle/") ?? false
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let manager = SearchManager(application: application)
+
+        await #expect(throws: SearchError.noTripsAvailable) {
+            _ = try await manager.fetchResults(for: SearchRequest(query: "4351", type: .vehicleID))
+        }
+
+        // Other missing keys (e.g. missing `phase`) must continue surfacing `DecodingError`.
+        let malformedLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: malformedLoader)
+        malformedLoader.mock(data: Data(vehicles.utf8)) { request in
+            request.url?.path.contains("/vehicles") ?? false
+        }
+        let missingPhaseJSON = #"""
+        {"code":200,"currentTime":1588888802143,"data":{"entry":{"lastUpdateTime":1588888744000,"lastLocationUpdateTime":1588888744000,"status":"SCHEDULED","tripId":"1_trip","tripStatus":{"activeTripId":"","blockTripSequence":0,"closestStop":"","closestStopTimeOffset":0,"distanceAlongTrip":0,"lastKnownDistanceAlongTrip":0,"lastLocationUpdateTime":0,"lastUpdateTime":0,"nextStop":"","nextStopTimeOffset":0,"orientation":0,"phase":"","position":{"lat":0,"lon":0},"predicted":false,"scheduleDeviation":0,"scheduledDistanceAlongTrip":0,"serviceDate":0,"situationIds":[],"status":"","totalDistanceAlongTrip":0,"vehicleId":""},"vehicleId":"1_4351"},"references":{"agencies":[],"routes":[],"situations":[],"stops":[],"trips":[]}},"text":"OK","version":2}
+        """#
+        malformedLoader.mock(data: Data(missingPhaseJSON.utf8)) { request in
+            request.url?.path.contains("/api/where/vehicle/") ?? false
+        }
+
+        let malformedApp = buildApplication(queue: queue, dataLoader: malformedLoader)
+        let malformedManager = SearchManager(application: malformedApp)
+
+        do {
+            _ = try await malformedManager.fetchResults(for: SearchRequest(query: "4351", type: .vehicleID))
+            Issue.record("Expected DecodingError when phase is missing")
+        } catch let error as DecodingError {
+            if case let .keyNotFound(key, _) = error {
+                #expect(key.stringValue == "phase")
+            } else {
+                Issue.record("Expected keyNotFound, got \(error)")
+            }
+        }
+    }
+
+    @Test
+    func `Only a tripId missing from the vehicle entry counts as a vehicle with no trip`() throws {
+        func decodingError(_ json: String) -> DecodingError? {
+            do {
+                _ = try JSONDecoder().decode(TripIDProbe.self, from: Data(json.utf8))
+                return nil
+            } catch {
+                return error as? DecodingError
+            }
+        }
+
+        let missingFromEntry = try #require(decodingError(#"{"data":{"entry":{"phase":"x"}}}"#))
+        #expect(missingFromEntry.isVehicleEntryMissingTripID)
+
+        let missingElsewhere = try #require(decodingError(#"{"data":{"entry":{"tripId":"1_trip","phase":"x"},"references":{"phase":"x"}}}"#))
+        #expect(!missingElsewhere.isVehicleEntryMissingTripID)
+
+        let otherKeyMissingFromEntry = try #require(decodingError(#"{"data":{"entry":{"tripId":"1_trip"}}}"#))
+        #expect(!otherKeyMissingFromEntry.isVehicleEntryMissingTripID)
+    }
 }
 
-private nonisolated final class SearchManagerRequestGate: @unchecked Sendable {
-    private let lock = NSLock()
-    private var entered = false
-    private var released = false
-    private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
-    private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
-
-    func enterAndWait() async {
-        let waitersToResume: [CheckedContinuation<Void, Never>] = lock.withLock {
-            entered = true
-            let waiters = enteredWaiters
-            enteredWaiters.removeAll()
-            return waiters
-        }
-        for waiter in waitersToResume {
-            waiter.resume()
-        }
-
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            let shouldResume = lock.withLock { () -> Bool in
-                if released { return true }
-                releaseWaiters.append(continuation)
-                return false
-            }
-            if shouldResume {
-                continuation.resume()
-            }
-        }
+/// The shape of a vehicle response, with a second object that also requires
+/// `tripId`, to produce real `keyNotFound` errors at known coding paths.
+private nonisolated struct TripIDProbe: Decodable {
+    nonisolated struct Payload: Decodable {
+        let entry: Trip
+        let references: Trip?
     }
 
-    func waitUntilEntered() async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            let shouldResume = lock.withLock { () -> Bool in
-                if entered { return true }
-                enteredWaiters.append(continuation)
-                return false
-            }
-            if shouldResume {
-                continuation.resume()
-            }
-        }
+    nonisolated struct Trip: Decodable {
+        let tripId: String
+        let phase: String
     }
 
-    func release() {
-        let waitersToResume: [CheckedContinuation<Void, Never>] = lock.withLock {
-            released = true
-            let waiters = releaseWaiters
-            releaseWaiters.removeAll()
-            return waiters
-        }
-        for waiter in waitersToResume {
-            waiter.resume()
-        }
-    }
-}
-
-private nonisolated final class SearchManagerGatedMockDataLoader: MockDataLoader, @unchecked Sendable {
-    let gate = SearchManagerRequestGate()
-    private let lock = NSLock()
-    private let gatedPathSubstring: String
-    private var gatingEnabled: Bool
-
-    init(testName: String, gating pathSubstring: String, gateInitially: Bool) {
-        self.gatedPathSubstring = pathSubstring
-        self.gatingEnabled = gateInitially
-        super.init(testName: testName)
-    }
-
-    func setGatingEnabled(_ enabled: Bool) {
-        lock.withLock { gatingEnabled = enabled }
-    }
-
-    override func data(for request: URLRequest) async throws -> (Data, URLResponse) {
-        let result = try await super.data(for: request)
-        let shouldGate = lock.withLock { gatingEnabled }
-        if shouldGate, request.url?.path.contains(gatedPathSubstring) == true {
-            await gate.enterAndWait()
-        }
-        return result
-    }
+    let data: Payload
 }

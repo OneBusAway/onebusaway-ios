@@ -430,13 +430,25 @@ final class SearchViewModelTests: OBATestCase {
 
     // MARK: - selectVehicle / cancellation
 
+    private func makeRESTService(dataLoader: any URLDataLoader) -> RESTAPIService {
+        let config = APIServiceConfiguration(
+            baseURL: baseURL,
+            apiKey: apiKey,
+            uuid: uuid,
+            appVersion: appVersion,
+            regionIdentifier: pugetSoundRegionIdentifier,
+            surveyBaseURL: surveyBaseURL
+        )
+        return RESTAPIService(config, dataLoader: dataLoader, onDemandSupport: OnDemandSupport(), retryPolicy: .disabled)
+    }
+
     @Test @MainActor
     func `Cancelling selectVehicle discards late response and resets loading state`() async {
         let loader = GatedDataLoader(makeSuccessLoader(), holdsAfterResponse: true)
         defer { loader.releaseRequest() }
         let vm = SearchViewModel(
             searchResponse: makeSearchResponse(searchType: .vehicleID, query: vehicleID),
-            apiService: buildRESTService(dataLoader: loader)
+            apiService: makeRESTService(dataLoader: loader)
         )
 
         let lookup = Task { await vm.selectVehicle(vehicleID: vehicleID) }
@@ -459,7 +471,7 @@ final class SearchViewModelTests: OBATestCase {
         defer { loader.releaseRequest() }
         let vm = SearchViewModel(
             searchResponse: makeSearchResponse(searchType: .vehicleID, query: vehicleID),
-            apiService: buildRESTService(dataLoader: loader)
+            apiService: makeRESTService(dataLoader: loader)
         )
 
         let lookup = Task { await vm.selectVehicle(vehicleID: vehicleID) }
@@ -481,7 +493,7 @@ final class SearchViewModelTests: OBATestCase {
         defer { loader.releaseRequest() }
         let vm = SearchViewModel(
             searchResponse: makeSearchResponse(searchType: .vehicleID, query: vehicleID),
-            apiService: buildRESTService(dataLoader: loader)
+            apiService: makeRESTService(dataLoader: loader)
         )
 
         let lookup = Task { await vm.selectVehicle(vehicleID: vehicleID) }

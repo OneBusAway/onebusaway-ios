@@ -351,6 +351,28 @@ final class SearchSheetViewModelTests: OBATestCase {
         #expect(coordinator.stackedRoutes.isEmpty)
     }
 
+    @Test @MainActor
+    func `A single-match idle vehicle without tripId reports noTripsAvailable instead of raw DecodingError`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let vehicles = #"[{"id": "1", "name": "Metro Transit", "vehicle_id": "1_4351"}]"#
+        dataLoader.mock(data: Data(vehicles.utf8)) { request in
+            request.url?.path.contains("/vehicles") ?? false
+        }
+        let noTripVehicleJSON = #"""
+        {"code":200,"currentTime":1588888802143,"data":{"entry":{"lastUpdateTime":1588888744000,"lastLocationUpdateTime":1588888744000,"phase":"in_progress","status":"SCHEDULED","tripStatus":{"activeTripId":"","blockTripSequence":0,"closestStop":"","closestStopTimeOffset":0,"distanceAlongTrip":0,"lastKnownDistanceAlongTrip":0,"lastLocationUpdateTime":0,"lastUpdateTime":0,"nextStop":"","nextStopTimeOffset":0,"orientation":0,"phase":"","position":{"lat":0,"lon":0},"predicted":false,"scheduleDeviation":0,"scheduledDistanceAlongTrip":0,"serviceDate":0,"situationIds":[],"status":"","totalDistanceAlongTrip":0,"vehicleId":""},"vehicleId":"1_4351"},"references":{"agencies":[],"routes":[],"situations":[],"stops":[],"trips":[]}},"text":"OK","version":2}
+        """#
+        dataLoader.mock(data: Data(noTripVehicleJSON.utf8)) { request in
+            request.url?.path.contains("/api/where/vehicle/") ?? false
+        }
+        let (viewModel, _, coordinator, _) = makeViewModel(dataLoader: dataLoader)
+
+        await viewModel.performSearchAndWait(request: SearchRequest(query: "4351", type: .vehicleID))
+
+        #expect(viewModel.message?.kind == .error)
+        #expect(viewModel.message?.text == SearchError.noTripsAvailable.localizedDescription)
+        #expect(coordinator.stackedRoutes.isEmpty)
+    }
+
     // MARK: - Superseded searches
 
     /// Cancelling `searchTask` doesn't stop the request already in flight, so a

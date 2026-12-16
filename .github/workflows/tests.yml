@@ -11,12 +11,14 @@ on:
 # The `xcode-27` image (arm64, public preview) is documented at:
 # https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-Readme.md
 #
-# Four jobs. `build` builds the shipping iOS app and its tests, `test` runs
-# them on a runner of its own in focused test slices (Core, App, Widget,
-# Watch), `watch` builds the Swift package on its own, compiles and launches
-# the watch stack, and checks project generation, and `lint` lints. `test`
-# needs `build`'s products, so it starts when `build` finishes; the other three
-# start together. GitHub requires them all to pass.
+# Six jobs. `lint` lints and runs script self-tests on Ubuntu; `build` builds
+# the shipping iOS app and its tests; `watch` builds the Swift package on its
+# own, compiles and launches the watch stack, and checks project generation.
+# Those three start together. Once `build` finishes, `test-slice` (4 parallel
+# matrix legs: Core, App, Widget, Watch) and `smoke` (`App Smoke Tests`) run
+# concurrently, and `test` aggregates their logs and outcomes under the
+# required `test` check name. GitHub requires `lint`, `build`, `watch`, and
+# `test` to pass.
 #
 # The build jobs carry Xcode's compilation cache (the CAS) between runs; it is
 # off unless COMPILATION_CACHE_ENABLE_CACHING is set. A cached DerivedData
@@ -236,31 +238,25 @@ jobs:
         path: ${{ env.CAS_PATH }}
         key: cas-ios-${{ steps.keys.outputs.xcode }}-${{ steps.keys.outputs.image }}-${{ steps.keys.outputs.month }}-${{ github.run_id }}
 
-  # Runs the unit tests on a runner of its own. A simulator's first boot keeps
-  # a three-core runner saturated for five to eight minutes while its system
-  # services start, and anything else on that machine slows to a crawl beside
-  # it; booted alongside the build, it tripled the build and the cache
-  # restores. So the boot gets this job's runner, not `build`'s.
-  #
-  # It needs `build` (#2266). Without that it started with the other jobs and
-  # held an xcode-27 runner while it waited for the products. Under a backlog
-  # the org's capped macOS runners filled with test jobs waiting on builds
-  # that could not start, some for 150 minutes. The cost is that the boot no
-  # longer overlaps the build: five to eight minutes of wall time on an idle
-  # queue. A failed build skips this job; `build` is a required check of its
-  # own, so the pull request still shows red.
-  test:
+  # Runs all four focused test slices (`core`, `app`, `widget`, `watch`) in parallel
+  # on independent `xcode-27` runners once `build` finishes (`needs: build` ensures
+  # no slice holds a macOS runner while `build` is queued, #2266), reducing
+  # critical-path wall time vs sequential execution while isolating slice failures
+  # and summaries. Each leg fits runtime download, boot, and slice execution inside
+  # 120 minutes.
+  test-slice:
+    name: "Test Slice (${{ matrix.slice }})"
     needs: build
     runs-on: xcode-27
-    # Every step that can hang has its own timeout; this caps the whole job
-    # well under GitHub's 6-hour default in case one is missed. It has to fit
-    # the step timeouts (about 155 minutes) plus the setup and the boot, which
-    # have none and can include downloading an iOS runtime.
-    timeout-minutes: 240
+    timeout-minutes: 120
     permissions:
       actions: read
       checks: write
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [core, app, widget, watch]
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -304,7 +300,7 @@ jobs:
         nohup xcrun simctl boot "$UDID" > "$RUNNER_TEMP/simctl-boot.log" 2>&1 &
 
     # Downloads the newest test-products artifact. Newest rather than this
-    # attempt's: re-running only the failed jobs re-runs `test` without `build`.
+    # attempt's: re-running only the failed jobs re-runs slices without `build`.
     #
     # This step and the next two raise their own priority (`renice` on the
     # step's shell; what it starts inherits it, still as the runner user):
@@ -332,7 +328,7 @@ jobs:
         cat "$RUNNER_TEMP/simctl-boot.log" || true
 
     # Verify that the test slices partition 100% of all compiled tests in the
-    # .xctestrun bundle with zero dropped tests and zero overlaps before running slices.
+    # .xctestrun bundle with zero dropped tests and zero overlaps before running.
     - name: Verify test slice coverage
       id: verify_coverage
       timeout-minutes: 10
@@ -341,225 +337,154 @@ jobs:
         [ "$(echo "$XCTESTRUN" | wc -l)" -eq 1 ] || { echo "expected one .xctestrun, found: $XCTESTRUN" >&2; exit 1; }
         scripts/run_test_slice verify-coverage "$XCTESTRUN" "${SIMULATOR_UDID}"
 
-    # Focused test slices separate failures across Core, App, Widget, and Watch
-    # so an isolated failure in one target is immediately visible without scrolling
-    # through thousands of lines of unrelated test output.
-    # Each slice runs in its own step with failure isolation: even if an earlier slice
-    # fails, all subsequent slices still execute. None of them run if the coverage
-    # check failed, since the slices it would hand them can't be trusted. If any
-    # slice fails, is skipped or drops tests, the final verification step fails the job.
-
-    # Output is teed to a log so the "Report test slice summaries" step can surface
-    # per-test timing; the verification step reads the result bundles. `set -o pipefail`
-    # keeps xcodebuild's exit code through the pipe. `-collect-test-diagnostics never`:
-    # on any failure xcodebuild otherwise runs `simctl diagnose` and waits on it until
-    # this step times out — it cost failing runs ~9 idle minutes, and the per-test
-    # failures are already in the log and the result bundle.
-    - name: "Test Slice: Core / Frameworks"
-      id: test_core
-      timeout-minutes: 15
+    # Output is teed to a log so the `test` aggregator's summary can surface
+    # per-test timing; scripts/run_test_slice passes `-collect-test-diagnostics never`
+    # (on any failure xcodebuild otherwise runs `simctl diagnose` and waits on it
+    # until this step times out — it cost failing runs ~9 idle minutes, and the
+    # per-test failures are already in the log and the result bundle).
+    # `set -o pipefail` keeps the runner's exit code through any pipe.
+    - name: "Run test slice: ${{ matrix.slice }}"
+      id: run_slice
+      if: steps.verify_coverage.outcome == 'success'
+      timeout-minutes: 25
       run: |
         set -o pipefail
         sudo renice -n -10 -p $$ >/dev/null
         XCTESTRUN=$(ls "$RUNNER_TEMP"/products/*.xctestrun)
         [ "$(echo "$XCTESTRUN" | wc -l)" -eq 1 ] || { echo "expected one .xctestrun, found: $XCTESTRUN" >&2; exit 1; }
         mkdir -p test-logs
-        scripts/run_test_slice core "$XCTESTRUN" "${SIMULATOR_UDID}" OBAKitTests-core.xcresult test-logs/core.log
+        scripts/run_test_slice "${{ matrix.slice }}" "$XCTESTRUN" "${SIMULATOR_UDID}" "OBAKitTests-${{ matrix.slice }}.xcresult" "test-logs/${{ matrix.slice }}.log"
 
-    - name: "Test Slice: App & UI"
-      id: test_app
-      if: (success() || failure()) && steps.verify_coverage.outcome == 'success'
-      timeout-minutes: 15
+    - name: "Verify slice test execution"
+      id: verify_slice
+      if: steps.run_slice.outcome == 'success'
       run: |
-        set -o pipefail
-        sudo renice -n -10 -p $$ >/dev/null
-        XCTESTRUN=$(ls "$RUNNER_TEMP"/products/*.xctestrun)
-        [ "$(echo "$XCTESTRUN" | wc -l)" -eq 1 ] || { echo "expected one .xctestrun, found: $XCTESTRUN" >&2; exit 1; }
+        scripts/run_test_slice verify-results . --slice "${{ matrix.slice }}"
+
+    - name: Record slice status for summary aggregation
+      if: always()
+      run: |
         mkdir -p test-logs
-        scripts/run_test_slice app "$XCTESTRUN" "${SIMULATOR_UDID}" OBAKitTests-app.xcresult test-logs/app.log
-
-    - name: "Test Slice: Widget & Extensions"
-      id: test_widget
-      if: (success() || failure()) && steps.verify_coverage.outcome == 'success'
-      timeout-minutes: 15
-      run: |
-        set -o pipefail
-        sudo renice -n -10 -p $$ >/dev/null
-        XCTESTRUN=$(ls "$RUNNER_TEMP"/products/*.xctestrun)
-        [ "$(echo "$XCTESTRUN" | wc -l)" -eq 1 ] || { echo "expected one .xctestrun, found: $XCTESTRUN" >&2; exit 1; }
-        mkdir -p test-logs
-        scripts/run_test_slice widget "$XCTESTRUN" "${SIMULATOR_UDID}" OBAKitTests-widget.xcresult test-logs/widget.log
-
-    - name: "Test Slice: Watch"
-      id: test_watch
-      if: (success() || failure()) && steps.verify_coverage.outcome == 'success'
-      timeout-minutes: 15
-      run: |
-        set -o pipefail
-        sudo renice -n -10 -p $$ >/dev/null
-        XCTESTRUN=$(ls "$RUNNER_TEMP"/products/*.xctestrun)
-        [ "$(echo "$XCTESTRUN" | wc -l)" -eq 1 ] || { echo "expected one .xctestrun, found: $XCTESTRUN" >&2; exit 1; }
-        mkdir -p test-logs
-        scripts/run_test_slice watch "$XCTESTRUN" "${SIMULATOR_UDID}" OBAKitTests-watch.xcresult test-logs/watch.log
-
-    # Surface test slice results and slowest tests in the job summary so regressions
-    # in any specific slice are immediately obvious.
-    #
-    # Parses both formats, because the suite spans both: swift-testing's
-    # "✔ Test <name> passed after N seconds" covers everything except
-    # PolylinePerformanceTests, which stays on XCTest (`measure` has no
-    # swift-testing equivalent) and still prints the classic
-    # "'-[OBAKitTests.Foo testBar]' passed (N seconds)".
-    #
-    # The `grep -v` drops swift-testing's run summary, "✔ Test run with N tests
-    # in M suites passed after …", which otherwise matches the same pattern and
-    # sorts to the top as the slowest "test".
-    - name: Report test slice summaries
-      if: success() || failure()
-      env:
-        OUTCOME_CORE: ${{ steps.test_core.outcome }}
-        OUTCOME_APP: ${{ steps.test_app.outcome }}
-        OUTCOME_WIDGET: ${{ steps.test_widget.outcome }}
-        OUTCOME_WATCH: ${{ steps.test_watch.outcome }}
-      run: |
-        {
-          echo "## Test Target Results"
-          echo "| Target Slice | Status | Tests Executed | Result Bundle |"
-          echo "|---|---|---|---|"
-
-          report_slice() {
-            local name="$1"
-            local outcome="$2"
-            local bundle="$3"
-            local log="test-logs/$4.log"
-            local tests="-"
-            if [ -f "$log" ]; then
-              local swift_cnt=$(grep -oE "(Test run with [0-9]+ tests)" "$log" | awk '{print $4}' | tail -1 || true)
-              local xc_cnt=$(grep -c "Test Case '-\[OBAKitTests\." "$log" || true)
-              local total=$(( ${swift_cnt:-0} + ${xc_cnt:-0} ))
-              [ "$total" -gt 0 ] && tests="$total tests"
-            fi
-            local status
-            case "$outcome" in
-              success) status="✅ Passed" ;;
-              failure) status="❌ Failed" ;;
-              cancelled) status="⏰ Timed Out / Cancelled" ;;
-              skipped) status="⏭️ Skipped" ;;
-              *) status="❓ ${outcome:-Unknown}" ;;
-            esac
-            echo "| $name | $status | $tests | \`$bundle\` |"
-          }
-
-          report_slice "Core / Frameworks" "$OUTCOME_CORE" "OBAKitTests-core.xcresult" "core"
-          report_slice "App & UI" "$OUTCOME_APP" "OBAKitTests-app.xcresult" "app"
-          report_slice "Widget & Extensions" "$OUTCOME_WIDGET" "OBAKitTests-widget.xcresult" "widget"
-          report_slice "Watch" "$OUTCOME_WATCH" "OBAKitTests-watch.xcresult" "watch"
-          echo ""
-
-          echo "### Slowest 20 tests across all slices"
-          echo '```'
-          {
-            grep -h -oE "✔ Test .+ passed after [0-9.]+ seconds" test-logs/*.log 2>/dev/null \
-              | grep -v '✔ Test run with ' \
-              | sed -E "s/✔ Test (.+) passed after ([0-9.]+) seconds/\2  \1/"
-            grep -h -oE "'-\[OBAKitTests\.[^]]+\]' passed \([0-9.]+ seconds\)" test-logs/*.log 2>/dev/null \
-              | sed -E "s/'-\[OBAKitTests\.(.+)\]' passed \(([0-9.]+) seconds\)/\2  \1/"
-          } | sort -rn | head -20
-          echo '```'
-        } >> "$GITHUB_STEP_SUMMARY" || true
-
-    # Upload results only when a run fails — parsing/uploading the xcresult
-    # bundle takes minutes and is wasted effort on green runs. Trade-off: this is
-    # the only consumer of the `checks: write` permission, so green runs do not
-    # publish the per-test GitHub Checks summary; the "Report test slice summaries" step
-    # writes a lighter summary to $GITHUB_STEP_SUMMARY instead.
-    - name: Annotate Core test failures
-      uses: slidoapp/xcresulttool@b98987749a0e149b1eecce5387dbb90aa1d58499 # v3.2.0
-      continue-on-error: true
-      if: failure() && hashFiles('OBAKitTests-core.xcresult/**') != ''
-      with:
-         path: OBAKitTests-core.xcresult
-         show-passed-tests: false
-         show-code-coverage: false
-
-    - name: Annotate App test failures
-      uses: slidoapp/xcresulttool@b98987749a0e149b1eecce5387dbb90aa1d58499 # v3.2.0
-      continue-on-error: true
-      if: failure() && hashFiles('OBAKitTests-app.xcresult/**') != ''
-      with:
-         path: OBAKitTests-app.xcresult
-         show-passed-tests: false
-         show-code-coverage: false
-
-    - name: Annotate Widget test failures
-      uses: slidoapp/xcresulttool@b98987749a0e149b1eecce5387dbb90aa1d58499 # v3.2.0
-      continue-on-error: true
-      if: failure() && hashFiles('OBAKitTests-widget.xcresult/**') != ''
-      with:
-         path: OBAKitTests-widget.xcresult
-         show-passed-tests: false
-         show-code-coverage: false
-
-    - name: Annotate Watch test failures
-      uses: slidoapp/xcresulttool@b98987749a0e149b1eecce5387dbb90aa1d58499 # v3.2.0
-      continue-on-error: true
-      if: failure() && hashFiles('OBAKitTests-watch.xcresult/**') != ''
-      with:
-         path: OBAKitTests-watch.xcresult
-         show-passed-tests: false
-         show-code-coverage: false
-
-    # Fail the job if any slice recorded a failure, timeout, or cancellation,
-    # or if test counts do not match 100% of enumerated tests.
-    - name: Verify all test slices passed and all tests executed
-      if: success() || failure()
-      env:
-        OUTCOME_CORE: ${{ steps.test_core.outcome }}
-        OUTCOME_APP: ${{ steps.test_app.outcome }}
-        OUTCOME_WIDGET: ${{ steps.test_widget.outcome }}
-        OUTCOME_WATCH: ${{ steps.test_watch.outcome }}
-      run: |
-        failed=0
-        for pair in "Core:$OUTCOME_CORE" "App:$OUTCOME_APP" "Widget:$OUTCOME_WIDGET" "Watch:$OUTCOME_WATCH"; do
-          slice="${pair%%:*}"
-          outcome="${pair##*:}"
-          if [ "$outcome" != "success" ]; then
-            echo "::error::Test slice '$slice' did not succeed (outcome: $outcome)"
-            failed=1
-          fi
-        done
-
-        # Verify that each slice's result bundle ran exactly its enumerated tests
-        if ! scripts/run_test_slice verify-results .; then
-          echo "::error::Test slice execution verification failed: the tests the slices ran did not match the enumerated tests."
-          failed=1
+        if [ "${{ steps.run_slice.outcome }}" = "success" ]; then
+          echo "${{ steps.verify_slice.outcome }}" > "test-logs/${{ matrix.slice }}.status"
+        elif [ "${{ steps.run_slice.outcome }}" != "skipped" ]; then
+          echo "${{ steps.run_slice.outcome }}" > "test-logs/${{ matrix.slice }}.status"
+        else
+          echo "${{ job.status }}" > "test-logs/${{ matrix.slice }}.status"
         fi
 
-        if [ "$failed" -ne 0 ]; then
-          exit 1
-        fi
-        echo "All focused test slices (Core, App, Widget, Watch) passed with verified 100% test execution."
+    - name: Annotate slice test failures
+      uses: slidoapp/xcresulttool@b98987749a0e149b1eecce5387dbb90aa1d58499 # v3.2.0
+      continue-on-error: true
+      if: failure() && hashFiles(format('OBAKitTests-{0}.xcresult/**', matrix.slice)) != ''
+      with:
+         path: OBAKitTests-${{ matrix.slice }}.xcresult
+         show-passed-tests: false
+         show-code-coverage: false
+
+    - name: Upload slice log for summary
+      if: always() && hashFiles('test-logs/**') != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: slice-log-${{ matrix.slice }}-${{ github.run_attempt }}
+        path: test-logs/
+        retention-days: 1
 
     # Publish raw .xcresult bundles only on failure so contributors can download
     # full Xcode test hierarchies and UI/layout attachments locally without
     # adding artifact overhead to green runs.
-    - name: Upload test result bundles on failure
-      if: failure() && hashFiles('OBAKitTests-*.xcresult/**') != ''
+    - name: Upload slice result bundle on failure
+      if: failure() && hashFiles(format('OBAKitTests-{0}.xcresult/**', matrix.slice)) != ''
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
-        name: test-results-${{ github.run_attempt }}
-        path: OBAKitTests-*.xcresult
+        name: test-results-${{ matrix.slice }}-${{ github.run_attempt }}
+        path: OBAKitTests-${{ matrix.slice }}.xcresult
         retention-days: 7
+
+  # Runs app launch smoke tests on iPhone, iPad, and iOS 18 concurrently with `test-slice`.
+  # Each step reuses `build`'s products (--skip-build); 120 min leaves room for
+  # cold iOS 27+ and iOS 18 runtime downloads.
+  smoke:
+    name: App Smoke Tests
+    needs: build
+    runs-on: xcode-27
+    timeout-minutes: 120
+    permissions:
+      actions: read
+      contents: read
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    # A simulator's first boot can starve the runner's own agent badly
+    # enough that GitHub loses contact with it and fails the job ("The hosted
+    # runner lost communication with the server"), which happened to a watch
+    # smoke test. The agent's processes, and mDNSResponder, which every
+    # network call waits on for DNS, go ahead of the simulator's services.
+    - name: Keep the runner agent responsive
+      run: |
+        pids=$(pgrep -a -f 'Runner\.(Listener|Worker)|provjobd|hosted-compute-agent|mDNSResponder' | tr '\n' ' ' || true)
+        [ -n "$pids" ] && sudo renice -n -15 -p $pids || echo "::warning::runner agent processes not found"
+
+    - name: Turn off Spotlight indexing
+      run: sudo mdutil -a -i off
+
+    - name: Setup Xcode
+      uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+      with:
+        xcode-version: 'latest'
+
+    # resolve_simulator_udid picks an iPhone on the NEWEST installed runtime — an
+    # SDK-matched runtime is required, since an older one routes `isolated
+    # deinit` through the back-deployment shim that double-freed under Xcode
+    # 26.2 (2026-07-16). The UDID reaches later steps only through $GITHUB_ENV.
+    # `simctl boot` itself blocks for minutes, so it runs in the background.
+    - name: Pick the iOS Simulator and start booting it
+      run: |
+        set -euo pipefail
+        if ! xcrun simctl runtime list 2>/dev/null | grep -qE "iOS (2[7-9]|[3-9][0-9])[0-9.]*.*\(Ready\)"; then
+          echo "No iOS 27+ simulator runtime found; downloading…"
+          xcodebuild -downloadPlatform iOS
+        fi
+        UDID=$(scripts/resolve_simulator_udid)
+        echo "SIMULATOR_UDID=$UDID" >> "$GITHUB_ENV"
+        nohup xcrun simctl boot "$UDID" > "$RUNNER_TEMP/simctl-boot.log" 2>&1 &
+
+    # Downloads the newest test-products artifact. Newest rather than this
+    # attempt's: re-running only the failed jobs re-runs smoke without `build`.
+    #
+    # This step and the next two raise their own priority (`renice` on the
+    # step's shell; what it starts inherits it, still as the runner user):
+    # beside the booting simulator's services, the download and unpack were
+    # several times slower.
+    - name: Download the test products
+      id: products
+      timeout-minutes: 15
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        sudo renice -n -10 -p $$ >/dev/null
+        name=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
+          --jq '[.artifacts[] | select(.name | startswith("test-products-"))] | sort_by(.name | ltrimstr("test-products-") | tonumber) | last | .name')
+        gh run download "${{ github.run_id }}" -n "$name" -D "$RUNNER_TEMP/products-download"
+        mkdir -p "$RUNNER_TEMP/products"
+        tar -xzf "$RUNNER_TEMP/products-download/test-products.tgz" -C "$RUNNER_TEMP/products"
+
+    - name: Wait for the iOS Simulator
+      run: |
+        sudo renice -n -10 -p $$ >/dev/null
+        xcrun simctl bootstatus "$SIMULATOR_UDID" -b
+        cat "$RUNNER_TEMP/simctl-boot.log" || true
 
     # Launch smoke tests of the built App.app: first on the already-booted
     # iPhone simulator, then on devices the slices never use (an iPad and
-    # the iOS 18 deployment target in Apps/Shared/app_shared.yml). Last in the
-    # job so extra simulator boots cannot slow the unit slices. They reuse
+    # the iOS 18 deployment target in Apps/Shared/app_shared.yml). They reuse
     # `build`'s products (--skip-build), laid out where scripts/app_smoke_test
     # looks for them, rather than building again.
     - name: Lay out the built app for the smoke tests
       id: smoke_layout
-      if: (success() || failure()) && steps.products.outcome == 'success'
+      if: steps.products.outcome == 'success'
       run: |
         set -euo pipefail
         mkdir -p "$RUNNER_TEMP/smoke/Build"
@@ -570,7 +495,7 @@ jobs:
     # bundled App.app launches and stays alive (catching dyld, Info.plist, or
     # missing-rpath crashes) before shutting the iPhone down ahead of iPad boot.
     - name: App launch smoke test
-      if: (success() || failure()) && steps.smoke_layout.outcome == 'success'
+      if: steps.smoke_layout.outcome == 'success'
       timeout-minutes: 10
       run: |
         set -euo pipefail
@@ -669,6 +594,97 @@ jobs:
         name: smoke-test-screenshots-${{ github.run_attempt }}
         path: smoke_screenshots/
         retention-days: 7
+
+  # Aggregates all parallel slice results and smoke outcome under the required `test` check name.
+  test:
+    needs: [test-slice, smoke]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+
+    steps:
+    - name: Download slice logs
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        mkdir -p test-logs
+        for slice in core app widget watch; do
+          for attempt in $(seq "${{ github.run_attempt }}" -1 1); do
+            if gh run download "${{ github.run_id }}" \
+              --repo "${{ github.repository }}" \
+              -n "slice-log-${slice}-${attempt}" \
+              -D test-logs; then
+              break
+            fi
+          done
+        done
+
+    - name: Aggregate test slice summary
+      run: |
+        {
+          echo "## Test Target Results"
+          echo "| Target Slice | Status | Tests Executed | Result Bundle |"
+          echo "|---|---|---|---|"
+
+          report_slice() {
+            local name="$1"
+            local slice="$2"
+            local bundle="OBAKitTests-${slice}.xcresult"
+            local log="test-logs/${slice}.log"
+            local status_file="test-logs/${slice}.status"
+            local outcome="skipped"
+            [ -f "$status_file" ] && outcome=$(cat "$status_file")
+            local tests="-"
+            if [ -f "$log" ]; then
+              local swift_cnt=$(grep -oE "(Test run with [0-9]+ tests)" "$log" | awk '{print $4}' | tail -1 || true)
+              local xc_cnt=$(grep -c "Test Case '-\[OBAKitTests\." "$log" || true)
+              local total=$(( ${swift_cnt:-0} + ${xc_cnt:-0} ))
+              [ "$total" -gt 0 ] && tests="$total tests"
+            fi
+            local status
+            case "$outcome" in
+              success) status="✅ Passed" ;;
+              failure) status="❌ Failed" ;;
+              cancelled) status="⏰ Timed Out / Cancelled" ;;
+              skipped) status="⏭️ Skipped" ;;
+              *) status="❓ ${outcome:-Unknown}" ;;
+            esac
+            echo "| $name | $status | $tests | \`$bundle\` |"
+          }
+
+          report_slice "Core / Frameworks" "core"
+          report_slice "App & UI" "app"
+          report_slice "Widget & Extensions" "widget"
+          report_slice "Watch" "watch"
+          echo ""
+          echo "App Smoke Tests: **${{ needs.smoke.result }}**"
+          echo ""
+          echo "### Slowest 20 tests across all slices"
+          echo '```'
+          {
+            grep -h -oE "✔ Test .+ passed after [0-9.]+ seconds" test-logs/*.log 2>/dev/null \
+              | grep -v '✔ Test run with ' \
+              | sed -E "s/✔ Test (.+) passed after ([0-9.]+) seconds/\2  \1/"
+            grep -h -oE "'-\[OBAKitTests\.[^]]+\]' passed \([0-9.]+ seconds\)" test-logs/*.log 2>/dev/null \
+              | sed -E "s/'-\[OBAKitTests\.(.+)\]' passed \(([0-9.]+) seconds\)/\2  \1/"
+          } | sort -rn | head -20
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY" || true
+
+    - name: Verify matrix and smoke outcomes
+      run: |
+        if [ "${{ needs.test-slice.result }}" != "success" ]; then
+          echo "::error::One or more test slices did not succeed (result: ${{ needs.test-slice.result }})."
+          exit 1
+        fi
+        if [ "${{ needs.smoke.result }}" != "success" ]; then
+          echo "::error::App smoke tests did not succeed (result: ${{ needs.smoke.result }})."
+          exit 1
+        fi
+        echo "All parallel test slices and smoke tests passed."
 
   # The watch stack: a device-architecture compile and a launch on the
   # simulator, then the project-generation checks. Its own job, so it neither

@@ -86,7 +86,7 @@ final class SearchViewModel: ObservableObject {
             return
         } catch let error where error.isCancellation || Task.isCancelled || generation != vehicleLookupGeneration {
             return
-        } catch let DecodingError.keyNotFound(key, _) where key.stringValue == "tripId" {
+        } catch let error as DecodingError where error.isVehicleEntryMissingTripID {
             // VehicleStatus requires `tripId`; its absence means the vehicle isn't on
             // any trip right now. Any *other* missing key signals a real decode failure
             // (renamed field, malformed payload) and should surface as-is.

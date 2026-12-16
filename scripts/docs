@@ -8,23 +8,35 @@ scripts/generate_project OneBusAway
 # committed Markdown (specs, plans, guides) and must not be clobbered by the
 # generated DocC site, which is published to GitHub Pages via CI.
 DERIVED_DATA=".docc-build"
+DERIVED_DATA_WATCH=".docc-build-watch"
 OUTPUT_DIR="api-docs"
 
-# Build documentation archives (produces one per framework target)
+# Build iOS documentation archives (OBAKitCore and OBAKit)
 xcodebuild docbuild \
   -scheme App \
   -destination 'generic/platform=iOS' \
   -derivedDataPath "$DERIVED_DATA" \
+  CODE_SIGNING_ALLOWED=NO \
+  -quiet
+
+# Build watchOS documentation archive (OBAKitWatch)
+xcodebuild docbuild \
+  -scheme OBAKitWatch \
+  -destination 'generic/platform=watchOS' \
+  -derivedDataPath "$DERIVED_DATA_WATCH" \
+  CODE_SIGNING_ALLOWED=NO \
   -quiet
 
 # Locate the .doccarchive files
 CORE_ARCHIVE=$(find "$DERIVED_DATA" -type d -name 'OBAKitCore.doccarchive' | head -1)
 KIT_ARCHIVE=$(find "$DERIVED_DATA" -type d -name 'OBAKit.doccarchive' | head -1)
+WATCH_ARCHIVE=$(find "$DERIVED_DATA_WATCH" -type d -name 'OBAKitWatch.doccarchive' | head -1)
 
 # Merge into a combined archive with a synthesized landing page
 xcrun docc merge \
   "$CORE_ARCHIVE" \
   "$KIT_ARCHIVE" \
+  "$WATCH_ARCHIVE" \
   --output-path Combined.doccarchive
 
 # Transform for static hosting
@@ -51,4 +63,4 @@ if [ -n "${HOSTING_BASE_PATH:-}" ]; then
   fi
 fi
 
-rm -rf "$DERIVED_DATA" Combined.doccarchive
+rm -rf "$DERIVED_DATA" "$DERIVED_DATA_WATCH" Combined.doccarchive
