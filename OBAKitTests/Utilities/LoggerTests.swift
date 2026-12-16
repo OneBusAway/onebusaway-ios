@@ -50,7 +50,7 @@ final class LoggerTests {
             NSURLErrorFailingURLStringErrorKey: Self.url.absoluteString
         ])
 
-        let redacted = Logger.redactingURLQueries(in: "API stop request failed: \(error)")
+        let redacted = Logger.redactingSensitiveURLParts(in: "API stop request failed: \(error)")
 
         #expect(!redacted.contains("SECRETKEY"))
         #expect(!redacted.contains("47.6"))
@@ -62,7 +62,7 @@ final class LoggerTests {
     @Test func `An APIError carrying an HTTPURLResponse loses the query and keeps the status code`() throws {
         let response = try #require(HTTPURLResponse(url: Self.url, statusCode: 500, httpVersion: nil, headerFields: nil))
 
-        let redacted = Logger.redactingURLQueries(in: "getAlerts() failed: \(APIError.requestFailure(response))")
+        let redacted = Logger.redactingSensitiveURLParts(in: "getAlerts() failed: \(APIError.requestFailure(response))")
 
         #expect(!redacted.contains("SECRETKEY"))
         #expect(redacted.contains("URL: \(Self.bareURL) }"))
@@ -77,14 +77,14 @@ final class LoggerTests {
             "Map item at https://example.com/path#fragment"
         ]
         for message in messages {
-            #expect(Logger.redactingURLQueries(in: message) == message)
+            #expect(Logger.redactingSensitiveURLParts(in: message) == message)
         }
     }
 
     @Test func `Every URL in a message loses its query and the text around it stays`() {
         let message = "Retry https://a.example.com/x?key=1, then \"https://b.example.com/y?lat=2&lon=3\"."
 
-        #expect(Logger.redactingURLQueries(in: message) == "Retry https://a.example.com/x, then \"https://b.example.com/y\".")
+        #expect(Logger.redactingSensitiveURLParts(in: message) == "Retry https://a.example.com/x, then \"https://b.example.com/y\".")
     }
 
     /// `.urlQueryAllowed` leaves `'`, `(` and `)` raw, so a search for
@@ -96,7 +96,7 @@ final class LoggerTests {
             "Failed: https://api.example.com/x(v1)?key=KEY&app_uid=UID"
         ]
         for message in messages {
-            let redacted = Logger.redactingURLQueries(in: message)
+            let redacted = Logger.redactingSensitiveURLParts(in: message)
             #expect(!redacted.contains("KEY"), "\(message)")
             #expect(!redacted.contains("UID"), "\(message)")
         }
@@ -105,7 +105,7 @@ final class LoggerTests {
     @Test func `A URL query ending a userInfo dictionary keeps the closing brace`() {
         let message = "UserInfo={NSErrorFailingURLStringKey=https://api.example.com/x.json?key=KEY}"
 
-        #expect(Logger.redactingURLQueries(in: message) == "UserInfo={NSErrorFailingURLStringKey=https://api.example.com/x.json}")
+        #expect(Logger.redactingSensitiveURLParts(in: message) == "UserInfo={NSErrorFailingURLStringKey=https://api.example.com/x.json}")
     }
 
     @Test func `Logged messages reach the log store without the query`() async throws {
@@ -130,15 +130,15 @@ final class LoggerTests {
 
     @Test func `URL userinfo credentials are redacted with or without a query`() {
         #expect(
-            Logger.redactingURLQueries(in: "Request failed: https://rider:hunter2@api.example.com/api/where/stops.json?key=SECRETKEY")
+            Logger.redactingSensitiveURLParts(in: "Request failed: https://rider:hunter2@api.example.com/api/where/stops.json?key=SECRETKEY")
                 == "Request failed: https://api.example.com/api/where/stops.json"
         )
         #expect(
-            Logger.redactingURLQueries(in: "Base URL: https://rider:hunter2@api.example.com/api/where/stops.json")
+            Logger.redactingSensitiveURLParts(in: "Base URL: https://rider:hunter2@api.example.com/api/where/stops.json")
                 == "Base URL: https://api.example.com/api/where/stops.json"
         )
         #expect(
-            Logger.redactingURLQueries(in: "User only: HTTPS://rider@api.example.com:8443/stops")
+            Logger.redactingSensitiveURLParts(in: "User only: HTTPS://rider@api.example.com:8443/stops")
                 == "User only: HTTPS://api.example.com:8443/stops"
         )
         // Emails, path `@` segments, and query-free fragments must stay untouched.
@@ -148,7 +148,7 @@ final class LoggerTests {
             "Map item at https://example.com/path#user@anchor"
         ]
         for message in preserved {
-            #expect(Logger.redactingURLQueries(in: message) == message)
+            #expect(Logger.redactingSensitiveURLParts(in: message) == message)
         }
     }
 }

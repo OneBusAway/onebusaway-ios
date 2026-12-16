@@ -92,15 +92,15 @@ import OSLog
         options: [.caseInsensitive]
     )
 
-    /// `message` with URL queries (#1732) and `user:password@` authority userinfo
-    /// removed from every http(s) URL in it.
+    /// `message` with the query (#1732) and any authority userinfo, `user@` as
+    /// well as `user:password@`, removed from every http(s) URL in it.
     ///
     /// Every message is logged `.public`, and callers often interpolate a raw
     /// error, whose description includes the failing URL. The query holds the
     /// region's API key, the install's `app_uid` and, for calls like
     /// stops-for-location, the rider's coordinates; custom region base URLs can
-    /// also carry credentials in userinfo.
-    static func redactingURLQueries(in message: String) -> String {
+    /// also carry a user name or credentials in userinfo.
+    static func redactingSensitiveURLParts(in message: String) -> String {
         guard message.contains("?") || message.contains("@") else { return message }
 
         var redacted = message
@@ -122,7 +122,7 @@ import OSLog
     }
 
     func info(_ message: String) {
-        logger.info("\(Self.redactingURLQueries(in: message), privacy: .public)")
+        logger.info("\(Self.redactingSensitiveURLParts(in: message), privacy: .public)")
     }
 
     // MARK: - Warn
@@ -132,7 +132,7 @@ import OSLog
     }
 
     func warn(_ message: String) {
-        logger.warning("\(Self.redactingURLQueries(in: message), privacy: .public)")
+        logger.warning("\(Self.redactingSensitiveURLParts(in: message), privacy: .public)")
     }
 
     // MARK: - Error
@@ -142,6 +142,6 @@ import OSLog
     }
 
     func error(_ message: String) {
-        logger.error("\(Self.redactingURLQueries(in: message), privacy: .public)")
+        logger.error("\(Self.redactingSensitiveURLParts(in: message), privacy: .public)")
     }
 }
