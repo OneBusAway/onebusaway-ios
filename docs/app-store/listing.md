@@ -7,9 +7,9 @@ Connect counts them.
 
 Editable without a new submission, so it carries what's new.
 
-> A new map-first look, and OneBusAway on Apple Watch! Plus voice search, nearby bikes and scooters, on-demand transit, stop alerts, and better VoiceOver. Free, no ads.
+> A new map-first look: your stops, bookmarks, and next departures over a full-screen map. Plus trip suggestions, voice search, and saved timetables offline. Free, no ads.
 
-(166 characters)
+(169 characters)
 
 ## Keywords (100 characters max)
 
@@ -24,24 +24,21 @@ seattle,tampa,san diego,dc,adelaide,king county,metro,sound transit,hart,mts,wma
 
 ## What's New
 
-This is a big release. It has a new map-first design, adds an Apple Watch app, shows availability of bikes, scooters, and on-demand transit (in supporting regions), greatly improves accessibility support throughout the app, and much more.
+The map now comes first. It fills the screen, with everything else in a panel you pull up over it.
 
-- A new look: The map now fills the screen, with Home, Recent, and Bookmarks in a panel you pull up over it. Settings and More are at the bottom of Home. Prefer the tab bar? Turn on Classic tab bar layout in Settings.
+- A new look: Home, Recent, and Bookmarks are in the panel over the map. Settings and More are at the bottom of Home. Prefer the tab bar? Turn on Classic tab bar layout in Settings.
+- Nearby departures: Home lists what's leaving next from the stops around you.
 - Voice search: Tap the microphone in search and say where you're going.
 - Trip suggestions: When you're riding a bus, the map can offer to track your trip. Requires Precise Location.
 - Siri: Ask for the next departures at a stop.
-- Apple Watch app: See bookmarks, nearby stops, and their arrivals on your wrist. Your bookmarks sync from your iPhone.
-- iPhone Duo support: if you're one of the lucky few sporting an iPhone Duo on launch day, rest assured that OBA will work great on it from day 1.
-- Micromobility support: In supporting regions, you'll be able to see nearby scooters and bikes from Lime, Bird, and other providers.
-- Bike Mode: Arrival estimates can use your cycling speed. The stop header shows walking and biking times separately.
-- On-demand transit: In regions that offer them, see dial-a-ride and flexible services, along with their booking deadlines.
-- Trip bookmarks: Bookmark a trip together with the stop where you'll get off.
-- Destination alerts: Get alerted as you approach your stop. You can set an alert from the Stop page.
-- Report a ghost bus from the trip page, if a bus shown in the app never arrives.
-- Directions to or from here on any stop page.
-- Weather on the map now shows the conditions as well as the temperature.
-- Multiple windows on iPad.
-- Home Screen widget: The widget now supports stop bookmarks.
+- Offline: When you lose your connection, stops and bookmarks show their saved timetables.
+- Live Activities: Refresh or end one right from the Lock Screen.
+- Control Center: Add a control that opens a bookmarked stop.
+- Home Screen widget: Page through your bookmarks on the medium widget.
+- Apple Watch: Switch regions on your wrist, and feel a tap as your bus gets close.
+- Choose Fahrenheit or Celsius for the weather in Settings.
+- Bikes and scooters are now off until you turn them on in the map's layers.
+- Many accessibility, translation, and reliability fixes.
 
 ## Description
 
