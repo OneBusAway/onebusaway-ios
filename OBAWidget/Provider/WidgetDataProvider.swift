@@ -157,4 +157,69 @@ final class WidgetDataProvider {
             totalPages: slice.totalPages
         )
     }
+
+    // MARK: - Stop Board Accessory Widget
+
+    struct StopBoardContent {
+        let bookmark: Bookmark?
+        let departures: [ArrivalDeparture]
+        let scheduledDepartures: [ScheduledDeparture]
+        let savedAt: Date?
+
+        static let empty = StopBoardContent(bookmark: nil, departures: [], scheduledDepartures: [], savedAt: nil)
+    }
+
+    private func resolvedStopBoardBookmark(bookmarkID: UUID?) -> (region: Region, bookmark: Bookmark)? {
+        let store = ResolvedRegionStore(userDefaults: userDefaults)
+        guard let region = store.region(bundledRegionsFilePath: Bundle.main.path(forResource: "regions", ofType: "json")) else {
+            return nil
+        }
+
+        if let bookmarkID,
+           let selected = BookmarkControlStore.bookmarks(ids: [bookmarkID]).first {
+            return (region, selected)
+        }
+
+        guard let topFavorite = bookmarks(in: region).first else {
+            return nil
+        }
+        return (region, topFavorite)
+    }
+
+    /// Resolves local bookmark metadata without touching the network for gallery previews.
+    func localStopBoard(bookmarkID: UUID?) -> StopBoardContent {
+        guard let (_, bookmark) = resolvedStopBoardBookmark(bookmarkID: bookmarkID) else {
+            return .empty
+        }
+        return StopBoardContent(bookmark: bookmark, departures: [], scheduledDepartures: [], savedAt: nil)
+    }
+
+    /// Fetches live departures (falling back to offline saved timetable entries) for either
+    /// the rider-selected bookmark or the top favorited bookmark in the resolved region.
+    func loadStopBoard(bookmarkID: UUID?) async -> StopBoardContent {
+        guard let (region, bookmark) = resolvedStopBoardBookmark(bookmarkID: bookmarkID) else {
+            return .empty
+        }
+
+        guard let apiKey = Bundle.main.restServerAPIKey else {
+            Logger.error("Widget: no REST API key in the extension's Info.plist.")
+            return StopBoardContent(bookmark: bookmark, departures: [], scheduledDepartures: [], savedAt: nil)
+        }
+
+        let service = RESTAPIService.standalone(
+            region: region,
+            apiKey: apiKey,
+            appVersion: Bundle.main.appVersion,
+            uuid: UserUUID.value(in: userDefaults)
+        )
+
+        let loaded = await BookmarkArrivalsLoader(minutesAfter: 90, savedArrivals: .appDefault, agencyTimeZoneProvider: .shared)
+            .departuresByBookmarkKeepingSaved(for: [bookmark], using: service)
+        return StopBoardContent(
+            bookmark: bookmark,
+            departures: loaded.departures[bookmark.id] ?? [],
+            scheduledDepartures: loaded.scheduledDepartures[bookmark.id] ?? [],
+            savedAt: loaded.savedAt
+        )
+    }
 }

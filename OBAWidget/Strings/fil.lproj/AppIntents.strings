@@ -48,3 +48,9 @@
 
 /* App Intents: parameter title for the Live Activity identifier. */
 "live_activity_intent.activity_id_parameter_title" = "Activity ID";
+
+/* App Intents: title of the configurable Stop Board accessory widget bookmark selection intent. */
+"select_stop_board_bookmark_intent.title" = "Piliin ang Bookmark ng Board ng Hinto";
+
+/* App Intents: description of the configurable Stop Board accessory widget bookmark selection intent. */
+"select_stop_board_bookmark_intent.description" = "Piliin kung aling bookmark ang ipapakita ng Board ng mga Alis sa Lock Screen o StandBy.";

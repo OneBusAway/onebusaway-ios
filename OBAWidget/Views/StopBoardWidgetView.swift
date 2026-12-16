@@ -1,5 +1,5 @@
 //
-//  NextDepartureComplicationView.swift
+//  StopBoardWidgetView.swift
 //  OBAWidget
 //
 //  Copyright © Open Transit Software Foundation
@@ -11,17 +11,19 @@ import OBAKitCore
 import SwiftUI
 import WidgetKit
 
-/// Renders Lock Screen and StandBy accessory complications (`.accessoryRectangular`,
-/// `.accessoryCircular`, `.accessoryInline`) for the primary bookmarked stop or trip.
-struct NextDepartureComplicationView: View {
-    let entry: BookmarkTimelineProvider.Entry
+/// Renders Lock Screen and StandBy accessory Stop Board complications (`.accessoryRectangular`,
+/// `.accessoryCircular`, `.accessoryInline`) for the rider's selected or primary bookmark.
+struct StopBoardWidgetView: View {
+    let entry: StopBoardEntry
     let formatters: Formatters
 
     @Environment(\.widgetFamily) private var widgetFamily
     @Environment(\.widgetRenderingMode) private var widgetRenderingMode
 
-    private var complicationFamily: ComplicationFamily {
+    private var boardFamily: StopBoardFamily {
         switch widgetFamily {
+        case .accessoryRectangular:
+            return .accessoryRectangular
         case .accessoryCircular:
             return .accessoryCircular
         case .accessoryInline:
@@ -31,51 +33,45 @@ struct NextDepartureComplicationView: View {
         }
     }
 
-    private var renderingMode: ComplicationRenderingMode {
+    private var renderingMode: StopBoardRenderingMode {
         switch widgetRenderingMode {
+        case .fullColor:
+            return .fullColor
         case .accented:
             return .accented
         case .vibrant:
             return .vibrant
         default:
-            return .fullColor
+            return .accented
         }
-    }
-
-    private var primaryBookmark: Bookmark? {
-        entry.bookmarks.first
     }
 
     private var fallbackMessage: String {
-        guard let bookmark = primaryBookmark else {
+        guard let bookmark = entry.bookmark else {
             return WidgetStrings.emptyState
         }
-        let departures = entry.departures[bookmark.id]
-        let scheduled = entry.scheduledDepartures[bookmark.id]?.filter { $0.date > entry.date }
-        guard departures != nil, scheduled == nil || scheduled?.isEmpty == true else {
+        if entry.departures.isEmpty && entry.scheduledDepartures.isEmpty && entry.savedAt == nil {
             return WidgetStrings.tapForMoreInformation
         }
+        _ = bookmark
         return WidgetStrings.noDepartures(inNextMinutes: 60)
     }
 
-    private var presentation: ComplicationPresentation {
-        let bookmark = primaryBookmark
-        let departures = bookmark.flatMap { entry.departures[$0.id] }
-        let scheduled = bookmark.flatMap { entry.scheduledDepartures[$0.id] }
-        return ComplicationPresentation(
-            bookmark: bookmark,
-            departures: departures,
-            scheduledDepartures: scheduled,
+    private var presentation: StopBoardPresentation {
+        StopBoardPresentation(
+            bookmark: entry.bookmark,
+            departures: entry.departures,
+            scheduledDepartures: entry.scheduledDepartures,
             formatters: formatters,
             now: entry.date,
-            emptyTitle: WidgetStrings.nextDepartureDisplayName,
+            emptyTitle: WidgetStrings.stopBoardDisplayName,
             fallbackMessage: fallbackMessage,
             isStale: entry.savedAt != nil
         )
     }
 
     private var destinationURL: URL? {
-        guard let bookmark = primaryBookmark,
+        guard let bookmark = entry.bookmark,
               let scheme = Bundle.main.extensionURLScheme else {
             return nil
         }
@@ -84,10 +80,11 @@ struct NextDepartureComplicationView: View {
     }
 
     var body: some View {
-        NextDepartureComplicationContentView(
+        StopBoardContentView(
             presentation: presentation,
-            family: complicationFamily,
+            family: boardFamily,
             renderingMode: renderingMode,
+            referenceDate: entry.date,
             statusColor: { status in
                 Color(formatters.colorForScheduleStatus(status))
             }

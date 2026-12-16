@@ -48,3 +48,9 @@
 
 /* App Intents: parameter title for the Live Activity identifier. */
 "live_activity_intent.activity_id_parameter_title" = "Identifiant d’activité";
+
+/* App Intents: title of the configurable Stop Board accessory widget bookmark selection intent. */
+"select_stop_board_bookmark_intent.title" = "Choisir le favori du tableau d'arrêt";
+
+/* App Intents: description of the configurable Stop Board accessory widget bookmark selection intent. */
+"select_stop_board_bookmark_intent.description" = "Choisissez le favori affiché par le tableau des départs sur l'écran verrouillé ou en mode Veille.";

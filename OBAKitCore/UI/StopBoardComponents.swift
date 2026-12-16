@@ -1,5 +1,5 @@
 //
-//  ComplicationComponents.swift
+//  StopBoardComponents.swift
 //  OBAKitCore
 //
 //  Copyright © Open Transit Software Foundation
@@ -11,25 +11,27 @@ import SwiftUI
 
 /// Portable complication family mirroring WidgetKit's Lock Screen and StandBy
 /// accessory families so `OBAKitCore` views can be rendered and tested directly.
-public enum ComplicationFamily: Equatable, Hashable, CaseIterable, Sendable {
+public enum StopBoardFamily: Equatable, Hashable, CaseIterable, Sendable {
     case accessoryRectangular
     case accessoryCircular
     case accessoryInline
 }
 
 /// Portable rendering mode mirroring WidgetKit's `WidgetRenderingMode` for
-/// Lock Screen tinting and StandBy rendering adaptation.
-public enum ComplicationRenderingMode: Equatable, Hashable, CaseIterable, Sendable {
+/// Lock Screen tinting and StandBy Night/Vibrant rendering adaptation.
+public enum StopBoardRenderingMode: Equatable, Hashable, CaseIterable, Sendable {
     case fullColor
     case accented
     case vibrant
 }
 
-/// A single upcoming departure formatted for compact Lock Screen and StandBy complications.
-public struct ComplicationDepartureItem: Identifiable, Equatable, Sendable {
+/// A single upcoming departure formatted for the configurable multi-route & offline
+/// Lock Screen / StandBy stop board accessory widget.
+public struct StopBoardDepartureItem: Identifiable, Equatable, Sendable {
     public let id: String
     public let routeName: String
     public let headsign: String?
+    public let departureDate: Date
     public let countdownText: String
     public let clockTimeText: String
     public let scheduleStatus: ScheduleStatus
@@ -40,6 +42,7 @@ public struct ComplicationDepartureItem: Identifiable, Equatable, Sendable {
         id: String,
         routeName: String,
         headsign: String?,
+        departureDate: Date,
         countdownText: String,
         clockTimeText: String,
         scheduleStatus: ScheduleStatus,
@@ -49,6 +52,7 @@ public struct ComplicationDepartureItem: Identifiable, Equatable, Sendable {
         self.id = id
         self.routeName = routeName
         self.headsign = headsign
+        self.departureDate = departureDate
         self.countdownText = countdownText
         self.clockTimeText = clockTimeText
         self.scheduleStatus = scheduleStatus
@@ -59,7 +63,12 @@ public struct ComplicationDepartureItem: Identifiable, Equatable, Sendable {
     public init(arrivalDeparture: ArrivalDeparture, formatters: Formatters, now: Date) {
         let route = arrivalDeparture.routeShortName
         let headsign = arrivalDeparture.tripHeadsign
-        let countdown = formatters.shortFormattedTime(until: arrivalDeparture, now: now)
+        let countdown = Self.dimmedCountdownText(
+            for: arrivalDeparture.arrivalDepartureDate,
+            formatters: formatters,
+            now: now,
+            defaultText: formatters.shortFormattedTime(until: arrivalDeparture, now: now)
+        )
         let clock = formatters.formattedClockTime(arrivalDeparture.arrivalDepartureDate)
         let explanation = formatters.explanation(from: arrivalDeparture, now: now)
         let deviation = formatters.deviationLabel(for: arrivalDeparture, now: now)
@@ -68,6 +77,7 @@ public struct ComplicationDepartureItem: Identifiable, Equatable, Sendable {
             id: "\(arrivalDeparture.tripID)-\(Int64(arrivalDeparture.arrivalDepartureDate.timeIntervalSince1970))",
             routeName: route,
             headsign: headsign,
+            departureDate: arrivalDeparture.arrivalDepartureDate,
             countdownText: countdown,
             clockTimeText: clock,
             scheduleStatus: arrivalDeparture.scheduleStatus,
@@ -80,7 +90,12 @@ public struct ComplicationDepartureItem: Identifiable, Equatable, Sendable {
         let routeName = scheduledDeparture.route?.shortName ?? scheduledDeparture.routeID
         let minutes = scheduledDeparture.minutes(from: now)
         let temporalState = Self.temporalState(forMinutes: minutes)
-        let countdown = formatters.shortFormattedTime(untilMinutes: minutes, temporalState: temporalState)
+        let countdown = Self.dimmedCountdownText(
+            for: scheduledDeparture.date,
+            formatters: formatters,
+            now: now,
+            defaultText: formatters.shortFormattedTime(untilMinutes: minutes, temporalState: temporalState)
+        )
         let clock = formatters.timeFormatter.string(from: scheduledDeparture.date)
         let explanation = formatters.explanationForArrivalDeparture(
             tempuraState: temporalState,
@@ -92,12 +107,26 @@ public struct ComplicationDepartureItem: Identifiable, Equatable, Sendable {
             id: "\(scheduledDeparture.tripID)-\(Int64(scheduledDeparture.date.timeIntervalSince1970))",
             routeName: routeName,
             headsign: scheduledDeparture.tripHeadsign,
+            departureDate: scheduledDeparture.date,
             countdownText: countdown,
             clockTimeText: clock,
             scheduleStatus: .unknown,
             isRealTime: false,
             accessibilityLabel: "\(routeName) \(scheduledDeparture.tripHeadsign), \(explanation), \(Strings.scheduledNotRealTime)"
         )
+    }
+
+    private static func dimmedCountdownText(
+        for date: Date,
+        formatters: Formatters,
+        now: Date,
+        defaultText: String
+    ) -> String {
+        let remaining = date.timeIntervalSince(now)
+        if remaining > 0, remaining < 60 {
+            return formatters.shortFormattedTime(untilMinutes: 0, temporalState: .present)
+        }
+        return defaultText
     }
 
     private static func temporalState(forMinutes minutes: Int) -> TemporalState {
@@ -111,28 +140,102 @@ public struct ComplicationDepartureItem: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Resolved presentation model for accessory complication views across single-route,
-/// multi-route, empty, and offline states.
-public struct ComplicationPresentation: Equatable, Sendable {
+/// Plans timeline entries for `StopBoardWidget` so lit screens tick continuously and
+/// dimmed Always-On / StandBy screens advance minute-by-minute plus 59s "NOW" boundaries
+/// without exceeding WidgetKit's daily reload budget or 64-entry cap.
+public struct StopBoardTimelinePlanner: Sendable {
+    public struct Plan: Equatable, Sendable {
+        public let entryDates: [Date]
+        public let reloadDate: Date
+    }
+
+    static let reloadIntervalWithDepartures: TimeInterval = 30 * 60
+    static let reloadIntervalWithoutDepartures: TimeInterval = 60 * 60
+    static let preDepartureNowLeadTime: TimeInterval = 59
+
+    private let maximumEntries: Int
+
+    public init(maximumEntries: Int = 40) {
+        self.maximumEntries = max(1, maximumEntries)
+    }
+
+    /// Builds strictly monotonic entry dates combining departure instants,
+    /// 59-second pre-departure "NOW" instants, and 1-minute Always-On ticks inside the reload window.
+    public func plan(liveDates: [Date], scheduledDates: [Date], now: Date) -> Plan {
+        let allDepartures = Set((liveDates + scheduledDates).filter { $0 > now }).sorted()
+        let interval = allDepartures.isEmpty ? Self.reloadIntervalWithoutDepartures : Self.reloadIntervalWithDepartures
+        let reloadDate = now.addingTimeInterval(interval)
+
+        var candidates = Set<Date>()
+        candidates.insert(now)
+
+        for dep in allDepartures where dep < reloadDate {
+            candidates.insert(dep)
+            let preNow = dep.addingTimeInterval(-Self.preDepartureNowLeadTime)
+            if preNow > now && preNow < reloadDate {
+                candidates.insert(preNow)
+            }
+        }
+
+        // Fill per-minute ticks across the active reload horizon so dimmed Always-On
+        // and StandBy Night Mode update countdown minutes smoothly between departures.
+        if !allDepartures.isEmpty {
+            let minuteStep: TimeInterval = 60
+            var tick = now.addingTimeInterval(minuteStep)
+            while tick < reloadDate && candidates.count < maximumEntries {
+                candidates.insert(tick)
+                tick = tick.addingTimeInterval(minuteStep)
+            }
+        }
+
+        let sorted = Array(candidates.sorted().prefix(maximumEntries))
+        return Plan(entryDates: sorted, reloadDate: reloadDate)
+    }
+
+    public static func visibleDepartures(_ departures: [ArrivalDeparture], at date: Date) -> [ArrivalDeparture] {
+        WidgetTimelinePlanner.departures(departures, visibleAt: date)
+    }
+
+    public static func visibleScheduledDepartures(_ scheduled: [ScheduledDeparture], at date: Date) -> [ScheduledDeparture] {
+        scheduled.filter { $0.date > date }
+    }
+}
+
+/// Resolved presentation model for the StandBy / Lock Screen Stop Board widget across
+/// multi-route, single-route, empty, and offline saved timetable states.
+public struct StopBoardPresentation: Equatable, Sendable {
     public let title: String
-    public let departures: [ComplicationDepartureItem]
+    public let departures: [StopBoardDepartureItem]
     public let fallbackMessage: String
     public let isEmptyState: Bool
     public let isStale: Bool
 
-    public var primaryDeparture: ComplicationDepartureItem? {
+    public var primaryDeparture: StopBoardDepartureItem? {
         departures.first
     }
 
-    /// True when the complication surfaces departures across more than one route,
-    /// switching `.accessoryRectangular` from a single-route detail card to a compact multi-route list.
+    /// True when the board surfaces departures across more than one route,
+    /// switching `.accessoryRectangular` from a detailed single-route card to a compact multi-route board.
     public var isMultiRoute: Bool {
         Set(departures.prefix(2).map(\.routeName)).count > 1
     }
 
+    /// Additional queued departures beyond the primary arrival.
+    public var additionalCount: Int {
+        max(0, departures.count - 1)
+    }
+
+    /// Progress fraction (`0.0...1.0`) representing immediacy within a 30-minute wait horizon.
+    public func progressFraction(at now: Date) -> Double {
+        guard let primary = primaryDeparture else { return 0 }
+        let secondsRemaining = max(0, primary.departureDate.timeIntervalSince(now))
+        let horizon: TimeInterval = 30 * 60
+        return max(0.05, min(1.0, 1.0 - (secondsRemaining / horizon)))
+    }
+
     public init(
         title: String,
-        departures: [ComplicationDepartureItem],
+        departures: [StopBoardDepartureItem],
         fallbackMessage: String,
         isEmptyState: Bool = false,
         isStale: Bool = false
@@ -167,18 +270,23 @@ public struct ComplicationPresentation: Equatable, Sendable {
 
         let liveItems = (departures ?? [])
             .filter { $0.arrivalDepartureDate > now }
+            .sorted { $0.arrivalDepartureDate < $1.arrivalDepartureDate }
             .prefix(3)
-            .map { ComplicationDepartureItem(arrivalDeparture: $0, formatters: formatters, now: now) }
+            .map { StopBoardDepartureItem(arrivalDeparture: $0, formatters: formatters, now: now) }
 
-        let resolvedItems: [ComplicationDepartureItem]
+        let resolvedItems: [StopBoardDepartureItem]
+        let resolvedStale: Bool
         if !liveItems.isEmpty {
             resolvedItems = Array(liveItems)
+            resolvedStale = isStale
         } else {
             let scheduledItems = (scheduledDepartures ?? [])
                 .filter { $0.date > now }
+                .sorted { $0.date < $1.date }
                 .prefix(3)
-                .map { ComplicationDepartureItem(scheduledDeparture: $0, formatters: formatters, now: now) }
+                .map { StopBoardDepartureItem(scheduledDeparture: $0, formatters: formatters, now: now) }
             resolvedItems = Array(scheduledItems)
+            resolvedStale = isStale || !resolvedItems.isEmpty
         }
 
         self.init(
@@ -186,32 +294,36 @@ public struct ComplicationPresentation: Equatable, Sendable {
             departures: resolvedItems,
             fallbackMessage: fallbackMessage,
             isEmptyState: false,
-            isStale: isStale
+            isStale: resolvedStale
         )
     }
 }
 
-/// Renders Lock Screen and StandBy accessory complication layouts for a resolved
-/// `ComplicationPresentation`, adapting to `.fullColor`, `.accented`, `.vibrant`,
-/// and Always-On dimmed luminance states.
-public struct NextDepartureComplicationContentView: View {
-    public let presentation: ComplicationPresentation
-    public let family: ComplicationFamily
-    public let renderingMode: ComplicationRenderingMode
+/// Renders configurable Lock Screen and StandBy Stop Board accessory layouts for a
+/// resolved `StopBoardPresentation`, adapting to live vs. dimmed (`isLuminanceReduced`),
+/// rendering mode, multi-route rows, and offline saved timetables.
+public struct StopBoardContentView: View {
+    public let presentation: StopBoardPresentation
+    public let family: StopBoardFamily
+    public let renderingMode: StopBoardRenderingMode
+    public let referenceDate: Date
     public let statusColor: (ScheduleStatus) -> Color
 
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+    @Environment(\.locale) private var locale
 
     public init(
-        presentation: ComplicationPresentation,
-        family: ComplicationFamily,
-        renderingMode: ComplicationRenderingMode = .fullColor,
+        presentation: StopBoardPresentation,
+        family: StopBoardFamily,
+        renderingMode: StopBoardRenderingMode = .fullColor,
+        referenceDate: Date = Date(),
         statusColor: @escaping (ScheduleStatus) -> Color = { _ in .primary }
     ) {
         self.presentation = presentation
         self.family = family
         self.renderingMode = renderingMode
+        self.referenceDate = referenceDate
         self.statusColor = statusColor
     }
 
@@ -235,6 +347,32 @@ public struct NextDepartureComplicationContentView: View {
             }
         }
         .opacity(isLuminanceReduced ? 0.8 : 1.0)
+    }
+
+    // MARK: - Countdown Rendering (Live vs. Dimmed Always-On)
+
+    @ViewBuilder
+    private func countdownLabel(
+        for item: StopBoardDepartureItem,
+        font: Font,
+        color: Color
+    ) -> some View {
+        if isLuminanceReduced {
+            Text(verbatim: item.countdownText)
+                .font(font)
+                .monospacedDigit()
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        } else {
+            TickingCountdownText(
+                departure: item.departureDate,
+                font: font,
+                color: color,
+                accessibilityLabel: item.accessibilityLabel
+            )
+            .minimumScaleFactor(0.75)
+        }
     }
 
     // MARK: - Accessory Rectangular
@@ -263,7 +401,7 @@ public struct NextDepartureComplicationContentView: View {
 
     private var rectangularHeader: some View {
         HStack(spacing: 4) {
-            Image(systemName: presentation.isStale ? "wifi.slash" : "bus.fill")
+            Image(systemName: presentation.isStale ? "wifi.slash" : "mappin.and.ellipse")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
@@ -276,7 +414,7 @@ public struct NextDepartureComplicationContentView: View {
         }
     }
 
-    private func singleRouteBody(_ primary: ComplicationDepartureItem) -> some View {
+    private func singleRouteBody(_ primary: StopBoardDepartureItem) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(primary.routeName)
@@ -320,7 +458,7 @@ public struct NextDepartureComplicationContentView: View {
         .accessibilityLabel(primary.accessibilityLabel)
     }
 
-    private func multiRouteRow(_ item: ComplicationDepartureItem) -> some View {
+    private func multiRouteRow(_ item: StopBoardDepartureItem) -> some View {
         HStack(spacing: 4) {
             Text(item.routeName)
                 .font(.caption.weight(.bold))
@@ -342,7 +480,7 @@ public struct NextDepartureComplicationContentView: View {
         .accessibilityLabel(item.accessibilityLabel)
     }
 
-    private func countdownBadge(for item: ComplicationDepartureItem) -> some View {
+    private func countdownBadge(for item: StopBoardDepartureItem) -> some View {
         let accent = resolvedAccent(for: item.scheduleStatus)
         return HStack(spacing: 2) {
             if differentiateWithoutColor {
@@ -353,11 +491,11 @@ public struct NextDepartureComplicationContentView: View {
                 RealtimeGlyph(isRealTime: true, color: accent, size: 8)
             }
 
-            Text(item.countdownText)
-                .font(.system(.callout, design: .rounded, weight: .bold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            countdownLabel(
+                for: item,
+                font: .system(.callout, design: .rounded, weight: .bold),
+                color: accent
+            )
         }
         .foregroundStyle(accent)
         .padding(.horizontal, usesColorAccents ? 5 : 0)
@@ -375,13 +513,24 @@ public struct NextDepartureComplicationContentView: View {
     private var circularView: some View {
         let primary = presentation.primaryDeparture
         let accent = primary.map { resolvedAccent(for: $0.scheduleStatus) } ?? .secondary
+        let ringTrim = primary != nil ? presentation.progressFraction(at: referenceDate) : 0
 
         return ZStack {
             Circle()
                 .stroke(
-                    isLuminanceReduced ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.tertiary),
-                    lineWidth: isLuminanceReduced ? 1 : 2
+                    AnyShapeStyle(.quaternary),
+                    lineWidth: isLuminanceReduced ? 1.5 : 2.5
                 )
+
+            if primary != nil {
+                Circle()
+                    .trim(from: 0, to: ringTrim)
+                    .stroke(
+                        accent,
+                        style: StrokeStyle(lineWidth: isLuminanceReduced ? 1.5 : 2.5, lineCap: .round)
+                    )
+                    .rotationEffect(.degrees(-90))
+            }
 
             if let primary {
                 VStack(spacing: 0) {
@@ -391,17 +540,23 @@ public struct NextDepartureComplicationContentView: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
 
-                    Text(primary.countdownText)
-                        .font(.system(.callout, design: .rounded, weight: .heavy))
-                        .monospacedDigit()
-                        .foregroundStyle(accent)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.65)
+                    countdownLabel(
+                        for: primary,
+                        font: .system(.callout, design: .rounded, weight: .heavy),
+                        color: accent
+                    )
+
+                    if presentation.additionalCount > 0 {
+                        Text("+\(presentation.additionalCount)")
+                            .font(.system(size: 9, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                 }
                 .padding(.horizontal, 4)
             } else {
                 VStack(spacing: 1) {
-                    Image(systemName: "bus.fill")
+                    Image(systemName: presentation.isStale ? "wifi.slash" : "mappin.and.ellipse")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Text("--")
@@ -417,17 +572,20 @@ public struct NextDepartureComplicationContentView: View {
     // MARK: - Accessory Inline
 
     private var inlineView: some View {
-        let text: String
-        if let primary = presentation.primaryDeparture {
-            text = "\(primary.routeName) · \(primary.countdownText)"
-        } else {
-            text = "\(presentation.title): --"
-        }
-
-        return HStack(spacing: 4) {
+        HStack(spacing: 4) {
             Image(systemName: presentation.isStale ? "wifi.slash" : "bus.fill")
                 .accessibilityHidden(true)
-            Text(text)
+
+            if let primary = presentation.primaryDeparture {
+                if isLuminanceReduced {
+                    Text(verbatim: "\(primary.routeName) · \(primary.countdownText)")
+                } else {
+                    Text(verbatim: "\(primary.routeName) · ")
+                        + Text(.dateRange(endingAt: primary.departureDate), format: TickingCountdownText.visibleFormat(locale: locale))
+                }
+            } else {
+                Text(verbatim: "\(presentation.title): --")
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(presentation.primaryDeparture?.accessibilityLabel ?? "\(presentation.title), \(presentation.fallbackMessage)")

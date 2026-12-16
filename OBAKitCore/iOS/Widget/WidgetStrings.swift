@@ -78,14 +78,16 @@ public enum WidgetStrings {
         return String(format: fmt, locale: .current, current, total)
     }
 
-    /// Name of the Lock Screen / StandBy next departure widget in the Add Widget gallery.
-    public static var nextDepartureDisplayName: String {
-        OBALoc("widget.next_departure.display_name", value: "Next Departure", comment: "Name of the Lock Screen and StandBy next departure widget in the iOS Add Widget gallery.")
+    // MARK: - Stop Board Accessory Widget
+
+    /// Name of the configurable Lock Screen and StandBy Stop Departures Board widget in the Add Widget gallery.
+    public static var stopBoardDisplayName: String {
+        OBALoc("widget.stop_board.display_name", value: "Stop Departures Board", comment: "Name of the configurable Lock Screen and StandBy Stop Departures Board widget in the iOS Add Widget gallery.")
     }
 
-    /// Description of the Lock Screen / StandBy next departure widget in the Add Widget gallery.
-    public static var nextDepartureDescription: String {
-        OBALoc("widget.next_departure.description", value: "See the next upcoming departure for your top bookmark.", comment: "Description of the Lock Screen and StandBy next departure widget in the iOS Add Widget gallery.")
+    /// Description of the configurable Lock Screen and StandBy Stop Departures Board widget in the Add Widget gallery.
+    public static var stopBoardDescription: String {
+        OBALoc("widget.stop_board.description", value: "Track multiple routes and offline schedules for a chosen bookmark in StandBy or on your Lock Screen.", comment: "Description of the configurable Lock Screen and StandBy Stop Departures Board widget in the iOS Add Widget gallery.")
     }
 
     // MARK: - Bookmark control

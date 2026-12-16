@@ -613,11 +613,11 @@
 /* Name of the bookmarks widget in the iOS Add Widget gallery. */
 "widget.gallery.display_name" = "Mga Bookmark";
 
-/* Description of the Lock Screen and StandBy next departure widget in the iOS Add Widget gallery. */
-"widget.next_departure.description" = "Tingnan ang susunod na pag-alis para sa iyong pangunahing bookmark.";
+/* Description of the configurable Lock Screen and StandBy Stop Departures Board widget in the iOS Add Widget gallery. */
+"widget.stop_board.description" = "Subaybayan ang maraming ruta at offline na iskedyul para sa napiling bookmark sa StandBy o Lock Screen.";
 
-/* Name of the Lock Screen and StandBy next departure widget in the iOS Add Widget gallery. */
-"widget.next_departure.display_name" = "Susunod na Pag-alis";
+/* Name of the configurable Lock Screen and StandBy Stop Departures Board widget in the iOS Add Widget gallery. */
+"widget.stop_board.display_name" = "Board ng mga Alis sa Hinto";
 
 /* Widget header showing when departures were last fetched. %@ is a clock time such as 9:41 AM. */
 "widget.last_updated_fmt" = "Huling na-update: %@";

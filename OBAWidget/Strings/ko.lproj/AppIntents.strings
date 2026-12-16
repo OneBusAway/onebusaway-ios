@@ -48,3 +48,9 @@
 
 /* App Intents: parameter title for the Live Activity identifier. */
 "live_activity_intent.activity_id_parameter_title" = "활동 ID";
+
+/* App Intents: title of the configurable Stop Board accessory widget bookmark selection intent. */
+"select_stop_board_bookmark_intent.title" = "정류장 안내판 북마크 선택";
+
+/* App Intents: description of the configurable Stop Board accessory widget bookmark selection intent. */
+"select_stop_board_bookmark_intent.description" = "잠금 화면 또는 대기 모드에서 정류장 출발 안내판에 표시할 북마크를 선택합니다.";

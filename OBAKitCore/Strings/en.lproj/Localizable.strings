@@ -622,11 +622,11 @@
 /* Name of the bookmarks widget in the iOS Add Widget gallery. */
 "widget.gallery.display_name" = "Bookmarks";
 
-/* Description of the Lock Screen and StandBy next departure widget in the iOS Add Widget gallery. */
-"widget.next_departure.description" = "See the next upcoming departure for your top bookmark.";
+/* Description of the configurable Lock Screen and StandBy Stop Departures Board widget in the iOS Add Widget gallery. */
+"widget.stop_board.description" = "Track multiple routes and offline schedules for a chosen bookmark in StandBy or on your Lock Screen.";
 
-/* Name of the Lock Screen and StandBy next departure widget in the iOS Add Widget gallery. */
-"widget.next_departure.display_name" = "Next Departure";
+/* Name of the configurable Lock Screen and StandBy Stop Departures Board widget in the iOS Add Widget gallery. */
+"widget.stop_board.display_name" = "Stop Departures Board";
 
 /* Widget header showing when departures were last fetched. %@ is a clock time such as 9:41 AM. */
 "widget.last_updated_fmt" = "Last updated at %@";

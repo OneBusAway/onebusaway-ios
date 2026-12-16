@@ -27,9 +27,6 @@ struct OBAWidget: Widget {
         }
         .configurationDisplayName(WidgetStrings.galleryDisplayName)
         .description(WidgetStrings.galleryDescription)
-        // Lock Screen and StandBy accessory families (.accessoryRectangular,
-        // .accessoryCircular, .accessoryInline) are hosted by `NextDepartureWidget`
-        // over the shared `BookmarkTimelineProvider` so the widget gallery stays distinct.
         .supportedFamilies([.systemMedium, .systemLarge])
 
     }

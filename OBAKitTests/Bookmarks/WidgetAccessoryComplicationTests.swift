@@ -26,11 +26,11 @@ struct WidgetAccessoryComplicationTests {
 
     private func makePresentation(
         title: String = "15th & Galer",
-        departures: [ComplicationDepartureItem],
+        departures: [StopBoardDepartureItem],
         isEmptyState: Bool = false,
         isStale: Bool = false
-    ) -> ComplicationPresentation {
-        ComplicationPresentation(
+    ) -> StopBoardPresentation {
+        StopBoardPresentation(
             title: title,
             departures: departures,
             fallbackMessage: "No departures in the next 60 min",
@@ -43,14 +43,16 @@ struct WidgetAccessoryComplicationTests {
         id: String,
         route: String,
         headsign: String?,
+        minutesFromNow: TimeInterval,
         countdown: String,
         status: ScheduleStatus = .onTime,
         isRealTime: Bool = true
-    ) -> ComplicationDepartureItem {
-        ComplicationDepartureItem(
+    ) -> StopBoardDepartureItem {
+        StopBoardDepartureItem(
             id: id,
             routeName: route,
             headsign: headsign,
+            departureDate: now.addingTimeInterval(minutesFromNow * 60),
             countdownText: countdown,
             clockTimeText: "9:46 AM",
             scheduleStatus: status,
@@ -60,9 +62,9 @@ struct WidgetAccessoryComplicationTests {
     }
 
     private func renderSnapshotData(
-        presentation: ComplicationPresentation,
-        family: ComplicationFamily,
-        renderingMode: ComplicationRenderingMode = .fullColor,
+        presentation: StopBoardPresentation,
+        family: StopBoardFamily,
+        renderingMode: StopBoardRenderingMode = .fullColor,
         isLuminanceReduced: Bool = false
     ) throws -> (image: CGImage, data: Data) {
         let size: CGSize = switch family {
@@ -74,10 +76,11 @@ struct WidgetAccessoryComplicationTests {
             CGSize(width: 200, height: 24)
         }
 
-        let view = NextDepartureComplicationContentView(
+        let view = StopBoardContentView(
             presentation: presentation,
             family: family,
             renderingMode: renderingMode,
+            referenceDate: now,
             statusColor: { status in
                 Color(Self.formatters.colorForScheduleStatus(status))
             }
@@ -96,35 +99,39 @@ struct WidgetAccessoryComplicationTests {
     // MARK: - Presentation Logic
 
     @Test func `Empty bookmark produces empty presentation`() {
-        let presentation = ComplicationPresentation(
+        let presentation = StopBoardPresentation(
             bookmark: nil,
             departures: nil,
             scheduledDepartures: nil,
             formatters: Self.formatters,
             now: now,
-            emptyTitle: "Next Departure",
+            emptyTitle: "Stop Departures Board",
             fallbackMessage: "Turn on Show in Today View widget"
         )
 
         #expect(presentation.isEmptyState)
         #expect(presentation.departures.isEmpty)
         #expect(!presentation.isMultiRoute)
+        #expect(presentation.additionalCount == 0)
         #expect(presentation.primaryDeparture == nil)
+        #expect(presentation.progressFraction(at: now) == 0)
     }
 
     @Test func `Single-route and multi-route presentations are distinguished`() {
         let singleRoute = makePresentation(departures: [
-            makeDepartureItem(id: "1", route: "44", headsign: "Ballard", countdown: "4m"),
-            makeDepartureItem(id: "2", route: "44", headsign: "Ballard", countdown: "19m")
+            makeDepartureItem(id: "1", route: "44", headsign: "Ballard", minutesFromNow: 4, countdown: "4m"),
+            makeDepartureItem(id: "2", route: "44", headsign: "Ballard", minutesFromNow: 19, countdown: "19m")
         ])
         #expect(!singleRoute.isMultiRoute)
+        #expect(singleRoute.additionalCount == 1)
         #expect(singleRoute.primaryDeparture?.routeName == "44")
 
         let multiRoute = makePresentation(departures: [
-            makeDepartureItem(id: "1", route: "44", headsign: "Ballard", countdown: "4m"),
-            makeDepartureItem(id: "2", route: "8", headsign: "Seattle Center", countdown: "9m")
+            makeDepartureItem(id: "1", route: "44", headsign: "Ballard", minutesFromNow: 4, countdown: "4m"),
+            makeDepartureItem(id: "2", route: "8", headsign: "Seattle Center", minutesFromNow: 9, countdown: "9m")
         ])
         #expect(multiRoute.isMultiRoute)
+        #expect(multiRoute.additionalCount == 1)
     }
 
     @Test func `Filters past departures and falls back to scheduled timetable when offline`() throws {
@@ -149,13 +156,13 @@ struct WidgetAccessoryComplicationTests {
             date: now.addingTimeInterval(360)
         )
 
-        let presentation = ComplicationPresentation(
+        let presentation = StopBoardPresentation(
             bookmark: bookmark,
             departures: [],
             scheduledDepartures: [pastScheduled, upcomingScheduled],
             formatters: Self.formatters,
             now: now,
-            emptyTitle: "Next Departure",
+            emptyTitle: "Stop Departures Board",
             fallbackMessage: "No departures",
             isStale: true
         )
@@ -165,18 +172,40 @@ struct WidgetAccessoryComplicationTests {
         #expect(presentation.departures.count == 1)
         #expect(presentation.primaryDeparture?.isRealTime == false)
         #expect(presentation.primaryDeparture?.scheduleStatus == .unknown)
+        #expect(presentation.primaryDeparture?.departureDate == upcomingScheduled.date)
     }
 
-    @Test func `WidgetKinds registers nextDepartureWidget in timelineKinds`() {
-        #expect(WidgetKinds.timelineKinds.contains(WidgetKinds.nextDepartureWidget))
+    @Test func `Timeline planner adds 59s pre-NOW boundary and minute ticks without exceeding entry cap`() {
+        let departure = now.addingTimeInterval(25 * 60)
+        let plan = StopBoardTimelinePlanner(maximumEntries: 40).plan(
+            liveDates: [departure],
+            scheduledDates: [],
+            now: now
+        )
+
+        #expect(plan.entryDates.first == now)
+        #expect(plan.entryDates.contains(departure))
+        #expect(plan.entryDates.contains(departure.addingTimeInterval(-59)))
+        #expect(plan.entryDates.contains(now.addingTimeInterval(60)))
+        #expect(plan.entryDates.count <= 40)
+        #expect(plan.reloadDate == now.addingTimeInterval(30 * 60))
+
+        // Verify strict monotonic increasing timestamps.
+        for pair in zip(plan.entryDates, plan.entryDates.dropFirst()) {
+            #expect(pair.0 < pair.1)
+        }
+    }
+
+    @Test func `WidgetKinds registers stopBoardWidget in timelineKinds`() {
+        #expect(WidgetKinds.timelineKinds.contains(WidgetKinds.stopBoardWidget))
     }
 
     // MARK: - Snapshot & Rendering Mode Tests
 
-    @Test(arguments: ComplicationFamily.allCases)
-    func `Snapshot renders non-empty bitmap for all accessory families`(family: ComplicationFamily) throws {
+    @Test(arguments: StopBoardFamily.allCases)
+    func `Snapshot renders non-empty bitmap for all accessory families`(family: StopBoardFamily) throws {
         let presentation = makePresentation(departures: [
-            makeDepartureItem(id: "1", route: "49", headsign: "Downtown", countdown: "5m")
+            makeDepartureItem(id: "1", route: "49", headsign: "Downtown", minutesFromNow: 5, countdown: "5m")
         ])
 
         let snapshot = try renderSnapshotData(presentation: presentation, family: family)
@@ -187,12 +216,12 @@ struct WidgetAccessoryComplicationTests {
 
     @Test func `Single-route and multi-route accessoryRectangular layouts render distinct snapshots`() throws {
         let singleRoute = makePresentation(departures: [
-            makeDepartureItem(id: "1", route: "44", headsign: "Ballard", countdown: "4m"),
-            makeDepartureItem(id: "2", route: "44", headsign: "Ballard", countdown: "16m")
+            makeDepartureItem(id: "1", route: "44", headsign: "Ballard", minutesFromNow: 4, countdown: "4m"),
+            makeDepartureItem(id: "2", route: "44", headsign: "Ballard", minutesFromNow: 16, countdown: "16m")
         ])
         let multiRoute = makePresentation(departures: [
-            makeDepartureItem(id: "1", route: "44", headsign: "Ballard", countdown: "4m"),
-            makeDepartureItem(id: "2", route: "8", headsign: "Capitol Hill", countdown: "11m")
+            makeDepartureItem(id: "1", route: "44", headsign: "Ballard", minutesFromNow: 4, countdown: "4m"),
+            makeDepartureItem(id: "2", route: "8", headsign: "Capitol Hill", minutesFromNow: 11, countdown: "11m")
         ])
 
         let singleSnap = try renderSnapshotData(presentation: singleRoute, family: .accessoryRectangular)
@@ -202,7 +231,7 @@ struct WidgetAccessoryComplicationTests {
 
     @Test func `Dimmed luminance and tinted rendering modes adapt rectangular complication output`() throws {
         let presentation = makePresentation(departures: [
-            makeDepartureItem(id: "1", route: "10", headsign: "Capitol Hill", countdown: "3m", status: .delayed)
+            makeDepartureItem(id: "1", route: "10", headsign: "Capitol Hill", minutesFromNow: 3, countdown: "3m", status: .delayed)
         ])
 
         let fullColor = try renderSnapshotData(

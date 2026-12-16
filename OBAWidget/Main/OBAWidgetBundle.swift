@@ -12,7 +12,7 @@ import SwiftUI
 struct CBWidgetBundle: WidgetBundle {
     var body: some Widget {
         OBAWidget()
-        NextDepartureWidget()
+        StopBoardWidget()
         TripLiveActivity()
         BookmarkControl()
     }

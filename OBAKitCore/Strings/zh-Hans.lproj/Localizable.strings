@@ -613,11 +613,11 @@
 /* Name of the bookmarks widget in the iOS Add Widget gallery. */
 "widget.gallery.display_name" = "书签";
 
-/* Description of the Lock Screen and StandBy next departure widget in the iOS Add Widget gallery. */
-"widget.next_departure.description" = "查看您置顶书签的下一班即将出发车次。";
+/* Description of the configurable Lock Screen and StandBy Stop Departures Board widget in the iOS Add Widget gallery. */
+"widget.stop_board.description" = "在待机显示或锁定屏幕上跟踪所选书签的多条线路和离线时刻表。";
 
-/* Name of the Lock Screen and StandBy next departure widget in the iOS Add Widget gallery. */
-"widget.next_departure.display_name" = "下一班车";
+/* Name of the configurable Lock Screen and StandBy Stop Departures Board widget in the iOS Add Widget gallery. */
+"widget.stop_board.display_name" = "站点出发看板";
 
 /* Widget header showing when departures were last fetched. %@ is a clock time such as 9:41 AM. */
 "widget.last_updated_fmt" = "上次更新：%@";
