@@ -16,12 +16,6 @@ import UIKit
 @MainActor
 @Suite(.serialized)
 final class WidgetNextBusControlTests: OBATestCase {
-    private static let formatters = Formatters(
-        locale: Locale(identifier: "en_US"),
-        calendar: Calendar(identifier: .gregorian),
-        themeColors: ThemeColors.shared
-    )
-
     private let regionID = Fixtures.pugetSoundRegion.regionIdentifier
     private let now = Date(timeIntervalSince1970: 1_700_000_000)
 
@@ -36,7 +30,11 @@ final class WidgetNextBusControlTests: OBATestCase {
         return bookmark
     }
 
-    private func makeArrival(minutesFromNow: TimeInterval, routeShortName: String = "49") throws -> ArrivalDeparture {
+    private func makeArrival(
+        minutesFromNow: TimeInterval,
+        routeShortName: String = "49",
+        tripHeadsign: String = "Downtown Seattle"
+    ) throws -> ArrivalDeparture {
         var root = try #require(
             JSONSerialization.jsonObject(
                 with: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_75414.json")
@@ -51,6 +49,7 @@ final class WidgetNextBusControlTests: OBATestCase {
             first[key] = targetMillis
         }
         first["routeShortName"] = routeShortName
+        first["tripHeadsign"] = tripHeadsign
         arrivals[0] = first
         entry["arrivalsAndDepartures"] = arrivals
         dataSection["entry"] = entry
@@ -96,7 +95,6 @@ final class WidgetNextBusControlTests: OBATestCase {
             bookmarks: [fav],
             regionIdentifier: nil,
             arrivalsForBookmark: { _ in [] },
-            formatters: Self.formatters,
             now: now,
             emptyTitle: "Next Departure",
             emptySubtitle: "Add a bookmark",
@@ -106,20 +104,18 @@ final class WidgetNextBusControlTests: OBATestCase {
         #expect(state.bookmarkID == nil)
         #expect(state.title == "Next Departure")
         #expect(state.subtitle == "Add a bookmark")
-        #expect(state.countdownText == nil)
     }
 
-    @Test func `Resolves next upcoming departure countdown from cached arrivals`() throws {
+    @Test func `Resolves bookmark and next upcoming route without relative countdown`() throws {
         let fav = try makeStopBookmark(name: "15th & Galer", isFavorite: true)
-        let pastArrival = try makeArrival(minutesFromNow: -3, routeShortName: "10")
-        let soonArrival = try makeArrival(minutesFromNow: 6, routeShortName: "49")
-        let laterArrival = try makeArrival(minutesFromNow: 18, routeShortName: "49")
+        let pastArrival = try makeArrival(minutesFromNow: -3, routeShortName: "10", tripHeadsign: "Capitol Hill")
+        let soonArrival = try makeArrival(minutesFromNow: 6, routeShortName: "49", tripHeadsign: "Downtown")
+        let laterArrival = try makeArrival(minutesFromNow: 18, routeShortName: "49", tripHeadsign: "Downtown")
 
         let state = NextBusControlResolver.resolve(
             bookmarks: [fav],
             regionIdentifier: regionID,
             arrivalsForBookmark: { _ in [laterArrival, pastArrival, soonArrival] },
-            formatters: Self.formatters,
             now: now,
             emptyTitle: "Next Departure",
             emptySubtitle: "Add a bookmark",
@@ -127,18 +123,19 @@ final class WidgetNextBusControlTests: OBATestCase {
         )
 
         #expect(state.bookmarkID == fav.id)
-        #expect(state.title == "49 · 6m")
-        #expect(state.subtitle == "15th & Galer")
-        #expect(state.countdownText == "6m")
+        #expect(state.title == "15th & Galer")
+        #expect(state.subtitle == "49 · Downtown")
     }
 
     @Test func `Falls back to scheduled departure and then no-departures subtitle`() throws {
         let fav = try makeStopBookmark(name: "15th & Galer", isFavorite: true)
+        let routeData = Data("{\"id\":\"1_49\",\"shortName\":\"49\",\"agencyId\":\"1\",\"type\":3}".utf8)
+        let route = try JSONDecoder().decode(Route.self, from: routeData)
         let scheduled = ScheduledDeparture(
             tripID: "trip_1",
             routeID: "1_49",
             tripHeadsign: "Downtown",
-            route: nil,
+            route: route,
             date: now.addingTimeInterval(9 * 60)
         )
 
@@ -147,20 +144,19 @@ final class WidgetNextBusControlTests: OBATestCase {
             regionIdentifier: regionID,
             arrivalsForBookmark: { _ in [] },
             scheduledForBookmark: { _ in [scheduled] },
-            formatters: Self.formatters,
             now: now,
             emptyTitle: "Next Departure",
             emptySubtitle: "Add a bookmark",
             noDeparturesSubtitle: "No upcoming departures"
         )
         #expect(scheduledState.bookmarkID == fav.id)
-        #expect(scheduledState.countdownText == "9m")
+        #expect(scheduledState.title == "15th & Galer")
+        #expect(scheduledState.subtitle == "49 · Downtown")
 
         let emptyArrivalsState = NextBusControlResolver.resolve(
             bookmarks: [fav],
             regionIdentifier: regionID,
             arrivalsForBookmark: { _ in [] },
-            formatters: Self.formatters,
             now: now,
             emptyTitle: "Next Departure",
             emptySubtitle: "Add a bookmark",
@@ -169,7 +165,6 @@ final class WidgetNextBusControlTests: OBATestCase {
         #expect(emptyArrivalsState.bookmarkID == fav.id)
         #expect(emptyArrivalsState.title == "15th & Galer")
         #expect(emptyArrivalsState.subtitle == "No upcoming departures")
-        #expect(emptyArrivalsState.countdownText == nil)
     }
 
     // MARK: - Template Rendering
@@ -177,9 +172,8 @@ final class WidgetNextBusControlTests: OBATestCase {
     @Test func `Control template renders distinct non-empty outputs across states`() throws {
         let active = NextBusControlState(
             bookmarkID: UUID(),
-            title: "49 · 6m",
-            subtitle: "15th & Galer",
-            countdownText: "6m"
+            title: "15th & Galer",
+            subtitle: "49 · Downtown"
         )
         let empty = NextBusControlState(
             bookmarkID: nil,

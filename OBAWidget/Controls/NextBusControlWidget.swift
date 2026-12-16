@@ -13,7 +13,7 @@ import SwiftUI
 import WidgetKit
 
 /// An iOS 18 Control Center, Lock Screen, and Action button control showing the
-/// next departure countdown for the rider's primary bookmark and opening its stop on tap.
+/// rider's primary bookmark and next route, opening its stop with live times on tap.
 struct NextBusControlWidget: ControlWidget {
     static let kind = WidgetKinds.nextBusControl
 
@@ -30,19 +30,17 @@ struct NextBusControlWidget: ControlWidget {
             .tint(.accentColor)
         }
         .displayName(LocalizedStringResource("next_bus_control.display_name", defaultValue: "Next Departure", table: "AppIntents", bundle: #bundle))
-        .description(LocalizedStringResource("next_bus_control.description", defaultValue: "See the next departure countdown and open its stop.", table: "AppIntents", bundle: #bundle))
+        .description(LocalizedStringResource("next_bus_control.description", defaultValue: "See your next bookmarked route and open its stop.", table: "AppIntents", bundle: #bundle))
     }
 }
 
 struct NextBusControlValueProvider: ControlValueProvider {
     var previewValue: NextBusControlState {
         let state = BookmarkControlStore.storedState()
-        let dataProvider = WidgetDataProvider.shared
         return NextBusControlResolver.resolve(
             bookmarks: state.bookmarks,
             regionIdentifier: state.region?.regionIdentifier,
             arrivalsForBookmark: { _ in [] },
-            formatters: dataProvider.formatters,
             now: Date(),
             emptyTitle: WidgetStrings.controlNextBusEmptyTitle,
             emptySubtitle: WidgetStrings.controlNextBusEmptySubtitle,
@@ -101,7 +99,6 @@ struct NextBusControlValueProvider: ControlValueProvider {
             regionIdentifier: regionIdentifier,
             arrivalsForBookmark: arrivalsForBookmark,
             scheduledForBookmark: scheduledForBookmark,
-            formatters: WidgetDataProvider.shared.formatters,
             now: now,
             emptyTitle: WidgetStrings.controlNextBusEmptyTitle,
             emptySubtitle: WidgetStrings.controlNextBusEmptySubtitle,

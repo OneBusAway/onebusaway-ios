@@ -37,7 +37,6 @@ EXPECTED = {
         "PreviousBookmarkPageIntent",
         "SelectBookmarkControlIntent",
         "OpenBookmarkControlIntent",
-        "RefreshNextBusControlIntent",
         "EndLiveActivityIntent",
         "RefreshLiveActivityIntent",
     },

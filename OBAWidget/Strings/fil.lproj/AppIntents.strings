@@ -53,7 +53,4 @@
 "next_bus_control.display_name" = "Susunod na Pag-alis";
 
 /* App Intents: description of the Next Departure control in the Control Center gallery. */
-"next_bus_control.description" = "Tingnan ang countdown ng susunod na pag-alis at buksan ang hintuan.";
-
-/* App Intents: name of the action that reloads the Next Departure control. */
-"refresh_next_bus_control_intent.title" = "I-refresh ang Susunod na Pag-alis";
+"next_bus_control.description" = "Tingnan ang susunod na naka-bookmark na ruta at buksan ang hintuan.";

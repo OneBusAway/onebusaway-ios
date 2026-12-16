@@ -53,7 +53,4 @@
 "next_bus_control.display_name" = "Next Departure";
 
 /* App Intents: description of the Next Departure control in the Control Center gallery. */
-"next_bus_control.description" = "See the next departure countdown and open its stop.";
-
-/* App Intents: name of the action that reloads the Next Departure control. */
-"refresh_next_bus_control_intent.title" = "Refresh Next Departure";
+"next_bus_control.description" = "See your next bookmarked route and open its stop.";

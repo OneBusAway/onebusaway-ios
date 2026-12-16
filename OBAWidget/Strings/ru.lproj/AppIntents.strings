@@ -53,7 +53,4 @@
 "next_bus_control.display_name" = "Следующее отправление";
 
 /* App Intents: description of the Next Departure control in the Control Center gallery. */
-"next_bus_control.description" = "Показывает обратный отсчёт до ближайшего отправления и открывает остановку.";
-
-/* App Intents: name of the action that reloads the Next Departure control. */
-"refresh_next_bus_control_intent.title" = "Обновить следующее отправление";
+"next_bus_control.description" = "Показывает следующий сохранённый маршрут и открывает остановку.";
