@@ -978,6 +978,9 @@
 /* Title of the notification shown when the rider nears the stop they set a destination alert on. */
 "proximity_alert.notification.title" = "即将到达您的站点";
 
+/* Shown when the rider taps a recent alarm that belongs to a transit region other than the currently selected one. */
+"recent_stops.alarm_in_other_region" = "此闹钟位于与您当前使用的地区不同的地区，因此无法打开。";
+
 /* A button below the list of recent stops that deletes all of them, after asking. */
 "recent_stops.clear_all" = "清除最近浏览过的车站";
 

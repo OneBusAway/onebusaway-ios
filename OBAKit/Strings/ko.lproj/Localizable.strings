@@ -978,6 +978,9 @@
 /* Title of the notification shown when the rider nears the stop they set a destination alert on. */
 "proximity_alert.notification.title" = "정류장에 접근 중";
 
+/* Shown when the rider taps a recent alarm that belongs to a transit region other than the currently selected one. */
+"recent_stops.alarm_in_other_region" = "이 미리 알림은 현재 사용 중인 지역과 다른 지역에 있어 열 수 없습니다.";
+
 /* A button below the list of recent stops that deletes all of them, after asking. */
 "recent_stops.clear_all" = "최근 정류장 지우기";
 

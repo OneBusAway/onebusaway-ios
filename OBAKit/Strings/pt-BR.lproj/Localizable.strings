@@ -978,6 +978,9 @@
 /* Title of the notification shown when the rider nears the stop they set a destination alert on. */
 "proximity_alert.notification.title" = "Aproximando-se do seu ponto";
 
+/* Shown when the rider taps a recent alarm that belongs to a transit region other than the currently selected one. */
+"recent_stops.alarm_in_other_region" = "Este lembrete fica em uma região diferente da que você está usando, por isso não pode ser aberto.";
+
 /* A button below the list of recent stops that deletes all of them, after asking. */
 "recent_stops.clear_all" = "Limpar Paradas Recentes";
 

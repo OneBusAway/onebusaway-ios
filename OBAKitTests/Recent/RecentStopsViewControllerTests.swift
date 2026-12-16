@@ -279,6 +279,7 @@ final class RecentStopsViewControllerTests: OBATestCase {
         countingLoader.mock(data: Fixtures.loadData(file: "arrival-and-departure-for-stop-1_11420.json")) { request in
             request.url?.path.contains("/api/where/arrival-and-departure-for-stop/") ?? false
         }
+        Fixtures.stubAllAgencyAlerts(dataLoader: countingLoader)
         let localApp = buildApplication(queue: queue, dataLoader: countingLoader)
         let analytics = try #require(localApp.analytics as? AnalyticsMock)
 
@@ -308,6 +309,12 @@ final class RecentStopsViewControllerTests: OBATestCase {
             comment: "Shown when the rider taps a recent alarm that belongs to a transit region other than the currently selected one."
         )
         #expect(reportedError.errorDescription == expectedMessage)
+        let bundleResolved = OBAKit.OBALoc(
+            "recent_stops.alarm_in_other_region",
+            value: "__MISSING_LOCALIZATION__",
+            comment: "Verifies the localization key exists in OBAKit Localizable.strings."
+        )
+        #expect(bundleResolved == expectedMessage)
     }
 
     @Test func testShowDeepLinkCancelsCleanlyWithoutReportingError() async throws {
@@ -316,6 +323,7 @@ final class RecentStopsViewControllerTests: OBATestCase {
         gatedLoader.mock(data: Fixtures.loadData(file: "arrival-and-departure-for-stop-1_11420.json")) { request in
             request.url?.path.contains("/api/where/arrival-and-departure-for-stop/") ?? false
         }
+        Fixtures.stubAllAgencyAlerts(dataLoader: gatedLoader)
         let localApp = buildApplication(queue: queue, dataLoader: gatedLoader)
         let analytics = try #require(localApp.analytics as? AnalyticsMock)
 
@@ -352,6 +360,8 @@ final class RecentStopsViewControllerTests: OBATestCase {
         gatedLoader.mock(data: Fixtures.loadData(file: "arrival-and-departure-for-stop-1_11420.json")) { request in
             request.url?.path.contains("/api/where/arrival-and-departure-for-stop/") ?? false
         }
+        stubAgenciesWithCoverage(dataLoader: gatedLoader, baseURL: Fixtures.tampaRegion.OBABaseURL)
+        Fixtures.stubAllAgencyAlerts(dataLoader: gatedLoader)
         let localApp = buildApplication(queue: queue, dataLoader: gatedLoader)
 
         let controller = RecentStopsViewController(application: localApp)
@@ -387,6 +397,7 @@ final class RecentStopsViewControllerTests: OBATestCase {
         gatedLoader.mock(data: Fixtures.loadData(file: "arrival-and-departure-for-stop-1_11420.json")) { request in
             request.url?.path.contains("/api/where/arrival-and-departure-for-stop/") ?? false
         }
+        Fixtures.stubAllAgencyAlerts(dataLoader: gatedLoader)
         let localApp = buildApplication(queue: queue, dataLoader: gatedLoader)
         let analytics = try #require(localApp.analytics as? AnalyticsMock)
 
