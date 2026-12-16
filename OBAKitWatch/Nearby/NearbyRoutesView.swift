@@ -13,6 +13,7 @@ import OBAKitCore
 
 struct NearbyRoutesView: View {
     let model: NearbyRoutesModel
+    var onSelectRegion: () -> Void = {}
     @Environment(WatchAppHost.self) private var host: WatchAppHost?
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
@@ -70,7 +71,9 @@ struct NearbyRoutesView: View {
         case .noRegion:
             MessageView(
                 text: OBALoc("nearby.no_region", value: "No transit region here.", comment: "The fix is outside every supported region"),
-                systemImage: "map"
+                systemImage: "map",
+                actionTitle: OBALoc("region.picker.select_button", value: "Select Region", comment: "Button title opening the manual region picker"),
+                action: onSelectRegion
             )
         case .failed(let message):
             MessageView(
