@@ -103,6 +103,12 @@ public class MapRegionManager: NSObject,
 
     private var regionChangeRequestTimer: Timer?
 
+    /// In-flight stop fetch started by `requestDataForMapRegion(_:)`.
+    private var uiKitStopsRequestTask: Task<Void, Never>?
+
+    /// Monotonic token used to discard stale or cancelled `requestStops(in:)` results.
+    private var stopsRequestGeneration: UInt64 = 0
+
     /// Debounced request task for SwiftUI hosts driving `scheduleStopsRequest(in:)`.
     private var pendingStopsRequestTask: Task<Void, Never>?
 
@@ -311,7 +317,7 @@ public class MapRegionManager: NSObject,
         application.locationService.removeDelegate(self)
         application.regionsService.removeDelegate(self)
         application.alertsStore.removeDelegate(self)
-        regionChangeRequestTimer?.invalidate()
+        cancelUIKitStopsRequest()
         pendingStopsRequestTask?.cancel()
         routeSearchTask?.cancel()
 
@@ -933,6 +939,9 @@ public class MapRegionManager: NSObject,
         didSet {
             routeSearchTask?.cancel()
             routeSearchTask = nil
+            if searchResponseOverridesStopLoading() {
+                cancelUIKitStopsRequest()
+            }
 
             guard let searchResponse = searchResponse else {
                 return
@@ -1179,12 +1188,14 @@ public class MapRegionManager: NSObject,
         refreshBookmarkAnnotationLabels()
 
         if searchResponseOverridesStopLoading() {
+            cancelUIKitStopsRequest()
             return
         }
 
         // The zoom gate applies regardless of the layer toggle: `getStops` with a
         // region-scale bounding box is exactly what the 40,000-height gate prevents.
         guard mapView.visibleMapRect.height <= MapRegionManager.requiredHeightToShowStops else {
+            cancelUIKitStopsRequest()
             mapView.removeAnnotations(type: Stop.self)
             notifyMapLayersStopMarkersChanged()
             return
@@ -1660,16 +1671,22 @@ extension MapRegionManager {
     /// Applies the same fudge factor, cache-save, and cache-fallback behavior as
     /// the UIKit region-change path.
     func requestStops(in region: MKCoordinateRegion) async {
+        guard !Task.isCancelled else { return }
+        stopsRequestGeneration &+= 1
+        let generation = stopsRequestGeneration
         let mapRegion = fudgedRegion(for: region, factor: preferredLoadDataRegionFudgeFactor)
 
         do {
             guard let stops = try await fetchStops(in: region) else { return }
+            guard !Task.isCancelled, generation == stopsRequestGeneration else { return }
 
             await MainActor.run {
+                guard !Task.isCancelled, self.stopsRequestGeneration == generation else { return }
                 // Some UI code is dependent on this being changed on Main.
                 self.setStops(stops)
             }
 
+            guard !Task.isCancelled, generation == stopsRequestGeneration else { return }
             // Published before caching, so the pins aren't waiting on a SQLite write.
             await saveStopsToCache(stops)
         } catch {
@@ -1679,15 +1696,16 @@ extension MapRegionManager {
             // `scheduleStopsRequest` and check both rather than a typed catch.
             // Otherwise panning quickly across uncached area pops an error
             // bulletin for a request the user themselves superseded.
-            if Task.isCancelled || error.isCancellation { return }
+            if Task.isCancelled || error.isCancellation || generation != stopsRequestGeneration { return }
 
             Logger.error("API stop request failed, attempting cache fallback: \(error)")
 
             // On API failure, try serving from cache before showing error.
             let cachedStops = await cachedStops(in: mapRegion)
-            if Task.isCancelled { return }
+            if Task.isCancelled || generation != stopsRequestGeneration { return }
             if !cachedStops.isEmpty {
                 await MainActor.run {
+                    guard !Task.isCancelled, self.stopsRequestGeneration == generation else { return }
                     self.setStops(cachedStops)
                 }
                 return
@@ -1818,9 +1836,20 @@ extension MapRegionManager {
     }
 
     @objc func requestDataForMapRegion(_ timer: Timer) {
-        Task(priority: .utility) {
-            await requestDataForMapRegion()
+        cancelUIKitStopsRequest()
+        let generation = stopsRequestGeneration
+        uiKitStopsRequestTask = Task(priority: .utility) { [weak self] in
+            guard let self, !Task.isCancelled, self.stopsRequestGeneration == generation else { return }
+            await self.requestDataForMapRegion()
         }
+    }
+
+    private func cancelUIKitStopsRequest() {
+        stopsRequestGeneration &+= 1
+        regionChangeRequestTimer?.invalidate()
+        regionChangeRequestTimer = nil
+        uiKitStopsRequestTask?.cancel()
+        uiKitStopsRequestTask = nil
     }
 
     /// Debounced, fire-and-forget entrypoint for SwiftUI hosts. Coalesces rapid
