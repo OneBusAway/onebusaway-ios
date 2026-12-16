@@ -107,6 +107,44 @@ final class WatchBookmarkOfflineTests: OBATestCase {
         #expect(eval.departures.isEmpty)
     }
 
+    @Test func `switching regions while offline does not show the old region's last live time`() throws {
+        let liveNow = Date(timeIntervalSince1970: 1_700_000_000)
+        let savedAt = liveNow.addingTimeInterval(-3_600)
+        let offlineNow = liveNow.addingTimeInterval(60)
+        let oldRegionArrival = try makeArrival(minutesFromNow: 10, now: liveNow)
+        let savedArrival = try makeArrival(minutesFromNow: 15, now: offlineNow)
+        let newRegionBookmarkID = UUID()
+
+        let liveBatch = WatchBookmarkDeparturesBatch(
+            departures: [UUID(): WatchBookmarkDeparture(arrival: oldRegionArrival)],
+            totalStopCount: 1,
+            failedStopCount: 0,
+            offlineStopCount: 0
+        )
+        let savedBatch = WatchBookmarkDeparturesBatch(
+            departures: [newRegionBookmarkID: WatchBookmarkDeparture(arrival: savedArrival, savedAt: savedAt)],
+            totalStopCount: 1,
+            failedStopCount: 1,
+            offlineStopCount: 1,
+            offlineBookmarkIDs: [newRegionBookmarkID]
+        )
+
+        var tracker = WatchBookmarkOfflineStateTracker()
+        tracker.setRegion(1)
+        _ = tracker.evaluate(batch: liveBatch, now: liveNow)
+
+        // Same region: the last live time still applies.
+        var sameRegion = tracker
+        sameRegion.setRegion(1)
+        #expect(sameRegion.evaluate(batch: savedBatch, now: offlineNow).status == .loaded(stale: true, updatedAt: liveNow))
+
+        // New region: only its own saved time applies.
+        tracker.setRegion(2)
+        let eval = tracker.evaluate(batch: savedBatch, now: offlineNow)
+        #expect(eval.status == .loaded(stale: true, updatedAt: savedAt))
+        #expect(Set(eval.departures.keys) == [newRegionBookmarkID])
+    }
+
     @Test func `batch loader reports offline stop count when network fails`() async {
         let loader = MockDataLoader(testName: name)
         loader.mock(response: MockDataResponse(
