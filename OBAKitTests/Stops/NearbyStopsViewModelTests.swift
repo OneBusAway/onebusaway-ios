@@ -9,6 +9,7 @@
 
 import Combine
 import CoreLocation
+import Foundation
 import Testing
 @testable import OBAKit
 @testable import OBAKitCore
@@ -203,11 +204,23 @@ final class NearbyStopsViewModelTests: OBATestCase {
         #expect(!viewModel.isLoading)
     }
 
+    private func makeRESTService(dataLoader: any URLDataLoader) -> RESTAPIService {
+        let config = APIServiceConfiguration(
+            baseURL: baseURL,
+            apiKey: apiKey,
+            uuid: uuid,
+            appVersion: appVersion,
+            regionIdentifier: pugetSoundRegionIdentifier,
+            surveyBaseURL: surveyBaseURL
+        )
+        return RESTAPIService(config, dataLoader: dataLoader, onDemandSupport: OnDemandSupport(), retryPolicy: .disabled)
+    }
+
     @Test @MainActor
     func `Cancelling loadStops discards fetched stops and suppresses error`() async {
         let gate = GatedDataLoader(makeDataLoader(stubStops: true), holdsAfterResponse: true)
         defer { gate.releaseRequest() }
-        let viewModel = NearbyStopsViewModel(coordinate: coordinate, apiService: buildRESTService(dataLoader: gate))
+        let viewModel = NearbyStopsViewModel(coordinate: coordinate, apiService: makeRESTService(dataLoader: gate))
 
         let task = Task { await viewModel.loadStops() }
         await gate.waitForRequest()
@@ -226,7 +239,7 @@ final class NearbyStopsViewModelTests: OBATestCase {
     func `Cancelling loadStops during failure suppresses operationError and resets isLoading`() async {
         let gate = GatedDataLoader(makeErrorLoader(), holdsAfterResponse: true)
         defer { gate.releaseRequest() }
-        let viewModel = NearbyStopsViewModel(coordinate: coordinate, apiService: buildRESTService(dataLoader: gate))
+        let viewModel = NearbyStopsViewModel(coordinate: coordinate, apiService: makeRESTService(dataLoader: gate))
 
         let task = Task { await viewModel.loadStops() }
         await gate.waitForRequest()
@@ -248,6 +261,10 @@ final class NearbyStopsViewModelTests: OBATestCase {
             request.url?.path.contains("stops-for-location") ?? false
         }, holdsAfterResponse: true)
         defer { gate.releaseRequest() }
+
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        defer { queue.cancelAllOperations() }
 
         let application = buildApplication(queue: queue, dataLoader: mockLoader, transport: gate)
         let analytics = try #require(application.analytics as? AnalyticsMock)

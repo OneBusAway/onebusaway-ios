@@ -51,14 +51,6 @@ class NearbyStopsViewController: UIViewController,
         loadTask?.cancel()
     }
 
-    public override func viewWillDisappear(_ animated: Bool) {
-        super.viewWillDisappear(animated)
-        if isBeingDismissed || isMovingFromParent || navigationController?.isBeingDismissed == true {
-            loadTask?.cancel()
-            loadTask = nil
-        }
-    }
-
     public override func viewDidLoad() {
         super.viewDidLoad()
 
