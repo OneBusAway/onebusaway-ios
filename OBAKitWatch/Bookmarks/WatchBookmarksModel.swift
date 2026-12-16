@@ -99,6 +99,13 @@ public final class WatchBookmarksModel {
         }
     }
 
+    /// Starts a bookmark reload and awaits its completion so `.refreshable`
+    /// keeps the indicator visible until sections update.
+    public func refreshAndWait() async {
+        refresh()
+        await refreshTask?.value
+    }
+
     private func loadBookmarks(from host: WatchAppHost) async {
         let allBookmarks = host.bookmarkStore.bookmarks
         guard !allBookmarks.isEmpty else {
