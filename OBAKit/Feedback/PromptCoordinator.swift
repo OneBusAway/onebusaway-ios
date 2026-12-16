@@ -39,30 +39,26 @@ final class PromptCoordinator {
 
     private var shownThisSession: Set<PromptKind> = []
 
-    /// Records the exact engagement-date write made by a `noteShown(_:)` call —
-    /// the value it wrote (`writtenDate`) and what it overwrote
-    /// (`previousDate`) — so a matching `noteNotShown(_:)` can restore it.
-    /// Without this, gating a prompt (marking it shown to claim the session
-    /// slot) and then not actually presenting it would leave the 14-day
-    /// engagement cooldown running against a prompt the rider never saw.
-    ///
-    /// `noteNotShown(_:)` only restores when the persisted date still equals
-    /// `writtenDate` — i.e. only ever undoes its own write. A genuine
-    /// `noteSurveyEngaged()` call in between advances the persisted date past
-    /// `writtenDate`, so the later `noteNotShown` correctly declines to
-    /// restore (and would otherwise erase a real engagement).
-    private struct PendingEngagementUndo {
-        let previousDate: Date?
+    /// Records an engagement-date write made by a `noteShown(_:)` call so a
+    /// matching `noteNotShown(_:)` can roll it back. Without this, gating a
+    /// prompt (marking it shown to claim the session slot) and then not
+    /// actually presenting it would leave the 14-day engagement cooldown
+    /// running against a prompt the rider never saw.
+    private struct PendingEngagementWrite {
+        let kind: PromptKind
         let writtenDate: Date
     }
 
-    /// Keyed by kind, not a single slot: two kinds can be mid-flight at once
-    /// (a survey card gated but unpresented while a donation modal finishes
-    /// presenting), and with one slot the second `noteShown` would silently
-    /// evict the first one's undo record. Its `noteNotShown` would then find
-    /// nothing to restore and leave the cooldown running for 14 days against a
-    /// prompt the rider never saw.
-    private var pendingEngagementUndo: [PromptKind: PendingEngagementUndo] = [:]
+    /// The persisted `lastEngagementDate` from before the first entry in
+    /// `pendingEngagementWrites`. Restored only when every pending write has
+    /// been rolled back and nothing else has overwritten the key since.
+    private var baselineEngagementDate: Date?
+
+    /// Ordered pending writes from `noteShown(_:)` calls in the current
+    /// session. Tracking them in order with a single baseline handles both
+    /// LIFO and FIFO multi-kind rollbacks and same-timestamp writes without
+    /// leaving a ghost cooldown or erasing another active kind's cooldown.
+    private var pendingEngagementWrites: [PendingEngagementWrite] = []
 
     /// Set when a stop load fails. A rider who just watched the app fail is not
     /// a rider to ask for five stars.
@@ -129,9 +125,15 @@ final class PromptCoordinator {
         // A review prompt is not a donation/survey engagement; recording it as
         // one would start the very cooldown that gates the review prompt.
         if kind != .review {
-            let previousEngagementDate = userDefaults.object(forKey: Keys.lastEngagementDate) as? Date
+            let currentDate = userDefaults.object(forKey: Keys.lastEngagementDate) as? Date
+            if pendingEngagementWrites.isEmpty || currentDate != pendingEngagementWrites.last?.writtenDate {
+                pendingEngagementWrites.removeAll()
+                baselineEngagementDate = currentDate
+            }
+
             let writtenDate = now()
-            pendingEngagementUndo[kind] = PendingEngagementUndo(previousDate: previousEngagementDate, writtenDate: writtenDate)
+            pendingEngagementWrites.removeAll { $0.kind == kind }
+            pendingEngagementWrites.append(PendingEngagementWrite(kind: kind, writtenDate: writtenDate))
             userDefaults.set(writtenDate, forKey: Keys.lastEngagementDate)
         }
     }
@@ -143,25 +145,36 @@ final class PromptCoordinator {
     /// Also undoes the engagement-cooldown write from the matching
     /// `noteShown(_:)`, if any — a gated-but-unpresented prompt is not an
     /// engagement and must not block the review prompt for 14 days. Only
-    /// restores when the persisted date still matches what that `noteShown(_:)`
-    /// wrote, so a genuine `noteSurveyEngaged()` in between is never clobbered.
+    /// rewrites when the persisted date still matches the latest pending
+    /// `noteShown(_:)` write, so a genuine `noteSurveyEngaged()` or external
+    /// write in between is never clobbered.
     func noteNotShown(_ kind: PromptKind) {
         shownThisSession.remove(kind)
 
-        if let pending = pendingEngagementUndo.removeValue(forKey: kind) {
-            let currentDate = userDefaults.object(forKey: Keys.lastEngagementDate) as? Date
-            if currentDate == pending.writtenDate {
-                if let previousDate = pending.previousDate {
-                    userDefaults.set(previousDate, forKey: Keys.lastEngagementDate)
-                } else {
-                    userDefaults.removeObject(forKey: Keys.lastEngagementDate)
-                }
+        let previousLatestDate = pendingEngagementWrites.last?.writtenDate
+        guard let index = pendingEngagementWrites.firstIndex(where: { $0.kind == kind }) else { return }
+        pendingEngagementWrites.remove(at: index)
+
+        let currentDate = userDefaults.object(forKey: Keys.lastEngagementDate) as? Date
+        if currentDate == previousLatestDate {
+            if let remainingDate = pendingEngagementWrites.last?.writtenDate {
+                userDefaults.set(remainingDate, forKey: Keys.lastEngagementDate)
+            } else if let baselineEngagementDate {
+                userDefaults.set(baselineEngagementDate, forKey: Keys.lastEngagementDate)
+            } else {
+                userDefaults.removeObject(forKey: Keys.lastEngagementDate)
             }
+        }
+
+        if pendingEngagementWrites.isEmpty {
+            baselineEngagementDate = nil
         }
     }
 
     /// The rider answered or dismissed a survey card.
     func noteSurveyEngaged() {
+        pendingEngagementWrites.removeAll()
+        baselineEngagementDate = nil
         userDefaults.set(now(), forKey: Keys.lastEngagementDate)
     }
 
@@ -169,7 +182,8 @@ final class PromptCoordinator {
     func beginNewSession() {
         shownThisSession.removeAll()
         sawErrorThisSession = false
-        pendingEngagementUndo.removeAll()
+        pendingEngagementWrites.removeAll()
+        baselineEngagementDate = nil
     }
 
     /// Clears persisted cooldown state. Called by the debug reset so a QA
