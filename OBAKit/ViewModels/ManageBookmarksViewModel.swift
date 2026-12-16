@@ -54,17 +54,42 @@ final class ManageBookmarksViewModel {
         }
     }
 
+    static let maxBookmarkNameLength = 100
+
     @ObservationIgnored private let application: Application
 
     /// The headers' title for bookmarks that aren't in a group.
     @ObservationIgnored private let ungroupedTitle: String
 
+    @ObservationIgnored private let nameSaveDebounceInterval: Duration
+    @ObservationIgnored private let clock: any Clock<Duration>
+    @ObservationIgnored private var pendingNameSaveTasks: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var pendingNameValues: [UUID: String] = [:]
+
     private(set) var rows: [Row] = []
 
-    init(application: Application, ungroupedTitle: String = BookmarksViewModel.ungroupedSectionTitle) {
+    init(
+        application: Application,
+        ungroupedTitle: String = BookmarksViewModel.ungroupedSectionTitle,
+        nameSaveDebounceInterval: Duration = .milliseconds(350),
+        clock: any Clock<Duration> = ContinuousClock()
+    ) {
         self.application = application
         self.ungroupedTitle = ungroupedTitle
+        self.nameSaveDebounceInterval = nameSaveDebounceInterval
+        self.clock = clock
         reloadRows()
+    }
+
+    isolated deinit {
+        for task in pendingNameSaveTasks.values {
+            task.cancel()
+        }
+    }
+
+    static func clampedBookmarkName(_ name: String) -> String {
+        guard name.count > maxBookmarkNameLength else { return name }
+        return String(name.prefix(maxBookmarkNameLength))
     }
 
     // MARK: - Rows
@@ -100,12 +125,21 @@ final class ManageBookmarksViewModel {
     /// destination group is the nearest header above where it lands (the first
     /// group, if it lands above every header).
     func moveRows(from source: IndexSet, to destination: Int) {
+        flushPendingNameChanges()
         guard
             source.count == 1,
             let sourceIndex = source.first,
+            rows.indices.contains(sourceIndex),
             case .bookmark(let moving) = rows[sourceIndex],
             let bookmark = findBookmark(id: moving.id)
         else { return }
+
+        // SwiftUI supplies a legal `0...count` destination for current rows,
+        // but a callback rendered against a shorter/older list can be stale.
+        guard (0...rows.count).contains(destination) else {
+            Logger.warn("moveRows: ignoring out-of-bounds destination \(destination) for \(rows.count) rows")
+            return
+        }
 
         var reordered = rows
         reordered.move(fromOffsets: source, toOffset: destination)
@@ -133,6 +167,13 @@ final class ManageBookmarksViewModel {
     /// Deletes the bookmarks at `offsets`; header rows are skipped.
     func deleteRows(at offsets: IndexSet) {
         for index in offsets {
+            // Offsets can arrive against an older/shorter rendered list.
+            // Skip invalid slots instead of trapping; in-range header rows
+            // are skipped by the pattern match below.
+            guard rows.indices.contains(index) else {
+                Logger.warn("deleteRows: skipping out-of-bounds offset \(index) for \(rows.count) rows")
+                continue
+            }
             guard case .bookmark(let row) = rows[index], let bookmark = findBookmark(id: row.id) else { continue }
             deleteBookmark(bookmark)
         }
@@ -142,8 +183,11 @@ final class ManageBookmarksViewModel {
     /// Restores the transit-derived name of every bookmark whose field was left
     /// blank. Call when the rider leaves the screen.
     func restoreEmptyBookmarkNames() {
+        flushPendingNameChanges()
         for row in rows {
             guard case .bookmark(let editable) = row, editable.name.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+            pendingNameSaveTasks.removeValue(forKey: editable.id)?.cancel()
+            pendingNameValues.removeValue(forKey: editable.id)
             guard let bookmark = findBookmark(id: editable.id) else {
                 Logger.warn("restoreEmptyBookmarkNames: bookmark \(editable.id) not found in data store; skipping name restore")
                 continue
@@ -178,6 +222,8 @@ final class ManageBookmarksViewModel {
     }
 
     func deleteBookmark(_ bookmark: Bookmark) {
+        pendingNameSaveTasks.removeValue(forKey: bookmark.id)?.cancel()
+        pendingNameValues.removeValue(forKey: bookmark.id)
         if let routeID = bookmark.routeID {
             application.analytics?.reportEvent(
                 pageURL: "app://localhost/bookmarks",
@@ -188,19 +234,87 @@ final class ManageBookmarksViewModel {
         application.userDataStore.delete(bookmark: bookmark)
     }
 
+    /// Schedules a debounced persistence write for `newName` after clamping to
+    /// `maxBookmarkNameLength`. Blank names do not schedule a write; they are
+    /// restored to the transit-derived name on blur or screen exit.
+    func scheduleNameChange(bookmarkID: UUID, newName: String) {
+        pendingNameSaveTasks.removeValue(forKey: bookmarkID)?.cancel()
+        let clamped = Self.clampedBookmarkName(newName)
+
+        guard !clamped.trimmingCharacters(in: .whitespaces).isEmpty else {
+            pendingNameValues.removeValue(forKey: bookmarkID)
+            return
+        }
+
+        pendingNameValues[bookmarkID] = clamped
+        let interval = nameSaveDebounceInterval
+        let clock = self.clock
+        pendingNameSaveTasks[bookmarkID] = Task { @MainActor [weak self] in
+            try? await clock.sleep(for: interval)
+            guard !Task.isCancelled, let self else { return }
+            self.pendingNameSaveTasks.removeValue(forKey: bookmarkID)
+            let pendingName = self.pendingNameValues.removeValue(forKey: bookmarkID) ?? clamped
+            self.saveNameChange(bookmarkID: bookmarkID, newName: pendingName)
+        }
+    }
+
+    /// Commits a name edit immediately when the field loses focus or submits,
+    /// restoring the original transit name if the field was cleared.
+    func commitNameEdit(bookmarkID: UUID) {
+        pendingNameSaveTasks.removeValue(forKey: bookmarkID)?.cancel()
+        pendingNameValues.removeValue(forKey: bookmarkID)
+
+        guard let editable = rows.lazy.compactMap({ row -> EditableBookmark? in
+            guard case .bookmark(let bookmark) = row, bookmark.id == bookmarkID else { return nil }
+            return bookmark
+        }).first else { return }
+
+        let clamped = Self.clampedBookmarkName(editable.name)
+        if clamped != editable.name {
+            editable.name = clamped
+        }
+
+        if clamped.trimmingCharacters(in: .whitespaces).isEmpty {
+            guard let bookmark = findBookmark(id: bookmarkID) else {
+                Logger.warn("commitNameEdit: bookmark \(bookmarkID) not found in data store; skipping name restore")
+                return
+            }
+            restoreTransitName(for: bookmark)
+            editable.name = bookmark.name
+            return
+        }
+
+        saveNameChange(bookmarkID: bookmarkID, newName: clamped)
+    }
+
+    /// Flushes any pending debounced name edits to the persistent store immediately.
+    func flushPendingNameChanges() {
+        let pending = pendingNameValues
+        for task in pendingNameSaveTasks.values {
+            task.cancel()
+        }
+        pendingNameSaveTasks.removeAll()
+        pendingNameValues.removeAll()
+
+        for (bookmarkID, name) in pending {
+            saveNameChange(bookmarkID: bookmarkID, newName: name)
+        }
+    }
+
     /// Saves a non-empty, non-whitespace-only name change for the given bookmark.
     /// Empty or whitespace-only names are ignored here; they are restored via
-    /// `restoreTransitName(for:)` when the screen closes.
+    /// `restoreTransitName(for:)` when the field blurs or the screen closes.
     func saveNameChange(bookmarkID: UUID, newName: String) {
-        guard !newName.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        let clamped = Self.clampedBookmarkName(newName)
+        guard !clamped.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         guard let bookmark = application.userDataStore.findBookmark(id: bookmarkID) else {
             Logger.warn("saveNameChange: bookmark \(bookmarkID) not found in data store; dropping name edit")
             return
         }
 
-        guard bookmark.name != newName else { return }
+        guard bookmark.name != clamped else { return }
 
-        bookmark.name = newName
+        bookmark.name = clamped
         resaveInPlace(bookmark)
     }
 
@@ -209,13 +323,17 @@ final class ManageBookmarksViewModel {
     /// Returns the transit-derived name for `bookmark`:
     /// `"<routeShortName> - <tripHeadsign>"` for trip bookmarks,
     /// or the formatted stop title for stop bookmarks.
+    ///
+    /// A blank short name or headsign is left out, as in
+    /// `ArrivalDeparture.routeAndHeadsign`, so the name can't end in `" - "`.
     private func originalTransitName(for bookmark: Bookmark) -> String {
-        // `isTripBookmark` is defined as all three of `routeShortName`, `routeID`,
-        // and `tripHeadsign` being non-nil, so the unwraps here are sound.
         guard bookmark.isTripBookmark else {
             return Formatters.formattedTitle(stop: bookmark.stop)
         }
-        return "\(bookmark.routeShortName!) - \(bookmark.tripHeadsign!)"
+        let name = [String.nilifyBlankValue(bookmark.routeShortName), String.nilifyBlankValue(bookmark.tripHeadsign)]
+            .compactMap { $0 }
+            .joined(separator: " - ")
+        return name.isEmpty ? Formatters.formattedTitle(stop: bookmark.stop) : name
     }
 
     /// Resets `bookmark.name` to its transit-derived name and re-saves it to the store.

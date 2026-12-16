@@ -115,11 +115,14 @@ final class ErrorReportTests {
     /// A timeout that was classified before it got here must not report an
     /// HTTP 408 the server never sent (#1733).
     @Test func `Already-classified timeout reports the URL error, not a 408`() {
-        let timeout = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
+        let url = URL(string: "\(base)/stops-for-route/1_100275.json?key=SECRET")!
+        let timeout = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSURLErrorFailingURLErrorKey: url])
         let classified = ErrorClassifier.classify(timeout, regionName: "Puget Sound")
         let report = report(classified)
         #expect(report.cause == .serverUnavailable)
         #expect(report.errorCode == "NSURLErrorDomain -1001 (serverUnavailable)")
+        #expect(report.requestURL == URL(string: "\(base)/stops-for-route/1_100275.json"))
+        #expect(report.title == "Couldn't load the route map")
     }
 
     /// With no region name the classifier leaves a timeout as a network
@@ -199,6 +202,46 @@ final class ErrorReportTests {
 
         #expect(report(APIError.captivePortal).cause == .captivePortal)
         #expect(!report(APIError.requestFailure(response("stop/1.json", status: 500))).cause.isRiderActionable)
+    }
+
+    @Test func `TLS failures map to dedicated causes with actionable explanations`() {
+        let untrusted = report(NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateUntrusted))
+        #expect(untrusted.cause == .tlsUntrustedCertificate)
+        #expect(untrusted.cause.isRiderActionable)
+        #expect(untrusted.summary == "The security certificate isn't trusted.")
+        #expect(untrusted.explanation.contains("public Wi-Fi"))
+        #expect(untrusted.action == .details)
+
+        let expired = report(NSError(domain: NSURLErrorDomain, code: NSURLErrorServerCertificateHasBadDate))
+        #expect(expired.cause == .tlsExpiredCertificate)
+        #expect(expired.cause.isRiderActionable)
+        #expect(expired.summary == "Check your device's date and time.")
+        #expect(expired.explanation.contains("Settings"))
+        #expect(expired.action == .details)
+
+        let handshake = report(NSError(domain: NSURLErrorDomain, code: NSURLErrorSecureConnectionFailed))
+        #expect(handshake.cause == .tlsHandshakeFailed)
+        #expect(handshake.cause.isRiderActionable)
+        #expect(handshake.summary == "Can't establish a secure connection.")
+        #expect(handshake.explanation.contains("VPN"))
+        #expect(handshake.action == .details)
+
+        let clientRejected = report(NSError(domain: NSURLErrorDomain, code: NSURLErrorClientCertificateRejected))
+        #expect(clientRejected.cause == .tlsUntrustedCertificate)
+        #expect(clientRejected.cause.isRiderActionable)
+        #expect(clientRejected.summary == "The security certificate isn't trusted.")
+        #expect(clientRejected.explanation.contains("public Wi-Fi"))
+        #expect(clientRejected.action == .details)
+
+        let clientRequired = report(NSError(domain: NSURLErrorDomain, code: NSURLErrorClientCertificateRequired))
+        #expect(clientRequired.cause == .tlsUntrustedCertificate)
+        #expect(clientRequired.cause.isRiderActionable)
+        #expect(clientRequired.summary == "The security certificate isn't trusted.")
+        #expect(clientRequired.explanation.contains("public Wi-Fi"))
+        #expect(clientRequired.action == .details)
+
+        let direct = report(APIError.tlsError(reason: .handshakeFailed))
+        #expect(direct.cause == .tlsHandshakeFailed)
     }
 
     @Test func `Survey not configured is silent`() {

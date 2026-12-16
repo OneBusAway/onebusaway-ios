@@ -12,6 +12,7 @@ import Testing
 import UIKit
 @testable import App
 @testable import OBAKit
+@testable import OBAKitCore
 
 /// A scene saves the activity its walk of the view controller tree finds. A
 /// stop page in the map sheet is FloatingPanel content: a child view controller,
@@ -23,6 +24,7 @@ import UIKit
 final class SceneRestorationActivityTests: OBATestCase {
 
     private var queue: OperationQueue!
+    private var application: Application!
     private var stopActivityType: String!
 
     override init() async throws {
@@ -30,7 +32,7 @@ final class SceneRestorationActivityTests: OBATestCase {
         queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
 
-        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
         stopActivityType = try #require(application.userActivityBuilder).stopActivityType
     }
 
@@ -93,5 +95,81 @@ final class SceneRestorationActivityTests: OBATestCase {
         root.addChild(last)
 
         #expect(SceneDelegate.userActivity(for: root) === lastActivity)
+    }
+
+    // MARK: - Launch connection routing
+
+    private func makeStopActivity(stopID: String, regionID: Int = 1) -> NSUserActivity {
+        let activity = NSUserActivity(activityType: stopActivityType)
+        activity.userInfo = [
+            UserActivityBuilder.UserInfoKeys.stopID: stopID,
+            UserActivityBuilder.UserInfoKeys.regionID: regionID
+        ]
+        return activity
+    }
+
+    @Test func `Cold-launch URL deep link is not overwritten by stateRestorationActivity`() throws {
+        let scheme = try #require(Bundle.main.extensionURLScheme)
+        let regionID = pugetSoundRegionIdentifier
+        let deepLinkURL = URLSchemeRouter(scheme: scheme).encodeViewStop(stopID: "1_deep_link", regionID: regionID)
+        let restoredActivity = makeStopActivity(stopID: "1_restored", regionID: regionID)
+
+        SceneDelegate.handleLaunchConnection(
+            app: application,
+            urls: [deepLinkURL],
+            userActivities: [],
+            stateRestorationActivity: restoredActivity,
+            skipsStateRestoration: false
+        )
+
+        #expect(application.pendingStopID == "1_deep_link")
+        #expect(application.pendingStopRegionID == regionID)
+    }
+
+    @Test func `Cold-launch user activity is not overwritten by stateRestorationActivity`() {
+        let regionID = pugetSoundRegionIdentifier
+        let incomingActivity = makeStopActivity(stopID: "1_shortcut", regionID: regionID)
+        let restoredActivity = makeStopActivity(stopID: "1_restored", regionID: regionID)
+
+        SceneDelegate.handleLaunchConnection(
+            app: application,
+            urls: [],
+            userActivities: [incomingActivity],
+            stateRestorationActivity: restoredActivity,
+            skipsStateRestoration: false
+        )
+
+        #expect(application.pendingStopID == "1_shortcut")
+        #expect(application.pendingStopRegionID == regionID)
+    }
+
+    @Test func `Plain launch restores stateRestorationActivity when no launch URL or activity is passed`() {
+        let regionID = pugetSoundRegionIdentifier
+        let restoredActivity = makeStopActivity(stopID: "1_restored", regionID: regionID)
+
+        SceneDelegate.handleLaunchConnection(
+            app: application,
+            urls: [],
+            userActivities: [],
+            stateRestorationActivity: restoredActivity,
+            skipsStateRestoration: false
+        )
+
+        #expect(application.pendingStopID == "1_restored")
+        #expect(application.pendingStopRegionID == regionID)
+    }
+
+    @Test func `Launch skips stateRestorationActivity when skipsStateRestoration is true`() {
+        let restoredActivity = makeStopActivity(stopID: "1_restored", regionID: pugetSoundRegionIdentifier)
+
+        SceneDelegate.handleLaunchConnection(
+            app: application,
+            urls: [],
+            userActivities: [],
+            stateRestorationActivity: restoredActivity,
+            skipsStateRestoration: true
+        )
+
+        #expect(application.pendingStopID == nil)
     }
 }

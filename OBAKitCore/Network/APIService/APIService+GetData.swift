@@ -84,8 +84,13 @@ extension APIService {
         return (data, httpResponse)
     }
 
-    nonisolated func getData(for url: URL, cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy) async throws -> (Data, HTTPURLResponse) {
-        var request = URLRequest(url: url, cachePolicy: cachePolicy, timeoutInterval: 10.0)
+    nonisolated func getData(
+        for url: URL,
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
+        timeoutPolicy: RequestTimeoutPolicy = .interactive
+    ) async throws -> (Data, HTTPURLResponse) {
+        var request = URLRequest(url: url, cachePolicy: cachePolicy, timeoutInterval: timeoutPolicy.interval)
+        request.httpMethod = "GET"
         request.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
         // Force en-US locale to prevent server-side locale-dependent number parsing issues.
         // Some OBA servers use Accept-Language to set their parsing locale, causing 400 errors
@@ -95,18 +100,33 @@ extension APIService {
         return try await data(for: request)
     }
 
-    nonisolated func getData<T: Decodable>(for url: URL, decodeAs: T.Type, using decoder: DataDecoder) async throws -> T {
-        try await getDataAndResponse(for: url, decodeAs: decodeAs, using: decoder, cachePolicy: .useProtocolCachePolicy).0
+    nonisolated func getData<T: Decodable>(
+        for url: URL,
+        decodeAs: T.Type,
+        using decoder: DataDecoder,
+        timeoutPolicy: RequestTimeoutPolicy = .interactive
+    ) async throws -> T {
+        try await getDataAndResponse(for: url, decodeAs: decodeAs, using: decoder, cachePolicy: .useProtocolCachePolicy, timeoutPolicy: timeoutPolicy).0
     }
 
     private nonisolated func getDataAndResponse<T: Decodable>(
         for url: URL,
         decodeAs: T.Type,
         using decoder: DataDecoder,
-        cachePolicy: URLRequest.CachePolicy
+        cachePolicy: URLRequest.CachePolicy,
+        timeoutPolicy: RequestTimeoutPolicy = .interactive
     ) async throws -> (T, HTTPURLResponse) {
-        let (data, response) = try await self.getData(for: url, cachePolicy: cachePolicy)
+        let (data, response) = try await self.getData(for: url, cachePolicy: cachePolicy, timeoutPolicy: timeoutPolicy)
+        return (try decode(decodeAs, from: data, response: response, url: url, using: decoder), response)
+    }
 
+    private nonisolated func decode<T: Decodable>(
+        _ decodeAs: T.Type,
+        from data: Data,
+        response: HTTPURLResponse,
+        url: URL,
+        using decoder: DataDecoder
+    ) throws -> T {
         guard response.hasJSONContentType else {
             logger.error("Failed network request for \(ErrorReport.stripQuery(url), privacy: .public): Invalid content type (actual: \(response.contentType ?? "<nil>", privacy: .public))")
             throw APIError.invalidContentType(originalError: nil, expectedContentType: "json", actualContentType: response.contentType)
@@ -120,7 +140,7 @@ extension APIService {
         }
 
         do {
-            return (try decoder.decode(T.self, from: data), response)
+            return try decoder.decode(T.self, from: data)
         } catch let error as DecodingError {
             let message = DecodingErrorReporter.message(from: error)
             logger.error("Decoder failed for \(ErrorReport.stripQuery(url), privacy: .public): \(message, privacy: .public)")
@@ -133,25 +153,39 @@ extension APIService {
     }
 
     /// Convenience. Also records the response's `ServerClockSample`.
-    nonisolated func getData<T: Decodable>(
+    nonisolated func getData<T: Decodable & Sendable>(
+        for url: URL,
+        decodeRESTAPIResponseAs decodeType: T.Type,
+        using decoder: DataDecoder,
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
+        timeoutPolicy: RequestTimeoutPolicy = .interactive
+    ) async throws -> RESTAPIResponse<T> {
+        let (decoded, response) = try await getDataAndResponse(for: url, decodeAs: RESTAPIResponse<T>.self, using: decoder, cachePolicy: cachePolicy, timeoutPolicy: timeoutPolicy)
+        return stampServerClock(on: decoded, from: response)
+    }
+
+    /// `getData(for:decodeRESTAPIResponseAs:...)`, also returning the response
+    /// body as received, for a caller that keeps it to decode again later.
+    nonisolated func getDataKeepingBody<T: Decodable & Sendable>(
         for url: URL,
         decodeRESTAPIResponseAs decodeType: T.Type,
         using decoder: DataDecoder,
         cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
-    ) async throws -> RESTAPIResponse<T> {
-        let (decoded, response) = try await getDataAndResponse(for: url, decodeAs: RESTAPIResponse<T>.self, using: decoder, cachePolicy: cachePolicy)
-        stampServerClock(on: decoded, from: response)
-        return decoded
+    ) async throws -> (RESTAPIResponse<T>, Data) {
+        let (data, response) = try await self.getData(for: url, cachePolicy: cachePolicy)
+        let decoded = try decode(RESTAPIResponse<T>.self, from: data, response: response, url: url, using: decoder)
+        return (stampServerClock(on: decoded, from: response), data)
     }
 
-    /// Records `response`'s `ServerClockSample`: its `currentTime` against the
-    /// device clock, adjusted by the HTTP `Age` header.
-    nonisolated func stampServerClock(on response: CoreRESTAPIResponse, from http: HTTPURLResponse) {
-        response.serverClock = ServerClockSample(
+    /// Returns a copy of `response` stamped with its `ServerClockSample`: its
+    /// `currentTime` against the device clock, adjusted by the HTTP `Age` header.
+    nonisolated func stampServerClock<Response: ServerClockStampable>(on response: Response, from http: HTTPURLResponse) -> Response {
+        let sample = ServerClockSample(
             currentTime: response.currentTime,
             age: http.value(forHTTPHeaderField: "Age"),
             receivedAt: Date()
         )
+        return response.withServerClock(sample)
     }
 
     nonisolated func errorLooksLikeCaptivePortal(_ error: NSError) -> Bool {

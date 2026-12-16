@@ -22,13 +22,21 @@ nonisolated enum NearbyCoordinateResolver {
     /// Preference order: the map's last settled center, then the device's
     /// location, then the current region's center. Nil when none is available,
     /// which the view renders as an empty state rather than searching (0, 0).
+    /// A region with no bounds has an invalid center, which counts as none.
     static func coordinate(
         viewportCenter: CLLocationCoordinate2D?,
         currentLocation: CLLocation?,
         region: Region?
     ) -> CLLocationCoordinate2D? {
-        viewportCenter
-            ?? currentLocation?.coordinate
-            ?? region?.centerCoordinate
+        if let viewportCenter {
+            return viewportCenter
+        }
+        if let currentLocation {
+            return currentLocation.coordinate
+        }
+        guard let center = region?.centerCoordinate, CLLocationCoordinate2DIsValid(center) else {
+            return nil
+        }
+        return center
     }
 }

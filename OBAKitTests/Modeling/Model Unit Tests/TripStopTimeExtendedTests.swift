@@ -70,6 +70,47 @@ final class TripStopTimeExtendedTests: OBATestCase {
         #expect(departureDate.timeIntervalSince(baseDate) == 90120)
     }
 
+    // MARK: - Service-Day Anchoring (DST)
+
+    /// Spring-forward day in America/New_York: GTFS seconds run from local
+    /// noon minus twelve hours (23:00 EST the night before), not from the
+    /// server's local-midnight serviceDate. Anchoring at midnight would put
+    /// a 03:30 departure at 04:30 EDT.
+    @Test func `Anchoring uses noon-minus-twelve-hours on spring-forward day`() throws {
+        let stopTime = try makeStopTime(arrival: 12600, departure: 12660)
+        stopTime.timeZone = TimeZone(identifier: "America/New_York")
+        // Local midnight EST, 2026-03-08.
+        stopTime.serviceDate = Date(timeIntervalSince1970: 1772946000)
+
+        // 03:30 EDT = 07:30Z.
+        #expect(stopTime.arrivalDate?.timeIntervalSince1970 == 1772955000)
+        #expect(stopTime.departureDate?.timeIntervalSince1970 == 1772955060)
+    }
+
+    /// The same instant encoded as noon-minus-twelve-hours (the other server
+    /// convention) must converge to the same arrival date.
+    @Test func `Anchoring converges for noon-minus-twelve-hours encoded serviceDate`() throws {
+        let stopTime = try makeStopTime(arrival: 12600, departure: 12660)
+        stopTime.timeZone = TimeZone(identifier: "America/New_York")
+        // Noon minus twelve hours: 23:00 EST, 2026-03-07.
+        stopTime.serviceDate = Date(timeIntervalSince1970: 1772942400)
+
+        #expect(stopTime.arrivalDate?.timeIntervalSince1970 == 1772955000)
+    }
+
+    /// Fall-back day: GTFS seconds from the anchor land on the second
+    /// (EST) occurrence of the repeated 01:30, not the first (EDT) one
+    /// that midnight-plus-seconds would produce.
+    @Test func `Anchoring lands on second occurrence of repeated hour on fall-back day`() throws {
+        let stopTime = try makeStopTime(arrival: 5400, departure: 5460)
+        stopTime.timeZone = TimeZone(identifier: "America/New_York")
+        // Local midnight EDT, 2026-11-01.
+        stopTime.serviceDate = Date(timeIntervalSince1970: 1793505600)
+
+        // 01:30 EST = 06:30Z.
+        #expect(stopTime.arrivalDate?.timeIntervalSince1970 == 1793514600)
+    }
+
     // MARK: - Inequality and Distinction
 
     @Test func `Different stop times compare unequal via isEqual`() throws {

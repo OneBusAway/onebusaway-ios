@@ -31,11 +31,34 @@ public protocol RegionsServiceDelegate {
     @objc optional func regionsServiceListUpdateCancelled(_ service: RegionsService)
 
     @objc optional func regionsService(_ service: RegionsService, displayError error: Error)
+
+    /// The device's location changed. `currentLocation` already holds it.
+    ///
+    /// Lets a delegate that shows something derived from the location (the
+    /// onboarding region picker's "Detected near you" card and nearest-first
+    /// list) redraw when the first fix arrives, rather than only when a regions
+    /// refresh happens to land after it.
+    @objc optional func regionsService(_ service: RegionsService, updatedLocation location: CLLocation)
 }
 
 /// Manages the app's list of `Region`s, including list updates, and which `Region` the user is currently located in.
 @MainActor
 public class RegionsService: NSObject, LocationServiceDelegate {
+
+    /// Fallback API settings used by `fetchAgenciesWithCoverage(baseURL:)` when
+    /// `apiService` is `nil` (for example, when `regionsBaseURL` is not configured).
+    public struct CustomRegionProbeConfiguration: Sendable {
+        public let apiKey: String
+        public let appVersion: String
+        public let dataLoader: URLDataLoader
+
+        public init(apiKey: String, appVersion: String, dataLoader: URLDataLoader) {
+            self.apiKey = apiKey
+            self.appVersion = appVersion
+            self.dataLoader = dataLoader
+        }
+    }
+
     private let apiService: RegionsAPIService?
     private let locationService: LocationService
     private let userDefaults: UserDefaults
@@ -45,12 +68,21 @@ public class RegionsService: NSObject, LocationServiceDelegate {
     private let fileStorage: RegionsFileStorageProtocol
     private let fixedRegionName: String?
     private let fixedRegionOBABaseURL: URL?
+    private let customRegionProbeConfiguration: CustomRegionProbeConfiguration?
 
     /// In-memory cache for custom regions. Loaded lazily and invalidated whenever a custom region is added or deleted.
     /// Access must be performed under `customRegionsCacheLock` to prevent data races between
     /// CoreLocation callbacks and async mutation methods (`add`/`delete`).
     private let customRegionsCacheLock = NSLock()
     private var customRegionsCache: [Region]?
+
+    private struct RegionFallback {
+        let identifier: Int
+        let data: Data?
+        let region: Region?
+    }
+
+    private var currentRegionFallback: RegionFallback?
 
     /// Initializes a `RegionsService` object, which coordinates the current region, downloading new data, and storage.
     /// - Parameters:
@@ -63,7 +95,10 @@ public class RegionsService: NSObject, LocationServiceDelegate {
     ///   - delegate: A delegate object for callbacks.
     ///   - fixedRegionName: A region name from `OBAKitConfig` to auto-select, bypassing the region picker.
     ///   - fixedRegionOBABaseURL: A fallback OBA base URL used when `fixedRegionName` doesn't match any known region.
-    public init(apiService: RegionsAPIService?, locationService: LocationService, userDefaults: UserDefaults, bundledRegionsFilePath: String, apiPath: String?, fileStorage: RegionsFileStorageProtocol = RegionsFileStorage(), delegate: RegionsServiceDelegate? = nil, fixedRegionName: String? = nil, fixedRegionOBABaseURL: URL? = nil) {
+    ///   - customRegionProbeConfiguration: Fallback API key, app version, and data loader used by
+    ///     `fetchAgenciesWithCoverage(baseURL:)` when `apiService` is `nil`. Hosts where `regionsBaseURL`
+    ///     can be `nil` must pass this; otherwise coverage probes fall back to `URLSession.shared` with no API key.
+    public init(apiService: RegionsAPIService?, locationService: LocationService, userDefaults: UserDefaults, bundledRegionsFilePath: String, apiPath: String?, fileStorage: RegionsFileStorageProtocol = RegionsFileStorage(), delegate: RegionsServiceDelegate? = nil, fixedRegionName: String? = nil, fixedRegionOBABaseURL: URL? = nil, customRegionProbeConfiguration: CustomRegionProbeConfiguration? = nil) {
         self.apiService = apiService
         self.locationService = locationService
         self.userDefaults = userDefaults
@@ -73,6 +108,7 @@ public class RegionsService: NSObject, LocationServiceDelegate {
 
         self.fixedRegionName = fixedRegionName
         self.fixedRegionOBABaseURL = fixedRegionOBABaseURL
+        self.customRegionProbeConfiguration = customRegionProbeConfiguration
 
         self.userDefaults.register(defaults: [
             RegionsService.automaticallySelectRegionUserDefaultsKey: true,
@@ -96,11 +132,9 @@ public class RegionsService: NSObject, LocationServiceDelegate {
         super.init()
 
         // A saved successful list may predate dropped-region tracking.
-        clearRetiredRegionFallback()
+        clearedRetiredRegionIdentifierOnInit = clearRetiredRegionFallback()
 
-        if let delegate = delegate {
-            addDelegate(delegate)
-        }
+        if let delegate { addDelegate(delegate) }
 
         let autoSelectRegion = userDefaults.bool(forKey: RegionsService.automaticallySelectRegionUserDefaultsKey) || currentRegion == nil
         let autoSelectionRegions = self.autoSelectionRegions
@@ -214,8 +248,13 @@ public class RegionsService: NSObject, LocationServiceDelegate {
 
     public private(set) var regions: [Region] {
         didSet {
+            currentRegionFallback = nil
             if regions.count > 0 {
                 storeRegions()
+                // Record any retired-region dropped marker before notifying delegates so
+                // region-scoped extensions reloading from `updatedRegionsList` never fall
+                // back to the bundled regions file for a just-retired region (#2006).
+                clearRetiredRegionFallback()
                 notifyDelegatesRegionsListUpdated()
                 updateCurrentRegionFromLocation()
             }
@@ -257,11 +296,17 @@ public class RegionsService: NSObject, LocationServiceDelegate {
                 if RegionsService.isDroppedRegionIdentifier(identifier, userDefaults: userDefaults) {
                     return nil
                 }
-                let fallbackStore = ResolvedRegionStore(userDefaults: userDefaults)
-                if let fallbackRegion = fallbackStore.region(bundledRegionsFilePath: bundledRegionsFilePath),
-                   fallbackRegion.regionIdentifier == identifier {
-                    return fallbackRegion
+                let data = userDefaults.data(forKey: ResolvedRegionStore.defaultsKey)
+                if let cached = currentRegionFallback,
+                   cached.identifier == identifier, cached.data == data {
+                    return cached.region
                 }
+
+                let fallbackStore = ResolvedRegionStore(userDefaults: userDefaults)
+                let fallbackRegion = fallbackStore.region(bundledRegionsFilePath: bundledRegionsFilePath)
+                    .flatMap { $0.regionIdentifier == identifier ? $0 : nil }
+                currentRegionFallback = RegionFallback(identifier: identifier, data: data, region: fallbackRegion)
+                return fallbackRegion
             }
 
             return nil
@@ -319,25 +364,46 @@ public class RegionsService: NSObject, LocationServiceDelegate {
 
     // MARK: - Custom Regions
 
-    /// Synchronously saves and registers a custom region if it is not already known.
+    /// True while delegates hear about a save of the custom region that was
+    /// already current: an edit, such as a changed URL, rather than a switch to
+    /// another region. The region-change callbacks still fire so that services
+    /// rebuild for the edited region; a delegate can check this to skip what
+    /// only a switch should do, such as reporting a region selection.
+    public private(set) var isEditingCurrentRegion = false
+
+    /// Synchronously saves a custom region, replacing a saved one with the same
+    /// identifier, and tells delegates the custom regions changed. When the
+    /// stored current region identifier is this region's, it also sends the
+    /// region-change callbacks: with `isEditingCurrentRegion` set if the region
+    /// was already current, and without it if this save is what lets the stored
+    /// identifier resolve. Does nothing for a region that isn't custom.
     /// - throws: Persistence storage errors.
-    public func registerCustomRegionIfNeeded(_ region: Region) throws {
+    public func saveCustomRegion(_ region: Region) throws {
         guard region.isCustom == true else { return }
+        let wasCurrent = currentRegion?.regionIdentifier == region.regionIdentifier
         try fileStorage.saveCustomRegion(region)
         customRegionsCacheLock.withLock { customRegionsCache = nil }
         notifyDelegatesCustomRegionsUpdated()
 
         let storedIdentifier = userDefaults.object(forKey: RegionsService.currentRegionIdentifierUserDefaultsKey) as? Int
         if storedIdentifier == region.regionIdentifier {
+            isEditingCurrentRegion = wasCurrent
+            defer { isEditingCurrentRegion = false }
             notifyDelegatesRegionChanged(region)
         }
+    }
+
+    /// Forwards to `saveCustomRegion(_:)`, for apps that still call the old name.
+    @available(*, deprecated, renamed: "saveCustomRegion(_:)")
+    public func registerCustomRegionIfNeeded(_ region: Region) throws {
+        try saveCustomRegion(region)
     }
 
     /// Adds the provided custom region to the RegionsService.
     /// If an existing custom region with the same `regionIdentifier` exists, the new region replaces the existing region.
     /// - throws: Persistence storage errors.
     public func add(customRegion newRegion: Region) async throws {
-        try registerCustomRegionIfNeeded(newRegion)
+        try saveCustomRegion(newRegion)
     }
 
     /// Deletes the custom region. If the region could not be found, this method exits normally.
@@ -373,12 +439,33 @@ public class RegionsService: NSObject, LocationServiceDelegate {
             return loaded
         } catch {
             Logger.error("RegionsService: Failed to load custom regions: \(error)")
+            // Deliberately not cached, unlike a successful load: the next access retries.
             return []
         }
     }
 
     public var allRegions: [Region] {
         return regions + customRegions
+    }
+
+    /// Region IDs the app knows about, or nil when the list can't be trusted.
+    /// Returns nil when the server list is untrusted, the custom-region file
+    /// failed to load, or any custom-region file failed to read or decode, so
+    /// callers never retire a region on the basis of a failed or partial read:
+    /// a failed load looks like "no custom regions", and the prune would then
+    /// treat every custom region's cache, including the selected one, as
+    /// retired. One read decides both that custom regions are readable and
+    /// what they are, mirroring `clearRetiredRegionFallback`. A legitimately
+    /// empty custom-regions directory is a complete load and still returns
+    /// the server regions' identifiers.
+    /// This reads the custom-region file from disk on the main thread on every
+    /// call. That is fine for launch and prune, but if anything starts calling
+    /// it on a hot path it would be worth caching.
+    var trustedKnownRegionIDs: Set<Int>? {
+        guard canTrustRegionsList else { return nil }
+        guard let loaded = try? fileStorage.loadCustomRegionsWithCompleteness(), loaded.complete else { return nil }
+        let all = regions + loaded.regions
+        return all.isEmpty ? nil : Set(all.map(\.regionIdentifier))
     }
 
     /// The user's most recent location, if available.
@@ -391,16 +478,44 @@ public class RegionsService: NSObject, LocationServiceDelegate {
     /// Use this to verify that `baseURL` points at a working OneBusAway server before
     /// saving a custom region for it.
     public func fetchAgenciesWithCoverage(baseURL: URL) async throws -> [AgencyWithCoverage] {
-        let configuration: APIServiceConfiguration
-        if let existing = apiService?.configuration {
-            configuration = APIServiceConfiguration(baseURL: baseURL, apiKey: existing.apiKey, uuid: existing.uuid, appVersion: existing.appVersion, regionIdentifier: nil)
-        }
-        else {
-            configuration = APIServiceConfiguration(baseURL: baseURL, uuid: UUID().uuidString, regionIdentifier: nil)
+        try await makeCoverageService(baseURL: baseURL).getAgenciesWithCoverage().list
+    }
+
+    /// Builds the `RESTAPIService` used to probe a candidate custom region server.
+    ///
+    /// Precedence: `apiService` (preserves existing behavior when a regions server is
+    /// configured) → `customRegionProbeConfiguration` (supplies app credentials and
+    /// loader when `regionsBaseURL` is `nil`) → legacy unauthenticated fallback.
+    func makeCoverageService(baseURL: URL) -> RESTAPIService {
+        if let existing = apiService {
+            let config = existing.configuration
+            let configuration = APIServiceConfiguration(
+                baseURL: baseURL,
+                apiKey: config.apiKey,
+                uuid: config.uuid,
+                appVersion: config.appVersion,
+                regionIdentifier: nil
+            )
+            return RESTAPIService(configuration, dataLoader: existing.dataLoader)
         }
 
-        let service = RESTAPIService(configuration, dataLoader: apiService?.dataLoader ?? URLSession.shared)
-        return try await service.getAgenciesWithCoverage().list
+        if let probe = customRegionProbeConfiguration {
+            let configuration = APIServiceConfiguration(
+                baseURL: baseURL,
+                apiKey: probe.apiKey,
+                uuid: UserUUID.value(in: userDefaults),
+                appVersion: probe.appVersion,
+                regionIdentifier: nil
+            )
+            return RESTAPIService(configuration, dataLoader: probe.dataLoader)
+        }
+
+        let configuration = APIServiceConfiguration(
+            baseURL: baseURL,
+            uuid: UserUUID.value(in: userDefaults),
+            regionIdentifier: nil
+        )
+        return RESTAPIService(configuration, dataLoader: URLSession.shared)
     }
 
     // MARK: - Region Data Storage — UserDefaults Keys
@@ -609,33 +724,41 @@ public class RegionsService: NSObject, LocationServiceDelegate {
             userDefaults.set(true, forKey: RegionsService.hasCompletedSuccessfulRefreshUserDefaultsKey)
             lastRefreshFailed = false
             self.regions = regions
-
-            clearRetiredRegionFallback()
         } catch {
             lastRefreshFailed = true
             throw error
         }
     }
 
-    private func clearRetiredRegionFallback() {
+    /// If `init` found that the saved current region was retired, holds its identifier so
+    /// `ResolvedRegionPersister` (constructed right after `RegionsService`) still detects the
+    /// transition to `nil` and notifies region-scoped observers (#2006). This is set even when
+    /// `ResolvedRegionStore` was already empty, because extensions were then resolving the
+    /// retired region through the bundled regions file (#2013).
+    private(set) var clearedRetiredRegionIdentifierOnInit: Int?
+
+    @discardableResult
+    private func clearRetiredRegionFallback() -> Int? {
         guard canTrustRegionsList,
-              let identifier = userDefaults.object(forKey: RegionsService.currentRegionIdentifierUserDefaultsKey) as? Int else { return }
+              let identifier = userDefaults.object(forKey: RegionsService.currentRegionIdentifierUserDefaultsKey) as? Int else { return nil }
 
         if regions.contains(where: { $0.regionIdentifier == identifier }) {
             RegionsService.removeDroppedRegionIdentifier(identifier, userDefaults: userDefaults)
-            return
+            return nil
         }
 
         // One read decides both that custom regions are readable and that this one is absent.
         guard let customRegions = try? fileStorage.loadCustomRegions(),
-              !customRegions.contains(where: { $0.regionIdentifier == identifier }) else { return }
+              !customRegions.contains(where: { $0.regionIdentifier == identifier }) else { return nil }
 
         // The selected custom region cannot be deleted, so a missing one means its file failed to load.
         let store = ResolvedRegionStore(userDefaults: userDefaults)
-        if let cached = store.storedRegion, cached.regionIdentifier == identifier, cached.isCustom == true { return }
+        let cached = store.storedRegion
+        if let cached, cached.regionIdentifier == identifier, cached.isCustom == true { return nil }
 
         store.write(nil)
         RegionsService.recordDroppedRegionIdentifier(identifier, userDefaults: userDefaults)
+        return identifier
     }
 
     /// Fetches the current list of `Region`s from the network.
@@ -659,6 +782,9 @@ public class RegionsService: NSObject, LocationServiceDelegate {
 
     public func locationService(_ service: LocationService, locationChanged location: CLLocation) {
         updateCurrentRegionFromLocation()
+        for delegate in delegates.allObjects {
+            delegate.regionsService?(self, updatedLocation: location)
+        }
     }
 
     private class func firstRegion(in regions: [Region], containing location: CLLocation) -> Region? {

@@ -43,11 +43,22 @@ final class HomeBookmarksSectionModel: NSObject, ObservableObject, BookmarkDataD
     private(set) var loader: BookmarkDataLoader!
 
     private var lastFetchDate: Date?
+    /// The window the last `loadIfNeeded()` gated on, for the failed-batch backoff.
+    private var lastStaleAfter: TimeInterval?
     private var lastFetchedRegionID: Int?
+    private let currentDate: () -> Date
 
-    init(application: Application, limit: Int = HomeSheetSection.itemLimit) {
+    /// How long after a failed batch the next activation may retry it.
+    static let failedBatchRetryDelay: TimeInterval = 5
+
+    init(
+        application: Application,
+        limit: Int = HomeSheetSection.itemLimit,
+        currentDate: @escaping () -> Date = { Date() }
+    ) {
         self.application = application
         self.limit = limit
+        self.currentDate = currentDate
         super.init()
 
         // The provider reads `selection` at fetch time rather than capturing a
@@ -57,7 +68,8 @@ final class HomeBookmarksSectionModel: NSObject, ObservableObject, BookmarkDataD
             application: application,
             delegate: self,
             bookmarkProvider: { [weak self] in self?.selection ?? [] },
-            autoRefreshes: false
+            autoRefreshes: false,
+            savedArrivals: application.savedArrivals
         )
 
         refreshSelection()
@@ -155,6 +167,7 @@ final class HomeBookmarksSectionModel: NSObject, ObservableObject, BookmarkDataD
         guard selectionChanged || regionChanged || isStale else { return false }
 
         lastFetchDate = now
+        lastStaleAfter = staleAfter
         lastFetchedRegionID = regionID
         loader.loadData()
         return true
@@ -187,6 +200,8 @@ final class HomeBookmarksSectionModel: NSObject, ObservableObject, BookmarkDataD
                 arrivalDepartures: arrivalDepartures(for: bookmark),
                 highlightedTripIDs: [],
                 hasLoadedArrivalData: loader.hasFetchedData(forStopID: bookmark.stopID),
+                savedArrivalsDate: loader.savedArrivalsDate(forStopID: bookmark.stopID),
+                scheduledDepartures: TripBookmarkKey(bookmark: bookmark).map { loader.scheduledDepartures(for: $0, destinationStopID: bookmark.hasDestination ? bookmark.destinationStopID : nil) } ?? [],
                 destinationLookup: destinationLookup(for: bookmark)
             )
         }
@@ -226,8 +241,12 @@ final class HomeBookmarksSectionModel: NSObject, ObservableObject, BookmarkDataD
         return arrivalDepartures(for: bookmark)
     }
 
-    /// Clears the staleness stamp when a batch finishes having failed, so the
-    /// next activation retries instead of being gated out.
+    /// Backdates the staleness stamp when a batch finishes having failed, so an
+    /// activation from `failedBatchRetryDelay` after the failure retries instead
+    /// of being gated out. Clearing the stamp outright let every activation
+    /// refetch at once, with no backoff while the server is failing. The delay
+    /// counts from the failure, not from when the batch began, so a batch that
+    /// times out still gets it.
     ///
     /// `loadIfNeeded()` stamps `lastFetchDate` *before* the batch resolves — it
     /// has to, or two activations in the same run loop would both fetch. That
@@ -254,7 +273,7 @@ final class HomeBookmarksSectionModel: NSObject, ObservableObject, BookmarkDataD
                 self?.loadedArrivals(for: bookmark)
             }
         }
-        guard dataLoader.lastBatchHadError else { return }
-        lastFetchDate = nil
+        guard dataLoader.lastBatchHadError, let lastStaleAfter else { return }
+        lastFetchDate = currentDate().addingTimeInterval(Self.failedBatchRetryDelay - lastStaleAfter)
     }
 }

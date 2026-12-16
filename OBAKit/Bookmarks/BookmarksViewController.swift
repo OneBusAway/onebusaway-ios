@@ -51,6 +51,7 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
         title = Strings.bookmarksTabTitle
         tabBarItem.image = Icons.bookmarksTabIcon
         tabBarItem.selectedImage = Icons.bookmarksSelectedTabIcon
+        tabBarItem.accessibilityIdentifier = "tab_bookmarks"
 
         navigationItem.leftBarButtonItem = UIBarButtonItem(title: OBALoc("bookmarks_controller.groups_button_title", value: "Edit", comment: "Groups button title in Bookmarks controller"), style: .plain, target: self, action: #selector(manageGroups))
     }
@@ -64,7 +65,7 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        rebuildSortMenu()
+        rebuildSortMenu(sortByGroup: viewModel.sortByGroup)
         bindViewModel()
     }
 
@@ -139,6 +140,8 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
             liveActivitiesEnabled: { ActivityAuthorizationInfo().areActivitiesEnabled },
             refresh: { [weak self] in
                 guard let self else { return }
+                self.dataLoadFeedbackGenerator.prepare(.success)
+                self.dataLoadFeedbackGenerator.prepare(.failed)
                 await self.viewModel.refreshAndWait()
                 // Haptic confirms the user-pull completed; the 30 s auto-refresh
                 // never routes through here, so the device doesn't buzz unprompted.
@@ -159,7 +162,7 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
 
     // MARK: - Sorting
 
-    private func rebuildSortMenu() {
+    private func rebuildSortMenu(sortByGroup: Bool) {
         let groupTitle = OBALoc("bookmarks_controller.sort_menu.sort_by_group", value: "Sort by Group", comment: "A menu item that allows the user to sort their bookmarks into groups.")
         let groupSortAction = UIAction(title: groupTitle, image: UIImage(systemName: "folder")) { [weak self] _ in
             self?.viewModel.updateSortType(byGroup: true)
@@ -170,7 +173,7 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
             self?.viewModel.updateSortType(byGroup: false)
         }
 
-        if viewModel.sortByGroup {
+        if sortByGroup {
             groupSortAction.state = .on
             distanceSortAction.state = .off
         }
@@ -268,10 +271,12 @@ private extension BookmarksViewController {
             .store(in: &cancellables)
 
         // Keep the Sort menu's checkmarks in sync with the preference.
+        // `@Published` emits in `willSet`, so pass the emitted value rather
+        // than re-reading `viewModel.sortByGroup` (still the previous value).
         viewModel.$sortByGroup
             .dropFirst()
-            .sink { [weak self] _ in
-                self?.rebuildSortMenu()
+            .sink { [weak self] sortByGroup in
+                self?.rebuildSortMenu(sortByGroup: sortByGroup)
             }
             .store(in: &cancellables)
     }
@@ -286,7 +291,15 @@ struct StopPagePreview: UIViewControllerRepresentable {
     let application: Application
 
     func makeUIViewController(context: Context) -> UIViewController {
-        application.viewRouter.makeStopController(stopID: stopID)
+        makeController()
+    }
+
+    /// In preview mode, like every other peek. SwiftUI can't commit this preview, so
+    /// it stays there. Separate because tests can't build a `Context`.
+    func makeController() -> UIViewController {
+        let controller = application.viewRouter.makeStopController(stopID: stopID)
+        (controller as? Previewable)?.enterPreviewMode()
+        return controller
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}

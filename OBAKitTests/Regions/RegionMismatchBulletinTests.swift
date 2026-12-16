@@ -71,7 +71,7 @@ final class RegionMismatchBulletinTests: OBATestCase {
         }
         Fixtures.stubOnDemandViewportProbe(dataLoader: loader)
 
-        let config = AppConfig(
+        let config = makeAppConfig(
             regionsBaseURL: regionsURL,
             apiKey: apiKey,
             appVersion: appVersion,

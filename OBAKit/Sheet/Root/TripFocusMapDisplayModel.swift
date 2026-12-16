@@ -198,7 +198,8 @@ final class TripFocusMapDisplayModel: ObservableObject {
         focusCancellables.removeAll()
         resetEstimate()
         // Read before the first render: a focus already estimating when it is
-        // shown starts split.
+        // shown starts split and places its vehicle at the current estimate.
+        estimate = focus.vehicleEstimate
         estimatedSplitProgress = focus.estimatedSplitProgress
         // `@Published` emits in `willSet`: values come from the closures.
         focus.$content
@@ -274,7 +275,7 @@ final class TripFocusMapDisplayModel: ObservableObject {
         self.vehicle = vehicle
 
         guard framedTripID != content.tripID,
-              let rect = content.framingRect(split: split, userLocation: userLocation()) else { return }
+              let rect = content.framingRect(split: split, userLocation: userLocation(), estimate: estimate) else { return }
 
         framedTripID = content.tripID
         cameraTarget = CameraTarget(rect: rect)
@@ -292,7 +293,7 @@ final class TripFocusMapDisplayModel: ObservableObject {
 
     /// Where the estimate puts the vehicle, or where the feed does without one.
     private static func vehicle(_ content: TripMapFocus.Content, estimate: VehicleEstimate?) -> TripVehicle? {
-        guard let status = content.vehicle, let coordinate = estimate?.coordinate ?? content.vehicleCoordinate else { return nil }
+        guard let status = content.vehicle, let coordinate = content.vehicleCoordinate(estimate: estimate) else { return nil }
         return TripVehicle(
             coordinate: coordinate,
             routeType: content.routeType,

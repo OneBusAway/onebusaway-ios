@@ -14,7 +14,13 @@ import OBAKitCore
 /// Hosts `SettingsView`, and owns what it can't: the Done button, error toasts
 /// and the share sheet for exported data.
 class SettingsViewController: UIHostingController<SettingsView> {
-    init(application: Application) {
+    var onClose: (() -> Void)?
+
+    /// `dismissSettings` completions waiting for the sheet stack to take Settings off screen.
+    private var pendingCloseCompletions: [() -> Void] = []
+
+    init(application: Application, onClose: (() -> Void)? = nil) {
+        self.onClose = onClose
         let viewModel = SettingsViewModel(application: application)
         super.init(rootView: SettingsView(viewModel: viewModel))
 
@@ -28,12 +34,34 @@ class SettingsViewController: UIHostingController<SettingsView> {
             self?.share(result)
         }
         viewModel.dismissSettings = { [weak self] completion in
-            guard let self, presentingViewController != nil else {
+            guard let self else {
                 completion()
                 return
             }
-            dismiss(animated: true, completion: completion)
+            if let onClose {
+                closeThroughSheetStack(onClose, completion: completion)
+            } else if presentingViewController != nil {
+                dismiss(animated: true) {
+                    completion()
+                }
+            } else if let navigationController = self.navigationController, navigationController.viewControllers.count > 1 {
+                CATransaction.begin()
+                CATransaction.setCompletionBlock {
+                    completion()
+                }
+                navigationController.popViewController(animated: true)
+                CATransaction.commit()
+            } else {
+                completion()
+            }
         }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        let completions = pendingCloseCompletions
+        pendingCloseCompletions = []
+        completions.forEach { $0() }
     }
 
     required init?(coder aDecoder: NSCoder) {
@@ -41,6 +69,22 @@ class SettingsViewController: UIHostingController<SettingsView> {
     }
 
     // MARK: - Actions
+
+    /// On the panel, Settings is a stacked sheet that the sheet stack owns, so `onClose`
+    /// closes it rather than UIKit dismissing it out from under SwiftUI. `completion`
+    /// runs once Settings is off screen, or at once if it isn't on screen.
+    private func closeThroughSheetStack(_ onClose: () -> Void, completion: @escaping () -> Void) {
+        guard viewIfLoaded?.window != nil else {
+            onClose()
+            completion()
+            return
+        }
+        let isClosing = !pendingCloseCompletions.isEmpty
+        pendingCloseCompletions.append(completion)
+        // Already closing: popping again would close the sheet beneath Settings.
+        guard !isClosing else { return }
+        onClose()
+    }
 
     private func share(_ result: Result<URL, Error>) {
         switch result {
@@ -56,6 +100,10 @@ class SettingsViewController: UIHostingController<SettingsView> {
     }
 
     @objc private func dismissModal() {
-        dismiss(animated: true, completion: nil)
+        if let onClose {
+            onClose()
+        } else {
+            dismiss(animated: true, completion: nil)
+        }
     }
 }

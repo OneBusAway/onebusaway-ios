@@ -13,9 +13,10 @@ import OBAKitCore
 /// Starts a Live Activity for a trip bookmark via Shortcuts.
 ///
 /// The intent only queues the bookmark id in the app-group defaults and opens
-/// the app (`openAppWhenRun`). `Application` starts the activity on the
-/// existing Track path once arrivals load — ActivityKit is not called from
-/// the intent, and no `Activity` is captured into a `Task`. See #1222.
+/// the app (foreground: `openAppWhenRun` < iOS 26, `.foreground(.immediate)` ≥ 26).
+/// `Application` starts the activity on the existing Track path once arrivals
+/// load — ActivityKit is not called from the intent, and no `Activity` is
+/// captured into a `Task`. See #1222.
 ///
 /// Not `nonisolated`: `@Parameter` property wrappers are incompatible with a
 /// nonisolated AppIntent type on this SDK (entity/query/provider stay opted out).
@@ -34,7 +35,11 @@ import OBAKitCore
 public struct TrackBookmarkIntent: AppIntent {
     public static let title = LocalizedStringResource("track_bookmark_intent.title", defaultValue: "Track Bookmark", table: "AppIntents")
     public static let description = IntentDescription(LocalizedStringResource("track_bookmark_intent.description", defaultValue: "Start a Live Activity for a bookmarked trip.", table: "AppIntents"))
+    // iOS 18–25. Deprecated in iOS 26, where `supportedModes` takes precedence.
     public static let openAppWhenRun = true
+
+    @available(iOS 26.0, *)
+    public static var supportedModes: IntentModes { .foreground(.immediate) }
 
     public init() {}
 
@@ -73,7 +78,15 @@ nonisolated public struct BookmarkEntity: AppEntity {
 }
 
 nonisolated public struct BookmarkEntityQuery: EntityStringQuery {
-    public init() {}
+    private let userDefaultsProvider: @Sendable () -> UserDefaults?
+
+    public init() {
+        self.userDefaultsProvider = Self.appGroupDefaults
+    }
+
+    init(userDefaultsProvider: @escaping @Sendable () -> UserDefaults?) {
+        self.userDefaultsProvider = userDefaultsProvider
+    }
 
     public func entities(for identifiers: [UUID]) async throws -> [BookmarkEntity] {
         let (bookmarks, regionID) = loadBookmarksAndRegion()
@@ -97,11 +110,16 @@ nonisolated public struct BookmarkEntityQuery: EntityStringQuery {
     }
 
     private func loadBookmarksAndRegion() -> (bookmarks: [Bookmark], regionID: Int?) {
-        guard let suite = Bundle.main.appGroup,
-              let defaults = UserDefaults(suiteName: suite) else { return ([], nil) }
+        guard let defaults = userDefaultsProvider() else { return ([], nil) }
         let store = UserDefaultsStore(userDefaults: defaults)
         let regionID = defaults.object(forKey: BookmarkIntentMapping.regionIdentifierUserDefaultsKey) as? Int
         return (store.bookmarks, regionID)
+    }
+
+    private static func appGroupDefaults() -> UserDefaults? {
+        guard let suite = Bundle.main.appGroup,
+              let defaults = UserDefaults(suiteName: suite) else { return nil }
+        return defaults
     }
 }
 

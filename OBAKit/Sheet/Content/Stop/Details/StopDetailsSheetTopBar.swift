@@ -33,8 +33,9 @@ struct StopDetailsSheetTopBar<Actions: View>: View {
     let onClose: () -> Void
     @ViewBuilder let actions: Actions
 
-    /// Set by `stopSheetChrome` (via `sheetGlassBackground`) on iOS 26 in light
-    /// mode, where this bar is a `safeAreaBar` over the sheet's glass.
+    /// Set by the stop sheet's route background (`sheetGlassBackground`, see
+    /// `SheetBackground`) on iOS 26 in light mode, where this bar is a
+    /// `safeAreaBar` over the sheet's glass.
     @Environment(\.drawsOnSheetGlass) private var onSheetGlass
 
     // MARK: - Body

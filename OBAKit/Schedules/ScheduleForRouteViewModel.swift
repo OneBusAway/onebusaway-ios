@@ -18,7 +18,14 @@ class ScheduleForRouteViewModel: ObservableObject {
 
     // MARK: - Published Properties
 
-    @Published var scheduleData: ScheduleForRoute?
+    @Published var scheduleData: ScheduleForRoute? {
+        didSet {
+            let resolvedIndex = resolvedDirectionIndex(afterReplacing: oldValue?.stopTripGroupings ?? [])
+            if selectedDirectionIndex != resolvedIndex {
+                selectedDirectionIndex = resolvedIndex
+            }
+        }
+    }
     @Published var selectedDate: Date
     @Published var selectedDirectionIndex: Int = 0
     @Published var isLoading: Bool = false
@@ -58,10 +65,37 @@ class ScheduleForRouteViewModel: ObservableObject {
 
     /// The currently selected direction
     var currentDirection: ScheduleForRoute.StopTripGrouping? {
-        guard !directions.isEmpty, selectedDirectionIndex < directions.count else {
+        guard directions.indices.contains(selectedDirectionIndex) else {
             return nil
         }
         return directions[selectedDirectionIndex]
+    }
+
+    /// Reconciles `selectedDirectionIndex` after `scheduleData` is replaced.
+    ///
+    /// When the previously selected grouping has a non-empty, unique `directionID`,
+    /// follow that direction into the new schedule (so reordered directions keep the
+    /// same selection, and a removed direction resets to `0`). When `directionID` is
+    /// empty or duplicated across groupings, fall back to keeping the index if it is
+    /// still in bounds, otherwise reset to `0`.
+    private func resolvedDirectionIndex(
+        afterReplacing previousGroupings: [ScheduleForRoute.StopTripGrouping]
+    ) -> Int {
+        if previousGroupings.indices.contains(selectedDirectionIndex) {
+            let previousDirectionID = previousGroupings[selectedDirectionIndex].directionID
+            if !previousDirectionID.isEmpty,
+               previousGroupings.filter({ $0.directionID == previousDirectionID }).count == 1 {
+                let matchingIndices = directions.indices.filter { directions[$0].directionID == previousDirectionID }
+                if matchingIndices.count == 1 {
+                    return matchingIndices[0]
+                }
+                if matchingIndices.isEmpty {
+                    return 0
+                }
+            }
+        }
+
+        return directions.indices.contains(selectedDirectionIndex) ? selectedDirectionIndex : 0
     }
 
     /// The headsign for the current direction
@@ -81,27 +115,51 @@ class ScheduleForRouteViewModel: ObservableObject {
         return direction.stopIDs
     }
 
-    /// Returns a matrix of departure times: rows = trips, columns = stops
-    /// Times are formatted as Date objects for display
-    /// Uses dictionary lookup for O(n*m) instead of O(n*m*k) complexity
+    /// Returns a matrix of departure times: rows = trips, columns = stops.
+    ///
+    /// Matches each trip's ordered `stopTimes` against `direction.stopIDs` in
+    /// sequence so circular/loop routes that visit a stop more than once map
+    /// each visit to its own column (and short-turn trips leave unvisited
+    /// columns `nil`).
     var departureTimes: [[Date?]] {
         guard let direction = currentDirection,
               let scheduleDate = scheduleData?.scheduleDate else {
             return []
         }
 
+        var positionsByStopID: [StopID: [Int]] = [:]
+        positionsByStopID.reserveCapacity(direction.stopIDs.count)
+        for (column, stopID) in direction.stopIDs.enumerated() {
+            positionsByStopID[stopID, default: []].append(column)
+        }
+
+        let columnCount = direction.stopIDs.count
+        let timeZone = application.formatters.timeZone
+
         return direction.tripsWithStopTimes.map { tripWithStopTimes in
-            // Pre-compute dictionary for O(1) lookups instead of O(k) first(where:)
-            // Use uniquingKeysWith to handle routes that visit the same stop multiple times
-            // (e.g., circular routes). Keep the first occurrence.
-            let stopTimesDict = Dictionary(
-                tripWithStopTimes.stopTimes.map { ($0.stopID, $0) },
-                uniquingKeysWith: { first, _ in first }
-            )
-            let timeZone = application.formatters.timeZone
-            return direction.stopIDs.map { stopID in
-                stopTimesDict[stopID]?.departureDate(for: scheduleDate, timeZone: timeZone)
+            var row = [Date?](repeating: nil, count: columnCount)
+            var nextColumn = 0
+            // Sort stably by departure time so out-of-order payloads still match
+            // repeated circular-route stops in chronological order while ties
+            // preserve their original stop sequence.
+            let orderedStopTimes = tripWithStopTimes.stopTimes.sorted { $0.departureTime < $1.departureTime }
+
+            for stopTime in orderedStopTimes {
+                guard let candidateColumns = positionsByStopID[stopTime.stopID] else {
+                    continue
+                }
+
+                if let column = candidateColumns.first(where: { $0 >= nextColumn }) {
+                    row[column] = stopTime.departureDate(for: scheduleDate, timeZone: timeZone)
+                    nextColumn = column + 1
+                } else if let column = candidateColumns.first(where: { row[$0] == nil }) {
+                    // Preserve out-of-order stop times (e.g. branch variations) without
+                    // overwriting an earlier column or rewinding the forward cursor.
+                    row[column] = stopTime.departureDate(for: scheduleDate, timeZone: timeZone)
+                }
             }
+
+            return row
         }
     }
 
@@ -129,7 +187,7 @@ class ScheduleForRouteViewModel: ObservableObject {
         return sorted.map { $0.times }
     }
 
-    /// Returns departure times for display in 24-hour format
+    /// Returns departure times for display, formatted by `formatTime(_:)`.
     /// All trips shown in one continuous list without AM/PM grouping
     var departureTimesDisplay: [[Date?]] {
         return sortedDepartureTimes
@@ -138,20 +196,18 @@ class ScheduleForRouteViewModel: ObservableObject {
     /// Calculates the actual start time for a trip by finding the earliest departure across all stops.
     /// This is used for sorting trips chronologically, since some trips may not serve the first stop.
     private func actualStartTime(for trip: ScheduleForRoute.TripWithStopTimes, scheduleDate: Date) -> Date? {
-        guard let minDepartureSeconds = trip.stopTimes.map({ $0.departureTime }).min() else {
-            return nil
-        }
-        var calendar = Calendar.current
-        calendar.timeZone = application.formatters.timeZone
-        let startOfDay = calendar.startOfDay(for: scheduleDate)
-        return startOfDay.addingTimeInterval(TimeInterval(minDepartureSeconds))
+        trip.stopTimes
+            .min(by: { $0.departureTime < $1.departureTime })?
+            .departureDate(for: scheduleDate, timeZone: application.formatters.timeZone)
     }
 
     // MARK: - Time Formatters
 
-    private lazy var timeFormatter: DateFormatter = {
+    /// Follows the user's 12/24-hour setting. Internal, not private, so tests can pin a locale.
+    lazy var timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
         formatter.timeZone = application.formatters.timeZone
         return formatter
     }()
@@ -196,14 +252,22 @@ class ScheduleForRouteViewModel: ObservableObject {
         let generation = fetchGeneration
         isLoading = true
         error = nil
+        defer {
+            if generation == fetchGeneration {
+                isLoading = false
+            }
+        }
 
         do {
-            let response = try await apiService.getScheduleForRoute(routeID: routeID, date: selectedDate)
+            let response = try await apiService.getScheduleForRoute(
+                routeID: routeID,
+                date: selectedDate,
+                timeZone: application.formatters.timeZone
+            )
             guard generation == fetchGeneration, !Task.isCancelled else { return }
             scheduleData = response.entry
-            isLoading = false
         } catch let apiError as APIError {
-            guard generation == fetchGeneration else { return }
+            guard generation == fetchGeneration, !Task.isCancelled else { return }
             if case .requestNotFound = apiError {
                 if application.currentRegion?.supportsScheduleForRoute == false {
                     self.error = UnstructuredError(
@@ -219,12 +283,10 @@ class ScheduleForRouteViewModel: ObservableObject {
             } else {
                 self.error = apiError
             }
-            isLoading = false
         } catch {
             guard generation == fetchGeneration else { return }
-            guard !error.isCancellation else { return }
+            guard !Task.isCancelled, !error.isCancellation else { return }
             self.error = error
-            isLoading = false
         }
     }
 

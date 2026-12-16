@@ -55,10 +55,12 @@ final class NextDeparturesSummaryTests {
     /// Trip-bookmark arrivals are not filtered for the past upstream, so the
     /// summary must drop a bus that already left rather than report it.
     @Test func `Departed vehicles are skipped and the one at the stop is now`() {
+        // `-0.5` minutes is 30 s in the past; the floor makes it past and it
+        // drops out, while a departure 30 s away reads "now".
         let sentence = NextDeparturesSummary.departuresSentence(
             routeShortName: "550",
             headsign: "Seattle",
-            dates: [minutesFromNow(-3), minutesFromNow(-0.5), minutesFromNow(9)],
+            dates: [minutesFromNow(-3), minutesFromNow(-0.5), minutesFromNow(0.5), minutesFromNow(9)],
             now: now
         )
 
@@ -111,11 +113,11 @@ final class NextDeparturesLoaderTests: OBATestCase {
     private func addCapitolHillBookmark(regionIdentifier: Int? = nil) throws -> Bookmark {
         let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: galerFixture).arrivalsAndDepartures
         let arrivalDeparture = try #require(arrivals.first { $0.tripHeadsign == capitolHill })
-        let bookmark = Bookmark(
+        let bookmark = try #require(Bookmark(
             name: "10 to Capitol Hill",
             regionIdentifier: regionIdentifier ?? Fixtures.pugetSoundRegion.regionIdentifier,
             arrivalDeparture: arrivalDeparture
-        )
+        ))
         UserDefaultsStore(userDefaults: userDefaults).add(bookmark)
         return bookmark
     }

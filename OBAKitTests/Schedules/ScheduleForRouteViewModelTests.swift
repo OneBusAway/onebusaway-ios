@@ -32,7 +32,7 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
 
     // MARK: - Helper Methods
 
-    func createApplication(dataLoader: MockDataLoader) -> Application {
+    func createApplication(dataLoader: MockDataLoader, transport: URLDataLoader? = nil) -> Application {
         stubRegions(dataLoader: dataLoader)
 
         let locManager = MockAuthorizedLocationManager(
@@ -42,7 +42,7 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
         locationService.startUpdates()
 
-        let config = AppConfig(
+        let config = makeAppConfig(
             regionsBaseURL: regionsURL,
             apiKey: apiKey,
             appVersion: appVersion,
@@ -52,7 +52,7 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
             locationService: locationService,
             bundledRegionsFilePath: bundledRegionsPath,
             regionsAPIPath: regionsAPIPath,
-            dataLoader: dataLoader
+            dataLoader: transport ?? dataLoader
         )
 
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
@@ -66,6 +66,12 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
             URLString: "https://www.example.com/api/where/schedule-for-route/\(routeID).json",
             with: Fixtures.loadData(file: "schedule-for-route_1_100223.json")
         )
+    }
+
+    private func stubRouteScheduleResponse(on dataLoader: MockDataLoader) {
+        dataLoader.mock(data: Fixtures.loadData(file: "schedule-for-route_1_100223.json")) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
     }
 
     // MARK: - Initialization Tests
@@ -213,6 +219,9 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         let app = createApplication(dataLoader: dataLoader)
         let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
 
+        // A 24-hour locale, so the expected shape doesn't depend on the host's settings.
+        viewModel.timeFormatter.locale = Locale(identifier: "en_GB")
+
         // Create a date at 8:30 AM UTC (since tests run in UTC)
         let date = Date(timeIntervalSince1970: 30600) // 8:30 AM on Jan 1, 1970
 
@@ -237,9 +246,8 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         calendar.timeZone = TimeZone.current
         let date = calendar.startOfDay(for: Date())
 
-        let result = viewModel.formatTime(date)
-
-        #expect(result == "00:00")
+        viewModel.timeFormatter.locale = Locale(identifier: "en_GB")
+        #expect(viewModel.formatTime(date) == "00:00")
     }
 
     @Test @MainActor
@@ -254,9 +262,25 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         calendar.timeZone = TimeZone.current
         let date = calendar.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
 
-        let result = viewModel.formatTime(date)
+        viewModel.timeFormatter.locale = Locale(identifier: "en_GB")
+        #expect(viewModel.formatTime(date) == "12:00")
+    }
 
-        #expect(result == "12:00")
+    @Test @MainActor
+    func `Format time follows a 12-hour locale`() {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForRoute(dataLoader: dataLoader)
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        var calendar = Calendar.current
+        calendar.timeZone = TimeZone.current
+        let date = calendar.date(bySettingHour: 13, minute: 5, second: 0, of: Date())!
+
+        viewModel.timeFormatter.locale = Locale(identifier: "en_US")
+        // The formatter separates the day period with a narrow no-break space.
+        let result = viewModel.formatTime(date).replacingOccurrences(of: "\u{202F}", with: " ")
+        #expect(result == "1:05 PM")
     }
 
     @Test @MainActor
@@ -348,8 +372,152 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         task.cancel()
         await task.value
 
+        #expect(!viewModel.isLoading)
         #expect(viewModel.error == nil)
         #expect(viewModel.scheduleData == nil)
+        guard case .empty = viewModel.contentState else {
+            Issue.record("Expected .empty after cancellation, got \(viewModel.contentState)")
+            return
+        }
+    }
+
+    @Test @MainActor
+    func `Cancelling an in-flight fetch clears isLoading`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRouteScheduleResponse(on: dataLoader)
+        let gate = GatedDataLoader(dataLoader) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        let task = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+        guard case .loading = viewModel.contentState else {
+            Issue.record("Expected .loading while in flight, got \(viewModel.contentState)")
+            return
+        }
+
+        task.cancel()
+        gate.releaseRequest()
+        await task.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error == nil)
+        #expect(viewModel.scheduleData == nil)
+        guard case .empty = viewModel.contentState else {
+            Issue.record("Expected .empty after cancellation, got \(viewModel.contentState)")
+            return
+        }
+    }
+
+    @Test @MainActor
+    func `Cancelling after server reply clears isLoading and discards response`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRouteScheduleResponse(on: dataLoader)
+        let gate = GatedDataLoader(
+            dataLoader,
+            gating: { [routeID] request in
+                request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+            },
+            holdsAfterResponse: true
+        )
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        let task = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        task.cancel()
+        gate.releaseRequest()
+        await task.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error == nil)
+        #expect(viewModel.scheduleData == nil)
+        guard case .empty = viewModel.contentState else {
+            Issue.record("Expected .empty after late cancellation, got \(viewModel.contentState)")
+            return
+        }
+    }
+
+    @Test @MainActor
+    func `Cancelling a reload clears isLoading and preserves existing schedule`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRouteScheduleResponse(on: dataLoader)
+        let gateReloads = SendableBox(false)
+        let gate = GatedDataLoader(dataLoader) { [routeID, gateReloads] request in
+            gateReloads.value && (request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false)
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+        try #require(viewModel.scheduleData != nil)
+        #expect(!viewModel.isLoading)
+
+        gateReloads.value = true
+        let reload = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        reload.cancel()
+        gate.releaseRequest()
+        await reload.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error == nil)
+        #expect(viewModel.scheduleData != nil)
+        guard case .content = viewModel.contentState else {
+            Issue.record("Expected .content when reload cancels, got \(viewModel.contentState)")
+            return
+        }
+    }
+
+    @Test @MainActor
+    func `Cancelling a superseded fetch keeps isLoading true until newer fetch finishes`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRouteScheduleResponse(on: dataLoader)
+
+        let isRouteSchedule: @Sendable (URLRequest) -> Bool = { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let firstGate = GatedDataLoader(dataLoader, gating: isRouteSchedule)
+        let secondGate = GatedDataLoader(dataLoader, gating: isRouteSchedule)
+        let splitLoader = DateSplitLoader(firstDateParam: "2025-12-05", firstGate: firstGate, secondGate: secondGate)
+
+        let app = createApplication(dataLoader: dataLoader, transport: splitLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+
+        let day1 = Date(timeIntervalSince1970: 1_764_950_400) // 2025-12-05 16:00 UTC
+        let day2 = Date(timeIntervalSince1970: 1_765_036_800) // 2025-12-06 16:00 UTC
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: day1)
+
+        let firstFetch = Task { await viewModel.fetchSchedule() }
+        await firstGate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        viewModel.selectedDate = day2
+        let secondFetch = Task { await viewModel.fetchSchedule() }
+        await secondGate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        // Cancel the superseded first request while the second is still in flight.
+        firstFetch.cancel()
+        firstGate.releaseRequest()
+        await firstFetch.value
+
+        #expect(viewModel.isLoading, "Superseded cancellation must not clear loading while newer fetch is active")
+        #expect(viewModel.error == nil)
+
+        secondGate.releaseRequest()
+        await secondFetch.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.scheduleData != nil)
+        #expect(viewModel.error == nil)
     }
 
     // MARK: - Content State
@@ -387,5 +555,508 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
             Issue.record("Expected the error, got \(viewModel.contentState)")
             return
         }
+    }
+
+    @Test @MainActor
+    func `Fetch schedule formats date parameter in formatters timeZone`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: Fixtures.loadData(file: "schedule-for-route_1_100223.json")) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        let losAngeles = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        app.formatters.timeZone = losAngeles
+
+        // 2025-12-06 04:00:00 UTC → 2025-12-05 20:00:00 PST (previous calendar day in LA vs UTC).
+        let instant = Date(timeIntervalSince1970: 1_764_993_600)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: instant)
+
+        await viewModel.fetchSchedule()
+
+        let requestURL = try #require(dataLoader.recordedRequestURLs.last { $0.path.contains("/schedule-for-route/\(routeID).json") })
+        let dateParam = URLComponents(url: requestURL, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "date" }?.value
+        #expect(dateParam == "2025-12-05")
+    }
+
+    // MARK: - Formatter Time Zone Tests
+
+    /// Changing the formatter time zone bumps `formattersTimeZoneGeneration`,
+    /// which the schedule views include in the `.task(id:)` identity so the
+    /// schedule refetches in the new zone (#1978).
+    @Test @MainActor
+    func `Formatter time zone change bumps the generation`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForRoute(dataLoader: dataLoader)
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        #expect(viewModel.formattersTimeZoneGeneration == 0)
+
+        let losAngeles = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        let newZone = app.formatters.timeZone == losAngeles ? newYork : losAngeles
+        app.formatters.timeZone = newZone
+
+        // The time-zone sink receives on the main queue, so the bump lands
+        // asynchronously; wait for it instead of asserting immediately.
+        let deadline = Date().addingTimeInterval(2)
+        while viewModel.formattersTimeZoneGeneration == 0 && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        #expect(viewModel.formattersTimeZoneGeneration == 1)
+
+        // Assigning the same zone again must not bump it.
+        app.formatters.timeZone = newZone
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(viewModel.formattersTimeZoneGeneration == 1)
+    }
+
+    // MARK: - Direction Selection Updates
+
+    private func fixtureScheduleData(
+        transformGroupings: ([[String: Any]]) -> [[String: Any]]
+    ) throws -> Data {
+        let baseData = Fixtures.loadData(file: "schedule-for-route_1_100223.json")
+        var root = try #require(JSONSerialization.jsonObject(with: baseData) as? [String: Any])
+        var dataSection = try #require(root["data"] as? [String: Any])
+        var entry = try #require(dataSection["entry"] as? [String: Any])
+        let groupings = try #require(entry["stopTripGroupings"] as? [[String: Any]])
+
+        entry["stopTripGroupings"] = transformGroupings(groupings)
+        dataSection["entry"] = entry
+        root["data"] = dataSection
+        return try JSONSerialization.data(withJSONObject: root)
+    }
+
+    private func mockSchedule(
+        dataLoader: MockDataLoader,
+        dateQueryValue: String,
+        responseData: Data
+    ) {
+        dataLoader.mock(data: responseData) { [routeID] request in
+            guard let url = request.url,
+                  url.path.contains("/schedule-for-route/\(routeID).json") else {
+                return false
+            }
+            let dateParam = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                .queryItems?
+                .first { $0.name == "date" }?
+                .value
+            return dateParam == dateQueryValue
+        }
+    }
+
+    @Test @MainActor
+    func `Fetching a schedule with fewer directions resets out-of-bounds selectedDirectionIndex`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let twoDirections = Fixtures.loadData(file: "schedule-for-route_1_100223.json")
+        let oneDirection = try fixtureScheduleData { Array($0.prefix(1)) }
+
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-06", responseData: twoDirections)
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-07", responseData: oneDirection)
+
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let day1 = Date(timeIntervalSince1970: 1_765_022_400) // 2025-12-06 12:00 UTC
+        let day2 = Date(timeIntervalSince1970: 1_765_108_800) // 2025-12-07 12:00 UTC
+
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: day1)
+        await viewModel.fetchSchedule()
+        #expect(viewModel.directions.count == 2)
+
+        viewModel.selectedDirectionIndex = 1
+        #expect(viewModel.currentDirection?.directionID == "1")
+
+        viewModel.selectedDate = day2
+        await viewModel.fetchSchedule()
+
+        #expect(viewModel.directions.count == 1)
+        #expect(viewModel.selectedDirectionIndex == 0)
+        #expect(viewModel.currentDirection?.directionID == "0")
+        #expect(!viewModel.stopNames.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Fetching a schedule with reordered directions follows the selected directionID`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let originalOrder = Fixtures.loadData(file: "schedule-for-route_1_100223.json")
+        let reversedOrder = try fixtureScheduleData { Array($0.reversed()) }
+
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-06", responseData: originalOrder)
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-07", responseData: reversedOrder)
+
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let day1 = Date(timeIntervalSince1970: 1_765_022_400)
+        let day2 = Date(timeIntervalSince1970: 1_765_108_800)
+
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: day1)
+        await viewModel.fetchSchedule()
+        viewModel.selectedDirectionIndex = 1
+        #expect(viewModel.currentDirection?.directionID == "1")
+
+        viewModel.selectedDate = day2
+        await viewModel.fetchSchedule()
+
+        #expect(viewModel.selectedDirectionIndex == 0)
+        #expect(viewModel.currentDirection?.directionID == "1")
+    }
+
+    @Test @MainActor
+    func `Fetching a schedule with more directions preserves the selected direction`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let twoDirections = Fixtures.loadData(file: "schedule-for-route_1_100223.json")
+        let threeDirections = try fixtureScheduleData { groupings in
+            var extra = groupings[0]
+            extra["directionId"] = "2"
+            return groupings + [extra]
+        }
+
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-06", responseData: twoDirections)
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-07", responseData: threeDirections)
+
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let day1 = Date(timeIntervalSince1970: 1_765_022_400)
+        let day2 = Date(timeIntervalSince1970: 1_765_108_800)
+
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: day1)
+        await viewModel.fetchSchedule()
+        viewModel.selectedDirectionIndex = 1
+
+        viewModel.selectedDate = day2
+        await viewModel.fetchSchedule()
+
+        #expect(viewModel.directions.count == 3)
+        #expect(viewModel.selectedDirectionIndex == 1)
+        #expect(viewModel.currentDirection?.directionID == "1")
+    }
+
+    @Test @MainActor
+    func `Fetching a schedule with zero directions resets selectedDirectionIndex to zero`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let twoDirections = Fixtures.loadData(file: "schedule-for-route_1_100223.json")
+        let noDirections = try fixtureScheduleData { _ in [] }
+
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-06", responseData: twoDirections)
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-07", responseData: noDirections)
+
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let day1 = Date(timeIntervalSince1970: 1_765_022_400)
+        let day2 = Date(timeIntervalSince1970: 1_765_108_800)
+
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: day1)
+        await viewModel.fetchSchedule()
+        viewModel.selectedDirectionIndex = 1
+
+        viewModel.selectedDate = day2
+        await viewModel.fetchSchedule()
+
+        #expect(viewModel.directions.isEmpty)
+        #expect(viewModel.selectedDirectionIndex == 0)
+        #expect(viewModel.currentDirection == nil)
+    }
+
+    @Test @MainActor
+    func `Empty directionIDs fall back to index bounds when schedule changes`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let twoEmptyIDs = try fixtureScheduleData { groupings in
+            groupings.map { grouping in
+                var copy = grouping
+                copy["directionId"] = ""
+                return copy
+            }
+        }
+        let oneEmptyID = try fixtureScheduleData { groupings in
+            var first = groupings[0]
+            first["directionId"] = ""
+            return [first]
+        }
+
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-06", responseData: twoEmptyIDs)
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-07", responseData: twoEmptyIDs)
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-08", responseData: oneEmptyID)
+
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let day1 = Date(timeIntervalSince1970: 1_765_022_400)
+        let day2 = Date(timeIntervalSince1970: 1_765_108_800)
+        let day3 = Date(timeIntervalSince1970: 1_765_195_200)
+
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: day1)
+        await viewModel.fetchSchedule()
+        viewModel.selectedDirectionIndex = 1
+
+        // 2 -> 2 with empty directionIDs preserves index 1.
+        viewModel.selectedDate = day2
+        await viewModel.fetchSchedule()
+        #expect(viewModel.selectedDirectionIndex == 1)
+
+        // 2 -> 1 with empty directionIDs resets out-of-bounds index 1 to 0.
+        viewModel.selectedDate = day3
+        await viewModel.fetchSchedule()
+        #expect(viewModel.selectedDirectionIndex == 0)
+        #expect(!viewModel.stopNames.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Negative selectedDirectionIndex returns nil for currentDirection`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: Fixtures.loadData(file: "schedule-for-route_1_100223.json")) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+        viewModel.selectedDirectionIndex = -1
+
+        #expect(viewModel.currentDirection == nil)
+    }
+
+    // MARK: - Circular / Loop Routes
+
+    private func makeStopTimeJSON(
+        stopID: String,
+        tripID: String,
+        departureSeconds: Int
+    ) -> [String: Any] {
+        [
+            "stopId": stopID,
+            "tripId": tripID,
+            "arrivalTime": departureSeconds,
+            "departureTime": departureSeconds,
+            "arrivalEnabled": true,
+            "departureEnabled": true,
+            "serviceId": "",
+            "stopHeadsign": ""
+        ]
+    }
+
+    private func makeScheduleData(
+        stopIDs: [String],
+        trips: [(tripID: String, stopTimes: [(stopID: String, departureSeconds: Int)])]
+    ) throws -> Data {
+        try fixtureScheduleData { groupings in
+            var first = groupings[0]
+            first["stopIds"] = stopIDs
+            first["tripIds"] = trips.map(\.tripID)
+            first["tripHeadsigns"] = Array(repeating: "Loop", count: trips.count)
+            first["tripsWithStopTimes"] = trips.map { trip in
+                [
+                    "tripId": trip.tripID,
+                    "stopTimes": trip.stopTimes.map { entry in
+                        makeStopTimeJSON(
+                            stopID: entry.stopID,
+                            tripID: trip.tripID,
+                            departureSeconds: entry.departureSeconds
+                        )
+                    }
+                ] as [String: Any]
+            }
+            return [first]
+        }
+    }
+
+    @Test @MainActor
+    func `Circular route preserves distinct departure times for repeated stop columns`() async throws {
+        let stopA = "1_41902"
+        let stopB = "1_41904"
+        let stopC = "1_41908"
+        let responseData = try makeScheduleData(
+            stopIDs: [stopA, stopB, stopC, stopA],
+            trips: [
+                (
+                    tripID: "loop_trip_1",
+                    stopTimes: [
+                        (stopA, 28_800), // 08:00
+                        (stopB, 29_700), // 08:15
+                        (stopC, 30_600), // 08:30
+                        (stopA, 31_500)  // 08:45
+                    ]
+                )
+            ]
+        )
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: responseData) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        let row = try #require(viewModel.departureTimes.first)
+        #expect(row.count == 4)
+        let scheduleDate = try #require(viewModel.scheduleData?.scheduleDate)
+        let stopTimes = try #require(viewModel.currentDirection?.tripsWithStopTimes.first?.stopTimes)
+        let expected = stopTimes.map { $0.departureDate(for: scheduleDate, timeZone: app.formatters.timeZone) }
+        #expect(row == expected)
+        #expect(row[0] != row[3])
+    }
+
+    @Test @MainActor
+    func `Short-turn trips on circular route align departure times to visited columns only`() async throws {
+        let stopA = "1_41902"
+        let stopB = "1_41904"
+        let stopC = "1_41908"
+        let responseData = try makeScheduleData(
+            stopIDs: [stopA, stopB, stopC, stopA],
+            trips: [
+                (
+                    tripID: "mid_loop_to_terminus",
+                    stopTimes: [
+                        (stopB, 29_700), // 08:15
+                        (stopC, 30_600), // 08:30
+                        (stopA, 31_500)  // 08:45 (second stopA column, not first)
+                    ]
+                ),
+                (
+                    tripID: "start_to_mid_loop",
+                    stopTimes: [
+                        (stopA, 32_400), // 09:00 (first stopA column, not second)
+                        (stopB, 33_300)  // 09:15
+                    ]
+                )
+            ]
+        )
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: responseData) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        let rows = viewModel.departureTimes
+        try #require(rows.count == 2)
+        let scheduleDate = try #require(viewModel.scheduleData?.scheduleDate)
+        let trips = try #require(viewModel.currentDirection?.tripsWithStopTimes)
+
+        let firstTripTimes = trips[0].stopTimes.map { $0.departureDate(for: scheduleDate, timeZone: app.formatters.timeZone) }
+        #expect(rows[0] == [nil, firstTripTimes[0], firstTripTimes[1], firstTripTimes[2]])
+
+        let secondTripTimes = trips[1].stopTimes.map { $0.departureDate(for: scheduleDate, timeZone: app.formatters.timeZone) }
+        #expect(rows[1] == [secondTripTimes[0], secondTripTimes[1], nil, nil])
+    }
+
+    @Test @MainActor
+    func `Out-of-order and unknown stop times map cleanly without duplicating columns`() async throws {
+        let stopA = "1_41902"
+        let stopB = "1_41904"
+        let stopC = "1_41908"
+        let responseData = try makeScheduleData(
+            stopIDs: [stopA, stopB, stopC, stopA],
+            trips: [
+                (
+                    tripID: "out_of_order_loop_trip",
+                    stopTimes: [
+                        (stopB, 29_700),      // 08:15
+                        ("1_unknown", 29_100),
+                        (stopA, 28_800),      // 08:00 (must land in first stopA column)
+                        (stopC, 30_600),      // 08:30
+                        (stopA, 31_500)       // 08:45 (must land in second stopA column)
+                    ]
+                )
+            ]
+        )
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: responseData) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        let row = try #require(viewModel.departureTimes.first)
+        let scheduleDate = try #require(viewModel.scheduleData?.scheduleDate)
+        let stopTimes = try #require(viewModel.currentDirection?.tripsWithStopTimes.first?.stopTimes)
+        #expect(row == [
+            stopTimes[2].departureDate(for: scheduleDate, timeZone: app.formatters.timeZone),
+            stopTimes[0].departureDate(for: scheduleDate, timeZone: app.formatters.timeZone),
+            stopTimes[3].departureDate(for: scheduleDate, timeZone: app.formatters.timeZone),
+            stopTimes[4].departureDate(for: scheduleDate, timeZone: app.formatters.timeZone)
+        ])
+    }
+
+    /// A stop time whose columns are all behind the forward cursor goes into an
+    /// earlier column that is still empty, and is dropped rather than overwrite
+    /// one that isn't.
+    @Test @MainActor
+    func `Stop times that run against the column order fill only an empty earlier column`() async throws {
+        let stopA = "1_41902"
+        let stopB = "1_41904"
+        let stopC = "1_41908"
+        let responseData = try makeScheduleData(
+            stopIDs: [stopA, stopB, stopC, stopA],
+            trips: [
+                (
+                    tripID: "against_column_order",
+                    stopTimes: [
+                        (stopC, 28_800), // 08:00, moves the cursor past both stopA columns...
+                        (stopB, 29_700)  // 08:15, ...so this lands in the empty stopB column behind it
+                    ]
+                ),
+                (
+                    tripID: "extra_visit",
+                    stopTimes: [
+                        (stopA, 32_400), // 09:00
+                        (stopB, 33_300), // 09:15
+                        (stopC, 34_200), // 09:30
+                        (stopA, 35_100), // 09:45
+                        (stopB, 36_000)  // 10:00, the only stopB column is taken
+                    ]
+                )
+            ]
+        )
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: responseData) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        let rows = viewModel.departureTimes
+        try #require(rows.count == 2)
+        let scheduleDate = try #require(viewModel.scheduleData?.scheduleDate)
+        let trips = try #require(viewModel.currentDirection?.tripsWithStopTimes)
+        let first = trips[0].stopTimes.map { $0.departureDate(for: scheduleDate, timeZone: app.formatters.timeZone) }
+        let second = trips[1].stopTimes.map { $0.departureDate(for: scheduleDate, timeZone: app.formatters.timeZone) }
+
+        #expect(rows[0] == [nil, first[1], first[0], nil])
+        #expect(rows[1] == [second[0], second[1], second[2], second[3]])
+    }
+}
+
+private nonisolated final class DateSplitLoader: NSObject, URLDataLoader, @unchecked Sendable {
+    private let firstDateParam: String
+    private let firstGate: GatedDataLoader
+    private let secondGate: GatedDataLoader
+
+    init(firstDateParam: String, firstGate: GatedDataLoader, secondGate: GatedDataLoader) {
+        self.firstDateParam = firstDateParam
+        self.firstGate = firstGate
+        self.secondGate = secondGate
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        if request.url?.query?.contains("date=\(firstDateParam)") == true {
+            return try await firstGate.data(for: request)
+        }
+        return try await secondGate.data(for: request)
     }
 }

@@ -115,7 +115,10 @@ nonisolated struct TripPlannerRequest: Hashable, Equatable {
 nonisolated struct SheetDetentConfiguration {
     let detents: Set<PresentationDetent>
     let initialDetent: PresentationDetent
-    let showDragIndicator: Bool
+    /// Whether the route always shows or always hides its grabber. `nil` shows
+    /// it unless dismissal is disabled, by the route or by a sheet covering it;
+    /// see `dragIndicatorVisibility(interactiveDismissDisabled:)`.
+    let explicitShowDragIndicator: Bool?
     let isDismissDisabled: Bool
     let backgroundInteraction: PresentationBackgroundInteraction
 
@@ -129,7 +132,7 @@ nonisolated struct SheetDetentConfiguration {
     init(
         detents: Set<PresentationDetent>,
         initialDetent: PresentationDetent,
-        showDragIndicator: Bool = true,
+        showDragIndicator: Bool? = nil,
         isDismissDisabled: Bool,
         backgroundInteraction: PresentationBackgroundInteraction = .enabled(upThrough: .medium),
         fullScreenDetent: PresentationDetent? = nil
@@ -145,7 +148,7 @@ nonisolated struct SheetDetentConfiguration {
 
         self.detents = detents
         self.initialDetent = initialDetent
-        self.showDragIndicator = showDragIndicator
+        self.explicitShowDragIndicator = showDragIndicator
         self.isDismissDisabled = isDismissDisabled
         self.backgroundInteraction = backgroundInteraction
         self.fullScreenDetent = fullScreenDetent
@@ -165,14 +168,25 @@ nonisolated protocol SheetRouteable: Identifiable, Hashable {
     /// What the sheet shows behind its content where its glass doesn't; see
     /// `SheetBackground`. `FloatingSheetContainer` applies it to every sheet.
     var sheetBackground: SheetBackground { get }
+    /// Returns `true` when opening `self` should replace an existing `other`
+    /// entry in the stacked pile rather than stacking a second copy alongside it.
+    func isSameSingletonKind(as other: Self) -> Bool
+}
+
+nonisolated extension SheetRouteable {
+    func isSameSingletonKind(as other: Self) -> Bool { false }
 }
 
 /// A panel sheet's background where its Liquid Glass doesn't show (dark mode, and
 /// before iOS 26; see `ColorScheme.showsSheetGlass`). Over the dark map a sheet's
 /// glass washes out, so every sheet gets one of these unless it draws its own.
 nonisolated enum SheetBackground: Hashable {
-    /// `systemGroupedBackground`, for the list and index sheets; see
-    /// `searchSheetBackground()`.
+    /// `systemGroupedBackground`, for the list and index sheets. Their
+    /// `insetGrouped` rows are filled with `secondarySystemGroupedBackground`,
+    /// which in light mode matches a sheet's default `systemBackground` before
+    /// iOS 26, so the cards would be white on white with no list edges. The
+    /// grouped colour gives them their contrast back, and covering the whole
+    /// sheet, not just the `List`, keeps the header from going two-tone.
     case grouped
     /// `systemBackground`: a sheet's own default before iOS 26, for the stop
     /// sheet and the detail pages that don't sit on a grouped list.
@@ -219,8 +233,8 @@ nonisolated enum AppSheetRoute: SheetRouteable {
     // The convertible, not just its trip ID: the trip page's view model fetches
     // with the vehicle and service date as well, which an ID can't supply.
     case tripDetails(TripConvertible, destinationStopID: StopID? = nil)
-    case routePicker
-    case currentTrip(route: Route)
+    /// Choose a Bus: the vehicles a trip suggestion found moving with the rider.
+    case tripSuggestions([TripSuggestionCandidate])
     case transitAlert(alertID: String)
     case rentalDetail(rentalID: VehicleRental.ID)
     case rentalCluster(memberIDs: [VehicleRental.ID])
@@ -232,8 +246,7 @@ nonisolated enum AppSheetRoute: SheetRouteable {
     case nearbyStops(coordinate: CLLocationCoordinate2D)
 
     case more
-    /// Not pushed: Home's Settings row presents `SettingsViewController`
-    /// modally (`ViewRouter.presentSettings(from:)`), as the More screen does.
+    /// Pushed as a stacked sheet from Home's Settings row.
     case settings
     case mapSettings
 
@@ -262,7 +275,7 @@ nonisolated extension AppSheetRoute {
     var id: String {
         switch self {
         case .home, .search, .nearbyAll, .recentStopsAll, .bookmarksAll,
-             .routePicker, .more, .settings, .mapSettings:
+             .more, .settings, .mapSettings:
             return caseName
         case .stopDetails(let stopID, _):
             // Not the transfer context. A stop is one sheet however it was
@@ -295,8 +308,8 @@ nonisolated extension AppSheetRoute {
             // with a destination is distinguished from a bare trip.
             let destSuffix = destinationStopID.map { "-\($0)" } ?? ""
             return "\(caseName)-\(convertible.tripID)\(destSuffix)"
-        case .currentTrip(let route):
-            return "\(caseName)-\(route.id)"
+        case .tripSuggestions(let candidates):
+            return "\(caseName)-\(candidates.map(\.id).joined(separator: "_"))"
         case .transitAlert(let alertID):
             return "\(caseName)-\(alertID)"
         case .rentalDetail(let rentalID):
@@ -325,11 +338,28 @@ nonisolated extension AppSheetRoute {
     // MARK: Hashable / Equatable
 
     static func == (lhs: AppSheetRoute, rhs: AppSheetRoute) -> Bool {
-        return lhs.id == rhs.id
+        switch (lhs, rhs) {
+        case (.tripPlanner(let lhsRequest), .tripPlanner(let rhsRequest)):
+            // `.tripPlanner`'s `id` intentionally omits coordinates for analytics
+            // privacy, so route equality must compare the full request payload.
+            return lhsRequest == rhsRequest
+        default:
+            return lhs.id == rhs.id
+        }
     }
 
     func hash(into hasher: inout Hasher) {
         hasher.combine(id)
+        if case .tripPlanner(let request) = self {
+            hasher.combine(request)
+        }
+    }
+
+    func isSameSingletonKind(as other: AppSheetRoute) -> Bool {
+        if case .tripPlanner = self, case .tripPlanner = other {
+            return true
+        }
+        return false
     }
 }
 
@@ -342,7 +372,7 @@ nonisolated extension AppSheetRoute {
         case .home, .search, .nearbyAll, .recentStopsAll, .bookmarksAll, .tripPlanner,
              .searchResults, .routeStops, .nearbyStops, .more:
             .grouped
-        case .stopDetails, .tripDetails, .routePicker, .currentTrip, .transitAlert, .rentalDetail,
+        case .stopDetails, .tripDetails, .tripSuggestions, .transitAlert, .rentalDetail,
              .rentalCluster, .onDemandService, .onDemandPicker, .mapItem, .settings:
             .plain
         // `MapSheetView.mapSheetBackground()`.
@@ -356,11 +386,11 @@ nonisolated extension AppSheetRoute {
     /// Detail destinations prefer the stacked layer so the base sheet peeks beneath.
     var prefersStacking: Bool {
         switch self {
-        case .stopDetails, .tripPlanner, .tripDetails, .currentTrip, .transitAlert, .more, .nearbyAll,
+        case .stopDetails, .tripPlanner, .tripDetails, .tripSuggestions, .transitAlert, .more, .nearbyAll,
              .recentStopsAll, .bookmarksAll, .settings, .mapSettings, .rentalDetail, .rentalCluster,
              .onDemandService, .onDemandPicker, .searchResults, .mapItem, .routeStops, .nearbyStops:
             return true
-        case .home, .search, .routePicker:
+        case .home, .search:
             return false
         }
     }
@@ -424,6 +454,7 @@ nonisolated extension AppSheetRoute {
             return SheetDetentConfiguration(
                 detents: [AppSheetRoute.homeCollapsedDetent, .medium, AppSheetRoute.largeDetent],
                 initialDetent: AppSheetRoute.homeCollapsedDetent,
+                showDragIndicator: true,
                 isDismissDisabled: true,
                 backgroundInteraction: .enabled,
                 fullScreenDetent: AppSheetRoute.largeDetent
@@ -439,7 +470,7 @@ nonisolated extension AppSheetRoute {
             )
         case .nearbyAll, .recentStopsAll, .bookmarksAll:
             // Stacked-layer: the OS owns dismissal so storage stays in sync with
-            // the drag-down gesture via `truncateStacked`.
+            // the drag-down gesture via `dismissStackedLayer`.
             return SheetDetentConfiguration(
                 detents: [.large],
                 initialDetent: .large,
@@ -465,6 +496,7 @@ nonisolated extension AppSheetRoute {
             return SheetDetentConfiguration(
                 detents: [AppSheetRoute.stopCollapsedDetent, .medium, .large],
                 initialDetent: .medium,
+                showDragIndicator: true,
                 isDismissDisabled: true
             )
         case .tripPlanner:
@@ -488,10 +520,18 @@ nonisolated extension AppSheetRoute {
                 initialDetent: .medium,
                 isDismissDisabled: false
             )
-        case .routePicker, .currentTrip, .transitAlert, .more, .settings:
+        case .transitAlert, .more, .settings:
             return SheetDetentConfiguration(
                 detents: [.medium, .large],
                 initialDetent: .large,
+                isDismissDisabled: false
+            )
+        case .tripSuggestions:
+            // `.medium`: the list is two or three rows, and the map above shows
+            // the buses it names.
+            return SheetDetentConfiguration(
+                detents: [.medium, .large],
+                initialDetent: .medium,
                 isDismissDisabled: false
             )
         case .rentalDetail, .rentalCluster:

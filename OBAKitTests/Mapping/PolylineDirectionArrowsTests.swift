@@ -72,6 +72,24 @@ struct PolylineDirectionArrowsTests {
         #expect(placements.count <= 24)
     }
 
+    @Test func `A line too long for the cap spreads its arrows to the end`() throws {
+        let start = CLLocation(latitude: 47, longitude: -122)
+        let end = CLLocation(latitude: 47.18, longitude: -122)
+        let line = [start.coordinate, end.coordinate]
+
+        let placements = PolylineDirectionArrows.placements(along: line, spacing: 500)
+
+        // About 20 km: 40 arrows would fit at 500 m, so the cap of 24 spreads out
+        // instead of stopping 12 km along.
+        #expect(placements.count == 24)
+        let first = try #require(placements.first)
+        let last = try #require(placements.last)
+        let firstLocation = CLLocation(latitude: first.coordinate.latitude, longitude: first.coordinate.longitude)
+        let lastLocation = CLLocation(latitude: last.coordinate.latitude, longitude: last.coordinate.longitude)
+        #expect(firstLocation.distance(from: start) > 500)
+        #expect(lastLocation.distance(from: end) < 1_000)
+    }
+
     @Test func `Non-positive or non-finite spacing produces no arrows`() {
         let line = [
             CLLocationCoordinate2D(latitude: 47, longitude: -122),

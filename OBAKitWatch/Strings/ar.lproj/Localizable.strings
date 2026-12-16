@@ -60,3 +60,39 @@
 
 /* Warning shown when nearby departures could not be refreshed and may be out of date */
 "nearby.stale" = "قد تكون هذه البيانات غير حديثة.";
+
+/* %@ is the time the departure was saved, e.g. 8:42 AM */
+"bookmarks.offline_saved_fmt" = "غير متصل، محفوظ في %@";
+
+/* The saved departures have left; the time is from the saved timetable */
+"bookmarks.offline_timetable" = "غير متصل، أوقات الجدول";
+
+/* Progress text while downloading available transit regions */
+"region.picker.loading" = "جارٍ تحميل المناطق…";
+
+/* Shown in the watch region picker when no transit regions are loaded */
+"region.picker.empty" = "لا توجد مناطق متاحة.";
+
+/* Automatic location-based region selection row title */
+"region.picker.automatic" = "تلقائي";
+
+/* Subtitle explaining automatic region selection */
+"region.picker.automatic_subtitle" = "استخدام الموقع الحالي";
+
+/* Section header above the list of selectable transit regions */
+"region.picker.regions_header" = "مناطق النقل";
+
+/* Navigation title for the standalone watch region picker sheet */
+"region.picker.title" = "اختر المنطقة";
+
+/* Dismiss button in the watch region picker sheet */
+"region.picker.done" = "تم";
+
+/* Button title opening the manual region picker */
+"region.picker.select_button" = "اختر المنطقة";
+
+/* Toolbar button label to switch transit region */
+"region.picker.change" = "المنطقة";
+
+/* Toggle to reveal experimental transit regions in the watch region picker */
+"region.picker.show_experimental" = "إظهار التجريبية";

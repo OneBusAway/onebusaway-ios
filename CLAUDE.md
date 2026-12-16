@@ -30,15 +30,17 @@ The `xcodebuild` and `xcodebuildmcp` blocks below need a simulator UDID —
 SIMULATOR_UDID=$(scripts/resolve_simulator_udid)
 ```
 
-That prints the first iPhone on the newest installed iOS runtime — the same
-selection `.github/workflows/tests.yml` makes, from the same implementation, so
-the two cannot drift apart.
+That prints the first iPhone on the newest installed iOS runtime, preferring one
+that is already booted — the same selection `.github/workflows/tests.yml` makes,
+from the same implementation, so the two cannot drift apart.
 
 The resolver supports explicit overrides across machines:
 - `-u, --udid <UDID>`: Explicit simulator UDID override.
-- `-n, --name <NAME>`: Named simulator override (e.g. `--name "iPhone 18 Pro"`).
+- `-n, --name <NAME>`: Named simulator override (`--name "<device name>"`).
 - `--pro`: Select newest iPhone Pro.
 - `--duo`: Select newest iPhone Duo.
+- `--ipad`: Select an iPad (an iPad Pro when the runtime has one).
+- `--os <MAJOR>`: Only consider iOS `<MAJOR>.x` runtimes (e.g. `--os 18` for the deployment target); combines with `--ipad`, `--pro`, `--duo` and `--name`.
 - Environment variables: `SIMULATOR_OVERRIDE_UDID` / `SIMULATOR_OVERRIDE_NAME`.
 (For watchOS workflows, `scripts/resolve_watch_simulator_udid` provides matching overrides: `-u`, `-n`, `--ultra`).
 
@@ -159,9 +161,12 @@ xcodebuild test-without-building -only-testing:OBAKitTests/SpecificTestClass -pr
 
 ### Code Quality & Pre-PR Verification
 ```bash
-scripts/pre_pr_check                    # Unified pre-PR gate: module boundaries, SwiftLint, project matrix, target/cleanliness check
+scripts/pre_pr_check                    # Unified pre-PR gate: module boundaries, SwiftLint, localizations, DocC, project matrix, target/cleanliness check
 scripts/pre_pr_check --boundaries-only  # Run module boundary check and fixture tests only
 scripts/pre_pr_check --lint-only        # Run SwiftLint error and custom rules checks only
+scripts/pre_pr_check --localizations-only  # Run app and watch localization validation only
+scripts/pre_pr_check --docc-only        # Run DocC catalog structure and <doc:> link checks only
+scripts/pre_pr_check --skip-localizations  # Skip localization validation (also --skip-docc, --skip-lint, --skip-boundaries, --skip-project)
 scripts/pre_pr_check --project-only     # Run project generation matrix & watch target assertions only
 scripts/pre_pr_check --targets-only     # Run target classification and working tree checks only
 scripts/swiftlint.sh                    # Run SwiftLint (skips in CI; supports args or --pre-pr)
@@ -178,8 +183,10 @@ Pre-release smoke tests assert that built apps boot, install, launch, and stay a
 # Smoke test the main iOS app
 scripts/app_smoke_test [DerivedData]               # Build, install, launch and verify liveness
 scripts/app_smoke_test --skip-build                # Use existing build in DerivedData
-scripts/app_smoke_test --name "iPhone 18 Pro"      # Target specific simulator by name
+scripts/app_smoke_test --name "<device name>"      # Target specific simulator by name
 scripts/app_smoke_test --udid "$SIMULATOR_UDID"    # Target specific simulator by UDID
+scripts/app_smoke_test --ipad                      # Target an iPad on the newest runtime
+scripts/app_smoke_test --ipad --os 18 --skip-build # Reuse the build on an iPadOS 18 simulator (deployment target)
 scripts/app_smoke_test --screenshot-on-failure     # Save failure screenshot on crash
 scripts/app_smoke_test --dry-run                   # Validate preflight checks without build
 
@@ -282,7 +289,7 @@ scripts/app_store_screenshots         # App Store slides: capture, frame, captio
 ## Third-Party Dependencies
 
 **UI Libraries**: FloatingPanel
-**Vendored**: BulletinBoard 5.0.0 (`e8ba81d`) lives in `OBAKit/ThirdParty/BulletinBoard/`, compiled into OBAKit with internal access, so there is no `import BLTNBoard`. It has been modified for Swift 6 and fixes; changes are marked `OBA:` in comments. Its MIT license is in that directory and on the Credits screen (`OBAKit/Settings/OBAKit_Credits.plist`). Hyperconnectivity 1.2.0 (`0503595`) is vendored the same way in `OBAKit/ThirdParty/Hyperconnectivity/` (no `import Hyperconnectivity`), trimmed to the connectivity publisher, with the same `OBA:` markers and Credits entry. MarqueeLabel 4.5.3 (`c6b4da4`, the last upstream release) is vendored the same way in `OBAKit/ThirdParty/MarqueeLabel/` (no `import MarqueeLabel`), with Interface Builder support and deprecated API removed. Unlike upstream, it does not scroll while Reduce Motion is on
+**Vendored**: BulletinBoard 5.0.0 (`e8ba81d`) lives in `OBAKit/ThirdParty/BulletinBoard/`, compiled into OBAKit with internal access, so there is no `import BLTNBoard`. It has been modified for Swift 6 and fixes; changes are marked `OBA:` in comments. Its MIT license is in that directory and on the Credits screen (`OBAKit/Settings/OBAKit_Credits.plist`). MarqueeLabel 4.5.3 (`c6b4da4`, the last upstream release) is vendored the same way in `OBAKit/ThirdParty/MarqueeLabel/` (no `import MarqueeLabel`), with Interface Builder support and deprecated API removed. Unlike upstream, it does not scroll while Reduce Motion is on
 **Networking**: CocoaLumberjack, SwiftProtobuf
 **Testing**: Swift Testing (first-party; Nimble was removed)
 

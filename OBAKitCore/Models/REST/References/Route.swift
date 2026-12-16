@@ -12,7 +12,9 @@ import UIKit
 
 public typealias RouteID = String
 
-public class Route: NSObject, Identifiable, Codable, HasReferences {
+// @unchecked Sendable per the HasReferences concurrency contract (see References.swift):
+// mutation is confined to decode + loadReferences, before the instance is shared.
+public final class Route: NSObject, Identifiable, Codable, HasReferences, @unchecked Sendable {
 
     let agencyID: String
     public var agency: Agency!
@@ -146,7 +148,7 @@ public class Route: NSObject, Identifiable, Codable, HasReferences {
 
     // MARK: - RouteType
 
-    public enum RouteType: Int, Codable {
+    public enum RouteType: Int, Codable, Sendable {
         /// Tram, Streetcar, Light rail. Any light rail or street level system within a metropolitan area.
         case lightRail = 0
 
@@ -185,12 +187,15 @@ public class Route: NSObject, Identifiable, Codable, HasReferences {
 
 public extension Sequence where Element == Route {
 
-    /// Performs a localized case insensitive sort on the receiver.
-    ///
-    /// - Returns: A localized, case-insensitive sorted Array.
-    func localizedCaseInsensitiveSort() -> [Element] {
+    /// Sorted by short name the way Finder sorts names, with
+    /// `localizedStandardCompare`: case-insensitive and numeric-aware, so route
+    /// 2 comes before route 10.
+    func localizedStandardSorted() -> [Element] {
         return sorted { (s1, s2) -> Bool in
             return s1.shortName.localizedStandardCompare(s2.shortName) == .orderedAscending
         }
     }
+
+    @available(*, deprecated, renamed: "localizedStandardSorted()")
+    func localizedCaseInsensitiveSort() -> [Element] { localizedStandardSorted() }
 }

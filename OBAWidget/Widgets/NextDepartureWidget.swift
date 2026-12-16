@@ -14,7 +14,7 @@ import WidgetKit
 /// Lock Screen complication widget showing the next upcoming departure for the
 /// user's top favorited bookmark.
 struct NextDepartureWidget: Widget {
-    let kind: String = "NextDepartureWidget"
+    let kind: String = WidgetKinds.nextDepartureWidget
 
     var body: some WidgetConfiguration {
         let dataProvider = WidgetDataProvider.shared

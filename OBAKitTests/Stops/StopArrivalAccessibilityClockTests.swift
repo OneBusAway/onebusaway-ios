@@ -9,6 +9,7 @@
 
 import Foundation
 import Testing
+import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
 
@@ -142,5 +143,105 @@ struct StopArrivalAccessibilityClockTests {
 
         #expect(Set(texts).count == cases.count, "Each case must read differently: \(texts)")
         #expect(texts.last == Strings.scheduledNotRealTime)
+    }
+
+    // MARK: - Multiline headsign layout at accessibility sizes
+
+    @Test func `routeHeadsignLabel wraps multiline text without clipping across AX1 to AX5`() throws {
+        let longHeadsign = "550 Express - Bellevue Transit Center via Downtown Seattle Tunnel & Mercer Island Park and Ride"
+        let departure = try Fixtures.dictionaryToModel(
+            type: ArrivalDeparture.self,
+            dictionary: [
+                "arrivalEnabled": true,
+                "blockTripSequence": 1,
+                "departureEnabled": true,
+                "distanceFromStop": 100.0,
+                "lastUpdateTime": 1_700_000_480,
+                "numberOfStopsAway": 1,
+                "predicted": true,
+                "predictedArrivalTime": 1_700_000_480,
+                "predictedDepartureTime": 1_700_000_480,
+                "routeId": "40_100235",
+                "routeShortName": "550",
+                "scheduledArrivalTime": 1_700_000_480,
+                "scheduledDepartureTime": 1_700_000_480,
+                "serviceDate": 1_700_000_480,
+                "situationIds": [] as [String],
+                "status": "default",
+                "stopId": "stop_1",
+                "stopSequence": 10,
+                "totalStopsInTrip": 20,
+                "tripHeadsign": longHeadsign,
+                "tripId": "trip_long",
+                "vehicleId": "vehicle_1"
+            ]
+        )
+
+        let timeZone = try #require(TimeZone(identifier: "GMT"))
+        let formatters = makeFormatters(timeZone: timeZone)
+        let config = try makeConfiguration(formatters: formatters, deviceTimeZone: timeZone, arrivalDeparture: departure)
+
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.frame = CGRect(x: 0, y: 0, width: 320, height: 800)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        let view = StopArrivalView.autolayoutNew()
+        window.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: window.leadingAnchor, constant: 16),
+            view.trailingAnchor.constraint(equalTo: window.trailingAnchor, constant: -16),
+            view.topAnchor.constraint(equalTo: window.topAnchor, constant: 16)
+        ])
+
+        view.configureView(for: config)
+        view.traitOverrides.preferredContentSizeCategory = .large
+        view.updateTraitsIfNeeded()
+        window.layoutIfNeeded()
+
+        #expect(view.routeHeadsignLabel.numberOfLines == 2)
+        let standardHeight = view.bounds.height
+
+        let accessibilitySizes: [UIContentSizeCategory] = [
+            .accessibilityMedium,
+            .accessibilityLarge,
+            .accessibilityExtraLarge,
+            .accessibilityExtraExtraLarge,
+            .accessibilityExtraExtraExtraLarge
+        ]
+
+        for category in accessibilitySizes {
+            view.traitOverrides.preferredContentSizeCategory = category
+            view.updateTraitsIfNeeded()
+            window.layoutIfNeeded()
+
+            #expect(view.routeHeadsignLabel.numberOfLines == 0, "\(category)")
+            #expect(view.routeHeadsignLabel.lineBreakMode == .byWordWrapping, "\(category)")
+
+            let labelWidth = view.routeHeadsignLabel.bounds.width
+            #expect(labelWidth > 0, "\(category)")
+
+            let fullText = try #require(view.routeHeadsignLabel.text)
+            let font = try #require(view.routeHeadsignLabel.font)
+            let fullBounds = (fullText as NSString).boundingRect(
+                with: CGSize(width: labelWidth, height: .greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: font],
+                context: nil
+            )
+
+            // Confirm the text genuinely spans 3+ lines and is not truncated or clipped.
+            #expect(fullBounds.height > font.lineHeight * 2.5, "\(category)")
+            #expect(view.routeHeadsignLabel.bounds.height + 1.0 >= ceil(fullBounds.height), "\(category)")
+
+            let fitted = view.systemLayoutSizeFitting(
+                CGSize(width: view.bounds.width, height: UIView.layoutFittingCompressedSize.height),
+                withHorizontalFittingPriority: .required,
+                verticalFittingPriority: .fittingSizeLevel
+            )
+            #expect(abs(fitted.height - view.bounds.height) <= 1.0, "\(category)")
+            #expect(view.bounds.height > standardHeight, "\(category)")
+            #expect(view.bounds.height >= view.routeHeadsignLabel.bounds.height, "\(category)")
+        }
     }
 }

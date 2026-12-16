@@ -60,3 +60,39 @@
 
 /* Warning shown when nearby departures could not be refreshed and may be out of date */
 "nearby.stale" = "이 데이터가 오래되었을 수 있습니다.";
+
+/* %@ is the time the departure was saved, e.g. 8:42 AM */
+"bookmarks.offline_saved_fmt" = "오프라인, %@에 저장됨";
+
+/* The saved departures have left; the time is from the saved timetable */
+"bookmarks.offline_timetable" = "오프라인, 시간표 기준";
+
+/* Progress text while downloading available transit regions */
+"region.picker.loading" = "지역을 불러오는 중…";
+
+/* Shown in the watch region picker when no transit regions are loaded */
+"region.picker.empty" = "사용 가능한 지역이 없습니다.";
+
+/* Automatic location-based region selection row title */
+"region.picker.automatic" = "자동";
+
+/* Subtitle explaining automatic region selection */
+"region.picker.automatic_subtitle" = "현재 위치 사용";
+
+/* Section header above the list of selectable transit regions */
+"region.picker.regions_header" = "대중교통 지역";
+
+/* Navigation title for the standalone watch region picker sheet */
+"region.picker.title" = "지역 선택";
+
+/* Dismiss button in the watch region picker sheet */
+"region.picker.done" = "완료";
+
+/* Button title opening the manual region picker */
+"region.picker.select_button" = "지역 선택";
+
+/* Toolbar button label to switch transit region */
+"region.picker.change" = "지역";
+
+/* Toggle to reveal experimental transit regions in the watch region picker */
+"region.picker.show_experimental" = "실험적 지역 표시";

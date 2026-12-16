@@ -81,21 +81,26 @@ extension RESTAPIService {
         )
     }
 
-    /// Retrieves stops within `region`.
+    /// Retrieves stops within `region`, or only those matching `query` if one is given.
     ///
     /// - API Endpoint: `/api/where/stops-for-location.json`
     /// - [View REST API documentation](http://developer.onebusaway.org/modules/onebusaway-application-modules/current/api/where/methods/stops-for-location.html)
+    ///
+    /// For stop-number search, pass `query` here rather than use
+    /// ``getStops(circularRegion:query:)``: the circular overload caps radius at
+    /// 15 km and can miss same-code stops elsewhere in a multi-agency region (#1432).
     ///
     /// - important: Depending on the number of stops located within `region`, you may only receive back
     /// a subset of the total list of stops within `region`. Zoom in (i.e. provide a smaller region) to
     /// better guarantee that you will receive a full list.
     ///
     /// - parameter region: A coordinate region from which to search for stops.
+    /// - parameter query: A search query for a specific stop code, or `nil` for every stop in `region`.
     /// - throws: ``APIError`` or other errors.
     /// - returns: The ``RESTAPIResponse`` for [``Stop``].
-    public nonisolated func getStops(region: MKCoordinateRegion) async throws -> RESTAPIResponse<[Stop]> {
+    public nonisolated func getStops(region: MKCoordinateRegion, query: String? = nil) async throws -> RESTAPIResponse<[Stop]> {
         return try await getData(
-            for: urlBuilder.getStops(region: region),
+            for: urlBuilder.getStops(region: region, query: query),
             decodeRESTAPIResponseAs: [Stop].self
         )
     }
@@ -116,26 +121,6 @@ extension RESTAPIService {
     public nonisolated func getStops(circularRegion: CLCircularRegion, query: String) async throws -> RESTAPIResponse<[Stop]> {
         return try await getData(
             for: urlBuilder.getStops(circularRegion: circularRegion, query: query),
-            decodeRESTAPIResponseAs: [Stop].self
-        )
-    }
-
-    /// Retrieves stops matching `query` within `region`.
-    ///
-    /// Prefer this over ``getStops(circularRegion:query:)`` for stop-number search:
-    /// the circular overload caps radius at 15 km and can miss same-code stops
-    /// elsewhere in a multi-agency region (#1432).
-    ///
-    /// - API Endpoint: `/api/where/stops-for-location.json`
-    /// - [View REST API documentation](http://developer.onebusaway.org/modules/onebusaway-application-modules/current/api/where/methods/stops-for-location.html)
-    ///
-    /// - parameter region: A coordinate region from which to search for stops.
-    /// - parameter query: A search query for a specific stop code.
-    /// - throws: ``APIError`` or other errors.
-    /// - returns: The ``RESTAPIResponse`` for [``Stop``].
-    public nonisolated func getStops(region: MKCoordinateRegion, query: String) async throws -> RESTAPIResponse<[Stop]> {
-        return try await getData(
-            for: urlBuilder.getStops(region: region, query: query),
             decodeRESTAPIResponseAs: [Stop].self
         )
     }
@@ -183,6 +168,31 @@ extension RESTAPIService {
         } catch let error as APIError where error.isNullResponseBody {
             return try await noServiceArrivals(stopID: id, nullBodyError: error, cachePolicy: cachePolicy)
         }
+    }
+
+    /// `getArrivalsAndDeparturesForStop`, also returning the response body, so a
+    /// caller can save it and show it again with `decodeKeptBody(_:from:)`
+    /// while offline. The body is `nil`
+    /// when the server answered `null` and the reply was rebuilt as a
+    /// no-service day: there is nothing worth saving.
+    public nonisolated func getArrivalsAndDeparturesForStopKeepingBody(
+        id: StopID,
+        minutesBefore: UInt,
+        minutesAfter: UInt,
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
+    ) async throws -> (RESTAPIResponse<StopArrivals>, Data?) {
+        let url = urlBuilder.getArrivalsAndDeparturesForStop(id: id, minutesBefore: minutesBefore, minutesAfter: minutesAfter)
+        do {
+            return try await getDataKeepingBody(for: url, decodeRESTAPIResponseAs: StopArrivals.self, using: decoder, cachePolicy: cachePolicy)
+        } catch let error as APIError where error.isNullResponseBody {
+            return (try await noServiceArrivals(stopID: id, nullBodyError: error, cachePolicy: cachePolicy), nil)
+        }
+    }
+
+    /// Decodes a body kept by one of the `KeepingBody` calls. The body must
+    /// come from this service's region: references resolve against it.
+    public nonisolated func decodeKeptBody<T: Decodable & Sendable>(_ type: T.Type, from body: Data) throws -> RESTAPIResponse<T> {
+        try decoder.decode(RESTAPIResponse<T>.self, from: body)
     }
 
     /// Recovers from an arrivals response whose body is the literal `null`.
@@ -270,8 +280,7 @@ extension RESTAPIService {
 
         let synthesized = try JSONSerialization.data(withJSONObject: root)
         let decoded = try decoder.decode(RESTAPIResponse<StopArrivals>.self, from: synthesized)
-        stampServerClock(on: decoded, from: httpResponse)
-        return decoded
+        return stampServerClock(on: decoded, from: httpResponse)
     }
 
     /// The arrival a deep link (an alarm, a shared trip) names.
@@ -430,11 +439,16 @@ extension RESTAPIService {
     /// - Parameters:
     ///   - routeID: The route ID.
     ///   - date: Optional date for which to retrieve the schedule. Defaults to current date.
+    ///   - timeZone: Time zone used to resolve the civil day for `date`. Defaults to `.current`.
     /// - throws: ``APIError`` or other errors.
     /// - returns: The ``RESTAPIResponse`` for ``ScheduleForRoute``.
-    public nonisolated func getScheduleForRoute(routeID: RouteID, date: Date? = nil) async throws -> RESTAPIResponse<ScheduleForRoute> {
+    public nonisolated func getScheduleForRoute(
+        routeID: RouteID,
+        date: Date? = nil,
+        timeZone: TimeZone = .current
+    ) async throws -> RESTAPIResponse<ScheduleForRoute> {
         return try await getData(
-            for: urlBuilder.getScheduleForRoute(id: routeID, date: date),
+            for: urlBuilder.getScheduleForRoute(id: routeID, date: date, timeZone: timeZone),
             decodeRESTAPIResponseAs: ScheduleForRoute.self
         )
     }
@@ -447,25 +461,46 @@ extension RESTAPIService {
     /// - Parameters:
     ///   - stopID: The stop ID.
     ///   - date: Optional date for which to retrieve the schedule. Defaults to current date.
+    ///   - timeZone: Time zone used to resolve the civil day for `date`. Defaults to `.current`.
     /// - throws: ``APIError`` or other errors.
     /// - returns: The ``RESTAPIResponse`` for ``ScheduleForStop``.
-    public nonisolated func getScheduleForStop(stopID: StopID, date: Date? = nil) async throws -> RESTAPIResponse<ScheduleForStop> {
+    public nonisolated func getScheduleForStop(
+        stopID: StopID,
+        date: Date? = nil,
+        timeZone: TimeZone = .current
+    ) async throws -> RESTAPIResponse<ScheduleForStop> {
         return try await getData(
-            for: urlBuilder.getScheduleForStop(id: stopID, date: date),
+            for: urlBuilder.getScheduleForStop(id: stopID, date: date, timeZone: timeZone),
             decodeRESTAPIResponseAs: ScheduleForStop.self
         )
     }
 
-    // MARK: - Helpers
-    nonisolated func getData<T: Decodable>(for url: URL, decodeAs decodeType: T.Type) async throws -> T {
-        return try await getData(for: url, decodeAs: decodeType, using: self.decoder)
+    /// `getScheduleForStop` for the server's today, also returning the
+    /// response body, so a caller can save it and decode it again with
+    /// `decodeKeptBody(_:from:)` while offline.
+    public nonisolated func getScheduleForStopKeepingBody(stopID: StopID) async throws -> (RESTAPIResponse<ScheduleForStop>, Data) {
+        try await getDataKeepingBody(
+            for: urlBuilder.getScheduleForStop(id: stopID, date: nil),
+            decodeRESTAPIResponseAs: ScheduleForStop.self,
+            using: decoder
+        )
     }
 
-    nonisolated func getData<T: Decodable>(
+    // MARK: - Helpers
+    nonisolated func getData<T: Decodable & Sendable>(
+        for url: URL,
+        decodeAs decodeType: T.Type,
+        timeoutPolicy: RequestTimeoutPolicy = .interactive
+    ) async throws -> T {
+        return try await getData(for: url, decodeAs: decodeType, using: self.decoder, timeoutPolicy: timeoutPolicy)
+    }
+
+    nonisolated func getData<T: Decodable & Sendable>(
         for url: URL,
         decodeRESTAPIResponseAs decodeType: T.Type,
-        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
+        timeoutPolicy: RequestTimeoutPolicy = .interactive
     ) async throws -> RESTAPIResponse<T> {
-        return try await getData(for: url, decodeRESTAPIResponseAs: decodeType, using: self.decoder, cachePolicy: cachePolicy)
+        return try await getData(for: url, decodeRESTAPIResponseAs: decodeType, using: self.decoder, cachePolicy: cachePolicy, timeoutPolicy: timeoutPolicy)
     }
 }

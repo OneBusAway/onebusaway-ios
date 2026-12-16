@@ -24,6 +24,7 @@ private nonisolated struct StubMapDeparture: MapDepartureEntry {
     let vehicleID: String?
     let vehicleCoordinate: CLLocationCoordinate2D?
     let orientation: CLLocationDirection
+    var tripHeadsign: String? { nil }
 
     var temporalState: TemporalState {
         arrivalDepartureMinutes < 0 ? .past : (arrivalDepartureMinutes == 0 ? .present : .future)
@@ -162,6 +163,14 @@ final class StopRouteFocusModelTests {
             routeCap: 6
         )
         #expect(model.routes.first?.shapeID == nil)
+    }
+
+    @Test func `A route whose soonest departure has no shape falls back to a later resolved shape`() {
+        let model = StopRouteFocusModel.make(
+            departures: [dep("h1", route: "H", mins: 1, shape: nil), dep("h2", route: "H", mins: 12, shape: "late")],
+            routeCap: 6
+        )
+        #expect(model.routes.first?.shapeID == "late")
     }
 
     // MARK: - Vehicles

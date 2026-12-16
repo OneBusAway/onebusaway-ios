@@ -30,11 +30,11 @@ final class BookmarkIntentMappingTests: OBATestCase {
         let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
         let stop = try #require(arrivalDep.stop)
 
-        let trip = Bookmark(
+        let trip = try #require(Bookmark(
             name: "49 to Downtown",
             regionIdentifier: pugetSoundRegionIdentifier,
             arrivalDeparture: arrivalDep
-        )
+        ))
         let wholeStop = Bookmark(
             name: "The stop",
             regionIdentifier: pugetSoundRegionIdentifier,
@@ -61,16 +61,16 @@ final class BookmarkIntentMappingTests: OBATestCase {
         )
         let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
 
-        let local = Bookmark(
+        let local = try #require(Bookmark(
             name: "Local 49",
             regionIdentifier: pugetSoundRegionIdentifier,
             arrivalDeparture: arrivalDep
-        )
-        let other = Bookmark(
+        ))
+        let other = try #require(Bookmark(
             name: "Other region",
             regionIdentifier: pugetSoundRegionIdentifier + 1,
             arrivalDeparture: arrivalDep
-        )
+        ))
 
         let entities = BookmarkIntentMapping.entities(
             from: [local, other],
@@ -103,9 +103,9 @@ final class BookmarkIntentMappingTests: OBATestCase {
         let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
         let stop = try #require(arrivalDep.stop)
 
-        let trip1 = Bookmark(name: "49 to Downtown", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)
-        let trip2 = Bookmark(name: "8 to Seattle Center", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)
-        let tripOtherRegion = Bookmark(name: "Other Region", regionIdentifier: pugetSoundRegionIdentifier + 1, arrivalDeparture: arrivalDep)
+        let trip1 = try #require(Bookmark(name: "49 to Downtown", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
+        let trip2 = try #require(Bookmark(name: "8 to Seattle Center", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
+        let tripOtherRegion = try #require(Bookmark(name: "Other Region", regionIdentifier: pugetSoundRegionIdentifier + 1, arrivalDeparture: arrivalDep))
         let wholeStop = Bookmark(name: "Stop only", regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
 
         let allBookmarks = [trip1, trip2, tripOtherRegion, wholeStop]

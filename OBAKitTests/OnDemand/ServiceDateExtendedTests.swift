@@ -39,6 +39,24 @@ struct ServiceDateExtendedTests {
         #expect(ServiceDate("2026-11-00") == nil) // Day 0 out of bounds
     }
 
+    @Test func `ServiceDate rejects impossible calendar dates`() {
+        #expect(ServiceDate("2026-02-31") == nil) // February never has 31 days
+        #expect(ServiceDate("2026-02-29") == nil) // 2026 is not a leap year
+        #expect(ServiceDate("2026-04-31") == nil) // April has 30 days
+        #expect(ServiceDate("2026-06-31") == nil)
+        #expect(ServiceDate("2026-09-31") == nil)
+        #expect(ServiceDate("2026-11-31") == nil)
+        #expect(ServiceDate("2100-02-29") == nil) // Century year, not a leap year
+    }
+
+    @Test func `ServiceDate accepts month-end and leap dates`() {
+        #expect(ServiceDate("2028-02-29") != nil) // Leap year
+        #expect(ServiceDate("2000-02-29") != nil) // Divisible by 400
+        #expect(ServiceDate("2026-02-28") != nil)
+        #expect(ServiceDate("2026-01-31") != nil)
+        #expect(ServiceDate("2026-04-30") != nil)
+    }
+
     // MARK: - Comparable and Hashable
 
     @Test func `ServiceDate sorts chronologically across years, months, and days`() {

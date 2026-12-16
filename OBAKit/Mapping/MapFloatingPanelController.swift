@@ -48,12 +48,15 @@ class MapFloatingPanelController: VisualEffectViewController,
     // Nearby Stops
     private var nearbyStopsListViewController: NearbyStopsListViewController!
 
-    // NearbyStopsListDataSource — forwarded from ViewModel
-    var highSeverityAlerts: [AgencyAlert] { viewModel.highSeverityAlerts }
-    var stops: [Stop] { viewModel.nearbyStops }
+    // NearbyStopsListDataSource — cached from Combine emissions so synchronous
+    // `@Published` (`willSet`) updates never read stale ViewModel values.
+    private(set) var highSeverityAlerts: [AgencyAlert] = []
+    private(set) var stops: [Stop] = []
     var userLocation: CLLocation? { application.locationService.currentLocation }
 
     private var resetFudgeFactorWorkItem: DispatchWorkItem?
+    /// The in-flight search; held for cancellation and so tests can await it.
+    private(set) var searchTask: Task<Void, Never>?
 
     // Search
     private var searchListViewController: UIHostingController<SearchListView>!
@@ -65,6 +68,8 @@ class MapFloatingPanelController: VisualEffectViewController,
         self.mapRegionManager = mapRegionManager
         self.mapPanelDelegate = delegate
         self.viewModel = MapPanelViewModel(application: application)
+        self.highSeverityAlerts = viewModel.highSeverityAlerts
+        self.stops = viewModel.nearbyStops
 
         super.init(nibName: nil, bundle: nil)
 
@@ -76,6 +81,7 @@ class MapFloatingPanelController: VisualEffectViewController,
     // isolated: the body touches main-actor state (delegate lists).
     isolated deinit {
         resetFudgeFactorWorkItem?.cancel()
+        searchTask?.cancel()
         mapRegionManager.removeDelegate(self)
         application.regionsService.removeDelegate(self)
         application.alertsStore.removeDelegate(self)
@@ -96,6 +102,10 @@ class MapFloatingPanelController: VisualEffectViewController,
     func toggleSearch(showingSearch: Bool) {
         let oldViewController: UIViewController = showingSearch ? nearbyStopsListViewController : searchListViewController
         let newViewController: UIViewController = showingSearch ? searchListViewController : nearbyStopsListViewController
+
+        if newViewController.parent === self, newViewController.view.superview === childContentContainerView {
+            return
+        }
 
         oldViewController.willMove(toParent: nil)
         oldViewController.view.removeFromSuperview()
@@ -121,6 +131,8 @@ class MapFloatingPanelController: VisualEffectViewController,
 
     public private(set) var inSearchMode = false {
         didSet {
+            guard inSearchMode != oldValue else { return }
+
             if inSearchMode {
                 application.analytics?.reportEvent(pageURL: "app://localhost/map", label: AnalyticsLabels.searchSelected, value: nil)
                 viewModel.enterSearchMode()
@@ -138,6 +150,7 @@ class MapFloatingPanelController: VisualEffectViewController,
         let searchBar = UISearchBar.autolayoutNew()
         searchBar.searchBarStyle = .minimal
         searchBar.delegate = self
+        searchBar.searchTextField.accessibilityIdentifier = "map_search_field"
         return searchBar
     }()
 
@@ -210,7 +223,7 @@ class MapFloatingPanelController: VisualEffectViewController,
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
 
-        toggleSearch(showingSearch: false)
+        toggleSearch(showingSearch: inSearchMode)
         updateSearchBarPlaceholderText()
     }
 
@@ -277,7 +290,9 @@ class MapFloatingPanelController: VisualEffectViewController,
         searchBar.resignFirstResponder()
         mapPanelDelegate?.mapPanelController(self, moveTo: .half, animated: true)
 
-        Task {
+        searchTask?.cancel()
+        searchTask = Task { [weak application = self.application] in
+            guard let application else { return }
             await application.searchManager.search(request: request)
         }
     }
@@ -286,8 +301,8 @@ class MapFloatingPanelController: VisualEffectViewController,
         // Save to recent map items
         application.userDataStore.addRecentMapItem(mapItem)
 
-        searchBar.resignFirstResponder()
         mapPanelDelegate?.mapPanelController(self, didSelectMapItem: mapItem)
+        exitSearchMode()
     }
 
     func searchInteractor(_ searchInteractor: SearchInteractor, showStop stop: Stop) {
@@ -322,15 +337,16 @@ class MapFloatingPanelController: VisualEffectViewController,
         exitSearchMode()
     }
 
-    /// Cancels searching and exits search mode
+    /// Cancels searching and exits search mode.
+    /// Keyboard dismissal alone (for example via interactive list scrolling or
+    /// `searchBar.resignFirstResponder()` in `performSearch`) intentionally stays
+    /// in search mode until an explicit exit (`exitSearchMode()`).
     public func exitSearchMode() {
+        searchTask?.cancel()
+        searchTask = nil
         searchBar.text = nil
         searchBar.resignFirstResponder()
         searchBar.showsCancelButton = false
-        inSearchMode = false
-    }
-
-    public func searchBarTextDidEndEditing(_ searchBar: UISearchBar) {
         inSearchMode = false
     }
 
@@ -360,17 +376,21 @@ class MapFloatingPanelController: VisualEffectViewController,
 
 private extension MapFloatingPanelController {
     func bindNearbyContent() {
-        viewModel.$nearbyStops
-            .sink { [weak self] _ in self?.nearbyStopsListViewController.updateList() }
-            .store(in: &cancellables)
-
-        viewModel.$highSeverityAlerts
-            .sink { [weak self] _ in self?.nearbyStopsListViewController.updateList() }
+        // `@Published` emits in `willSet`, before the backing property updates.
+        // Capture the emitted values directly before refreshing the list so
+        // `NearbyStopsListDataSource` never reads stale ViewModel state.
+        Publishers.CombineLatest(viewModel.$nearbyStops, viewModel.$highSeverityAlerts)
+            .sink { [weak self] stops, alerts in
+                guard let self else { return }
+                self.stops = stops
+                self.highSeverityAlerts = alerts
+                self.nearbyStopsListViewController.updateList()
+            }
             .store(in: &cancellables)
     }
 
     func bindPanelDetent() {
-        // EC11: map PanelDetent to FloatingPanel state so UIKit and future SwiftUI share the same source of truth.
+        // Map PanelDetent to FloatingPanel state here, so the view model stays free of FloatingPanel.
         viewModel.$requestedPanelDetent
             .dropFirst()
             // Re-publishing the same detent shouldn't re-trigger a `move(to:)` animation.

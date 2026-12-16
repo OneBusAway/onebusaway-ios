@@ -34,14 +34,15 @@ import ActivityKit
 /// Closures rather than the display model itself, so the factory decides which
 /// sheet route owns the drawing and the sheet doesn't need to know.
 struct StopSheetMapLink {
-    let show: (StopMapFocus) -> Void
+    /// The stop is the one the sheet already knows, if any.
+    let show: (StopMapFocus, Stop?) -> Void
     /// `serverClock` is the arrivals response's, for estimating where its vehicles are now.
     let apply: (
         _ arrivals: StopArrivals?, _ isListFiltered: Bool, _ preferences: StopPreferences, _ serverClock: ServerClockSample?
     ) -> Void
 
     /// For a sheet over no map. Its chips render plain; see `StopMapFocus`.
-    static let none = StopSheetMapLink(show: { _ in }, apply: { _, _, _, _ in })
+    static let none = StopSheetMapLink(show: { _, _ in }, apply: { _, _, _, _ in })
 }
 
 struct StopDetailsSheetRootView: View {
@@ -51,7 +52,7 @@ struct StopDetailsSheetRootView: View {
 
     let makeViewModel: () -> StopViewModel
     let makePresenter: () -> StopPageActionPresenter
-    let feedback: DataLoadFeedbackGenerator
+    let makeFeedback: () -> DataLoadFeedbackGenerator
     let formatters: Formatters
     let userDefaults: UserDefaults
     var mapLink: StopSheetMapLink = .none
@@ -61,7 +62,7 @@ struct StopDetailsSheetRootView: View {
             stopID: stopID,
             viewModel: makeViewModel(),
             presenter: makePresenter(),
-            feedback: feedback,
+            feedback: makeFeedback(),
             formatters: formatters,
             userDefaults: userDefaults,
             mapLink: mapLink
@@ -88,7 +89,7 @@ struct StopDetailsSheetView: View {
 
     @Environment(\.isCoveredBySheet) private var isCoveredBySheet
     @StateObject private var viewModel: StopViewModel
-    @EnvironmentObject private var coordinator: SheetCoordinator<AppSheetRoute>
+    @SheetCoordinatorEnvironment private var coordinator: SheetCoordinator<AppSheetRoute>
 
     /// `@StateObject`, not a plain `let`, for the same reason `viewModel` is
     /// one: `MapPanelRootView.body` re-evaluates on every map camera update,
@@ -118,11 +119,11 @@ struct StopDetailsSheetView: View {
     @StateObject private var mapFocus = StopMapFocus()
     private let mapLink: StopSheetMapLink
 
-    private let feedback: DataLoadFeedbackGenerator
+    @StateObject private var feedback: DataLoadFeedbackGenerator
     private let formatters: Formatters
     private let userDefaults: UserDefaults
 
-    @State private var expandedRouteID: RouteID?
+    @State private var expandedGroupID: String?
     @State private var donationHidden = false
     /// How far the title has faded into the pinned bar, 0...1. Drives opacity
     /// ONLY — never layout. See the note on `titleFadeDistance`.
@@ -156,7 +157,7 @@ struct StopDetailsSheetView: View {
         stopID: StopID,
         viewModel: @autoclosure @escaping () -> StopViewModel,
         presenter: @autoclosure @escaping () -> StopPageActionPresenter,
-        feedback: DataLoadFeedbackGenerator,
+        feedback: @autoclosure @escaping () -> DataLoadFeedbackGenerator,
         formatters: Formatters,
         userDefaults: UserDefaults,
         mapLink: StopSheetMapLink = .none
@@ -165,7 +166,7 @@ struct StopDetailsSheetView: View {
         self.mapLink = mapLink
         _viewModel = StateObject(wrappedValue: viewModel())
         _presenter = StateObject(wrappedValue: presenter())
-        self.feedback = feedback
+        _feedback = StateObject(wrappedValue: feedback())
         self.formatters = formatters
         self.userDefaults = userDefaults
     }
@@ -190,6 +191,7 @@ struct StopDetailsSheetView: View {
         ScrollViewReader { proxy in
             sheetBody(proxy: proxy)
         }
+        .onReceive(viewModel.$isLoading.filter { $0 }) { _ in prepareForLoad() }
     }
 
     private func sheetBody(proxy: ScrollViewProxy) -> some View {
@@ -248,9 +250,17 @@ struct StopDetailsSheetView: View {
                 userDefaults: userDefaults,
                 transientToast: viewModel.transientToast
             )
+            .stopDeparturesAccessibility(
+                content: content,
+                walkMinutes: viewModel.walkTime?.walkMinutes,
+                pastCollapsed: pastCollapsed,
+                arrivalDepartureFilter: StopPageContent.appliedDepartureFilter(for: viewModel),
+                isListFiltered: viewModel.isListFiltered,
+                formatters: formatters
+            )
             .keepsScreenAwake()
             .environment(\.obaFormatters, formatters)
-            .onChange(of: content.routeIDs) { _, ids in reconcileExpandedRoute(against: ids) }
+            .onChange(of: content.routeGroupIDs) { _, ids in reconcileExpandedGroup(against: ids) }
             .refreshesOnForeground(
                 // A covered sheet starts when it's uncovered instead.
                 onForeground: { if !isCoveredBySheet { Task { await viewModel.start() } } },
@@ -258,7 +268,7 @@ struct StopDetailsSheetView: View {
             )
             .onReceive(viewModel.$stop.compactMap { $0 }, perform: publishUserActivity(for:))
             .onReceive(viewModel.$stopArrivals.compactMap { $0 }) { _ in signalFirstLoad() }
-            .onAppear { mapLink.show(mapFocus) }
+            .onAppear { mapLink.show(mapFocus, viewModel.stop) }
             // The emitted values, never `viewModel`'s properties read back:
             // `@Published` emits in `willSet`, so those still hold the old ones.
             .onReceive(
@@ -289,16 +299,18 @@ struct StopDetailsSheetView: View {
     /// The shared assembly of the departures list. Identical to the one the
     /// pushed page builds apart from `onRetry`: this presentation has no
     /// pull-to-refresh, so a retry goes through the same spinner-floored path as
-    /// the top bar's button.
+    /// the top bar's button. And the stale-arrivals notice carries the
+    /// "Updated: …" line, which this sheet shows nowhere else.
     private func departuresBuilder(navigation: StopPageNavigationHandler) -> StopDeparturesBuilder {
         StopDeparturesBuilder(
             viewModel: viewModel,
             navigation: navigation,
             userDefaults: userDefaults,
             onRetry: refresh,
-            expandedRouteID: $expandedRouteID,
+            expandedGroupID: $expandedGroupID,
             donationHidden: $donationHidden,
-            pastCollapsed: $pastCollapsed
+            pastCollapsed: $pastCollapsed,
+            showsFreshnessInStaleNotice: true
         )
     }
 
@@ -323,7 +335,7 @@ struct StopDetailsSheetView: View {
 
         Task {
             let started = ContinuousClock.now
-            await viewModel.refresh()
+            await StopPageView.refreshAndAnnounce(viewModel: viewModel)
 
             let elapsed = ContinuousClock.now - started
             if elapsed < Self.minimumSpinnerDuration {
@@ -356,13 +368,13 @@ struct StopDetailsSheetView: View {
         StopCollapsedDetent.measured.withLock { $0 = measurements }
     }
 
-    private func reconcileExpandedRoute(against ids: Set<RouteID>) {
-        if let rid = expandedRouteID, !ids.contains(rid) { expandedRouteID = nil }
+    private func reconcileExpandedGroup(against ids: Set<String>) {
+        if let rid = expandedGroupID, !ids.contains(rid) { expandedGroupID = nil }
     }
 
     private func publishUserActivity(for stop: Stop) {
         userActivity?.invalidate()
-        let activity = presenter.makeUserActivity(stop: stop)
+        let activity = presenter.makeSheetUserActivity(stop: stop)
         activity?.becomeCurrent()
         userActivity = activity
     }
@@ -370,6 +382,15 @@ struct StopDetailsSheetView: View {
     private func invalidateUserActivity() {
         userActivity?.invalidate()
         userActivity = nil
+    }
+
+    /// Pre-warms haptic feedback when a load begins; `.success` is only prepared
+    /// while `firstLoad` is still pending, whereas `.failed` applies to any load.
+    private func prepareForLoad() {
+        if firstLoad {
+            feedback.prepare(.success)
+        }
+        feedback.prepare(.failed)
     }
 
     /// The success haptic fires on the first arrivals load only; later refreshes
@@ -468,7 +489,7 @@ struct StopDetailsSheetView: View {
                 routeCount: viewModel.stop?.routes.count ?? 0,
                 hasHiddenRoutes: viewModel.stopPreferences.hasHiddenRoutes,
                 isListFiltered: viewModel.isListFiltered,
-                departureFilter: viewModel.arrivalDepartureFilter,
+                departureFilter: StopPageContent.appliedDepartureFilter(for: viewModel),
                 hasServiceAlerts: !(viewModel.stopArrivals?.serviceAlerts ?? []).isEmpty
             ),
             onSchedule: navigation.showScheduleForStop,
@@ -533,9 +554,9 @@ private extension View {
             safeAreaBar(edge: .top, spacing: 0, content: top)
                 // A no-op where the sheet is opaque: a List's own background
                 // is already transparent in an iOS 26 sheet, which is why the
-                // opaque case needs the sheet painted.
+                // opaque case needs the sheet painted (by the route's
+                // `SheetBackground`).
                 .scrollContentBackground(.hidden)
-                .sheetGlassBackground(opaque: Color(uiColor: .systemBackground))
         } else {
             safeAreaInset(edge: .top, spacing: 0, content: top)
         }

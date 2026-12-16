@@ -60,3 +60,39 @@
 
 /* Warning shown when nearby departures could not be refreshed and may be out of date */
 "nearby.stale" = "Questi dati potrebbero non essere aggiornati.";
+
+/* %@ is the time the departure was saved, e.g. 8:42 AM */
+"bookmarks.offline_saved_fmt" = "Offline, salvato alle %@";
+
+/* The saved departures have left; the time is from the saved timetable */
+"bookmarks.offline_timetable" = "Offline, orari programmati";
+
+/* Progress text while downloading available transit regions */
+"region.picker.loading" = "Caricamento regioni…";
+
+/* Shown in the watch region picker when no transit regions are loaded */
+"region.picker.empty" = "Nessuna regione disponibile.";
+
+/* Automatic location-based region selection row title */
+"region.picker.automatic" = "Automatico";
+
+/* Subtitle explaining automatic region selection */
+"region.picker.automatic_subtitle" = "Usa posizione attuale";
+
+/* Section header above the list of selectable transit regions */
+"region.picker.regions_header" = "Regioni di trasporto";
+
+/* Navigation title for the standalone watch region picker sheet */
+"region.picker.title" = "Seleziona regione";
+
+/* Dismiss button in the watch region picker sheet */
+"region.picker.done" = "Fine";
+
+/* Button title opening the manual region picker */
+"region.picker.select_button" = "Seleziona regione";
+
+/* Toolbar button label to switch transit region */
+"region.picker.change" = "Regione";
+
+/* Toggle to reveal experimental transit regions in the watch region picker */
+"region.picker.show_experimental" = "Mostra sperimentali";

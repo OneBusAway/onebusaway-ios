@@ -26,10 +26,6 @@ nonisolated final class AnalyticsReportingState: Sendable {
     func set(_ value: Bool) {
         state.withLock { $0 = value }
     }
-
-    func toggle() {
-        state.withLock { $0.toggle() }
-    }
 }
 
 @objc(OBAAnalyticsOrchestrator) public class AnalyticsOrchestrator: NSObject, OBAKit.Analytics {
@@ -80,6 +76,21 @@ nonisolated final class AnalyticsReportingState: Sendable {
             crashlytics.setCustomValue(message, forKey: "decoding_error_detail")
 
             crashlytics.record(error: error)
+        }
+
+        DecodingErrorReporter.diagnosticHandler = { [weak self] diagnostic in
+            guard let self = self else { return }
+            guard self.reportingEnabled() else {
+                #if DEBUG
+                print("[DecodingErrorReporter] Diagnostic reporting disabled by user preference")
+                #endif
+                return
+            }
+
+            let crashlytics = Crashlytics.crashlytics()
+            crashlytics.setCustomValue(diagnostic.schemaPath, forKey: "diagnostic_schema_path")
+            crashlytics.setCustomValue(diagnostic.missingKey ?? "", forKey: "diagnostic_missing_key")
+            crashlytics.setCustomValue(diagnostic.expectedType ?? "", forKey: "diagnostic_expected_type")
         }
     }
 

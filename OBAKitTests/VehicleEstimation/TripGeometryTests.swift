@@ -81,4 +81,28 @@ struct TripGeometryTests {
         #expect(geometry.scheduledSpeed(at: 100) == nil)
         #expect(geometry.scheduledTime(at: 100) == nil)
     }
+
+    @Test func `A usable schedule with increasing stops has a schedule`() {
+        let geometry = F.tenMetersPerSecond(extraStops: [500])
+        #expect(geometry.hasSchedule)
+        #expect(geometry.scheduledSpeed(at: 250) != nil)
+        #expect(geometry.scheduledTime(at: 250) != nil)
+    }
+
+    /// Stops can pass the initial distance check yet collapse to fewer than two
+    /// strictly increasing `(distance, time)` knots. `hasSchedule` must agree
+    /// with `scheduledSpeed(at:)` / `scheduledTime(at:)` while keeping `stops`
+    /// intact for first-stop departure holding.
+    @Test(arguments: [
+        [F.stop(0, at: 0), F.stop(1000, at: 0)],       // all stops share one scheduled time
+        [F.stop(0, at: 60), F.stop(1000, at: 0)],      // later arrival before first departure
+        [F.stop(500, at: 0), F.stop(500, at: 60)]      // coincident positive stop distances
+    ])
+    func `A schedule whose knots collapse reports no schedule`(stopTimes: [TripGeometry.StopTime]) {
+        let geometry = TripGeometry(shape: F.straightLine(), stopTimes: stopTimes, serverTripLength: 1000)
+        #expect(!geometry.stops.isEmpty)
+        #expect(!geometry.hasSchedule)
+        #expect(geometry.scheduledSpeed(at: 500) == nil)
+        #expect(geometry.scheduledTime(at: 500) == nil)
+    }
 }

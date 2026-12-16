@@ -49,7 +49,7 @@ struct RouteStopsSheetView: View {
     /// not this view's business.
     let displayModel: MapSearchDisplayModel
 
-    @EnvironmentObject var coordinator: SheetCoordinator<AppSheetRoute>
+    @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.dismiss) private var dismiss
 
     private var rows: [RouteStopsRow] { RouteStopsRow.rows(from: stopsForRoute) }
@@ -125,6 +125,6 @@ struct RouteStopsSheetView: View {
 
     private var routeSubtitle: String? {
         guard let route = stopsForRoute.route else { return nil }
-        return route.longName ?? route.agency.name
+        return route.longName ?? route.agency?.name
     }
 }

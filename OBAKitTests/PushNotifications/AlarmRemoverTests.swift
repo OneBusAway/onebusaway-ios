@@ -20,6 +20,8 @@ final class AlarmRemoverTests: OBATestCase {
     /// "server" and "local", in the order they happened.
     private let steps = SendableBox<[String]>([])
     private var postedURLs: [URL] = []
+    /// Alarms the remover asked its alarm-region fallback for.
+    private var fallbackRequests: [URL] = []
     private var observer: NSObjectProtocol?
 
     override init() async throws {
@@ -33,6 +35,10 @@ final class AlarmRemoverTests: OBATestCase {
     private func remover(dataLoader: MockDataLoader?) -> AlarmRemover {
         AlarmRemover(
             obacoService: dataLoader.map { buildObacoService(dataLoader: $0) },
+            alarmRegionObacoService: { [self] in
+                fallbackRequests.append($0.url)
+                return nil
+            },
             deleteLocalCopy: { [steps] _ in steps.value.append("local") },
             notificationCenter: notificationCenter
         )
@@ -55,6 +61,8 @@ final class AlarmRemoverTests: OBATestCase {
 
         #expect(steps.value == ["server", "local"])
         #expect(postedURLs == [alarm.url])
+        // The current region's service is enough; the alarm's own region isn't asked.
+        #expect(fallbackRequests.isEmpty)
     }
 
     /// The rider can still see the alarm, and cancel it again.
@@ -69,6 +77,7 @@ final class AlarmRemoverTests: OBATestCase {
 
         #expect(steps.value == ["server"])
         #expect(postedURLs.isEmpty)
+        #expect(fallbackRequests.isEmpty)
     }
 
     /// The server deletes an alarm once it fires.
@@ -83,6 +92,30 @@ final class AlarmRemoverTests: OBATestCase {
         #expect(postedURLs == [alarm.url])
     }
 
+    /// A rider who set the alarm in a sidecar region and then moved to a region
+    /// without one can still delete it.
+    @Test func `Without a current service the alarm's own region deletes it`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubDelete(dataLoader)
+        let alarm = try Fixtures.loadAlarm()
+        var askedFor: [URL] = []
+        let remover = AlarmRemover(
+            obacoService: nil,
+            alarmRegionObacoService: { [self] in
+                askedFor.append($0.url)
+                return buildObacoService(dataLoader: dataLoader)
+            },
+            deleteLocalCopy: { [steps] _ in steps.value.append("local") },
+            notificationCenter: notificationCenter
+        )
+
+        try await remover.remove(alarm)
+
+        #expect(askedFor == [alarm.url])
+        #expect(steps.value == ["server", "local"])
+        #expect(postedURLs == [alarm.url])
+    }
+
     /// The server alarm would still fire, with nothing left in the app to stop it.
     @Test func `Without an alarm service nothing is deleted`() async throws {
         let alarm = try Fixtures.loadAlarm()
@@ -91,6 +124,7 @@ final class AlarmRemoverTests: OBATestCase {
             try await self.remover(dataLoader: nil).remove(alarm)
         }
 
+        #expect(fallbackRequests == [alarm.url])
         #expect(steps.value.isEmpty)
         #expect(postedURLs.isEmpty)
     }

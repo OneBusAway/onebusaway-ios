@@ -24,16 +24,26 @@ struct OBAWidgetEntryView: View {
     var body: some View {
         VStack(alignment: .leading) {
             // MARK: Header View
-            HStack {
+            HStack(spacing: 6) {
                 // `Text(verbatim:)`: the string is already localized, and an
                 // interpolated literal would be looked up as its own key.
-                Text(verbatim: WidgetStrings.lastUpdated(at: entry.lastUpdatedAt(with: formatters)))
+                Text(verbatim: entry.headerText(with: formatters))
                     // A text style rather than a fixed 13pt, so it follows Dynamic Type.
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .fontWeight(.medium)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
 
-                Spacer()
+                Spacer(minLength: 4)
+
+                if widgetFamily == .systemMedium, entry.totalPages > 1 {
+                    WidgetPaginationControls(
+                        currentPage: entry.currentPage,
+                        totalPages: entry.totalPages
+                    )
+                }
+
                 RefreshButton().invalidatableContent()
             }
             .padding(.bottom, 5)
@@ -46,7 +56,9 @@ struct OBAWidgetEntryView: View {
                             WidgetRowView(
                                 bookmark: bookmark,
                                 formatters: formatters,
-                                departures: loadArrivalDeparture(with: bookmark)
+                                departures: loadArrivalDeparture(with: bookmark),
+                                scheduledDepartures: loadScheduledDepartures(with: bookmark),
+                                entryDate: entry.date
                             )
                         }
                     }
@@ -63,6 +75,12 @@ struct OBAWidgetEntryView: View {
     // MARK: Helper functions
     private func loadArrivalDeparture(with bookmark: Bookmark) -> [ArrivalDeparture]? {
         entry.departures[bookmark.id]
+    }
+
+    /// Offline only, `nil` while live: the saved timetable's departures after
+    /// this entry's date, strictly, as `WidgetTimelinePlanner` keeps live ones.
+    private func loadScheduledDepartures(with bookmark: Bookmark) -> [ScheduledDeparture]? {
+        entry.scheduledDepartures[bookmark.id]?.filter { $0.date > entry.date }
     }
 
     private func constructDeepLink(for bookmark: Bookmark) -> URL {

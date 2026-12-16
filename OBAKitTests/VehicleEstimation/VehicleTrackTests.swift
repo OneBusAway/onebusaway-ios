@@ -127,6 +127,42 @@ struct VehicleTrackTests {
         #expect(track.estimate(at: F.t0 + 10)?.mode == .raw(.noSpeed))
     }
 
+    @Test func `When schedule knots collapse, observed speed carries the marker`() {
+        let geometry = TripGeometry(
+            shape: F.straightLine(),
+            stopTimes: [F.stop(0, at: 0), F.stop(1000, at: 0)],
+            serverTripLength: 1000
+        )
+        var track = track(geometry)
+        _ = track.ingest(F.fix(north: 100, at: 0), now: F.t0)
+        _ = track.ingest(F.fix(north: 250, at: 30), now: F.t0 + 30)
+        expectClose(s(&track, at: 40), 300, within: 1)
+    }
+
+    @Test func `When schedule knots collapse and there is only one fix, mode is raw noSpeed`() {
+        let geometry = TripGeometry(
+            shape: F.straightLine(),
+            stopTimes: [F.stop(0, at: 0), F.stop(1000, at: 0)],
+            serverTripLength: 1000
+        )
+        var track = track(geometry)
+        _ = track.ingest(F.fix(north: 100, at: 0), now: F.t0)
+        #expect(track.estimate(at: F.t0 + 10)?.mode == .raw(.noSpeed))
+    }
+
+    @Test func `When schedule knots collapse, first-stop departure holding is still preserved`() {
+        let geometry = TripGeometry(
+            shape: F.straightLine(),
+            stopTimes: [F.stop(0, at: 0), F.stop(1000, at: 0)],
+            serverTripLength: 1000
+        )
+        var track = track(geometry)
+        // The trip departs at t0 + 0 and is running 60 s late.
+        _ = track.ingest(F.fix(north: 10, at: -120, scheduleDeviation: 60), now: F.t0 - 120)
+        expectClose(s(&track, at: -60), 10, within: 0.5)
+        #expect(track.estimate(at: F.t0 - 60)?.mode == .holding)
+    }
+
     // MARK: - Terminals
 
     @Test func `A vehicle waiting at the first stop before departure holds there`() {
@@ -313,6 +349,26 @@ struct VehicleTrackTests {
         let resumed = track.estimate(at: F.t0 + 60)
         #expect(resumed?.mode == .estimated)
         #expect(resumed?.shouldSnap == true)
+    }
+
+    /// 2 km out, 10 m across, and 2 km back down a parallel street, run on
+    /// schedule at 5 m/s, with every fix 70 s old when it arrives. The marker
+    /// runs about 350 m ahead of each new fix, farther than
+    /// `maxBackwardJumpMeters`, and each fix must still land on the outbound leg.
+    @Test func `On a shape that doubles back, fixes well behind the marker stay on the vehicle's leg`() throws {
+        let shape = try #require(ShapeLine(coordinates: [
+            F.point(north: 0), F.point(north: 2000), F.point(north: 2000, east: 10), F.point(north: 0, east: 10)
+        ]))
+        let geometry = TripGeometry(shape: shape, stopTimes: [F.stop(0, at: 0), F.stop(shape.length, at: shape.length / 5)], serverTripLength: shape.length)
+        var track = track(geometry)
+
+        for fixTime in stride(from: 100.0, through: 310, by: 30) {
+            let arrival = fixTime + 70
+            _ = track.ingest(F.fix(north: 5 * fixTime, at: fixTime), now: F.t0 + arrival)
+            // Drawn a second before the next fix arrives, as the map's tick would.
+            let drawn = arrival + 29
+            expectClose(s(&track, at: drawn), 5 * drawn, within: 1)
+        }
     }
 
     // MARK: - Output

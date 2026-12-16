@@ -12,24 +12,70 @@ import OBAKitCore
 
 public struct WatchBookmarksView: View {
     let model: WatchBookmarksModel
+    private let onSelectRegion: () -> Void
     @Environment(WatchAppHost.self) private var host
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var haptics = WatchHapticController()
 
-    public init(model: WatchBookmarksModel) {
+    public init(model: WatchBookmarksModel, onSelectRegion: @escaping () -> Void = {}) {
         self.model = model
+        self.onSelectRegion = onSelectRegion
     }
 
     public var body: some View {
         content
             .navigationTitle(OBALoc("bookmarks.title", value: "Bookmarks", comment: "Bookmarks navigation title"))
+            .watchSensoryHaptics(trigger: haptics.lastTrigger)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        onSelectRegion()
+                    } label: {
+                        Label(
+                            OBALoc("region.picker.change", value: "Region", comment: "Toolbar button label to switch transit region"),
+                            systemImage: "map"
+                        )
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        haptics.beginManualRefresh()
                         model.refresh()
                     } label: {
                         Label(Strings.refresh, systemImage: "arrow.clockwise")
                     }
                 }
             }
+            .onChange(of: model.phase) { _, phase in
+                if case .loaded(let sections) = phase {
+                    evaluateThresholdHaptics(sections)
+                }
+            }
+            .onChange(of: model.lastRefreshOutcome) { _, outcome in
+                if let outcome {
+                    haptics.completeManualRefresh(succeeded: outcome.succeeded, scenePhase: scenePhase)
+                }
+            }
+            .task(id: scenePhase == .active) {
+                guard scenePhase == .active else { return }
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(10))
+                    guard !Task.isCancelled else { break }
+                    if case .loaded(let sections) = model.phase {
+                        evaluateThresholdHaptics(sections)
+                    }
+                }
+            }
+    }
+
+    private func evaluateThresholdHaptics(_ sections: [WatchBookmarkSection]) {
+        let snapshots = sections
+            .flatMap(\.bookmarks)
+            .compactMap { item -> WatchArrivalSnapshot? in
+                guard let arrival = item.nextArrival else { return nil }
+                return WatchArrivalSnapshot(id: "\(item.id.uuidString):\(arrival.id)", departureDate: arrival.arrivalDepartureDate)
+            }
+        haptics.evaluateArrivals(snapshots, scenePhase: scenePhase)
     }
 
     @ViewBuilder
@@ -45,7 +91,9 @@ public struct WatchBookmarksView: View {
         case .noRegion:
             MessageView(
                 text: Strings.noTransitRegion,
-                systemImage: "map"
+                systemImage: "map",
+                actionTitle: OBALoc("region.picker.select_button", value: "Select Region", comment: "Button title opening the manual region picker"),
+                action: onSelectRegion
             )
         case .loaded(let sections):
             List {
@@ -75,6 +123,13 @@ struct WatchBookmarkRow: View {
     let bookmarkArrival: WatchBookmarkArrival
     let formatters: Formatters
 
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var layoutMetrics: WatchRowLayoutMetrics {
+        WatchRowLayoutMetrics(screenWidth: WatchScreenMetrics.width, dynamicTypeSize: dynamicTypeSize)
+    }
+
     private var bookmark: WatchBookmark {
         bookmarkArrival.bookmark
     }
@@ -83,15 +138,21 @@ struct WatchBookmarkRow: View {
         bookmarkArrival.nextArrival
     }
 
+    /// Offline, once the saved departures have left.
+    private var scheduledDeparture: ScheduledDeparture? {
+        bookmarkArrival.nextScheduledDeparture
+    }
+
+    private var route: Route? {
+        arrival?.route ?? scheduledDeparture?.route
+    }
+
     private var routeColor: Color {
-        if let arrival, let route = arrival.route {
-            return Color(uiColor: route.color ?? ThemeColors.shared.brand)
-        }
-        return Color(uiColor: ThemeColors.shared.brand)
+        Color(uiColor: route?.color ?? ThemeColors.shared.brand)
     }
 
     private var routeTextColor: Color? {
-        arrival?.route?.textColor.map { Color(uiColor: $0) }
+        route?.textColor.map { Color(uiColor: $0) }
     }
 
     private var countdownColor: Color {
@@ -112,33 +173,150 @@ struct WatchBookmarkRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
-            if !routeShortName.isEmpty {
-                RouteBadgeView(
-                    routeShortName: routeShortName,
-                    routeColor: routeColor,
-                    routeTextColor: routeTextColor,
-                    size: 32
-                )
+        let metrics = layoutMetrics
+        Group {
+            if metrics.usesStackedLayout {
+                VStack(alignment: .leading, spacing: metrics.verticalSpacing) {
+                    if !routeShortName.isEmpty || arrival != nil || scheduledDeparture != nil {
+                        HStack(alignment: .center, spacing: metrics.horizontalSpacing) {
+                            badgeView(metrics: metrics)
+                            Spacer(minLength: 4)
+                            countdownCluster
+                        }
+                    }
+                    textStack(metrics: metrics)
+                }
+            } else {
+                HStack(alignment: .center, spacing: metrics.horizontalSpacing) {
+                    badgeView(metrics: metrics)
+                    textStack(metrics: metrics)
+                    Spacer(minLength: 4)
+                    countdownCluster
+                }
             }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(titleText)
-                    .font(.caption)
-                    .lineLimit(2)
-                Text(bookmark.stopName)
+        }
+        .padding(.vertical, metrics.rowVerticalPadding)
+        // The route badge and countdown hide themselves from VoiceOver, so the
+        // row speaks for them, as `ArrivalRow` does. The enclosing
+        // NavigationLink keeps the button trait.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel)
+        // The countdown's color is its only adherence cue; say it. With no
+        // arrival there is no countdown, so no value either.
+        .accessibilityValue(arrival.map { formatters.deviationLabel(for: $0) } ?? "")
+        .accessibilityAddTraits(arrival == nil && scheduledDeparture == nil ? [] : .updatesFrequently)
+    }
+
+    @ViewBuilder
+    private func badgeView(metrics: WatchRowLayoutMetrics) -> some View {
+        if !routeShortName.isEmpty {
+            RouteBadgeView(
+                routeShortName: routeShortName,
+                routeColor: routeColor,
+                routeTextColor: routeTextColor,
+                size: metrics.routeBadgeSize,
+                maxScale: metrics.badgeMaxScale
+            )
+        }
+    }
+
+    private func textStack(metrics: WatchRowLayoutMetrics) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(titleText)
+                .font(.caption)
+                .lineLimit(metrics.headsignLineLimit)
+                .fixedSize(horizontal: false, vertical: metrics.usesStackedLayout)
+            Text(bookmark.stopName)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(metrics.stopNameLineLimit)
+                .fixedSize(horizontal: false, vertical: metrics.usesStackedLayout)
+            if let savedText {
+                // Not truncated: the save time is at the end.
+                Text(savedText)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 4)
-            if let arrival {
+        }
+    }
+
+    @ViewBuilder
+    private var countdownCluster: some View {
+        if let arrival {
+            // A single-child stack lays out exactly as the bare countdown,
+            // so the row is unchanged unless the glyph is drawn.
+            HStack(spacing: 2) {
+                // Schedule-only countdowns already carry a clock glyph.
+                if differentiateWithoutColor, arrival.predicted, bookmarkArrival.savedAt == nil {
+                    Image(systemName: arrival.scheduleStatus.differentiateWithoutColorGlyphName(isRealTime: true))
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(countdownColor)
+                        .accessibilityHidden(true)
+                }
                 CountdownView(
                     departure: arrival.arrivalDepartureDate,
-                    isRealTime: arrival.predicted,
+                    // A saved prediction is no longer live.
+                    isRealTime: arrival.predicted && bookmarkArrival.savedAt == nil,
                     color: countdownColor,
                     emphasized: false
                 )
             }
+        } else if let scheduledDeparture {
+            // A timetable time has no prediction: grey, with the clock glyph.
+            CountdownView(departure: scheduledDeparture.date, isRealTime: false, color: .secondary, emphasized: false)
         }
+    }
+
+    /// "Offline, saved 8:47 PM" while the departure shown is a saved one, or
+    /// "Offline, scheduled times" once it comes from the saved timetable, as
+    /// the phone's bookmark cards say. `nil` while live.
+    private var savedText: String? {
+        guard let savedAt = bookmarkArrival.savedAt else { return nil }
+        if arrival == nil, scheduledDeparture != nil {
+            return OBALoc("bookmarks.offline_timetable", value: "Offline, scheduled times", comment: "Shown on a bookmark row when the watch is offline, the departures it saved have all left, and the time shown comes from the stop's saved timetable instead.")
+        }
+        let format = OBALoc("bookmarks.offline_saved_fmt", value: "Offline, saved %@", comment: "Shown on a bookmark row when the watch is offline and the departure shown is the last one it saved. The placeholder is the time it was saved, e.g. 'Offline, saved 8:42 AM'.")
+        return String(format: format, savedAtString(savedAt))
+    }
+
+    /// The save time, with the date in front when it wasn't today, so
+    /// "8:42 AM" can't be mistaken for this morning.
+    private func savedAtString(_ savedAt: Date) -> String {
+        var calendar = Calendar.current
+        calendar.timeZone = formatters.timeFormatter.timeZone
+        if calendar.isDateInToday(savedAt) {
+            return formatters.timeFormatter.string(from: savedAt)
+        }
+        let formatter = DateFormatter()
+        formatter.locale = formatters.timeFormatter.locale
+        formatter.timeZone = formatters.timeFormatter.timeZone
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        return formatter.string(from: savedAt)
+    }
+
+    /// Route and title, stop name, then time until the next arrival when there
+    /// is one — the same order the row draws them in.
+    private var accessibilityLabel: String {
+        var clauses: [String] = []
+        if !routeShortName.isEmpty, bookmark.isTripBookmark, let headsign = bookmark.tripHeadsign {
+            clauses.append(RouteDirectionBadge.accessibilityLabel(routeShortName: routeShortName, headsign: headsign))
+        } else {
+            clauses.append(contentsOf: [routeShortName, titleText].filter { !$0.isEmpty })
+        }
+        if !bookmark.stopName.isEmpty {
+            clauses.append(bookmark.stopName)
+        }
+        if let arrival {
+            clauses.append(formatters.formattedTime(until: arrival))
+        } else if let scheduledDeparture {
+            let minutes = scheduledDeparture.minutes
+            clauses.append(formatters.formattedTimeUntilArrivalDeparture(arrivalDepartureMinutes: minutes, temporalState: minutes == 0 ? .present : .future))
+        }
+        if let savedText {
+            clauses.append(savedText)
+        }
+        return clauses.joined(separator: ", ")
     }
 }

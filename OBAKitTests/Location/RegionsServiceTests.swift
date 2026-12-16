@@ -66,6 +66,9 @@ private struct TestRegionsRESTResponse: Encodable {
 
 @Suite(.serialized)
 final class RegionsServiceTests: OBATestCase {
+    /// The regions in the test host's bundled snapshot. Read from the file, so
+    /// refreshing the snapshot doesn't break the tests that load all of it.
+    private var bundledRegionCount = 0
     private var testDelegate: RegionsServiceTestDelegate!
     var locationManagerMock: LocationManagerMock!
     var locationService: LocationService!
@@ -83,6 +86,15 @@ final class RegionsServiceTests: OBATestCase {
         }
         dataLoader = mockDataLoader
         mockFileStorage = MockRegionsFileStorage()
+        bundledRegionCount = try Self.regionCount(atPath: bundledRegionsPath)
+    }
+
+    /// Counts the regions in a regions-v3 file without the decoder under test.
+    private static func regionCount(atPath path: String) throws -> Int {
+        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let list = (json?["data"] as? [String: Any])?["list"] as? [Any]
+        return try #require(list).count
     }
 
     // MARK: - Convenience builder
@@ -110,7 +122,7 @@ final class RegionsServiceTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
 
         let service = makeRegionsService()
-        #expect(service.regions.count == 7)
+        #expect(service.regions.count == bundledRegionCount)
     }
 
     // It loads regions saved to disk when they exist
@@ -193,7 +205,7 @@ final class RegionsServiceTests: OBATestCase {
         await regionsService.updateRegionsList()
 
         #expect(testDelegate.regionUpdateCancelled.didCall, "Expected RegionsService to inform delegates that the region update was cancelled")
-        #expect(regionsService.regions.count == 7)
+        #expect(regionsService.regions.count == bundledRegionCount)
     }
 
     /// It *does* download a list of regions—even if the list was last updated less than a week ago—if the update is forced.
@@ -273,7 +285,7 @@ final class RegionsServiceTests: OBATestCase {
 
         let regionsService = makeRegionsService()
 
-        #expect(regionsService.regions.count == 7)
+        #expect(regionsService.regions.count == bundledRegionCount)
     }
 
     /// It calls delegates to tell them that the current region is updated when that property is written.
@@ -321,13 +333,13 @@ final class RegionsServiceTests: OBATestCase {
         #expect(regionsService.currentRegion == nil)
 
         // Registering the custom region resolves the stored identifier and notifies delegates.
-        try regionsService.registerCustomRegionIfNeeded(newRegion)
+        try regionsService.saveCustomRegion(newRegion)
 
         expectDidCallDelegateMethod(testDelegate.newRegionSelected, newRegion, "Expected RegionsService to inform delegates of region selection when registered custom region matches stored identifier")
         #expect(regionsService.currentRegion == newRegion)
     }
 
-    @Test func `registerCustomRegionIfNeeded saves custom region and makes it discoverable`() throws {
+    @Test func `saveCustomRegion saves custom region and makes it discoverable`() throws {
         stubRegions(dataLoader: dataLoader)
 
         let regionsService = RegionsService(
@@ -343,7 +355,7 @@ final class RegionsServiceTests: OBATestCase {
         let newRegion = Fixtures.customMinneapolisRegion
         #expect(regionsService.find(id: newRegion.regionIdentifier) == nil)
 
-        try regionsService.registerCustomRegionIfNeeded(newRegion)
+        try regionsService.saveCustomRegion(newRegion)
 
         #expect(regionsService.find(id: newRegion.regionIdentifier) == newRegion)
         #expect(mockFileStorage.storedCustomRegions.contains(where: { $0.regionIdentifier == newRegion.regionIdentifier }))
@@ -388,7 +400,7 @@ final class RegionsServiceTests: OBATestCase {
 
         #expect(testDelegate.updatedRegionsList.didCall == refreshes)
         #expect(testDelegate.regionUpdateCancelled.didCall == !refreshes)
-        #expect(regionsService.regions.count == (refreshes ? 1 : 7))
+        #expect(regionsService.regions.count == (refreshes ? 1 : bundledRegionCount))
     }
 
     @Test func `A failed region list refresh reports the error and keeps the old list and currentRegion`() async throws {
@@ -406,7 +418,7 @@ final class RegionsServiceTests: OBATestCase {
             return
         }
         #expect(response.statusCode == 500)
-        #expect(regionsService.regions.count == 7)
+        #expect(regionsService.regions.count == bundledRegionCount)
         #expect(regionsService.currentRegion?.regionIdentifier == initialRegion.regionIdentifier)
         #expect(!testDelegate.updatedRegionsList.didCall)
         #expect(regionsService.lastRefreshFailed)
@@ -428,7 +440,7 @@ final class RegionsServiceTests: OBATestCase {
         await regionsService.updateRegionsList(forceUpdate: true)
 
         #expect(regionsService.lastRefreshFailed)
-        #expect(regionsService.regions.count == 7)
+        #expect(regionsService.regions.count == bundledRegionCount)
         #expect(regionsService.currentRegion?.regionIdentifier == initialRegion.regionIdentifier)
         #expect(!testDelegate.updatedRegionsList.didCall)
         #expect(testDelegate.displayedError.didCall)
@@ -443,7 +455,7 @@ final class RegionsServiceTests: OBATestCase {
 
         await regionsService.updateRegionsList(forceUpdate: true)
 
-        #expect(regionsService.regions.count == 7)
+        #expect(regionsService.regions.count == bundledRegionCount)
         #expect(!testDelegate.updatedRegionsList.didCall)
         #expect(testDelegate.displayedError.didCall == false)
     }
@@ -704,6 +716,48 @@ final class RegionsServiceTests: OBATestCase {
 
         mockFileStorage.loadCustomRegionsError = nil
         #expect(service.find(id: custom.regionIdentifier) == custom)
+    }
+
+    @Test func `trustedKnownRegionIDs is nil when the custom-region file fails to load`() throws {
+        let custom = Fixtures.customMinneapolisRegion
+        mockFileStorage.storedDefaultRegions = try Fixtures.loadSomeRegions()
+        mockFileStorage.storedCustomRegions = [custom]
+        userDefaults.set(Date(), forKey: RegionsService.regionsUpdatedAtUserDefaultsKey)
+        let service = makeRegionsService()
+        #expect(service.canTrustRegionsList)
+
+        // Load succeeds: the custom region's ID is known.
+        #expect(service.trustedKnownRegionIDs?.contains(custom.regionIdentifier) == true)
+
+        // Load fails: the list can't be trusted, so retirement must be skipped.
+        mockFileStorage.loadCustomRegionsError = CocoaError(.fileReadCorruptFile)
+        #expect(service.trustedKnownRegionIDs == nil)
+
+        mockFileStorage.loadCustomRegionsError = nil
+        #expect(service.trustedKnownRegionIDs?.contains(custom.regionIdentifier) == true)
+    }
+
+    @Test func `trustedKnownRegionIDs is nil when a custom-region file fails to load but others succeed`() throws {
+        let custom = Fixtures.customMinneapolisRegion
+        mockFileStorage.storedDefaultRegions = try Fixtures.loadSomeRegions()
+        mockFileStorage.storedCustomRegions = [custom]
+        userDefaults.set(Date(), forKey: RegionsService.regionsUpdatedAtUserDefaultsKey)
+        let service = makeRegionsService()
+        #expect(service.canTrustRegionsList)
+
+        // Complete load: the custom region's ID is known.
+        #expect(service.trustedKnownRegionIDs?.contains(custom.regionIdentifier) == true)
+
+        // Partial load: one file unreadable, the rest load — the list can't be trusted.
+        mockFileStorage.partialCustomRegionsLoad = true
+        #expect(service.trustedKnownRegionIDs == nil)
+
+        mockFileStorage.partialCustomRegionsLoad = false
+        #expect(service.trustedKnownRegionIDs?.contains(custom.regionIdentifier) == true)
+
+        // Legitimately empty custom-regions directory: still a complete load.
+        mockFileStorage.storedCustomRegions = []
+        #expect(service.trustedKnownRegionIDs != nil)
     }
 
     @Test func `Upgrade does not retire a saved custom region whose file fails to load`() async throws {
@@ -1300,5 +1354,120 @@ final class RegionsServiceTests: OBATestCase {
 
         #expect(!testDelegate.unableToSelectRegion.didCall)
         #expect(regionsService.currentRegion == nil)
+    }
+
+    // MARK: - Custom Region Coverage Probe (#2056)
+
+    @Test func `fetchAgenciesWithCoverage uses probe configuration and stable UUID when apiService is nil`() async throws {
+        let probeLoader = MockDataLoader(testName: name)
+        let customURL = try #require(URL(string: "https://custom-probe.example.com/"))
+        probeLoader.mock(
+            URLString: "https://custom-probe.example.com/api/where/agencies-with-coverage.json",
+            with: Fixtures.loadData(file: "agencies_with_coverage.json")
+        )
+
+        let regionsService = RegionsService(
+            apiService: nil,
+            locationService: locationService,
+            userDefaults: userDefaults,
+            bundledRegionsFilePath: bundledRegionsPath,
+            apiPath: nil,
+            fileStorage: mockFileStorage,
+            customRegionProbeConfiguration: RegionsService.CustomRegionProbeConfiguration(
+                apiKey: "probe-api-key",
+                appVersion: "9.8.7",
+                dataLoader: probeLoader
+            )
+        )
+
+        let firstAgencies = try await regionsService.fetchAgenciesWithCoverage(baseURL: customURL)
+        let secondAgencies = try await regionsService.fetchAgenciesWithCoverage(baseURL: customURL)
+        #expect(!firstAgencies.isEmpty)
+        #expect(!secondAgencies.isEmpty)
+
+        let requests = probeLoader.recordedRequestURLs.filter {
+            $0.host == "custom-probe.example.com" && $0.path == "/api/where/agencies-with-coverage.json"
+        }
+        #expect(requests.count == 2)
+
+        let expectedUUID = UserUUID.value(in: userDefaults)
+        let queryMaps = requests.map { url -> [String: String?] in
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            return Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value) })
+        }
+
+        for query in queryMaps {
+            #expect(query["key"] == "probe-api-key")
+            #expect(query["app_ver"] == "9.8.7")
+            #expect(query["app_uid"] == expectedUUID)
+            #expect(query["version"] == "2")
+        }
+        #expect(queryMaps[0]["app_uid"] == queryMaps[1]["app_uid"])
+    }
+
+    @Test func `fetchAgenciesWithCoverage prefers apiService configuration and dataLoader over probe fallback`() async throws {
+        let regionsLoader = MockDataLoader(testName: "\(name)-regions")
+        let probeLoader = MockDataLoader(testName: "\(name)-probe")
+        let customURL = try #require(URL(string: "https://custom-precedence.example.com/"))
+        regionsLoader.mock(
+            URLString: "https://custom-precedence.example.com/api/where/agencies-with-coverage.json",
+            with: Fixtures.loadData(file: "agencies_with_coverage.json")
+        )
+
+        let regionsAPIService = RegionsAPIService.standalone(
+            baseURL: regionsURL,
+            apiKey: "regions-service-key",
+            appVersion: "1.0.0",
+            uuid: "regions-service-uuid",
+            dataLoader: regionsLoader
+        )
+
+        let regionsService = RegionsService(
+            apiService: regionsAPIService,
+            locationService: locationService,
+            userDefaults: userDefaults,
+            bundledRegionsFilePath: bundledRegionsPath,
+            apiPath: regionsPath,
+            fileStorage: mockFileStorage,
+            customRegionProbeConfiguration: RegionsService.CustomRegionProbeConfiguration(
+                apiKey: "probe-fallback-key",
+                appVersion: "9.9.9",
+                dataLoader: probeLoader
+            )
+        )
+
+        let agencies = try await regionsService.fetchAgenciesWithCoverage(baseURL: customURL)
+        #expect(!agencies.isEmpty)
+        #expect(probeLoader.recordedRequestURLs.isEmpty)
+
+        let requestURL = try #require(regionsLoader.recordedRequestURLs.first {
+            $0.host == "custom-precedence.example.com" && $0.path == "/api/where/agencies-with-coverage.json"
+        })
+        let items = URLComponents(url: requestURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let query = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value) })
+        #expect(query["key"] == "regions-service-key")
+        #expect(query["app_ver"] == "1.0.0")
+        #expect(query["app_uid"] == "regions-service-uuid")
+        #expect(query["version"] == "2")
+    }
+
+    @Test func `makeCoverageService legacy fallback uses stable UserUUID when neither apiService nor probe configuration is set`() async throws {
+        let customURL = try #require(URL(string: "https://custom-legacy.example.com/"))
+        let regionsService = RegionsService(
+            apiService: nil,
+            locationService: locationService,
+            userDefaults: userDefaults,
+            bundledRegionsFilePath: bundledRegionsPath,
+            apiPath: nil,
+            fileStorage: mockFileStorage
+        )
+
+        let firstService = regionsService.makeCoverageService(baseURL: customURL)
+        let secondService = regionsService.makeCoverageService(baseURL: customURL)
+        let expectedUUID = UserUUID.value(in: userDefaults)
+
+        #expect(await firstService.configuration.uuid == expectedUUID)
+        #expect(await secondService.configuration.uuid == expectedUUID)
+        #expect(firstService.dataLoader === URLSession.shared)
     }
 }

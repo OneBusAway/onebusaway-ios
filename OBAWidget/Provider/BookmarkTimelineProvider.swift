@@ -20,15 +20,22 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
     }
 
     // MARK: Snapshot
+    /// Also draws the widget gallery's preview. WidgetKit wants that fast, so the
+    /// gallery gets the rider's own bookmarks from local data, with no fetch.
     func snapshot(for configuration: ConfigurationAppIntent, in context: Context) async -> BookmarkEntry {
-        // The widget gallery asks for a snapshot to draw a preview. It wants it
-        // fast and it is not the user's data, so don't spend a fetch on it.
-        guard !context.isPreview else {
-            return BookmarkEntry(date: .now, bookmarks: [])
-        }
-
-        let content = await dataProvider.load(maximumBookmarks: BookmarkEntry.maximumBookmarks(for: context.family))
-        return BookmarkEntry(date: .now, bookmarks: content.bookmarks, departures: content.departures, fetchedAt: content.fetchedAt)
+        let content = context.isPreview
+            ? dataProvider.localContent(for: context.family)
+            : await dataProvider.load(for: context.family)
+        return BookmarkEntry(
+            date: .now,
+            bookmarks: content.bookmarks,
+            departures: content.departures,
+            fetchedAt: content.fetchedAt,
+            scheduledDepartures: content.scheduledDepartures,
+            savedAt: content.savedAt,
+            currentPage: content.currentPage,
+            totalPages: content.totalPages
+        )
     }
 
     // MARK: Actual Timelines
@@ -39,7 +46,7 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
     /// reload 30 minutes out (60 when nothing is coming). Never reload on the
     /// next departure: WidgetKit budgets 40–70 reloads a day.
     func timeline(for configuration: ConfigurationAppIntent, in context: Context) async -> Timeline<BookmarkEntry> {
-        let content = await dataProvider.load(maximumBookmarks: BookmarkEntry.maximumBookmarks(for: context.family))
+        let content = await dataProvider.load(for: context.family)
         let now = Date()
         let isAccessory = BookmarkEntry.isAccessoryFamily(context.family)
 
@@ -54,6 +61,7 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
                 .map(\.departureDate)
         } else {
             content.departures.values.flatMap { $0.map(\.arrivalDepartureDate) }
+                + content.scheduledDepartures.values.flatMap { $0.map(\.date) }
         }
 
         let plan = planner.plan(departureDates: departureDates, now: now)
@@ -69,7 +77,11 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
                         ? WidgetTimelinePlanner.boardableDepartures(departures, visibleAt: date)
                         : WidgetTimelinePlanner.departures(departures, visibleAt: date)
                 },
-                fetchedAt: content.fetchedAt
+                fetchedAt: content.fetchedAt,
+                scheduledDepartures: content.scheduledDepartures,
+                savedAt: content.savedAt,
+                currentPage: content.currentPage,
+                totalPages: content.totalPages
             )
         }
 

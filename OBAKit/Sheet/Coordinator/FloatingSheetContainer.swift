@@ -21,17 +21,34 @@ struct FloatingSheetContainer<Route: SheetRouteable, SheetContent: View>: ViewMo
     @ObservedObject var coordinator: SheetCoordinator<Route>
     let sheetContent: (Route) -> SheetContent
 
+    /// SwiftUI keeps the sheet's bindings in its environment, which can outlive the sheet
+    /// (see `SheetCoordinatorReference`), so they hold the coordinator weakly.
+    private var isPresented: Binding<Bool> {
+        Binding(
+            get: { [weak coordinator] in coordinator?.isFloatingSheetPresented ?? false },
+            set: { [weak coordinator] in coordinator?.isFloatingSheetPresented = $0 }
+        )
+    }
+
+    private var detent: Binding<PresentationDetent> {
+        let fallback = coordinator.currentDetent
+        return Binding(
+            get: { [weak coordinator] in coordinator?.currentDetent ?? fallback },
+            set: { [weak coordinator] in coordinator?.currentDetent = $0 }
+        )
+    }
+
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: .constant(true)) {
+            .sheet(isPresented: isPresented) {
                 sheetContent(coordinator.currentRoute)
                     .sheetBackground(coordinator.currentRoute.sheetBackground)
                     .applyDetentConfig(
                         coordinator.currentRoute.detentConfiguration,
-                        selection: $coordinator.currentDetent,
+                        selection: detent,
                         interactiveDismissDisabled: coordinator.currentRoute.detentConfiguration.isDismissDisabled
                     )
-                    .environmentObject(coordinator)
+                    .environmentObject(coordinator.environmentReference)
                     .environment(\.isCoveredBySheet, !coordinator.stackedRoutes.isEmpty)
                     .modifier(
                         StackedSheetLayer(
@@ -53,27 +70,54 @@ struct FloatingSheetContainer<Route: SheetRouteable, SheetContent: View>: ViewMo
 /// with the previous sheet peeking beneath.
 ///
 /// Implemented as a `ViewModifier` (not a `View`) so the `.sheet` modifier attaches directly to the host content
-private struct StackedSheetLayer<Route: SheetRouteable, SheetContent: View>: ViewModifier {
+/// Keys SwiftUI `.sheet(item:)` on the full `Route` value (`Equatable`/`Hashable`)
+/// rather than `Route.id`. Some routes (such as `.tripPlanner`) keep coordinates out of
+/// `id` for analytics privacy, so different payloads share an analytics `id` while still
+/// comparing unequal as routes and needing a fresh sheet identity.
+struct SheetRouteItem<Route: SheetRouteable>: Identifiable {
+    let route: Route
+    var id: Route { route }
+}
+
+struct StackedSheetLayer<Route: SheetRouteable, SheetContent: View>: ViewModifier {
     @ObservedObject var coordinator: SheetCoordinator<Route>
     let depth: Int
     let sheetContent: (Route) -> SheetContent
 
-    private var routeBinding: Binding<Route?> {
-        Binding(
-            get: { coordinator.stackedRoute(at: depth) },
-            set: { newValue in
-                if newValue == nil {
-                    coordinator.truncateStacked(toDepth: depth)
-                }
+    @State private var presentedEntryID: UUID?
+
+    static func makeRouteBinding(
+        coordinator: SheetCoordinator<Route>,
+        depth: Int,
+        presentedEntryID: UUID?
+    ) -> Binding<SheetRouteItem<Route>?> {
+        let activeEntryID = coordinator.stackedEntryID(at: depth)
+        return Binding(
+            get: { [weak coordinator] in
+                coordinator?.stackedRoute(at: depth).map(SheetRouteItem.init)
+            },
+            set: { [weak coordinator] newValue in
+                guard newValue == nil, let coordinator else { return }
+                guard let expectedID = presentedEntryID ?? activeEntryID else { return }
+                coordinator.dismissStackedLayer(atDepth: depth, expectedEntryID: expectedID)
             }
         )
     }
 
+    private var routeBinding: Binding<SheetRouteItem<Route>?> {
+        Self.makeRouteBinding(
+            coordinator: coordinator,
+            depth: depth,
+            presentedEntryID: presentedEntryID
+        )
+    }
+
     private func detentBinding(for route: Route) -> Binding<PresentationDetent> {
-        Binding(
-            get: { coordinator.stackedDetent(at: depth, fallback: route.detentConfiguration.initialDetent) },
-            set: { newValue in
-                coordinator.setStackedDetent(newValue, at: depth)
+        let fallback = route.detentConfiguration.initialDetent
+        return Binding(
+            get: { [weak coordinator, depth] in coordinator?.stackedDetent(at: depth, fallback: fallback) ?? fallback },
+            set: { [weak coordinator, depth] newValue in
+                coordinator?.setStackedDetent(newValue, at: depth)
             }
         )
     }
@@ -81,13 +125,15 @@ private struct StackedSheetLayer<Route: SheetRouteable, SheetContent: View>: Vie
     /// Runs once the dismissal has finished, so the sheet revealed — the one hosting
     /// this layer — is frontmost, and a `nil` argument puts VoiceOver on its first
     /// element. See `SheetCoordinator.claimUnwindFocus(atDepth:)`.
-    private func moveFocusAfterUnwind() {
+    private func handleDismiss() {
+        presentedEntryID = nil
         guard coordinator.claimUnwindFocus(atDepth: depth) else { return }
         UIAccessibility.post(notification: .screenChanged, argument: nil)
     }
 
     func body(content: Content) -> some View {
-        content.sheet(item: routeBinding, onDismiss: moveFocusAfterUnwind) { route in
+        content.sheet(item: routeBinding, onDismiss: handleDismiss) { item in
+            let route = item.route
             sheetContent(route)
                 .sheetBackground(route.sheetBackground)
                 .applyDetentConfig(
@@ -97,8 +143,14 @@ private struct StackedSheetLayer<Route: SheetRouteable, SheetContent: View>: Vie
                     interactiveDismissDisabled: route.detentConfiguration.isDismissDisabled
                         || coordinator.isStackedSheetCovered(atDepth: depth)
                 )
-                .environmentObject(coordinator)
+                .environmentObject(coordinator.environmentReference)
                 .environment(\.isCoveredBySheet, coordinator.isStackedSheetCovered(atDepth: depth))
+                .onAppear {
+                    presentedEntryID = coordinator.stackedEntryID(at: depth)
+                }
+                .onChange(of: item.route) { _, _ in
+                    presentedEntryID = coordinator.stackedEntryID(at: depth)
+                }
                 .modifier(StackedSheetLayer(
                     coordinator: coordinator,
                     depth: depth + 1,
@@ -179,6 +231,16 @@ extension SheetDetentConfiguration {
         guard let fullScreen = fullScreenDetent else { return false }
         return currentDetent == fullScreen
     }
+
+    /// Evaluates presentation drag indicator visibility for `applyDetentConfig`,
+    /// hiding the grabber when interactive dismissal is disabled unless
+    /// `showDragIndicator` was explicitly configured.
+    func dragIndicatorVisibility(interactiveDismissDisabled: Bool) -> Visibility {
+        if let explicitShowDragIndicator {
+            return explicitShowDragIndicator ? .visible : .hidden
+        }
+        return (interactiveDismissDisabled || isDismissDisabled) ? .hidden : .visible
+    }
 }
 
 private extension View {
@@ -191,17 +253,54 @@ private extension View {
             config.shouldDisableBackgroundForFullScreen(at: selection.wrappedValue)
                 ? .disabled
                 : config.backgroundInteraction
+        let dragIndicator = config.dragIndicatorVisibility(interactiveDismissDisabled: interactiveDismissDisabled)
 
         return self
             .presentationDetents(config.detents, selection: selection)
-            .presentationDragIndicator(config.showDragIndicator ? .visible : .hidden)
+            .presentationDragIndicator(dragIndicator)
             .interactiveDismissDisabled(interactiveDismissDisabled)
             .presentationBackgroundInteraction(effectiveBackgroundInteraction)
             // On iPad / regular size class, force the sheet shape instead of
             // adapting to a popover — the map panel is map-first, and a
             // popover wouldn't preserve the floating-over-the-map model.
             .presentationCompactAdaptation(.none)
+            .leadingPanelPlacement()
+            .verticalBarDisabled()
             .legacyFloatingCornerRadius()
+    }
+}
+
+// MARK: - Placement and bars
+
+private extension View {
+    /// On iOS 27, puts the panel on the leading edge where there's room for it,
+    /// as Maps does. In regular width a detented `.sheet` is otherwise a form
+    /// sheet: a card floating in the middle of the map, which clips its content
+    /// when collapsed and covers what the rider is looking at when expanded.
+    /// `presentationCompactAdaptation(.none)` doesn't change that. Earlier iPads
+    /// get the classic interface instead; see `MapPanelAvailability`.
+    @ViewBuilder
+    func leadingPanelPlacement() -> some View {
+        if #available(iOS 27.0, *) {
+            self.presentationPlacement(.leading)
+        } else {
+            self
+        }
+    }
+
+    /// Keeps the sheets' bars horizontal on iPhone Duo. The panel's sheets draw
+    /// their own headers, so the vertical bar column a sheet reserves by default
+    /// was an empty strip, and the system Close and mic glyphs moved into it
+    /// beside the header's own. `preferredVerticalBarBehavior` is the UIKit
+    /// equivalent (`SheetControllers.swift`); this is the presentation-level
+    /// SwiftUI one Apple's iPhone Duo guide points sheets to.
+    @ViewBuilder
+    func verticalBarDisabled() -> some View {
+        if #available(iOS 27.1, *) {
+            self.toolbarVerticalBehavior(.disabled)
+        } else {
+            self
+        }
     }
 }
 

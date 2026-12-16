@@ -8,7 +8,9 @@
 //
 
 import Foundation
+import Synchronization
 import Testing
+import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
 
@@ -94,6 +96,33 @@ final class BookmarksSheetViewTests: OBATestCase {
         handler.togglePin(stored)
         let unpinned = try #require(application.userDataStore.bookmarks.first { $0.id == bookmark.id })
         #expect(!unpinned.isPinned)
+    }
+
+    @Test @MainActor func `Toggling a pin updates the sheet view model sections`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let bookmark = try seedBookmark(application: application)
+        let viewModel = BookmarksViewModel(application: application)
+        viewModel.rebuildSections()
+        try #require(viewModel.sections.first?.rows.first?.isPinned == false)
+
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let handler = BookmarksSheetView.makeNavigationHandler(
+            application: application,
+            viewModel: viewModel,
+            actions: BookmarkActions(application: application),
+            coordinator: coordinator,
+            feedback: DataLoadFeedbackGenerator(application: application),
+            onEdit: { _ in },
+            onTrackFailure: {}
+        )
+
+        handler.togglePin(bookmark)
+        #expect(viewModel.sections.first?.rows.first?.isPinned == true)
+
+        let updatedBookmark = try #require(viewModel.sections.first?.rows.first?.bookmark)
+        handler.togglePin(updatedBookmark)
+        #expect(viewModel.sections.first?.rows.first?.isPinned == false)
     }
 
     /// Deleting removes the bookmark from the store.
@@ -188,7 +217,117 @@ final class BookmarksSheetViewTests: OBATestCase {
 
         await drainMainActor()
 
-        #expect(reloadedKinds == BookmarkWidgetRefresher.widgetKinds)
+        #expect(reloadedKinds == WidgetKinds.timelineKinds)
         withExtendedLifetime(refresher) {}
+    }
+
+    @Test @MainActor func `Refresh prepares feedback before awaiting completion`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+
+        // A trip bookmark makes the refresh fetch arrivals, so the timeline
+        // shows where the refresh's own work falls among the feedback calls.
+        let stopArrivals = try Fixtures.loadRESTAPIPayload(
+            type: StopArrivals.self,
+            fileName: "arrivals-and-departures-for-stop-1_10914.json"
+        )
+        let arrivalDeparture = try #require(stopArrivals.arrivalsAndDepartures.first)
+        application.userDataStore.add(
+            try #require(Bookmark(name: "Route 49", regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier, arrivalDeparture: arrivalDeparture)),
+            to: nil
+        )
+        let timeline = RefreshTimeline()
+        dataLoader.mock(
+            data: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_10914.json")
+        ) { request in
+            guard request.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false else { return false }
+            timeline.record("arrivals request")
+            return true
+        }
+
+        let viewModel = BookmarksViewModel(application: application)
+        let selectionSpy = RefreshSelectionFeedbackSpy(timeline: timeline)
+        let notificationSpy = RefreshNotificationFeedbackSpy(timeline: timeline)
+        let feedback = DataLoadFeedbackGenerator(
+            userDefaults: userDefaults,
+            makeSelectionFeedback: { selectionSpy },
+            makeNotificationFeedback: { notificationSpy }
+        )
+
+        let handler = BookmarksSheetView.makeNavigationHandler(
+            application: application,
+            viewModel: viewModel,
+            actions: BookmarkActions(application: application),
+            coordinator: SheetCoordinator<AppSheetRoute>(root: .home),
+            feedback: feedback,
+            onEdit: { _ in },
+            onTrackFailure: {}
+        )
+
+        await handler.refresh()
+
+        #expect(timeline.entries == ["selection prepare", "notification prepare", "arrivals request", "selection changed"])
+        #expect(selectionSpy.events == [.prepare, .selectionChanged])
+        #expect(notificationSpy.events == [.prepare])
+    }
+}
+
+/// Feedback calls and loader requests in the order they happened. The loader
+/// matches requests off the main actor, hence the lock.
+private nonisolated final class RefreshTimeline: Sendable {
+    private let recorded = Mutex<[String]>([])
+
+    var entries: [String] { recorded.withLock { $0 } }
+
+    func record(_ entry: String) {
+        recorded.withLock { $0.append(entry) }
+    }
+}
+
+private final class RefreshSelectionFeedbackSpy: SelectionFeedbackGenerating {
+    enum Event: Equatable {
+        case prepare
+        case selectionChanged
+    }
+
+    private let timeline: RefreshTimeline
+    private(set) var events: [Event] = []
+
+    init(timeline: RefreshTimeline) {
+        self.timeline = timeline
+    }
+
+    func prepare() {
+        events.append(.prepare)
+        timeline.record("selection prepare")
+    }
+
+    func selectionChanged() {
+        events.append(.selectionChanged)
+        timeline.record("selection changed")
+    }
+}
+
+private final class RefreshNotificationFeedbackSpy: NotificationFeedbackGenerating {
+    enum Event: Equatable {
+        case prepare
+        case notificationOccurred(UINotificationFeedbackGenerator.FeedbackType)
+    }
+
+    private let timeline: RefreshTimeline
+    private(set) var events: [Event] = []
+
+    init(timeline: RefreshTimeline) {
+        self.timeline = timeline
+    }
+
+    func prepare() {
+        events.append(.prepare)
+        timeline.record("notification prepare")
+    }
+
+    func notificationOccurred(_ notificationType: UINotificationFeedbackGenerator.FeedbackType) {
+        events.append(.notificationOccurred(notificationType))
+        timeline.record("notification \(notificationType.rawValue)")
     }
 }

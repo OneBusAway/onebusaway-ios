@@ -152,6 +152,77 @@ final class RegionsFileStorageTests {
         #expect(loaded.first?.name == validRegion.name)
     }
 
+    @Test func `Load custom regions reports incomplete when a file is corrupted`() throws {
+        let validRegion = Fixtures.customMinneapolisRegion
+        try storage.saveCustomRegion(validRegion)
+
+        let corruptedFileURL = try customRegionsDirectoryURL().appendingPathComponent("corrupted.json")
+        try "{ this is not valid JSON }".write(to: corruptedFileURL, atomically: true, encoding: .utf8)
+
+        // loadCustomRegions still skips the corrupted file and returns the rest.
+        let loaded = try storage.loadCustomRegions()
+        #expect(loaded.count == 1)
+
+        // ...but the completeness signal reports the partial load.
+        let result = try storage.loadCustomRegionsWithCompleteness()
+        #expect(result.regions.count == 1)
+        #expect(result.complete == false, "Expected an incomplete load when a custom-region file is corrupted")
+    }
+
+    @Test func `Load custom regions reports complete when every file loads`() throws {
+        try storage.saveCustomRegion(Fixtures.customMinneapolisRegion)
+
+        let result = try storage.loadCustomRegionsWithCompleteness()
+        #expect(result.regions.count == 1)
+        #expect(result.complete == true)
+    }
+
+    @Test func `Load custom regions reports complete for an empty directory`() throws {
+        let result = try storage.loadCustomRegionsWithCompleteness()
+        #expect(result.regions.isEmpty)
+        #expect(result.complete == true, "Expected an empty custom-regions directory to be a complete load")
+    }
+
+    @Test func `Conformer without completeness reporting gets a complete load by default`() throws {
+        let legacy = LegacyRegionsFileStorage(customRegions: [Fixtures.customMinneapolisRegion])
+
+        let result = try legacy.loadCustomRegionsWithCompleteness()
+        #expect(result.regions.count == 1)
+        #expect(result.complete == true)
+    }
+
+    // MARK: - Concurrency
+
+    @Test func `RegionsFileStorage can be transferred to detached task`() async throws {
+        let validRegion = Fixtures.customMinneapolisRegion
+        try storage.saveDefaultRegions([validRegion])
+
+        let sendableStorage: any RegionsFileStorageProtocol = storage
+        let loaded = try await Task.detached {
+            try sendableStorage.loadDefaultRegions()
+        }.value
+
+        #expect(loaded?.first?.name == validRegion.name)
+    }
+
+    @Test func `RegionsFileStorage with baseDirectory isolates default and custom regions`() throws {
+        let dirA = temporaryDirectory.appendingPathComponent("dirA", isDirectory: true)
+        let dirB = temporaryDirectory.appendingPathComponent("dirB", isDirectory: true)
+        let storageA = RegionsFileStorage(baseDirectory: dirA)
+        let storageB = RegionsFileStorage(baseDirectory: dirB)
+
+        let customRegion = Fixtures.customMinneapolisRegion
+        try storageA.saveDefaultRegions([customRegion])
+        try storageA.saveCustomRegion(customRegion)
+
+        #expect(try storageA.loadDefaultRegions()?.count == 1)
+        #expect(try storageA.loadCustomRegions().count == 1)
+        #expect(try storageB.loadDefaultRegions() == nil)
+        #expect(try storageB.loadCustomRegions().isEmpty)
+        #expect(fileManager.fileExists(atPath: dirA.appendingPathComponent("Regions/default-regions.json").path))
+        #expect(fileManager.fileExists(atPath: dirA.appendingPathComponent("custom-regions/\(customRegion.regionIdentifier).json").path))
+    }
+
     // MARK: - Helpers
 
     private func defaultRegionsFileURL() throws -> URL {
@@ -200,4 +271,15 @@ private nonisolated class TemporaryDirectoryFileManager: FileManager {
         }
         return result
     }
+}
+
+/// Implements only the requirements that predate `loadCustomRegionsWithCompleteness()`.
+private struct LegacyRegionsFileStorage: RegionsFileStorageProtocol {
+    let customRegions: [Region]
+
+    func loadDefaultRegions() throws -> [Region]? { nil }
+    func saveDefaultRegions(_ regions: [Region]) throws {}
+    func loadCustomRegions() throws -> [Region] { customRegions }
+    func saveCustomRegion(_ region: Region) throws {}
+    func deleteCustomRegion(identifier: RegionIdentifier) throws {}
 }

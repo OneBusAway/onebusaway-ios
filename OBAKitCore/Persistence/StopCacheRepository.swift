@@ -15,13 +15,40 @@ import GRDB
 /// See: https://github.com/OneBusAway/onebusaway-ios/issues/62
 public final class StopCacheRepository: Sendable {
 
-    private let database: StopCacheDatabase
+    let database: StopCacheDatabase
+    let syncGate = RegionStopSyncGate()
 
     public init(database: StopCacheDatabase) {
         self.database = database
     }
 
     // MARK: - Freshness
+
+    /// Returns the set of distinct region IDs currently present in the cache.
+    /// Includes regions left with only route rows: without `cachedRoute` /
+    /// `cachedRouteSync` in the union, such a region would never be cleaned up.
+    func cachedRegionIDs() -> Set<Int> {
+        do {
+            return try database.dbQueue.read { db in
+                let sql = """
+                SELECT DISTINCT regionId FROM cachedStop
+                UNION
+                SELECT DISTINCT regionId FROM cachedStopSync
+                UNION
+                SELECT DISTINCT regionId FROM cachedRoute
+                UNION
+                SELECT DISTINCT regionId FROM cachedRouteSync
+                UNION
+                SELECT DISTINCT regionId FROM regionStopSync
+                """
+                let ids = try Int.fetchAll(db, sql: sql)
+                return Set(ids)
+            }
+        } catch {
+            Logger.error("Failed to query cached region IDs: \(error)")
+            return []
+        }
+    }
 
     /// Classifies a region from its last successful sync. Unsynced
     /// caches are expired so callers have one deterministic answer before
@@ -39,6 +66,53 @@ public final class StopCacheRepository: Sendable {
     }
 
     // MARK: - Read
+
+    /// Fetches a single cached stop by primary key (`stopID`, `regionId`).
+    /// Returns `nil` if the stop does not exist in the cache or fails to decode.
+    ///
+    /// Routes are fully hydrated from `cachedRoute` and `cachedRouteSync`.
+    public func stop(stopID: StopID, regionId: Int) -> Stop? {
+        do {
+            return try database.dbQueue.read { db in
+                guard let cachedStop = try visibleStop(stopID: stopID, regionId: regionId, in: db) else {
+                    return nil
+                }
+                return try stops(from: [cachedStop], regionId: regionId, in: db).first
+            }
+        } catch {
+            Logger.error("Failed to fetch stop \(stopID) in region \(regionId): \(error)")
+            return nil
+        }
+    }
+
+    /// Fetches multiple cached stops by primary key (`stopIDs`, `regionId`).
+    /// Missing stops are omitted. The returned stops preserve the order
+    /// of unique requested `stopIDs`.
+    ///
+    /// Routes are fully hydrated from `cachedRoute` and `cachedRouteSync`.
+    public func stops(stopIDs: [StopID], regionId: Int) -> [Stop] {
+        guard !stopIDs.isEmpty else { return [] }
+        if stopIDs.count == 1, let single = stopIDs.first {
+            return stop(stopID: single, regionId: regionId).map { [$0] } ?? []
+        }
+
+        do {
+            return try database.dbQueue.read { db in
+                let cachedStops = try visibleStops(stopIDs: stopIDs, regionId: regionId, in: db)
+                guard !cachedStops.isEmpty else { return [] }
+                let decodedStops = try stops(from: cachedStops, regionId: regionId, in: db)
+                let byID = Dictionary(uniqueKeysWithValues: decodedStops.map { ($0.id, $0) })
+                var seen = Set<StopID>()
+                return stopIDs.compactMap { id in
+                    guard seen.insert(id).inserted else { return nil }
+                    return byID[id]
+                }
+            }
+        } catch {
+            Logger.error("Failed to fetch stops \(stopIDs) in region \(regionId): \(error)")
+            return []
+        }
+    }
 
     /// Fetches cached stops within the given coordinate bounds for a specific region.
     /// Uses a bounding-box query on lat/lon columns as described in the issue requirements.
@@ -105,7 +179,7 @@ public final class StopCacheRepository: Sendable {
     /// Decodes `cachedStops` and gives each stop its routes from `cachedRoute`
     /// in a single read using the active database connection.
     /// Every returned stop has non-nil `routes`.
-    private func stops(from cachedStops: [CachedStop], regionId: Int, in db: Database) throws -> [Stop] {
+    func stops(from cachedStops: [CachedStop], regionId: Int, in db: Database) throws -> [Stop] {
         let stops = cachedStops.compactMap { $0.toStop() }
         let failedCount = cachedStops.count - stops.count
         if failedCount > 0 {
@@ -180,6 +254,11 @@ public final class StopCacheRepository: Sendable {
 
         let mainRows = try main.fetchAll(db)
         var byID = Dictionary(uniqueKeysWithValues: mainRows.map { ($0.id, $0) })
+        merge(staged, into: &byID)
+        return rankByDistance(Array(byID.values), centerLat: centerLat, centerLon: centerLon, scale: scale, limit: limit)
+    }
+
+    func merge(_ staged: [StagedCachedStop], into byID: inout [StopID: CachedStop]) {
         for row in staged {
             if let existing = byID[row.id] {
                 if row.lastUpdated >= existing.lastUpdated {
@@ -189,7 +268,6 @@ public final class StopCacheRepository: Sendable {
                 byID[row.id] = row.cachedStop
             }
         }
-        return rankByDistance(Array(byID.values), centerLat: centerLat, centerLon: centerLon, scale: scale, limit: limit)
     }
 
     private func rankByDistance(_ stops: [CachedStop], centerLat: Double, centerLon: Double, scale: Double, limit: Int?) -> [CachedStop] {
@@ -240,17 +318,62 @@ public final class StopCacheRepository: Sendable {
                 .filter(StagedCachedStop.Columns.regionId == regionId)
                 .filter(sql: "NOT EXISTS (SELECT 1 FROM cachedStop WHERE regionId = cachedStopSync.regionId AND id = cachedStopSync.id AND lastUpdated > cachedStopSync.lastUpdated)")
             if let cursor { staged = staged.filter(StagedCachedStop.Columns.id > cursor) }
-            for row in try staged.order(StagedCachedStop.Columns.id).limit(limit).fetchAll(db) {
-                if let existing = byID[row.id] {
-                    if row.lastUpdated >= existing.lastUpdated {
-                        byID[row.id] = row.cachedStop
-                    }
+            merge(try staged.order(StagedCachedStop.Columns.id).limit(limit).fetchAll(db), into: &byID)
+        }
+        return Array(byID.values.sorted { $0.id < $1.id }.prefix(limit))
+    }
+
+    private func visibleStop(stopID: StopID, regionId: Int, in db: Database) throws -> CachedStop? {
+        let publishedSyncID = try RegionStopSyncState.fetchOne(db, key: regionId)?.publishedSyncID
+
+        let mainStop = try CachedStop
+            .filter(CachedStop.Columns.regionId == regionId && CachedStop.Columns.id == stopID)
+            .fetchOne(db)
+
+        if let publishedSyncID {
+            let stagedStop = try StagedCachedStop
+                .filter(StagedCachedStop.Columns.syncID == publishedSyncID && StagedCachedStop.Columns.regionId == regionId && StagedCachedStop.Columns.id == stopID)
+                .fetchOne(db)
+
+            if let stagedStop {
+                if let mainStop {
+                    return stagedStop.lastUpdated >= mainStop.lastUpdated ? stagedStop.cachedStop : mainStop
                 } else {
-                    byID[row.id] = row.cachedStop
+                    return stagedStop.cachedStop
                 }
             }
         }
-        return Array(byID.values.sorted { $0.id < $1.id }.prefix(limit))
+
+        return mainStop
+    }
+
+    private func visibleStops(stopIDs: [StopID], regionId: Int, in db: Database) throws -> [CachedStop] {
+        guard !stopIDs.isEmpty else { return [] }
+        let publishedSyncID = try RegionStopSyncState.fetchOne(db, key: regionId)?.publishedSyncID
+
+        let batchSize = 500
+        var byID = [StopID: CachedStop]()
+
+        for chunk in stride(from: 0, to: stopIDs.count, by: batchSize).map({ Array(stopIDs[$0..<min($0 + batchSize, stopIDs.count)]) }) {
+            let mainRows = try CachedStop
+                .filter(CachedStop.Columns.regionId == regionId)
+                .filter(chunk.contains(CachedStop.Columns.id))
+                .fetchAll(db)
+            for row in mainRows {
+                byID[row.id] = row
+            }
+
+            if let publishedSyncID {
+                let stagedRows = try StagedCachedStop
+                    .filter(StagedCachedStop.Columns.syncID == publishedSyncID)
+                    .filter(StagedCachedStop.Columns.regionId == regionId)
+                    .filter(chunk.contains(StagedCachedStop.Columns.id))
+                    .fetchAll(db)
+                merge(stagedRows, into: &byID)
+            }
+        }
+
+        return Array(byID.values)
     }
 
     private func visibleRoutes(routeIDs: [RouteID], regionId: Int, in db: Database) throws -> [CachedRoute] {
@@ -491,6 +614,99 @@ public final class StopCacheRepository: Sendable {
 
     // MARK: - Delete
 
+    /// Prunes expired stops and routes across cached regions.
+    /// Fully clears retired regions (regions not in `knownRegionIDs`).
+    /// Prunes expired stops and routes older than `date` in all inactive regions (and the active region if specified).
+    /// Checks database freelistCount against threshold; triggers incrementalVacuum if >= threshold.
+    /// - Returns: whether incremental vacuum was executed.
+    @discardableResult
+    public func pruneExpiredStops(
+        activeRegionID: Int?,
+        olderThan date: Date = Date().addingTimeInterval(-StopCacheFreshnessPolicy.expirationInterval),
+        knownRegionIDs: Set<Int>? = nil,
+        // Matches StopCacheDatabase.defaultFreelistThreshold; a literal is used
+        // because a public function can't take its default from an internal constant.
+        freelistPageThreshold: Int = 50
+    ) -> Bool {
+        prune(
+            activeRegionID: activeRegionID,
+            pruneActiveRegion: true,
+            olderThan: date,
+            knownRegionIDs: knownRegionIDs,
+            freelistPageThreshold: freelistPageThreshold
+        )
+    }
+
+    /// Prunes inactive and retired regions.
+    /// Fully clears retired regions (regions not in `knownRegionIDs`, excluding `activeRegionID`).
+    /// Prunes expired stops and routes older than `date` in all inactive regions, preserving the active region.
+    /// Checks database freelistCount against threshold; triggers incrementalVacuum if >= threshold.
+    /// - Returns: whether incremental vacuum was executed.
+    @discardableResult
+    func pruneInactiveRegions(
+        activeRegionID: Int? = nil,
+        olderThan date: Date = Date().addingTimeInterval(-StopCacheFreshnessPolicy.expirationInterval),
+        knownRegionIDs: Set<Int>? = nil,
+        freelistPageThreshold: Int = StopCacheDatabase.defaultFreelistThreshold
+    ) -> Bool {
+        prune(
+            activeRegionID: activeRegionID,
+            pruneActiveRegion: false,
+            olderThan: date,
+            knownRegionIDs: knownRegionIDs,
+            freelistPageThreshold: freelistPageThreshold
+        )
+    }
+
+    private func prune(
+        activeRegionID: Int?,
+        pruneActiveRegion: Bool,
+        olderThan date: Date,
+        knownRegionIDs: Set<Int>?,
+        freelistPageThreshold: Int
+    ) -> Bool {
+        database.upgradeAutoVacuumIfNeeded()
+
+        let cachedIDs = cachedRegionIDs()
+
+        let retiredIDs: Set<Int>
+        if let knownRegionIDs {
+            var candidateRetired = cachedIDs.subtracting(knownRegionIDs)
+            if let activeRegionID {
+                candidateRetired.remove(activeRegionID)
+            }
+            retiredIDs = candidateRetired
+            for regionId in retiredIDs {
+                clearCache(regionId: regionId)
+            }
+        } else {
+            retiredIDs = []
+        }
+
+        let remainingIDs = cachedIDs.subtracting(retiredIDs)
+        for regionId in remainingIDs {
+            if let activeRegionID, regionId == activeRegionID {
+                if pruneActiveRegion {
+                    deleteStopsOlderThan(date, regionId: regionId)
+                }
+            } else {
+                deleteStopsOlderThan(date, regionId: regionId)
+            }
+        }
+
+        let freelist = database.freelistCount
+        if freelist >= freelistPageThreshold {
+            do {
+                try database.incrementalVacuumInChunks()
+                return true
+            } catch {
+                Logger.error("Failed to run incremental vacuum: \(error)")
+                return false
+            }
+        }
+        return false
+    }
+
     /// Deletes cached stops and routes older than the given date for a specific region.
     /// A stop's routes are rewritten whenever the stop is, so no fresh stop loses its routes.
     public func deleteStopsOlderThan(_ date: Date, regionId: Int) {
@@ -536,22 +752,24 @@ public final class StopCacheRepository: Sendable {
 
     /// Deletes all cached stops and routes for a specific region, and forgets its
     /// sync, so the next sync starts over instead of trusting an emptied cache.
+    /// The sync state is forgotten first, then rows are deleted in bounded batches
+    /// so clearing a large retired region doesn't hold the database queue for one
+    /// long transaction.
+    /// This is deliberately not one transaction, so the clear is best-effort, not
+    /// atomic. Forgetting the sync state first keeps a partial clear safe: if it
+    /// fails partway, the region has no sync state, and the next sync for it does
+    /// a full refresh instead of trusting the partly emptied cache.
     public func clearCache(regionId: Int) {
         do {
             try database.dbQueue.write { db in
-                _ = try CachedStop
-                    .filter(CachedStop.Columns.regionId == regionId)
-                    .deleteAll(db)
-                _ = try CachedRoute
-                    .filter(CachedRoute.Columns.regionId == regionId)
-                    .deleteAll(db)
-                _ = try StagedCachedStop
-                    .filter(StagedCachedStop.Columns.regionId == regionId)
-                    .deleteAll(db)
-                _ = try StagedCachedRoute
-                    .filter(StagedCachedRoute.Columns.regionId == regionId)
-                    .deleteAll(db)
                 _ = try RegionStopSyncState.deleteOne(db, key: regionId)
+            }
+            for table in ["cachedStop", "cachedRoute", "cachedStopSync", "cachedRouteSync"] {
+                try deleteRowidsInBatches(
+                    table: table,
+                    where: "regionId = ?",
+                    arguments: [regionId]
+                )
             }
         } catch {
             Logger.error("Failed to clear cache for region \(regionId): \(error)")
@@ -602,7 +820,7 @@ extension CachedRoute {
     }
 }
 
-private struct StagedCachedStop: Codable, FetchableRecord, PersistableRecord {
+struct StagedCachedStop: Codable, FetchableRecord, PersistableRecord {
     static let databaseTableName = "cachedStopSync"
 
     let syncID: String

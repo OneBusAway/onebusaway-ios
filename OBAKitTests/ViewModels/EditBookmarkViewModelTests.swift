@@ -45,7 +45,7 @@ final class EditBookmarkViewModelTests: OBATestCase {
         // init time, so currentRegion is never auto-selected and remains nil.
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
 
-        let config = AppConfig(
+        let config = makeAppConfig(
             regionsBaseURL: regionsURL,
             apiKey: apiKey,
             appVersion: appVersion,
@@ -72,7 +72,7 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
         locationService.startUpdates()
 
-        let config = AppConfig(
+        let config = makeAppConfig(
             regionsBaseURL: regionsURL,
             apiKey: apiKey,
             appVersion: appVersion,
@@ -150,6 +150,21 @@ final class EditBookmarkViewModelTests: OBATestCase {
     }
 
     @Test @MainActor
+    func `Add group checks the new group`() throws {
+        let stop = try makeStop()
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let vm = EditBookmarkViewModel(application: app, source: .stop(stop), bookmark: nil)
+
+        vm.addGroup(named: "Home")
+        let home = try #require(vm.groups.first { $0.name == "Home" })
+        #expect(vm.selectedGroupID == home.id)
+
+        // A blank name adds nothing, so the selection stays put.
+        vm.addGroup(named: "   ")
+        #expect(vm.selectedGroupID == home.id)
+    }
+
+    @Test @MainActor
     func `Persist existing in the same group keeps the bookmark's position`() throws {
         let stop = try makeStop()
         let app = createApplication(dataLoader: MockDataLoader(testName: name))
@@ -160,7 +175,10 @@ final class EditBookmarkViewModelTests: OBATestCase {
         app.userDataStore.add(second, to: group)
         let vm = EditBookmarkViewModel(application: app, source: .stop(stop), bookmark: first)
 
-        vm.persistExisting(first, name: "Renamed", isFavorite: false, to: group.id)
+        vm.name = "Renamed"
+        vm.isFavorite = false
+        vm.selectedGroupID = group.id
+        vm.persistExisting(first)
 
         let stored = app.userDataStore.bookmarksInGroup(group)
         #expect(stored.map(\.name) == ["Renamed", "Second"])
@@ -211,7 +229,8 @@ final class EditBookmarkViewModelTests: OBATestCase {
 
         vm.setDestination(destination)
 
-        #expect(vm.name == "\(arrDep.stop.name) → \(destination.name) (\(arrDep.routeShortName))")
+        let boardingStop = try #require(arrDep.stop)
+        #expect(vm.name == "\(boardingStop.name) → \(destination.name) (\(arrDep.routeShortName))")
         #expect(vm.destinationName == destination.name)
 
         vm.setDestination(nil)
@@ -231,6 +250,23 @@ final class EditBookmarkViewModelTests: OBATestCase {
         #expect(vm.name == "My commute")
     }
 
+    /// Choosing a destination with an unresolved boarding stop falls back to
+    /// the plain route-and-headsign name instead of trapping on the stop.
+    @Test @MainActor
+    func `Choosing a destination with an unresolved boarding stop keeps the plain default name`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let arrival = try Fixtures.arrivalDeparture()
+        let emptyReferences = try Fixtures.dictionaryToModel(type: References.self, dictionary: [:])
+        arrival.loadReferences(emptyReferences, regionIdentifier: nil)
+        #expect(arrival.stop == nil)
+
+        let vm = EditBookmarkViewModel(application: app, source: .arrivalDeparture(arrival), bookmark: nil)
+
+        vm.setDestination(try makeStop())
+
+        #expect(vm.name == arrival.routeAndHeadsign)
+    }
+
     @Test @MainActor
     func `Saving a new trip bookmark includes the chosen destination`() throws {
         let app = createApplication(dataLoader: MockDataLoader(testName: name))
@@ -238,7 +274,7 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let vm = EditBookmarkViewModel(application: app, source: .arrivalDeparture(try makeArrivalDeparture()), bookmark: nil)
         vm.setDestination(destination)
 
-        guard case .readyToSaveNew(let bookmark) = vm.prepareToSave(name: vm.name) else {
+        guard case .readyToSaveNew(let bookmark) = vm.prepareToSave() else {
             Issue.record("Expected a new bookmark ready to save")
             return
         }
@@ -253,11 +289,12 @@ final class EditBookmarkViewModelTests: OBATestCase {
     func `A trip bookmark to a new destination is not a duplicate`() throws {
         let app = createApplication(dataLoader: MockDataLoader(testName: name))
         let arrDep = try makeArrivalDeparture()
-        app.userDataStore.add(Bookmark(name: arrDep.routeAndHeadsign, regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrDep), to: nil)
+        app.userDataStore.add(try #require(Bookmark(name: arrDep.routeAndHeadsign, regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrDep)), to: nil)
 
         let vm = EditBookmarkViewModel(application: app, source: .arrivalDeparture(arrDep), bookmark: nil)
         vm.setDestination(try makeStop())
-        let renamed = vm.prepareToSave(name: arrDep.routeAndHeadsign)
+        vm.name = arrDep.routeAndHeadsign
+        let renamed = vm.prepareToSave()
 
         guard case .readyToSaveNew = renamed else {
             Issue.record("Expected no duplicate prompt for a different destination")
@@ -360,7 +397,8 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let app = createApplicationWithoutRegion(dataLoader: dataLoader)
 
         let vm = EditBookmarkViewModel(application: app, source: .stop(stop), bookmark: nil)
-        let outcome = vm.prepareToSave(name: "My Stop")
+        vm.name = "My Stop"
+        let outcome = vm.prepareToSave()
 
         guard case .regionUnavailable = outcome else {
             Issue.record("Expected .regionUnavailable, got \(outcome)")
@@ -375,7 +413,8 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let app = createApplication(dataLoader: dataLoader)
 
         let vm = EditBookmarkViewModel(application: app, source: .stop(stop), bookmark: nil)
-        let outcome = vm.prepareToSave(name: "My Stop")
+        vm.name = "My Stop"
+        let outcome = vm.prepareToSave()
 
         guard case .readyToSaveNew(let bookmark) = outcome else {
             Issue.record("Expected .readyToSaveNew, got \(outcome)")
@@ -391,7 +430,8 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let app = createApplication(dataLoader: dataLoader)
 
         let vm = EditBookmarkViewModel(application: app, source: .stop(stop), bookmark: nil)
-        let outcome = vm.prepareToSave(name: "   ")
+        vm.name = "   "
+        let outcome = vm.prepareToSave()
 
         guard case .readyToSaveNew(let bookmark) = outcome else {
             Issue.record("Expected .readyToSaveNew"); return
@@ -409,7 +449,8 @@ final class EditBookmarkViewModelTests: OBATestCase {
         app.userDataStore.add(existing, to: nil)
 
         let vm = EditBookmarkViewModel(application: app, source: .stop(stop), bookmark: nil)
-        let outcome = vm.prepareToSave(name: "Stop")
+        vm.name = "Stop"
+        let outcome = vm.prepareToSave()
 
         guard case .duplicateRequiresConfirmation(let dup) = outcome else {
             Issue.record("Expected .duplicateRequiresConfirmation, got \(outcome)")
@@ -431,7 +472,8 @@ final class EditBookmarkViewModelTests: OBATestCase {
         app.userDataStore.add(bookmark, to: nil)
 
         let vm = EditBookmarkViewModel(application: app, source: .stop(stop), bookmark: bookmark)
-        let outcome = vm.prepareToSave(name: "Updated Name")
+        vm.name = "Updated Name"
+        let outcome = vm.prepareToSave()
 
         guard case .readyToSaveExisting(let saved) = outcome else {
             Issue.record("Expected .readyToSaveExisting, got \(outcome)")
@@ -440,7 +482,8 @@ final class EditBookmarkViewModelTests: OBATestCase {
         #expect(saved.name == "Original")
         #expect(saved.isFavorite)
 
-        vm.persistExisting(saved, name: "Updated Name", isFavorite: false, to: nil)
+        vm.isFavorite = false
+        vm.persistExisting(saved)
         #expect(saved.name == "Updated Name")
         #expect(!saved.isFavorite)
     }
@@ -455,12 +498,14 @@ final class EditBookmarkViewModelTests: OBATestCase {
         app.userDataStore.add(bookmark, to: nil)
 
         let vm = EditBookmarkViewModel(application: app, source: .stop(stop), bookmark: bookmark)
-        let outcome = vm.prepareToSave(name: "   ")
+        vm.name = "   "
+        let outcome = vm.prepareToSave()
 
         guard case .readyToSaveExisting(let saved) = outcome else {
             Issue.record("Expected .readyToSaveExisting"); return
         }
-        vm.persistExisting(saved, name: "   ", isFavorite: true, to: nil)
+        vm.isFavorite = true
+        vm.persistExisting(saved)
         #expect(saved.name == Formatters.formattedTitle(stop: stop))
     }
 
@@ -474,7 +519,8 @@ final class EditBookmarkViewModelTests: OBATestCase {
         app.userDataStore.add(bookmark, to: nil)
 
         let vm = EditBookmarkViewModel(application: app, source: .stop(stop), bookmark: bookmark)
-        let outcome = vm.prepareToSave(name: "Stop")
+        vm.name = "Stop"
+        let outcome = vm.prepareToSave()
 
         guard case .readyToSaveExisting = outcome else {
             Issue.record("Expected .readyToSaveExisting, got \(outcome)")
@@ -491,19 +537,23 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let app = createApplication(dataLoader: dataLoader)
 
         let vm = EditBookmarkViewModel(application: app, source: .stop(stop), bookmark: nil)
-        let outcome = vm.prepareToSave(name: "Home")
+        vm.name = "Home"
+        let outcome = vm.prepareToSave()
 
         guard case .readyToSaveNew(let bookmark) = outcome else {
             Issue.record("Expected .readyToSaveNew"); return
         }
 
-        vm.persistNew(bookmark, name: "Home", isFavorite: false, to: nil)
+        vm.isFavorite = false
+        vm.persistNew(bookmark)
 
-        #expect(app.userDataStore.findBookmark(id: bookmark.id) != nil)
+        let stored = try #require(app.userDataStore.findBookmark(id: bookmark.id))
+        #expect(stored.name == "Home")
+        #expect(!stored.isFavorite)
     }
 
     @Test @MainActor
-    func `Persist saves to group when group ID is provided`() throws {
+    func `Persist saves to the selected group`() throws {
         let stop = try makeStop()
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader)
@@ -512,13 +562,15 @@ final class EditBookmarkViewModelTests: OBATestCase {
         app.userDataStore.upsert(bookmarkGroup: group)
 
         let vm = EditBookmarkViewModel(application: app, source: .stop(stop), bookmark: nil)
-        let outcome = vm.prepareToSave(name: "Stop")
+        vm.name = "Stop"
+        let outcome = vm.prepareToSave()
 
         guard case .readyToSaveNew(let bookmark) = outcome else {
             Issue.record("Expected .readyToSaveNew"); return
         }
 
-        vm.persistNew(bookmark, name: "Stop", isFavorite: true, to: group.id)
+        vm.selectedGroupID = group.id
+        vm.persistNew(bookmark)
 
         let inGroup = app.userDataStore.bookmarksInGroup(group)
         #expect(inGroup.contains { $0.id == bookmark.id })
@@ -539,13 +591,16 @@ final class EditBookmarkViewModelTests: OBATestCase {
         app.userDataStore.add(bookmark, to: groupA)
 
         let vm = EditBookmarkViewModel(application: app, source: .stop(stop), bookmark: bookmark)
-        let outcome = vm.prepareToSave(name: "Stop")
+        vm.name = "Stop"
+        let outcome = vm.prepareToSave()
 
         guard case .readyToSaveExisting(let saved) = outcome else {
             Issue.record("Expected .readyToSaveExisting"); return
         }
 
-        vm.persistExisting(saved, name: "Stop", isFavorite: true, to: groupB.id)
+        vm.isFavorite = true
+        vm.selectedGroupID = groupB.id
+        vm.persistExisting(saved)
 
         #expect(app.userDataStore.bookmarksInGroup(groupB).contains { $0.id == bookmark.id })
     }
@@ -558,13 +613,14 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let app = createApplication(dataLoader: dataLoader, analytics: analyticsMock)
 
         let vm = EditBookmarkViewModel(application: app, source: .arrivalDeparture(arrivalDep), bookmark: nil)
-        let outcome = vm.prepareToSave(name: "Route")
+        vm.name = "Route"
+        let outcome = vm.prepareToSave()
 
         guard case .readyToSaveNew(let bookmark) = outcome else {
             Issue.record("Expected .readyToSaveNew"); return
         }
 
-        vm.persistNew(bookmark, name: "Route", isFavorite: true, to: nil)
+        vm.persistNew(bookmark)
 
         let addBookmarkEvents = analyticsMock.reportedEvents.filter { $0.label == AnalyticsLabels.addBookmark }
         #expect(addBookmarkEvents.count == 1)
@@ -583,17 +639,19 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader, analytics: analyticsMock)
 
-        let existing = Bookmark(name: "Route", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)
+        let existing = try #require(Bookmark(name: "Route", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
         app.userDataStore.add(existing, to: nil)
 
         let vm = EditBookmarkViewModel(application: app, source: .arrivalDeparture(arrivalDep), bookmark: existing)
-        let outcome = vm.prepareToSave(name: "Updated Route")
+        vm.name = "Updated Route"
+        let outcome = vm.prepareToSave()
 
         guard case .readyToSaveExisting(let bookmark) = outcome else {
             Issue.record("Expected .readyToSaveExisting"); return
         }
 
-        vm.persistExisting(bookmark, name: "Updated Route", isFavorite: true, to: nil)
+        vm.isFavorite = true
+        vm.persistExisting(bookmark)
 
         #expect(analyticsMock.reportedEvents.filter { $0.label == AnalyticsLabels.addBookmark }.isEmpty)
     }
@@ -606,13 +664,14 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let app = createApplication(dataLoader: dataLoader, analytics: analyticsMock)
 
         let vm = EditBookmarkViewModel(application: app, source: .stop(stop), bookmark: nil)
-        let outcome = vm.prepareToSave(name: "Stop")
+        vm.name = "Stop"
+        let outcome = vm.prepareToSave()
 
         guard case .readyToSaveNew(let bookmark) = outcome else {
             Issue.record("Expected .readyToSaveNew"); return
         }
 
-        vm.persistNew(bookmark, name: "Stop", isFavorite: true, to: nil)
+        vm.persistNew(bookmark)
 
         let addBookmarkEvents = analyticsMock.reportedEvents.filter { $0.label == AnalyticsLabels.addBookmark }
         #expect(addBookmarkEvents.isEmpty)
@@ -625,16 +684,17 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader, analytics: analyticsMock)
 
-        let existing = Bookmark(name: "Route", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)
+        let existing = try #require(Bookmark(name: "Route", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
         app.userDataStore.add(existing, to: nil)
 
         let vm = EditBookmarkViewModel(application: app, source: .arrivalDeparture(arrivalDep), bookmark: nil)
-        guard case .duplicateRequiresConfirmation(let dup) = vm.prepareToSave(name: "Route") else {
+        vm.name = "Route"
+        guard case .duplicateRequiresConfirmation(let dup) = vm.prepareToSave() else {
             Issue.record("Expected .duplicateRequiresConfirmation")
             return
         }
 
-        vm.resolveDuplicate(.createDuplicate(dup), name: "Route", isFavorite: true, to: nil)
+        vm.resolveDuplicate(.createDuplicate(dup))
 
         #expect(app.userDataStore.findBookmark(id: dup.id) != nil)
         #expect(app.userDataStore.bookmarks.count == 2)
@@ -651,7 +711,7 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader, analytics: analyticsMock)
 
-        let existing = Bookmark(name: arrivalDep.routeAndHeadsign, regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)
+        let existing = try #require(Bookmark(name: arrivalDep.routeAndHeadsign, regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
         app.userDataStore.add(existing, to: nil)
 
         let editor = EditBookmarkViewController(
@@ -687,7 +747,10 @@ final class EditBookmarkViewModelTests: OBATestCase {
     /// controller test needs to fire the Cancel closure `save()` actually installed.
     private func triggerAlertAction(_ action: UIAlertAction) {
         typealias Handler = @convention(block) (UIAlertAction) -> Void
-        guard let block = action.value(forKey: "handler") else { return }
+        guard let block = action.value(forKey: "handler") else {
+            Issue.record("Expected a handler on the \(action.title ?? "untitled") alert action")
+            return
+        }
         unsafeBitCast(block as AnyObject, to: Handler.self)(action)
     }
 }

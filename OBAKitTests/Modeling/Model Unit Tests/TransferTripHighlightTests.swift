@@ -48,4 +48,53 @@ struct TransferTripHighlightTests {
         #expect(!TransferTripHighlight.shouldHighlight(tripID: "other", context: context))
         #expect(!TransferTripHighlight.shouldHighlight(tripID: "trip_42", context: nil))
     }
+
+    // MARK: - departureID(in:context:)
+
+    /// `Fixtures.arrivalDeparture` times are seconds since the reference date.
+    private func context(arrivingAt seconds: Int, tripID: String?) -> TransferContext {
+        TransferContext(
+            arrivalTime: Date(timeIntervalSinceReferenceDate: TimeInterval(seconds)),
+            fromRouteShortName: "10",
+            fromTripHeadsign: "Capitol Hill",
+            fromTripID: tripID
+        )
+    }
+
+    @Test func `A loop trip serving the stop twice highlights only the visit closest to the arrival time`() throws {
+        let first = try Fixtures.arrivalDeparture(scheduledArrival: 1_700_000_000, stopSequence: 3, tripID: "loop_trip")
+        let other = try Fixtures.arrivalDeparture(scheduledArrival: 1_700_001_790, stopSequence: 4, tripID: "other_trip")
+        let second = try Fixtures.arrivalDeparture(scheduledArrival: 1_700_001_800, stopSequence: 17, tripID: "loop_trip")
+        let secondID = second.id
+
+        // Predictions have moved the second visit two minutes since the
+        // context was made, so no departure matches its time exactly.
+        let highlighted = TransferTripHighlight.departureID(
+            in: [first, other, second],
+            context: context(arrivingAt: 1_700_001_680, tripID: "loop_trip")
+        )
+
+        #expect(highlighted == secondID)
+    }
+
+    @Test func `A trip serving the stop once is highlighted however far its time has moved`() throws {
+        let departure = try Fixtures.arrivalDeparture(scheduledArrival: 1_700_000_000, tripID: "trip_42")
+        let other = try Fixtures.arrivalDeparture(scheduledArrival: 1_700_000_000, tripID: "other_trip")
+        let departureID = departure.id
+
+        let highlighted = TransferTripHighlight.departureID(
+            in: [other, departure],
+            context: context(arrivingAt: 1_700_000_600, tripID: "trip_42")
+        )
+
+        #expect(highlighted == departureID)
+    }
+
+    @Test func `Without a transfer trip on the list nothing is highlighted`() throws {
+        let departures = [try Fixtures.arrivalDeparture(tripID: "trip_42")]
+
+        #expect(TransferTripHighlight.departureID(in: departures, context: nil) == nil)
+        #expect(TransferTripHighlight.departureID(in: departures, context: context(arrivingAt: 1_700_000_000, tripID: nil)) == nil)
+        #expect(TransferTripHighlight.departureID(in: departures, context: context(arrivingAt: 1_700_000_000, tripID: "other_trip")) == nil)
+    }
 }

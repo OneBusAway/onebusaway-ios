@@ -24,6 +24,15 @@ final class UIKitExtensionsTests {
         #expect(button.translatesAutoresizingMaskIntoConstraints == false)
         #expect(button.accessibilityLabel == Strings.close)
     }
+
+    @Test func `Close button meets the 44pt minimum hit target`() {
+        let button = UIButton.buildCloseButton()
+        func constant(_ attribute: NSLayoutConstraint.Attribute) -> CGFloat? {
+            button.constraints.first { $0.firstItem === button && $0.firstAttribute == attribute && $0.secondItem == nil }?.constant
+        }
+        #expect(constant(.width) == 44)
+        #expect(constant(.height) == 44)
+    }
     
     @Test func `UI trait environment is accessibility`() {
         _ = UITraitCollection(preferredContentSizeCategory: .extraLarge)
@@ -162,5 +171,43 @@ final class UIKitExtensionsTests {
         let translucentRed = UIColor(red: 1, green: 0, blue: 0, alpha: 0.4)
 
         expectComponents(translucentRed.blended(with: .black, amount: 1), [0, 0, 0, 0.4])
+    }
+
+    // MARK: - UIFont.withTraits
+
+    @Test func `UIFont bold applies the supported bold trait`() {
+        let base = UIFont.systemFont(ofSize: 17)
+        #expect(base.bold.fontDescriptor.symbolicTraits.contains(.traitBold))
+    }
+
+    // MARK: - UIImage rendering fallbacks
+
+    @Test func `UIImage rendering helpers safely return source image when size is zero`() {
+        let empty = UIImage()
+
+        #expect(UIImage.draw(image: empty, onto: empty, at: .zero) === empty)
+        #expect(empty.darkened() === empty)
+        #expect(empty.tinted(color: .red) === empty)
+    }
+
+    @Test func `UIImage rendering helpers preserve image dimensions for non-empty images`() {
+        let baseSize = CGSize(width: 10, height: 10)
+        let baseImage = UIGraphicsImageRenderer(size: baseSize).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: baseSize))
+        }
+        let overlaySize = CGSize(width: 4, height: 4)
+        let overlayImage = UIGraphicsImageRenderer(size: overlaySize).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(origin: .zero, size: overlaySize))
+        }
+
+        let composited = UIImage.draw(image: overlayImage, onto: baseImage, at: .zero)
+        let darkened = baseImage.darkened()
+        let tinted = baseImage.tinted(color: .systemBlue)
+
+        #expect(composited.size == baseSize)
+        #expect(darkened.size == baseSize)
+        #expect(tinted.size == baseSize)
     }
 }

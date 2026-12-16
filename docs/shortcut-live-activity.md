@@ -6,11 +6,12 @@ and the only user-curated list of those is **trip bookmarks**.
 
 ## What a Shortcut does
 
-1. The **Track Bookmark** App Intent (`openAppWhenRun = true`) writes the
+1. The **Track Bookmark** App Intent (foreground: `openAppWhenRun = true` on
+   iOS 18–25, `supportedModes = .foreground(.immediate)` on iOS 26+) writes the
    bookmark UUID into the app-group defaults via `LiveActivityShortcutRequest`.
    `store` posts `.liveActivityShortcutRequestDidStore`.
-2. `openAppWhenRun` is equivalent to `supportedModes = .foreground(.immediate)`:
-   the app is already frontmost **before** `perform()` runs. Lifecycle hooks
+2. Both `openAppWhenRun = true` and `supportedModes = .foreground(.immediate)`
+   bring the app frontmost **before** `perform()` runs. Lifecycle hooks
    (`applicationDidBecomeActive`, `rootUserInterfaceDidLoad`) therefore peek
    an empty queue. The store notification wakes `Application`, which drains
    the request from `topViewController` — it does **not** switch to the
@@ -56,7 +57,8 @@ Arbitrary stop IDs that are not bookmarked are out of scope for this change.
 ## Next Departures (#456)
 
 `NextDeparturesIntent` answers "when is my next bus?" from Siri without
-opening the app (`openAppWhenRun = false`). It takes the same `BookmarkEntity`,
+opening the app (default background execution on iOS 18–25,
+`supportedModes = .background` on iOS 26+). It takes the same `BookmarkEntity`,
 so Siri offers the same trip bookmarks as Track. With no bookmark spoken it
 uses the only one, asks which when there are several, and says so when there
 are none.

@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import SwiftUI
 import Testing
 import MapKit
 @testable import OBAKit
@@ -36,6 +37,23 @@ final class SheetCoordinatorTests {
         let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
         #expect(coordinator.stackedRoutes.isEmpty)
         #expect(coordinator.stackedDetents.isEmpty)
+    }
+
+    // MARK: - Environment reference
+
+    /// UIKit can keep a sheet's environment after the sheet is gone (#2483), so what the
+    /// environment carries must not keep the coordinator alive.
+    @Test func `The environment reference does not keep the coordinator alive`() {
+        weak var weakCoordinator: SheetCoordinator<AppSheetRoute>?
+        var reference: SheetCoordinatorReference<AppSheetRoute>?
+        do {
+            let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+            weakCoordinator = coordinator
+            reference = coordinator.environmentReference
+            #expect(reference?.resolved === coordinator)
+        }
+        #expect(weakCoordinator == nil)
+        #expect(reference?.resolved.currentRoute == .home)
     }
 
     // MARK: - Push dispatches by prefersStacking
@@ -369,6 +387,44 @@ final class SheetCoordinatorTests {
 
         #expect(coordinator.currentDetent == AppSheetRoute.homeCollapsedDetent)
         #expect(coordinator.baseDetentBeforeStacking == nil)
+    }
+
+    /// Each base entry keeps the detent it had before a stacked sheet rested it, as
+    /// each stacked entry keeps its own, so a change to the base stack while it was
+    /// covered doesn't lose it.
+    @Test func `A rested base route gets its detent back after the base stack changed under a stacked sheet`() {
+        let coordinator = SheetCoordinator<BaseAndDetailRoute>(root: .root)
+        coordinator.push(.base)
+        coordinator.currentDetent = .medium
+        coordinator.push(.detail)
+        // A base route pushed while the stacked sheet is still up.
+        coordinator.push(.other)
+
+        coordinator.truncateStacked(toDepth: 0)
+        #expect(coordinator.currentRoute == .other)
+        #expect(coordinator.currentDetent == .large)
+
+        coordinator.pop()
+        #expect(coordinator.currentRoute == .base)
+        #expect(coordinator.currentDetent == .medium)
+    }
+
+    /// `restoreRoute` unwinding to a base entry trims the saved detents by one more
+    /// than the routes, since root's comes first. That entry must survive the trim,
+    /// so the base route gets its own detent back rather than its initial one.
+    @Test func `Restoring a rested base route under a stacked sheet gives it its detent back`() {
+        let coordinator = SheetCoordinator<BaseAndDetailRoute>(root: .root)
+        coordinator.push(.base)
+        coordinator.currentDetent = .medium
+        coordinator.push(.detail)
+        // A base route pushed while the stacked sheet is still up.
+        coordinator.push(.other)
+
+        coordinator.restoreRoute(.base)
+
+        #expect(coordinator.stackedRoutes.isEmpty)
+        #expect(coordinator.currentRoute == .base)
+        #expect(coordinator.currentDetent == .medium)
     }
 
     // MARK: - truncateStacked (OS-driven dismiss)
@@ -876,30 +932,33 @@ final class SheetCoordinatorTests {
     /// Restoring the current base route while stacked sheets are open unwinds stacked sheets
     /// and preserves the base sheet's saved detent instead of resetting it to initialDetent.
     @Test func `Restore route preserves base sheet detent when unwinding stacked sheets over current base route`() {
-        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
-        let stop1 = AppSheetRoute.stopDetails(stopID: "stop_1")
+        // No app route is a non-root base sheet with more than one detent, so a
+        // stand-in exercises the path.
+        let coordinator = SheetCoordinator<BaseAndDetailRoute>(root: .root)
 
         // Push non-stacking base route with initial detent .large
-        coordinator.push(.routePicker)
-        #expect(coordinator.currentRoute == .routePicker)
+        coordinator.push(.base)
+        #expect(coordinator.currentRoute == .base)
         #expect(coordinator.currentDetent == .large)
 
         // Change detent to .medium
         coordinator.currentDetent = .medium
 
         // Stacking over base route rests base sheet and saves its detent (.medium)
-        coordinator.push(stop1)
-        #expect(coordinator.stackedRoutes == [stop1])
+        coordinator.push(.detail)
+        #expect(coordinator.stackedRoutes == [.detail])
 
-        // Restoring .routePicker uncovers base route and restores its saved detent
-        coordinator.restoreRoute(.routePicker)
+        // Restoring .base uncovers base route and restores its saved detent
+        coordinator.restoreRoute(.base)
         #expect(coordinator.stackedRoutes.isEmpty)
-        #expect(coordinator.currentRoute == .routePicker)
+        #expect(coordinator.currentRoute == .base)
         #expect(coordinator.currentDetent == .medium)
     }
 
-    /// Restoring a route that is already on top does not clear lastChangeWasPopToRoot.
-    @Test func `Restore route does not clear lastChangeWasPopToRoot on no-op early return`() {
+    /// Restoring the root goes through `popToRoot()` again, so the flag stays set. No
+    /// other restore is a no-op straight after `popToRoot()`, which leaves nothing
+    /// stacked and only the root showing, so this is the case that keeps the flag.
+    @Test func `Restoring the root after popToRoot keeps lastChangeWasPopToRoot`() {
         let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
 
         // Pop to root sets flag
@@ -924,4 +983,112 @@ final class SheetCoordinatorTests {
             #expect(coordinator.stackedDetents.count == 1)
         }
     }
+
+    // MARK: - Rapid and parent stacked dismissal synchronization
+
+    @Test func `Dismissing stacked sheet at depth 0 while depth 1 is presented truncates atomically and restores base detent`() throws {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        coordinator.currentDetent = AppSheetRoute.largeDetent
+
+        let first = AppSheetRoute.recentStopsAll
+        let second = AppSheetRoute.tripDetails(try Fixtures.tripConvertible(tripID: "t1"))
+        coordinator.push(first)
+        coordinator.push(second)
+
+        let depth0ID = try #require(coordinator.stackedEntryID(at: 0))
+        let depth1ID = try #require(coordinator.stackedEntryID(at: 1))
+
+        let depth0Binding = StackedSheetLayer<AppSheetRoute, EmptyView>.makeRouteBinding(
+            coordinator: coordinator,
+            depth: 0,
+            presentedEntryID: depth0ID
+        )
+        let depth1Binding = StackedSheetLayer<AppSheetRoute, EmptyView>.makeRouteBinding(
+            coordinator: coordinator,
+            depth: 1,
+            presentedEntryID: depth1ID
+        )
+
+        #expect(depth0Binding.wrappedValue?.route == first)
+        #expect(depth1Binding.wrappedValue?.route == second)
+
+        // Simulate dismissing depth 0 while depth 1 is still mounted.
+        depth0Binding.wrappedValue = nil
+
+        #expect(coordinator.stackedRoutes.isEmpty)
+        #expect(coordinator.stackedDetents.isEmpty)
+        #expect(coordinator.baseDetentBeforeStacking == nil)
+        #expect(coordinator.currentDetent == AppSheetRoute.largeDetent)
+        #expect(depth1Binding.wrappedValue?.route == nil)
+    }
+
+    @Test func `Stale out-of-order dismissal callbacks do not truncate newly pushed stacked sheets`() throws {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let oldFirst = AppSheetRoute.recentStopsAll
+        let oldSecond = AppSheetRoute.tripDetails(try Fixtures.tripConvertible(tripID: "t_old"))
+        coordinator.push(oldFirst)
+        coordinator.push(oldSecond)
+
+        let staleDepth0ID = try #require(coordinator.stackedEntryID(at: 0))
+        let staleDepth1ID = try #require(coordinator.stackedEntryID(at: 1))
+
+        let staleDepth0Binding = StackedSheetLayer<AppSheetRoute, EmptyView>.makeRouteBinding(
+            coordinator: coordinator,
+            depth: 0,
+            presentedEntryID: staleDepth0ID
+        )
+        let staleDepth1Binding = StackedSheetLayer<AppSheetRoute, EmptyView>.makeRouteBinding(
+            coordinator: coordinator,
+            depth: 1,
+            presentedEntryID: staleDepth1ID
+        )
+
+        // Parent sheet at depth 0 dismisses, then user immediately pushes fresh sheets.
+        staleDepth0Binding.wrappedValue = nil
+        let newFirst = AppSheetRoute.bookmarksAll
+        let newSecond = AppSheetRoute.tripDetails(try Fixtures.tripConvertible(tripID: "t_new"))
+        coordinator.push(newFirst)
+        coordinator.push(newSecond)
+
+        // Delayed teardown callbacks from the old layers arrive out of order.
+        staleDepth1Binding.wrappedValue = nil
+        staleDepth0Binding.wrappedValue = nil
+
+        #expect(coordinator.stackedRoutes == [newFirst, newSecond])
+        #expect(coordinator.stackedDetents.count == 2)
+    }
+
+    @Test func `Dismissing a lower stacked sheet clears pending unwind focus on higher layers`() throws {
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let stop = AppSheetRoute.stopDetails(stopID: "1_75403")
+        let trip1 = AppSheetRoute.tripDetails(try Fixtures.tripConvertible(tripID: "t1"))
+        let stop2 = AppSheetRoute.stopDetails(stopID: "1_10914")
+        coordinator.push(stop)
+        coordinator.push(trip1)
+        coordinator.push(stop2)
+
+        coordinator.open(stop, from: stop2)
+        #expect(coordinator.unwindFocusDepth == 1)
+
+        coordinator.truncateStacked(toDepth: 0)
+        #expect(coordinator.stackedRoutes.isEmpty)
+        #expect(coordinator.unwindFocusDepth == nil)
+        #expect(coordinator.claimUnwindFocus(atDepth: 1) == false)
+    }
+}
+
+/// A root, two non-stacking base sheets that open large and can be dragged to medium,
+/// and a stacked detail.
+private nonisolated enum BaseAndDetailRoute: String, SheetRouteable {
+    case root, base, other, detail
+
+    var id: String { rawValue }
+
+    var detentConfiguration: SheetDetentConfiguration {
+        SheetDetentConfiguration(detents: [.medium, .large], initialDetent: self == .root ? .medium : .large, isDismissDisabled: false)
+    }
+
+    var prefersStacking: Bool { self == .detail }
+
+    var sheetBackground: SheetBackground { .plain }
 }

@@ -58,7 +58,9 @@ struct ScheduleForStopView: View {
                         }
                     }
                 }
-                .task(id: stopViewModel.selectedDate) {
+                // The generation is part of the identity so a formatter time
+                // zone change refetches the schedule in the new zone (#1978).
+                .task(id: ScheduleFetchIdentity(selectedDate: stopViewModel.selectedDate, formattersTimeZoneGeneration: stopViewModel.formattersTimeZoneGeneration)) {
                     await stopViewModel.fetchSchedule()
                     if routeViewModel?.routeID != stopViewModel.selectedRouteID {
                         updateRouteViewModel(for: stopViewModel.selectedRouteID)
@@ -132,6 +134,7 @@ struct ScheduleForStopView: View {
                     displayedComponents: [.date]
                 )
                 .labelsHidden()
+                .environment(\.timeZone, application.formatters.timeZone)
             }
             .padding(.horizontal)
 
@@ -201,7 +204,7 @@ struct ScheduleForStopView: View {
             List(departures) { departure in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text(departure.time.formatted(date: .omitted, time: .shortened))
+                        Text(stopViewModel.formatTime(departure.time))
                             .font(.headline)
                         Spacer()
                     }
@@ -214,6 +217,7 @@ struct ScheduleForStopView: View {
                 .padding(.vertical, 4)
             }
             .listStyle(.plain)
+            .id(stopViewModel.formattersTimeZoneGeneration)
         }
     }
 

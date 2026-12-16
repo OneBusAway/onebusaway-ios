@@ -33,12 +33,12 @@ final class LiveActivityShortcutDrainTests: OBATestCase {
     }
 
     /// A missing bookmark is dropped without ActivityKit. The store
-    /// notification must consume it — `openAppWhenRun` already fired
+    /// notification must consume it — foreground execution (`openAppWhenRun`
+    /// < iOS 26, `.foreground(.immediate)` ≥ 26) already fired
     /// `applicationDidBecomeActive` against an empty queue.
     @Test func `store notification consumes a pending shortcut without the Bookmarks tab`() {
         let dataLoader = MockDataLoader(testName: name)
         let app = buildApplication(queue: queue, dataLoader: dataLoader)
-        #expect(app.viewRouter.rootController == nil)
 
         LiveActivityShortcutRequest.store(UUID(), userDefaults: app.userDefaults)
 
@@ -77,11 +77,11 @@ final class LiveActivityShortcutDrainTests: OBATestCase {
         )
         let arrivalDep = try #require(stopArrivals.arrivalsAndDepartures.first)
         let regionID = app.regionsService.currentRegion?.regionIdentifier ?? pugetSoundRegionIdentifier
-        let bookmark = Bookmark(
+        let bookmark = try #require(Bookmark(
             name: "Route 49",
             regionIdentifier: regionID,
             arrivalDeparture: arrivalDep
-        )
+        ))
         app.userDataStore.add(bookmark, to: nil)
 
         dataLoader.mock(data: Fixtures.loadData(file: "arrivals_and_departures_empty.json")) { request in

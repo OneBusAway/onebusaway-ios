@@ -26,6 +26,9 @@ open class CoreApplication: NSObject,
     /// configuration values.
     private let config: CoreAppConfig
 
+    /// The configured app version string.
+    public var appVersion: String { config.appVersion }
+
     /// Shared user defaults
     @objc public let userDefaults: UserDefaults
 
@@ -67,7 +70,21 @@ open class CoreApplication: NSObject,
     @objc public let locationService: LocationService
 
     /// Responsible for managing `Region`s and determining the correct `Region` for the user.
-    @objc public lazy var regionsService = RegionsService(apiService: regionsAPIService, locationService: locationService, userDefaults: userDefaults, bundledRegionsFilePath: self.config.bundledRegionsFilePath, apiPath: self.config.regionsAPIPath, fixedRegionName: self.config.fixedRegionName, fixedRegionOBABaseURL: self.config.fixedRegionOBABaseURL)
+    @objc public lazy var regionsService = RegionsService(
+        apiService: regionsAPIService,
+        locationService: locationService,
+        userDefaults: userDefaults,
+        bundledRegionsFilePath: self.config.bundledRegionsFilePath,
+        apiPath: self.config.regionsAPIPath,
+        fileStorage: self.config.regionsFileStorage,
+        fixedRegionName: self.config.fixedRegionName,
+        fixedRegionOBABaseURL: self.config.fixedRegionOBABaseURL,
+        customRegionProbeConfiguration: RegionsService.CustomRegionProbeConfiguration(
+            apiKey: self.config.apiKey,
+            appVersion: self.config.appVersion,
+            dataLoader: self.config.dataLoader
+        )
+    )
 
     /// Helper property that returns `regionsService.currentRegion`.
     @objc public var currentRegion: Region? {
@@ -96,6 +113,12 @@ open class CoreApplication: NSObject,
 
     @objc public let locale = Locale.autoupdatingCurrent
 
+    /// Task running `regionsService.updateRegionsList()` from `init`.
+    nonisolated(unsafe) private var regionsUpdateTask: Task<Void, Never>?
+
+    /// Tracks background stop-cache pruning so `deinit` can cancel pending work.
+    nonisolated(unsafe) private var stopCachePruneTask: Task<Void, Never>?
+
     public init(config: CoreAppConfig) {
         self.config = config
 
@@ -111,13 +134,18 @@ open class CoreApplication: NSObject,
         regionsService.addDelegate(self)
         alertsStore.addDelegate(self)
 
-        Task {
-            await regionsService.updateRegionsList()
+        regionsUpdateTask = Task { [weak self] in
+            await self?.regionsService.updateRegionsList()
         }
         refreshServices()
 
         /// Updates the app launch count
         userDataStore.incrementAppLaunchCount()
+    }
+
+    deinit {
+        regionsUpdateTask?.cancel()
+        stopCachePruneTask?.cancel()
     }
 
     /// This function reloads the REST API, Obaco Services, and Survey Services.
@@ -142,6 +170,10 @@ open class CoreApplication: NSObject,
     }
 
     public lazy var alertsStore = AgencyAlertsStore(userDefaults: userDefaults, regionsService: regionsService)
+
+    /// Where bookmarked stops' departures and timetables are saved for
+    /// offline use; `nil` when this app doesn't save them.
+    public var savedArrivals: SavedArrivalsStore? { config.savedArrivals }
 
     // MARK: - Stop Cache
 
@@ -197,16 +229,25 @@ open class CoreApplication: NSObject,
         scheduler.schedule(regionID: regionID, using: apiService)
     }
 
-    /// Purges cached stops older than 30 days for the current region.
+    /// Prunes expired stops across all cached regions, clears retired regions,
+    /// and vacuums the freelist.
     /// Called during `refreshServices()` (app launch and region change).
     private func purgeStaleStopCache() {
-        guard let repository = stopCacheRepository,
-              let regionId = currentRegion?.regionIdentifier else {
+        guard let repository = stopCacheRepository else {
             return
         }
-        Task.detached(priority: .utility) {
-            let thirtyDaysAgo = Date().addingTimeInterval(-StopCacheFreshnessPolicy.expirationInterval)
-            repository.deleteStopsOlderThan(thirtyDaysAgo, regionId: regionId)
+        let currentRegionID = currentRegion?.regionIdentifier
+        // Nil when the regions list can't be trusted (or the custom-region
+        // file failed to load), so the prune never retires a region on the
+        // basis of a failed read.
+        let knownRegionIDs = regionsService.trustedKnownRegionIDs
+        stopCachePruneTask?.cancel()
+        stopCachePruneTask = Task.detached(priority: .utility) { [weak repository] in
+            guard !Task.isCancelled, let repository else { return }
+            repository.pruneExpiredStops(
+                activeRegionID: currentRegionID,
+                knownRegionIDs: knownRegionIDs
+            )
         }
     }
 
@@ -318,7 +359,7 @@ open class CoreApplication: NSObject,
     /// user dismissed while the app wasn't running.
     ///
     /// `obacoService` is resolved lazily on each call because it's recreated when the region
-    /// changes and is nil until a region is available.
+    /// changes, and is nil until a region is available and in regions without a sidecar.
     public private(set) lazy var liveActivityRegistry = LiveActivityRegistry(
         userDefaults: userDefaults,
         obacoServiceProvider: { [weak self] in self?.obacoService }
@@ -328,18 +369,32 @@ open class CoreApplication: NSObject,
     /// per-screen on purpose: a Live Activity outlives the view controller that started it, and
     /// so must the observer that unregisters it. See `LiveActivityTracker`.
     public private(set) lazy var liveActivityTracker = LiveActivityTracker(registry: liveActivityRegistry)
+
+    /// Applies Live Activity content refreshes, one activity at a time. App-scoped
+    /// like `liveActivityTracker`, so every refresh of an activity queues on the
+    /// same mailbox. See `LiveActivityUpdateCoalescer`.
+    public private(set) lazy var liveActivityUpdateCoalescer = LiveActivityUpdateCoalescer()
     #endif
 
     /// Reloads the Obaco Service stack, including the network queue, api service manager, and model service manager.
     /// This must be called when the region changes.
     private func refreshObacoService() {
-        guard
-            let region = regionsService.currentRegion,
-            let baseURL = region.sidecarBaseURL
-        else { return }
+        obacoService = regionsService.currentRegion.flatMap(makeObacoService(for:))
+    }
+
+    /// A new Obaco service for the region with `regionID`, bundled or custom, or nil
+    /// when the app doesn't know that region or it has no sidecar. For work that
+    /// belongs to another region than the current one, like deleting an alarm set
+    /// there.
+    public func obacoService(forRegionID regionID: Int) -> ObacoAPIService? {
+        regionsService.find(id: regionID).flatMap(makeObacoService(for:))
+    }
+
+    private func makeObacoService(for region: Region) -> ObacoAPIService? {
+        guard let baseURL = region.sidecarBaseURL else { return nil }
 
         let configuration = APIServiceConfiguration(baseURL: baseURL, apiKey: config.apiKey, uuid: userUUID, appVersion: config.appVersion, regionIdentifier: region.regionIdentifier)
-        obacoService = ObacoAPIService(regionID: region.regionIdentifier, delegate: self, configuration: configuration, dataLoader: config.dataLoader)
+        return ObacoAPIService(regionID: region.regionIdentifier, delegate: self, configuration: configuration, dataLoader: config.dataLoader)
     }
 
     // MARK: - UUID
@@ -411,10 +466,16 @@ open class CoreApplication: NSObject,
     public private(set) lazy var surveyService = SurveyService(apiService: apiService, userDataStore: userDefaultsStore, application: self)
 
     /// Recreates the survey service when the API service changes (region refresh/change).
+    ///
+    /// `CoreApplication` is `@MainActor`, so assign synchronously — *not* inside
+    /// a deferred `Task`. A `Task { @MainActor in … }` here would run on a later
+    /// main-actor turn: callers reading `surveyService` synchronously right
+    /// after `refreshServices()`, inside `apiServicesRefreshed()`, or in
+    /// `regionsService(_:willUpdateToRegion:)`, would capture the previous
+    /// `SurveyService` (old `apiService`, cached `allSurveys`, cooldown state).
+    /// `refreshServices()` calls this before `apiServicesRefreshed()`.
     private func refreshSurveysService() {
-        Task { @MainActor in
-            self.surveyService = SurveyService(apiService: self.apiService, userDataStore: self.userDefaultsStore, application: self)
-        }
+        self.surveyService = SurveyService(apiService: self.apiService, userDataStore: self.userDefaultsStore, application: self)
     }
 }
 

@@ -38,7 +38,9 @@ public struct TripGeometry: Sendable {
     /// Empty when the schedule can't be placed on the shape (see `init`).
     public let stops: [Stop]
 
-    public var hasSchedule: Bool { !stops.isEmpty }
+    /// `true` when the schedule yields speeds (`scheduledSpeed(at:)` and
+    /// `scheduledTime(at:)` are non-`nil`).
+    public var hasSchedule: Bool { !knots.isEmpty }
 
     /// Scheduled time against distance, strictly increasing in both: stops that
     /// share a scheduled time (GTFS times are often whole minutes) collapse into

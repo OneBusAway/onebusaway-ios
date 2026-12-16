@@ -101,12 +101,15 @@ import Foundation
 
     // MARK: - Init
 
-    public convenience init(name: String, regionIdentifier: Int, arrivalDeparture: ArrivalDeparture, destinationStop: Stop? = nil, dateCreated: Date = Date()) {
+    /// Returns nil when the arrival's stop reference did not resolve: a bookmark
+    /// needs its stop, and there is nothing sensible to store without one.
+    public convenience init?(name: String, regionIdentifier: Int, arrivalDeparture: ArrivalDeparture, destinationStop: Stop? = nil, dateCreated: Date = Date()) {
+        guard let stop = arrivalDeparture.stop else { return nil }
         self.init(
             name: name,
             regionIdentifier: regionIdentifier,
             arrivalDeparture: arrivalDeparture,
-            stop: arrivalDeparture.stop,
+            stop: stop,
             destinationStop: destinationStop,
             dateCreated: dateCreated
         )

@@ -57,7 +57,7 @@ class CreditsViewController: UIViewController, AppContext, OBAListViewDataSource
     }
 
     func items(for listView: OBAListView) -> [OBAListViewSection] {
-        let items = credits.keys.localizedCaseInsensitiveSort().map { key in
+        let items = credits.keys.localizedStandardSorted().map { key in
             OBAListRowView.DefaultViewModel(title: key, onSelectAction: { [weak self] _ in
                 self?.navigateTo(key: key)
             })

@@ -70,7 +70,8 @@ class AddBookmarkViewController: TaskController<[ArrivalDeparture]>, OBAListView
     }
 
     var wholeStopBookmarkSection: OBAListViewSection {
-        let row = OBAListRowView.DefaultViewModel(title: Formatters.formattedTitle(stop: stop), accessoryType: .disclosureIndicator) { _ in
+        let row = OBAListRowView.DefaultViewModel(title: Formatters.formattedTitle(stop: stop), accessoryType: .disclosureIndicator) { [weak self] _ in
+            guard let self else { return }
             let editStopController = EditBookmarkViewController(application: self.application, stop: self.stop, bookmark: nil, delegate: self.delegate)
             self.navigationController?.pushViewController(editStopController, animated: true)
         }
@@ -80,28 +81,34 @@ class AddBookmarkViewController: TaskController<[ArrivalDeparture]>, OBAListView
 
     var tripBookmarkSection: OBAListViewSection {
         let sectionTitle = OBALoc("add_bookmark_controller.bookmark_trip_header", value: "Bookmark a Trip", comment: "Text for the table header for bookmarking an individual trip.")
-        if let groupedElts = data?.tripKeyGroupedElements,
-           let tripKeys = data?.uniqueTripKeys,
-           !tripKeys.isEmpty {
-            var rows = [OBAListRowView.DefaultViewModel]()
-            for key in tripKeys {
-                let arrDep = groupedElts[key]?.first
-                let row = OBAListRowView.DefaultViewModel(title: key.routeAndHeadsign, accessoryType: .disclosureIndicator) { _ in
-                    let editController = EditBookmarkViewController(application: self.application, arrivalDeparture: arrDep!, bookmark: nil, delegate: self.delegate)
-                    self.navigationController?.pushViewController(editController, animated: true)
-                }
-                rows.append(row)
+        if let arrivals = data {
+            let rows = tripBookmarkRows(for: arrivals.uniqueTripKeys, groupedElements: arrivals.tripKeyGroupedElements)
+            if !rows.isEmpty {
+                return OBAListViewSection(id: "trips", title: sectionTitle, contents: rows)
             }
-            return OBAListViewSection(id: "trips", title: sectionTitle, contents: rows)
-        } else {
-            let explanationText = OBALoc(
-                "add_bookmark_controller.trip_bookmark_unavailable",
-                value: "Route bookmarks are only available when there are upcoming departures for this stop.",
-                comment: "Explanatory text shown when route bookmarking is unavailable due to no upcoming departures."
-            )
-            var infoRow = OBAListRowView.DefaultViewModel(title: explanationText, accessoryType: .none)
-            infoRow.image = UIImage(systemName: "info.circle")
-            return OBAListViewSection(id: "trips", title: sectionTitle, contents: [infoRow])
+        }
+
+        let explanationText = OBALoc(
+            "add_bookmark_controller.trip_bookmark_unavailable",
+            value: "Route bookmarks are only available when there are upcoming departures for this stop.",
+            comment: "Explanatory text shown when route bookmarking is unavailable due to no upcoming departures."
+        )
+        var infoRow = OBAListRowView.DefaultViewModel(title: explanationText, accessoryType: .none)
+        infoRow.image = UIImage(systemName: "info.circle")
+        return OBAListViewSection(id: "trips", title: sectionTitle, contents: [infoRow])
+    }
+
+    func tripBookmarkRows(
+        for tripKeys: [TripBookmarkKey],
+        groupedElements: [TripBookmarkKey: [ArrivalDeparture]]
+    ) -> [OBAListRowView.DefaultViewModel] {
+        tripKeys.compactMap { key in
+            guard let arrDep = groupedElements[key]?.first else { return nil }
+            return OBAListRowView.DefaultViewModel(title: key.routeAndHeadsign, accessoryType: .disclosureIndicator) { [weak self] _ in
+                guard let self else { return }
+                let editController = EditBookmarkViewController(application: self.application, arrivalDeparture: arrDep, bookmark: nil, delegate: self.delegate)
+                self.navigationController?.pushViewController(editController, animated: true)
+            }
         }
     }
 

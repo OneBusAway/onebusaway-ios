@@ -9,7 +9,10 @@
 
 import Foundation
 
-public class References: NSObject, Decodable {
+// @unchecked Sendable per the HasReferences concurrency contract below: all stored
+// properties are immutable `let`s and `loadReferences` finishes inside `init(from:)`
+// before the instance is shared.
+public final class References: NSObject, Decodable, @unchecked Sendable {
     public let agencies: [Agency]
     public let routes: [Route]
     public let serviceAlerts: [ServiceAlert]
@@ -71,15 +74,15 @@ public class References: NSObject, Decodable {
 
         let regionIdentifier = decoder.userInfo[References.regionIdentifierUserInfoKey] as? Int
 
-        // depends: Agency, Route, Stop, Trip
-        serviceAlerts.loadReferences(self, regionIdentifier: regionIdentifier)
-
         // depends: Agency
         routes.loadReferences(self, regionIdentifier: regionIdentifier)
 
         // depends: Route
         stops.loadReferences(self, regionIdentifier: regionIdentifier)
         trips.loadReferences(self, regionIdentifier: regionIdentifier)
+
+        // depends: Agency, Route, Stop, Trip
+        serviceAlerts.loadReferences(self, regionIdentifier: regionIdentifier)
     }
 }
 

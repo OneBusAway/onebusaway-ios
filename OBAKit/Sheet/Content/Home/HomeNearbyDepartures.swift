@@ -205,16 +205,24 @@ final class HomeNearbyDeparturesSectionModel: ObservableObject {
     convenience init(application: Application, excludedKeys: @escaping () -> Set<TripBookmarkKey>) {
         self.init(
             fetch: { [weak application] stopID in
-                guard let apiService = application?.apiService else { throw URLError(.cancelled) }
-                return try await apiService.getArrivalsAndDeparturesForStop(
-                    id: stopID,
-                    minutesBefore: 0,
-                    minutesAfter: Self.minutesAfter,
-                    cachePolicy: FeatureFlags.realtimeCachePolicy(userDefaults: application?.userDefaults ?? .standard)
-                ).entry.arrivalsAndDepartures
+                guard let application, let apiService = application.apiService else { throw URLError(.cancelled) }
+                return try await Self.fetchArrivals(stopID: stopID, using: apiService, userDefaults: application.userDefaults)
             },
             excludedKeys: excludedKeys
         )
+    }
+
+    /// A stop's upcoming arrivals, through the loader the bookmarks use, with
+    /// the realtime cache policy: these carry vehicle positions too.
+    static func fetchArrivals(stopID: StopID, using apiService: RESTAPIService, userDefaults: UserDefaults) async throws -> [ArrivalDeparture] {
+        let loader = BookmarkArrivalsLoader(
+            minutesAfter: minutesAfter,
+            cachePolicy: FeatureFlags.realtimeCachePolicy(userDefaults: userDefaults)
+        )
+        for await (_, result) in loader.arrivals(for: [BookmarkArrivalsRequest(stopID: stopID)], using: apiService) {
+            return try result.get()
+        }
+        throw CancellationError()
     }
 
     /// Fetches arrivals for the nearest stops that have none or whose are stale.

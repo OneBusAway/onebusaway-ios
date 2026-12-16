@@ -14,13 +14,45 @@ import OBAKitCore
 struct RouteDirectionCard: View {
     let direction: NearbyRouteDirection
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var layoutMetrics: WatchRowLayoutMetrics {
+        WatchRowLayoutMetrics(
+            screenWidth: WatchScreenMetrics.width,
+            dynamicTypeSize: dynamicTypeSize,
+            cardBadge: true
+        )
+    }
+
     var body: some View {
-        HStack(spacing: 8) {
-            RouteDirectionBadge(route: direction.route)
-            Text(direction.headsign)
-                .font(.headline)
+        let metrics = layoutMetrics
+        Group {
+            if metrics.usesStackedLayout {
+                VStack(alignment: .leading, spacing: metrics.verticalSpacing) {
+                    RouteDirectionBadge(
+                        route: direction.route,
+                        size: metrics.routeBadgeSize,
+                        maxScale: metrics.badgeMaxScale
+                    )
+                    Text(direction.headsign)
+                        .font(.headline)
+                        .lineLimit(metrics.headsignLineLimit)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                HStack(spacing: metrics.horizontalSpacing) {
+                    RouteDirectionBadge(
+                        route: direction.route,
+                        size: metrics.routeBadgeSize,
+                        maxScale: metrics.badgeMaxScale
+                    )
+                    Text(direction.headsign)
+                        .font(.headline)
+                        .lineLimit(metrics.headsignLineLimit)
+                }
+            }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, metrics.rowVerticalPadding)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(RouteDirectionBadge.accessibilityLabel(route: direction.route, headsign: direction.headsign))
         .accessibilityAddTraits(.isButton)
@@ -32,20 +64,26 @@ struct RouteDirectionCard: View {
 struct RouteDirectionBadge: View {
     let route: Route
     var size: CGFloat = 36
+    var maxScale: CGFloat? = nil
 
     var body: some View {
         RouteBadgeView(
             routeShortName: route.shortName,
             routeColor: Color(uiColor: route.color ?? ThemeColors.shared.brand),
             routeTextColor: route.textColor.map { Color(uiColor: $0) },
-            size: size
+            size: size,
+            maxScale: maxScale
         )
     }
 
     static func accessibilityLabel(route: Route, headsign: String) -> String {
+        accessibilityLabel(routeShortName: route.shortName, headsign: headsign)
+    }
+
+    static func accessibilityLabel(routeShortName: String, headsign: String) -> String {
         String(
             format: OBALoc("nearby.card.a11y_fmt", value: "%1$@ to %2$@", comment: "VoiceOver: route short name, headsign. e.g. 'C Line to South Lake Union'"),
-            route.shortName, headsign
+            routeShortName, headsign
         )
     }
 }

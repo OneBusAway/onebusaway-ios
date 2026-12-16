@@ -37,7 +37,7 @@ class PulsingAnnotationView: MKAnnotationView {
     /// Default is same as MKUserLocationView
     public var annotationColor = UIColor(red: 0.0, green: 0.478, blue: 1.0, alpha: 1.0) {
         didSet {
-            if superview != nil || colorDotLayer.superlayer != nil {
+            if hasInstalledLayers {
                 rebuildLayers()
             }
         }
@@ -46,7 +46,7 @@ class PulsingAnnotationView: MKAnnotationView {
     /// default is white
     var outerColor: UIColor? = .white {
         didSet {
-            if superview != nil || colorDotLayer.superlayer != nil {
+            if hasInstalledLayers {
                 rebuildLayers()
             }
         }
@@ -59,7 +59,7 @@ class PulsingAnnotationView: MKAnnotationView {
         }
         set {
             _pulseColor = newValue
-            if superview != nil || colorDotLayer.superlayer != nil {
+            if hasInstalledLayers {
                 rebuildLayers()
             }
         }
@@ -70,7 +70,7 @@ class PulsingAnnotationView: MKAnnotationView {
         get { imageView.image }
         set {
             imageView.image = newValue
-            if superview != nil || colorDotLayer.superlayer != nil {
+            if hasInstalledLayers {
                 rebuildLayers()
             }
         }
@@ -80,7 +80,7 @@ class PulsingAnnotationView: MKAnnotationView {
     var headingImage: UIImage? {
         didSet {
             headingImageView.image = headingImage
-            if superview != nil || colorDotLayer.superlayer != nil {
+            if hasInstalledLayers {
                 rebuildLayers()
             }
         }
@@ -104,7 +104,7 @@ class PulsingAnnotationView: MKAnnotationView {
 
     var pulseAnimationDuration: TimeInterval = 1.5 {
         didSet {
-            if superview != nil || colorDotLayer.superlayer != nil {
+            if hasInstalledLayers {
                 rebuildLayers()
             }
         }
@@ -114,7 +114,7 @@ class PulsingAnnotationView: MKAnnotationView {
 
     var delayBetweenPulseCycles: TimeInterval = 0.0 {
         didSet {
-            if superview != nil || colorDotLayer.superlayer != nil {
+            if hasInstalledLayers {
                 rebuildLayers()
             }
         }
@@ -136,6 +136,12 @@ class PulsingAnnotationView: MKAnnotationView {
     private(set) var pulseAnimationGroup: CAAnimationGroup
 
     private let defaultAnnotationSize: CGFloat = 22.0
+
+    /// False until `init` has added the layers and set `bounds`. The setters
+    /// can run before that, from `super.init`: MapKit assigns the annotation
+    /// there, and `PulsingVehicleAnnotationView` sets its image from it.
+    /// Rebuilding then would draw from empty bounds, which throws.
+    private var hasInstalledLayers = false
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         let bounds = CGRect(x: 0, y: 0, width: defaultAnnotationSize, height: defaultAnnotationSize)
@@ -171,6 +177,7 @@ class PulsingAnnotationView: MKAnnotationView {
         layer.addSublayer(colorHaloLayer)
         layer.addSublayer(outerDotLayer)
         layer.addSublayer(colorDotLayer)
+        hasInstalledLayers = true
 
         updateLayerContentsScale()
 

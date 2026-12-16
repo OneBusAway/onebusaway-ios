@@ -45,6 +45,10 @@ final class BulletinOverlayWindow {
     /// how many prior presentations occurred.
     private var savedDismissalHandler: ((BLTNItem) -> Void)?
 
+    /// Watches the overlay's scene for a disconnect, which BLTN's dismissal
+    /// handler never hears about; see `observeDisconnect(of:)`.
+    private var sceneDisconnectObserver: NSObjectProtocol?
+
     private init() {}
 
     /// Installs the overlay window and returns its host controller for
@@ -60,9 +64,11 @@ final class BulletinOverlayWindow {
     /// `isShowingBulletin`, but those guards are per-manager; this singleton is
     /// shared across every OBA bulletin manager, so two managers can call
     /// `install` while a third is mid-presentation. The DEBUG assert flags the
-    /// violation at the point it occurs; release builds still return the
-    /// existing host so the second bulletin at worst piggybacks on the first's
-    /// window rather than crashing.
+    /// violation at the point it occurs; release builds return the existing
+    /// host rather than crashing, so the second bulletin shows on the first's
+    /// window. That early return skips `swapDismissalHandler`, so the second
+    /// item gets no teardown wrapper, and the first bulletin's dismissal tears
+    /// the window down under the second, which is still showing (#1170).
     func install(in scene: UIWindowScene, rootItem: BLTNItem) -> UIViewController {
         // Single-page only: teardown rides `rootItem.dismissalHandler`, but
         // BLTN fires the dismissal handler on `currentItem` — which only
@@ -93,8 +99,28 @@ final class BulletinOverlayWindow {
         self.window = window
 
         swapDismissalHandler(on: rootItem)
+        observeDisconnect(of: scene)
 
         return host
+    }
+
+    /// Tears the window down if `scene` disconnects with the bulletin still up.
+    /// The dismissal handler never fires then, so without this the singleton
+    /// keeps the orphaned window and every later `install` takes the in-use
+    /// early return. Takes any object, not a `UIWindowScene`, so tests can post
+    /// the notification without synthesizing a scene.
+    internal func observeDisconnect(of scene: AnyObject) {
+        // No queue: UIKit posts scene notifications on the main thread, and the
+        // block then runs inline rather than a turn later.
+        sceneDisconnectObserver = NotificationCenter.default.addObserver(
+            forName: UIScene.didDisconnectNotification,
+            object: scene,
+            queue: nil
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.teardown()
+            }
+        }
     }
 
     /// Snapshots the item's current `dismissalHandler` and swaps in a wrapper
@@ -120,6 +146,11 @@ final class BulletinOverlayWindow {
 
     private func teardown() {
         restoreDismissalHandler()
+
+        if let sceneDisconnectObserver {
+            NotificationCenter.default.removeObserver(sceneDisconnectObserver)
+            self.sceneDisconnectObserver = nil
+        }
 
         let scene = window?.windowScene
         window?.rootViewController = nil

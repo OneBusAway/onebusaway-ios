@@ -4,24 +4,13 @@
       "edit_bookmark_controller.destination_default_name_fmt",
       "ghost_bus_report.wait.minutes_fmt",
       "ghost_bus_report.wait.thirty_plus",
+      "gtfs_realtime.error.empty_data",
+      "gtfs_realtime.error.future_feed_fmt",
+      "gtfs_realtime.error.malformed_data_fmt",
+      "gtfs_realtime.error.stale_feed_fmt",
+      "gtfs_realtime.error.unsupported_incrementality_fmt",
       "next_departures_intent.sentences_join_fmt",
       "next_departures_intent.stop_departure_no_headsign_fmt",
-      "on_demand.eligibility.eligible",
-      "on_demand.eligibility.eligible_until_fmt",
-      "on_demand.eligibility.missing_endpoint_both",
-      "on_demand.eligibility.missing_endpoint_destination",
-      "on_demand.eligibility.missing_endpoint_origin",
-      "on_demand.eligibility.outside_zone_destination",
-      "on_demand.eligibility.outside_zone_disconnected",
-      "on_demand.eligibility.outside_zone_origin",
-      "on_demand.eligibility.outside_zone_point",
-      "on_demand.eligibility.too_early_fmt",
-      "on_demand.eligibility.too_late_fmt",
-      "on_demand.eligibility.unavailable_certification",
-      "on_demand.eligibility.unavailable_general",
-      "on_demand.eligibility.unavailable_no_service_date",
-      "on_demand.eligibility.unavailable_service_ended",
-      "on_demand.eligibility.unavailable_timezone",
       "stop_header.travel_minutes_fmt",
       "timezone.clock_with_badge_fmt",
       "timezone.gmt_offset_hours_fmt",
@@ -34,9 +23,7 @@
       "weather.stat.a11y_fmt"
     ],
     "by_locale": {
-      "ar": [
-
-      ],
+      "ar": [],
       "es": [
         "agencies_controller.error_title",
         "common.error",
@@ -68,7 +55,6 @@
         "map_sheet.basemap_hybrid",
         "map_sheet.basemap_satellite",
         "map_sheet.basemap_standard",
-        "map_sheet.transit_group",
         "more_controller.debug_section.push_id.title",
         "problem_details.row.error",
         "rental_detail.dropoff",
@@ -93,6 +79,7 @@
         "settings_controller.walking_directions.google",
         "trip_page.bookmark",
         "trip_status_annotation.title_fmt",
+        "trip_suggestion.bus_number_fmt",
         "vehicle_problem_controller.on_vehicle_section.vehicle_id_title",
         "weather.condition.sleet"
       ],
@@ -114,7 +101,8 @@
         "schedule_view.direction_number_fmt",
         "settings_controller.walking_directions.google",
         "stop_schedule_view.date",
-        "survey_vc.questions_section_title"
+        "survey_vc.questions_section_title",
+        "trip_suggestion.bus_number_fmt"
       ],
       "it": [
         "home_sheet.tab.home",
@@ -129,9 +117,7 @@
         "settings_controller.walking_directions.google",
         "stops_controller.menu.file_title"
       ],
-      "ko": [
-
-      ],
+      "ko": [],
       "pl": [
         "common.alarm",
         "more_controller.debug_section.push_id.title",
@@ -157,16 +143,11 @@
         "settings_controller.walking_directions.apple",
         "settings_controller.walking_directions.google"
       ],
-      "zh-Hans": [
-
-      ],
-      "zh-Hant": [
-
-      ]
+      "zh-Hans": [],
+      "zh-Hant": []
     }
   },
   "allowed_missing": {
-    "by_locale": {
-    }
+    "by_locale": {}
   }
 }

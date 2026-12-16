@@ -32,8 +32,10 @@ class AnalyticsMock: NSObject, Analytics {
         lastReportedStopDistance = stopDistance
     }
     
+    public private(set) var reportedRegionNames = [String]()
+
     func reportSetRegion(_ name: String) {
-        //
+        reportedRegionNames.append(name)
     }
     
     func setUserProperty(key: String, value: String?) {

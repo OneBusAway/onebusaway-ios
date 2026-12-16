@@ -19,7 +19,8 @@ struct SearchResultsSheetView: View {
 
     @StateObject private var viewModel: SearchViewModel
     @StateObject private var selection: SearchResultsSelection
-    @EnvironmentObject var coordinator: SheetCoordinator<AppSheetRoute>
+    @State private var selectionTask: Task<Void, Never>?
+    @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.dismiss) private var dismiss
 
     init(application: Application, response: SearchResponse, router: SearchResultRouter) {
@@ -46,19 +47,25 @@ struct SearchResultsSheetView: View {
         }
         .onChange(of: viewModel.vehicleSearchResponse) { _, response in
             guard let result = response?.results.first else { return }
-            Task { await select(result) }
+            select(result)
+        }
+        .onDisappear {
+            selectionTask?.cancel()
         }
     }
+
+    /// Also titles the search sheet's alert when a search matches nothing.
+    static let noResultsTitle = OBALoc(
+        "search_results_sheet.empty.title",
+        value: "No results",
+        comment: "Title shown when a disambiguation sheet has no results to show."
+    )
 
     @ViewBuilder
     private var content: some View {
         if viewModel.results.isEmpty {
             EmptyStateView(
-                title: OBALoc(
-                    "search_results_sheet.empty.title",
-                    value: "No results",
-                    comment: "Title shown when a disambiguation sheet has no results to show."
-                ),
+                title: Self.noResultsTitle,
                 systemImage: AppSymbol.error
             )
         } else {
@@ -94,7 +101,7 @@ struct SearchResultsSheetView: View {
                 Task { await viewModel.selectVehicle(vehicleID: vehicleID) }
             },
             onRetrySelect: { result in
-                Task { await select(result) }
+                select(result)
             }
         )
     }
@@ -121,12 +128,16 @@ struct SearchResultsSheetView: View {
                 Task { await viewModel.selectVehicle(vehicleID: vehicleID) }
             },
             onSelect: { result in
-                Task { await select(result) }
+                select(result)
             }
         )
     }
 
-    private func select(_ result: Any) async {
-        await selection.select(result, coordinator: coordinator)
+    private func select(_ result: Any) {
+        selectionTask?.cancel()
+        selectionTask = Task {
+            guard !Task.isCancelled else { return }
+            await selection.select(result, coordinator: coordinator)
+        }
     }
 }

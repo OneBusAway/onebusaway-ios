@@ -26,7 +26,7 @@ struct BookmarksSheetView: View {
     let application: Application
 
     @StateObject private var viewModel: BookmarksViewModel
-    @EnvironmentObject var coordinator: SheetCoordinator<AppSheetRoute>
+    @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isHomeSheetTab) private var isHomeSheetTab
     @Environment(\.isCoveredBySheet) private var isCoveredBySheet
@@ -64,12 +64,12 @@ struct BookmarksSheetView: View {
     private static let minimumSpinnerDuration: Duration = .milliseconds(300)
 
     private let actions: BookmarkActions
-    private let feedback: DataLoadFeedbackGenerator
+    @StateObject private var feedback: DataLoadFeedbackGenerator
 
     init(application: Application) {
         self.application = application
         self.actions = BookmarkActions(application: application)
-        self.feedback = DataLoadFeedbackGenerator(application: application)
+        _feedback = StateObject(wrappedValue: DataLoadFeedbackGenerator(application: application))
         _viewModel = StateObject(wrappedValue: BookmarksViewModel(application: application))
     }
 
@@ -108,6 +108,8 @@ struct BookmarksSheetView: View {
             },
             liveActivitiesEnabled: { ActivityAuthorizationInfo().areActivitiesEnabled },
             refresh: {
+                feedback.prepare(.success)
+                feedback.prepare(.failed)
                 await viewModel.refreshAndWait()
                 // Haptic confirms the user-pull completed; the 30 s auto-refresh
                 // never routes through here, so the device doesn't buzz unprompted.
@@ -123,7 +125,7 @@ struct BookmarksSheetView: View {
     }
 
     /// Computed (rebuilt on each body evaluation) to capture current environment and
-    /// state values. `coordinator` is an `@EnvironmentObject` and `editingBookmark`,
+    /// state values. `coordinator` comes from `@SheetCoordinatorEnvironment` and `editingBookmark`,
     /// `isShowingTrackError` are `@State` — none are available in `init()`, and the
     /// latter two must be written through their projected bindings, which exist only
     /// during body evaluation. Rebuilding the handler's eight closures is cheap (stack

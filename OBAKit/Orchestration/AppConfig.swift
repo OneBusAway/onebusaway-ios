@@ -12,7 +12,6 @@ import Foundation
 import CoreLocation
 import OBAKitCore
 
-@objc(OBAAppConfig)
 public class AppConfig: CoreAppConfig {
 
     let analytics: Analytics?
@@ -56,6 +55,7 @@ public class AppConfig: CoreAppConfig {
             fixedRegionOBABaseURL: appBundle.fixedRegionOBABaseURL,
             defaultArrivalDepartureFilter: appBundle.defaultArrivalDepartureFilter,
             launchRouteID: appBundle.launchRouteID,
+            savedArrivals: .appDefault,
             retryPolicy: retryPolicy
         )
     }
@@ -72,7 +72,9 @@ public class AppConfig: CoreAppConfig {
     /// - Parameter regionsAPIPath: The API Path on the Regions server to the regions file.
     /// - Parameter onDemandSupport: Where the REST service records servers that lack `/api/ondemand`.
     /// - Parameter stopCacheDatabase: The stop cache database, or `nil` for the shared file.
+    /// - Parameter savedArrivals: Where bookmarks' departures are saved for offline use, or `nil` for none.
     /// - Parameter retryPolicy: The retry policy for network requests.
+    /// - Parameter regionsFileStorage: Persistence backend for region lists.
     public init(
         regionsBaseURL: URL?,
         apiKey: String,
@@ -90,7 +92,9 @@ public class AppConfig: CoreAppConfig {
         launchRouteID: String? = nil,
         onDemandSupport: OnDemandSupport = .shared,
         stopCacheDatabase: StopCacheDatabase? = nil,
-        retryPolicy: RetryPolicy = .standard
+        savedArrivals: SavedArrivalsStore? = nil,
+        retryPolicy: RetryPolicy = .standard,
+        regionsFileStorage: RegionsFileStorageProtocol = RegionsFileStorage()
     ) {
         self.analytics = analytics
         self.launchRouteID = launchRouteID
@@ -109,7 +113,9 @@ public class AppConfig: CoreAppConfig {
             defaultArrivalDepartureFilter: defaultArrivalDepartureFilter,
             onDemandSupport: onDemandSupport,
             stopCacheDatabase: stopCacheDatabase,
-            retryPolicy: retryPolicy
+            savedArrivals: savedArrivals,
+            retryPolicy: retryPolicy,
+            regionsFileStorage: regionsFileStorage
         )
     }
 }

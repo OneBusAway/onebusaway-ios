@@ -51,11 +51,28 @@ extension View {
     }
 }
 
+/// Protocol for modal controllers that notify a presenter after dismissal completes.
+@MainActor
+protocol ModalDismissNotifying: AnyObject {
+    var onModalDismiss: (() -> Void)? { get set }
+}
+
 /// A hosting controller for a sheet with no bar items, which keeps its bars horizontal.
-class SheetHostingController<Content: View>: UIHostingController<Content> {
+class SheetHostingController<Content: View>: UIHostingController<Content>, ModalDismissNotifying {
+    /// Invoked once after this modally presented controller finishes dismissing.
+    var onModalDismiss: (() -> Void)?
+
     @available(iOS 27.1, *)
     override var preferredVerticalBarBehavior: UIVerticalBarBehavior {
         sheetVerticalBarBehavior
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if isBeingDismissed, let onModalDismiss {
+            self.onModalDismiss = nil
+            onModalDismiss()
+        }
     }
 }
 

@@ -99,7 +99,7 @@ extension MapViewController {
             enabledModes.append(contentsOf: [.transitBikeRental, .bikeRental])
         }
 
-        let searchRect = application.currentRegion?.serviceRect ?? mapRegionManager.mapView.visibleMapRect
+        let searchRect = LaunchMapCamera.safeSearchRect(for: region, fallback: mapRegionManager.mapView.visibleMapRect)
 
         let config = OTPConfiguration(
             otpServerURL: serverURL,
@@ -162,6 +162,8 @@ extension MapViewController {
         // references to it, so closing the top one stranded the bottom one with no
         // way to dismiss it, and the notification observers were registered twice.
         dismissTripPlannerController()
+        dismissExistingMapItemController(animated: true)
+        dismissExistingSemiModalPanel(animated: true)
 
         subscribeToTripPlannerNotifications()
         tripPlanEmptyFallback.start(origin: originLocation?.coordinate, destination: destinationLocation?.coordinate)

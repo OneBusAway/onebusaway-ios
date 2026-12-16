@@ -33,7 +33,7 @@ public class Trip: NSObject, Identifiable, Decodable, HasReferences {
     public let routeID: String
 
     /// The Route served by this trip.
-    public var route: Route!
+    public var route: Route?
 
     public let routeShortName: String?
 
@@ -87,11 +87,11 @@ public class Trip: NSObject, Identifiable, Decodable, HasReferences {
         headsign = try? container.decodeIfPresent(String.self, forKey: .headsign)
         id = try container.decode(String.self, forKey: .id)
         routeID = try container.decode(String.self, forKey: .routeID)
-        routeShortName = String.nilifyBlankValue(try container.decode(String.self, forKey: .routeShortName))
+        routeShortName = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .routeShortName))
         serviceID = try container.decode(String.self, forKey: .serviceID)
         shapeID = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .shapeID))
-        shortName = String.nilifyBlankValue(try container.decode(String.self, forKey: .shortName))
-        timeZone = String.nilifyBlankValue(try container.decode(String.self, forKey: .timeZone))
+        shortName = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .shortName))
+        timeZone = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .timeZone))
     }
 
     // MARK: - HasReferences
@@ -105,7 +105,7 @@ public class Trip: NSObject, Identifiable, Decodable, HasReferences {
 
     /// A 'best effort' determination of the headsign for this `Trip`'s route.
     public var routeHeadsign: String {
-        let bestShortName = routeShortName ?? route.shortName
+        let bestShortName = routeShortName ?? route?.shortName
         let headsign = self.headsign
 
         return [bestShortName, headsign].compactMap { $0 }.joined(separator: " - ")

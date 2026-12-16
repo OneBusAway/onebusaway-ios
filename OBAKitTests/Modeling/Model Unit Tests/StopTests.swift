@@ -186,6 +186,33 @@ final class StopTests: OBATestCase {
         #expect(unlistedStop.prioritizedRouteTypeForDisplay == .unknown)
     }
 
+    @Test func `Route types default to empty when routes is nil`() throws {
+        let stopWithRoutes = try #require(try Fixtures.loadSomeStops().first)
+        let encoder = JSONEncoder()
+        encoder.userInfo[Stop.omitsRoutesUserInfoKey] = true
+        let cachedBlob = try encoder.encode(stopWithRoutes)
+        let unhydratedStop = try JSONDecoder().decode(Stop.self, from: cachedBlob)
+
+        #expect(unhydratedStop.routes == nil)
+        #expect(unhydratedStop.routeTypes.isEmpty)
+        #expect(unhydratedStop.prioritizedRouteTypeForDisplay == .unknown)
+    }
+
+    @Test func `Route types update when routes are populated after earlier access`() throws {
+        let stop = Stop(id: "stop_late_routes", name: "Colman Dock")
+        stop.routes = nil
+
+        #expect(stop.routeTypes.isEmpty)
+        #expect(stop.prioritizedRouteTypeForDisplay == .unknown)
+
+        let busRoute = try makeRoute(id: "route_bus", shortName: "Bus", routeType: Route.RouteType.bus.rawValue)
+        let ferryRoute = try makeRoute(id: "route_ferry", shortName: "Ferry", routeType: Route.RouteType.ferry.rawValue)
+        stop.routes = [busRoute, ferryRoute]
+
+        #expect(stop.routeTypes == [.bus, .ferry])
+        #expect(stop.prioritizedRouteTypeForDisplay == .ferry)
+    }
+
     // MARK: - Stop Equality and Hash
 
     @Test func `Stop equality compares core properties`() {

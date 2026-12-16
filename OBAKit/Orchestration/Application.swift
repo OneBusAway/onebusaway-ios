@@ -11,15 +11,13 @@ import UIKit
 import CoreTelephony
 import CoreLocation
 import OBAKitCore
-import SafariServices
 import MapKit
 import SwiftUI
 import TipKit
 
 // MARK: - Protocols
 
-@objc(OBAApplicationDelegate)
-public protocol ApplicationDelegate {
+@objc public protocol ApplicationDelegate {
 
     /// Provides access to the `UIApplication` object.
     @objc var uiApplication: UIApplication? { get }
@@ -57,7 +55,6 @@ public protocol ApplicationDelegate {
 /// Responsible for creating the entire application 'stack': API service, regions, push notifications, UI, and everything else that makes the app run.
 ///
 /// - Note: See `OBAKitCore.CoreApplication` for a version of this class suitable for running in an application extension.
-@objc(OBAApplication)
 public class Application: CoreApplication, PushServiceDelegate {
 
     // MARK: - Private Properties
@@ -120,6 +117,13 @@ public class Application: CoreApplication, PushServiceDelegate {
 
     @objc lazy var userActivityBuilder = UserActivityBuilder(application: self)
 
+    /// See `donateOpenStop(_:publishing:replacing:)`. Internal so tests can install a fake.
+    var intentDonor: any IntentDonor = SystemIntentDonor()
+
+    /// The stop `OpenStopIntent` last asked to open, until that stop's page takes
+    /// it. See `donateOpenStop(_:publishing:replacing:)`.
+    var stopOpenedByIntent: AppLinksRouter.StopDestination?
+
     /// Handles all deep-linking into the app.
     @objc public private(set) lazy var appLinksRouter: AppLinksRouter? = makeAppLinksRouter()
 
@@ -143,27 +147,37 @@ public class Application: CoreApplication, PushServiceDelegate {
     private func openTrip(_ deepLink: ArrivalDepartureDeepLink, apiService: RESTAPIService) {
         Task(priority: .userInitiated) { @MainActor in
             ProgressHUD.show()
+            defer { ProgressHUD.dismiss() }
 
             do {
-                let arrDep = try await apiService.getTripArrivalDepartureAtStop(deepLink: deepLink).entry
-
-                // The rider may have switched regions while this loaded.
-                guard self.currentRegion?.regionIdentifier == deepLink.regionID else {
-                    Logger.warn("Dropping trip \(deepLink.tripID) because the selected region changed before it loaded.")
-                    ProgressHUD.dismiss()
-                    return
-                }
-
+                guard let trip = try await self.loadTrip(deepLink, apiService: apiService) else { return }
                 self.viewRouter.navigate(
-                    to: .tripDetails(TripConvertible(arrivalDeparture: arrDep), destinationStopID: deepLink.destinationStopID),
+                    to: .tripDetails(trip, destinationStopID: deepLink.destinationStopID),
                     popToRootFirst: false
                 )
             } catch {
                 await self.displayError(error)
             }
-
-            ProgressHUD.dismiss()
         }
+    }
+
+    /// The trip in `deepLink`, from the current region's server. `nil` without
+    /// an API service, or when the rider switched regions while it loaded: a
+    /// trip from the old server mustn't open.
+    @MainActor
+    func loadTrip(_ deepLink: ArrivalDepartureDeepLink) async throws -> TripConvertible? {
+        guard let apiService else { return nil }
+        return try await loadTrip(deepLink, apiService: apiService)
+    }
+
+    @MainActor
+    private func loadTrip(_ deepLink: ArrivalDepartureDeepLink, apiService: RESTAPIService) async throws -> TripConvertible? {
+        let arrival = try await apiService.getTripArrivalDepartureAtStop(deepLink: deepLink).entry
+        guard currentRegion?.regionIdentifier == deepLink.regionID else {
+            Logger.warn("Dropping trip \(deepLink.tripID) because the selected region changed before it loaded.")
+            return nil
+        }
+        return TripConvertible(arrivalDeparture: arrival)
     }
 
     /// The application delegate object.
@@ -212,7 +226,13 @@ public class Application: CoreApplication, PushServiceDelegate {
 
         resolvedRegionPersister = ResolvedRegionPersister(
             regionsService: regionsService,
-            store: ResolvedRegionStore(userDefaults: userDefaults)
+            store: ResolvedRegionStore(userDefaults: userDefaults),
+            onRegionIdentifierChanged: { [bookmarkWidgetRefresher] in
+                // The widget timeline shows bookmarks filtered to the resolved
+                // region, not just the control, so both must reload (#2372).
+                bookmarkWidgetRefresher.reloadTimelines()
+                bookmarkWidgetRefresher.reloadBookmarkControls()
+            }
         )
 
         // Force the proximity alert manager now instead of leaving it to a first
@@ -448,18 +468,24 @@ public class Application: CoreApplication, PushServiceDelegate {
         alertsStore.markAlertRead(alert)
 
         alertBulletin = AgencyAlertBulletin(agencyAlert: alert, locale: locale)
-        alertBulletin?.showMoreInformationHandler = { url in
+        alertBulletin?.showMoreInformationHandler = { [weak self] url in
             Task { @MainActor in
-                if let topViewController = self.topViewController {
-                    let safari = SFSafariViewController(url: url)
-                    self.viewRouter.present(safari, from: topViewController, isModal: true)
-                }
-                else {
-                    self.open(url, options: [:], completionHandler: nil)
-                }
+                self?.openAgencyAlertURL(url)
             }
         }
         alertBulletin?.show(in: app)
+    }
+
+    /// Presents an agency alert URL safely (`SFSafariViewController` for `http`/`https`,
+    /// `open(_:)` for non-blocked external schemes, and logging and ignoring blocked schemes).
+    func openAgencyAlertURL(_ url: URL) {
+        if let topViewController {
+            viewRouter.openURL(url, from: topViewController, isModal: true)
+        } else if !url.isBlockedExternalURL {
+            open(url, options: [:], completionHandler: nil)
+        } else {
+            Logger.info("Ignored an agency alert link with a blocked scheme: \(url.scheme ?? "none")")
+        }
     }
 
     func agencyAlertsStore(_ store: AgencyAlertsStore, displayError error: Error) {
@@ -606,14 +632,13 @@ public class Application: CoreApplication, PushServiceDelegate {
     private func drainPendingUIPresentations() {
         guard !isOnboardingRoot else { return }
 
-        if let stopID = pendingStopID, topViewController != nil {
-            var wrongRegion = false
-            if let neededRegion = pendingStopRegionID {
-                // Region still loading: wait. Loaded but different: drop — do not
-                // fetch this stop against the wrong region's API, but keep draining.
-                guard let current = currentRegion?.regionIdentifier else { return }
-                wrongRegion = current != neededRegion
-            }
+        // Region still loading: the stop waits for a later drain, but the rest
+        // below still runs. Loaded but different: drop it — do not fetch this stop
+        // against the wrong region's API, but keep draining.
+        let currentRegionID = currentRegion?.regionIdentifier
+        let stopAwaitsRegion = pendingStopRegionID != nil && currentRegionID == nil
+        if let stopID = pendingStopID, topViewController != nil, !stopAwaitsRegion {
+            let wrongRegion = pendingStopRegionID.map { $0 != currentRegionID } ?? false
             pendingStopID = nil
             pendingStopRegionID = nil
             if !wrongRegion {
@@ -671,9 +696,10 @@ public class Application: CoreApplication, PushServiceDelegate {
         LiveActivityShortcutDrain.consume(application: self, presentingFrom: topViewController)
     }
 
-    /// `openAppWhenRun` activates the app before `perform()` stores, so
-    /// `applicationDidBecomeActive` / `rootUserInterfaceDidLoad` peek an empty
-    /// queue. Observe the store notification (warm launch).
+    /// Foreground execution (`openAppWhenRun` < iOS 26, `.foreground(.immediate)` ≥ 26)
+    /// activates the app before `perform()` stores, so `applicationDidBecomeActive`
+    /// / `rootUserInterfaceDidLoad` peek an empty queue. Observe the store
+    /// notification (warm launch).
     private func observeShortcutLifecycle() {
         notificationCenter.addObserver(
             forName: .liveActivityShortcutRequestDidStore,
@@ -700,7 +726,26 @@ public class Application: CoreApplication, PushServiceDelegate {
                 return
             }
             MainActor.assumeIsolated {
+                self.stopOpenedByIntent = destination
                 self.queueOrOpenStop(destination)
+            }
+        }
+
+        // The Bookmark control's tap runs `OpenBookmarkControlIntent` in the
+        // app, which hands its stop over here the same way as Open Stop.
+        notificationCenter.addObserver(
+            forName: .bookmarkControlOpenRequested,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let self else { return }
+            guard let stopID = notification.userInfo?[BookmarkControlOpenRequest.stopIDUserInfoKey] as? StopID,
+                  let regionID = notification.userInfo?[BookmarkControlOpenRequest.regionIDUserInfoKey] as? Int else {
+                Logger.warn("Bookmark control request has no stop; nothing to open.")
+                return
+            }
+            MainActor.assumeIsolated {
+                self.queueOrOpenStop(AppLinksRouter.StopDestination(stopID: stopID, regionID: regionID))
             }
         }
     }
@@ -762,6 +807,8 @@ public class Application: CoreApplication, PushServiceDelegate {
                     comment: "Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one."
                 )))
             }
+            // Nothing opens now, so there's no open for `donateOpenStop` to skip.
+            stopOpenedByIntent = nil
             return
         }
 
@@ -841,12 +888,14 @@ public class Application: CoreApplication, PushServiceDelegate {
                 do {
                     guard let regionData else {
                         presentAddRegionAlertOnActive = true
+                        drainPendingUIPresentations()
                         return
                     }
 
                     try await addCustomRegion(from: regionData)
                 } catch {
                     presentAddRegionAlertOnActive = true
+                    drainPendingUIPresentations()
                     return
                 }
             }
@@ -872,10 +921,14 @@ public class Application: CoreApplication, PushServiceDelegate {
         if let analytics {
             analytics.updateServer?(region: region)
 
-            analytics.reportSetRegion(region.name)
+            // Saving an edit to the current custom region rebuilds the services
+            // like a switch does, but the rider hasn't selected a region.
+            if !service.isEditingCurrentRegion {
+                analytics.reportSetRegion(region.name)
 
-            if !regionsService.automaticallySelectRegion {
-                analytics.reportEvent(pageURL: "app://localhost/regions", label: AnalyticsLabels.manuallySelectedRegionChanged, value: region.name)
+                if !regionsService.automaticallySelectRegion {
+                    analytics.reportEvent(pageURL: "app://localhost/regions", label: AnalyticsLabels.manuallySelectedRegionChanged, value: region.name)
+                }
             }
         }
 
@@ -901,7 +954,8 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// The launch and region-change rebuilds read the cache before the region's
     /// sync writes to it, so the synced stops are indexed once it has. A partial
     /// sync is retried hourly, so this indexes on top rather than emptying
-    /// Spotlight each time; the weekly replace removes the stops a sync dropped.
+    /// Spotlight each time. The stops a sync dropped leave at the next replace,
+    /// which the first launch or sync runs once seven days have passed.
     /// A sync that finishes as the rider switches regions is ignored: the switch
     /// rebuilt the index.
     public override func regionStopSyncWroteStops(regionID: Int) {

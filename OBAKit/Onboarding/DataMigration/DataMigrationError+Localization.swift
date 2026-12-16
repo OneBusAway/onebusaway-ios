@@ -28,6 +28,8 @@ extension DataMigrationBookmarkError: LocalizedError {
         switch self {
         case .noActiveTrips:
             return "Bookmark has no active trips"   // Not localized.
+        case .unresolvedStopReference:
+            return "Bookmark's arrival has no stop"   // Not localized.
         }
     }
 }

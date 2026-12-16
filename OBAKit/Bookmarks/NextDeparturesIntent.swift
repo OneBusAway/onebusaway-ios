@@ -29,7 +29,9 @@ import OBAKitCore
 public struct NextDeparturesIntent: AppIntent {
     public static let title = LocalizedStringResource("next_departures_intent.title", defaultValue: "Next Departures", table: "AppIntents")
     public static let description = IntentDescription(LocalizedStringResource("next_departures_intent.description", defaultValue: "Hear when a bookmarked trip departs next.", table: "AppIntents"))
-    public static let openAppWhenRun = false
+
+    @available(iOS 26.0, *)
+    public static var supportedModes: IntentModes { .background }
 
     public init() {}
 
@@ -61,12 +63,12 @@ public struct NextDeparturesIntent: AppIntent {
     /// `nil` when there is none, which the store answers with `noBookmarks` or,
     /// without the app group, `noRegion`.
     @MainActor
-    private func resolveBookmarkID() async throws -> UUID? {
+    func resolveBookmarkID(using query: BookmarkEntityQuery = BookmarkEntityQuery()) async throws -> UUID? {
         if let bookmark {
             return bookmark.id
         }
 
-        let candidates = try await BookmarkEntityQuery().suggestedEntities()
+        let candidates = try await query.suggestedEntities()
         return try resolveBookmarkID(candidates: candidates)
     }
 

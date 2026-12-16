@@ -151,17 +151,17 @@ public struct OnDemandAvailability: Equatable, Sendable {
             : nextRunStart
         let status = status(
             bookingTier: bookingTier, resolution: outcome.resolution, runningNow: runningNow, bookableNow: bookableNow,
-            runningUntil: runningUntil, nextOpening: nextOpening, hasUsableCalendar: hasUsableCalendar, hasServiceDay: firstActiveDate != nil
+            runningUntil: runningUntil, nextOpening: nextOpening, hasUsableCalendar: hasUsableCalendar
         )
         let tags = tags(bookingTier: bookingTier, eligibility: service.eligibility)
         // `usabilityTier` depends on `today`, so the agency-zone midnight
         // rollover always counts as a next change, even for a continuous
         // service with no other boundary ahead of it (ruling: spec §2.5).
-        let nextMidnight = evaluator.anchor(evaluator.adding(days: 1, to: today))
+        let nextMidnight = startOfDay(evaluator.adding(days: 1, to: today), evaluator: evaluator)
         // Each valid rule's cutoff is added here too: the booking resolution
         // drops all of them when another rule's booking rule is unresolved.
         let bookingCutoffs = bookable.map(\.cutoff)
-        let nextChange = ([runningUntil, nextRunStart, outcome.nextChangeInstant, nextMidnight] + bookingCutoffs)
+        let nextChange = ([runningUntil, nextRunStart, nextOpening, outcome.nextChangeInstant, nextMidnight] + bookingCutoffs)
             .compactMap { $0 }.filter { $0 > now }.min()
         // With nothing left to book, explain the service day running now
         // (yesterday's, after midnight) rather than today.
@@ -272,8 +272,10 @@ public struct OnDemandAvailability: Equatable, Sendable {
     }
 
     /// The earliest window start after `now` from `today − 1` through
-    /// `today + lookaheadDays`. Stops once a day's anchor is past the best
-    /// candidate: no later day can start earlier. `inclusive` widens "after"
+    /// `today + lookaheadDays`. Stops once the earliest possible start on `date`
+    /// (`min(anchor, startOfDay)`, since all-day rules start at wall-clock
+    /// midnight while timed rules start at or after `anchor`) is at or past the
+    /// best candidate: no later day can start earlier. `inclusive` widens "after"
     /// to "at or after", so a window starting exactly at `now` — e.g. an
     /// adjacent rule picking up right where the current one's cutoff left
     /// off — is not skipped.
@@ -281,7 +283,8 @@ public struct OnDemandAvailability: Equatable, Sendable {
         var best: Date?
         for offset in -1...lookaheadDays {
             let date = evaluator.adding(days: offset, to: today)
-            if let best, evaluator.anchor(date) >= best { break }
+            let earliestPossibleStart = min(evaluator.anchor(date), startOfDay(date, evaluator: evaluator))
+            if let best, earliestPossibleStart >= best { break }
             for window in windows(of: service, on: [date], evaluator: evaluator) where inclusive ? window.start >= now : window.start > now {
                 best = min(best ?? window.start, window.start)
             }
@@ -318,12 +321,7 @@ public struct OnDemandAvailability: Equatable, Sendable {
         if rule.pickupBookingRuleID != nil, bookingRule == nil { return nil }
 
         func isBookable(_ date: ServiceDate, _ evaluation: BookingEvaluation) -> Bool {
-            guard evaluation.state == .open else { return false }
-            guard bookingRule == nil else { return true }
-            if case .tooLate = evaluator.evaluateEligibility(rule: rule, bookingRule: nil, travelDate: date, now: now) {
-                return false
-            }
-            return true
+            evaluator.isBookable(rule: rule, bookingRule: bookingRule, travelDate: date, evaluation: evaluation, now: now)
         }
 
         if isRunning(rule, on: yesterday, evaluator: evaluator, now: now) {
@@ -369,8 +367,7 @@ public struct OnDemandAvailability: Equatable, Sendable {
         bookableNow: Bool,
         runningUntil: Date?,
         nextOpening: Date?,
-        hasUsableCalendar: Bool,
-        hasServiceDay: Bool
+        hasUsableCalendar: Bool
     ) -> OnDemandStatus {
         if bookingTier == .advance {
             switch resolution {
@@ -382,11 +379,12 @@ public struct OnDemandAvailability: Equatable, Sendable {
         }
         if runningNow && bookableNow { return .openNow(until: runningUntil) }
         if let nextOpening { return .opensAt(nextOpening) }
-        // Running past the cutoff on the last service day: nothing is left to book.
-        if runningNow { return .closed }
         // Empty rules, or rules with no usable calendar, promise nothing.
         guard hasUsableCalendar else { return .unknown }
-        return hasServiceDay ? .unknown : .closed
+        // No bookable window is running and no future window starts within the
+        // lookahead: the service is closed (including past the cutoff or after
+        // the final window ends on the calendars' last day).
+        return .closed
     }
 
     private static func tags(bookingTier: BookingTier?, eligibility: OnDemandEligibility?) -> [Tag] {

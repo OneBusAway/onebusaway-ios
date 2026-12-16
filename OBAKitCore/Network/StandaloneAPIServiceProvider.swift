@@ -15,9 +15,12 @@ import Foundation
 /// It is the region-to-service rule of `CoreApplication.refreshRESTAPIService`
 /// with the survey and Obaco branches removed. Seeded from `currentRegion` at
 /// init, because the `currentRegion` setter returns early on an unchanged
-/// identifier and so delivers no `updatedRegion` on a warm launch. Rebuilt on
-/// `updatedRegion` and on `updatedRegionsList` (a server-side edit to the
-/// current region arrives only as a list update); nil when there is no region.
+/// identifier and so delivers no `updatedRegion` on a warm launch. When
+/// `observesRegionChanges` is true, rebuilt on `updatedRegion` and on
+/// `updatedRegionsList` (a server-side edit to the current region arrives only
+/// as a list update); nil when there is no region. Pass `false` when another
+/// object (for example `WatchRegionCoordinator`) is the single owner that calls
+/// `sync(with:)`.
 ///
 /// `RegionsService` holds its delegates weakly. The owner retains this object.
 @MainActor
@@ -34,7 +37,8 @@ public final class StandaloneAPIServiceProvider: NSObject, RegionsServiceDelegat
         apiKey: String,
         appVersion: String,
         uuid: String,
-        dataLoader: URLDataLoader = URLSession.shared
+        dataLoader: URLDataLoader = URLSession.shared,
+        observesRegionChanges: Bool = true
     ) {
         self.apiKey = apiKey
         self.appVersion = appVersion
@@ -43,7 +47,23 @@ public final class StandaloneAPIServiceProvider: NSObject, RegionsServiceDelegat
         super.init()
 
         rebuild(for: regionsService.currentRegion)
-        regionsService.addDelegate(self)
+        if observesRegionChanges {
+            regionsService.addDelegate(self)
+        }
+    }
+
+    /// Aligns `apiService` with `region`, clearing it when `region` is `nil` and
+    /// avoiding redundant reconstruction when the endpoint and identifier already match.
+    public func sync(with region: Region?) {
+        guard let region else {
+            apiService = nil
+            return
+        }
+        if apiService?.regionIdentifier == region.regionIdentifier,
+           apiService?.baseURL == region.OBABaseURL {
+            return
+        }
+        rebuild(for: region)
     }
 
     private func rebuild(for region: Region?) {

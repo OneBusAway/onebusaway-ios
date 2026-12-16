@@ -42,7 +42,7 @@ enum RootInterfaceLauncher {
         OnboardingFlowController.evaluate(application: application) { onboarding in
             guard let onboarding else {
                 // Mid-session (the map experience toggle) the old root may still be presenting
-                // sheets; they have to go before the new root goes in.
+                // sheets; RootInterfaceSwap takes them down before the new root goes in.
                 RootInterfaceSwap.replaceRoot(of: window, with: makeRootController) {
                     application.rootUserInterfaceDidLoad()
                 }

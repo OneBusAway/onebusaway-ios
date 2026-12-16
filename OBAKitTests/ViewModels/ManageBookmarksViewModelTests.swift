@@ -43,7 +43,7 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
         locationService.startUpdates()
 
-        let config = AppConfig(
+        let config = makeAppConfig(
             regionsBaseURL: regionsURL,
             apiKey: apiKey,
             appVersion: appVersion,
@@ -160,7 +160,7 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         let app = createApplication(dataLoader: dataLoader, analytics: analyticsMock)
         let vm = ManageBookmarksViewModel(application: app)
 
-        let bookmark = Bookmark(name: "Route", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)
+        let bookmark = try #require(Bookmark(name: "Route", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
         app.userDataStore.add(bookmark, to: nil)
 
         vm.deleteBookmark(bookmark)
@@ -248,13 +248,33 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         let app = createApplication(dataLoader: dataLoader)
         let vm = ManageBookmarksViewModel(application: app)
 
-        let bookmark = Bookmark(name: "Custom", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep)
+        let bookmark = try #require(Bookmark(name: "Custom", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
         app.userDataStore.add(bookmark, to: nil)
 
         vm.restoreTransitName(for: bookmark)
 
         let expected = "\(arrivalDep.routeShortName) - \(arrivalDep.tripHeadsign!)"
         #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == expected)
+    }
+
+    @Test @MainActor
+    func `Restore transit name leaves out a blank headsign`() throws {
+        let arrivalDep = try makeArrivalDeparture()
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        let vm = ManageBookmarksViewModel(application: app)
+
+        // The headsign is immutable, so blank it through the bookmark's stored form.
+        let original = try #require(Bookmark(name: "Custom", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDep))
+        var stored = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(original)) as? [String: Any])
+        stored["tripHeadsign"] = ""
+        let bookmark = try JSONDecoder().decode(Bookmark.self, from: JSONSerialization.data(withJSONObject: stored))
+        try #require(bookmark.isTripBookmark)
+        app.userDataStore.add(bookmark, to: nil)
+
+        vm.restoreTransitName(for: bookmark)
+
+        #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == arrivalDep.routeShortName)
     }
 
     // MARK: - moveBookmark
@@ -417,6 +437,49 @@ final class ManageBookmarksViewModelTests: OBATestCase {
     }
 
     @Test @MainActor
+    func `Move rows rejects invalid destinations without trapping`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        _ = try makeGroupedBookmarks(app)
+        let vm = ManageBookmarksViewModel(application: app)
+        let before = rowSummary(vm)
+        let source = IndexSet(integer: 1)
+
+        vm.moveRows(from: source, to: -1)
+        #expect(rowSummary(vm) == before)
+
+        vm.moveRows(from: source, to: vm.rows.count + 1)
+        #expect(rowSummary(vm) == before)
+
+        vm.moveRows(from: source, to: Int.max)
+        #expect(rowSummary(vm) == before)
+    }
+
+    @Test @MainActor
+    func `Delete rows skips invalid offsets without trapping`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let fixture = try makeGroupedBookmarks(app)
+        let vm = ManageBookmarksViewModel(application: app)
+
+        vm.deleteRows(at: IndexSet([vm.rows.count, vm.rows.count + 1, 0, 1]))
+
+        // Valid bookmark offsets in the same call still apply; invalid ones are skipped.
+        #expect(app.userDataStore.findBookmark(id: fixture.a.id) == nil)
+        #expect(app.userDataStore.findBookmark(id: fixture.b.id) != nil)
+    }
+
+    @Test @MainActor
+    func `Delete rows only out-of-range offsets leaves bookmarks intact`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        _ = try makeGroupedBookmarks(app)
+        let vm = ManageBookmarksViewModel(application: app)
+        let before = rowSummary(vm)
+
+        vm.deleteRows(at: IndexSet([vm.rows.count, vm.rows.count + 1]))
+
+        #expect(rowSummary(vm) == before)
+    }
+
+    @Test @MainActor
     func `Restore empty bookmark names restores only blank rows`() throws {
         let app = createApplication(dataLoader: MockDataLoader(testName: name))
         let fixture = try makeGroupedBookmarks(app)
@@ -456,5 +519,229 @@ final class ManageBookmarksViewModelTests: OBATestCase {
         vm.saveNameChange(bookmarkID: fixture.a.id, newName: "Renamed")
 
         #expect(vm.bookmarksInGroup(fixture.work).map(\.name) == ["Renamed", "B"])
+    }
+
+    // MARK: - Debounce, Limits, and Blur
+
+    @Test @MainActor
+    func `Typing a 20-character name triggers one deferred persistence save`() async throws {
+        let stop = try makeStop()
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let bookmark = Bookmark(name: "Original", regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
+        app.userDataStore.add(bookmark, to: nil)
+
+        var saveCount = 0
+        let observer = NotificationCenter.default.addObserver(
+            forName: .bookmarksDidChange,
+            object: app.userDataStore,
+            queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                saveCount += 1
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        let clock = TestClock()
+        let vm = ManageBookmarksViewModel(application: app, nameSaveDebounceInterval: .milliseconds(50), clock: clock)
+        let targetName = "12345678901234567890"
+        #expect(targetName.count == 20)
+
+        for count in 1...targetName.count {
+            vm.scheduleNameChange(bookmarkID: bookmark.id, newName: String(targetName.prefix(count)))
+        }
+
+        #expect(saveCount == 0)
+        #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == "Original")
+
+        // Each keystroke cancelled the save before it, so only the last one waits.
+        await poll(until: { clock.sleeperCount == 1 })
+        clock.advance(by: .milliseconds(50))
+        await poll(until: { saveCount == 1 })
+        await Task.yield()
+
+        #expect(saveCount == 1)
+        #expect(clock.sleeperCount == 0)
+        #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == targetName)
+    }
+
+    @Test @MainActor
+    func `Clearing bookmark name restores original transit name on blur`() async throws {
+        let stop = try makeStop()
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let bookmark = Bookmark(name: "Custom", regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
+        app.userDataStore.add(bookmark, to: nil)
+
+        let clock = TestClock()
+        let vm = ManageBookmarksViewModel(application: app, nameSaveDebounceInterval: .milliseconds(50), clock: clock)
+        guard case .bookmark(let editable) = vm.rows.first(where: {
+            if case .bookmark(let b) = $0 { b.id == bookmark.id } else { false }
+        }) else {
+            Issue.record("expected editable bookmark row")
+            return
+        }
+
+        vm.scheduleNameChange(bookmarkID: bookmark.id, newName: "Temporary")
+        editable.name = "   "
+        vm.scheduleNameChange(bookmarkID: bookmark.id, newName: editable.name)
+        vm.commitNameEdit(bookmarkID: bookmark.id)
+
+        // Let the cancelled "Temporary" save run, then move past the debounce: nothing is
+        // left waiting to overwrite the restored name.
+        await Task.yield()
+        clock.advance(by: .milliseconds(50))
+        await Task.yield()
+        #expect(clock.sleeperCount == 0)
+
+        let expected = Formatters.formattedTitle(stop: stop)
+        #expect(app.userDataStore.findBookmark(id: bookmark.id)?.name == expected)
+        #expect(editable.name == expected)
+    }
+
+    @Test @MainActor
+    func `Bookmark name input enforces maximum character limit`() throws {
+        let stop = try makeStop()
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let bookmark = Bookmark(name: "Start", regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
+        app.userDataStore.add(bookmark, to: nil)
+
+        let vm = ManageBookmarksViewModel(application: app)
+        let oversized = String(repeating: "A", count: ManageBookmarksViewModel.maxBookmarkNameLength + 25)
+
+        vm.saveNameChange(bookmarkID: bookmark.id, newName: oversized)
+
+        let saved = try #require(app.userDataStore.findBookmark(id: bookmark.id)?.name)
+        #expect(saved.count == ManageBookmarksViewModel.maxBookmarkNameLength)
+        #expect(saved == String(repeating: "A", count: ManageBookmarksViewModel.maxBookmarkNameLength))
+    }
+
+    // MARK: - Boundary Reordering
+
+    nonisolated enum BoundaryGroupTarget: Sendable {
+        case work
+        case empty
+        case home
+        case ungrouped
+    }
+
+    nonisolated struct MoveBoundaryCase: Sendable, CustomTestStringConvertible {
+        let testDescription: String
+        let sourceIndex: Int
+        let destination: Int
+        let movedBookmarkName: String
+        let expectedGroup: BoundaryGroupTarget
+        let expectedSortOrder: Int
+        let expectedGroupNames: [String]
+    }
+
+    nonisolated private static let moveBoundaryCases: [MoveBoundaryCase] = [
+        MoveBoundaryCase(
+            testDescription: "Move ungrouped bookmark above first header lands at first position of first group",
+            sourceIndex: 7,
+            destination: 0,
+            movedBookmarkName: "D",
+            expectedGroup: .work,
+            expectedSortOrder: 0,
+            expectedGroupNames: ["D", "A", "B"]
+        ),
+        MoveBoundaryCase(
+            testDescription: "Move bookmark to first position within its group",
+            sourceIndex: 2,
+            destination: 1,
+            movedBookmarkName: "B",
+            expectedGroup: .work,
+            expectedSortOrder: 0,
+            expectedGroupNames: ["B", "A"]
+        ),
+        MoveBoundaryCase(
+            testDescription: "Move bookmark to last position in ungrouped",
+            sourceIndex: 1,
+            destination: 8,
+            movedBookmarkName: "A",
+            expectedGroup: .ungrouped,
+            expectedSortOrder: 1,
+            expectedGroupNames: ["D", "A"]
+        ),
+        MoveBoundaryCase(
+            testDescription: "Move bookmark forward into empty group",
+            sourceIndex: 1,
+            destination: 4,
+            movedBookmarkName: "A",
+            expectedGroup: .empty,
+            expectedSortOrder: 0,
+            expectedGroupNames: ["A"]
+        ),
+        MoveBoundaryCase(
+            testDescription: "Move bookmark backward into empty group",
+            sourceIndex: 5,
+            destination: 4,
+            movedBookmarkName: "C",
+            expectedGroup: .empty,
+            expectedSortOrder: 0,
+            expectedGroupNames: ["C"]
+        ),
+        MoveBoundaryCase(
+            testDescription: "Move bookmark out of group to first position past ungrouped header",
+            sourceIndex: 5,
+            destination: 7,
+            movedBookmarkName: "C",
+            expectedGroup: .ungrouped,
+            expectedSortOrder: 0,
+            expectedGroupNames: ["C", "D"]
+        ),
+        MoveBoundaryCase(
+            testDescription: "Move ungrouped bookmark backward across ungrouped header into previous group",
+            sourceIndex: 7,
+            destination: 6,
+            movedBookmarkName: "D",
+            expectedGroup: .home,
+            expectedSortOrder: 1,
+            expectedGroupNames: ["C", "D"]
+        ),
+    ]
+
+    @Test(arguments: moveBoundaryCases)
+    @MainActor
+    func `Move rows across group and ungrouped boundaries updates sortOrder and groupID`(_ testCase: MoveBoundaryCase) throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let stop = try makeStop()
+        let work = BookmarkGroup(name: "Work", sortOrder: 0)
+        let empty = BookmarkGroup(name: "Empty", sortOrder: 1)
+        let home = BookmarkGroup(name: "Home", sortOrder: 2)
+        app.userDataStore.replaceBookmarkGroups(with: [work, empty, home])
+
+        func add(_ title: String, to group: BookmarkGroup?) -> Bookmark {
+            let bookmark = Bookmark(name: title, regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
+            app.userDataStore.add(bookmark, to: group)
+            return bookmark
+        }
+
+        let bookmarksByName: [String: Bookmark] = [
+            "A": add("A", to: work),
+            "B": add("B", to: work),
+            "C": add("C", to: home),
+            "D": add("D", to: nil),
+        ]
+
+        let vm = ManageBookmarksViewModel(application: app, ungroupedTitle: "Bookmarks")
+        #expect(rowSummary(vm) == ["[Work]", "A", "B", "[Empty]", "[Home]", "C", "[Bookmarks]", "D"])
+
+        vm.moveRows(from: IndexSet(integer: testCase.sourceIndex), to: testCase.destination)
+
+        let targetGroup: BookmarkGroup? = switch testCase.expectedGroup {
+        case .work: work
+        case .empty: empty
+        case .home: home
+        case .ungrouped: nil
+        }
+
+        let movedID = try #require(bookmarksByName[testCase.movedBookmarkName]?.id)
+        let persisted = try #require(app.userDataStore.findBookmark(id: movedID))
+        #expect(persisted.groupID == targetGroup?.id)
+        #expect(persisted.sortOrder == testCase.expectedSortOrder)
+
+        let groupBookmarks = vm.bookmarksInGroup(targetGroup)
+        #expect(groupBookmarks.map(\.name) == testCase.expectedGroupNames)
+        #expect(groupBookmarks.map(\.sortOrder) == Array(0..<groupBookmarks.count))
     }
 }

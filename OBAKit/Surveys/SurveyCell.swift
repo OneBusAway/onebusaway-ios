@@ -26,6 +26,16 @@ class SurveyCell: OBAListViewCell {
     /// without that, `Next` was gated on a selection that could never arrive and
     /// stayed permanently disabled.
     private var pendingAnswer: String? {
+        let heroQuestion = viewModel?.survey.heroQuestion
+
+        if heroQuestion?.content.type == .text {
+            let isBlank = currentSelection?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true
+            if !isBlank { return currentSelection }
+            // Blank text isn't an answer; an optional text hero can advance
+            // with no answer, matching `SurveyViewModel` validation.
+            return heroQuestion?.required == false ? "" : nil
+        }
+
         if let currentSelection { return currentSelection }
         return heroCollectsAnswer ? nil : ""
     }
@@ -127,6 +137,18 @@ class SurveyCell: OBAListViewCell {
         let stack = UIStackView.verticalStack(arrangedSubviews: [])
         stack.spacing = ThemeMetrics.padding
         return stack
+    }()
+
+    /// Free-form answer field for a `.text` hero question.
+    private lazy var answerTextField: UITextField = {
+        let field = UITextField(frame: .zero)
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.borderStyle = .roundedRect
+        field.placeholder = OBALoc("survey_vc.text_placeholder", value: "Enter your answer...", comment: "Placeholder for text answer field")
+        field.returnKeyType = .done
+        field.addTarget(self, action: #selector(answerTextChanged(_:)), for: .editingChanged)
+        field.addTarget(self, action: #selector(answerTextDidEndOnExit(_:)), for: .editingDidEndOnExit)
+        return field
     }()
 
     /// Borderless and secondary: dismissing is the low-emphasis action, and the
@@ -262,7 +284,8 @@ class SurveyCell: OBAListViewCell {
     private static func prominentButton(title: String) -> UIButton {
         var config = UIButton.Configuration.filled()
         config.title = title
-        config.baseBackgroundColor = ThemeColors.shared.brand
+        // Not `brand`: white on it is 2.76:1 in the OneBusAway app.
+        config.baseBackgroundColor = ThemeColors.shared.brandAccent
         config.baseForegroundColor = .white
         config.cornerStyle = .large
         config.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20)
@@ -317,8 +340,9 @@ class SurveyCell: OBAListViewCell {
             createRadioButtons(options: options)
 
         case .text:
-            optionsStack.isHidden = true
-            // For text questions, just show action buttons
+            optionsStack.isHidden = false
+            answerTextField.text = currentSelection ?? ""
+            optionsStack.addArrangedSubview(answerTextField)
 
         case .checkbox:
             let options = question.content.options ?? []
@@ -438,7 +462,8 @@ class SurveyCell: OBAListViewCell {
             deselectButton(button)
         }
 
-        // Build current selection from all selected checkboxes
+        // Build current selection from all selected checkboxes, in declared-option
+        // order as `SurveyViewModel.toggleCheckbox` encodes them.
         let selectedTitles = optionButtons
             .filter { $0.isSelected }
             .compactMap { $0.titleLabel?.text }
@@ -457,6 +482,16 @@ class SurveyCell: OBAListViewCell {
         button.isSelected = false
         button.backgroundColor = .systemBackground
         button.layer.borderColor = SurveyCell.optionBorderColor(isSelected: false)
+    }
+
+    @objc private func answerTextChanged(_ sender: UITextField) {
+        currentSelection = sender.text ?? ""
+        viewModel?.onSelectionChanged(currentSelection)
+        updateNextButtonState()
+    }
+
+    @objc private func answerTextDidEndOnExit(_ sender: UITextField) {
+        sender.resignFirstResponder()
     }
 
     private func updateNextButtonState() {

@@ -120,4 +120,19 @@ final class TripStopTimeTests: OBATestCase {
         #expect(!stopTime.isEqual("string_object"))
         #expect(!stopTime.isEqual(nil))
     }
+    // MARK: - Unresolved References
+
+    /// Loading references that omit the stop must leave it nil instead of
+    /// trapping, and the list-entry name and coordinate must degrade.
+    @Test func `Loading references without the stop leaves it unresolved`() throws {
+        let stopTime = try makeStopTime(stopID: "missing_stop")
+
+        let references = try Fixtures.dictionaryToModel(type: References.self, dictionary: [:])
+        stopTime.loadReferences(references, regionIdentifier: nil)
+
+        #expect(stopTime.stop == nil)
+        #expect(stopTime.stopName == "missing_stop")
+        #expect(stopTime.stopCoordinate == nil)
+    }
+
 }

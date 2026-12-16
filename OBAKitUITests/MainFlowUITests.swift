@@ -25,12 +25,11 @@ nonisolated final class MainFlowUITests: XCTestCase {
         continueAfterFailure = false
 
         app = XCUIApplication()
-        app.launchArguments += OnboardingBypass.launchArguments
-
         // These tests run against the live network: a real high-severity alert in
-        // the region would otherwise pop a modal bulletin over the UI mid-test.
+        // the region would otherwise pop a modal bulletin over the UI mid-test
+        // unless TEST_SUPPRESS_ALERT_BULLETINS is enabled (default in configure).
         // The bulletin itself is covered by test_regionWideAlertBulletin_appears_andIsDismissible.
-        app.launchEnvironment["TEST_SUPPRESS_ALERT_BULLETINS"] = "1"
+        OnboardingBypass.configure(app, useClassicUI: true)
 
         // The map requests location authorization on first appearance; dismiss the
         // system alert so it can't block tab interactions.
@@ -55,13 +54,29 @@ nonisolated final class MainFlowUITests: XCTestCase {
         XCTAssertFalse(
             app.staticTexts["Choose Region"].exists,
             "Onboarding must not appear when a region is already selected")
+        XCTAssertFalse(
+            app.staticTexts["Welcome!"].exists,
+            "Welcome step must not appear when onboarding is bypassed")
+    }
+
+    @MainActor func test_mapPanelMode_launchesDirectlyToMap_withoutOnboarding() throws {
+        let mapPanelApp = XCUIApplication()
+        OnboardingBypass.configure(mapPanelApp, useClassicUI: false, suppressTips: true)
+        mapPanelApp.launch()
+
+        let mapSearch = mapPanelApp.buttons["home_search_button"]
+        XCTAssertTrue(
+            mapSearch.waitForExistence(timeout: 30),
+            "Map panel search button should appear on launch without onboarding")
+        XCTAssertFalse(mapPanelApp.staticTexts["Choose Region"].exists)
+        XCTAssertFalse(mapPanelApp.staticTexts["Welcome!"].exists)
     }
 
     @MainActor func test_allTabs_openWithoutCrashing() throws {
         let tabBar = app.tabBars.firstMatch
         XCTAssertTrue(tabBar.waitForExistence(timeout: 30))
 
-        for tabName in ["Recent", "Bookmarks", "More", "Map"] {
+        for tabName in ["tab_recent", "tab_bookmarks", "tab_more", "tab_map"] {
             let tab = tabBar.buttons[tabName]
             XCTAssertTrue(tab.waitForExistence(timeout: 10), "Tab '\(tabName)' should exist")
             tab.tap()
@@ -150,7 +165,7 @@ nonisolated final class MainFlowUITests: XCTestCase {
         let tabBar = app.tabBars.firstMatch
         XCTAssertTrue(tabBar.waitForExistence(timeout: 30))
 
-        let moreTab = tabBar.buttons["More"]
+        let moreTab = tabBar.buttons["tab_more"]
         moreTab.tap()
         // Re-tap to trigger the interruption monitor without touching screen content.
         moreTab.tap()

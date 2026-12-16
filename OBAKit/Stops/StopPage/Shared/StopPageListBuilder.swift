@@ -16,6 +16,7 @@ import OBAKitCore
 protocol DepartureListEntry {
     var id: String { get }
     var routeID: RouteID { get }
+    var tripHeadsign: String? { get }
     var arrivalDepartureMinutes: Int { get }
     var temporalState: TemporalState { get }
 }
@@ -57,6 +58,11 @@ enum StopPageListBuilder {
 
     struct RouteGroup<D: DepartureListEntry> {
         let routeID: RouteID
+        /// Every departure in the group shares this headsign, so the card
+        /// header's destination is true for all of its chips and rows.
+        let headsign: String?
+        /// Stable card identity: one route can have a card per destination.
+        var id: String { StopPageListBuilder.groupID(routeID: routeID, headsign: headsign) }
         /// Time-sorted; never empty. `[0]` is the card-header "next" departure.
         let departures: [D]
 
@@ -66,20 +72,31 @@ enum StopPageListBuilder {
         var chips: [D] { Array(departures.dropFirst().prefix(3)) }
     }
 
-    /// Groups by route, preserving first-appearance order after the time sort,
-    /// so routes rank by their soonest departure (§4.9). Past departures are
-    /// excluded — grouped mode has no past block.
+    /// Groups by route and headsign, preserving first-appearance order after
+    /// the time sort, so groups rank by their soonest departure (§4.9). A route
+    /// whose trips alternate destinations gets one card per destination, so a
+    /// card never shows its next trip's headsign over trips going elsewhere.
+    /// Past departures are excluded — grouped mode has no past block.
     static func routeGroups<D: DepartureListEntry>(_ departures: [D]) -> [RouteGroup<D>] {
         let sorted = departures
             .filter { $0.temporalState != .past }
             .sorted { $0.arrivalDepartureMinutes < $1.arrivalDepartureMinutes }
 
-        var order: [RouteID] = []
-        var buckets: [RouteID: [D]] = [:]
+        var order: [String] = []
+        var buckets: [String: [D]] = [:]
         for departure in sorted {
-            if buckets[departure.routeID] == nil { order.append(departure.routeID) }
-            buckets[departure.routeID, default: []].append(departure)
+            let id = groupID(routeID: departure.routeID, headsign: departure.tripHeadsign)
+            if buckets[id] == nil { order.append(id) }
+            buckets[id, default: []].append(departure)
         }
-        return order.map { RouteGroup(routeID: $0, departures: buckets[$0]!) }
+        return order.map { id in
+            let departures = buckets[id]!
+            return RouteGroup(routeID: departures[0].routeID, headsign: departures[0].tripHeadsign, departures: departures)
+        }
+    }
+
+    /// Unit separator keeps a route ID and headsign from running together.
+    static func groupID(routeID: RouteID, headsign: String?) -> String {
+        "\(routeID)\u{1F}\(headsign ?? "")"
     }
 }

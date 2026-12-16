@@ -24,7 +24,7 @@ public final class TripDetails: NSObject, Identifiable, Decodable, HasReferences
 
     /// The ID for the represented trip.
     public let tripID: String
-    public private(set) var trip: Trip!
+    public private(set) var trip: Trip?
 
     public let serviceDate: Date
 
@@ -82,6 +82,9 @@ public final class TripDetails: NSObject, Identifiable, Decodable, HasReferences
         timeZone = try schedule.decode(String.self, forKey: .timeZone)
         stopTimes = try schedule.decode([TripStopTime].self, forKey: .stopTimes)
         for st in stopTimes {
+            // Set the zone first: assigning `serviceDate` converts the GTFS
+            // seconds into dates, anchored on the agency's service day.
+            st.timeZone = TimeZone(identifier: timeZone)
             st.serviceDate = serviceDate
         }
 
@@ -93,7 +96,10 @@ public final class TripDetails: NSObject, Identifiable, Decodable, HasReferences
     // MARK: - HasReferences
 
     public func loadReferences(_ references: References, regionIdentifier: Int?) {
-        trip = references.tripWithID(tripID)!
+        // `trip` is an optional, so an API payload whose
+        // references omit it must leave it nil rather than trap here. Consumers
+        // coalesce it; `TripConvertible.trip` returns nil when it is unresolved.
+        trip = references.tripWithID(tripID)
         previousTrip = references.tripWithID(previousTripID)
         nextTrip = references.tripWithID(nextTripID)
         serviceAlerts = references.serviceAlertsWithIDs(situationIDs)

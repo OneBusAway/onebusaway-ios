@@ -257,10 +257,13 @@ class TripViewModel: ObservableObject {
     }
 
     private func applyTripDetails(_ newDetails: TripDetails?) {
-        if let newDetails {
-            tripDetails = newDetails
-            lastUpdated = Date()
+        guard let newDetails else {
+            // No details is not a success: leave `stopListLoadFailed` alone so
+            // a failed load is not silently rewritten as still loading.
+            return
         }
+        tripDetails = newDetails
+        lastUpdated = Date()
         stopListLoadFailed = false
     }
 
@@ -293,8 +296,11 @@ class TripViewModel: ObservableObject {
     private func fetchTripDetails(cachePolicy: URLRequest.CachePolicy) async throws -> (TripDetails?, ServerClockSample?) {
         guard let apiService = application.apiService else { return (nil, nil) }
 
+        // Fetch by trip ID, not by the resolved trip: the reference may not
+        // have resolved, but the ID is always there, and the details are
+        // what the stop list needs.
         let response = try await apiService.getTrip(
-            tripID: tripConvertible.trip.id,
+            tripID: tripConvertible.tripID,
             vehicleID: tripConvertible.vehicleID,
             serviceDate: tripConvertible.serviceDate,
             cachePolicy: cachePolicy
@@ -308,7 +314,7 @@ class TripViewModel: ObservableObject {
 
         // No shape ID means the agency doesn't publish shape data for this trip.
         // Degrade quietly: the trip map simply draws no route line.
-        guard let shapeID = tripConvertible.trip.shapeID, !shapeID.isEmpty else { return nil }
+        guard let trip = tripConvertible.trip, let shapeID = trip.shapeID, !shapeID.isEmpty else { return nil }
 
         let response = try await apiService.getShape(id: shapeID)
         return Polyline(encodedPolyline: response.entry.points).coordinates

@@ -33,6 +33,7 @@ final class TripConvertibleTests {
         #expect(convertible.tripDetails == nil)
 
         #expect(convertible.tripID == "1_trip_999")
+        #expect(convertible.trip == nil)
         #expect(convertible.vehicleID == "1_coach_40")
         #expect(convertible.serviceDate == arrDep.serviceDate)
         #expect(convertible.tripStatus == arrDep.tripStatus)

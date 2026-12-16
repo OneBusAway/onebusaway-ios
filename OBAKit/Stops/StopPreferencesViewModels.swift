@@ -22,7 +22,7 @@ struct StopPreferencesRouteViewModel: Identifiable, Hashable, Equatable {
     init(_ route: Route) {
         self.id = route.id
         self.displayName = route.longName ?? route.shortName
-        self.agencyName = route.agency.name
+        self.agencyName = route.agency?.name ?? ""
     }
 }
 
@@ -45,6 +45,22 @@ struct StopPreferencesViewModel {
         }
     }
 
+    var areAllRoutesSelected: Bool {
+        !availableRoutes.isEmpty && availableRouteIDs.isSubset(of: selectedRoutes)
+    }
+
+    var areNoRoutesSelected: Bool {
+        selectedRoutes.isEmpty
+    }
+
+    mutating func selectAllRoutes() {
+        selectedRoutes = availableRouteIDs
+    }
+
+    mutating func deselectAllRoutes() {
+        selectedRoutes.removeAll()
+    }
+
     init(stopID: StopID, availableRoutes: [StopPreferencesRouteViewModel], selectedRoutes: Set<RouteID> = []) {
         self.stopID = stopID
         self.availableRoutes = availableRoutes
@@ -53,7 +69,7 @@ struct StopPreferencesViewModel {
 
     init(_ stop: Stop) {
         self.stopID = stop.id
-        self.availableRoutes = stop.routes.localizedCaseInsensitiveSort().map(StopPreferencesRouteViewModel.init)
+        self.availableRoutes = stop.routes.localizedStandardSorted().map(StopPreferencesRouteViewModel.init)
         self.selectedRoutes = Set<RouteID>(availableRoutes.map { $0.id })
     }
 }

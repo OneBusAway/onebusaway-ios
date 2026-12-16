@@ -27,23 +27,33 @@ extension RESTAPIService {
 
     public nonisolated func getAlerts(agency: AgencyWithCoverage) async -> [AgencyAlert] {
         let url = urlBuilder.getRESTRegionalAlerts(agencyID: agency.agencyID)
+        // `agency` is an IUO populated only when the agencies-with-coverage
+        // payload's references contained this agency. Fall back to the ID so
+        // the error paths below log (and return cached alerts) instead of trapping.
+        let agencyName = agency.agency?.name ?? agency.agencyID
 
         do {
             let (data, _) = try await self.getData(for: url)
-            let message = try TransitRealtime_FeedMessage(serializedBytes: data)
-            return message.entity
+            let message = try GTFSRealtimeFeedParser.standard.parse(data: data)
+            let alerts = message.entity
                 .filter(isQualifiedAlert)
                 .compactMap { entity in
                     do {
                         return try AgencyAlert(feedEntity: entity, agencies: [agency])
                     } catch {
-                        logger.error("Dropped alert \(entity.id, privacy: .public) from \(agency.agency.name, privacy: .public) feed: \(error, privacy: .public)")
+                        logger.error("Dropped alert \(entity.id, privacy: .public) from \(agencyName, privacy: .public) feed: \(error, privacy: .public)")
                         return nil
                     }
                 }
+            cachedAlertsByAgency.withLock { cache in
+                cache[agency.agencyID] = alerts
+            }
+            return alerts
         } catch {
-            logger.error("getAlerts() failed for \(agency.agency.name, privacy: .public): \(Logger.redactingURLQueries(in: String(describing: error)), privacy: .public)")
-            return []
+            logger.error("getAlerts() failed for \(agencyName, privacy: .public): \(Logger.redactingSensitiveURLParts(in: String(describing: error)), privacy: .public)")
+            return cachedAlertsByAgency.withLock { cache in
+                cache[agency.agencyID] ?? []
+            }
         }
     }
 

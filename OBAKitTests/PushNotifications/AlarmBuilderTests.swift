@@ -9,6 +9,7 @@
 
 import Foundation
 import Testing
+import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
 
@@ -161,5 +162,60 @@ final class AlarmBuilderTests: OBATestCase {
 
         #expect(requests.bodies.count == 1)
         #expect(delegate.created.count == 1)
+    }
+
+    /// A denied notification prompt (or an APNs registration failure) used to
+    /// leave `pushID()` suspended forever, so this `await` never returned, the
+    /// deferred HUD dismissal never ran, and the alarm flow stayed locked.
+    @Test(.timeLimit(.minutes(1)))
+    func `A failed push ID reports an error instead of hanging`() async throws {
+        let loader = MockDataLoader(testName: name)
+        let requests = stubAlarms(loader)
+        let app = try buildApp(loader)
+
+        let provider = MockPushServiceProvider()
+        provider.pushIDError = PushErrors.authorizationDenied
+        app.pushService = PushService(serviceProvider: provider, delegate: app)
+
+        let delegate = RecordingDelegate()
+        let builder = AlarmBuilder(arrivalDeparture: try departure(), application: app, delegate: delegate)
+
+        await builder.createAlarm(minutes: 7)
+
+        #expect(requests.bodies.isEmpty)
+        #expect(delegate.created.isEmpty)
+        #expect(delegate.errors.count == 1)
+        let error = try #require(delegate.errors.first as? AlarmBuilder.AlarmBuilderErrors)
+        #expect(error == .creationFailed)
+    }
+
+    @Test func `waitForBulletinDismissal returns cleanly when not showing or when timeout elapses`() async throws {
+        let loader = MockDataLoader(testName: name)
+        let app = try buildApp(loader)
+        let delegate = RecordingDelegate()
+        let builder = AlarmBuilder(arrivalDeparture: try departure(), application: app, delegate: delegate)
+
+        await builder.waitForBulletinDismissal(timeout: .milliseconds(50), pollInterval: .milliseconds(10))
+        #expect(!builder.bulletinManager.isShowingBulletin)
+
+        let host = UIViewController()
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            host.dismiss(animated: false)
+            window.rootViewController = nil
+            window.isHidden = true
+        }
+
+        await withCheckedContinuation { continuation in
+            builder.bulletinManager.showBulletin(above: host, animated: false) {
+                continuation.resume()
+            }
+        }
+        try #require(builder.bulletinManager.isShowingBulletin)
+
+        await builder.waitForBulletinDismissal(timeout: .milliseconds(40), pollInterval: .milliseconds(10))
+        #expect(builder.bulletinManager.isShowingBulletin)
     }
 }

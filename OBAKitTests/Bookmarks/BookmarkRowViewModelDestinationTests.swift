@@ -24,12 +24,12 @@ final class BookmarkRowViewModelDestinationTests: OBATestCase {
         )
         let arrivalDeparture = try #require(stopArrivals.arrivalsAndDepartures.first)
         let destinationStop = try #require(try Fixtures.loadSomeStops().first)
-        return Bookmark(
+        return try #require(Bookmark(
             name: "Commute",
             regionIdentifier: pugetSoundRegionIdentifier,
             arrivalDeparture: arrivalDeparture,
             destinationStop: destination ? destinationStop : nil
-        )
+        ))
     }
 
     private func departure(_ tripID: String) throws -> ArrivalDeparture {

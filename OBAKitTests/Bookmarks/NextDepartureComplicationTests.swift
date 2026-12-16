@@ -187,12 +187,13 @@ struct NextDepartureComplicationTests {
             fileName: "arrivals-and-departures-for-stop-1_10914.json"
         )
         let firstArrival = try #require(stopArrivals.arrivalsAndDepartures.first)
+        let firstStop = try #require(firstArrival.stop)
         let referenceNow = firstArrival.arrivalDepartureDate.addingTimeInterval(-8 * 60)
 
         let bookmark = makeBookmark(
             name: "Campus Stop",
             stopID: firstArrival.stopID,
-            stopName: firstArrival.stop.name,
+            stopName: firstStop.name,
             routeShortName: nil,
             tripHeadsign: nil,
             isTripBookmark: false
@@ -208,7 +209,7 @@ struct NextDepartureComplicationTests {
         #expect(!resolved.routeShortName.isEmpty)
         #expect(!resolved.headsign.isEmpty)
         #expect(resolved.routeShortName == firstArrival.routeShortName)
-        #expect(resolved.headsign == (firstArrival.tripHeadsign ?? firstArrival.stop.name))
+        #expect(resolved.headsign == (firstArrival.tripHeadsign ?? firstStop.name))
     }
 
     // MARK: - Countdown & Arriving Now

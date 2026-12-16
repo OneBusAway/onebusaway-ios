@@ -145,7 +145,7 @@ struct NextDeparturesCardModel: Equatable {
     private static func rows(for departures: [NextDeparturesSummary.Departure], now: Date) -> [Row] {
         departures
             .sorted { $0.date < $1.date }
-            .map { (departure: $0, minutes: Int($0.date.timeIntervalSince(now) / 60)) }
+            .map { (departure: $0, minutes: Int(floor($0.date.timeIntervalSince(now) / 60))) }
             .filter { $0.minutes >= 0 }
             .prefix(NextDeparturesSummary.maximumDepartures)
             .enumerated()
@@ -174,7 +174,7 @@ struct NextDeparturesCardModel: Equatable {
     private static func row(id: Int, departure: NextDeparturesSummary.Departure, minutes: Int, spokenTime: String, routeShortName: String?, headsign: String?) -> Row {
         let status = DepartureStatus(isRealTime: departure.isRealTime, scheduleStatus: departure.scheduleStatus, deviationMinutes: departure.deviationMinutes)
         let timeText = minutes == 0
-            ? OBALoc("stop_page.countdown.now", value: "NOW", comment: "Shown in place of the minutes countdown when the vehicle is departing now")
+            ? Formatters.isolateRTLString(OBALoc("stop_page.countdown.now", value: "NOW", comment: "Shown in place of the minutes countdown when the vehicle is departing now"), locale: .autoupdatingCurrent)
             : Formatters.shortMinutesText(minutes)
         return Row(
             id: id,

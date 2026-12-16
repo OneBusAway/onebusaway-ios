@@ -102,15 +102,33 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
             key: UserDefaultsKey.collapsedSections.rawValue)) ?? nil
         self.collapsedSectionIDs = decodedCollapsedSections ?? []
         super.init()
-        self.dataLoader = BookmarkDataLoader(application: application, delegate: self)
+        self.dataLoader = BookmarkDataLoader(application: application, delegate: self, savedArrivals: application.savedArrivals)
         // Distance sorting needs the user's location, which often arrives after
         // `start()` — especially on cold launch. Stop-only bookmark sets never
         // fire `dataLoaderDidUpdate`, so without this the group-sort fallback
         // would persist until the next manual refresh.
         application.locationService.addDelegate(self)
+
+        // Rebuild sections when bookmarks or groups change (e.g. Pin/Unpin,
+        // edit, or mutations from another surface). Scoped to this
+        // application's own store so concurrently-running test stores cannot
+        // drive this view model.
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(bookmarksDidChange),
+            name: .bookmarksDidChange,
+            object: application.userDataStore
+        )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(bookmarksDidChange),
+            name: .bookmarkGroupsDidChange,
+            object: application.userDataStore
+        )
     }
 
     isolated deinit {
+        NotificationCenter.default.removeObserver(self)
         application.locationService.removeDelegate(self)
         dataLoader?.cancelUpdates()
     }
@@ -186,8 +204,26 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
     // MARK: - Bookmark Management
 
     func deleteBookmark(_ bookmark: Bookmark) {
+        // No explicit `rebuildSections()`: `userDataStore.delete(bookmark:)`
+        // posts `.bookmarksDidChange`, which this view model observes.
         application.userDataStore.delete(bookmark: bookmark)
-        rebuildSections()
+    }
+
+    /// `.bookmarksDidChange` / `.bookmarkGroupsDidChange` may be posted off
+    /// the main actor, so hop when needed; run synchronously when already on
+    /// the main thread so UI actions (such as Pin/Unpin) update `sections`
+    /// immediately without a stale frame.
+    @objc
+    private nonisolated func bookmarksDidChange() {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                rebuildSections()
+            }
+        } else {
+            Task { @MainActor [weak self] in
+                self?.rebuildSections()
+            }
+        }
     }
 
     // MARK: - Section Building
@@ -271,6 +307,8 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
             arrivalDepartures: arrDeps,
             highlightedTripIDs: highlighted,
             hasLoadedArrivalData: dataLoader.hasFetchedData(forStopID: bookmark.stopID),
+            savedArrivalsDate: dataLoader.savedArrivalsDate(forStopID: bookmark.stopID),
+            scheduledDepartures: TripBookmarkKey(bookmark: bookmark).map { dataLoader.scheduledDepartures(for: $0, destinationStopID: bookmark.hasDestination ? bookmark.destinationStopID : nil) } ?? [],
             destinationLookup: destinationLookup(for: bookmark)
         )
     }

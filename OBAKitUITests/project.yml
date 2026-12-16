@@ -2,7 +2,10 @@ targets:
   OBAKitUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: ["."]
+    sources:
+      - path: "."
+        # Not a resource; without this it ships inside the .xctest bundle.
+        excludes: ["project.yml"]
     dependencies:
       - target: App
     info:
@@ -12,5 +15,7 @@ targets:
       base:
         TEST_TARGET_NAME: App
     scheme:
+      gatherCoverageData: false
       testTargets:
-        - OBAKitUITests
+        - name: OBAKitUITests
+          parallelizable: false

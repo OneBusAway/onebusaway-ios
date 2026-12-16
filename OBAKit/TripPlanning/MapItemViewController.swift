@@ -34,7 +34,7 @@ class MapItemViewController: UIViewController, AppContext {
     /// The view model, built in `viewDidLoad` because `MapItemActions.uiKit` needs
     /// this controller as its presenter — which isn't available until after
     /// `super.init`.
-    private var viewModel: MapItemViewModel?
+    private(set) var viewModel: MapItemViewModel?
 
     init(
         application: Application,

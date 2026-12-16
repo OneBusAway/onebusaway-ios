@@ -23,21 +23,31 @@ private final class AlertsOutcomeDelegate: NSObject, AgencyAlertsDelegate {
 
     private var continuation: CheckedContinuation<Outcome, Never>?
 
+    /// A cancelled wait, such as a test past its time limit, ends as
+    /// `.failed(CancellationError())`: `withCheckedContinuation` ignores
+    /// cancellation, and would otherwise wait for a callback that never comes.
     func wait(for action: () -> Void) async -> Outcome {
-        await withCheckedContinuation { continuation in
-            self.continuation = continuation
-            action()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                self.continuation = continuation
+                action()
+            }
+        } onCancel: {
+            Task { @MainActor in self.resume(with: .failed(CancellationError())) }
         }
     }
 
-    func agencyAlertsUpdated() {
-        continuation?.resume(returning: .updated)
+    private func resume(with outcome: Outcome) {
+        continuation?.resume(returning: outcome)
         continuation = nil
     }
 
+    func agencyAlertsUpdated() {
+        resume(with: .updated)
+    }
+
     func agencyAlertsStore(_ store: AgencyAlertsStore, displayError error: Error) {
-        continuation?.resume(returning: .failed(error))
-        continuation = nil
+        resume(with: .failed(error))
     }
 }
 
@@ -64,6 +74,14 @@ private actor UpdateFinishWaiter {
             }
             if generation != excludedGeneration {
                 return generation
+            }
+        }
+    }
+
+    func waitForCount(_ expectedCount: Int) async {
+        while finishedGenerations.count < expectedCount {
+            _ = await withCheckedContinuation { continuation in
+                waiters.append(continuation)
             }
         }
     }
@@ -152,9 +170,9 @@ final class AgencyAlertsStoreTests: OBATestCase {
 
     /// A feed holding an agency-wide alert for King County Metro (agency `1`)
     /// with each of `alertIDs`.
-    private func feed(alertIDs: [String]) throws -> Data {
+    private func feed(alertIDs: [String], agencyID: String = "1") throws -> Data {
         var selector = TransitRealtime_EntitySelector()
-        selector.agencyID = "1"
+        selector.agencyID = agencyID
 
         var message = TransitRealtime_FeedMessage()
         message.header.gtfsRealtimeVersion = "2.0"
@@ -162,6 +180,26 @@ final class AgencyAlertsStoreTests: OBATestCase {
             var entity = TransitRealtime_FeedEntity()
             entity.id = alertID
             entity.alert.informedEntity = [selector]
+            return entity
+        }
+        return try message.serializedData()
+    }
+
+    private func feed(entities: [(id: String, agencyID: String, title: String)]) throws -> Data {
+        var message = TransitRealtime_FeedMessage()
+        message.header.gtfsRealtimeVersion = "2.0"
+        message.entity = entities.map { item in
+            var entity = TransitRealtime_FeedEntity()
+            entity.id = item.id
+            if !item.agencyID.isEmpty {
+                var selector = TransitRealtime_EntitySelector()
+                selector.agencyID = item.agencyID
+                entity.alert.informedEntity = [selector]
+            }
+            var title = TransitRealtime_TranslatedString.Translation()
+            title.language = "en"
+            title.text = item.title
+            entity.alert.headerText.translation = [title]
             return entity
         }
         return try message.serializedData()
@@ -299,5 +337,440 @@ final class AgencyAlertsStoreTests: OBATestCase {
         _ = try await staleTask.value
 
         #expect(store.agencyAlerts.map(\.id) == ["new-alert"])
+    }
+
+    @Test func `Duplicate alert IDs across overlapping feeds are deduplicated`() async throws {
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+
+        let sharedID = "duplicate-alert-id"
+        dataLoader.mock(data: try feed(alertIDs: [sharedID])) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [sharedID], agencyID: "")) { $0.url?.path.hasSuffix("/alerts.pb") ?? false }
+
+        let outcome = await checkForUpdates()
+        guard case .updated = outcome else {
+            Issue.record("Expected an update, got \(outcome)")
+            return
+        }
+
+        #expect(store.agencyAlerts.count == 1)
+        #expect(store.agencyAlerts.first?.id == sharedID)
+        #expect(store.agencyAlerts.first?.agency != nil)
+    }
+
+    @Test func `Duplicate alert IDs within the same feed entity list are deduplicated`() async throws {
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+
+        let duplicateID = "same-feed-dup-id"
+        // Feed carries two entities with the same ID but updated title
+        let feedData = try feed(entities: [
+            (id: duplicateID, agencyID: "1", title: "Original Title"),
+            (id: duplicateID, agencyID: "1", title: "Updated Title")
+        ])
+        dataLoader.mock(data: feedData) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.hasSuffix("/alerts.pb") ?? false }
+
+        let outcome = await checkForUpdates()
+        guard case .updated = outcome else {
+            Issue.record("Expected an update, got \(outcome)")
+            return
+        }
+
+        #expect(store.agencyAlerts.count == 1)
+        #expect(store.agencyAlerts.first?.id == duplicateID)
+        #expect(store.agencyAlerts.first?.title(preferredLanguages: ["en"]) == "Updated Title")
+    }
+
+    @Test func `Edited alert with same ID replaces existing stored alert on subsequent refresh`() async throws {
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+
+        let alertID = "in-place-edited-alert"
+        dataLoader.mock(data: try feed(entities: [(id: alertID, agencyID: "1", title: "Version 1")])) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.hasSuffix("/alerts.pb") ?? false }
+
+        let firstOutcome = await checkForUpdates()
+        guard case .updated = firstOutcome else {
+            Issue.record("Expected first update, got \(firstOutcome)")
+            return
+        }
+
+        #expect(store.agencyAlerts.count == 1)
+        #expect(store.agencyAlerts.first?.title(preferredLanguages: ["en"]) == "Version 1")
+
+        // Feed updates alert in place with new text
+        dataLoader.removeMappedResponses()
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+        dataLoader.mock(data: try feed(entities: [(id: alertID, agencyID: "1", title: "Version 2 (Extended)")])) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.hasSuffix("/alerts.pb") ?? false }
+
+        let secondOutcome = await checkForUpdates()
+        guard case .updated = secondOutcome else {
+            Issue.record("Expected second update, got \(secondOutcome)")
+            return
+        }
+
+        #expect(store.agencyAlerts.count == 1)
+        #expect(store.agencyAlerts.first?.id == alertID)
+        #expect(store.agencyAlerts.first?.title(preferredLanguages: ["en"]) == "Version 2 (Extended)")
+    }
+
+    @Test func `Alert dropped from feed disappears on subsequent refresh`() async throws {
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+
+        let alertID = "transient-alert"
+        dataLoader.mock(data: try feed(alertIDs: [alertID])) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.hasSuffix("/alerts.pb") ?? false }
+
+        let firstOutcome = await checkForUpdates()
+        guard case .updated = firstOutcome else {
+            Issue.record("Expected first update, got \(firstOutcome)")
+            return
+        }
+        #expect(store.agencyAlerts.count == 1)
+
+        // Feed drops the alert on next check
+        dataLoader.removeMappedResponses()
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.hasSuffix("/alerts.pb") ?? false }
+
+        let secondOutcome = await checkForUpdates()
+        guard case .updated = secondOutcome else {
+            Issue.record("Expected second update, got \(secondOutcome)")
+            return
+        }
+        #expect(store.agencyAlerts.isEmpty)
+    }
+
+    @Test func `Agency alerts preserved when agency fetch fails`() async throws {
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+
+        let alertID = "cached-alert"
+        dataLoader.mock(data: try feed(alertIDs: [alertID])) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.hasSuffix("/alerts.pb") ?? false }
+
+        let firstOutcome = await checkForUpdates()
+        guard case .updated = firstOutcome else {
+            Issue.record("Expected first update, got \(firstOutcome)")
+            return
+        }
+        #expect(store.agencyAlerts.count == 1)
+        #expect(store.agencyAlerts.first?.id == alertID)
+
+        // Subsequent check: agency 1 fetch fails with network error
+        dataLoader.removeMappedResponses()
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.notConnectedToInternet)) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false })
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.hasSuffix("/alerts.pb") ?? false }
+
+        let secondOutcome = await checkForUpdates()
+        guard case .updated = secondOutcome else {
+            Issue.record("Expected second update, got \(secondOutcome)")
+            return
+        }
+        #expect(store.agencyAlerts.count == 1)
+        #expect(store.agencyAlerts.first?.id == alertID)
+    }
+
+    // MARK: - Active Period Filtering & Sorting
+
+    private func makeHighSeverityAlert(
+        id: String,
+        periods: [(start: TimeInterval, end: TimeInterval?)]
+    ) throws -> AgencyAlert {
+        var selector = TransitRealtime_EntitySelector()
+        selector.agencyID = ""
+
+        var transitAlert = TransitRealtime_Alert()
+        transitAlert.severityLevel = .warning
+        transitAlert.informedEntity = [selector]
+        transitAlert.activePeriod = periods.map { entry in
+            var range = TransitRealtime_TimeRange()
+            range.start = UInt64(entry.start)
+            if let end = entry.end {
+                range.end = UInt64(end)
+            }
+            return range
+        }
+
+        var entity = TransitRealtime_FeedEntity()
+        entity.id = id
+        entity.alert = transitAlert
+        return try AgencyAlert(feedEntity: entity, agency: nil)
+    }
+
+    @Test @MainActor
+    func `Recent high severity alerts excludes expired and future alerts`() throws {
+        let now = floor(Date().timeIntervalSince1970)
+
+        let expired = try makeHighSeverityAlert(id: "expired", periods: [(now - 7200, now - 3600)])
+        let upcoming = try makeHighSeverityAlert(id: "upcoming", periods: [(now + 3600, now + 14400)])
+        let corrupt = try makeHighSeverityAlert(id: "corrupt", periods: [(now + 3600, now - 3600)])
+        let active = try makeHighSeverityAlert(id: "active", periods: [(now - 1800, now + 3600)])
+        let openEndedZero = try makeHighSeverityAlert(id: "open-zero", periods: [(now - 1800, 0)])
+
+        store.insertAlerts([expired, upcoming, corrupt, active, openEndedZero])
+
+        #expect(Set(store.recentHighSeverityAlerts.map(\.id)) == ["active", "open-zero"])
+    }
+
+    @Test @MainActor
+    func `Recent high severity alerts includes multi period alert active now`() throws {
+        let now = floor(Date().timeIntervalSince1970)
+
+        let multiPeriod = try makeHighSeverityAlert(
+            id: "multi-period-active",
+            periods: [
+                (now - 259_200, now - 255_600), // expired 3 days ago
+                (now - 1800, now + 3600)        // active right now
+            ]
+        )
+        store.insertAlerts([multiPeriod])
+
+        #expect(store.recentHighSeverityAlerts.map(\.id) == ["multi-period-active"])
+    }
+
+    @Test @MainActor
+    func `Agency alerts sorts multi period alert by active period start date`() throws {
+        let now = floor(Date().timeIntervalSince1970)
+
+        let olderSingle = try makeHighSeverityAlert(id: "older-single", periods: [(now - 3600, now + 7200)])
+        let newerActiveMulti = try makeHighSeverityAlert(
+            id: "newer-active-multi",
+            periods: [
+                (now - 259_200, now - 255_600), // expired 3 days ago
+                (now - 600, now + 7200)         // active window started 10 min ago
+            ]
+        )
+        store.insertAlerts([olderSingle, newerActiveMulti])
+
+        #expect(store.agencyAlerts.map(\.id) == ["newer-active-multi", "older-single"])
+    }
+
+    // MARK: - Region Change Clearing & Invalidation
+
+    @MainActor
+    private final class UpdateCountingDelegate: NSObject, AgencyAlertsDelegate {
+        var updateCount = 0
+        private var updateWaiter: CheckedContinuation<Void, Never>?
+
+        func agencyAlertsUpdated() {
+            updateCount += 1
+            updateWaiter?.resume()
+            updateWaiter = nil
+        }
+
+        func waitForUpdate() async {
+            if updateCount > 0 { return }
+            await withCheckedContinuation { continuation in
+                updateWaiter = continuation
+            }
+        }
+    }
+
+    @Test @MainActor
+    func `Region change clears stored alerts and read state synchronously`() throws {
+        let now = floor(Date().timeIntervalSince1970)
+        let alert = try makeHighSeverityAlert(id: "region-a-alert", periods: [(now - 1800, now + 3600)])
+        store.insertAlerts([alert])
+        store.markAlertRead(alert)
+        store.suppressLiveAlertFetchesForTesting()
+
+        #expect(store.agencyAlerts.map(\.id) == ["region-a-alert"])
+        #expect(!store.isAlertUnread(alert))
+
+        store.regionsService(regionsService, updatedRegion: Fixtures.tampaRegion)
+
+        #expect(store.agencyAlerts.isEmpty)
+        #expect(store.recentHighSeverityAlerts.isEmpty)
+        #expect(store.isAlertUnread(alert))
+        let persistedReadIDs = userDefaults.array(forKey: AgencyAlertsStore.UserDefaultKeys.readAgencyAlertIDs) as? [String]
+        #expect(persistedReadIDs == [])
+    }
+
+    @Test @MainActor
+    func `Region change notifies delegates and clears cached HomeAlertsSectionModel when new fetch fails`() async throws {
+        let now = floor(Date().timeIntervalSince1970)
+        let alert = try makeHighSeverityAlert(id: "region-a-alert", periods: [(now - 1800, now + 3600)])
+        store.insertAlerts([alert])
+
+        let spy = UpdateCountingDelegate()
+        store.addDelegate(spy)
+
+        let homeAlerts = HomeAlertsSectionModel(alertsStore: store)
+        #expect(homeAlerts.alerts.map(\.id) == ["region-a-alert"])
+
+        let failingLoader = MockDataLoader(testName: "\(name)-failing")
+        failingLoader.mock(data: Data(), statusCode: 404) { _ in true }
+        store.apiService = makeRESTService(dataLoader: failingLoader)
+        store.obacoService = nil
+
+        let finishWaiter = UpdateFinishWaiter()
+        store.onUpdateFinishedForTesting = { gen in
+            Task { await finishWaiter.recordFinished(gen) }
+        }
+
+        store.regionsService(regionsService, updatedRegion: Fixtures.tampaRegion)
+
+        await spy.waitForUpdate()
+        _ = await finishWaiter.waitForFinish()
+
+        #expect(spy.updateCount == 1)
+        #expect(store.agencyAlerts.isEmpty)
+        #expect(homeAlerts.alerts.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Region change does not notify delegates when store was already empty`() async throws {
+        let spy = UpdateCountingDelegate()
+        store.addDelegate(spy)
+        store.suppressLiveAlertFetchesForTesting()
+
+        #expect(store.agencyAlerts.isEmpty)
+
+        store.regionsService(regionsService, updatedRegion: Fixtures.tampaRegion)
+        // Allow any async Task { @MainActor in } notification to run if one were scheduled.
+        await Task.yield()
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(spy.updateCount == 0)
+    }
+
+    @Test @MainActor
+    func `Region change invalidates cached agencies so next fetch queries the new region`() async throws {
+        let loaderA = MockDataLoader(testName: "\(name)-regionA")
+        stubAgenciesWithCoverage(dataLoader: loaderA)
+        loaderA.mock(data: try feed(alertIDs: ["region-a-alert"])) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        loaderA.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+
+        store.apiService = makeRESTService(dataLoader: loaderA)
+        store.obacoService = nil
+
+        try await store.update()
+        #expect(store.agencyAlerts.map(\.id) == ["region-a-alert"])
+        #expect(loaderA.recordedRequestURLs.contains { $0.path.contains("agencies-with-coverage") })
+
+        let loaderB = MockDataLoader(testName: "\(name)-regionB")
+        stubAgenciesWithCoverage(dataLoader: loaderB)
+        loaderB.mock(data: try feed(alertIDs: ["region-b-alert"])) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        loaderB.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+
+        let finishWaiter = UpdateFinishWaiter()
+        store.onUpdateFinishedForTesting = { gen in
+            Task { await finishWaiter.recordFinished(gen) }
+        }
+
+        store.apiService = makeRESTService(dataLoader: loaderB)
+        store.regionsService(regionsService, updatedRegion: Fixtures.tampaRegion)
+        _ = await finishWaiter.waitForFinish()
+
+        #expect(loaderB.recordedRequestURLs.contains { $0.path.contains("agencies-with-coverage") })
+        #expect(store.agencyAlerts.map(\.id) == ["region-b-alert"])
+    }
+
+    @Test @MainActor
+    func `In-flight update completing late after region change cannot repopulate alerts`() async throws {
+        let gateA = ReleaseGate()
+        let loaderA = try makeAgencyAlertsDataLoader(alertID: "stale-update-alert", gate: gateA)
+        store.apiService = makeRESTService(dataLoader: loaderA)
+        store.obacoService = nil
+
+        let finishWaiter = UpdateFinishWaiter()
+        store.onUpdateFinishedForTesting = { gen in
+            Task { await finishWaiter.recordFinished(gen) }
+        }
+
+        let inFlightUpdate = Task { try await store.update() }
+        await gateA.waitUntilBlocked()
+
+        store.suppressLiveAlertFetchesForTesting()
+        store.regionsService(regionsService, updatedRegion: Fixtures.tampaRegion)
+
+        await gateA.release()
+        _ = await finishWaiter.waitForFinish()
+        _ = try? await inFlightUpdate.value
+
+        #expect(store.agencyAlerts.isEmpty)
+
+        // Verify the stale update also did not repopulate the cached agencies list.
+        let freshLoader = MockDataLoader(testName: "\(name)-fresh")
+        stubAgenciesWithCoverage(dataLoader: freshLoader)
+        freshLoader.mock(data: try feed(alertIDs: ["fresh-alert"])) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        freshLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        store.apiService = makeRESTService(dataLoader: freshLoader)
+
+        try await store.update()
+        #expect(freshLoader.recordedRequestURLs.contains { $0.path.contains("agencies-with-coverage") })
+        #expect(store.agencyAlerts.map(\.id) == ["fresh-alert"])
+    }
+
+    @Test @MainActor
+    func `In-flight checkForUpdates completing late after region change cannot repopulate alerts`() async throws {
+        let gateA = ReleaseGate()
+        let loaderA = try makeAgencyAlertsDataLoader(alertID: "stale-check-alert", gate: gateA)
+        store.apiService = makeRESTService(dataLoader: loaderA)
+        store.obacoService = nil
+
+        let finishWaiter = UpdateFinishWaiter()
+        store.onUpdateFinishedForTesting = { gen in
+            Task { await finishWaiter.recordFinished(gen) }
+        }
+
+        store.checkForUpdates()
+        await gateA.waitUntilBlocked()
+
+        store.suppressLiveAlertFetchesForTesting()
+        store.regionsService(regionsService, updatedRegion: Fixtures.tampaRegion)
+
+        await gateA.release()
+        _ = await finishWaiter.waitForFinish()
+
+        #expect(store.agencyAlerts.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Rapid A to B to C region switches end with only region C alerts`() async throws {
+        let gateA = ReleaseGate()
+        let gateB = ReleaseGate()
+        let loaderA = try makeAgencyAlertsDataLoader(alertID: "region-a-alert", gate: gateA)
+        let loaderB = try makeAgencyAlertsDataLoader(alertID: "region-b-alert", gate: gateB)
+        let loaderC = try makeAgencyAlertsDataLoader(alertID: "region-c-alert")
+
+        store.obacoService = nil
+
+        let finishWaiter = UpdateFinishWaiter()
+        store.onUpdateFinishedForTesting = { gen in
+            Task { await finishWaiter.recordFinished(gen) }
+        }
+
+        // Start Region A fetch and pause it mid-flight.
+        store.apiService = makeRESTService(dataLoader: loaderA)
+        store.checkForUpdates()
+        await gateA.waitUntilBlocked()
+
+        // Switch to Region B and pause its fetch mid-flight.
+        store.apiService = makeRESTService(dataLoader: loaderB)
+        store.regionsService(regionsService, updatedRegion: Fixtures.tampaRegion)
+        await gateB.waitUntilBlocked()
+
+        // Switch to Region C and let it complete.
+        store.apiService = makeRESTService(dataLoader: loaderC)
+        store.regionsService(regionsService, updatedRegion: Fixtures.pugetSoundRegion)
+        _ = await finishWaiter.waitForFinish()
+
+        #expect(store.agencyAlerts.map(\.id) == ["region-c-alert"])
+
+        // Release both earlier fetches and wait for all 3 generations to finish.
+        await gateA.release()
+        await gateB.release()
+        await finishWaiter.waitForCount(3)
+
+        #expect(store.agencyAlerts.map(\.id) == ["region-c-alert"])
     }
 }

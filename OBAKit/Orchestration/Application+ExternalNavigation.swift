@@ -52,11 +52,24 @@ extension Application {
         }
 
         if let transition = top.transitionCoordinator ?? presenter.transitionCoordinator {
-            transition.animate(alongsideTransition: nil) { [weak self] _ in
+            // The transition's completion and the fallback below can both fire,
+            // so the retry runs for whichever gets there first, and only once.
+            let once = RetryOnce()
+            let retry: @MainActor () -> Void = { [weak self] in
+                guard !once.done else { return }
+                once.done = true
                 guard let self else { return }
                 if !self.withPushableTopViewController(push, afterDismissal: afterDismissal) {
                     afterDismissal?()
                 }
+            }
+            let queued = transition.animate(alongsideTransition: nil) { _ in retry() }
+            if !queued {
+                // `false` only means UIKit couldn't queue the animation block; the
+                // completion may or may not still run. In case it doesn't, try
+                // again on the next turn rather than now, while the same
+                // transition may still be attached.
+                DispatchQueue.main.async { retry() }
             }
             return true
         }
@@ -73,14 +86,25 @@ extension Application {
     }
 
     /// Pushes the stop page for `stopID` by way of `withPushableTopViewController` or via MapPanel sheet navigation.
+    ///
+    /// - Parameter transferContext: the trip the rider is transferring from, if any,
+    ///   handed to the stop page as `navigateTo(stopID:from:transferContext:)` does.
     @MainActor
     @discardableResult
-    func pushStopFromOutside(_ stopID: StopID, afterDismissal: (@MainActor () -> Void)? = nil) -> Bool {
+    func pushStopFromOutside(
+        _ stopID: StopID,
+        transferContext: TransferContext? = nil,
+        afterDismissal: (@MainActor () -> Void)? = nil
+    ) -> Bool {
         if let mapPanel = viewRouter.mapPanelRootController {
-            return mapPanel.navigate(to: .stopDetails(stopID: stopID), popToRootFirst: false, afterDismissal: afterDismissal)
+            return mapPanel.navigate(
+                to: .stopDetails(stopID: stopID, transferContext: transferContext),
+                popToRootFirst: false,
+                afterDismissal: afterDismissal
+            )
         }
         return withPushableTopViewController({ [weak self] from in
-            self?.viewRouter.navigateTo(stopID: stopID, from: from)
+            self?.viewRouter.navigateTo(stopID: stopID, from: from, transferContext: transferContext)
         }, afterDismissal: afterDismissal)
     }
 
@@ -98,4 +122,9 @@ extension Application {
         }
         return base
     }
+}
+
+/// Lets two paths share one retry and run it at most once.
+private final class RetryOnce {
+    var done = false
 }

@@ -38,12 +38,12 @@ final class BookmarkActionsTests: OBATestCase {
             fileName: "arrivals-and-departures-for-stop-1_10914.json"
         )
         let arrivalDeparture = try #require(stopArrivals.arrivalsAndDepartures.first)
-        let bookmark = Bookmark(
+        let bookmark = try #require(Bookmark(
             name: "Trip Bookmark",
             regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier,
             arrivalDeparture: arrivalDeparture,
             dateCreated: Self.seedEpoch
-        )
+        ))
         application.userDataStore.add(bookmark, to: nil)
         return bookmark
     }
@@ -428,10 +428,10 @@ final class BookmarkActionsTests: OBATestCase {
         #expect(delegate.editedCount == 0)
     }
 
-    // MARK: - Pinning & Atomic Mutations
+    // MARK: - Pinning & Rollback on Failure
 
-    /// Toggling a pin through `BookmarkActions` updates both in-memory instance and store atomically.
-    @Test @MainActor func `Toggle pin changes bookmark pinned state atomically`() throws {
+    /// Toggling a pin through `BookmarkActions` updates both the in-memory instance and the store.
+    @Test @MainActor func `Toggle pin changes bookmark pinned state in memory and in the store`() throws {
         let dataLoader = MockDataLoader(testName: name)
         let application = buildApplication(queue: queue, dataLoader: dataLoader)
         let bookmark = try makeStopBookmark(application: application)

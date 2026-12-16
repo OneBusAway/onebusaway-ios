@@ -14,5 +14,6 @@ struct CBWidgetBundle: WidgetBundle {
         OBAWidget()
         NextDepartureWidget()
         TripLiveActivity()
+        BookmarkControl()
     }
 }

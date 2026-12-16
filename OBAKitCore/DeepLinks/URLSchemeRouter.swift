@@ -170,10 +170,14 @@ public class URLSchemeRouter: NSObject {
     /// - Parameter url: An URL created from calling `URLSchemeRouter.encode()`
     private func decodeViewStop(from components: URLComponents) -> URLType? {
         guard
-            let stopID = components.queryItem(named: "stopID")?.value
+            let rawStopID = components.queryItem(named: "stopID")?.value
                 ?? components.queryItem(named: "stop_id")?.value
                 ?? components.queryItem(named: "id")?.value
         else {
+            return nil
+        }
+        let stopID = rawStopID.strip()
+        guard !stopID.isEmpty else {
             return nil
         }
         let regionIDString = components.queryItem(named: "regionID")?.value
@@ -183,7 +187,7 @@ public class URLSchemeRouter: NSObject {
         let isStopHost = components.host == "stop"
         let regionID: Int?
         if let regionIDString {
-            guard let parsed = Int(regionIDString) else { return nil }
+            guard let parsed = Int(regionIDString.strip()) else { return nil }
             regionID = parsed
         } else if isStopHost {
             regionID = nil
@@ -201,9 +205,13 @@ public class URLSchemeRouter: NSObject {
     /// `umami-id` are optional, and invalid optional values degrade to `nil`.
     private func decodeAddRegion(from components: URLComponents) -> URLType? {
         guard
-            let name = components.queryItem(named: "name")?.value,
+            let rawName = components.queryItem(named: "name")?.value,
             let obaUrlString = components.queryItem(named: "oba-url")?.value,
             let obaURL = validateAndCreateURL(from: obaUrlString) else {
+            return .addRegion(nil)
+        }
+        let name = rawName.strip()
+        guard !name.isEmpty else {
             return .addRegion(nil)
         }
 

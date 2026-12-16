@@ -10,6 +10,7 @@
 import Foundation
 import Testing
 import CoreLocation
+import GRDB
 @testable import OBAKitCore
 
 // swiftlint:disable force_try
@@ -469,8 +470,8 @@ final class StopCacheRepositoryTests {
         return try! JSONDecoder().decode(Route.self, from: data)
     }
 
-    private func makeStop(id: String, name: String? = nil, routes: [Route]) -> Stop {
-        let stop = makeStop(id: id, code: id, name: name ?? "Stop \(id)", routeIDs: routes.map(\.id))
+    private func makeStop(id: String, code: String? = nil, name: String? = nil, routes: [Route]) -> Stop {
+        let stop = makeStop(id: id, code: code ?? id, name: name ?? "Stop \(id)", routeIDs: routes.map(\.id))
         stop.routes = routes
         return stop
     }
@@ -964,6 +965,400 @@ final class StopCacheRepositoryTests {
         // 1 second past expirationInterval is expired
         let expiredDate = now.addingTimeInterval(-(StopCacheFreshnessPolicy.expirationInterval + 1.0))
         #expect(StopCacheFreshnessPolicy.classify(lastSuccessfulSyncAt: expiredDate, now: now) == .expired)
+    }
+
+    // MARK: - Bounds and Zero Limit Edge Cases
+
+    @Test func `Stops in region with zero limit returns empty array`() {
+        let stop = makeStop(id: "stop_zero_limit", lat: 47.6062, lon: -122.3321)
+        repository.saveStops([stop], regionId: 1)
+
+        let populatedResults = repository.stopsInRegion(
+            minLat: 47.0,
+            maxLat: 48.0,
+            minLon: -123.0,
+            maxLon: -122.0,
+            regionId: 1
+        )
+        #expect(populatedResults.map(\.id) == ["stop_zero_limit"])
+
+        let zeroLimitResults = repository.stopsInRegion(
+            minLat: 47.0,
+            maxLat: 48.0,
+            minLon: -123.0,
+            maxLon: -122.0,
+            regionId: 1,
+            limit: 0
+        )
+        #expect(zeroLimitResults.isEmpty)
+    }
+
+    @Test func `Stops in region with inverted bounds returns empty array`() {
+        let stop = makeStop(id: "stop_inverted", lat: 47.6062, lon: -122.3321)
+        repository.saveStops([stop], regionId: 1)
+
+        let populatedResults = repository.stopsInRegion(
+            minLat: 47.0,
+            maxLat: 48.0,
+            minLon: -123.0,
+            maxLon: -122.0,
+            regionId: 1
+        )
+        #expect(populatedResults.map(\.id) == ["stop_inverted"])
+
+        // minLat > maxLat
+        let invertedResults = repository.stopsInRegion(
+            minLat: 48.0,
+            maxLat: 47.0,
+            minLon: -123.0,
+            maxLon: -122.0,
+            regionId: 1
+        )
+        #expect(invertedResults.isEmpty)
+    }
+
+    // MARK: - Direct Primary-Key Stop Lookup
+
+    @Test func `Direct stop lookup by primary key returns cached stop from main table`() {
+        let stop = makeStop(
+            id: "1_75403",
+            code: "75403",
+            name: "E Pine St & 15th Ave",
+            lat: 47.6153,
+            lon: -122.3148,
+            direction: "W",
+            routeIDs: ["1_10", "1_49"]
+        )
+        repository.saveStops([stop], regionId: 1)
+
+        let cached = repository.stop(stopID: "1_75403", regionId: 1)
+        #expect(cached != nil)
+        #expect(cached?.id == "1_75403")
+        #expect(cached?.code == "75403")
+        #expect(cached?.name == "E Pine St & 15th Ave")
+        expectClose(cached!.location.coordinate.latitude, 47.6153, within: 0.0001)
+        expectClose(cached!.location.coordinate.longitude, -122.3148, within: 0.0001)
+        #expect(cached?.direction == .w)
+        #expect(cached?.locationType == .stop)
+        #expect(cached?.routeIDs == ["1_10", "1_49"])
+        #expect(cached?.regionIdentifier == 1)
+
+        // Querying different region returns nil
+        #expect(repository.stop(stopID: "1_75403", regionId: 999) == nil)
+    }
+
+    @Test func `Direct stop lookup by primary key returns cached stop from staged table`() throws {
+        let syncDate = Date(timeIntervalSince1970: 2_000)
+        let syncID = "sync_staged_lookup"
+        let stagedStop = makeStop(id: "staged_1", code: "S1", name: "Staged Stop 1", lat: 47.61, lon: -122.33)
+        try repository.stageSyncedStops([stagedStop], regionId: 1, syncID: syncID, syncedAt: syncDate)
+
+        // Before publishing, staged stop is invisible
+        #expect(repository.stop(stopID: "staged_1", regionId: 1) == nil)
+
+        // After publishing, staged stop resolves cleanly
+        let syncState = RegionStopSyncState(
+            regionId: 1,
+            outcome: .complete,
+            lastAttemptAt: syncDate,
+            lastSuccessAt: syncDate,
+            etag: nil,
+            appVersion: "26.5",
+            publishedSyncID: syncID
+        )
+        try repository.saveSyncState(syncState)
+
+        let resolved = repository.stop(stopID: "staged_1", regionId: 1)
+        #expect(resolved?.id == "staged_1")
+        #expect(resolved?.code == "S1")
+        #expect(resolved?.name == "Staged Stop 1")
+        #expect(resolved?.regionIdentifier == 1)
+    }
+
+    @Test func `Direct stop lookup resolves precedence between main and staged tables`() throws {
+        let oldDate = Date(timeIntervalSince1970: 1_000)
+        let syncDate = Date(timeIntervalSince1970: 2_000)
+        let newDate = Date(timeIntervalSince1970: 3_000)
+        let syncID = "sync_precedence"
+
+        let stagedStop = makeStop(id: "stop_conflict", name: "Staged Stop Name")
+        try repository.stageSyncedStops([stagedStop], regionId: 1, syncID: syncID, syncedAt: syncDate)
+        let syncState = RegionStopSyncState(
+            regionId: 1,
+            outcome: .complete,
+            lastAttemptAt: syncDate,
+            lastSuccessAt: syncDate,
+            etag: nil,
+            appVersion: "26.5",
+            publishedSyncID: syncID
+        )
+        try repository.saveSyncState(syncState)
+
+        // 1. Staged stop is newer than older main stop -> staged wins
+        let olderMain = makeStop(id: "stop_conflict", name: "Older Main Name")
+        try repository.writeSyncedStops([olderMain], regionId: 1, syncedAt: oldDate)
+        #expect(repository.stop(stopID: "stop_conflict", regionId: 1)?.name == "Staged Stop Name")
+
+        // 2. Main stop is newer than staged stop -> main wins
+        let newerMain = makeStop(id: "stop_conflict", name: "Newer Main Name")
+        try repository.writeSyncedStops([newerMain], regionId: 1, syncedAt: newDate)
+        #expect(repository.stop(stopID: "stop_conflict", regionId: 1)?.name == "Newer Main Name")
+    }
+
+    @Test func `Direct stop lookup hydrates routes from main and staged route tables`() throws {
+        let routeMain = makeRoute(id: "route_main", shortName: "M1")
+        let stopMain = makeStop(id: "stop_with_routes", routes: [routeMain])
+        repository.saveStops([stopMain], regionId: 1)
+
+        let loadedMain = repository.stop(stopID: "stop_with_routes", regionId: 1)
+        #expect(loadedMain?.routes?.count == 1)
+        #expect(loadedMain?.routes?.first?.id == "route_main")
+        #expect(loadedMain?.routes?.first?.shortName == "M1")
+
+        // Staged routes hydration
+        let syncDate = Date(timeIntervalSince1970: 2_000)
+        let syncID = "sync_routes"
+        let routeStaged = makeRoute(id: "route_staged", shortName: "S1")
+        let stopStaged = makeStop(id: "stop_staged_routes", routes: [routeStaged])
+        try repository.stageSyncedStops([stopStaged], regionId: 1, syncID: syncID, syncedAt: syncDate)
+        try repository.saveSyncState(RegionStopSyncState(
+            regionId: 1,
+            outcome: .complete,
+            lastAttemptAt: syncDate,
+            lastSuccessAt: syncDate,
+            etag: nil,
+            appVersion: "26.5",
+            publishedSyncID: syncID
+        ))
+
+        let loadedStaged = repository.stop(stopID: "stop_staged_routes", regionId: 1)
+        #expect(loadedStaged?.routes?.count == 1)
+        #expect(loadedStaged?.routes?.first?.id == "route_staged")
+        #expect(loadedStaged?.routes?.first?.shortName == "S1")
+    }
+
+    @Test func `Missing stop returns nil`() {
+        let otherStops = (1...10).map { makeStop(id: "stop_\($0)") }
+        repository.saveStops(otherStops, regionId: 1)
+
+        let missing = repository.stop(stopID: "non_existent_stop", regionId: 1)
+        #expect(missing == nil)
+    }
+
+    @Test func `Batch stop lookup returns matching stops in requested order`() {
+        let stops = [
+            makeStop(id: "stop_1", name: "Stop One"),
+            makeStop(id: "stop_2", name: "Stop Two"),
+            makeStop(id: "stop_3", name: "Stop Three"),
+            makeStop(id: "stop_4", name: "Stop Four")
+        ]
+        repository.saveStops(stops, regionId: 1)
+
+        let requestedIDs = ["stop_3", "stop_1", "stop_missing", "stop_3", "stop_4"]
+        let results = repository.stops(stopIDs: requestedIDs, regionId: 1)
+
+        // Preserves requested order, omits missing, deduplicates duplicate requests
+        #expect(results.map(\.id) == ["stop_3", "stop_1", "stop_4"])
+        #expect(results.map(\.name) == ["Stop Three", "Stop One", "Stop Four"])
+    }
+
+    /// One ID takes the single-stop lookup and more than one the batch query,
+    /// so this checks both, and asks each region for the other's stop as well.
+    @Test func `Batch stop lookup isolates by regionId`() {
+        let stopRegion1 = makeStop(id: "stop_common", name: "Region 1 Stop")
+        let stopRegion2 = makeStop(id: "stop_common", name: "Region 2 Stop")
+        repository.saveStops([stopRegion1, makeStop(id: "stop_region1", name: "Region 1 Only")], regionId: 1)
+        repository.saveStops([stopRegion2, makeStop(id: "stop_region2", name: "Region 2 Only")], regionId: 2)
+
+        let region1Results = repository.stops(stopIDs: ["stop_common"], regionId: 1)
+        #expect(region1Results.count == 1)
+        #expect(region1Results.first?.name == "Region 1 Stop")
+        #expect(region1Results.first?.regionIdentifier == 1)
+
+        let region2Results = repository.stops(stopIDs: ["stop_common"], regionId: 2)
+        #expect(region2Results.count == 1)
+        #expect(region2Results.first?.name == "Region 2 Stop")
+        #expect(region2Results.first?.regionIdentifier == 2)
+
+        let requestedIDs = ["stop_common", "stop_region1", "stop_region2"]
+
+        let region1Batch = repository.stops(stopIDs: requestedIDs, regionId: 1)
+        #expect(region1Batch.map(\.id) == ["stop_common", "stop_region1"])
+        #expect(region1Batch.map(\.name) == ["Region 1 Stop", "Region 1 Only"])
+        #expect(region1Batch.map(\.regionIdentifier) == [1, 1])
+
+        let region2Batch = repository.stops(stopIDs: requestedIDs, regionId: 2)
+        #expect(region2Batch.map(\.id) == ["stop_common", "stop_region2"])
+        #expect(region2Batch.map(\.name) == ["Region 2 Stop", "Region 2 Only"])
+        #expect(region2Batch.map(\.regionIdentifier) == [2, 2])
+    }
+
+    @Test func `Batch stop lookup merges main and staged snapshots across multiple stops`() throws {
+        let oldDate = Date(timeIntervalSince1970: 1_000)
+        let syncDate = Date(timeIntervalSince1970: 2_000)
+        let newDate = Date(timeIntervalSince1970: 3_000)
+        let syncID = "sync_batch"
+
+        // Stop A: in main only
+        let stopA = makeStop(id: "stop_a", name: "Main Only A")
+        // Stop B: in staged only
+        let stopB = makeStop(id: "stop_b", name: "Staged Only B")
+        // Stop C: in both, staged newer
+        let stopCOld = makeStop(id: "stop_c", name: "Old Main C")
+        let stopCNew = makeStop(id: "stop_c", name: "New Staged C")
+        // Stop D: in both, main newer
+        let stopDOld = makeStop(id: "stop_d", name: "Old Staged D")
+        let stopDNew = makeStop(id: "stop_d", name: "New Main D")
+
+        try repository.writeSyncedStops([stopA, stopCOld], regionId: 1, syncedAt: oldDate)
+        try repository.stageSyncedStops([stopB, stopCNew, stopDOld], regionId: 1, syncID: syncID, syncedAt: syncDate)
+        try repository.writeSyncedStops([stopDNew], regionId: 1, syncedAt: newDate)
+        try repository.saveSyncState(RegionStopSyncState(
+            regionId: 1,
+            outcome: .complete,
+            lastAttemptAt: syncDate,
+            lastSuccessAt: syncDate,
+            etag: nil,
+            appVersion: "26.5",
+            publishedSyncID: syncID
+        ))
+
+        let results = repository.stops(stopIDs: ["stop_a", "stop_b", "stop_c", "stop_d"], regionId: 1)
+        #expect(results.count == 4)
+        #expect(results.first(where: { $0.id == "stop_a" })?.name == "Main Only A")
+        #expect(results.first(where: { $0.id == "stop_b" })?.name == "Staged Only B")
+        #expect(results.first(where: { $0.id == "stop_c" })?.name == "New Staged C")
+        #expect(results.first(where: { $0.id == "stop_d" })?.name == "New Main D")
+    }
+
+    @Test func `Batch stop lookup with empty stopIDs returns empty array`() {
+        let results = repository.stops(stopIDs: [], regionId: 1)
+        #expect(results.isEmpty)
+    }
+
+    // MARK: - Stop Code Prefix Search
+
+    @Test func `Stop code prefix lookup matches exact and prefix codes in deterministic order`() {
+        let stops = [
+            makeStop(id: "stop_3", code: "75403", name: "E Pine St"),
+            makeStop(id: "stop_1", code: "754", name: "Exact Match"),
+            makeStop(id: "stop_2", code: "75401", name: "First Extended"),
+            makeStop(id: "stop_4", code: "75500", name: "Different Prefix"),
+            makeStop(id: "stop_alpha_upper", code: "AB10", name: "Upper Alpha"),
+            makeStop(id: "stop_alpha_lower", code: "ab02", name: "Lower Alpha")
+        ]
+        repository.saveStops(stops, regionId: 1)
+        repository.saveStops([makeStop(id: "other_region", code: "75401", name: "Other Region")], regionId: 2)
+
+        let exact = repository.stops(codePrefix: "75403", regionId: 1)
+        #expect(exact.map(\.id) == ["stop_3"])
+
+        let prefixMatches = repository.stops(codePrefix: "754", regionId: 1)
+        #expect(prefixMatches.map(\.id) == ["stop_1", "stop_2", "stop_3"])
+        #expect(prefixMatches.map(\.code) == ["754", "75401", "75403"])
+
+        let limitedMatches = repository.stops(codePrefix: "754", regionId: 1, limit: 2)
+        #expect(limitedMatches.map(\.id) == ["stop_1", "stop_2"])
+
+        let caseInsensitiveMatches = repository.stops(codePrefix: "Ab", regionId: 1)
+        #expect(caseInsensitiveMatches.map(\.id) == ["stop_alpha_lower", "stop_alpha_upper"])
+    }
+
+    @Test func `Stop code prefix lookup handles empty, whitespace, non-matching, wildcard, and zero-limit queries`() {
+        repository.saveStops([
+            makeStop(id: "stop_underscore", code: "1_23"),
+            makeStop(id: "stop_digit", code: "1023"),
+            makeStop(id: "stop_percent", code: "100%"),
+            makeStop(id: "stop_plain", code: "1000")
+        ], regionId: 1)
+
+        #expect(repository.stops(codePrefix: "", regionId: 1).isEmpty)
+        #expect(repository.stops(codePrefix: "   \n\t ", regionId: 1).isEmpty)
+        #expect(repository.stops(codePrefix: "999", regionId: 1).isEmpty)
+        #expect(repository.stops(codePrefix: "10", regionId: 1, limit: 0).isEmpty)
+        #expect(repository.stops(codePrefix: "10", regionId: 1, limit: -1).isEmpty)
+        #expect(repository.stops(codePrefix: "10", regionId: 999).isEmpty)
+
+        // SQL LIKE wildcards in the query must be escaped, not treated as wildcards
+        #expect(repository.stops(codePrefix: "1_", regionId: 1).map(\.id) == ["stop_underscore"])
+        #expect(repository.stops(codePrefix: "100%", regionId: 1).map(\.id) == ["stop_percent"])
+        #expect(repository.stops(codePrefix: "%", regionId: 1).isEmpty)
+        #expect(repository.stops(codePrefix: "_", regionId: 1).isEmpty)
+    }
+
+    @Test func `Stop code prefix lookup respects staged snapshot publication, precedence, and routes`() throws {
+        let oldDate = Date(timeIntervalSince1970: 1_000)
+        let syncDate = Date(timeIntervalSince1970: 2_000)
+        let newDate = Date(timeIntervalSince1970: 3_000)
+        let syncID = "sync_code_prefix"
+
+        let routeMain = makeRoute(id: "route_main", shortName: "M1")
+        let routeStaged = makeRoute(id: "route_staged", shortName: "S1")
+
+        // Main cache has:
+        // - stop_main_only (75401)
+        // - stop_superseded_by_staged (75402 at oldDate)
+        // - stop_reclassified_in_staged (75403 at oldDate)
+        let mainWithRoute = makeStop(id: "stop_main_only", code: "75401", name: "Main Only", routes: [routeMain])
+        try repository.writeSyncedStops([
+            mainWithRoute,
+            makeStop(id: "stop_superseded_by_staged", code: "75402", name: "Old Main"),
+            makeStop(id: "stop_reclassified_in_staged", code: "75403", name: "Old Main Code")
+        ], regionId: 1, syncedAt: oldDate)
+
+        // Stage snapshot:
+        // - stop_staged_only (75404) with routeStaged
+        // - stop_superseded_by_staged (75402, Staged Newer)
+        // - stop_reclassified_in_staged (moved to 88800 so it must NOT match 754 after publish)
+        // - stop_reclassified_in_main (75400 in staged, will be superseded by newer main moving it to 88801)
+        let stagedOnly = makeStop(id: "stop_staged_only", code: "75404", routes: [routeStaged])
+        try repository.stageSyncedStops([
+            stagedOnly,
+            makeStop(id: "stop_superseded_by_staged", code: "75402", name: "Staged Newer"),
+            makeStop(id: "stop_reclassified_in_staged", code: "88800", name: "Moved Out"),
+            makeStop(id: "stop_reclassified_in_main", code: "75400", name: "Stale Staged")
+        ], regionId: 1, syncID: syncID, syncedAt: syncDate)
+
+        // Before publishing, staged rows are invisible
+        let beforePublish = repository.stops(codePrefix: "754", regionId: 1)
+        #expect(beforePublish.map(\.id) == ["stop_main_only", "stop_superseded_by_staged", "stop_reclassified_in_staged"])
+        #expect(beforePublish.first(where: { $0.id == "stop_superseded_by_staged" })?.name == "Old Main")
+
+        // Publish snapshot and write a newer main override for stop_reclassified_in_main
+        try repository.saveSyncState(RegionStopSyncState(
+            regionId: 1,
+            outcome: .complete,
+            lastAttemptAt: syncDate,
+            lastSuccessAt: syncDate,
+            etag: nil,
+            appVersion: "26.5",
+            publishedSyncID: syncID
+        ))
+        try repository.writeSyncedStops([
+            makeStop(id: "stop_reclassified_in_main", code: "88801", name: "Main Moved Out")
+        ], regionId: 1, syncedAt: newDate)
+
+        let afterPublish = repository.stops(codePrefix: "754", regionId: 1)
+        #expect(afterPublish.map(\.id) == ["stop_main_only", "stop_superseded_by_staged", "stop_staged_only"])
+        #expect(afterPublish.first(where: { $0.id == "stop_main_only" })?.routes?.map(\.shortName) == ["M1"])
+        #expect(afterPublish.first(where: { $0.id == "stop_superseded_by_staged" })?.name == "Staged Newer")
+        #expect(afterPublish.first(where: { $0.id == "stop_staged_only" })?.routes?.map(\.shortName) == ["S1"])
+
+        // Limit must not be crowded out by superseded staged rows (stop_reclassified_in_main had code 75400)
+        let limitedAfterPublish = repository.stops(codePrefix: "754", regionId: 1, limit: 2)
+        #expect(limitedAfterPublish.map(\.id) == ["stop_main_only", "stop_superseded_by_staged"])
+    }
+
+    @Test func `Stop code prefix lookup applies default limit when omitted`() {
+        let totalStops = StopCacheRepository.defaultCodePrefixLimit + 15
+        let stops = (1...totalStops).map { index in
+            makeStop(id: String(format: "stop_%03d", index), code: String(format: "7%03d", index))
+        }
+        repository.saveStops(stops, regionId: 1)
+
+        let defaultResults = repository.stops(codePrefix: "7", regionId: 1)
+        #expect(defaultResults.count == StopCacheRepository.defaultCodePrefixLimit)
+        #expect(defaultResults.first?.code == "7001")
     }
 }
 

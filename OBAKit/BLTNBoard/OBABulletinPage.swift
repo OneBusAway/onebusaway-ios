@@ -56,7 +56,7 @@ extension BLTNItemManager {
         // suite here; if it can't be resolved (unlikely outside tests), assume
         // the default, the map panel, as the root factory would.
         let appGroupDefaults = Bundle.main.appGroup.flatMap { UserDefaults(suiteName: $0) }
-        let useMapPanelExperience = appGroupDefaults.map { FeatureFlags.isMapPanelExperienceEnabled(userDefaults: $0) } ?? true
+        let useMapPanelExperience = appGroupDefaults.map { MapPanelAvailability.isEnabled(userDefaults: $0) } ?? MapPanelAvailability.isDefault
 
         if useMapPanelExperience {
             // No usable scene means the bulletin disappears with no UI trace.

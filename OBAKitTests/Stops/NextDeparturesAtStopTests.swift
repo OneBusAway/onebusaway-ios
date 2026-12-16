@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import AppIntents
 import Foundation
 import Synchronization
 import Testing
@@ -321,8 +322,11 @@ struct NextDeparturesAtStopTests {
 
     /// Without a stop, Siri asks for one rather than the intent guessing.
     @Test func `Without a stop the intent asks for one`() async {
-        await #expect(throws: (any Error).self) {
-            _ = try await NextDeparturesAtStopIntent().perform()
+        let intent = NextDeparturesAtStopIntent()
+        let prompt = "Which stop?"
+
+        await #expect(throws: intent.$stop.needsValueError("\(prompt)")) {
+            _ = try await intent.perform()
         }
     }
 }

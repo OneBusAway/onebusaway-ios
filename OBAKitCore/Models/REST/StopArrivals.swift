@@ -9,7 +9,9 @@
 
 import Foundation
 
-public class StopArrivals: NSObject, Identifiable, Decodable, HasReferences {
+// @unchecked Sendable per the HasReferences concurrency contract (see References.swift):
+// mutation is confined to decode + loadReferences, before the instance is shared.
+public final class StopArrivals: NSObject, Identifiable, Decodable, HasReferences, @unchecked Sendable {
     public var id: String {
         return self.stopID
     }
@@ -51,7 +53,7 @@ public class StopArrivals: NSObject, Identifiable, Decodable, HasReferences {
     let stopID: StopID
 
     /// The stop to which this object refers.
-    public private(set) var stop: Stop!
+    public private(set) var stop: Stop?
 
     public private(set) var regionIdentifier: Int?
 
@@ -68,11 +70,12 @@ public class StopArrivals: NSObject, Identifiable, Decodable, HasReferences {
         // Some real-time feeds briefly assign two vehicles to one trip, which makes the
         // server emit two entries for a single trip visit. Collapse those at ingestion so
         // every consumer sees one entry per visit (see `filteringDuplicateVehicleReports`).
-        // Also drop epoch-sentinel times that would sort to the top as millions of minutes
-        // early (see `filteringImplausibleDates`).
+        // Drop epoch-sentinel times, which would sort to the top as millions of minutes
+        // early (see `filteringImplausibleDates`), first: the collapse keeps the most
+        // recently updated report, and that must not be a sentinel whose real twin goes.
         arrivalsAndDepartures = try container.decode([ArrivalDeparture].self, forKey: .arrivalsAndDepartures)
-            .filteringDuplicateVehicleReports()
             .filteringImplausibleDates()
+            .filteringDuplicateVehicleReports()
         nearbyStopIDs = try container.decode([StopID].self, forKey: .nearbyStopIDs)
         situationIDs = try container.decode([String].self, forKey: .situationIDs)
         stopID = try container.decode(StopID.self, forKey: .stopID)
@@ -81,7 +84,10 @@ public class StopArrivals: NSObject, Identifiable, Decodable, HasReferences {
     public func loadReferences(_ references: References, regionIdentifier: Int?) {
         nearbyStops = references.stopsWithIDs(nearbyStopIDs)
         _serviceAlerts = references.serviceAlertsWithIDs(situationIDs)
-        stop = references.stopWithID(stopID)!
+        // `stop` is an optional, so an API payload whose
+        // references omit it must leave it nil rather than trap here. Consumers
+        // coalesce it.
+        stop = references.stopWithID(stopID)
         arrivalsAndDepartures.loadReferences(references, regionIdentifier: regionIdentifier)
         self.regionIdentifier = regionIdentifier
     }

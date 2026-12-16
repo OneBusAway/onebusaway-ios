@@ -58,6 +58,13 @@ struct GTFSTimeOfDayExtendedTests {
         #expect(GTFSTimeOfDay("-1:00:00") == nil) // Negative hour
     }
 
+    @Test func `init returns nil instead of trapping when hours overflow Int`() {
+        // 3e15 hours parses as an Int, but multiplying by 3600 overflows Int64
+        // (and far sooner on 32-bit Int targets). This must be a nil, not a trap.
+        #expect(GTFSTimeOfDay("3000000000000000:00:00") == nil)
+        #expect(GTFSTimeOfDay("3000000000000000:59:59") == nil)
+    }
+
     @Test func `init returns nil for malformed string components`() {
         #expect(GTFSTimeOfDay("") == nil)
         #expect(GTFSTimeOfDay("12:00") == nil) // Only 2 parts
@@ -106,6 +113,13 @@ struct GTFSTimeOfDayExtendedTests {
 
     @Test func `GTFSTimeOfDay decoding throws when string is invalid`() {
         let json = Data("\"invalid_time\"".utf8)
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(GTFSTimeOfDay.self, from: json)
+        }
+    }
+
+    @Test func `GTFSTimeOfDay decoding throws instead of trapping on overflowing hours`() {
+        let json = Data("\"3000000000000000:00:00\"".utf8)
         #expect(throws: DecodingError.self) {
             try JSONDecoder().decode(GTFSTimeOfDay.self, from: json)
         }

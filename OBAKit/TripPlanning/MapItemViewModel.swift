@@ -10,7 +10,6 @@
 import Foundation
 import MapKit
 import Contacts
-import SafariServices
 import OBAKitCore
 
 /// The exact-coordinate probe the address check runs (`OnDemandProbeController.probeExact`).
@@ -93,7 +92,7 @@ public struct MapItemActions {
         MapItemActions(
             openWebsite: { [weak presenter] url in
                 guard let presenter else { return }
-                application.viewRouter.present(SFSafariViewController(url: url), from: presenter)
+                application.viewRouter.openURL(url, from: presenter)
             },
             showNearbyStops: { [weak presenter] coordinate in
                 guard let presenter else { return }
@@ -309,10 +308,15 @@ public class MapItemViewModel {
         application.open(url, options: [:], completionHandler: nil)
     }
 
-    /// Opens the location's website through the injected action.
+    /// Opens the location's website through the injected action for `http`/`https`
+    /// URLs, or falls back to `application.open(_:)` for non-blocked external schemes.
     func openURL() {
         guard let url else { return }
-        actions.openWebsite(url)
+        if url.isHTTPOrHTTPS {
+            actions.openWebsite(url)
+        } else if !url.isBlockedExternalURL {
+            application.open(url, options: [:], completionHandler: nil)
+        }
     }
 
     /// Shows nearby stops through the injected action.

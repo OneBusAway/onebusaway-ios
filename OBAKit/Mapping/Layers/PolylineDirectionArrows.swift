@@ -47,7 +47,8 @@ nonisolated enum PolylineDirectionArrows {
     }
 
     /// Places arrows along `coordinates` every `spacing` meters, beginning one
-    /// full spacing from the first vertex.
+    /// full spacing from the first vertex. Past `maximumPlacementCount`, the
+    /// arrows are spaced further apart so they still reach the end.
     static func placements(
         along coordinates: [CLLocationCoordinate2D],
         spacing: CLLocationDistance = 500
@@ -76,9 +77,19 @@ nonisolated enum PolylineDirectionArrows {
         let finalPlacementDistance = totalDistance - spacing / 2
         guard finalPlacementDistance >= spacing else { return [] }
 
+        // A line with room for more than the cap gets the cap, spread over its
+        // whole length with the same half step left at the end, rather than
+        // stopping partway and leaving the rest bare (#445).
+        // Compared as a Double: a tiny spacing would overflow `Int`.
+        let fittingCount = (finalPlacementDistance / spacing).rounded(.down)
+        let count = Int(min(fittingCount, Double(maximumPlacementCount)))
+        let step = fittingCount > Double(maximumPlacementCount)
+            ? totalDistance / (Double(maximumPlacementCount) + 0.5)
+            : spacing
+
         var placements: [PolylineArrowPlacement] = []
-        var distance = spacing
-        while distance <= finalPlacementDistance, placements.count < maximumPlacementCount {
+        for index in 1...count {
+            let distance = step * Double(index)
             guard let point = mapPoint(at: distance, in: segments) else { break }
 
             // A short sample on each side follows the local tangent through a
@@ -89,7 +100,6 @@ nonisolated enum PolylineDirectionArrows {
                 coordinate: point.coordinate,
                 headingDegrees: heading(from: previous, to: next)
             ))
-            distance += spacing
         }
 
         return placements

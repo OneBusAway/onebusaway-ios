@@ -17,8 +17,7 @@ extension MapViewController {
     /// viewer, as the tab bar does.
     ///
     /// The interaction has no delegate: the default lift action sends the button
-    /// its `touchUpInside`, and `MapViewController`'s delegate method is written
-    /// for the status pill alone.
+    /// its `touchUpInside`.
     func configureLargeContentViewer(on toolbar: UIView, buttons: [UIButton]) {
         for button in buttons {
             button.showsLargeContentViewer = true

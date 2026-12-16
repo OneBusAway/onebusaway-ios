@@ -72,6 +72,67 @@ final class RESTAPIURLBuilderTests {
         #expect(urlComponents?.queryItems?.contains(URLQueryItem(name: "key", value: "TEST")) == true)
     }
 
+    @Test func `testScheduleDateFormatter pins en_US_POSIX locale and Gregorian calendar`() throws {
+        let gmt = try #require(TimeZone(secondsFromGMT: 0))
+        let formatter = RESTAPIURLBuilder.scheduleDateFormatter(timeZone: gmt)
+
+        #expect(formatter.locale.identifier == "en_US_POSIX")
+        #expect(formatter.calendar.identifier == .gregorian)
+        #expect(formatter.timeZone == gmt)
+        #expect(formatter.dateFormat == "yyyy-MM-dd")
+    }
+
+    @Test func `testGetScheduleFormatsGregorianYearAcrossNonGregorianCalendars`() throws {
+        let gmt = try #require(TimeZone(secondsFromGMT: 0))
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = gmt
+        let date = try #require(gregorian.date(from: DateComponents(year: 2026, month: 11, day: 26, hour: 12)))
+
+        // Confirm an unpinned formatter produces non-Gregorian era years under Thai Buddhist
+        // and Japanese calendars (2569 and 0008 for 2026), while the URL builder outputs 2026-11-26.
+        let unpinnedBuddhist = DateFormatter()
+        unpinnedBuddhist.locale = Locale(identifier: "th_TH")
+        unpinnedBuddhist.calendar = Calendar(identifier: .buddhist)
+        unpinnedBuddhist.timeZone = gmt
+        unpinnedBuddhist.dateFormat = "yyyy-MM-dd"
+        #expect(unpinnedBuddhist.string(from: date) == "2569-11-26")
+
+        let unpinnedJapanese = DateFormatter()
+        unpinnedJapanese.locale = Locale(identifier: "ja_JP@calendar=japanese")
+        unpinnedJapanese.calendar = Calendar(identifier: .japanese)
+        unpinnedJapanese.timeZone = gmt
+        unpinnedJapanese.dateFormat = "yyyy-MM-dd"
+        #expect(unpinnedJapanese.string(from: date) == "0008-11-26")
+
+        let routeURL = builder.getScheduleForRoute(id: "1_100", date: date, timeZone: gmt)
+        let stopURL = builder.getScheduleForStop(id: "1_10020", date: date, timeZone: gmt)
+        #expect(queryValue(routeURL, "date") == "2026-11-26")
+        #expect(queryValue(stopURL, "date") == "2026-11-26")
+    }
+
+    @Test func `testGetScheduleRespectsTimeZoneNearMidnight`() throws {
+        let gmt = try #require(TimeZone(secondsFromGMT: 0))
+        let losAngeles = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let tokyo = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        let auckland = try #require(TimeZone(identifier: "Pacific/Auckland"))
+
+        var utcCal = Calendar(identifier: .gregorian)
+        utcCal.timeZone = gmt
+
+        // 2026-11-26 04:00 UTC → 2026-11-25 20:00 PST (previous day) vs 2026-11-26 13:00 JST.
+        let westMidnightInstant = try #require(utcCal.date(from: DateComponents(year: 2026, month: 11, day: 26, hour: 4)))
+        #expect(queryValue(builder.getScheduleForRoute(id: "1_100", date: westMidnightInstant, timeZone: losAngeles), "date") == "2026-11-25")
+        #expect(queryValue(builder.getScheduleForStop(id: "1_10020", date: westMidnightInstant, timeZone: losAngeles), "date") == "2026-11-25")
+        #expect(queryValue(builder.getScheduleForRoute(id: "1_100", date: westMidnightInstant, timeZone: tokyo), "date") == "2026-11-26")
+        #expect(queryValue(builder.getScheduleForStop(id: "1_10020", date: westMidnightInstant, timeZone: tokyo), "date") == "2026-11-26")
+
+        // 2026-11-26 16:00 UTC → 2026-11-26 08:00 PST vs 2026-11-27 05:00 NZDT (next day).
+        let eastMidnightInstant = try #require(utcCal.date(from: DateComponents(year: 2026, month: 11, day: 26, hour: 16)))
+        #expect(queryValue(builder.getScheduleForRoute(id: "1_100", date: eastMidnightInstant, timeZone: losAngeles), "date") == "2026-11-26")
+        #expect(queryValue(builder.getScheduleForRoute(id: "1_100", date: eastMidnightInstant, timeZone: auckland), "date") == "2026-11-27")
+        #expect(queryValue(builder.getScheduleForStop(id: "1_10020", date: eastMidnightInstant, timeZone: auckland), "date") == "2026-11-27")
+    }
+
     @Test func testGetRESTRegionalAlerts() {
         let url = builder.getRESTRegionalAlerts(agencyID: "1")
         #expect(url.absoluteString == "https://api.pugetsound.onebusaway.org/api/gtfs_realtime/alerts-for-agency/1.pb?key=TEST")
@@ -461,5 +522,70 @@ final class RESTAPIURLBuilderTests {
         #expect(queryValue(url, "userLat") == nil)
         #expect(queryValue(url, "userLon") == nil)
         #expect(queryValue(url, "userLocationAccuracy") == nil)
+    }
+
+    // MARK: - URLComponents & Value Semantics Tests
+
+    @Test func testBuilderIsSendableStructWithValueSemantics() async {
+        let copy = builder!
+        let task = Task.detached { () -> URL in
+            return copy.getCurrentTime()
+        }
+        let url = await task.value
+        #expect(url.path == "/api/where/current-time.json")
+    }
+
+    @Test func testReservedCharactersInIDDoNotTrap() {
+        let specialID = "stop/variant:1[north]#east?query=yes"
+        let url = builder.getStop(stopID: specialID)
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        #expect(components != nil)
+        #expect(url.absoluteString.contains("stop%2Fvariant:1%5Bnorth%5D"))
+    }
+
+    @Test func testQueryItemEscapingSpecialCharacters() {
+        let url = builder.generateURL(path: "/api/where/test.json", params: [
+            "comment": "hello & goodbye = test / 123",
+            "name": "Line [A]"
+        ])
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        #expect(components != nil)
+        #expect(queryValue(url, "comment") == "hello & goodbye = test / 123")
+        #expect(queryValue(url, "name") == "Line [A]")
+        #expect(url.absoluteString.contains("comment=hello%20%26%20goodbye%20%3D%20test%20/%20123"))
+        #expect(url.absoluteString.contains("name=Line%20%5BA%5D"))
+    }
+
+    @Test func testMalformedPathProtectionDoesNotTrap() {
+        let malformedPath = "api/where/unencoded path with spaces & [brackets].json"
+        let url = builder.generateURL(path: malformedPath)
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        #expect(components != nil)
+        #expect(url.path.contains("unencoded path with spaces"))
+        #expect(components?.percentEncodedPath.contains("%20") == true)
+    }
+
+    @Test func testStrayPercentInStopIDDoesNotTrap() {
+        let url = builder.getStopProblem(stopID: "1_50%zz", code: .other, comment: nil, location: nil)
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        #expect(components != nil)
+        #expect(url.absoluteString.contains("/api/where/report-problem-with-stop/1_50%25zz.json"))
+    }
+
+    @Test func testStrayPercentInPathDoesNotTrap() {
+        let url = builder.generateURL(path: "/api/where/report-problem-with-stop/1_50%zz.json")
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        #expect(components != nil)
+        #expect(url.absoluteString.contains("/api/where/report-problem-with-stop/1_50%25zz.json"))
+    }
+
+    @Test func testPercentFollowedByCombiningMarkDoesNotTrap() {
+        // "%" followed by a combining mark (U+0301) is a single Swift Character,
+        // so a Character-based scan misses the bare "%" and the URL traps.
+        // The sanitizer must scan Unicode scalars instead.
+        let url = builder.generateURL(path: "/x/a%\u{301}b")
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        #expect(components != nil)
+        #expect(url.absoluteString.contains("/x/a%25%CC%81b"))
     }
 }

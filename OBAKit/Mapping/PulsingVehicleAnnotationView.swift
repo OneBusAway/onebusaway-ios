@@ -80,7 +80,7 @@ class PulsingVehicleAnnotationView: PulsingAnnotationView {
     /// are refreshed without re-creating the annotation.
     func applyTripStatus(_ tripStatus: TripStatus) {
         updateHeading(tripStatus: tripStatus)
-        routeType = tripStatus.activeTrip.route.routeType
+        routeType = tripStatus.activeTrip?.route?.routeType ?? .unknown
         isRealTime = tripStatus.isRealTime
     }
 

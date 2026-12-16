@@ -103,7 +103,7 @@ struct BookmarksListView: View {
             baseList
                 // The same chrome the Nearby and Recent index sheets wear, so
                 // all three read as one family. Pairs with
-                // `searchSheetBackground()` on the enclosing sheet.
+                // `SheetBackground.grouped` on the enclosing sheet.
                 .searchListChrome()
                 // Grouped styles uppercase section headers by default, which
                 // would shout the user's own group names back at them.
@@ -178,7 +178,9 @@ struct BookmarksListView: View {
         .accessibilityAction {
             navigation.selectBookmark(row.bookmark)
         }
-        .swipeActions(edge: .trailing) {
+        // No full swipe: deleting a bookmark can't be undone, so a stray
+        // swipe while scrolling shouldn't be enough to lose one.
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(Strings.delete, role: .destructive) {
                 navigation.deleteBookmark(row.bookmark)
             }

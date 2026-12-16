@@ -51,6 +51,11 @@ targets:
   App:
     type: application
     platform: iOS
+    sources:
+      # Also compiled into OBAWidget: a Control Center control can only open the
+      # app with an intent that both define.
+      - path: ../../OBAWidget/Controls/OpenBookmarkControlIntent.swift
+        group: Shared
     dependencies:
       - package: OBAKit
         product: OBAKitCore
@@ -90,6 +95,8 @@ targets:
         NSLocationTemporaryUsageDescriptionDictionary:
           MapStatusView: See where you are in relation to transit, and help you navigate more easily.
         UILaunchStoryboardName: LaunchScreen
+        UIBackgroundModes:
+          - processing
         UIRequiredDeviceCapabilities:
           - armv7
         UISupportedInterfaceOrientations:

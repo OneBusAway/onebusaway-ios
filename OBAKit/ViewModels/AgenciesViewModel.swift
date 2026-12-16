@@ -42,7 +42,9 @@ final class AgenciesViewModel: ObservableObject {
         }
 
         let list = try await apiService.getAgenciesWithCoverage().list
-        let sorted = list.sorted { $0.agency.name < $1.agency.name }
+        // `agency` is an IUO that stays nil when the payload's references
+        // omit the agency; fall back to the ID so sorting never traps.
+        let sorted = list.sorted { ($0.agency?.name ?? $0.agencyID) < ($1.agency?.name ?? $1.agencyID) }
         agencies = sorted
         return sorted
     }

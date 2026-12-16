@@ -324,4 +324,32 @@ final class SurveyOrchestratorTests: OBATestCase {
         #expect(reminder >= before.addingTimeInterval(3 * 86400 - 60))
         #expect(reminder <= after.addingTimeInterval(3 * 86400 + 60))
     }
+
+    /// A provider-resolving orchestrator reads the *current* `SurveyService`
+    /// on each call; it isn't pinned to the instance captured at construction.
+    ///
+    /// Regression: `MapViewModel`/`StopViewModel` captured `surveyService` by
+    /// value; `CoreApplication.refreshServices()` replaces `surveyService`
+    /// (region refresh/change), leaving long-lived view models on a stale
+    /// instance. `surveyServiceProvider` re-resolves each use.
+    @Test @MainActor
+    func `Survey service provider re-resolves current instance on each use`() async {
+        let first = SurveyService(apiService: nil, userDataStore: dataStore)
+        let second = SurveyService(apiService: nil, userDataStore: dataStore)
+
+        // `apiService == nil` makes `fetchSurveys` record
+        // `APIError.surveyServiceNotConfigured` on `first` only.
+        await first.fetchSurveys()
+
+        var current = first
+        let orchestrator = SurveyOrchestrator(
+            surveyServiceProvider: { current },
+            promptCoordinator: PromptCoordinator(userDefaults: userDefaults)
+        )
+
+        #expect(orchestrator.lastError != nil, "reads `first`, which has a lastError")
+
+        current = second
+        #expect(orchestrator.lastError == nil, "re-reads `second`, not a pinned `first`")
+    }
 }

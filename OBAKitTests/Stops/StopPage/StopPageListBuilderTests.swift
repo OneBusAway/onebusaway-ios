@@ -5,14 +5,15 @@ import OBAKitCore
 private struct StubDeparture: DepartureListEntry {
     let id: String
     let routeID: RouteID
+    var tripHeadsign: String?
     let arrivalDepartureMinutes: Int
     var temporalState: TemporalState {
         arrivalDepartureMinutes < 0 ? .past : (arrivalDepartureMinutes == 0 ? .present : .future)
     }
 }
 
-private func dep(_ id: String, route: String, mins: Int) -> StubDeparture {
-    StubDeparture(id: id, routeID: route, arrivalDepartureMinutes: mins)
+private func dep(_ id: String, route: String, headsign: String? = nil, mins: Int) -> StubDeparture {
+    StubDeparture(id: id, routeID: route, tripHeadsign: headsign, arrivalDepartureMinutes: mins)
 }
 
 @MainActor
@@ -84,5 +85,31 @@ final class StopPageListBuilderTests {
         let groups = StopPageListBuilder.routeGroups(deps)
         #expect(groups[0].chips.map(\.id) == ["d1", "d2", "d3"])
         #expect(groups[0].upcoming.count == 5)
+    }
+
+    @Test func `Route with alternating destinations gets one group per destination`() {
+        // #2107: the Blue Line alternates America Plaza and UTC trips. Each
+        // card's header destination must hold for every trip under it.
+        let deps = [
+            dep("ap1", route: "Blue", headsign: "America Plaza", mins: 2),
+            dep("utc1", route: "Blue", headsign: "UTC", mins: 9),
+            dep("ap2", route: "Blue", headsign: "America Plaza", mins: 17),
+            dep("utc2", route: "Blue", headsign: "UTC", mins: 24)
+        ]
+        let groups = StopPageListBuilder.routeGroups(deps)
+        #expect(groups.map(\.headsign) == ["America Plaza", "UTC"])
+        #expect(groups.map(\.routeID) == ["Blue", "Blue"])
+        #expect(groups[0].departures.map(\.id) == ["ap1", "ap2"])
+        #expect(groups[1].departures.map(\.id) == ["utc1", "utc2"])
+        #expect(groups[0].id != groups[1].id)
+    }
+
+    @Test func `Same headsign on different routes stays in separate groups`() {
+        let deps = [
+            dep("a", route: "10", headsign: "Downtown", mins: 3),
+            dep("b", route: "11", headsign: "Downtown", mins: 5)
+        ]
+        let groups = StopPageListBuilder.routeGroups(deps)
+        #expect(groups.map(\.routeID) == ["10", "11"])
     }
 }

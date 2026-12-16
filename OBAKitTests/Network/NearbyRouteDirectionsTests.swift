@@ -210,7 +210,7 @@ final class NearbyRouteDirectionsTests: OBATestCase {
         #expect(Set(directions.map(\.key.direction)) == ["headsign:Capitol Hill Via 15th Ave E", "headsign:Downtown Seattle"])
     }
 
-    @Test func `Empty tripHeadsign falls back to route longName then shortName`() async throws {
+    @Test func `Empty tripHeadsign falls back to route longName`() async throws {
         let stop = try #require(try stopsByDistance().first)
         let arrivals = try await arrivals(fixture: galerFixture) { json in
             try Self.editArrivals(&json) { _, arrival in
@@ -234,6 +234,25 @@ final class NearbyRouteDirectionsTests: OBATestCase {
             let expectedFallback = direction.route.longName ?? direction.route.shortName
             #expect(direction.headsign == expectedFallback)
         }
+    }
+
+    /// Route 10's longName is blank in this fixture, so the shortName is left.
+    @Test func `Empty tripHeadsign and longName fall back to route shortName`() async throws {
+        let stop = try #require(try stopsByDistance().first)
+        let arrivals = try await arrivals(fixture: galerFixture) { json in
+            try Self.editArrivals(&json) { _, arrival in
+                arrival["tripHeadsign"] = ""
+            }
+            try Self.editTrips(&json) { trip in
+                trip["tripHeadsign"] = ""
+            }
+        }
+
+        let directions = NearbyRouteDirections.group(stops: [stop], arrivalsByStop: [stop.id: arrivals], origin: origin)
+
+        #expect(!directions.isEmpty)
+        #expect(directions.allSatisfy { $0.route.longName == nil })
+        #expect(directions.map(\.headsign) == Array(repeating: "10", count: directions.count))
     }
 
     // MARK: - Loader

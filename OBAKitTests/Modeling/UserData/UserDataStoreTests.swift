@@ -377,6 +377,18 @@ final class UserDefaultsStoreTests: OBATestCase {
         expectClose(self.userDefaultsStore.walkingSpeedMetersPerSecond, WalkingSpeed.validRange.upperBound)
     }
 
+    /// The setter clamps too, so only a value written past it (an older build,
+    /// a restored backup) reaches the getter's own clamp.
+    @Test func `Walking speed stored outside the range reads back clamped`() {
+        let key = "UserDataStore.walkingSpeedMetersPerSecond"
+
+        userDefaults.set(0.0, forKey: key)
+        expectClose(userDefaultsStore.walkingSpeedMetersPerSecond, WalkingSpeed.validRange.lowerBound)
+
+        userDefaults.set(99.0, forKey: key)
+        expectClose(userDefaultsStore.walkingSpeedMetersPerSecond, WalkingSpeed.validRange.upperBound)
+    }
+
     // MARK: - Bike Mode
 
     @Test func `Bike mode enabled default value`() {
@@ -532,5 +544,22 @@ final class UserDefaultsStoreTests: OBATestCase {
         #expect(relaunched.isAgencyEnabledForVehicleFeed(agencyID: "40") == false)
         #expect(relaunched.isAgencyEnabledForVehicleFeed(agencyID: "96"))
         #expect(relaunched.disabledVehicleFeedAgencyIDs == ["40"])
+    }
+
+    @Test func `setAllAgenciesEnabledForVehicleFeed scopes updates to the given agency IDs`() {
+        userDefaultsStore.setAgencyEnabledForVehicleFeed(false, agencyID: "other_region_agency")
+        userDefaultsStore.setAllAgenciesEnabledForVehicleFeed(false, agencyIDs: ["1", "40"])
+
+        #expect(userDefaultsStore.disabledVehicleFeedAgencyIDs == ["other_region_agency", "1", "40"])
+
+        userDefaultsStore.setAllAgenciesEnabledForVehicleFeed(true, agencyIDs: ["1", "40"])
+
+        #expect(userDefaultsStore.disabledVehicleFeedAgencyIDs == ["other_region_agency"])
+
+        // Enabling with no loaded agencies must not touch the disabled set:
+        // an empty list means the fetch never completed, not "everything".
+        userDefaultsStore.setAllAgenciesEnabledForVehicleFeed(true, agencyIDs: [])
+
+        #expect(userDefaultsStore.disabledVehicleFeedAgencyIDs == ["other_region_agency"])
     }
 }

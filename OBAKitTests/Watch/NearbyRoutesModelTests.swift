@@ -20,6 +20,7 @@ struct NearbyRoutesModelTests {
     private final class TestState {
         var fetchCount = 0
         var isLowPower = false
+        var powerReads = 0
         var isOffline = false
         weak var model: NearbyRoutesModel?
         var phasesAtLocate: [NearbyRoutesModel.Phase] = []
@@ -27,6 +28,11 @@ struct NearbyRoutesModelTests {
 
         func recordFetch() {
             fetchCount += 1
+        }
+
+        func readPowerState() -> Bool {
+            powerReads += 1
+            return isLowPower
         }
     }
 
@@ -620,7 +626,7 @@ struct NearbyRoutesModelTests {
                 return []
             },
             cadencePolicy: NearbyPollingCadencePolicy(activeInterval: .seconds(60), lowPowerInterval: .seconds(180)),
-            powerStateProvider: { state.isLowPower },
+            powerStateProvider: { state.readPowerState() },
             clock: clock,
             notificationCenter: center
         )
@@ -628,17 +634,26 @@ struct NearbyRoutesModelTests {
         model.startPolling()
         await poll(until: { state.fetchCount == 1 })
         await poll(until: { clock.sleeperCount == 1 })
+        #expect(state.powerReads == 1)
 
         // 30s into the 180s low-power sleep, Low Power Mode turns off: the
         // sleep now ends 60s after it began, not 180s.
         clock.advance(by: .seconds(30))
         state.isLowPower = false
         center.post(name: .NSProcessInfoPowerStateDidChange, object: nil)
-        await poll(until: { clock.sleeperCount == 1 })
-        await Task.yield()
+
+        // The sleep reads the power state again before it restarts, so by the
+        // second read the change has been handled without a fetch.
+        await poll(until: { state.powerReads == 2 })
         #expect(state.fetchCount == 1)
 
-        clock.advance(by: .seconds(30))
+        // A second short of the 60s, the shortened sleep is still waiting and
+        // nothing has fetched. A sleep ending sooner would fetch before parking.
+        clock.advance(by: .seconds(29))
+        await poll(until: { clock.sleeperCount == 1 })
+        #expect(state.fetchCount == 1)
+
+        clock.advance(by: .seconds(1))
         await poll(until: { state.fetchCount == 2 })
 
         model.stopPolling()
@@ -874,5 +889,49 @@ struct NearbyRoutesModelTests {
         } else {
             Issue.record("Expected loaded phase from refresh 2, got \(model.phase)")
         }
+    }
+
+    @Test @MainActor func `clearForRegionChange keeps active polling loop running`() async {
+        let clock = TestClock()
+        let state = TestState()
+
+        let model = NearbyRoutesModel(
+            authorizationProvider: { .authorizedWhenInUse },
+            requestAuthorization: {},
+            locationRequester: { self.seattleFix },
+            hasRegion: { true },
+            apiServiceProvider: { self.makeAPIService() },
+            directionsLoader: { _, _ in
+                state.recordFetch()
+                return []
+            },
+            cadencePolicy: NearbyPollingCadencePolicy(activeInterval: .seconds(60), lowPowerInterval: .seconds(180)),
+            powerStateProvider: { false },
+            clock: clock
+        )
+
+        model.startPolling()
+        await poll(until: { state.fetchCount == 1 })
+        await poll(until: { clock.sleeperCount == 1 })
+
+        model.clearForRegionChange()
+        await poll(until: { state.fetchCount == 2 })
+        await poll(until: { clock.sleeperCount == 1 })
+
+        // Verify the polling loop continues on cadence rather than stopping after one fetch.
+        clock.advance(by: .seconds(60))
+        await poll(until: { state.fetchCount == 3 })
+
+        // Calling refresh() right after clearForRegionChange() (as WatchRootView does)
+        // also keeps the periodic loop alive.
+        model.clearForRegionChange()
+        model.refresh()
+        await poll(until: { state.fetchCount == 4 })
+        await poll(until: { clock.sleeperCount == 1 })
+
+        clock.advance(by: .seconds(60))
+        await poll(until: { state.fetchCount == 5 })
+
+        model.stopPolling()
     }
 }

@@ -15,10 +15,22 @@ struct StopArrivalsView: View {
     @Environment(WatchAppHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
+    @State private var haptics = WatchHapticController()
 
     var body: some View {
         content
             .navigationTitle(model.stop.nameWithLocalizedDirectionAbbreviation)
+            .watchSensoryHaptics(trigger: haptics.lastTrigger)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        haptics.beginManualRefresh()
+                        model.triggerRefresh()
+                    } label: {
+                        Label(Strings.refresh, systemImage: "arrow.clockwise")
+                    }
+                }
+            }
             .onAppear {
                 isVisible = true
                 model.startPolling()
@@ -27,15 +39,49 @@ struct StopArrivalsView: View {
                 isVisible = false
                 model.stopPolling()
             }
-            .onChange(of: scenePhase) { _, phase in
-                // A wrist raise makes every view in the stack active again, including
-                // this one when a pushed screen is covering it. Only the one on
-                // screen should poll.
-                if phase == .active {
-                    if isVisible { model.startPolling() }
-                } else {
-                    model.stopPolling()
+            .onChange(of: model.phase) { _, phase in
+                if case .loaded(let arrivals, _, _) = phase {
+                    evaluateThresholdHaptics(arrivals)
                 }
+            }
+            .onChange(of: model.lastRefreshOutcome) { _, outcome in
+                if let outcome {
+                    haptics.completeManualRefresh(succeeded: outcome.succeeded, scenePhase: scenePhase)
+                }
+            }
+            .task(id: isVisible && scenePhase == .active) {
+                guard isVisible, scenePhase == .active else { return }
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(10))
+                    guard !Task.isCancelled else { break }
+                    if case .loaded(let arrivals, _, _) = model.phase {
+                        evaluateThresholdHaptics(arrivals)
+                    }
+                }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                // Forward the phase so the poller pauses in the background and
+                // resumes with an immediate fetch on foregrounding, instead of
+                // cancelling and restarting the poll. A wrist raise makes every
+                // view in the stack active again, including this one when a
+                // pushed screen is covering it. Only the one on screen should
+                // poll, so a covered screen still never starts polling.
+                model.setScenePhase(PollerScenePhase(phase))
+                if phase == .active, isVisible {
+                    model.startPolling()
+                }
+            }
+            .onChange(of: host.currentRegion) { _, _ in
+                // Unlike RouteDirectionView, StopArrivalsView keeps its poll
+                // alive across non-active scene phases (pausing via
+                // setScenePhase(_:)). On wrist-down `.inactive` or while
+                // backgrounded, a region payload arriving from the phone must
+                // still restart the poll so the new region's provider is picked
+                // up; `startPolling()` replays `currentPhase` so a backgrounded
+                // restart stays paused until foregrounding (#2374).
+                guard isVisible else { return }
+                model.stopPolling()
+                model.startPolling()
             }
     }
 
@@ -50,7 +96,10 @@ struct StopArrivalsView: View {
                     text: OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"),
                     systemImage: "bus",
                     actionTitle: Strings.retry,
-                    action: { model.retry() }
+                    action: {
+                        haptics.beginManualRefresh()
+                        model.retry()
+                    }
                 )
                 updatedAtText(updatedAt)
             }
@@ -60,14 +109,20 @@ struct StopArrivalsView: View {
                 secondaryText: Strings.offlineSummary,
                 systemImage: "wifi.slash",
                 actionTitle: Strings.retry,
-                action: { model.retry() }
+                action: {
+                    haptics.beginManualRefresh()
+                    model.retry()
+                }
             )
         case .failed(let message):
             MessageView(
                 text: message,
                 systemImage: "exclamationmark.triangle",
                 actionTitle: Strings.retry,
-                action: { model.retry() }
+                action: {
+                    haptics.beginManualRefresh()
+                    model.retry()
+                }
             )
         case .loaded(let arrivals, let updatedAt, let stale):
             List {
@@ -89,5 +144,25 @@ struct StopArrivalsView: View {
             host.formatters.timeFormatter.string(from: date)
         ))
         .font(.caption2)
+    }
+
+    private func evaluateThresholdHaptics(_ arrivals: [ArrivalDeparture]) {
+        let snapshots = arrivals.map {
+            WatchArrivalSnapshot(id: $0.id, departureDate: $0.arrivalDepartureDate)
+        }
+        haptics.evaluateArrivals(snapshots, scenePhase: scenePhase)
+    }
+}
+
+extension PollerScenePhase {
+    /// Maps SwiftUI's scene phase onto the poller's own phase, which has the
+    /// same three cases.
+    init(_ scenePhase: ScenePhase) {
+        switch scenePhase {
+        case .active: self = .active
+        case .inactive: self = .inactive
+        case .background: self = .background
+        @unknown default: self = .inactive
+        }
     }
 }

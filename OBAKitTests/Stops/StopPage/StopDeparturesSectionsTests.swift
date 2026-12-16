@@ -99,7 +99,8 @@ final class StopDeparturesSectionsTests: OBATestCase {
         departures: [ArrivalDeparture] = [],
         sortType: StopSort = .time,
         hasLoadedArrivals: Bool = true,
-        isLoading: Bool = false
+        isLoading: Bool = false,
+        hasError: Bool = false
     ) -> StopPageContent {
         var preferences = StopPreferences()
         preferences.sortType = sortType
@@ -111,7 +112,7 @@ final class StopDeparturesSectionsTests: OBATestCase {
             isListFiltered: false,
             arrivalDepartureFilter: .all,
             isLoading: isLoading,
-            hasError: false,
+            hasError: hasError,
             isBrokenBookmark: false
         )
     }
@@ -138,8 +139,8 @@ final class StopDeparturesSectionsTests: OBATestCase {
             isLoadMoreExhausted: false,
             isLoading: false,
             pastCollapsed: false,
-            expandedRouteID: nil,
-            highlightedTripID: nil,
+            expandedGroupID: nil,
+            highlightedDepartureID: nil,
             statusProvider: { DepartureStatus(arrivalDeparture: $0) },
             alarmLookup: { _ in nil },
             alarmLeadTime: { _ in 10 },
@@ -150,7 +151,7 @@ final class StopDeparturesSectionsTests: OBATestCase {
             onSurveyNext: { _ in }, onSurveyDismiss: {}, onSurveyExternal: {},
             onDonate: {}, onDonationClose: {},
             onSelectAlert: { _ in }, onSelectOnDemandService: { _ in },
-            onChangeMode: { _ in }, onTogglePast: {}, onToggleRoute: { _ in },
+            onChangeMode: { _ in }, onTogglePast: {}, onToggleGroup: { _ in },
             onSelectDeparture: { _ in }, onAlarmToggle: { _ in },
             onRetry: {}, onShowAllRoutes: {}, onShowAllDepartureTypes: {}, onLoadMore: {}
         )
@@ -222,8 +223,9 @@ final class StopDeparturesSectionsTests: OBATestCase {
 
     // MARK: - Loading and empty
 
+    /// Before the first request has even started, so nothing is loading yet.
     @Test func `Before arrivals first load, the loading row is all that shows`() throws {
-        let list = try host(sections(content(hasLoadedArrivals: false, isLoading: true)))
+        let list = try host(sections(content(hasLoadedArrivals: false)))
 
         #expect(list.rowsPerSection == [1])
         #expect(list.spinnerCount == 1)
@@ -243,6 +245,18 @@ final class StopDeparturesSectionsTests: OBATestCase {
 
         #expect(list.rowsPerSection == [1, 1, 1])
         #expect(list.spinnerCount == 0)
+    }
+
+    // MARK: - Stale arrivals
+
+    /// A failed refresh over departures already on screen adds the notice as its
+    /// own section, directly above the departures header.
+    @Test func `A failed refresh over loaded departures adds the stale notice above them`() throws {
+        let departures = try upcomingDepartures()
+
+        let list = try host(sections(content(departures: departures, sortType: .time, hasError: true)))
+
+        #expect(list.rowsPerSection == [1, 1, 4, 1])
     }
 
     // MARK: - Departures

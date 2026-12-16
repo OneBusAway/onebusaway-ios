@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import Combine
 import CoreLocation
 import Foundation
 import Testing
@@ -176,6 +177,27 @@ final class RegionPickerCoordinatorTests: OBATestCase {
         #expect(service.currentRegion == nil)
         #expect(coordinator.automaticallySelectRegion == false)
         #expect(service.automaticallySelectRegion == false)
+    }
+
+    /// Onboarding's "Detected near you" card reads `currentLocation`, so it only
+    /// appears if the coordinator republishes when a fix arrives.
+    @Test func `A location fix republishes the coordinator's current location`() async throws {
+        let seattle = TestData.mockSeattleLocation
+        let locationManager = MockAuthorizedLocationManager(updateLocation: seattle, updateHeading: TestData.mockHeading)
+        let service = makeService(locationManager: locationManager)
+        let coordinator = makeCoordinator(service)
+        // Turned off so the fix can't also select a region and publish that way.
+        coordinator.automaticallySelectRegion = false
+
+        var publishCount = 0
+        let subscription = coordinator.objectWillChange.sink { publishCount += 1 }
+        defer { subscription.cancel() }
+
+        locationManager.location = seattle
+        await drainMainActor()
+
+        #expect(coordinator.currentLocation == seattle)
+        #expect(publishCount > 0)
     }
 
     // MARK: - Trip planning

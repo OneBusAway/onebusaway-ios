@@ -251,10 +251,14 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
     ///   - fromController: The controller that presents `presentedController`.
     ///   - isModal: When running on iOS 13 and above, this is the value that will be set for `presentedController.isModalInPresentation`,
     ///              which controls whether a modal view controller can be interactively dismissed by the user. Defaults to `false`, mirroring iOS's behavior.
-    ///   - isPopover: if `presentedController` should be displayed as a popover. If this is true, then the next two parameters must also be set.
+    ///   - isPopover: if `presentedController` should be displayed as a popover. If this is true, then a source must also be set.
     ///   - popoverSourceView: Used to set the `sourceView` property of the popover presentation controller.
     ///   - popoverSourceFrame: Used to set the `sourceRect` property of the popover presentation controller.
-    ///   - popoverBarButtonItem: Used to set the `sourceRect` property of the popover presentation controller.
+    ///   - popoverBarButtonItem: Used to set the `barButtonItem` property of the popover presentation controller.
+    ///
+    /// - Note: A passed source is applied whether or not `isPopover` is set. UIKit can present an
+    ///   action sheet as a popover even when the caller's size class is compact (a form sheet on
+    ///   iPadOS 18, say), and a popover without an anchor raises.
     public func present(
         _ presentedController: UIViewController,
         from fromController: UIViewController,
@@ -265,17 +269,35 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
         popoverBarButtonItem: UIBarButtonItem? = nil
     ) {
         presentedController.isModalInPresentation = isModal
-        if isPopover, let popover = presentedController.popoverPresentationController {
+        let hasPopoverSource = popoverSourceView != nil || popoverBarButtonItem != nil
+        if isPopover || hasPopoverSource, let popover = presentedController.popoverPresentationController {
             if let popoverSourceFrame = popoverSourceFrame {
                 popover.sourceRect = popoverSourceFrame
             }
 
             popover.sourceView = popoverSourceView
             popover.barButtonItem = popoverBarButtonItem
-            presentedController.modalPresentationStyle = .popover
+            if isPopover {
+                presentedController.modalPresentationStyle = .popover
+            }
         }
 
         fromController.present(presentedController, animated: true, completion: nil)
+    }
+
+    /// Opens `url` in `SFSafariViewController` for `http`/`https` schemes, or delegates
+    /// non-blocked external schemes (such as `tel:` and `mailto:`) to `application.open(_:)`.
+    /// Unsafe schemes (`javascript:`, `data:`, missing scheme, or the app's own URL scheme) are
+    /// logged and ignored.
+    public func openURL(_ url: URL, from fromController: UIViewController, isModal: Bool = false) {
+        if url.isHTTPOrHTTPS {
+            let safari = SFSafariViewController(url: url)
+            present(safari, from: fromController, isModal: isModal)
+        } else if !url.isBlockedExternalURL {
+            application.open(url, options: [:], completionHandler: nil)
+        } else {
+            Logger.info("Ignored a link with a blocked scheme: \(url.scheme ?? "none")")
+        }
     }
 
     /// Navigates from `fromController` to `viewController`.
@@ -438,12 +460,12 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
         case .more:
             rootNavigateTo(page: .more, from: context)
             return true
-        case .stopDetails(let stopID, _):
+        case .stopDetails(let stopID, let transferContext):
             if let target = pushTarget(from: context) {
-                navigateTo(stopID: stopID, from: target)
+                navigateTo(stopID: stopID, from: target, transferContext: transferContext)
                 return true
             }
-            application.pushStopFromOutside(stopID)
+            application.pushStopFromOutside(stopID, transferContext: transferContext)
             return true
         case .tripDetails(let convertible, let destinationStopID):
             let tripVC = makeTripController(tripConvertible: convertible, destinationStopID: destinationStopID)
@@ -474,15 +496,6 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
         navigate(to: OnDemandServiceViewController(application: application, service: service), from: fromController)
     }
 
-    /// Presents the route picker modal, then navigates to the current trip flow.
-    ///
-    /// - Parameter fromController: The view controller presenting the modal.
-    public func navigateToCurrentTrip(from fromController: UIViewController) {
-        let picker = RoutePickerViewController(application: application, delegate: self)
-        let navigation = buildNavigation(controller: picker)
-        present(navigation, from: fromController)
-    }
-
     /// Presents the app's settings modally, in a navigation controller for
     /// their Done button.
     public func presentSettings(from fromController: UIViewController) {
@@ -509,13 +522,3 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
     }
 }
 
-// MARK: - RoutePickerDelegate
-
-extension ViewRouter: RoutePickerDelegate {
-    func routePicker(_ picker: RoutePickerViewController, didSelectRoute route: Route) {
-        guard let navigation = picker.navigationController else { return }
-
-        let currentTripController = CurrentTripViewController(application: application, route: route)
-        navigation.pushViewController(currentTripController, animated: true)
-    }
-}

@@ -18,7 +18,9 @@ struct SettingsView: View {
     var body: some View {
         Form {
             mapSection
+            weatherSection
             arrivalDisplaySection
+            layoutSection
             experimentalSection
             accessibilitySection
             walkingSpeedSection
@@ -58,12 +60,43 @@ struct SettingsView: View {
             Toggle(OBALoc("settings_controller.map_section.shows_traffic", value: "Shows traffic", comment: "Settings > Map section > Shows traffic"), isOn: $viewModel.mapShowsTraffic)
             Toggle(OBALoc("settings_controller.map_section.shows_heading", value: "Show my current heading", comment: "Settings > Map section > Show my current heading"), isOn: $viewModel.mapShowsHeading)
             Toggle(OBALoc("settings_controller.map_section.shows_points_of_interest", value: "Points of Interest", comment: "Settings > Map section > Show Apple MapKit Points of Interest"), isOn: $viewModel.mapShowsPointsOfInterest)
-            ForEach(viewModel.mapLayers, id: \.id) { layer in
-                Toggle(layer.title, isOn: Binding(
-                    get: { viewModel.mapLayerEnabled[layer.id] ?? false },
+            ForEach(viewModel.mapLayers) { layer in
+                Toggle(isOn: Binding(
+                    get: { layer.isEnabled },
                     set: { viewModel.setMapLayer(layer.id, enabled: $0) }
-                ))
+                )) {
+                    Text(layer.title)
+                    if let reason = layer.unavailableReason {
+                        Text(reason)
+                    }
+                }
+                .disabled(!layer.isTapEnabled)
             }
+        }
+    }
+
+    // MARK: - Weather
+
+    private var weatherSection: some View {
+        Section {
+            Picker(
+                OBALoc(
+                    "settings_controller.weather_section.temperature_unit",
+                    value: "Temperature",
+                    comment: "Settings > Weather section > Temperature unit picker"
+                ),
+                selection: $viewModel.temperatureUnitPreference
+            ) {
+                ForEach(TemperatureUnitPreference.allCases, id: \.self) { preference in
+                    Text(preference.localizedTitle).tag(preference)
+                }
+            }
+        } header: {
+            Text(OBALoc(
+                "settings_controller.weather_section.title",
+                value: "Weather",
+                comment: "Settings > Weather section title"
+            ))
         }
     }
 
@@ -95,11 +128,22 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - Layout
+
+    private var layoutSection: some View {
+        Section {
+            Toggle(OBALoc("settings_controller.layout_section.classic_tab_bar", value: "Classic tab bar layout", comment: "Settings > Layout section > Toggle that replaces the full-screen map and sliding panel with the tab bar layout from earlier versions of the app"), isOn: $viewModel.usesClassicTabBarLayout)
+        } header: {
+            Text(OBALoc("settings_controller.layout_section.title", value: "Layout", comment: "Settings > Layout section title. The section chooses how the app's main screen is arranged."))
+        } footer: {
+            Text(OBALoc("settings_controller.layout_section.footer", value: "Uses the tab bar from earlier versions instead of the full-screen map with a sliding panel.", comment: "Settings > Layout section footer explaining the Classic tab bar layout toggle"))
+        }
+    }
+
     // MARK: - Experimental
 
     private var experimentalSection: some View {
         Section {
-            Toggle(OBALoc("settings_controller.experimental_section.map_panel", value: "Use map panel experience", comment: "Settings > Experimental section > Map panel toggle"), isOn: $viewModel.usesMapPanelExperience)
             Toggle(OBALoc("settings_controller.experimental_section.cluster_stops", value: "Group nearby stops on the map", comment: "Settings > Experimental section > Toggle that merges overlapping stop pins on the map into a single numbered pin"), isOn: $viewModel.clustersStops)
             Toggle(OBALoc("settings_controller.experimental_section.estimate_vehicle_positions", value: "Estimate where vehicles are now", comment: "Settings > Experimental section > Toggle that moves a followed trip's vehicle along its route between real-time updates, instead of showing it where it last reported"), isOn: $viewModel.estimatesVehiclePositions)
         } header: {

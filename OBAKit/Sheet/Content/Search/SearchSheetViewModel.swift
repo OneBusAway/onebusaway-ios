@@ -27,6 +27,14 @@ struct SearchSheetMessage: Identifiable, Equatable {
     let id = UUID()
     let kind: Kind
     let text: String
+
+    /// The alert title. An empty result isn't a failure, so it isn't titled "Error".
+    var title: String {
+        switch kind {
+        case .noResults: SearchResultsSheetView.noResultsTitle
+        case .error: Strings.error
+        }
+    }
 }
 
 /// Owns a search session: the query, the `SearchInteractor` that turns it into
@@ -48,7 +56,15 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
         }
     }
 
-    @Published private(set) var message: SearchSheetMessage?
+    @Published private(set) var message: SearchSheetMessage? {
+        didSet {
+            if let message { messageTitle = message.title }
+        }
+    }
+
+    /// The title of the most recent message. Kept after `message` clears so the
+    /// alert's title doesn't change under it while it animates away.
+    private(set) var messageTitle = Strings.error
 
     @Published private(set) var isSearching = false
 
@@ -142,14 +158,24 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
     /// Leaves search and returns the base sheet to home.
     func close() {
         stopVoiceSearch()
-        searchTask?.cancel()
-        searchTask = nil
+        cancelSearch()
         // A resolving stop or map item has to go too. Without this it lands after the
         // user has already backed out of search and pushes a detail sheet they
         // dismissed. The handle is kept rather than cleared so callers can still await
         // the cancelled task's completion.
         pendingPresentation?.cancel()
         coordinator.pop()
+    }
+
+    /// Cancels any in-flight search without starting a replacement.
+    ///
+    /// `performSearchAndWait` leaves `isSearching` alone when cancelled so a
+    /// superseded search doesn't dismiss the HUD for its replacement, so callers
+    /// abandoning search have to clear it here.
+    private func cancelSearch() {
+        searchTask?.cancel()
+        searchTask = nil
+        isSearching = false
     }
 
     // MARK: - Voice search (#1129)
@@ -205,7 +231,8 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
     }
 
     /// Maps a spoken utterance to a search request, honoring any active non-`all` scope.
-    private func voiceSearchRequest(from text: String) -> SearchRequest {
+    /// Internal for tests.
+    func voiceSearchRequest(from text: String) -> SearchRequest {
         if let scopedType = scope.submitSearchType {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             // Route lookup takes a bare short name, so strip any spoken route cue.
@@ -214,7 +241,7 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
                 : trimmed
             return SearchRequest(query: query, type: scopedType)
         }
-        return VoiceSearchQueryClassifier.request(from: text)
+        return VoiceSearchQueryClassifier.request(from: text, allowsVehicleSearch: isVehicleSearchAvailable)
     }
 
     /// Same as `updateQuery` without cancelling an in-flight listen (partials rewrite
@@ -231,8 +258,10 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
         // A quick-search row leaves through this path. Stop before the fetch so
         // a later `.final` cannot search a sheet the rider already left.
         stopVoiceSearch()
+        pendingPresentation?.cancel()
         searchTask?.cancel()
         searchTask = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             await self?.performSearchAndWait(request: request)
         }
     }
@@ -289,7 +318,7 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
             response = try await application.searchManager.fetchResults(for: request)
         } catch {
             guard !Task.isCancelled else { return }
-            message = SearchSheetMessage(kind: .error, text: error.localizedDescription)
+            message = errorMessage(for: error)
             return
         }
 
@@ -323,7 +352,7 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
             guard let resolved = await router.resolveSingleResult(from: response) else {
                 guard !Task.isCancelled else { return }
                 if let error = router.lastError {
-                    message = SearchSheetMessage(kind: .error, text: error.localizedDescription)
+                    message = errorMessage(for: error)
                 }
                 return
             }
@@ -334,6 +363,17 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
             coordinator.pop()
             router.present(resolved)
         }
+    }
+
+    /// Classified the same way as `StopViewModel.operationErrorMessage`, so a raw
+    /// `URLError` or decoding failure reads as an explanation rather than a code.
+    private func errorMessage(for error: Error) -> SearchSheetMessage {
+        let classified = ErrorClassifier.classify(
+            error,
+            regionName: application.currentRegionName,
+            isCellularDataRestricted: application.isCellularDataRestricted
+        )
+        return SearchSheetMessage(kind: .error, text: classified.localizedDescription)
     }
 
     static let noResultsText = OBALoc(
@@ -349,19 +389,31 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
 
     func showMapItem(_ mapItem: MKMapItem) {
         application.userDataStore.addRecentMapItem(mapItem)
-        pendingPresentation = Task { [weak self] in await self?.leaveSearchAndPresent(mapItem) }
+        startPresentation(mapItem)
     }
 
     func searchInteractor(_ searchInteractor: SearchInteractor, showStop stop: Stop) {
-        pendingPresentation = Task { [weak self] in await self?.leaveSearchAndPresent(stop) }
+        startPresentation(stop)
+    }
+
+    /// Cancels any in-flight search or queued presentation before presenting `result`,
+    /// so a stale search finishing after the tap cannot pop or cover the sheet the
+    /// rider just opened.
+    private func startPresentation(_ result: Any) {
+        // Tap-to-leave. Stop before the detached task starts so a `.final` in flight
+        // cannot `performSearch` onto the sheet the rider just opened.
+        stopVoiceSearch()
+        cancelSearch()
+        pendingPresentation?.cancel()
+        pendingPresentation = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            await self?.leaveSearchAndPresent(result)
+        }
     }
 
     /// Same order as the single-result path: resolve, then unwind, then present — so
     /// search is only left once there's something to show.
     private func leaveSearchAndPresent(_ result: Any) async {
-        // Tap-to-leave. Stop before the resolve await so a `.final` in flight
-        // cannot `performSearch` onto the sheet the rider just opened.
-        stopVoiceSearch()
         let resolved = await router.resolve(result: result)
         // Cancelling the task doesn't stop the resolve already in flight, so check
         // before touching the screen: `close()` has already popped search, and
@@ -369,7 +421,7 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
         guard !Task.isCancelled else { return }
         guard let resolved else {
             if let error = router.lastError {
-                message = SearchSheetMessage(kind: .error, text: error.localizedDescription)
+                message = errorMessage(for: error)
             }
             return
         }

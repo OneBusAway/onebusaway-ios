@@ -70,7 +70,7 @@ final class ApplicationTests: OBATestCase {
     func configureAuthorizedObjects() -> (MockAuthorizedLocationManager, LocationService, AppConfig) {
         let locManager = MockAuthorizedLocationManager(updateLocation: TestData.mockSeattleLocation, updateHeading: TestData.mockHeading)
         let locationService = LocationService(userDefaults: UserDefaults(), locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: MockDataLoader(testName: name))
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: MockDataLoader(testName: name))
 
         return (locManager, locationService, config)
     }
@@ -143,7 +143,7 @@ final class ApplicationTests: OBATestCase {
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
 
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
 
         #expect(!locationService.isLocationUseAuthorized)
 
@@ -165,7 +165,7 @@ final class ApplicationTests: OBATestCase {
 
         let locManager = AuthorizableLocationManagerMock(updateLocation: TestData.mockSeattleLocation, updateHeading: TestData.mockHeading)
         let locationService = LocationService(userDefaults: UserDefaults(), locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let appDelegate = TestAppDelegate()
 
         #expect(!locationService.isLocationUseAuthorized)
@@ -193,7 +193,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
 
         let app = Application(config: config)
 
@@ -205,7 +205,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
         let delegate = TestAppDelegate()
 
@@ -223,7 +223,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
         let delegate = TestAppDelegate()
 
@@ -244,7 +244,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
         let delegate = TestAppDelegate()
 
@@ -261,7 +261,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
         let delegate = TestAppDelegate()
 
@@ -276,7 +276,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         // With no delegate, should return empty dictionary
@@ -288,7 +288,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         #expect(!app.shouldShowCrashButton)
@@ -301,10 +301,113 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         #expect(app.features.obaco == Application.FeatureStatus.off)
+    }
+
+    @Test func `Switching to a region without a sidecar clears obacoService and switching back restores it`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+        let locManager = LocationManagerMock()
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let app = Application(config: config)
+
+        let sidecarRegion = Fixtures.pugetSoundRegion
+        let noSidecarRegion = Fixtures.customMinneapolisRegion
+        try #require(sidecarRegion.sidecarBaseURL != nil)
+        try #require(noSidecarRegion.sidecarBaseURL == nil)
+
+        // Start in a region with an Obaco sidecar.
+        app.regionsService.currentRegion = sidecarRegion
+        #expect(app.obacoService?.regionID == sidecarRegion.regionIdentifier)
+        #expect(app.alertsStore.obacoService != nil)
+        #expect(app.donationsManager.obacoService != nil)
+        #expect(app.features.obaco == .running)
+
+        var postedObjects: [Any?] = []
+        let token = app.notificationCenter.addObserver(
+            forName: app.obacoServiceUpdatedNotification,
+            object: nil,
+            queue: nil
+        ) { notification in
+            postedObjects.append(notification.object)
+        }
+        defer { app.notificationCenter.removeObserver(token) }
+
+        // Switch to a region without a sidecar: obacoService and all dependents must clear.
+        app.regionsService.currentRegion = noSidecarRegion
+        #expect(app.obacoService == nil)
+        #expect(app.alertsStore.obacoService == nil)
+        #expect(app.donationsManager.obacoService == nil)
+        #expect(app.features.obaco == .off)
+        #expect(postedObjects.count == 1)
+        #expect(postedObjects.first.flatMap { $0 } == nil)
+
+        // Switch back to a sidecar region: obacoService and dependents must restore.
+        app.regionsService.currentRegion = sidecarRegion
+        #expect(app.obacoService?.regionID == sidecarRegion.regionIdentifier)
+        #expect(app.alertsStore.obacoService != nil)
+        #expect(app.donationsManager.obacoService != nil)
+        #expect(app.features.obaco == .running)
+        #expect(postedObjects.count == 2)
+        #expect((postedObjects.last as? ObacoAPIService)?.regionID == sidecarRegion.regionIdentifier)
+    }
+
+    @Test func `An alarm set in a sidecar region can be deleted from a region without one`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        let deletedURLs = SendableBox<[URL]>([])
+        dataLoader.mock(data: Data(), statusCode: 200) { [deletedURLs] request in
+            guard request.httpMethod == "DELETE", let url = request.url else { return false }
+            deletedURLs.value.append(url)
+            return true
+        }
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+        let locManager = LocationManagerMock()
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let app = Application(config: config)
+
+        let sidecarRegion = Fixtures.pugetSoundRegion
+        let noSidecarRegion = Fixtures.customMinneapolisRegion
+        try #require(sidecarRegion.sidecarBaseURL != nil)
+        try #require(noSidecarRegion.sidecarBaseURL == nil)
+        app.regionsService.currentRegion = sidecarRegion
+        app.regionsService.currentRegion = noSidecarRegion
+        try #require(app.obacoService == nil)
+
+        let alarm = try Fixtures.loadAlarm(region: String(sidecarRegion.regionIdentifier))
+        alarm.deepLink = ArrivalDepartureDeepLink(title: "10 - Downtown", regionID: sidecarRegion.regionIdentifier, stopID: "1_75403", tripID: "1_604670535", serviceDate: Date(), stopSequence: 5, vehicleID: nil)
+        app.userDataStore.add(alarm: alarm)
+
+        try await AlarmRemover(application: app).remove(alarm)
+
+        #expect(deletedURLs.value == [alarm.url])
+        #expect(app.userDataStore.alarms.isEmpty)
+    }
+
+    @Test func `obacoService for a region ID needs a known region with a sidecar`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+        let locManager = LocationManagerMock()
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let app = Application(config: config)
+
+        let sidecarRegion = Fixtures.pugetSoundRegion
+        let noSidecarRegion = Fixtures.customMinneapolisRegion
+        try await app.regionsService.add(customRegion: noSidecarRegion)
+        app.regionsService.currentRegion = noSidecarRegion
+        try #require(app.regionsService.find(id: noSidecarRegion.regionIdentifier) != nil)
+
+        #expect(app.obacoService(forRegionID: sidecarRegion.regionIdentifier)?.regionID == sidecarRegion.regionIdentifier)
+        #expect(app.obacoService(forRegionID: noSidecarRegion.regionIdentifier) == nil)
+        #expect(app.obacoService(forRegionID: 987_654) == nil)
     }
 
     @Test func `Features push status off when no provider`() {
@@ -312,7 +415,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         #expect(app.features.push == Application.FeatureStatus.off)
@@ -323,7 +426,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         // When the appLinksRouter exists (which it will after first access), deep linking is running
@@ -338,7 +441,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
         let delegate = TestAppDelegate()
         app.delegate = delegate
@@ -362,7 +465,7 @@ final class ApplicationTests: OBATestCase {
         Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
         let locManager = MockAuthorizedLocationManager(updateLocation: TestData.mockSeattleLocation, updateHeading: TestData.mockHeading)
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         // Start location updates first
@@ -381,7 +484,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         // Just test that the property is accessible and returns a boolean
@@ -394,7 +497,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         // Just test that the property is accessible and returns a boolean
@@ -408,9 +511,27 @@ final class ApplicationTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         stubRegions(dataLoader: dataLoader)
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+        dataLoader.mock(
+            URLString: "https://api.example.com/api/where/agencies-with-coverage.json",
+            with: Fixtures.loadData(file: "agencies_with_coverage.json")
+        )
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(
+            regionsBaseURL: regionsURL,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            userDefaults: userDefaults,
+            analytics: AnalyticsMock(),
+            queue: queue,
+            locationService: locationService,
+            bundledRegionsFilePath: bundledRegionsPath,
+            regionsAPIPath: regionsAPIPath,
+            dataLoader: dataLoader,
+            stopCacheDatabase: makeStopCacheDatabase(),
+            regionsFileStorage: MockRegionsFileStorage()
+        )
         let app = Application(config: config)
 
         guard let scheme = Bundle.main.extensionURLScheme else {
@@ -426,13 +547,265 @@ final class ApplicationTests: OBATestCase {
         }
     }
 
+    private func agenciesWithCoveragePayload(lat: Double, lon: Double, empty: Bool = false) -> Data {
+        let listJSON = empty ? "[]" : """
+        [
+            {
+                "agencyId": "99",
+                "lat": \(lat),
+                "latSpan": 0.1,
+                "lon": \(lon),
+                "lonSpan": 0.1
+            }
+        ]
+        """
+        let json = """
+        {
+            "code": 200,
+            "currentTime": 1538843577849,
+            "data": {
+                "limitExceeded": false,
+                "list": \(listJSON),
+                "references": {
+                    "agencies": [
+                        {
+                            "disclaimer": "",
+                            "email": "",
+                            "fareUrl": "",
+                            "id": "99",
+                            "lang": "en",
+                            "name": "Custom Test Agency",
+                            "phone": "",
+                            "privateService": false,
+                            "timezone": "Asia/Tokyo",
+                            "url": "https://custom.example.com"
+                        }
+                    ],
+                    "routes": [],
+                    "situations": [],
+                    "stops": [],
+                    "trips": []
+                }
+            },
+            "text": "OK",
+            "version": 2
+        }
+        """
+        return Data(json.utf8)
+    }
+
+    private func makeAddRegionApp(
+        dataLoader: MockDataLoader,
+        fixedRegionName: String? = Fixtures.pugetSoundRegion.name,
+        fileStorage: MockRegionsFileStorage = MockRegionsFileStorage()
+    ) -> Application {
+        let locManager = LocationManagerMock()
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
+        let config = makeAppConfig(
+            regionsBaseURL: regionsURL,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            userDefaults: userDefaults,
+            analytics: AnalyticsMock(),
+            queue: queue,
+            locationService: locationService,
+            bundledRegionsFilePath: bundledRegionsPath,
+            regionsAPIPath: regionsAPIPath,
+            dataLoader: dataLoader,
+            fixedRegionName: fixedRegionName,
+            stopCacheDatabase: makeStopCacheDatabase(),
+            regionsFileStorage: fileStorage
+        )
+        return Application(config: config)
+    }
+
+    private func makeAddRegionURLData(name: String, regionID: Int, obaURL: URL) -> AddRegionURLData {
+        AddRegionURLData(
+            name: name,
+            regionID: regionID,
+            obaURL: obaURL,
+            otpURL: nil,
+            otpGraphQLURL: nil,
+            supportsOTPGraphQLBikeshare: false,
+            sidecarURL: nil,
+            umamiURL: nil,
+            umamiID: nil
+        )
+    }
+
+    @Test func `addCustomRegion queries the new region obaURL rather than the current apiService`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+
+        let customURL = try #require(URL(string: "https://custom.example.com/"))
+        dataLoader.mock(
+            URLString: "https://custom.example.com/api/where/agencies-with-coverage.json",
+            with: agenciesWithCoveragePayload(lat: 35.6762, lon: 139.6503)
+        )
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+
+        let fileStorage = MockRegionsFileStorage()
+        let app = makeAddRegionApp(dataLoader: dataLoader, fixedRegionName: Fixtures.pugetSoundRegion.name, fileStorage: fileStorage)
+        try #require(app.currentRegion?.regionIdentifier == Fixtures.pugetSoundRegion.regionIdentifier)
+        try #require(app.apiService != nil)
+
+        dataLoader.resetRecordedRequestURLs()
+
+        let regionData = makeAddRegionURLData(name: "Tokyo Custom", regionID: 777, obaURL: customURL)
+        try await app.addCustomRegion(from: regionData)
+
+        #expect(dataLoader.recordedRequestURLs.contains {
+            $0.host == "custom.example.com" && $0.path == "/api/where/agencies-with-coverage.json"
+        })
+        #expect(!dataLoader.recordedRequestURLs.contains {
+            $0.host == Fixtures.pugetSoundRegion.OBABaseURL.host && $0.path == "/api/where/agencies-with-coverage.json"
+        })
+
+        let added = try #require(app.currentRegion)
+        #expect(added.regionIdentifier == 777)
+        #expect(added.name == "Tokyo Custom")
+        #expect(added.OBABaseURL == customURL)
+        #expect(abs(added.centerCoordinate.latitude - 35.6762) < 0.1)
+        #expect(abs(added.centerCoordinate.longitude - 139.6503) < 0.1)
+        #expect(app.apiService?.baseURL == customURL)
+        #expect(fileStorage.storedCustomRegions.contains { $0.regionIdentifier == 777 })
+        #expect(!app.regionsService.automaticallySelectRegion)
+    }
+
+    @Test func `addCustomRegion succeeds when no region is currently selected and apiService is nil`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+
+        let soloURL = try #require(URL(string: "https://solo.example.com"))
+        dataLoader.mock(
+            URLString: "https://solo.example.com/api/where/agencies-with-coverage.json",
+            with: agenciesWithCoveragePayload(lat: 45.5152, lon: -122.6784)
+        )
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+
+        let fileStorage = MockRegionsFileStorage()
+        let app = makeAddRegionApp(dataLoader: dataLoader, fixedRegionName: nil, fileStorage: fileStorage)
+        try #require(app.currentRegion == nil)
+        try #require(app.apiService == nil)
+
+        let regionData = makeAddRegionURLData(name: "Portland Custom", regionID: 888, obaURL: soloURL)
+        try await app.addCustomRegion(from: regionData)
+
+        let added = try #require(app.currentRegion)
+        #expect(added.regionIdentifier == 888)
+        #expect(added.name == "Portland Custom")
+        #expect(added.OBABaseURL == soloURL)
+        #expect(abs(added.centerCoordinate.latitude - 45.5152) < 0.1)
+        #expect(abs(added.centerCoordinate.longitude - (-122.6784)) < 0.1)
+        #expect(app.apiService?.baseURL == soloURL)
+        #expect(fileStorage.storedCustomRegions.contains { $0.regionIdentifier == 888 })
+    }
+
+    @Test func `addCustomRegion throws and leaves current region unchanged when target server fails`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+
+        let fileStorage = MockRegionsFileStorage()
+        let app = makeAddRegionApp(dataLoader: dataLoader, fixedRegionName: Fixtures.pugetSoundRegion.name, fileStorage: fileStorage)
+        try #require(app.apiService != nil)
+
+        let brokenURL = try #require(URL(string: "https://broken.example.com/"))
+        let regionData = makeAddRegionURLData(name: "Broken", regionID: 999, obaURL: brokenURL)
+
+        await #expect(throws: (any Error).self) {
+            try await app.addCustomRegion(from: regionData)
+        }
+
+        #expect(dataLoader.recordedRequestURLs.contains {
+            $0.host == "broken.example.com" && $0.path == "/api/where/agencies-with-coverage.json"
+        })
+        #expect(app.currentRegion?.regionIdentifier == Fixtures.pugetSoundRegion.regionIdentifier)
+        #expect(fileStorage.storedCustomRegions.isEmpty)
+    }
+
+    @Test func `addCustomRegion throws when target server returns no agencies`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+
+        let emptyURL = try #require(URL(string: "https://empty.example.com/"))
+        dataLoader.mock(
+            URLString: "https://empty.example.com/api/where/agencies-with-coverage.json",
+            with: agenciesWithCoveragePayload(lat: 0, lon: 0, empty: true)
+        )
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+
+        let fileStorage = MockRegionsFileStorage()
+        let app = makeAddRegionApp(dataLoader: dataLoader, fixedRegionName: Fixtures.pugetSoundRegion.name, fileStorage: fileStorage)
+
+        let regionData = makeAddRegionURLData(name: "Empty", regionID: 998, obaURL: emptyURL)
+
+        await #expect(throws: (any Error).self) {
+            try await app.addCustomRegion(from: regionData)
+        }
+
+        #expect(app.currentRegion?.regionIdentifier == Fixtures.pugetSoundRegion.regionIdentifier)
+        #expect(fileStorage.storedCustomRegions.isEmpty)
+    }
+
+    @Test func `addCustomRegion carries the app API key and uses configured dataLoader when regionsBaseURL is nil`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let customURL = try #require(URL(string: "https://custom-no-regions.invalid/"))
+        dataLoader.mock(
+            URLString: "https://custom-no-regions.invalid/api/where/agencies-with-coverage.json",
+            with: agenciesWithCoveragePayload(lat: 47.6062, lon: -122.3321)
+        )
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+
+        let fileStorage = MockRegionsFileStorage()
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: LocationManagerMock())
+        let config = AppConfig(
+            regionsBaseURL: nil,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            userDefaults: userDefaults,
+            analytics: AnalyticsMock(),
+            queue: queue,
+            locationService: locationService,
+            bundledRegionsFilePath: bundledRegionsPath,
+            regionsAPIPath: nil,
+            dataLoader: dataLoader,
+            fixedRegionName: nil,
+            onDemandSupport: OnDemandSupport(),
+            stopCacheDatabase: makeStopCacheDatabase(),
+            regionsFileStorage: fileStorage
+        )
+        let app = Application(config: config)
+        let expectedUUID = app.userUUID
+
+        let regionData = makeAddRegionURLData(name: "Standalone Custom", regionID: 889, obaURL: customURL)
+        try await app.addCustomRegion(from: regionData)
+
+        let requestURL = try #require(dataLoader.recordedRequestURLs.first {
+            $0.host == "custom-no-regions.invalid" && $0.path == "/api/where/agencies-with-coverage.json"
+        })
+        let queryItems = URLComponents(url: requestURL, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let queryByName = Dictionary(uniqueKeysWithValues: queryItems.map { ($0.name, $0.value) })
+        #expect(queryByName["key"] == apiKey)
+        #expect(queryByName["app_ver"] == appVersion)
+        #expect(queryByName["app_uid"] == expectedUUID)
+        #expect(queryByName["version"] == "2")
+
+        let added = try #require(app.currentRegion)
+        #expect(added.regionIdentifier == 889)
+        #expect(added.OBABaseURL == customURL)
+        #expect(fileStorage.storedCustomRegions.contains { $0.regionIdentifier == 889 })
+    }
 
     @Test func `Application url scheme view stop with no root yet is stashed and accepted`() async {
         let dataLoader = MockDataLoader(testName: name)
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
         let delegate = TestAppDelegate()
         app.delegate = delegate
@@ -461,8 +834,9 @@ final class ApplicationTests: OBATestCase {
 
     /// The headline behavior of the onboarding registry: an existing user (region set,
     /// empty seen-store) gets backfilled and — with no push provider configured, as in
-    /// this test harness — matches no steps, so `evaluate` hands back nil and the app
-    /// goes straight to its root UI.
+    /// this test harness, and on the classic tab bar so the map panel intro doesn't
+    /// apply — matches no steps, so `evaluate` hands back nil and the app goes
+    /// straight to its root UI.
     @Test func `Onboarding evaluate existing user returns nil`() async {
         let dataLoader = MockDataLoader(testName: name)
         stubRegions(dataLoader: dataLoader)
@@ -472,10 +846,11 @@ final class ApplicationTests: OBATestCase {
         // `regionsService.currentRegion` after construction fires the region-change
         // cascade — agencies + per-agency alert fetches — which is out of scope here.)
         userDefaults.set(Fixtures.pugetSoundRegion.regionIdentifier, forKey: "OBACurrentRegionIdentifierUserDefaultsKey")
+        userDefaults.set(false, forKey: FeatureFlags.useMapPanelExperienceKey)
 
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         let hasRegion = await MainActor.run { app.regionsService.currentRegion != nil }
@@ -498,13 +873,17 @@ final class ApplicationTests: OBATestCase {
         }
     }
 
-    /// A new user (no region) gets a flow — evaluate returns a controller.
-    @Test func `Onboarding evaluate new user returns controller`() async {
+    /// An existing user moved onto the map panel by default (the flag never set) is
+    /// shown the map panel intro; nothing else applies in this harness.
+    @Test func `Onboarding evaluate existing user on the map panel returns controller`() async {
         let dataLoader = MockDataLoader(testName: name)
         stubRegions(dataLoader: dataLoader)
+        userDefaults.set(Fixtures.pugetSoundRegion.regionIdentifier, forKey: "OBACurrentRegionIdentifierUserDefaultsKey")
+        userDefaults.removeObject(forKey: FeatureFlags.useMapPanelExperienceKey)
+
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         let controller = await withCheckedContinuation { continuation in
@@ -516,12 +895,32 @@ final class ApplicationTests: OBATestCase {
         #expect(controller != nil)
     }
 
+    /// A new user (no region) gets a flow — evaluate returns a controller — and never
+    /// the map panel intro, now or once onboarding gives them a region.
+    @Test func `Onboarding evaluate new user returns controller`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        let locManager = LocationManagerMock()
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let app = Application(config: config)
+
+        let controller = await withCheckedContinuation { continuation in
+            OnboardingFlowController.evaluate(application: app) { controller in
+                continuation.resume(returning: controller)
+            }
+        }
+
+        #expect(controller != nil)
+        await MainActor.run { #expect(OnboardingStepStore(userDefaults: app.userDefaults).seenVersion(of: .mapPanelIntro) == 1) }
+    }
+
     @Test func `Application url scheme invalid url returns false`() async {
         let dataLoader = MockDataLoader(testName: name)
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         let invalidURL = URL(string: "invalid://scheme/path")!
@@ -539,7 +938,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         let userActivity = NSUserActivity(activityType: "test")
@@ -677,6 +1076,21 @@ final class ApplicationTests: OBATestCase {
         #expect(app.pendingStopRegionID == 1)
     }
 
+    /// Tapping the Bookmark control runs its intent in the app, which reaches
+    /// `Application` only through this notification. Remove the observer and
+    /// nothing is stashed.
+    @Test func `A Bookmark control request opens the bookmark's stop`() async throws {
+        let app = makeApplicationForUserActivity()
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let bookmark = Bookmark(name: "Home", regionIdentifier: 1, stop: stop)
+
+        BookmarkControlOpenRequest.post(bookmark)
+
+        await poll(until: { app.pendingStopID != nil }, "Bookmark control request was never handled")
+        #expect(app.pendingStopID == bookmark.stopID)
+        #expect(app.pendingStopRegionID == 1)
+    }
+
     /// A region change is where the previous region's stops leave Spotlight.
     /// Remove the call from `regionsService(_:updatedRegion:)` and nothing is
     /// cleared. The first replace makes a launch's refresh skip the clear, so
@@ -731,7 +1145,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         return Application(config: config)
     }
 
@@ -743,7 +1157,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: mockAnalytics, queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: mockAnalytics, queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         #expect(app.analytics != nil)
@@ -758,7 +1172,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: mockAnalytics, queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: mockAnalytics, queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         // Test that the method can be called without crashing
@@ -769,13 +1183,56 @@ final class ApplicationTests: OBATestCase {
         #expect(mockAnalytics.reportedEvents.count >= 2)
     }
 
+    /// Saving an edit to the current custom region rebuilds the services as a
+    /// switch does, but the rider hasn't selected a region, so none is reported.
+    @Test func `Editing the current custom region reports no region selection`() throws {
+        let mockAnalytics = AnalyticsMock()
+        // The region change rebuilds services for the custom region, whose
+        // requests nothing here answers.
+        let dataLoader = MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+        stubRegions(dataLoader: dataLoader)
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: LocationManagerMock())
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: mockAnalytics, queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let app = Application(config: config)
+        let region = Fixtures.customMinneapolisRegion
+
+        try app.regionsService.saveCustomRegion(region)
+        app.regionsService.currentRegion = region
+        #expect(mockAnalytics.reportedRegionNames == [region.name])
+        let eventsAfterSwitch = mockAnalytics.reportedEvents.count
+
+        try app.regionsService.saveCustomRegion(region)
+
+        #expect(mockAnalytics.reportedRegionNames == [region.name])
+        #expect(mockAnalytics.reportedEvents.count == eventsAfterSwitch)
+        #expect(!app.regionsService.isEditingCurrentRegion)
+    }
+
+    /// On a cold launch the stored custom region doesn't resolve until it's
+    /// saved, so that save is the first time the app is in the region.
+    @Test func `Saving the stored custom region before it resolves reports a selection`() throws {
+        let mockAnalytics = AnalyticsMock()
+        let dataLoader = MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+        stubRegions(dataLoader: dataLoader)
+        let region = Fixtures.customMinneapolisRegion
+        userDefaults.set(region.regionIdentifier, forKey: RegionsService.currentRegionIdentifierUserDefaultsKey)
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: LocationManagerMock())
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: mockAnalytics, queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let app = Application(config: config)
+        #expect(app.regionsService.currentRegion == nil)
+
+        try app.regionsService.saveCustomRegion(region)
+
+        #expect(mockAnalytics.reportedRegionNames == [region.name])
+    }
+
     @Test func `Regions service updated region`() {
         let mockAnalytics = AnalyticsMock()
         let dataLoader = MockDataLoader(testName: name)
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: mockAnalytics, queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: mockAnalytics, queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         let testRegion = Fixtures.pugetSoundRegion
@@ -839,7 +1296,7 @@ final class ApplicationTests: OBATestCase {
         Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
         return (app, PushService(serviceProvider: MockPushServiceProvider(), delegate: app))
     }
@@ -914,7 +1371,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         // Create a mock push service to test the delegate method
@@ -935,7 +1392,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         let testError = NSError(domain: "test", code: 123, userInfo: [NSLocalizedDescriptionKey: "Test error"])
@@ -950,7 +1407,7 @@ final class ApplicationTests: OBATestCase {
         let analytics = AnalyticsMock()
         analytics.setReportingEnabled(enabled)
         let locationService = LocationService(userDefaults: userDefaults, locationManager: LocationManagerMock())
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: analytics, queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: analytics, queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         return (Application(config: config), analytics)
     }
 
@@ -983,7 +1440,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         let testError = NSError(domain: "test", code: 456, userInfo: [NSLocalizedDescriptionKey: "Agency alerts error"])
@@ -998,7 +1455,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         // Test that the method can be called without crashing when there are no alerts
@@ -1012,7 +1469,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         // Test that calling apiServicesRefreshed doesn't crash
@@ -1026,7 +1483,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         // Should not crash when no delegate is set
@@ -1040,7 +1497,7 @@ final class ApplicationTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         let locManager = LocationManagerMock()
         let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
-        let config = AppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: bundledRegionsPath, regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
         let app = Application(config: config)
 
         // Test that lazy properties can be accessed without crashing
@@ -1056,12 +1513,17 @@ final class ApplicationTests: OBATestCase {
 // MARK: - Mock Classes for Push Service Testing
 
 @MainActor
-class MockPushServiceProvider: NSObject, PushServiceProvider {
+class MockPushServiceProvider: NSObject, PushServicePushIDErrorReporting {
     var isRegisteredForRemoteNotifications: Bool = false
     var notificationReceivedHandler: PushServiceNotificationReceivedHandler!
     var errorHandler: PushServiceErrorHandler!
     var pushUserID: PushManagerUserID?
     var deviceTokenUpdatedHandler: PushServiceDeviceTokenCallback?
+
+    /// When set, `pushID()` fails with this error instead of returning a token.
+    var pushIDError: Error?
+    /// How many times the error-aware `requestPushID` was called.
+    private(set) var errorAwarePushIDRequests = 0
 
     func start(launchOptions: [AnyHashable: Any]) {
         // Mock implementation
@@ -1069,5 +1531,17 @@ class MockPushServiceProvider: NSObject, PushServiceProvider {
 
     func requestPushID(_ callback: @escaping PushManagerUserIDCallback) {
         callback("mock-push-id")
+    }
+
+    func requestPushID(
+        _ callback: @escaping PushManagerUserIDCallback,
+        onError: @escaping PushServicePushIDErrorCallback
+    ) {
+        errorAwarePushIDRequests += 1
+        if let pushIDError {
+            onError(pushIDError)
+        } else {
+            callback("mock-push-id")
+        }
     }
 }

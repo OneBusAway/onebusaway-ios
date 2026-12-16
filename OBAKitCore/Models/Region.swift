@@ -15,7 +15,7 @@ public typealias RegionIdentifier = Int
 
 /// Represents a OneBusAway server deployment.
 /// For example, OBA regions include Tampa, Puget Sound, and Washington, D.C.
-public class Region: NSObject, Identifiable, Codable, @unchecked Sendable {
+public final class Region: NSObject, Identifiable, Codable, Sendable {
 
     /// The human-readable name of the region. Example: Puget Sound.
     public let name: String
@@ -471,7 +471,7 @@ public class Region: NSObject, Identifiable, Codable, @unchecked Sendable {
     // MARK: - Location Helpers
 
     /// Internal type for constructing regional boundaries from the server's JSON output.
-    struct RegionBound: Codable {
+    struct RegionBound: Codable, Sendable {
         let lat: Double
         let lon: Double
         let latSpan: Double
@@ -483,19 +483,30 @@ public class Region: NSObject, Identifiable, Codable, @unchecked Sendable {
         }
 
         var latSpanMeters: CLLocationDistance {
-            111320.0 * latSpan
+            111_320.0 * latSpan
         }
 
+        /// The east-west extent of this bound, in meters.
+        ///
+        /// A degree of longitude is `111_320` meters wide at the equator and
+        /// narrows with the cosine of the latitude, so this multiplies that
+        /// equatorial figure by `cos(lat)` and then by the bound's own
+        /// `lonSpan`. `lat` is in degrees while `cos` expects radians, hence
+        /// the conversion.
         var lonSpanMeters: CLLocationDistance {
-            40075000.0 * cos(lat) / 360.0
+            111_320.0 * cos(lat * .pi / 180.0) * lonSpan
         }
     }
 
     /// An internal array of region boundaries. Use `serviceRect` instead.
     let regionBounds: [RegionBound]
 
-    /// Returns a map rect that describes this region's boundaries.
-    public lazy var serviceRect: MKMapRect = {
+    /// Returns a map rect that describes this region's boundaries, or `.null` when `regionBounds` is empty.
+    public var serviceRect: MKMapRect {
+        guard !regionBounds.isEmpty else {
+            return .null
+        }
+
         var minX: Double = .greatestFiniteMagnitude
         var minY: Double = .greatestFiniteMagnitude
         var maxX: Double = .leastNormalMagnitude
@@ -512,19 +523,27 @@ public class Region: NSObject, Identifiable, Codable, @unchecked Sendable {
         }
 
         return MKMapRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
-    }()
+    }
 
-    /// Returns the center coordinate of `serviceRect`.
-    public lazy var centerCoordinate: CLLocationCoordinate2D = {
-        return MKMapPoint(x: serviceRect.midX, y: serviceRect.midY).coordinate
-    }()
+    /// Returns the center coordinate of `serviceRect`, or `kCLLocationCoordinate2DInvalid` when `serviceRect` is null.
+    public var centerCoordinate: CLLocationCoordinate2D {
+        let rect = serviceRect
+        guard !rect.isNull else {
+            return kCLLocationCoordinate2DInvalid
+        }
+        return MKMapPoint(x: rect.midX, y: rect.midY).coordinate
+    }
 
     /// Calculates the distance from the center of this region to the specified location.
     ///
     /// - Parameter location: The location to which we will calculate a distance.
-    /// - Returns: The distance in meters.
+    /// - Returns: The distance in meters, or `.greatestFiniteMagnitude` if the region has no valid bounds.
     public func distanceFrom(location: CLLocation) -> CLLocationDistance {
-        let centerLocation = CLLocation(latitude: centerCoordinate.latitude, longitude: centerCoordinate.longitude)
+        let center = centerCoordinate
+        guard CLLocationCoordinate2DIsValid(center) else {
+            return .greatestFiniteMagnitude
+        }
+        let centerLocation = CLLocation(latitude: center.latitude, longitude: center.longitude)
         return location.distance(from: centerLocation)
     }
 
@@ -566,7 +585,7 @@ public class Region: NSObject, Identifiable, Codable, @unchecked Sendable {
 ///
 /// `nil` (a JSON `null` or an absent key) means analytics is disabled for the
 /// region and no events should be emitted.
-public struct UmamiAnalyticsConfig: Codable, Equatable, Hashable {
+public struct UmamiAnalyticsConfig: Codable, Equatable, Hashable, Sendable {
     /// The Umami host to POST events to, e.g. `https://analytics.onebusawaycloud.com`.
     public let url: URL
 
@@ -592,7 +611,7 @@ public struct UmamiAnalyticsConfig: Codable, Equatable, Hashable {
 // MARK: - Open311Server
 
 /// Defines an Open311 server, which is supported in some OBA regions.
-public class Open311Server: NSObject, Codable {
+public final class Open311Server: NSObject, Codable, Sendable {
     public let jurisdictionID: String?
     public let apiKey: String
     public let baseURL: URL

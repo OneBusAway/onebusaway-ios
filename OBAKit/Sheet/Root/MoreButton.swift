@@ -26,7 +26,8 @@ struct MoreButton: View {
                 .contentShape([.hoverEffect, .contextMenuPreview, .dragPreview], Circle())
         }
         .buttonStyle(.plain)
-        .regularGlassEffectIfAvailable(in: Circle())
+        .regularGlassEffectIfAvailable(in: Circle(), tint: MapChromeGlass.tint)
+        .mapChromeShadow()
         .accessibilityLabel(Text(Strings.moreTabTitle))
     }
 }

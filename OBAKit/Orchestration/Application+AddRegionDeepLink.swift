@@ -17,8 +17,11 @@ extension Application {
     ///
     /// Throws if the region can't be added; the caller tells the rider the link was invalid.
     func addCustomRegion(from regionData: AddRegionURLData) async throws {
-        guard let regionCoordinate = try await apiService?.getAgenciesWithCoverage().list.first?.region else {
-            return
+        // Query the new region's OBA server directly rather than `self.apiService`
+        // (which is bound to the active region and is nil before onboarding completes).
+        let agencies = try await regionsService.fetchAgenciesWithCoverage(baseURL: regionData.obaURL)
+        guard let regionCoordinate = agencies.first?.region else {
+            throw UnstructuredError("The transit server at \(regionData.obaURL.absoluteString) returned no agency coverage.")
         }
 
         // Adjustments for coordinate span

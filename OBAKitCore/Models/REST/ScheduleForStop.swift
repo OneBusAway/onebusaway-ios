@@ -11,11 +11,14 @@ import Foundation
 
 // swiftlint:disable nesting
 
+// @unchecked Sendable per the HasReferences concurrency contract (see References.swift):
+// mutation is confined to decode + loadReferences, before the instance is shared.
+
 /// Retrieves the full schedule for a stop on a particular day.
 ///
 /// The schedule includes all arrival/departure times for all routes serving the stop,
 /// organized by route and direction.
-public class ScheduleForStop: NSObject, Identifiable, Decodable, HasReferences {
+public final class ScheduleForStop: NSObject, Identifiable, Decodable, HasReferences, @unchecked Sendable {
     public var id: String {
         return stopID
     }
@@ -58,13 +61,20 @@ public class ScheduleForStop: NSObject, Identifiable, Decodable, HasReferences {
     public func loadReferences(_ references: References, regionIdentifier: Int?) {
         stop = references.stopWithID(stopID)
         stopRouteSchedules.loadReferences(references, regionIdentifier: regionIdentifier)
+        for routeSchedule in stopRouteSchedules {
+            for directionSchedule in routeSchedule.stopRouteDirectionSchedules {
+                for stopTime in directionSchedule.scheduleStopTimes {
+                    stopTime.stopID = stopID
+                }
+            }
+        }
         self.regionIdentifier = regionIdentifier
     }
 
     // MARK: - Nested Types
 
     /// Schedule for a single route at the stop
-    public class StopRouteSchedule: NSObject, Decodable, HasReferences {
+    public final class StopRouteSchedule: NSObject, Decodable, HasReferences, @unchecked Sendable {
         /// The route ID
         public let routeID: String
 
@@ -96,7 +106,7 @@ public class ScheduleForStop: NSObject, Identifiable, Decodable, HasReferences {
     }
 
     /// Schedule for a single direction of a route at the stop
-    public class StopRouteDirectionSchedule: NSObject, Decodable {
+    public final class StopRouteDirectionSchedule: NSObject, Decodable, @unchecked Sendable {
         /// The headsign for this direction
         public let tripHeadsign: String
 
@@ -122,7 +132,10 @@ public class ScheduleForStop: NSObject, Identifiable, Decodable, HasReferences {
     }
 
     /// A single stop time entry in the stop schedule
-    public class StopScheduleStopTime: NSObject, Decodable {
+    public final class StopScheduleStopTime: NSObject, Decodable, @unchecked Sendable {
+        /// Optional stop ID associated with this stop time entry.
+        public var stopID: String?
+
         /// The trip ID
         public let tripID: String
 
@@ -178,7 +191,7 @@ public class ScheduleForStop: NSObject, Identifiable, Decodable, HasReferences {
     }
 
     /// Frequency-based schedule entry (for routes that run at regular intervals)
-    public class ScheduleFrequency: NSObject, Decodable {
+    public final class ScheduleFrequency: NSObject, Decodable, @unchecked Sendable {
         /// Start time as Unix timestamp in milliseconds
         public let startTime: Int64
 

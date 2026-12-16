@@ -51,19 +51,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             RootInterfaceLauncher.reloadRootInterface(application: app, window: window)
         }
 
-        // Handle any URLs or user activities this scene was launched to handle.
-        for context in connectionOptions.urlContexts {
-            _ = app.application(UIApplication.shared, open: context.url, options: [:])
-        }
-
-        for activity in connectionOptions.userActivities {
-            _ = app.application(UIApplication.shared, continue: activity) { _ in }
-        }
-
-        // Restore state from a preserved session user activity if no connection activities were passed.
-        if connectionOptions.userActivities.isEmpty, !Self.skipsStateRestoration, let activity = session.stateRestorationActivity {
-            _ = app.application(UIApplication.shared, continue: activity) { _ in }
-        }
+        Self.handleLaunchConnection(
+            app: app,
+            urls: connectionOptions.urlContexts.map(\.url),
+            userActivities: Array(connectionOptions.userActivities),
+            stateRestorationActivity: session.stateRestorationActivity
+        )
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
@@ -92,6 +85,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         obaApplication?.applicationWillResignActive(UIApplication.shared)
     }
 
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        guard !anotherSceneIsForegroundActive(than: scene) else { return }
+        obaApplication?.scheduleBackgroundStopSyncIfPossible()
+    }
+
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         guard let app = obaApplication else { return }
         for context in URLContexts {
@@ -116,6 +114,35 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     // MARK: - State restoration
+
+    /// Routes URLs or user activities passed at scene connection, restoring
+    /// `stateRestorationActivity` only when neither launch URLs nor launch user
+    /// activities were supplied.
+    ///
+    /// Static and internal for tests, since `UIScene.ConnectionOptions` cannot be
+    /// initialized directly.
+    static func handleLaunchConnection(
+        app: Application,
+        urls: [URL],
+        userActivities: [NSUserActivity],
+        stateRestorationActivity: NSUserActivity?,
+        skipsStateRestoration: Bool? = nil
+    ) {
+        // Handle any URLs or user activities this scene was launched to handle.
+        for url in urls {
+            _ = app.application(UIApplication.shared, open: url, options: [:])
+        }
+
+        for activity in userActivities {
+            _ = app.application(UIApplication.shared, continue: activity) { _ in }
+        }
+
+        // Restore state from a preserved session user activity only when no launch URLs or activities were passed.
+        let shouldSkipRestoration = skipsStateRestoration ?? Self.skipsStateRestoration
+        if urls.isEmpty, userActivities.isEmpty, !shouldSkipRestoration, let activity = stateRestorationActivity {
+            _ = app.application(UIApplication.shared, continue: activity) { _ in }
+        }
+    }
 
     /// UI tests that need a known first screen set `TEST_SKIP_STATE_RESTORATION`:
     /// a test that backgrounds the app, as the App Store Lock Screen slide does,

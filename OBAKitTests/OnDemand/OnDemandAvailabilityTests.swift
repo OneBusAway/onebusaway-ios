@@ -420,6 +420,39 @@ final class OnDemandAvailabilityTests: OBATestCase {
         #expect(result.status == .closed)
     }
 
+    /// 17:00 EDT on the calendars' last day: the 07:20–16:40 window has now ended
+    /// and no future service days exist, so status must stay `.closed` rather than
+    /// falling back to `.unknown` while `today` is still the final calendar date (`#2210`).
+    @Test func `After the last window closes on the final service day is closed`() throws {
+        let service = try charlevoix("CC_CC1") { json in
+            self.rewriteReferences(&json, "calendars") { calendar in calendar["endDate"] = "2026-03-10" }
+        }
+        let result = availability(service, at: instant("2026-03-10T21:00:00Z"))
+        #expect(!result.runningNow)
+        #expect(result.nextRunStart == nil)
+        #expect(result.status == .closed)
+        #expect(result.usabilityTier == OnDemandAvailability.unknownTier)
+    }
+
+    /// Same final-day post-close case for a real-time (no-booking-rule) service:
+    /// both `status` and `bookingResolution` must report `.closed` (`#2210`).
+    @Test func `Real-time service after its last window closes on the final service day is closed`() throws {
+        let service = try alexandria { json in
+            self.rewriteRules(&json) { rule in
+                rule["pickupBookingRuleId"] = NSNull()
+                rule["dropOffBookingRuleId"] = NSNull()
+                rule["startPickupTime"] = "09:00:00"
+                rule["endPickupTime"] = "17:00:00"
+            }
+            self.rewriteReferences(&json, "calendars") { calendar in calendar["endDate"] = "2026-03-10" }
+        }
+        let result = availability(service, at: instant("2026-03-11T01:00:00Z")) // Tuesday 18:00 PDT
+        #expect(!result.runningNow)
+        #expect(result.bookingTier == .realTime)
+        #expect(result.status == .closed)
+        #expect(result.bookingResolution == .closed)
+    }
+
     @Test func `Certification requirement adds the eligibility tag and tier four`() throws {
         let service = try charlevoix("CC_CC1") { json in
             var body = json["data"] as! [String: Any]
@@ -466,6 +499,123 @@ final class OnDemandAvailabilityTests: OBATestCase {
         #expect(result.nextChangeInstant != nil)
     }
 
+    /// On DST transition eves, `BookingDeadlineEvaluator.anchor(tomorrow)` lands
+    /// 1 hour before (spring-forward) or 1 hour after (fall-back) true midnight.
+    /// `nextChangeInstant` must still target exact agency-zone wall-clock midnight
+    /// (`#2176`).
+    @Test func `Next change instant lands on true wall-clock midnight on DST transition eves`() throws {
+        let service = try alexandria { json in
+            self.rewriteRules(&json) { rule in
+                rule["startPickupTime"] = nil
+                rule["endPickupTime"] = nil
+                rule["pickupBookingRuleId"] = NSNull()
+                rule["dropOffBookingRuleId"] = NSNull()
+            }
+        }
+
+        // Spring-forward eve in America/Los_Angeles (2026-03-07, PST = UTC-8):
+        // true midnight of 2026-03-08 is 08:00Z, whereas anchor(2026-03-08) is 07:00Z.
+        let springMidnight = instant("2026-03-08T08:00:00Z")
+        let springBeforeAnchor = availability(service, at: instant("2026-03-08T06:30:00Z"))
+        #expect(springBeforeAnchor.nextChangeInstant == springMidnight)
+
+        // Between 07:00Z (anchor) and 08:00Z (true midnight), nextChangeInstant must not drop to nil.
+        let springAfterAnchor = availability(service, at: instant("2026-03-08T07:30:00Z"))
+        #expect(springAfterAnchor.nextChangeInstant == springMidnight)
+
+        // Fall-back eve in America/Los_Angeles (2026-10-31, PDT = UTC-7):
+        // true midnight of 2026-11-01 is 07:00Z, whereas anchor(2026-11-01) is 08:00Z.
+        let fallMidnight = instant("2026-11-01T07:00:00Z")
+        let fallEve = availability(service, at: instant("2026-11-01T06:00:00Z"))
+        #expect(fallEve.nextChangeInstant == fallMidnight)
+    }
+
+    /// On a fall-back DST day, an all-day window starts at wall-clock midnight
+    /// (`startOfDay`, 07:00Z) which is 1 hour earlier than `anchor` (08:00Z).
+    /// `nextWindowStart`'s early-exit check must not stop before inspecting that day.
+    @Test func `Next run start does not skip an all-day window on a fall-back DST day`() throws {
+        let service = try alexandria { json in
+            var body = json["data"] as! [String: Any]
+            var entry = body["entry"] as! [String: Any]
+            var rules = entry["rules"] as! [[String: Any]]
+            // Mon-Sat rule: starts 24:30 on 2026-10-31 -> 2026-11-01T07:30:00Z.
+            rules[0]["startPickupTime"] = "24:30:00"
+            rules[0]["endPickupTime"] = "25:00:00"
+            // Sunday rule: all-day on 2026-11-01 -> starts at true midnight 2026-11-01T07:00:00Z.
+            rules[1]["startPickupTime"] = nil
+            rules[1]["endPickupTime"] = nil
+            entry["rules"] = rules
+            body["entry"] = entry
+            json["data"] = body
+            self.rewriteReferences(&json, "bookingRules") { rule in rule["bookingType"] = 0 }
+        }
+
+        let result = availability(service, at: instant("2026-11-01T06:00:00Z"))
+        #expect(!result.runningNow)
+        #expect(result.nextRunStart == instant("2026-11-01T07:00:00Z"))
+    }
+
+    /// On a spring-forward DST day, a non-all-day `00:00:00` rule starts at
+    /// `anchor` (07:00Z), which is 1 hour earlier than `startOfDay` (08:00Z).
+    /// `nextWindowStart`'s early-exit bound must still inspect that day.
+    @Test func `Next run start does not skip a midnight-anchored window on a spring-forward DST day`() throws {
+        let service = try alexandria { json in
+            var body = json["data"] as! [String: Any]
+            var entry = body["entry"] as! [String: Any]
+            var rules = entry["rules"] as! [[String: Any]]
+            // Mon-Sat rule: starts 23:30 on 2026-03-07 -> 2026-03-08T07:30:00Z.
+            rules[0]["startPickupTime"] = "23:30:00"
+            rules[0]["endPickupTime"] = "23:45:00"
+            // Sunday rule: starts 00:00:00 on 2026-03-08 -> anchor(2026-03-08) = 2026-03-08T07:00:00Z.
+            rules[1]["startPickupTime"] = "00:00:00"
+            rules[1]["endPickupTime"] = "12:00:00"
+            entry["rules"] = rules
+            body["entry"] = entry
+            json["data"] = body
+            self.rewriteReferences(&json, "bookingRules") { rule in rule["bookingType"] = 0 }
+        }
+
+        let result = availability(service, at: instant("2026-03-08T06:00:00Z"))
+        #expect(!result.runningNow)
+        #expect(result.nextRunStart == instant("2026-03-08T07:00:00Z"))
+    }
+
+    /// When a continuous all-day rule is running but not bookable (`runningUntil == nil`,
+    /// `nextRunStart == nil`), a timed rule opening later the same evening is held in
+    /// `nextOpening` and must still drive `nextChangeInstant` rather than waiting until midnight.
+    @Test func `Next change instant includes nextOpening when continuous unbookable rule runs`() throws {
+        let service = try alexandria { json in
+            var body = json["data"] as! [String: Any]
+            var entry = body["entry"] as! [String: Any]
+            var rules = entry["rules"] as! [[String: Any]]
+            for index in rules.indices {
+                rules[index]["startPickupTime"] = nil
+                rules[index]["endPickupTime"] = nil
+                rules[index]["pickupBookingRuleId"] = "missing_booking_rule"
+            }
+            var lateWindow = rules[0]
+            lateWindow["startPickupTime"] = "23:00:00"
+            lateWindow["endPickupTime"] = "24:00:00"
+            lateWindow["pickupBookingRuleId"] = NSNull()
+            lateWindow["dropOffBookingRuleId"] = NSNull()
+            rules.append(lateWindow)
+            entry["rules"] = rules
+            body["entry"] = entry
+            json["data"] = body
+        }
+
+        // An ordinary Tuesday, 22:00 PDT (2026-03-11T05:00:00Z): the late window opens at
+        // 23:00 PDT (06:00Z), an hour before midnight (07:00Z). Not a DST eve, where the
+        // service-day anchor lands an hour early and can hide a missing `nextOpening`.
+        let result = availability(service, at: instant("2026-03-11T05:00:00Z"))
+        let expectedOpening = instant("2026-03-11T06:00:00Z")
+        #expect(result.runningNow)
+        #expect(result.runningUntil == nil)
+        #expect(!result.bookableNow)
+        #expect(result.status == .opensAt(expectedOpening))
+        #expect(result.nextChangeInstant == expectedOpening)
+    }
+
     // MARK: - Resolution and relative formatting
 
     @Test func `Booking resolution carries the cutoff instant and travel date`() throws {
@@ -474,6 +624,78 @@ final class OnDemandAvailabilityTests: OBATestCase {
         let outcome = OnDemandBookingResolution.resolve(service: service, evaluator: evaluator, now: instant("2026-03-10T23:00:00Z"))
         #expect(outcome.resolution == .bookBy(cutoff: instant("2026-03-11T00:00:00Z"), travelDate: ServiceDate(year: 2026, month: 3, day: 11)))
         #expect(outcome.nextChangeInstant == instant("2026-03-11T00:00:00Z"))
+    }
+
+    /// A no-booking-rule service whose operating window has ended on its final
+    /// active calendar day has nothing left to book: `bookingResolution` must
+    /// report `.closed`, not `.noNoticeRequired` (`#2183`).
+    @Test func `Booking resolution is closed after a no-booking-rule service's final window ends`() throws {
+        let service = try alexandria { json in
+            self.rewriteRules(&json) { rule in
+                rule["pickupBookingRuleId"] = NSNull()
+                rule["dropOffBookingRuleId"] = NSNull()
+                rule["startPickupTime"] = "09:00:00"
+                rule["endPickupTime"] = "17:00:00"
+            }
+            self.rewriteReferences(&json, "calendars") { calendar in
+                calendar["endDate"] = "2026-03-10"
+            }
+        }
+
+        // Tuesday 18:00 PDT (2026-03-11T01:00:00Z): 1 hour after final day's 17:00 end.
+        let result = availability(service, at: instant("2026-03-11T01:00:00Z"))
+        #expect(!result.runningNow)
+        #expect(result.nextBookableServiceDate == nil)
+        #expect(result.bookingResolution == .closed)
+    }
+
+    /// When a no-booking-rule rule's final window for today has already ended,
+    /// `OnDemandBookingResolution` must skip that ended date so another rule's
+    /// upcoming booking deadline is not hidden behind `.noNoticeRequired` (`#2183`).
+    @Test func `Booking resolution skips an ended no-booking-rule window so a later booking rule surfaces`() throws {
+        let service = try alexandria { json in
+            var body = json["data"] as! [String: Any]
+            var entry = body["entry"] as! [String: Any]
+            var rules = entry["rules"] as! [[String: Any]]
+            // Mon-Sat rule: no booking rule, 09:00-17:00, ends on 2026-03-10.
+            rules[0]["pickupBookingRuleId"] = NSNull()
+            rules[0]["dropOffBookingRuleId"] = NSNull()
+            rules[0]["startPickupTime"] = "09:00:00"
+            rules[0]["endPickupTime"] = "17:00:00"
+            entry["rules"] = rules
+            body["entry"] = entry
+            json["data"] = body
+            self.rewriteReferences(&json, "calendars") { calendar in
+                if calendar["id"] as? String == "5088_c_71675_b_85952_d_63" {
+                    calendar["endDate"] = "2026-03-10"
+                }
+            }
+        }
+
+        // Tuesday 18:00 PDT: Mon-Sat rule ended at 17:00; Sunday's advance rule (2026-03-15)
+        // has cutoff Saturday 2026-03-14 17:00 PDT (2026-03-15T00:00:00Z).
+        let result = availability(service, at: instant("2026-03-11T01:00:00Z"))
+        let sunday = ServiceDate(year: 2026, month: 3, day: 15)
+        let sundayCutoff = instant("2026-03-15T00:00:00Z")
+        #expect(result.nextBookableServiceDate == sunday)
+        #expect(result.bookingResolution == .bookBy(cutoff: sundayCutoff, travelDate: sunday))
+    }
+
+    /// Positive control: after today's no-booking-rule window closes, a service
+    /// that still runs tomorrow keeps `.noNoticeRequired` for tomorrow.
+    @Test func `Booking resolution stays noNoticeRequired when a no-booking-rule service runs tomorrow`() throws {
+        let service = try alexandria { json in
+            self.rewriteRules(&json) { rule in
+                rule["pickupBookingRuleId"] = NSNull()
+                rule["dropOffBookingRuleId"] = NSNull()
+                rule["startPickupTime"] = "09:00:00"
+                rule["endPickupTime"] = "17:00:00"
+            }
+        }
+
+        let result = availability(service, at: instant("2026-03-11T01:00:00Z"))
+        #expect(result.nextBookableServiceDate == ServiceDate(year: 2026, month: 3, day: 11))
+        #expect(result.bookingResolution == .noNoticeRequired)
     }
 
     @Test func `Relative date time reads tomorrow for the next day`() {

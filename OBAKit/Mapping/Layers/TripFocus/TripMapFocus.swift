@@ -110,16 +110,35 @@ extension TripMapFocus.Content {
         return vehicle.coordinate
     }
 
+    /// The vehicle's display coordinate — preferring a valid `estimate` over the
+    /// feed's `vehicleCoordinate` — or `nil` when no trip vehicle or valid
+    /// coordinate exists.
+    func vehicleCoordinate(estimate: VehicleEstimate?) -> CLLocationCoordinate2D? {
+        guard vehicle != nil else { return nil }
+        if let coordinate = estimate?.coordinate, !coordinate.isNullIsland {
+            return coordinate
+        }
+        return vehicleCoordinate
+    }
+
     /// Frames the bus and the rider together, which is the comparison the page
     /// exists to support, plus the path between them where that fits. Falls back
     /// to the part of the trip still ahead when no vehicle position has been
     /// reported, and to the stops when there is no shape at all.
     ///
-    /// - Parameter split: `shapeSplit`, passed in so the drawing and the camera
-    ///   agree about which half of the shape is still ahead without cutting it twice.
-    func framingRect(split: TripShapeSplit.Result, userLocation: CLLocationCoordinate2D?) -> MKMapRect? {
+    /// - Parameters:
+    ///   - split: `shapeSplit`, passed in so the drawing and the camera
+    ///     agree about which half of the shape is still ahead without cutting it twice.
+    ///   - userLocation: The rider's current coordinate, when available.
+    ///   - estimate: The active vehicle estimate, whose coordinate overrides the
+    ///     older feed fix when the trip has a vehicle.
+    func framingRect(
+        split: TripShapeSplit.Result,
+        userLocation: CLLocationCoordinate2D?,
+        estimate: VehicleEstimate? = nil
+    ) -> MKMapRect? {
         if let rect = TripCameraFraming.rect(
-            vehicle: vehicleCoordinate,
+            vehicle: vehicleCoordinate(estimate: estimate),
             userLocation: userLocation,
             corridor: TripCameraFraming.corridor(ahead: split.ahead, userLocation: userLocation)
         ) {

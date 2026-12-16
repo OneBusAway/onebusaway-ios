@@ -11,7 +11,6 @@ import UIKit
 import Combine
 import OBAKitCore
 @preconcurrency import WebKit
-import SafariServices
 
 final class ServiceAlertViewController: UIViewController, WKNavigationDelegate {
     lazy var webView: DocumentWebView = {
@@ -65,15 +64,11 @@ final class ServiceAlertViewController: UIViewController, WKNavigationDelegate {
     // MARK: - WKNavigationDelegate
 
     static func isSafariURL(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased() else { return false }
-        return scheme == "http" || scheme == "https"
+        url.isHTTPOrHTTPS
     }
 
     static func isBlockedURL(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased() else { return true }
-        if scheme == "javascript" || scheme == "data" { return true }
-        if let own = Bundle.main.extensionURLScheme?.lowercased(), scheme == own { return true }
-        return false
+        url.isBlockedExternalURL
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
@@ -87,12 +82,7 @@ final class ServiceAlertViewController: UIViewController, WKNavigationDelegate {
             return
         }
 
-        if Self.isSafariURL(url) {
-            let safari = SFSafariViewController(url: url)
-            application.viewRouter.present(safari, from: self)
-        } else if !Self.isBlockedURL(url) {
-            application.open(url, options: [:], completionHandler: nil)
-        }
+        application.viewRouter.openURL(url, from: self)
 
         decisionHandler(.cancel)
     }

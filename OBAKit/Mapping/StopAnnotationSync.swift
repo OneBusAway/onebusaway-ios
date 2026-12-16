@@ -45,9 +45,8 @@ enum StopAnnotationSync {
         let existingBookmarkIDs = Set(existingBookmarks.map(\.id))
 
         // Identity diff only — deleted bookmark, or a different bookmark now
-        // representing this stop. Do not exempt selection here; open-callout
-        // protection lives in `MapRegionManager` via
-        // `affectedStopIDs.subtract(selectedBookmarkStopIDs)`.
+        // representing this stop. Do not exempt selection here: `MapRegionManager`
+        // deselects a bookmark that leaves before it removes it.
         let bookmarkIDsToRemove = existingBookmarkIDs.subtracting(wantedBookmarkIDs)
         let bookmarkIDsToAdd = wantedBookmarkIDs.subtracting(existingBookmarkIDs)
 

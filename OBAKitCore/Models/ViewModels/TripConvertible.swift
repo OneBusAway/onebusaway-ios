@@ -47,15 +47,18 @@ public final class TripConvertible: NSObject, @unchecked Sendable {
         return arrivalDeparture?.tripStatus ?? vehicleStatus?.tripStatus ?? tripDetails?.status
     }
 
-    public var trip: Trip {
-        return arrivalDeparture?.trip ?? vehicleStatus?.trip ?? tripDetails!.trip
+    /// The trip this wraps, if its references resolved. Nil when the wrapped
+    /// arrival or trip details arrived without its trip reference; callers
+    /// coalesce it instead of assuming a trip is always present.
+    public var trip: Trip? {
+        return arrivalDeparture?.trip ?? vehicleStatus?.trip ?? tripDetails?.trip
     }
 
     /// The ID of the trip this wraps.
     ///
     /// An arrival and trip details are read through their own `tripID`, not `trip`: theirs
-    /// is implicitly unwrapped and nil until their references load, so asking too early
-    /// traps. A vehicle status is only ever wrapped once its `trip` has loaded.
+    /// is nil until their references load, but the ID is always there. A vehicle status
+    /// is only ever wrapped once its `trip` has loaded.
     public var tripID: TripIdentifier {
         return arrivalDeparture?.tripID ?? vehicleStatus?.trip?.id ?? tripDetails!.tripID
     }

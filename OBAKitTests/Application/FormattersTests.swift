@@ -328,6 +328,48 @@ final class FormattersTests: OBATestCase {
         #expect(contextualString == expectedString)
     }
 
+    @Test func `Contextual date time string evaluates today against Formatters timeZone rather than device timeZone`() {
+        let gmt = TimeZone(secondsFromGMT: 0)!
+        let losAngeles = TimeZone(identifier: "America/Los_Angeles")!
+        var deviceCalendar = Calendar(identifier: .gregorian)
+        deviceCalendar.timeZone = gmt
+
+        let formatters = Formatters(locale: usLocale, calendar: deviceCalendar, themeColors: ThemeColors())
+        formatters.timeZone = losAngeles
+
+        // 2024-01-16 01:00 UTC (Jan 15 17:00 PST in LA)
+        let now = Date(timeIntervalSince1970: 1_705_366_800)
+        // 2024-01-15 22:00 UTC (Jan 15 14:00 PST in LA): same day in LA, different day in GMT
+        let sameDayInLA = Date(timeIntervalSince1970: 1_705_356_000)
+        // 2024-01-16 10:00 UTC (Jan 16 02:00 PST in LA): next day in LA, same day in GMT
+        let nextDayInLA = Date(timeIntervalSince1970: 1_705_399_200)
+
+        let sameDayText = formatters.contextualDateTimeString(sameDayInLA, now: now, deviceTimeZone: gmt)
+        #expect(sameDayText == formatters.formattedClockTime(sameDayInLA, deviceTimeZone: gmt))
+        #expect(sameDayText != formatters.appendingScheduleBadge(
+            to: formatters.shortDateTimeFormatter.string(from: sameDayInLA),
+            at: sameDayInLA,
+            deviceTimeZone: gmt
+        ))
+
+        let nextDayText = formatters.contextualDateTimeString(nextDayInLA, now: now, deviceTimeZone: gmt)
+        #expect(nextDayText == formatters.appendingScheduleBadge(
+            to: formatters.shortDateTimeFormatter.string(from: nextDayInLA),
+            at: nextDayInLA,
+            deviceTimeZone: gmt
+        ))
+        #expect(nextDayText != formatters.formattedClockTime(nextDayInLA, deviceTimeZone: gmt))
+
+        // Resetting timeZone back to GMT flips which instant matches `now`'s day.
+        formatters.timeZone = gmt
+        #expect(formatters.contextualDateTimeString(nextDayInLA, now: now, deviceTimeZone: gmt) == formatters.formattedClockTime(nextDayInLA, deviceTimeZone: gmt))
+        #expect(formatters.contextualDateTimeString(sameDayInLA, now: now, deviceTimeZone: gmt) == formatters.appendingScheduleBadge(
+            to: formatters.shortDateTimeFormatter.string(from: sameDayInLA),
+            at: sameDayInLA,
+            deviceTimeZone: gmt
+        ))
+    }
+
     @Test func `Accessibility value for future arrival on time`() {
         let formatters = Formatters(locale: usLocale, calendar: calendar, themeColors: ThemeColors())
         formatters.timeFormatter.timeZone = TimeZone(secondsFromGMT: 0)!
@@ -558,6 +600,25 @@ final class FormattersTests: OBATestCase {
         #expect(formatters.formattedDateRange(interval) == expectedRange)
     }
 
+    @Test func `DateIntervalFormatter uses injected locale`() {
+        let gmt = TimeZone(secondsFromGMT: 0)!
+        let enLocale = Locale(identifier: "en_US")
+        let deLocale = Locale(identifier: "de_DE")
+
+        let enFormatters = Formatters(locale: enLocale, calendar: calendar, themeColors: ThemeColors())
+        enFormatters.timeZone = gmt
+
+        let deFormatters = Formatters(locale: deLocale, calendar: calendar, themeColors: ThemeColors())
+        deFormatters.timeZone = gmt
+
+        #expect(enFormatters.dateIntervalFormatter.locale == enLocale)
+        #expect(deFormatters.dateIntervalFormatter.locale == deLocale)
+
+        let startDate = Date(timeIntervalSince1970: 1_672_531_200)
+        let endDate = Date(timeIntervalSince1970: 1_672_534_800)
+        #expect(enFormatters.formattedDateRange(from: startDate, to: endDate) != deFormatters.formattedDateRange(from: startDate, to: endDate))
+    }
+
     @Test func `Cardinal directionString and directionAbbreviation formatting`() {
         let bundle = Bundle.obaKitCore
         #expect(Formatters.directionString(.n) == NSLocalizedString("formatters.cardinal_direction.north", bundle: bundle, comment: ""))
@@ -644,6 +705,21 @@ final class FormattersTests: OBATestCase {
         #expect(Formatters.formattedAgenciesForRoutes([route1, route2, route3]) == "Metro Transit, Sound Transit")
     }
 
+    /// `Route.agency` is an implicitly-unwrapped optional populated by
+    /// `HasReferences`. A route whose agency never resolved must be skipped rather
+    /// than trapping while formatting its neighbour's agency.
+    @Test func `Formatted agencies for routes skips routes without a resolved agency`() throws {
+        let soundTransit = try makeAgency(id: "40", name: "Sound Transit")
+
+        let resolved = try makeRoute(id: "1_10", shortName: "10", type: 3)
+        resolved.agency = soundTransit
+
+        let unresolved = try makeRoute(id: "1_99", shortName: "99", type: 3)
+        #expect(unresolved.agency == nil)
+
+        #expect(Formatters.formattedAgenciesForRoutes([resolved, unresolved]) == "Sound Transit")
+    }
+
     @Test func `Formatted accessibility label omits empty bookmark name`() throws {
         let stop = try #require(Fixtures.loadSomeStops().first)
         let defaultLabel = Formatters.formattedAccessibilityLabel(stop: stop)
@@ -669,5 +745,153 @@ final class FormattersTests: OBATestCase {
         #expect(Formatters.shortMinutesText(5) == "5m")
         #expect(Formatters.shortMinutesText(0) == "0m")
         #expect(Formatters.shortMinutesText(-3) == "-3m")
+    }
+
+    // MARK: - Arabic (ar_SA) RTL & Bidirectional Formatting
+
+    private func makeArabicFormatters() -> Formatters {
+        let arLocale = Locale(identifier: "ar_SA")
+        var arCalendar = Calendar(identifier: .gregorian)
+        arCalendar.locale = arLocale
+        let formatters = Formatters(locale: arLocale, calendar: arCalendar, themeColors: ThemeColors())
+        formatters.timeZone = TimeZone(secondsFromGMT: 0)!
+        return formatters
+    }
+
+    @Test func `Arabic locale reports right-to-left direction and isolates bidirectional segments`() {
+        let arLocale = Locale(identifier: "ar_SA")
+        #expect(Formatters.isRightToLeft(locale: arLocale) == true)
+        #expect(Formatters.isRightToLeft(locale: usLocale) == false)
+        #expect(makeArabicFormatters().isRightToLeft == true)
+
+        let isolated = Formatters.isolateBidirectionalSegment("49X", locale: arLocale)
+        #expect(isolated == "\u{2068}49X\u{2069}")
+        #expect(Formatters.isolateBidirectionalSegment(isolated, locale: arLocale) == isolated)
+        #expect(Formatters.isolateBidirectionalSegment("49X", locale: usLocale) == "49X")
+        #expect(Formatters.isolateBidirectionalSegment("", locale: arLocale) == "")
+
+        let rtlString = Formatters.isolateRTLString("5", locale: arLocale)
+        #expect(rtlString == "\u{2067}5\u{2069}")
+        #expect(Formatters.isolateRTLString(rtlString, locale: arLocale) == rtlString)
+        #expect(Formatters.isolateRTLString("5", locale: usLocale) == "5")
+    }
+
+    @Test func `Arabic formatters shape numerals and isolate clock and schedule badges`() {
+        let arFormatters = makeArabicFormatters()
+        let usFormatters = Formatters(locale: usLocale, calendar: calendar, themeColors: ThemeColors())
+        usFormatters.timeZone = TimeZone(secondsFromGMT: 0)!
+
+        let sampleDate = Date(timeIntervalSince1970: 1_672_531_200)
+        let arClock = arFormatters.formattedClockTime(sampleDate, deviceTimeZone: TimeZone(secondsFromGMT: 0)!)
+        #expect(arClock.hasPrefix("\u{2067}"))
+        #expect(arClock.hasSuffix("\u{2069}"))
+        #expect(arClock.contains("\u{0661}\u{0662}"))
+        #expect(arClock != usFormatters.formattedClockTime(sampleDate, deviceTimeZone: TimeZone(secondsFromGMT: 0)!))
+
+        // Mixed RTL clock + LTR timezone badge embeds FSI/PDI around both tokens inside RLI/PDI.
+        arFormatters.timeZone = TimeZone(identifier: "America/Los_Angeles")!
+        let badgedClock = arFormatters.formattedClockTime(sampleDate, deviceTimeZone: TimeZone(identifier: "Asia/Riyadh")!)
+        #expect(badgedClock.hasPrefix("\u{2067}"))
+        #expect(badgedClock.hasSuffix("\u{2069}"))
+        #expect(badgedClock.contains("\u{2068}"))
+        #expect(badgedClock.contains("PST") || badgedClock.contains("GMT"))
+
+        // Distance, date range, and short minutes shape digits in Arabic.
+        let distance = arFormatters.distanceFormatter.string(fromDistance: 1000)
+        #expect(distance.range(of: "[٠-٩]", options: .regularExpression) != nil)
+
+        let range = arFormatters.formattedDateRange(from: sampleDate, to: sampleDate.addingTimeInterval(3600))
+        #expect(range.range(of: "[٠-٩]", options: .regularExpression) != nil)
+
+        let shortFive = arFormatters.shortFormattedTime(untilMinutes: 5, temporalState: .future)
+        #expect(shortFive.hasPrefix("\u{2067}"))
+        #expect(shortFive.hasSuffix("\u{2069}"))
+        #expect(shortFive.contains("٥"))
+        #expect(!shortFive.contains("5"))
+
+        let now = arFormatters.shortFormattedTime(untilMinutes: 0, temporalState: .present)
+        #expect(now == "\u{2067}الآن\u{2069}" || now == "\u{2067}NOW\u{2069}")
+
+        let shortNegFour = Formatters.shortMinutesText(-4, locale: Locale(identifier: "ar_SA"))
+        #expect(shortNegFour.contains("٤"))
+        #expect(!shortNegFour.contains("4"))
+
+        let spokenMinutes = arFormatters.formattedTimeUntilArrivalDeparture(arrivalDepartureMinutes: 12, temporalState: .future)
+        #expect(spokenMinutes.hasPrefix("\u{2067}"))
+        #expect(spokenMinutes.hasSuffix("\u{2069}"))
+        #expect(spokenMinutes.contains("١٢"))
+
+        let deviation = arFormatters.deviationLabel(
+            scheduleStatus: .delayed,
+            temporalState: .future,
+            arrivalDepartureStatus: .departing,
+            scheduleDeviation: 3
+        )
+        #expect(deviation.hasPrefix("\u{2067}"))
+        #expect(deviation.hasSuffix("\u{2069}"))
+        #expect(deviation.contains("٣"))
+    }
+
+    @Test func `Arabic formatters use localized strings and shape Eastern Arabic numerals`() {
+        let arFormatters = makeArabicFormatters()
+
+        let formattedShort = arFormatters.shortFormattedTime(untilMinutes: 7, temporalState: .future)
+        #expect(formattedShort.hasPrefix("\u{2067}"))
+        #expect(formattedShort.hasSuffix("\u{2069}"))
+        #expect(formattedShort.contains("٧"))
+
+        let formattedArrives = arFormatters.explanationForArrivalDeparture(
+            tempuraState: .future,
+            arrivalDepartureStatus: .arriving,
+            arrivalDepartureMinutes: 4
+        )
+        #expect(formattedArrives.hasPrefix("\u{2067}"))
+        #expect(formattedArrives.hasSuffix("\u{2069}"))
+        #expect(formattedArrives.contains("٤"))
+    }
+
+    @Test func `Formatted routes isolates route numbers under Arabic locale`() throws {
+        let routes = try makeRoutes(shortNames: ["49", "10", "372", "65"])
+        let arRoutes = try #require(Formatters.formattedRoutes(routes, limit: 2, locale: Locale(identifier: "ar_SA")))
+        #expect(arRoutes.hasPrefix("\u{2067}"))
+        #expect(arRoutes.hasSuffix("\u{2069}"))
+        #expect(arRoutes.contains("\u{2068}10, 49\u{2069}"))
+        #expect(arRoutes.contains("٢"))
+    }
+
+    @Test func `DepartureTimeBadge formats Arabic numbers and isolates bidirectional tokens`() {
+        let arFormatters = makeArabicFormatters()
+
+        let futureConfig = DepartureTimeBadge.Configuration(
+            arrivalDepartureMinutes: 5,
+            arrivalDepartureStatus: .departing,
+            temporalState: .future,
+            scheduleStatus: .delayed,
+            scheduleDeviation: 3,
+            formatters: arFormatters
+        )
+        #expect(futureConfig.displayText.hasPrefix("\u{2067}"))
+        #expect(futureConfig.displayText.hasSuffix("\u{2069}"))
+        #expect(futureConfig.displayText.contains("٥"))
+        #expect(futureConfig.accessibilityLabel.contains("٥"))
+        #expect(futureConfig.accessibilityLabel.contains("٣"))
+
+        let pastConfig = DepartureTimeBadge.Configuration(
+            arrivalDepartureMinutes: -4,
+            arrivalDepartureStatus: .arriving,
+            temporalState: .past,
+            scheduleStatus: .early,
+            scheduleDeviation: -2,
+            formatters: arFormatters
+        )
+        #expect(pastConfig.displayText.contains("٤"))
+        #expect(pastConfig.accessibilityLabel.contains("٤"))
+        #expect(pastConfig.accessibilityLabel.contains("٢"))
+
+        let badge = DepartureTimeBadge(frame: .zero)
+        badge.configure(futureConfig)
+
+        #expect(badge.text == futureConfig.displayText)
+        #expect(badge.accessibilityLabel == futureConfig.accessibilityLabel)
     }
 }

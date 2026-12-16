@@ -24,8 +24,7 @@ enum StopTripPlannerAction {
     /// map tab can present the planner — see `canPresent`.
     static func isAvailable(application: Application) -> Bool {
         guard application.features.tripPlanning == .running,
-              let region = application.regionsService.currentRegion
-                ?? application.currentRegion,
+              let region = application.regionsService.currentRegion,
               application.userDataStore.isTripPlanningEnabled(for: region) else {
             return false
         }

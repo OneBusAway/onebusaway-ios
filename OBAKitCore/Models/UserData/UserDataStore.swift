@@ -237,14 +237,20 @@ public protocol UserDataStore: NSObjectProtocol {
 
     /// Store a new proximity alert.
     /// - Parameter proximityAlert: The proximity alert to store.
-    func add(proximityAlert: ProximityAlert)
+    /// - Returns: `false` when the change couldn't be saved; nothing changed.
+    @discardableResult
+    func add(proximityAlert: ProximityAlert) -> Bool
 
     /// Delete a proximity alert.
     /// - Parameter proximityAlert: The proximity alert to delete.
-    func delete(proximityAlert: ProximityAlert)
+    /// - Returns: `false` when the change couldn't be saved; nothing changed.
+    @discardableResult
+    func delete(proximityAlert: ProximityAlert) -> Bool
 
     /// Delete all proximity alerts.
-    func deleteAllProximityAlerts()
+    /// - Returns: `false` when the change couldn't be saved; nothing changed.
+    @discardableResult
+    func deleteAllProximityAlerts() -> Bool
 
     /// Deletes all proximity alerts that have expired (older than 24 hours).
     func deleteExpiredProximityAlerts()
@@ -519,8 +525,11 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
     public static let showRegionTimeZoneKey = "showRegionTimeZone"
 
     #if DEBUG
-    /// Hook for unit tests to simulate persistence failure and verify rollback/atomic guarantees.
+    /// Hook for unit tests to simulate persistence failure and verify that the write rolls back.
     public var simulatedPersistenceError: Error?
+    /// Optional key filter for `simulatedPersistenceError`. When `nil`, every encoded key fails;
+    /// when non-nil, only writes for that key throw so tests can exercise multi-key rollback.
+    public var simulatedPersistenceErrorKey: String?
     #endif
 
     public init(userDefaults: UserDefaults) {
@@ -844,16 +853,17 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
 
     // swiftlint:enable for_where
 
-    private func updatedGroupsForAdd(_ group: BookmarkGroup?) -> [BookmarkGroup]? {
-        guard let group = group else { return nil }
-        var allGroups = bookmarkGroups
-        if let existingIndex = allGroups.firstIndex(where: { $0.id == group.id }) {
-            guard allGroups[existingIndex] != group else { return nil }
-            allGroups[existingIndex] = group
-            return allGroups
+    private func groupUpdateForAdd(_ group: BookmarkGroup?) -> (original: [BookmarkGroup], updated: [BookmarkGroup])? {
+        guard let group else { return nil }
+        let original = bookmarkGroups
+        var updated = original
+        if let existingIndex = updated.firstIndex(where: { $0.id == group.id }) {
+            guard updated[existingIndex] != group else { return nil }
+            updated[existingIndex] = group
+            return (original, updated)
         }
-        allGroups.append(group)
-        return allGroups
+        updated.append(group)
+        return (original, updated)
     }
 
     private func isNoOpBookmarkAdd(_ bookmark: Bookmark, newGroupID: UUID?, index: Int, allExisting: [Bookmark]) -> Bool {
@@ -866,7 +876,8 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
             .filter { $0.groupID == newGroupID }
             .sorted { $0.sortOrder < $1.sortOrder }
         let currentIndex = currentGroup.firstIndex(where: { $0.id == bookmark.id })
-        let targetClampedIndex = min(index, currentGroup.count - 1)
+        let maxIndex = max(0, currentGroup.count - 1)
+        let targetClampedIndex = max(0, min(index, maxIndex))
         return currentIndex == targetClampedIndex
     }
 
@@ -881,7 +892,8 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
         var destination = all
             .filter { $0.groupID == newGroupID }
             .sorted { $0.sortOrder < $1.sortOrder }
-        destination.insert(bookmark, at: min(index, destination.count))
+        let clampedIndex = max(0, min(index, destination.count))
+        destination.insert(bookmark, at: clampedIndex)
         for (idx, elt) in destination.enumerated() {
             elt.sortOrder = idx
         }
@@ -904,10 +916,13 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
     public func add(_ bookmark: Bookmark, to group: BookmarkGroup?, index: Int) {
         let oldGroupID = bookmark.groupID
         let newGroupID = group?.id
-        let updatedGroups = updatedGroupsForAdd(group)
+        let groupUpdate = groupUpdateForAdd(group)
+        // Decode once, mutate in memory, encode once. The previous loop called
+        // `bookmarks` get/set (full plist round-trip) per row, which froze the
+        // UI for several seconds with a dozen bookmarks. See #548.
         let allExisting = bookmarks
 
-        if updatedGroups == nil && isNoOpBookmarkAdd(bookmark, newGroupID: newGroupID, index: index, allExisting: allExisting) {
+        if groupUpdate == nil && isNoOpBookmarkAdd(bookmark, newGroupID: newGroupID, index: index, allExisting: allExisting) {
             return
         }
 
@@ -923,19 +938,24 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
             index: index
         )
 
+        var wroteGroups = false
         do {
-            if let updatedGroups {
-                try encodeUserDefaultsObjects(updatedGroups, key: UserDefaultsKeys.bookmarkGroups)
+            if let groupUpdate {
+                try encodeUserDefaultsObjects(groupUpdate.updated, key: UserDefaultsKeys.bookmarkGroups)
+                wroteGroups = true
             }
             try encodeUserDefaultsObjects(all, key: UserDefaultsKeys.bookmarks)
         } catch {
+            if let groupUpdate, wroteGroups {
+                try? userDefaults.encodeUserDefaultsObjects(groupUpdate.original, key: UserDefaultsKeys.bookmarkGroups)
+            }
             bookmark.groupID = originalGroupID
             bookmark.sortOrder = originalSortOrder
             Logger.error("Failed to persist bookmark add: \(error)")
             return
         }
 
-        if updatedGroups != nil {
+        if groupUpdate != nil {
             NotificationCenter.default.post(name: .bookmarkGroupsDidChange, object: self)
         }
         NotificationCenter.default.post(name: .bookmarksDidChange, object: self)
@@ -957,6 +977,10 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
             return
         }
 
+        // Keep the caller's instance in step. `bookmarks`' getter decodes fresh
+        // objects, so the one the caller is holding is a different instance than
+        // the one just written — without this its `isPinned` would still read
+        // stale to whoever kept a reference.
         bookmark.isPinned = isPinned
         NotificationCenter.default.post(name: .bookmarksDidChange, object: self)
     }
@@ -1044,7 +1068,11 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
             return decodeUserDefaultsObjects(type: [Stop].self, key: UserDefaultsKeys.recentStops) ?? []
         }
         set {
-            try! encodeUserDefaultsObjects(newValue, key: UserDefaultsKeys.recentStops) // swiftlint:disable:this force_try
+            do {
+                try encodeUserDefaultsObjects(newValue, key: UserDefaultsKeys.recentStops)
+            } catch {
+                Logger.error("Failed to persist recentStops: \(error)")
+            }
         }
     }
 
@@ -1190,7 +1218,11 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
             return decodeUserDefaultsObjects(type: [Alarm].self, key: UserDefaultsKeys.alarms) ?? []
         }
         set {
-            try! encodeUserDefaultsObjects(newValue, key: UserDefaultsKeys.alarms) // swiftlint:disable:this force_try
+            do {
+                try encodeUserDefaultsObjects(newValue, key: UserDefaultsKeys.alarms)
+            } catch {
+                Logger.error("Failed to persist alarms: \(error)")
+            }
         }
     }
 
@@ -1217,30 +1249,55 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
             return decodeUserDefaultsObjects(type: [ProximityAlert].self, key: UserDefaultsKeys.proximityAlerts) ?? []
         }
         set {
-            try! encodeUserDefaultsObjects(newValue, key: UserDefaultsKeys.proximityAlerts) // swiftlint:disable:this force_try
+            persistProximityAlerts(newValue)
         }
     }
 
-    public func add(proximityAlert: ProximityAlert) {
-        proximityAlerts.append(proximityAlert)
-        NotificationCenter.default.post(name: .proximityAlertsDidChange, object: self)
+    /// Persists the given proximity-alert list to `UserDefaults`.
+    ///
+    /// - Returns: `true` when the write succeeds; `false` when encoding or
+    ///   storage fails (the error is logged and the stored value is unchanged).
+    @discardableResult
+    private func persistProximityAlerts(_ alerts: [ProximityAlert]) -> Bool {
+        do {
+            try encodeUserDefaultsObjects(alerts, key: UserDefaultsKeys.proximityAlerts)
+            return true
+        } catch {
+            Logger.error("Failed to persist proximityAlerts: \(error)")
+            return false
+        }
     }
 
-    public func delete(proximityAlert: ProximityAlert) {
-        proximityAlerts.removeAll { $0 == proximityAlert }
+    @discardableResult
+    public func add(proximityAlert: ProximityAlert) -> Bool {
+        var alerts = proximityAlerts
+        alerts.append(proximityAlert)
+        guard persistProximityAlerts(alerts) else { return false }
         NotificationCenter.default.post(name: .proximityAlertsDidChange, object: self)
+        return true
     }
 
-    public func deleteAllProximityAlerts() {
-        proximityAlerts.removeAll()
+    @discardableResult
+    public func delete(proximityAlert: ProximityAlert) -> Bool {
+        var alerts = proximityAlerts
+        alerts.removeAll { $0 == proximityAlert }
+        guard persistProximityAlerts(alerts) else { return false }
         NotificationCenter.default.post(name: .proximityAlertsDidChange, object: self)
+        return true
+    }
+
+    @discardableResult
+    public func deleteAllProximityAlerts() -> Bool {
+        guard persistProximityAlerts([]) else { return false }
+        NotificationCenter.default.post(name: .proximityAlertsDidChange, object: self)
+        return true
     }
 
     public func deleteExpiredProximityAlerts() {
         let current = proximityAlerts
         let filtered = current.filter { !$0.isExpired }
         guard filtered.count != current.count else { return }
-        proximityAlerts = filtered
+        guard persistProximityAlerts(filtered) else { return }
         NotificationCenter.default.post(name: .proximityAlertsDidChange, object: self)
     }
 
@@ -1359,7 +1416,11 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
             return decodeUserDefaultsObjects(type: [CompletedSurvey].self, key: UserDefaultsKeys.completedSurveys) ?? []
         }
         set {
-            try! encodeUserDefaultsObjects(newValue, key: UserDefaultsKeys.completedSurveys) // swiftlint:disable:this force_try
+            do {
+                try encodeUserDefaultsObjects(newValue, key: UserDefaultsKeys.completedSurveys)
+            } catch {
+                Logger.error("Failed to persist completedSurveys: \(error)")
+            }
         }
     }
 
@@ -1368,7 +1429,11 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
             return decodeUserDefaultsObjects(type: [SurveyForLater].self, key: UserDefaultsKeys.surveysForLater) ?? []
         }
         set {
-            try! encodeUserDefaultsObjects(newValue, key: UserDefaultsKeys.surveysForLater) // swiftlint:disable:this force_try
+            do {
+                try encodeUserDefaultsObjects(newValue, key: UserDefaultsKeys.surveysForLater)
+            } catch {
+                Logger.error("Failed to persist surveysForLater: \(error)")
+            }
         }
     }
 
@@ -1398,7 +1463,11 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
             return decodeUserDefaultsObjects(type: [String: StopPreferences].self, key: UserDefaultsKeys.stopPreferences) ?? [:]
         }
         set {
-            try! encodeUserDefaultsObjects(newValue, key: UserDefaultsKeys.stopPreferences) // swiftlint:disable:this force_try
+            do {
+                try encodeUserDefaultsObjects(newValue, key: UserDefaultsKeys.stopPreferences)
+            } catch {
+                Logger.error("Failed to persist stopPreferences: \(error)")
+            }
         }
     }
 
@@ -1436,7 +1505,11 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
             return decodeUserDefaultsObjects(type: [String: Bool].self, key: UserDefaultsKeys.readServiceAlerts) ?? [:]
         }
         set {
-            try! encodeUserDefaultsObjects(newValue, key: UserDefaultsKeys.readServiceAlerts) // swiftlint:disable:this force_try
+            do {
+                try encodeUserDefaultsObjects(newValue, key: UserDefaultsKeys.readServiceAlerts)
+            } catch {
+                Logger.error("Failed to persist readServiceAlerts: \(error)")
+            }
         }
     }
 
@@ -1461,7 +1534,11 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
             return decodeUserDefaultsObjects(type: [String: Bool].self, key: UserDefaultsKeys.tripPlanningEnabled) ?? [:]
         }
         set {
-            try! encodeUserDefaultsObjects(newValue, key: UserDefaultsKeys.tripPlanningEnabled) // swiftlint:disable:this force_try
+            do {
+                try encodeUserDefaultsObjects(newValue, key: UserDefaultsKeys.tripPlanningEnabled)
+            } catch {
+                Logger.error("Failed to persist tripPlanningEnabled: \(error)")
+            }
         }
     }
 
@@ -1492,10 +1569,13 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
     }
 
     public func setAllAgenciesEnabledForVehicleFeed(_ enabled: Bool, agencyIDs: [String]) {
+        // An empty agency list is a no-op: it means the agencies for the
+        // current region never loaded, and the old "clear all" behaviour wiped
+        // every region's choices.
         if enabled {
-            disabledVehicleFeedAgencyIDs = []
+            disabledVehicleFeedAgencyIDs = disabledVehicleFeedAgencyIDs.subtracting(agencyIDs)
         } else {
-            disabledVehicleFeedAgencyIDs = Set(agencyIDs)
+            disabledVehicleFeedAgencyIDs = disabledVehicleFeedAgencyIDs.union(agencyIDs)
         }
     }
 
@@ -1503,12 +1583,10 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
 
     public var walkingSpeedMetersPerSecond: Double {
         get {
-            let stored = userDefaults.double(forKey: UserDefaultsKeys.walkingSpeedMetersPerSecond)
-            return min(max(stored, WalkingSpeed.validRange.lowerBound), WalkingSpeed.validRange.upperBound)
+            WalkingSpeed.clamped(userDefaults.double(forKey: UserDefaultsKeys.walkingSpeedMetersPerSecond))
         }
         set {
-            let clamped = min(max(newValue, WalkingSpeed.validRange.lowerBound), WalkingSpeed.validRange.upperBound)
-            userDefaults.set(clamped, forKey: UserDefaultsKeys.walkingSpeedMetersPerSecond)
+            userDefaults.set(WalkingSpeed.clamped(newValue), forKey: UserDefaultsKeys.walkingSpeedMetersPerSecond)
         }
     }
 
@@ -1533,12 +1611,10 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
     /// value or the source. The next successful speed sync overwrites them.
     public var bikeSpeedMetersPerSecond: Double {
         get {
-            let stored = userDefaults.double(forKey: UserDefaultsKeys.bikeSpeedMetersPerSecond)
-            return min(max(stored, BikeSpeed.validRange.lowerBound), BikeSpeed.validRange.upperBound)
+            BikeSpeed.clamped(userDefaults.double(forKey: UserDefaultsKeys.bikeSpeedMetersPerSecond))
         }
         set {
-            let clamped = min(max(newValue, BikeSpeed.validRange.lowerBound), BikeSpeed.validRange.upperBound)
-            userDefaults.set(clamped, forKey: UserDefaultsKeys.bikeSpeedMetersPerSecond)
+            userDefaults.set(BikeSpeed.clamped(newValue), forKey: UserDefaultsKeys.bikeSpeedMetersPerSecond)
         }
     }
 
@@ -1592,7 +1668,8 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
     /// - Parameter key: The user defaults key that corresponds to the data being saved.
     private func encodeUserDefaultsObjects<T>(_ object: T, key: String) throws where T: Encodable {
         #if DEBUG
-        if let simulatedPersistenceError {
+        if let simulatedPersistenceError,
+           simulatedPersistenceErrorKey == nil || simulatedPersistenceErrorKey == key {
             throw simulatedPersistenceError
         }
         #endif

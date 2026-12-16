@@ -81,4 +81,9 @@ enum MapStatusIndicator {
             )
         }
     }
+
+    /// Spoken copy posted to VoiceOver when the status pill transitions into this state.
+    var accessibilityAnnouncement: String {
+        localizedText
+    }
 }

@@ -41,13 +41,16 @@
 "alarm_time_picker.description" = "Recordarme cuando este vehículo salga en:";
 
 /* Title of the Alarm Time Picker page. */
-"alarm_time_picker.title" = "Agregar recordatorio";
+"alarm_time_picker.title" = "Agregar Alarma";
 
 /* Toggle label that starts a Live Activity widget on the Lock Screen when an alarm is set. */
 "alarm_time_picker.track_on_lock_screen" = "Seguir en la pantalla bloqueada";
 
 /* VoiceOver announcement after the rider removes a departure alarm. */
 "alarms.a11y_removed" = "Alarma eliminada";
+
+/* Shown on transit alert sheet when the requested alert cannot be found */
+"app_sheet.transit_alert_not_found" = "Alerta no encontrada";
 
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "Esta pantalla estará disponible pronto.";
@@ -81,6 +84,12 @@
 
 /* Shown on a trip bookmark card when none of the upcoming trips on the route stop at the bookmark's destination stop. The placeholder is the destination stop's name. */
 "bookmark_card.destination.not_served_fmt" = "Los próximos viajes no paran en %@";
+
+/* Shown on a bookmark card when the device is offline and the departures shown are the last ones the app saved. The placeholder is the time they were saved, e.g. 'Offline, saved 8:42 AM'. */
+"bookmark_card.offline_saved_fmt" = "Sin conexión, guardado a las %@";
+
+/* Shown on a bookmark card when the device is offline, the departures the app saved have all left, and the times shown come from the stop's saved timetable instead. */
+"bookmark_card.offline_timetable" = "Sin conexión, horarios programados";
 
 /* Context menu action that pins a bookmark to the top of the home sheet's bookmarks section. */
 "bookmarks_controller.context_menu.pin" = "Fijar";
@@ -144,33 +153,6 @@
 
 /* Title of the Credits controller */
 "credits_controller.title" = "Reconocimientos";
-
-/* Loading message while searching for the user's vehicle. */
-"current_trip_controller.detecting" = "Buscando su vehículo…";
-
-/* Distance from user to vehicle. e.g. '0.2 mi away' */
-"current_trip_controller.distance_fmt" = "a %@ de distancia";
-
-/* Error when the API service is unavailable. */
-"current_trip_controller.error_no_service" = "No se pudo conectar al servicio de transporte.";
-
-/* Error message when the user's location is not available. */
-"current_trip_controller.location_unavailable" = "Ubicación no disponible. Por favor active los servicios de ubicación.";
-
-/* Section header when multiple vehicles are found on the selected route. */
-"current_trip_controller.multiple_vehicles" = "Se encontraron varios vehículos";
-
-/* Title for the current trip screen. */
-"current_trip_controller.my_trip" = "Mi Viaje";
-
-/* Message when the route has no real-time tracking data. */
-"current_trip_controller.no_realtime" = "No hay seguimiento en tiempo real disponible para esta ruta";
-
-/* Message when no active vehicle is found near the user on the selected route. */
-"current_trip_controller.no_results" = "No se encontró ningún vehículo activo en esta ruta cerca de usted";
-
-/* Button to retry finding the user's vehicle. */
-"current_trip_controller.retry" = "Reintentar";
 
 /* An explanation of what the Base URL field of a custom region requires. */
 "custom_region_builder_controller.base_url_section.explanation" = "La dirección raíz del servidor API de la región, sin la parte \"/api/where\"; esta se agrega automáticamente. Se asume \"https://\".";
@@ -289,6 +271,21 @@
 /* Title of the donation widget that appears on the stop view controller. %@ is the app name. */
 "donation_cell.title" = "🚨 %@ necesita su ayuda";
 
+/* Button at the bottom of the donation explanation screen that opens the donation page on the project's website. */
+"donation_learn_more.donate_button" = "Donar en nuestro sitio web";
+
+/* Full explanation on the donation explanation screen. %1$@ is the app name and appears four times. $27.50 is an amount in US dollars; keep it in dollars. 501(c)(3) is a US tax status; keep it unchanged. */
+"donation_learn_more.explanation_fmt" = "Tenemos grandes planes para mejorar %1$@, pero no podemos hacerlo sin su ayuda. Esta aplicación se desarrolla actualmente con trabajo 100%% voluntario, y necesitamos su ayuda para financiar el desarrollo futuro.\n\nComo proyecto clave de la Open Transit Software Foundation, una organización sin fines de lucro 501(c)(3), dependemos de la buena voluntad de usuarios como usted para seguir funcionando y mejorando este software.\n\nCada año, solo una pequeña parte de nuestros usuarios hace una donación, pero cada aporte, grande o pequeño, ayuda a que %1$@ siga siendo gratuita, actualizada y accesible para todos. Una pequeña donación, aunque sea el costo de una semana de viajes al trabajo, 27,50 US$, puede marcar la diferencia.\n\nSu contribución deducible de impuestos garantiza que %1$@ siga siendo gratuita y accesible para todos. ¡Construyamos juntos el futuro del transporte público!\n\nGracias,\nEl equipo de %1$@";
+
+/* Heading above the explanation on the donation explanation screen. */
+"donation_learn_more.header" = "Por qué necesitamos su ayuda";
+
+/* Credit for the header photo on the donation explanation screen. Keep the photographer's name, the license name and the URL unchanged. */
+"donation_learn_more.photo_credit" = "Foto de Timothy Neesam / Licencia CC-BY-ND 2.0 (https://flickr.com/photos/neesam)";
+
+/* Button on the donation explanation screen that expands the truncated explanation to its full length. */
+"donation_learn_more.read_more" = "Leer más...";
+
 /* Button on the donation-dismiss alert that permanently stops donation requests. */
 "donations.donations_dismiss_alert.button_dismiss" = "No quiero ayudar en este momento";
 
@@ -337,7 +334,6 @@
 /* Button on the Add Bookmark screen that clears the chosen destination stop. */
 "edit_bookmark_controller.remove_destination_button" = "Quitar destino";
 
-
 /* Header above the read-only Stop ID on the Edit Bookmark screen. */
 "edit_bookmark_controller.stop_id_section.header_title" = "ID de parada";
 
@@ -350,7 +346,6 @@
 /* VoiceOver hint for the read-only Stop ID row on the Edit Bookmark screen. Activating the row copies the stop ID. */
 "edit_bookmark_controller.stop_id_row.accessibility_hint" = "Copia el ID de parada.";
 
-
 /* Don't add this bookmark to a group. */
 "edit_bookmark_controller.no_group_row" = "(Sin grupo)";
 
@@ -359,6 +354,12 @@
 
 /* Title of an alert shown when a bookmark cannot be saved because the current region is unavailable. */
 "edit_bookmark_controller.region_error.title" = "No se pudo guardar";
+
+/* Body of an alert shown when a bookmark cannot be saved because the arrival's stop reference did not resolve. */
+"edit_bookmark_controller.stop_error.body" = "La parada de este viaje no está disponible. Por favor inténtelo de nuevo.";
+
+/* Title of an alert shown when a bookmark cannot be saved because the arrival's stop is unavailable. */
+"edit_bookmark_controller.stop_error.title" = "No se pudo guardar";
 
 /* Title next to the switch that toggles whether a bookmark will appear in the today view. */
 "edit_bookmark_controller.show_in_today_view_switch_title" = "Mostrar Hoy en el Widget";
@@ -468,10 +469,8 @@
 /* Description of why we need location services */
 "location_permission_bulletin.description_text" = "Por favor permitir a la aplicación acceder a su ubicación para hacer más fácil encontrar su parada.";
 
-
 /* Title of the alert that appears to request your location. */
 "location_permission_bulletin.title" = "¡Bien venido!";
-
 
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "Seleccionar en Opciones";
@@ -515,11 +514,11 @@
 /* Placeholder text for Bookmark Group. */
 "manage_groups_controller.text_field_placeholder" = "Nombre del grupo";
 
-/* Manage Groups controller title */
-"manage_groups_controller.title" = "Editar Marcadores";
-
 /* Map controller for centering the map on the user's current location. */
 "map_controller.center_user_location" = "Centrar el mapa en la ubicación actual";
+
+/* Subtitle of a pin the user dropped on the map when looking up its address failed. */
+"map_controller.dropped_pin_no_details" = "No se pudieron obtener los detalles de la ubicación";
 
 /* Name given to a pin the user dropped on the map by long-pressing it, when the location has no better name. Also read by VoiceOver. */
 "map_controller.dropped_pin_title" = "Pin colocado";
@@ -536,9 +535,6 @@
 /* Voiceover text for the button that opens the Map settings sheet, which covers the base map, points of interest, transit layers and other travel modes. */
 "map_controller.map_settings.accessibility_label" = "Ajustes del mapa";
 
-/* Voiceover text indicating that this button toggles the base map type. */
-"map_controller.map_type.accessibility_label" = "Tipo de mapa";
-
 /* Voiceover value combining the base map type with the number of enabled map layers. %1$@ is the base map type, %2$d is the layer count. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback. */
 "map_controller.map_type.accessibility_value_with_layers_fmt" = "%1$@, %2$d capas activadas";
 
@@ -550,9 +546,6 @@
 
 /* Voiceover text indicating the current map type as the standard base map. */
 "map_controller.map_type.standard.accessibility_value" = "estándar";
-
-/* Accessibility label for the My Trip button on the map toolbar. */
-"map_controller.my_trip_button" = "Mi Viaje";
 
 /* A generic message shown when the user's search query produces no search results. */
 "map_controller.no_search_results_found" = "No se encontraron resultados de la búsqueda.";
@@ -750,6 +743,9 @@
 /* Siri asks which stop to report departures for when the user didn't name one. */
 "next_departures_at_stop_intent.choose_stop" = "¿Qué parada?";
 
+/* Short button on the Next Departures card that starts a Live Activity for the bookmark */
+"next_departures_card.track_button" = "Seguir";
+
 /* Siri response when the requested bookmark was deleted or belongs to a different region. */
 "next_departures_intent.bookmark_unavailable" = "Ese marcador no está disponible en tu región actual.";
 
@@ -812,6 +808,10 @@
 
 /* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
 "occupancy_status.historical_fmt" = "Histórico: %@";
+/* VoiceOver label for historical vehicle occupancy status */
+"occupancy_status.accessibility_historical_fmt" = "Ocupación: %@, histórica";
+/* VoiceOver label for real-time vehicle occupancy status */
+"occupancy_status.accessibility_realtime_fmt" = "Ocupación: %@, en tiempo real";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "Muchos asientos disponibles";
@@ -886,13 +886,25 @@
 "onboarding.location.benefit_nearby_title" = "Ver paradas cercanas";
 
 /* Footnote of the location onboarding screen; the argument is the app name */
-"onboarding.location.footnote_fmt" = "%@ solo usa tu ubicación mientras la app está abierta. Puedes cambiar esto en cualquier momento en Ajustes.";
-
-/* Button the user taps to grant access to their location. */
-"onboarding.location.primary_button" = "Usar mi ubicación";
+"onboarding.location.footnote_fmt" = "%@ solo usa tu ubicación mientras la app está abierta, a menos que actives los avisos de proximidad. Puedes cambiar esto en cualquier momento en Ajustes.";
 
 /* Title of the location onboarding screen */
 "onboarding.location.title" = "Ve el transporte a tu alrededor";
+
+/* Body of the screen that introduces the app's new map layout, on iPhone. 'Home', 'Settings' and 'More' name items in the app. */
+"onboarding.map_panel_intro.body" = "El mapa ahora ocupa toda la pantalla, con paradas, marcadores y búsqueda en un panel que se desliza hacia arriba. Configuración y Más están al final de la lista de Inicio.";
+
+/* Body of the screen that introduces the app's new map layout, on iPad and other wide screens. 'Settings' and 'More' name items in the app. */
+"onboarding.map_panel_intro.body_regular" = "El mapa ahora ocupa toda la pantalla, con paradas, marcadores y búsqueda en un panel. Configuración está al final del panel y Más es un botón en el mapa.";
+
+/* Footnote of the screen that introduces the app's new map layout. 'Classic tab bar layout' is the name of the switch in Settings and must match its translation (settings_controller.layout_section.classic_tab_bar). */
+"onboarding.map_panel_intro.footnote" = "¿Prefieres la barra de pestañas? Activa Diseño clásico con barra de pestañas en Configuración.";
+
+/* Badge on the screen that introduces the app's new map layout to people who used the previous one */
+"onboarding.map_panel_intro.new_badge" = "NUEVO";
+
+/* Title of the screen that introduces the app's new map layout to people who used the previous tab bar layout */
+"onboarding.map_panel_intro.title" = "Un nuevo aspecto";
 
 /* Body of the notifications onboarding screen */
 "onboarding.notifications.body" = "Recibe notificaciones sobre alertas de servicio en toda la región: tormentas de hielo, inundaciones y eventos importantes que cambian el funcionamiento del transporte.";
@@ -926,6 +938,9 @@
 
 /* Body of the region onboarding screen prompting the rider to choose a transit network */
 "onboarding.region.body_choose" = "Elige la red de transporte que usas.";
+
+/* Header above the regions list when no region has been detected or selected yet */
+"onboarding.region.choose_header" = "Elige tu región";
 
 /* Label on the region card when the region was already selected by app configuration or an earlier launch rather than detected from the rider's location */
 "onboarding.region.current_label" = "Región actual";
@@ -962,6 +977,9 @@
 
 /* Title of the notification shown when the rider nears the stop they set a destination alert on. */
 "proximity_alert.notification.title" = "Te acercas a tu parada";
+
+/* A button below the list of recent stops that deletes all of them, after asking. */
+"recent_stops.clear_all" = "Borrar Paradas Recientes";
 
 /* Title for a confirmation alert displayed before the user deletes all of their recent stops. */
 "recent_stops.confirmation_alert.title" = "¿Estás seguro de que quieres eliminar todas tus paradas recientes?";
@@ -1011,6 +1029,9 @@
 /* Help text displayed on an inactive region. */
 "region_picker.inactive_region_help_text" = "Región inactiva";
 
+/* Title of the menu on the region picker that holds the New Custom Region button and the Show Inactive and Show Experimental toggles. */
+"region_picker.more_options_button" = "Más opciones";
+
 /* Title of a button that shows a region creation view controller. */
 "region_picker.new_custom_region_button" = "Nueva región personalizada";
 
@@ -1040,24 +1061,6 @@
 
 /* A table header in the 'Report Problem' view controller. */
 "report_problem_controller.trip_problem.header" = "Problema con un viaje";
-
-/* Error when location is unavailable in the route picker. */
-"route_picker.error_no_location" = "Ubicación no disponible. Por favor active los servicios de ubicación para encontrar rutas cercanas.";
-
-/* Error when the API service is unavailable in the route picker. */
-"route_picker.error_no_service" = "No se pudo conectar al servicio de transporte.";
-
-/* Loading message while fetching nearby routes. */
-"route_picker.loading" = "Cargando rutas…";
-
-/* Message when no routes are found near the user's location. */
-"route_picker.no_routes" = "No se encontraron rutas cercanas.";
-
-/* Placeholder text in the route search field. */
-"route_picker.search_placeholder" = "Buscar rutas…";
-
-/* Title for the route picker screen where the user selects their transit route. */
-"route_picker.title" = "Seleccione su Ruta";
 
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "Sin paradas";
@@ -1125,11 +1128,17 @@
 /* Quick search prefix for Vehicle. */
 "search_interactor.quick_search.vehicle_prefix" = "Vehiculo:";
 
+/* Title shown when a search query returns no results. %@ is the search query. */
+"search_results_controller.empty_set.title_fmt" = "No se encontraron resultados para '%@'";
+
 /* Error shown when vehicle search is attempted with no API service configured (e.g. no region selected). */
 "search_results_controller.no_api_service_error" = "No hay un servicio de datos de transporte disponible. Por favor elija una región en Configuración.";
 
 /* Error message shown when a vehicle has no trips available. */
 "search_results_controller.no_trips_available" = "Este vehículo no tiene viajes disponibles en este momento.";
+
+/* Title shown when a search found results but none of them can be displayed in the list. */
+"search_results_controller.results_unavailable.title" = "No se pueden mostrar los resultados";
 
 /* A format string for address searches. In English, this is just the address itself without any adornment. */
 "search_results_controller.subtitle.address_fmt" = "%@";
@@ -1163,9 +1172,6 @@
 
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "Rutas";
-
-/* Accessibility label for the button that clears the search query. */
-"search_sheet.clear_query" = "Borrar";
 
 /* The transit agencies affected by this service alert. */
 "service_alert_controller.affected_agencies" = "Agencias Afectadas";
@@ -1218,9 +1224,6 @@
 /* Settings > Arrival & Departure Display > Opt-in toggle for displaying arrival clocks in the transit region's time zone */
 "settings_controller.arrival_display_section.region_time_zone" = "Mostrar horarios en la zona horaria de la región";
 
-/* Title for the departure filter selection alert */
-"settings_controller.arrival_filter.selector_title" = "Mostrar salidas";
-
 /* Title for the departure filter setting row */
 "settings_controller.arrival_filter.title" = "Mostrar salidas";
 
@@ -1251,9 +1254,6 @@
 /* Settings > Experimental section > Toggle that moves a followed trip's vehicle along its route between real-time updates, instead of showing it where it last reported */
 "settings_controller.experimental_section.estimate_vehicle_positions" = "Estimar dónde están ahora los vehículos";
 
-/* Settings > Experimental section > Map panel toggle */
-"settings_controller.experimental_section.map_panel" = "Usar la experiencia del panel del mapa";
-
 /* Settings > Experimental section title */
 "settings_controller.experimental_section.title" = "Experimental";
 
@@ -1268,6 +1268,15 @@
 
 /* Settings > Feedback section title */
 "settings_controller.feedback_section.title" = "Comentarios";
+
+/* Settings > Layout section > Toggle that replaces the full-screen map and sliding panel with the tab bar layout from earlier versions of the app */
+"settings_controller.layout_section.classic_tab_bar" = "Diseño clásico con barra de pestañas";
+
+/* Settings > Layout section footer explaining the Classic tab bar layout toggle */
+"settings_controller.layout_section.footer" = "Usa la barra de pestañas de versiones anteriores en lugar del mapa a pantalla completa con un panel deslizable.";
+
+/* Settings > Layout section title. The section chooses how the app's main screen is arranged. */
+"settings_controller.layout_section.title" = "Diseño";
 
 /* Settings > Map section > Show my current heading */
 "settings_controller.map_section.shows_heading" = "Mostrar mi direccion actual";
@@ -1429,7 +1438,6 @@
 /* VoiceOver custom action on a grouped route card's header that creates an alarm for the next departure. */
 "stop_page.grouped.a11y_set_alarm" = "Poner alarma";
 
-
 /* Caption above the upcoming-departure minute chips on a grouped route card at accessibility text sizes. */
 "stop_page.grouped.next_departures" = "Próximas salidas";
 
@@ -1447,10 +1455,6 @@
 
 /* Stop page mode toggle: grouped by route */
 "stop_page.mode.route" = "Ruta";
-
-
-
-
 
 /* Button hiding recently departed trips */
 "stop_page.past_toggle_hide" = "Ocultar anteriores";
@@ -1500,8 +1504,14 @@
 /* Title of the alert shown when iOS will not monitor another region because the app is already at its limit. */
 "stop_page.proximity_alert.region_limit.title" = "Demasiados avisos";
 
+/* Toast shown when the rider's nearby alert for this stop couldn't be taken down. The alert stays set. */
+"stop_page.proximity_alert.toast.cancel_failed" = "No se pudo cancelar el aviso de proximidad";
+
 /* Toast confirming the rider's nearby alert for this stop was taken down. */
 "stop_page.proximity_alert.toast.cancelled" = "Aviso de proximidad cancelado";
+
+/* Toast shown when a nearby alert couldn't be saved, so none was set. */
+"stop_page.proximity_alert.toast.set_failed" = "No se pudo activar el aviso de proximidad";
 
 /* Toast confirming a nearby alert was set. %@ is the name of the stop. */
 "stop_page.proximity_alert.toast.set_fmt" = "Te avisaremos cuando estés cerca de %@";
@@ -1542,6 +1552,9 @@
 /* Collapsed summary row for the service alerts section. %d is the number of alerts. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback. */
 "stop_page.service_alerts.summary_fmt" = "%d alertas de servicio";
 
+/* Title of the card shown above a stop's departures when refreshing them failed, so the times on screen are from the last successful update. */
+"stop_page.stale.title" = "No se pudieron actualizar las salidas";
+
 /* VoiceOver status suffix for a live departure. %@ is the adherence label. */
 "stop_page.status.a11y_live_fmt" = "seguimiento en tiempo real, %@";
 
@@ -1560,9 +1573,6 @@
 /* Adherence label for a departure with no real-time signal; deliberately avoids claiming the bus is on time. */
 "stop_page.status.schedule_data" = "datos de horario";
 
-
-
-
 /* Walk chip on the header card. %d is the walk time in minutes. */
 "stop_page.walk_chip_minutes_fmt" = "%d min a pie";
 
@@ -1574,6 +1584,10 @@
 
 /* Title of the Edit Stop preferences controller */
 "stop_preferences_controller.title" = "Filtrar Rutas";
+/* Button title to select all routes at a stop */
+"stop_preferences_controller.select_all" = "Seleccionar todo";
+/* Button title to deselect all routes at a stop */
+"stop_preferences_controller.deselect_all" = "Deseleccionar todo";
 
 /* The section header to a free-form comments field that the user does not have to add text to in order to submit this form. */
 "stop_problem_controller.comments_section.section_title" = "Comentarios adicionales (Opcional)";
@@ -1920,14 +1934,8 @@
 "map_sheet.basemap_satellite" = "Satélite";
 /* Basemap style: standard street map */
 "map_sheet.basemap_standard" = "Estándar";
-/* Map sheet section for display options like Points of Interest */
-"map_sheet.display_group" = "Visualización del mapa";
-/* Map sheet row label for the rental minimum-range filter */
-"map_sheet.minimum_range" = "Autonomía mínima";
 /* Range filter menu option imposing no minimum range */
 "map_sheet.minimum_range_any" = "Cualquiera";
-/* Map sheet group header for non-transit mobility layers */
-"map_sheet.other_modes_group" = "Otras formas de moverse";
 /* Button restoring the default map layer configuration */
 "map_sheet.reset" = "Restablecer";
 /* Map sheet row, and the title of the screen it opens, listing the routes that serve the stops currently loaded on the map. */
@@ -1944,8 +1952,6 @@
 "map_sheet.shows_points_of_interest" = "Puntos de interés";
 /* Title of the Map sheet */
 "map_sheet.title" = "Mapa";
-/* Map sheet group header for transit layers */
-"map_sheet.transit_group" = "Transporte público";
 /* Header for More-tab rows that open tutorial, phone, or text links configured by the agency. */
 "more_controller.agency_contact.header" = "Contacto y ayuda";
 /* Opens a tel: link to call the transit agency from the More tab. */
@@ -2006,6 +2012,8 @@
 "settings_controller.map_section.shows_points_of_interest" = "Puntos de interés";
 /* VoiceOver announcement posted when the Departure Type filter changes which departures are visible. */
 "stop_page.a11y.filter_changed" = "Filtro de salidas cambiado";
+/* VoiceOver announcement posted when a modal sheet presented from the stop page is dismissed. */
+"stop_page.a11y.modal_dismissed" = "De vuelta en la parada";
 /* VoiceOver announcement when the Past disclosure is closed. */
 "stop_page.a11y.past_hidden" = "Salidas anteriores ocultas";
 /* VoiceOver announcement when the Past disclosure is opened. %d is the count. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback. */
@@ -2016,6 +2024,8 @@
 "stop_page.a11y.routes_all" = "Mostrando todas las rutas";
 /* VoiceOver announcement posted when the route filter is turned on. */
 "stop_page.a11y.routes_filtered" = "Mostrando rutas filtradas";
+/* VoiceOver announcement posted when the stop sheet is dismissed. */
+"stop_page.a11y.sheet_dismissed" = "Hoja de la parada cerrada";
 /* VoiceOver-only heading that anchors the departures list in the Headings rotor, and the title of the rotor itself; not shown on screen. */
 "stop_page.departures_heading" = "Salidas";
 /* Empty state shown when the server has no stop at the requested ID and there is no bookmark to repair — the rider arrived from a deep link, a search result or a map pin. */
@@ -2090,18 +2100,12 @@
 "trip_page.stops_loading" = "Cargando las paradas de este viaje…";
 /* Shown when the trip's details came back with no stops in them. */
 "trip_page.stops_unavailable" = "La lista de paradas de este viaje no está disponible en este momento.";
+/* Identifies a trip by its public short name on the trip page, such as a commuter rail train number, e.g. 'Trip 1519'. */
+"trip_page.trip_short_name_fmt" = "Viaje %@";
 /* Identifies a vehicle by its ID on the trip page, e.g. 'Vehicle 6821'. */
 "trip_page.vehicle_label_fmt" = "Vehículo %@";
 /* VoiceOver label for the trip page button opening the route's schedule. */
 "trip_page.view_schedule" = "Ver horario";
-/* Shown when the vehicle is arriving at the user's stop */
-"trip_progress.arriving_now" = "Llegando ahora";
-/* Estimated time of arrival to the user's stop. e.g. ~8 min to your stop */
-"trip_progress.eta_to_stop_fmt" = "~%d min a su parada";
-/* Shown when the vehicle has already passed the user's destination stop */
-"trip_progress.passed_your_stop" = "Ya pasó su parada";
-/* Shows the current stop position. e.g. Stop 5 of 18 */
-"trip_progress.stop_count_fmt" = "Parada %1$d de %2$d";
 
 /* Accessibility label for the mic button that starts voice search. */
 "search_sheet.voice_search.start" = "Búsqueda por voz";
@@ -2111,6 +2115,10 @@
 "voice_search.permission_denied" = "Se necesita acceso al micrófono o al reconocimiento de voz para la búsqueda por voz.";
 /* Shown when SFSpeechRecognizer cannot run. */
 "voice_search.unavailable" = "La búsqueda por voz no está disponible en este dispositivo.";
+/* Shown when the audio input hardware has no valid sample rate or channels. */
+"voice_search.audio_unavailable" = "La entrada de audio no está disponible en este momento. Inténtalo de nuevo.";
+/* Shown when an audio interruption or route change stops voice search. */
+"voice_search.audio_interrupted" = "Se interrumpió la búsqueda por voz. Inténtalo de nuevo.";
 
 /* Action on the agency action sheet that opens the agency's on-demand services */
 "agencies_controller.on_demand_services" = "Servicios a demanda";
@@ -2367,53 +2375,52 @@
 /* Map item line when the place is outside the nearest zone. %@ is the service name */
 "on_demand.address.outside" = "Fuera de %@";
 /* Explanation when a service is currently eligible for booking */
-"on_demand.eligibility.eligible" = "Eligible to book";
+"on_demand.eligibility.eligible" = "Disponible para reservar";
 
 /* Explanation when a service is eligible until a cutoff deadline. %@ is a relative date/time */
-"on_demand.eligibility.eligible_until_fmt" = "Eligible to book · by %@";
+"on_demand.eligibility.eligible_until_fmt" = "Disponible para reservar · antes de %@";
 
 /* Explanation when booking is too early. %@ is a relative date/time */
-"on_demand.eligibility.too_early_fmt" = "Booking not open yet · opens %@";
+"on_demand.eligibility.too_early_fmt" = "Las reservas aún no están abiertas · abren %@";
 
 /* Explanation when booking is too late. %@ is a relative date/time */
-"on_demand.eligibility.too_late_fmt" = "Booking deadline passed · was %@";
+"on_demand.eligibility.too_late_fmt" = "Plazo de reserva vencido · terminó %@";
 
 /* Explanation when trip origin is outside service zone */
-"on_demand.eligibility.outside_zone_origin" = "Trip origin is outside the service area";
+"on_demand.eligibility.outside_zone_origin" = "El origen del viaje está fuera del área de servicio";
 
 /* Explanation when trip destination is outside service zone */
-"on_demand.eligibility.outside_zone_destination" = "Trip destination is outside the service area";
+"on_demand.eligibility.outside_zone_destination" = "El destino del viaje está fuera del área de servicio";
 
 /* Explanation when service rules do not connect origin and destination zones */
-"on_demand.eligibility.outside_zone_disconnected" = "Service does not connect these zones";
+"on_demand.eligibility.outside_zone_disconnected" = "El servicio no conecta estas zonas";
 
 /* Explanation when location point is outside service zone */
-"on_demand.eligibility.outside_zone_point" = "Location is outside the service area";
+"on_demand.eligibility.outside_zone_point" = "La ubicación está fuera del área de servicio";
 
 /* Explanation when origin is missing */
-"on_demand.eligibility.missing_endpoint_origin" = "Trip origin location is required";
+"on_demand.eligibility.missing_endpoint_origin" = "Se requiere la ubicación de origen del viaje";
 
 /* Explanation when destination is missing */
-"on_demand.eligibility.missing_endpoint_destination" = "Trip destination location is required";
+"on_demand.eligibility.missing_endpoint_destination" = "Se requiere la ubicación de destino del viaje";
 
 /* Explanation when both endpoints are missing */
-"on_demand.eligibility.missing_endpoint_both" = "Origin and destination locations are required";
+"on_demand.eligibility.missing_endpoint_both" = "Se requieren las ubicaciones de origen y destino";
 
 /* Explanation when service timezone is missing */
-"on_demand.eligibility.unavailable_timezone" = "Schedule unavailable";
+"on_demand.eligibility.unavailable_timezone" = "Horario no disponible";
 
 /* Explanation when service does not run on selected date */
-"on_demand.eligibility.unavailable_no_service_date" = "No service scheduled for this date";
+"on_demand.eligibility.unavailable_no_service_date" = "No hay servicio programado para esta fecha";
 
 /* Explanation when service calendar period has expired */
-"on_demand.eligibility.unavailable_service_ended" = "Service has ended";
+"on_demand.eligibility.unavailable_service_ended" = "El servicio ha finalizado";
 
 /* Explanation when service requires rider eligibility certification */
-"on_demand.eligibility.unavailable_certification" = "Rider certification required";
+"on_demand.eligibility.unavailable_certification" = "Se requiere certificación del pasajero";
 
 /* Explanation when booking rules cannot be resolved or service cannot be booked */
-"on_demand.eligibility.unavailable_general" = "Booking unavailable";
-
+"on_demand.eligibility.unavailable_general" = "Reserva no disponible";
 
 /* Layers sheet group header */
 "map_layers.group.transit" = "Transporte público";
@@ -2444,7 +2451,6 @@
 
 /* Section header above technical details meant for the support team. */
 "problem_details.for_support" = "Para el equipo de soporte";
-
 
 /* Row label: app version, iOS version and device model. */
 "problem_details.row.app" = "App";
@@ -2487,3 +2493,78 @@
 
 /* Title of the first tab on the map panel's home sheet: the mixed view of the rider's bookmarks, departures from nearby stops, and recent stops. Short: it is one of three tabs, under an icon. */
 "home_sheet.tab.home" = "Inicio";
+
+"stop_page.toolbar.bookmark.hint" = "Agrega un marcador para esta parada.";
+"stop_page.toolbar.more.hint" = "Muestra más opciones.";
+"stop_page.toolbar.refresh.hint" = "Actualiza los horarios de llegada.";
+"stop_page.toolbar.refresh.updating_hint" = "Los horarios de llegada se están actualizando.";
+"stop_page.toolbar.schedules.hint" = "Muestra los horarios de esta parada.";
+
+/* Map sheet switch that lets the app offer to track the trip the rider seems to be riding. */
+"map_sheet.trip_suggestions" = "Sugerencias de viaje";
+
+/* Footer under the Trip Suggestions switch in the Map sheet. */
+"map_sheet.trip_suggestions_footer" = "Ofrece seguir tu viaje cuando vas en autobús. Requiere Ubicación exacta.";
+
+/* Title of the map card that asks whether the rider is on a particular bus route. %@ is the route's short name, e.g. 'On Route 10?' */
+"trip_suggestion.title_one_fmt" = "¿En la ruta %@?";
+
+/* Title of the map card shown when the rider seems to be on one of several buses moving with them. */
+"trip_suggestion.title_several_buses" = "¿En un autobús?";
+
+/* Title of the map card shown when the rider seems to be on one of several transit vehicles of different kinds (e.g. a bus and a streetcar) moving with them. */
+"trip_suggestion.title_several_vehicles" = "¿En un vehículo?";
+
+/* Subtitle naming where the suggested trip goes. %@ is the trip's headsign, e.g. 'To Capitol Hill'. */
+"trip_suggestion.destination_fmt" = "Hacia %@";
+
+/* Button on the trip suggestion card that opens the suggested trip. */
+"trip_suggestion.track_trip" = "Seguir viaje";
+
+/* Button on the trip suggestion card that lists the buses the rider might be on. */
+"trip_suggestion.choose_bus" = "Elegir autobús";
+
+/* Button on the trip suggestion card that lists the vehicles, of more than one kind, the rider might be on. */
+"trip_suggestion.choose_vehicle" = "Elegir vehículo";
+
+/* Title of the sheet listing the buses the rider might be on. */
+"trip_suggestion.choose_title_bus" = "Elige un autobús";
+
+/* Title of the sheet listing the transit vehicles, of more than one kind, the rider might be on. */
+"trip_suggestion.choose_title_vehicle" = "Elige un vehículo";
+
+/* A route in the Choose a Bus list when its trip has no headsign. %@ is the route's short name. */
+"trip_suggestion.route_fmt" = "Ruta %@";
+
+/* A route in the Choose a Bus list. %1$@ is the route's short name, %2$@ the trip's headsign, e.g. 'Route 10 to Capitol Hill'. */
+"trip_suggestion.route_destination_fmt" = "Ruta %1$@ hacia %2$@";
+
+/* A bus's fleet number in the Choose a Bus list, e.g. 'Bus 4521'. */
+"trip_suggestion.bus_number_fmt" = "Autobús %@";
+
+/* A non-bus transit vehicle's fleet number in the Choose a Vehicle list, e.g. 'Vehicle 112'. */
+"trip_suggestion.vehicle_number_fmt" = "Vehículo %@";
+
+/* How far the rider is from a vehicle in the Choose a Bus list. %@ is a distance, e.g. '30 m away'. */
+"trip_suggestion.distance_fmt" = "A %@";
+
+/* Title of the map card that asks whether the rider is on a particular non-bus line, such as light rail. %@ is the line's short name, e.g. 'On the 1 Line?' */
+"trip_suggestion.title_one_line_fmt" = "¿En la %@?";
+
+/* Placeholder text in the stop cluster picker's search bar. */
+"stop_cluster_picker.search_placeholder" = "Filtrar por nombre o ruta";
+
+/* Settings > Weather section title */
+"settings_controller.weather_section.title" = "Tiempo";
+
+/* Settings > Weather section > Temperature unit picker */
+"settings_controller.weather_section.temperature_unit" = "Temperatura";
+
+/* Temperature unit option that follows the system's Language & Region setting */
+"settings_controller.weather_section.temperature_unit.system" = "Usar ajuste del sistema";
+
+/* Temperature unit option that always shows Celsius */
+"settings_controller.weather_section.temperature_unit.celsius" = "Grados Celsius (°C)";
+
+/* Temperature unit option that always shows Fahrenheit */
+"settings_controller.weather_section.temperature_unit.fahrenheit" = "Grados Fahrenheit (°F)";

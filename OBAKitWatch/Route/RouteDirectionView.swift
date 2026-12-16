@@ -17,7 +17,16 @@ struct RouteDirectionView: View {
     let model: RouteDirectionModel
     @Environment(WatchAppHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isVisible = false
+
+    private var headerMetrics: WatchRowLayoutMetrics {
+        WatchRowLayoutMetrics(
+            screenWidth: WatchScreenMetrics.width,
+            dynamicTypeSize: dynamicTypeSize,
+            cardBadge: true
+        )
+    }
 
     /// Departures listed for the nearest stop; later ones are noise on a watch.
     private let departureLimit = 3
@@ -111,14 +120,36 @@ struct RouteDirectionView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            RouteDirectionBadge(route: model.direction.route)
-            Text(model.direction.headsign)
-                .font(.headline)
+        let metrics = headerMetrics
+        return Group {
+            if metrics.usesStackedLayout {
+                VStack(alignment: .leading, spacing: metrics.verticalSpacing) {
+                    badgeView(metrics: metrics)
+                    headsignText
+                }
+            } else {
+                HStack(spacing: metrics.horizontalSpacing) {
+                    badgeView(metrics: metrics)
+                    headsignText
+                }
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(RouteDirectionBadge.accessibilityLabel(route: model.direction.route, headsign: model.direction.headsign))
         .accessibilityAddTraits(.isHeader)
+    }
+
+    private func badgeView(metrics: WatchRowLayoutMetrics) -> some View {
+        RouteDirectionBadge(
+            route: model.direction.route,
+            size: metrics.routeBadgeSize,
+            maxScale: metrics.badgeMaxScale
+        )
+    }
+
+    private var headsignText: some View {
+        Text(model.direction.headsign)
+            .font(.headline)
     }
 
     private func stopHeader(_ stop: RouteDirectionStop) -> some View {
@@ -142,6 +173,8 @@ private struct DepartureRow: View {
     let headsign: String
     let formatters: Formatters
 
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+
     private var statusColor: Color {
         Color(uiColor: formatters.colorForScheduleStatus(departure.scheduleStatus))
     }
@@ -149,7 +182,18 @@ private struct DepartureRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(alignment: .firstTextBaseline) {
-                CountdownView(departure: departure.arrivalDepartureDate, isRealTime: departure.predicted, color: statusColor)
+                // A single-child stack lays out exactly as the bare countdown, so
+                // the row is unchanged unless the glyph is drawn.
+                HStack(spacing: 2) {
+                    // Schedule-only countdowns already carry a clock glyph.
+                    if differentiateWithoutColor, departure.predicted {
+                        Image(systemName: departure.scheduleStatus.differentiateWithoutColorGlyphName(isRealTime: true))
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(statusColor)
+                            .accessibilityHidden(true)
+                    }
+                    CountdownView(departure: departure.arrivalDepartureDate, isRealTime: departure.predicted, color: statusColor)
+                }
                 Spacer(minLength: 4)
                 Text(formatters.timeFormatter.string(from: departure.arrivalDepartureDate))
                     .font(.caption2)
@@ -176,8 +220,10 @@ private struct AlsoNearbyRow: View {
     let stop: RouteDirectionStop
     let formatters: Formatters
 
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+
     var body: some View {
-        let next = stop.departures[0]
+        let next = stop.departures.first
         VStack(alignment: .leading, spacing: 2) {
             Text(stop.stop.nameWithLocalizedDirectionAbbreviation)
                 .font(.footnote)
@@ -187,16 +233,30 @@ private struct AlsoNearbyRow: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 4)
-                CountdownView(
-                    departure: next.arrivalDepartureDate,
-                    isRealTime: next.predicted,
-                    color: Color(uiColor: formatters.colorForScheduleStatus(next.scheduleStatus)),
-                    emphasized: false
-                )
+                if let next {
+                    let countdownColor = Color(uiColor: formatters.colorForScheduleStatus(next.scheduleStatus))
+                    // A single-child stack lays out exactly as the bare countdown, so
+                    // the row is unchanged unless the glyph is drawn.
+                    HStack(spacing: 2) {
+                        // Schedule-only countdowns already carry a clock glyph.
+                        if differentiateWithoutColor, next.predicted {
+                            Image(systemName: next.scheduleStatus.differentiateWithoutColorGlyphName(isRealTime: true))
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(countdownColor)
+                                .accessibilityHidden(true)
+                        }
+                        CountdownView(
+                            departure: next.arrivalDepartureDate,
+                            isRealTime: next.predicted,
+                            color: countdownColor,
+                            emphasized: false
+                        )
+                    }
+                }
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(stop.stop.nameWithLocalizedDirectionAbbreviation)
-        .accessibilityValue(formatters.formattedTime(until: next))
+        .accessibilityValue(next.map(formatters.formattedTime(until:)) ?? "")
     }
 }

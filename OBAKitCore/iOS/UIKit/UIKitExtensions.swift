@@ -224,8 +224,10 @@ public extension UIFont {
     /// Returns a new font based upon the receiver with the specified traits added.
     /// - Parameter traits: The traits to add to `self`.
     func withTraits(traits: UIFontDescriptor.SymbolicTraits) -> UIFont {
-        let descriptor = fontDescriptor.withSymbolicTraits(traits)
-        return UIFont(descriptor: descriptor!, size: 0) // size 0 means keep the size as-is.
+        guard let descriptor = fontDescriptor.withSymbolicTraits(traits) else {
+            return self
+        }
+        return UIFont(descriptor: descriptor, size: 0) // size 0 means keep the size as-is.
     }
 
     /// Returns a bold version of `self`.
@@ -244,25 +246,36 @@ public extension UIFont {
 // Adapted from https://gist.github.com/lynfogeek/4b6ce0117fb0acdabe229f6d8759a139
 public extension UIImage {
 
+    private var hasDrawableSize: Bool {
+        size.width.isFinite && size.height.isFinite && size.width > 0 && size.height > 0
+    }
+
     /// Draws `image` onto `baseImage` at `point`.
     /// - Parameter image: The top image.
     /// - Parameter baseImage: The base image. Determines the size of the returned image.
     /// - Parameter point: The point at which to draw `image`.
     static func draw(image: UIImage, onto baseImage: UIImage, at point: CGPoint) -> UIImage {
+        guard baseImage.hasDrawableSize else {
+            return baseImage
+        }
+
         UIGraphicsBeginImageContextWithOptions(baseImage.size, true, baseImage.scale)
+        defer { UIGraphicsEndImageContext() }
+
         baseImage.draw(at: .zero)
         image.draw(at: point)
 
-        let composite = UIGraphicsGetImageFromCurrentImageContext()
-        UIGraphicsEndImageContext()
-
-        return composite!
+        return UIGraphicsGetImageFromCurrentImageContext() ?? baseImage
     }
 
     /// Darkens the image by 50%.
     ///
     /// Adapted from https://gist.github.com/mxcl/61c2b95f85dcfe4a058d25a9047e72e6
     func darkened() -> UIImage {
+        guard hasDrawableSize else {
+            return self
+        }
+
         UIGraphicsBeginImageContextWithOptions(size, false, 0)
         defer { UIGraphicsEndImageContext() }
 
@@ -279,12 +292,16 @@ public extension UIImage {
         UIColor(white: 0, alpha: 0.5).setFill()
         ctx.fill(rect)
 
-        return UIGraphicsGetImageFromCurrentImageContext()!
+        return UIGraphicsGetImageFromCurrentImageContext() ?? self
     }
 
     /// Colorize the image with the given tint color.
     /// - Parameter color: The tint color.
     func tinted(color: UIColor, alpha: CGFloat = 1.0) -> UIImage {
+        guard hasDrawableSize else {
+            return self
+        }
+
         UIGraphicsBeginImageContextWithOptions(size, false, 0)
         defer { UIGraphicsEndImageContext() }
 
@@ -294,7 +311,7 @@ public extension UIImage {
         UIRectFill(bounds)
         draw(in: bounds, blendMode: .destinationIn, alpha: alpha)
 
-        return UIGraphicsGetImageFromCurrentImageContext()!
+        return UIGraphicsGetImageFromCurrentImageContext() ?? self
     }
 }
 

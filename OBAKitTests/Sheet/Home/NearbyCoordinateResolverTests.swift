@@ -60,6 +60,37 @@ final class NearbyCoordinateResolverTests: OBATestCase {
         #expect(resolved?.longitude == region.centerCoordinate.longitude)
     }
 
+    /// A region with no bounds has an invalid center (see #2079). Searching
+    /// around it would fetch stops at (-180, -180), so it counts as nothing.
+    @Test func `Nil is returned when the region has no bounds`() throws {
+        let region = try Fixtures.dictionaryToModel(type: Region.self, dictionary: [
+            "regionName": "No Bounds",
+            "id": 999,
+            "obaBaseUrl": "https://example.com/api/",
+            "siriBaseUrl": "",
+            "bounds": [[String: Double]](),
+            "language": "en_US",
+            "contactEmail": "test@example.com",
+            "supportsObaDiscoveryApis": true,
+            "supportsObaRealtimeApis": true,
+            "supportsSiriRealtimeApis": false,
+            "supportsEmbeddedSocial": false,
+            "supportsOtpBikeshare": false,
+            "supportsOtpGraphqlBikeshare": false,
+            "active": true,
+            "experimental": false,
+            "obaVersionInfo": "2.4.0|2|4|0"
+        ])
+
+        let resolved = NearbyCoordinateResolver.coordinate(
+            viewportCenter: nil,
+            currentLocation: nil,
+            region: region
+        )
+
+        #expect(resolved == nil)
+    }
+
     /// Nothing to anchor on. Returning nil is what makes the view render its
     /// empty state instead of fetching stops around (0, 0) in the Gulf of Guinea.
     @Test func `Nil is returned when nothing can anchor the search`() {

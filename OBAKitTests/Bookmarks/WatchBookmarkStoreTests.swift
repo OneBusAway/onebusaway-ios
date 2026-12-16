@@ -206,12 +206,44 @@ final class WatchBookmarkStoreTests {
         let corruptData = Data([0xDE, 0xAD, 0xBE, 0xEF, 0x00, 0x01, 0x02, 0x03])
         defaults.set(corruptData, forKey: WatchBookmarkStore.payloadKey)
 
-        let store = WatchBookmarkStore(userDefaults: defaults)
+        var loggedMessages: [String] = []
+        let store = WatchBookmarkStore(userDefaults: defaults) { message in
+            loggedMessages.append(message)
+        }
 
         #expect(store.payload == nil)
         #expect(store.bookmarks.isEmpty)
         #expect(store.groups.isEmpty)
         #expect(store.syncedRegion == nil)
+        #expect(store.didQuarantineCorruptedPayload)
+        #expect(store.quarantinedPayloadData == corruptData)
+        #expect(store.quarantineMetadata?.byteCount == corruptData.count)
+        #expect(defaults.data(forKey: WatchBookmarkStore.payloadKey) == nil)
+        #expect(loggedMessages.count == 1)
+        #expect(loggedMessages.first?.contains("Quarantined malformed payload") == true)
+    }
+
+    @Test @MainActor func `Quarantined storage does not re-trigger on subsequent launches`() throws {
+        let defaults = makeUserDefaults()
+        let wrongSchemaData = try PropertyListSerialization.data(
+            fromPropertyList: ["unexpected": "schema"],
+            format: .binary,
+            options: 0
+        )
+        defaults.set(wrongSchemaData, forKey: WatchBookmarkStore.payloadKey)
+
+        var firstLogs: [String] = []
+        let firstStore = WatchBookmarkStore(userDefaults: defaults) { firstLogs.append($0) }
+        #expect(firstStore.didQuarantineCorruptedPayload)
+        #expect(firstLogs.count == 1)
+        #expect(defaults.data(forKey: WatchBookmarkStore.payloadKey) == nil)
+
+        var secondLogs: [String] = []
+        let secondStore = WatchBookmarkStore(userDefaults: defaults) { secondLogs.append($0) }
+        #expect(!secondStore.didQuarantineCorruptedPayload)
+        #expect(secondLogs.isEmpty)
+        #expect(secondStore.payload == nil)
+        #expect(secondStore.quarantinedPayloadData == wrongSchemaData)
     }
 
     @Test @MainActor func `Valid payload replaces corrupted storage upon update`() throws {
@@ -221,6 +253,7 @@ final class WatchBookmarkStoreTests {
 
         let store = WatchBookmarkStore(userDefaults: defaults)
         #expect(store.payload == nil)
+        #expect(store.didQuarantineCorruptedPayload)
 
         let validPayload = try makePayload(sequenceNumber: 1, stopID: "1_100", name: "Recovered Stop")
         #expect(store.update(payload: validPayload) == true)
@@ -228,9 +261,64 @@ final class WatchBookmarkStoreTests {
         #expect(store.payload == validPayload)
         #expect(store.bookmarks.count == 1)
         #expect(store.bookmarks.first?.name == "Recovered Stop")
+        #expect(!store.didQuarantineCorruptedPayload)
+        #expect(store.quarantinedPayloadData == nil)
+        #expect(store.quarantineMetadata == nil)
 
         // Confirm new valid binary plist was written to UserDefaults
         let reloadedStore = WatchBookmarkStore(userDefaults: defaults)
         #expect(reloadedStore.payload == validPayload)
+        #expect(!reloadedStore.didQuarantineCorruptedPayload)
+    }
+
+    @Test @MainActor func `bookmarks(for:apiService:) returns nil when region or apiService is nil and filters strictly by region`() throws {
+        let defaults = makeUserDefaults()
+        let store = WatchBookmarkStore(userDefaults: defaults)
+        let pugetSound = Fixtures.pugetSoundRegion
+        let tampa = try #require(Fixtures.loadSomeRegions().first { $0.name == "Tampa Bay" })
+
+        let pugetBookmark = WatchBookmark(
+            id: UUID(),
+            name: "Seattle Stop",
+            regionIdentifier: Int32(pugetSound.regionIdentifier),
+            stopID: "1_75403",
+            stopName: "Seattle Stop",
+            latitude: 47.6,
+            longitude: -122.3,
+            isFavorite: false
+        )
+        let tampaBookmark = WatchBookmark(
+            id: UUID(),
+            name: "Tampa Stop",
+            regionIdentifier: Int32(tampa.regionIdentifier),
+            stopID: "2_100",
+            stopName: "Tampa Stop",
+            latitude: 27.95,
+            longitude: -82.45,
+            isFavorite: false
+        )
+        let payload = try WatchSyncPayload(
+            schemaVersion: 1,
+            sequenceNumber: 1,
+            epoch: UUID(),
+            bookmarks: [pugetBookmark, tampaBookmark],
+            groups: [],
+            region: nil
+        )
+        #expect(store.update(payload: payload))
+
+        let apiService = RESTAPIService.standalone(
+            region: pugetSound,
+            apiKey: "test-key",
+            appVersion: "1.0",
+            uuid: "test-uuid",
+            dataLoader: MockDataLoader(testName: "WatchBookmarkStoreTests")
+        )
+
+        #expect(store.bookmarks(for: nil, apiService: apiService) == nil)
+        #expect(store.bookmarks(for: pugetSound, apiService: nil) == nil)
+
+        let filtered = try #require(store.bookmarks(for: pugetSound, apiService: apiService))
+        #expect(filtered == [pugetBookmark])
     }
 }

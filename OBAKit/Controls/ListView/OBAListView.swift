@@ -82,7 +82,18 @@ public class OBAListView: UICollectionView, UICollectionViewDelegate {
     // MARK: - Data source
 
     fileprivate func createDataSource() -> UICollectionViewDiffableDataSource<SectionType, ItemType> {
-        let dataSource = UICollectionViewDiffableDataSource<SectionType, ItemType>(collectionView: self) { [unowned self] (collectionView, indexPath, item) -> UICollectionViewCell? in
+        let dataSource = UICollectionViewDiffableDataSource<SectionType, ItemType>(
+            collectionView: self,
+            cellProvider: makeCellProvider()
+        )
+        dataSource.sectionSnapshotHandlers = makeSectionSnapshotHandlers()
+        return dataSource
+    }
+
+    /// Builds the diffable data source cell provider with weak capture of `self`.
+    func makeCellProvider() -> UICollectionViewDiffableDataSource<OBAListViewSection, AnyOBAListViewItem>.CellProvider {
+        return { [weak self] (collectionView, indexPath, item) -> UICollectionViewCell? in
+            guard let self else { return nil }
 
             switch item.configuration {
             case .custom(let config):
@@ -95,14 +106,27 @@ public class OBAListView: UICollectionView, UICollectionViewDelegate {
                 return self.listCell(collectionView, indexPath: indexPath, item: item, config: config, accessories: accessories)
             }
         }
+    }
 
-        dataSource.sectionSnapshotHandlers.shouldCollapseItem = { [unowned self] item in self.canCollapseOrExpandSection(item) }
-        dataSource.sectionSnapshotHandlers.shouldExpandItem   = { [unowned self] item in self.canCollapseOrExpandSection(item) }
+    /// Builds the section snapshot handlers with weak capture of `self`.
+    func makeSectionSnapshotHandlers() -> UICollectionViewDiffableDataSource<OBAListViewSection, AnyOBAListViewItem>.SectionSnapshotHandlers<AnyOBAListViewItem> {
+        var handlers = UICollectionViewDiffableDataSource<OBAListViewSection, AnyOBAListViewItem>.SectionSnapshotHandlers<AnyOBAListViewItem>()
 
-        dataSource.sectionSnapshotHandlers.willCollapseItem = { [unowned self] item in self.notifyDelegateOfCollapsingOrExpandingSection(item) }
-        dataSource.sectionSnapshotHandlers.willExpandItem   = { [unowned self] item in self.notifyDelegateOfCollapsingOrExpandingSection(item) }
+        handlers.shouldCollapseItem = { [weak self] item in
+            self?.canCollapseOrExpandSection(item) ?? false
+        }
+        handlers.shouldExpandItem = { [weak self] item in
+            self?.canCollapseOrExpandSection(item) ?? false
+        }
 
-        return dataSource
+        handlers.willCollapseItem = { [weak self] item in
+            self?.notifyDelegateOfCollapsingOrExpandingSection(item)
+        }
+        handlers.willExpandItem = { [weak self] item in
+            self?.notifyDelegateOfCollapsingOrExpandingSection(item)
+        }
+
+        return handlers
     }
 
     func standardCell(_ collectionView: UICollectionView, indexPath: IndexPath, item: AnyOBAListViewItem, config: OBAContentConfiguration) -> UICollectionViewCell? {
@@ -187,6 +211,7 @@ public class OBAListView: UICollectionView, UICollectionViewDelegate {
 
     // MARK: - Context menu configuration
     public func collectionView(_ collectionView: UICollectionView, contextMenuConfigurationForItemAt indexPath: IndexPath, point: CGPoint) -> UIContextMenuConfiguration? {
+        self.lastUsedContextMenu = nil
         guard let item = itemForIndexPath(indexPath),
               let config = self.contextMenuDelegate?.contextMenu(self, for: item) else { return nil }
 
@@ -200,8 +225,21 @@ public class OBAListView: UICollectionView, UICollectionViewDelegate {
 
     public func collectionView(_ collectionView: UICollectionView, willPerformPreviewActionForMenuWith configuration: UIContextMenuConfiguration, animator: UIContextMenuInteractionCommitAnimating) {
         guard let menuAction = self.lastUsedContextMenu, menuAction.identifier == configuration.identifier as? String else { return }
+        self.lastUsedContextMenu = nil
         animator.addCompletion {
             menuAction.actions.performPreviewAction?()
+        }
+    }
+
+    public func collectionView(_ collectionView: UICollectionView, willEndContextMenuInteraction configuration: UIContextMenuConfiguration, animator: UIContextMenuInteractionAnimating?) {
+        guard let identifier = configuration.identifier as? String else { return }
+        if let animator {
+            animator.addCompletion { [weak self] in
+                guard let self, self.lastUsedContextMenu?.identifier == identifier else { return }
+                self.lastUsedContextMenu = nil
+            }
+        } else if self.lastUsedContextMenu?.identifier == identifier {
+            self.lastUsedContextMenu = nil
         }
     }
 
@@ -224,35 +262,47 @@ public class OBAListView: UICollectionView, UICollectionViewDelegate {
 
     // MARK: - Layout configuration
     fileprivate func createLayout() -> UICollectionViewLayout {
-        return UICollectionViewCompositionalLayout { [unowned self] section, environment -> NSCollectionLayoutSection? in
+        return UICollectionViewCompositionalLayout(sectionProvider: makeSectionProvider())
+    }
+
+    /// Builds the compositional layout section provider with weak capture of `self`.
+    func makeSectionProvider() -> UICollectionViewCompositionalLayoutSectionProvider {
+        return { [weak self] section, environment -> NSCollectionLayoutSection? in
+            guard let self else { return nil }
             guard section < self.lastDataSourceSnapshot.count else {
                 Logger.warn("createLayout: section index \(section) out of bounds")
                 return nil
             }
             let sectionModel = self.lastDataSourceSnapshot[section]
-
-            var configuration = sectionModel.configuration.listConfiguration()
-            configuration.headerMode = sectionModel.hasHeader ? .firstItemInSection : .none
-
-            configuration.separatorConfiguration = .init(listAppearance: .insetGrouped)
-            configuration.itemSeparatorHandler = { [unowned self] (indexPath, listConfiguration) -> UIListSeparatorConfiguration in
-                guard let item = self.itemForIndexPath(indexPath) else { return listConfiguration }
-
-                var configuration = listConfiguration
-                configuration.applying(item.separatorConfiguration)
-                return configuration
-            }
-
-            configuration.leadingSwipeActionsConfigurationProvider = { [unowned self] indexPath -> UISwipeActionsConfiguration? in
-                leadingSwipeActions(for: indexPath)
-            }
-
-            configuration.trailingSwipeActionsConfigurationProvider = { [unowned self] indexPath -> UISwipeActionsConfiguration? in
-                trailingSwipeActions(for: indexPath)
-            }
+            let configuration = self.listConfiguration(for: sectionModel)
 
             return NSCollectionLayoutSection.readableContentGuideList(using: configuration, layoutEnvironment: environment)
         }
+    }
+
+    /// Builds the list configuration, separator handler, and swipe-action providers for a section.
+    func listConfiguration(for sectionModel: OBAListViewSection) -> UICollectionLayoutListConfiguration {
+        var configuration = sectionModel.configuration.listConfiguration()
+        configuration.headerMode = sectionModel.hasHeader ? .firstItemInSection : .none
+
+        configuration.separatorConfiguration = .init(listAppearance: .insetGrouped)
+        configuration.itemSeparatorHandler = { [weak self] (indexPath, listConfiguration) -> UIListSeparatorConfiguration in
+            guard let self, let item = self.itemForIndexPath(indexPath) else { return listConfiguration }
+
+            var configuration = listConfiguration
+            configuration.applying(item.separatorConfiguration)
+            return configuration
+        }
+
+        configuration.leadingSwipeActionsConfigurationProvider = { [weak self] indexPath -> UISwipeActionsConfiguration? in
+            self?.leadingSwipeActions(for: indexPath)
+        }
+
+        configuration.trailingSwipeActionsConfigurationProvider = { [weak self] indexPath -> UISwipeActionsConfiguration? in
+            self?.trailingSwipeActions(for: indexPath)
+        }
+
+        return configuration
     }
 
     fileprivate func leadingSwipeActions(for indexPath: IndexPath) -> UISwipeActionsConfiguration? {

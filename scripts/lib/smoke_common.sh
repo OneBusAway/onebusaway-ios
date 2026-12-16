@@ -133,41 +133,13 @@ smoke_capture_screenshot() {
     fi
 }
 
-# Captures rich failure diagnostics: dyld logs, process logs, crash reports, and screenshots
-smoke_capture_diagnostics() {
-    local udid="$1"
-    local bundle_id="$2"
-    local proc_name="$3"
-    local screenshot_path="${4:-}"
-
-    echo "" >&2
-    echo "================ SMOKE TEST FAILURE DIAGNOSTICS ================" >&2
-    echo "Bundle ID:    $bundle_id" >&2
-    echo "Process:      $proc_name" >&2
-    echo "Simulator:    $udid" >&2
-
-    echo "" >&2
-    echo "--- [1/4] dyld / library-load failures ---" >&2
-    xcrun simctl spawn "$udid" log show --last 2m --style compact \
-      --predicate 'eventMessage CONTAINS "Library not loaded" OR eventMessage CONTAINS "OS_REASON_DYLD" OR eventMessage CONTAINS "dyld"' 2>/dev/null | head -30 >&2 || true
-
-    echo "" >&2
-    echo "--- [2/4] Recent simulator logs for $proc_name / $bundle_id ---" >&2
-    xcrun simctl spawn "$udid" log show --last 2m \
-      --predicate "process == '$proc_name' OR eventMessage CONTAINS '$bundle_id'" 2>/dev/null | tail -40 >&2 || true
-
-    echo "" >&2
-    echo "--- [3/4] Recent Crash Reports (~/Library/Logs/DiagnosticReports) ---" >&2
-    local diag_dir="$HOME/Library/Logs/DiagnosticReports"
-    if [ -d "$diag_dir" ]; then
-        local crash_files
-        crash_files=$(find "$diag_dir" -maxdepth 1 \( -name "${proc_name}*.ips" -o -name "${proc_name}*.crash" \) -mmin -10 2>/dev/null | sort -r | head -3 || true)
-        if [ -n "$crash_files" ]; then
-            for cf in $crash_files; do
-                echo "Found crash report: $cf" >&2
-                case "$cf" in
-                    *.ips)
-                        if ! python3 -c '
+# Prints the termination reason, exception and crashed-thread backtrace from one
+# .ips or .crash report.
+smoke_print_crash_report() {
+    local cf="$1"
+    case "$cf" in
+        *.ips)
+            if ! python3 -c '
 import json, sys
 path = sys.argv[1]
 try:
@@ -230,17 +202,52 @@ try:
 except Exception:
     sys.exit(1)
 ' "$cf" >&2; then
-                            grep -E "Termination Reason|Termination Signal|Exception Type|Exception Codes|Dyld Error Message|Application Specific Information" "$cf" >&2 || true
-                            echo "--- Crashed Thread Backtrace (sample) ---" >&2
-                            awk '/Thread [0-9]+ Crashed:/,/^$/' "$cf" 2>/dev/null | head -25 >&2 || true
-                        fi
-                        ;;
-                    *)
-                        grep -E "Termination Reason|Termination Signal|Exception Type|Exception Codes|Dyld Error Message|Application Specific Information" "$cf" >&2 || true
-                        echo "--- Crashed Thread Backtrace (sample) ---" >&2
-                        awk '/Thread [0-9]+ Crashed:/,/^$/' "$cf" 2>/dev/null | head -25 >&2 || true
-                        ;;
-                esac
+                grep -E "Termination Reason|Termination Signal|Exception Type|Exception Codes|Dyld Error Message|Application Specific Information" "$cf" >&2 || true
+                echo "--- Crashed Thread Backtrace (sample) ---" >&2
+                awk '/Thread [0-9]+ Crashed:/,/^$/' "$cf" 2>/dev/null | head -25 >&2 || true
+            fi
+            ;;
+        *)
+            grep -E "Termination Reason|Termination Signal|Exception Type|Exception Codes|Dyld Error Message|Application Specific Information" "$cf" >&2 || true
+            echo "--- Crashed Thread Backtrace (sample) ---" >&2
+            awk '/Thread [0-9]+ Crashed:/,/^$/' "$cf" 2>/dev/null | head -25 >&2 || true
+            ;;
+    esac
+}
+
+# Captures rich failure diagnostics: dyld logs, process logs, crash reports, and screenshots
+smoke_capture_diagnostics() {
+    local udid="$1"
+    local bundle_id="$2"
+    local proc_name="$3"
+    local screenshot_path="${4:-}"
+
+    echo "" >&2
+    echo "================ SMOKE TEST FAILURE DIAGNOSTICS ================" >&2
+    echo "Bundle ID:    $bundle_id" >&2
+    echo "Process:      $proc_name" >&2
+    echo "Simulator:    $udid" >&2
+
+    echo "" >&2
+    echo "--- [1/4] dyld / library-load failures ---" >&2
+    xcrun simctl spawn "$udid" log show --last 2m --style compact \
+      --predicate 'eventMessage CONTAINS "Library not loaded" OR eventMessage CONTAINS "OS_REASON_DYLD" OR eventMessage CONTAINS "dyld"' 2>/dev/null | head -30 >&2 || true
+
+    echo "" >&2
+    echo "--- [2/4] Recent simulator logs for $proc_name / $bundle_id ---" >&2
+    xcrun simctl spawn "$udid" log show --last 2m \
+      --predicate "process == '$proc_name' OR eventMessage CONTAINS '$bundle_id'" 2>/dev/null | tail -40 >&2 || true
+
+    echo "" >&2
+    echo "--- [3/4] Recent Crash Reports (~/Library/Logs/DiagnosticReports) ---" >&2
+    local diag_dir="$HOME/Library/Logs/DiagnosticReports"
+    if [ -d "$diag_dir" ]; then
+        local crash_files
+        crash_files=$(find "$diag_dir" -maxdepth 1 \( -name "${proc_name}*.ips" -o -name "${proc_name}*.crash" \) -mmin -10 2>/dev/null | sort -r | head -3 || true)
+        if [ -n "$crash_files" ]; then
+            for cf in $crash_files; do
+                echo "Found crash report: $cf" >&2
+                smoke_print_crash_report "$cf"
             done
         else
             echo "No recent crash reports matching '${proc_name}' in DiagnosticReports." >&2

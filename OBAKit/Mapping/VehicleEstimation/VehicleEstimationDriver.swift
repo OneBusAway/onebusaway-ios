@@ -29,6 +29,10 @@ final class VehicleEstimationDriver {
         /// Which marker this is. Stable across polls for the same vehicle.
         let vehicleKey: String
         let tripID: String
+        /// The vehicle currently reported for this trip, when known — even if it
+        /// has no usable location fix yet. Used to drop a previous vehicle's track
+        /// on a mid-trip vehicle swap.
+        let vehicleID: String?
         let shape: [CLLocationCoordinate2D]
         let stopTimes: [TripGeometry.StopTime]
         /// `TripStatus.totalDistanceAlongTrip`, for rescaling stop distances.
@@ -60,6 +64,7 @@ final class VehicleEstimationDriver {
     private struct Vehicle {
         var track: VehicleTrack
         let geometryKey: GeometryKey
+        var vehicleID: String?
     }
 
     private var vehicles: [String: Vehicle] = [:]
@@ -136,18 +141,37 @@ final class VehicleEstimationDriver {
         var next: [String: Vehicle] = [:]
         for input in inputs {
             let key = GeometryKey(input: input)
+            let sortedFixes = input.fixes.sorted(by: { $0.fixTime < $1.fixTime })
+            let incomingVehicleID = String.nilifyBlankValue(input.vehicleID)
+                ?? sortedFixes.compactMap { String.nilifyBlankValue($0.vehicleID) }.last
             var vehicle: Vehicle
             if let existing = vehicles[input.vehicleKey], existing.geometryKey == key {
-                vehicle = existing
+                if Self.isDifferentVehicle(existing.vehicleID, incomingVehicleID) {
+                    vehicle = Vehicle(
+                        track: VehicleTrack(geometry: existing.track.geometry, tunables: tunables),
+                        geometryKey: key,
+                        vehicleID: incomingVehicleID
+                    )
+                } else {
+                    vehicle = existing
+                    if let incomingVehicleID {
+                        vehicle.vehicleID = incomingVehicleID
+                    }
+                }
             } else {
                 // Measuring the shape is the only O(points) work here: done only
                 // when the trip or its shape changes, not on every poll.
                 guard let shape = ShapeLine(coordinates: input.shape) else { continue }
                 let geometry = TripGeometry(shape: shape, stopTimes: input.stopTimes, serverTripLength: input.serverTripLength)
-                vehicle = Vehicle(track: VehicleTrack(geometry: geometry, tunables: tunables), geometryKey: key)
+                vehicle = Vehicle(
+                    track: VehicleTrack(geometry: geometry, tunables: tunables),
+                    geometryKey: key,
+                    vehicleID: incomingVehicleID
+                )
             }
             vehicle.track.animatesCorrections = !reduceMotion()
-            for fix in input.fixes.sorted(by: { $0.fixTime < $1.fixTime }) {
+            for fix in sortedFixes {
+                if Self.isDifferentVehicle(incomingVehicleID, fix.vehicleID) { continue }
                 _ = vehicle.track.ingest(fix, now: serverNow)
             }
             next[input.vehicleKey] = vehicle
@@ -228,6 +252,17 @@ final class VehicleEstimationDriver {
             return
         }
         withAnimation(.linear(duration: glideDuration(for: estimate)), move)
+    }
+
+    /// Two vehicle IDs refer to different vehicles only when both are non-blank
+    /// and differ — matching `TripFocusMapLayer.isSameVehicle` and
+    /// `VehicleTrack.isDifferentVehicle`.
+    private static func isDifferentVehicle(_ lhs: String?, _ rhs: String?) -> Bool {
+        guard let lhs = String.nilifyBlankValue(lhs),
+              let rhs = String.nilifyBlankValue(rhs) else {
+            return false
+        }
+        return lhs != rhs
     }
 
     /// What, when it changes, means the shape or schedule did: a new trip, or the
