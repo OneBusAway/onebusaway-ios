@@ -481,9 +481,9 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
 
     /// Callers suspended in `requestLocation(desiredAccuracy:)`. All resolve on
     /// the next `didUpdateLocations` / `didFailWithError`, whichever comes first.
-    /// Internal read access so tests can wait until every caller is suspended.
     private var pendingOneShotEntries: [(id: UUID, continuation: CheckedContinuation<CLLocation, Error>)] = []
 
+    /// Internal read access so tests can wait until every caller is suspended.
     var pendingOneShotRequests: [CheckedContinuation<CLLocation, Error>] {
         pendingOneShotEntries.map(\.continuation)
     }
@@ -499,7 +499,8 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     /// fails the waiters with ``LocationServiceError/notAuthorized``.
     ///
     /// - throws: ``LocationServiceError/notAuthorized`` when the app may not use
-    ///   location, or the manager's error from `didFailWithError`.
+    ///   location, `CancellationError` when the calling task is cancelled before
+    ///   a fix arrives, or the manager's error from `didFailWithError`.
     public func requestLocation(desiredAccuracy: CLLocationAccuracy) async throws -> CLLocation {
         try Task.checkCancellation()
         guard isLocationUseAuthorized else {
