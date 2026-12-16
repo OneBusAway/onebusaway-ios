@@ -67,6 +67,12 @@
 /* The saved departures have left; the time is from the saved timetable */
 "bookmarks.offline_timetable" = "Hors ligne, horaires prévus";
 
+/* Banner title shown on watch bookmarks when showing stale cached arrivals offline */
+"bookmarks.offline_banner_title" = "Connexion indisponible";
+
+/* Banner subtitle explaining that cached departures are shown while offline */
+"bookmarks.offline_banner_subtitle" = "Affichage des départs enregistrés.";
+
 /* Progress text while downloading available transit regions */
 "region.picker.loading" = "Chargement des régions…";
 
