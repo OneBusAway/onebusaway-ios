@@ -128,6 +128,7 @@ public struct WatchRootView: View {
 
     private func applyPendingStopRoute() {
         guard let target = host.consumePendingStopRoute() else { return }
+        isRegionPickerPresented = false
         tab = .bookmarks
         var nextPath = NavigationPath()
         nextPath.append(target.stop)

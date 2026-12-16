@@ -64,6 +64,10 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     /// Bookmark matched by the most recent incoming deep link, if any.
     public private(set) var selectedBookmarkID: UUID?
 
+    /// Monotonically increments each time a bookmark-matched deep link is consumed so
+    /// repeat links to the same bookmark still trigger a scroll into view.
+    public private(set) var selectedBookmarkScrollRevision: UInt64 = 0
+
     // `RegionsService` holds its delegates weakly; the host retains both.
     @ObservationIgnored private let apiServiceProvider: StandaloneAPIServiceProvider
     @ObservationIgnored private let regionCoordinator: WatchRegionCoordinator
@@ -303,6 +307,9 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         defer { pendingStopRoute = nil }
         if let target = pendingStopRoute {
             selectedBookmarkID = target.matchedBookmarkID
+            if target.matchedBookmarkID != nil {
+                selectedBookmarkScrollRevision &+= 1
+            }
         }
         return pendingStopRoute
     }
