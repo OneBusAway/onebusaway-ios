@@ -427,4 +427,88 @@ final class SearchViewModelTests: OBATestCase {
         #expect(vm.failedVehicleID == nil)
         #expect(vm.vehicleSearchResponse != nil)
     }
+
+    // MARK: - selectVehicle / cancellation
+
+    private func makeRESTService(dataLoader: any URLDataLoader) -> RESTAPIService {
+        let config = APIServiceConfiguration(
+            baseURL: baseURL,
+            apiKey: apiKey,
+            uuid: uuid,
+            appVersion: appVersion,
+            regionIdentifier: pugetSoundRegionIdentifier,
+            surveyBaseURL: surveyBaseURL
+        )
+        return RESTAPIService(config, dataLoader: dataLoader, onDemandSupport: OnDemandSupport(), retryPolicy: .disabled)
+    }
+
+    @Test @MainActor
+    func `Cancelling selectVehicle discards late response and resets loading state`() async {
+        let loader = GatedDataLoader(makeSuccessLoader(), holdsAfterResponse: true)
+        defer { loader.releaseRequest() }
+        let vm = SearchViewModel(
+            searchResponse: makeSearchResponse(searchType: .vehicleID, query: vehicleID),
+            apiService: makeRESTService(dataLoader: loader)
+        )
+
+        let lookup = Task { await vm.selectVehicle(vehicleID: vehicleID) }
+        await loader.waitForRequest()
+        #expect(vm.loadingVehicleID == vehicleID)
+
+        lookup.cancel()
+        loader.releaseRequest()
+        await lookup.value
+
+        #expect(vm.loadingVehicleID == nil)
+        #expect(vm.vehicleSearchResponse == nil)
+        #expect(vm.vehicleError == nil)
+        #expect(vm.failedVehicleID == nil)
+    }
+
+    @Test @MainActor
+    func `Cancelling selectVehicle suppresses failure error and failedVehicleID`() async {
+        let loader = GatedDataLoader(makeNetworkErrorLoader(), holdsAfterResponse: true)
+        defer { loader.releaseRequest() }
+        let vm = SearchViewModel(
+            searchResponse: makeSearchResponse(searchType: .vehicleID, query: vehicleID),
+            apiService: makeRESTService(dataLoader: loader)
+        )
+
+        let lookup = Task { await vm.selectVehicle(vehicleID: vehicleID) }
+        await loader.waitForRequest()
+
+        lookup.cancel()
+        loader.releaseRequest()
+        await lookup.value
+
+        #expect(vm.loadingVehicleID == nil)
+        #expect(vm.vehicleSearchResponse == nil)
+        #expect(vm.vehicleError == nil)
+        #expect(vm.failedVehicleID == nil)
+    }
+
+    @Test @MainActor
+    func `cancelVehicleLookup invalidates in-flight response without clobbering state`() async {
+        let loader = GatedDataLoader(makeSuccessLoader(), holdsAfterResponse: true)
+        defer { loader.releaseRequest() }
+        let vm = SearchViewModel(
+            searchResponse: makeSearchResponse(searchType: .vehicleID, query: vehicleID),
+            apiService: makeRESTService(dataLoader: loader)
+        )
+
+        let lookup = Task { await vm.selectVehicle(vehicleID: vehicleID) }
+        await loader.waitForRequest()
+        #expect(vm.loadingVehicleID == vehicleID)
+
+        vm.cancelVehicleLookup()
+        #expect(vm.loadingVehicleID == nil)
+
+        loader.releaseRequest()
+        await lookup.value
+
+        #expect(vm.loadingVehicleID == nil)
+        #expect(vm.vehicleSearchResponse == nil)
+        #expect(vm.vehicleError == nil)
+        #expect(vm.failedVehicleID == nil)
+    }
 }

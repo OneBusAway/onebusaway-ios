@@ -386,4 +386,145 @@ final class SearchResultsControllerTests: OBATestCase {
         #expect(analytics.reportedErrors.isEmpty)
         #expect(texts(try #require(rows(controller).first)).subtitle?.contains("Tap to retry") == true)
     }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `Closing controller cancels in-flight vehicle lookup before response lands`() async throws {
+        let loader = GatedVehicleMockDataLoader(testName: name)
+        defer { loader.gate.release() }
+        loader.mock(data: Fixtures.loadData(file: "api_where_vehicle_1_4351.json")) { request in
+            request.url?.path.hasSuffix("/api/where/vehicle/1_4351.json") ?? false
+        }
+        let application = application(loader)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+        let delegate = RecordingModalDelegate()
+        let controller = controller(results: [try vehicle(id: "1_4351")], application: application, delegate: delegate)
+
+        let row = try #require(rows(controller).first)
+        let initialSubtitle = texts(row).subtitle
+        row.onSelectAction?(row)
+        await loader.gate.waitUntilEntered()
+
+        let task = try #require(controller.activeVehicleTask)
+        controller.close()
+
+        #expect(task.isCancelled)
+        #expect(controller.activeVehicleTask == nil)
+        #expect(delegate.dismissed == [controller])
+
+        loader.gate.release()
+        await task.value
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(application.mapRegionManager.searchResponse == nil)
+        #expect(texts(try #require(rows(controller).first)).subtitle == initialSubtitle)
+        #expect(analytics.reportedErrors.isEmpty)
+        #expect(delegate.dismissed == [controller])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `Tapping another search result cancels in-flight vehicle lookup and preserves selection`() async throws {
+        let loader = GatedVehicleMockDataLoader(testName: name)
+        defer { loader.gate.release() }
+        loader.mock(data: Fixtures.loadData(file: "api_where_vehicle_1_4351.json")) { request in
+            request.url?.path.hasSuffix("/api/where/vehicle/1_4351.json") ?? false
+        }
+        stubStopsForRoute(loader)
+        let application = application(loader)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+        let delegate = RecordingModalDelegate()
+        let route = try Fixtures.createRoute(id: "40_100236")
+        let controller = controller(results: [try vehicle(id: "1_4351"), route], application: application, delegate: delegate)
+
+        let vehicleRow = try #require(rows(controller).first)
+        let initialVehicleSubtitle = texts(vehicleRow).subtitle
+        vehicleRow.onSelectAction?(vehicleRow)
+        await loader.gate.waitUntilEntered()
+
+        let task = try #require(controller.activeVehicleTask)
+        let routeRow = try #require(rows(controller).last)
+        routeRow.onSelectAction?(routeRow)
+
+        #expect(task.isCancelled)
+        #expect(controller.activeVehicleTask == nil)
+        #expect((application.mapRegionManager.searchResponse?.results.first as? Route)?.id == "40_100236")
+        #expect(delegate.dismissed == [controller])
+
+        loader.gate.release()
+        await task.value
+        try await Task.sleep(for: .milliseconds(50))
+
+        let finalResult = try #require(application.mapRegionManager.searchResponse?.results.first)
+        #expect(!(finalResult is VehicleStatus))
+        #expect(texts(try #require(rows(controller).first)).subtitle == initialVehicleSubtitle)
+        #expect(analytics.reportedErrors.isEmpty)
+        #expect(delegate.dismissed == [controller])
+    }
+}
+
+private nonisolated final class VehicleLookupGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entered = false
+    private var released = false
+    private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
+    private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func enterAndWait() async {
+        let toResume: [CheckedContinuation<Void, Never>] = lock.withLock {
+            entered = true
+            let waiters = enteredWaiters
+            enteredWaiters.removeAll()
+            return waiters
+        }
+        for waiter in toResume {
+            waiter.resume()
+        }
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let shouldResume = lock.withLock { () -> Bool in
+                if released { return true }
+                releaseWaiters.append(continuation)
+                return false
+            }
+            if shouldResume {
+                continuation.resume()
+            }
+        }
+    }
+
+    func waitUntilEntered() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let shouldResume = lock.withLock { () -> Bool in
+                if entered { return true }
+                enteredWaiters.append(continuation)
+                return false
+            }
+            if shouldResume {
+                continuation.resume()
+            }
+        }
+    }
+
+    func release() {
+        let toResume: [CheckedContinuation<Void, Never>] = lock.withLock {
+            released = true
+            let waiters = releaseWaiters
+            releaseWaiters.removeAll()
+            return waiters
+        }
+        for waiter in toResume {
+            waiter.resume()
+        }
+    }
+}
+
+private nonisolated final class GatedVehicleMockDataLoader: MockDataLoader, @unchecked Sendable {
+    let gate = VehicleLookupGate()
+
+    override func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let result = try await super.data(for: request)
+        if request.url?.path.contains("/api/where/vehicle/") == true {
+            await gate.enterAndWait()
+        }
+        return result
+    }
 }
