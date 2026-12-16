@@ -80,23 +80,45 @@ extension View {
             ))
     }
 
-    /// Tracks row identity, tap focus, and viewport visibility so native
-    /// Crown or touch scroll positions survive refreshes.
+    /// Tracks row identity, optional tap focus (for non-navigation rows), and
+    /// viewport visibility so native Crown or touch scroll positions survive refreshes.
+    ///
+    /// Pass `allowsTapSelection: false` (default) on `NavigationLink` rows so an
+    /// attached `TapGesture` does not intercept watchOS list-row navigation.
     func watchCrownRow<ItemID: Hashable & Sendable>(
         id: ItemID,
-        scrollState: Binding<WatchListScrollState<ItemID>>
+        scrollState: Binding<WatchListScrollState<ItemID>>,
+        allowsTapSelection: Bool = false
     ) -> some View {
         self
             .id(id)
-            .simultaneousGesture(TapGesture().onEnded {
-                scrollState.wrappedValue.selectItem(id)
-            })
+            .modifier(WatchOptionalRowTapModifier(
+                id: id,
+                scrollState: scrollState,
+                enabled: allowsTapSelection
+            ))
             .onAppear {
                 scrollState.wrappedValue.rowAppeared(id)
             }
             .onDisappear {
                 scrollState.wrappedValue.rowDisappeared(id)
             }
+    }
+}
+
+private struct WatchOptionalRowTapModifier<ItemID: Hashable & Sendable>: ViewModifier {
+    let id: ItemID
+    @Binding var scrollState: WatchListScrollState<ItemID>
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.simultaneousGesture(TapGesture().onEnded {
+                scrollState.selectItem(id)
+            })
+        } else {
+            content
+        }
     }
 }
 

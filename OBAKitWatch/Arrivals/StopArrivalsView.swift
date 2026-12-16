@@ -103,7 +103,7 @@ struct StopArrivalsView: View {
                     Section {
                         ForEach(arrivals) { arrival in
                             ArrivalRow(arrival: arrival, formatters: host.formatters)
-                                .watchCrownRow(id: arrival.id, scrollState: scrollState)
+                                .watchCrownRow(id: arrival.id, scrollState: scrollState, allowsTapSelection: true)
                         }
                     } footer: {
                         updatedAtText(updatedAt)
