@@ -32,6 +32,8 @@ public enum ErrorClassifier {
 
     /// Returns the stable category for a raw or already-classified error.
     public static func category(for error: Error) -> Category {
+        if error is GTFSRealtimeError { return .decoding }
+
         if let apiError = error as? APIError {
             switch apiError {
             case .requestFailure(let response):

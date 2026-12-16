@@ -28,6 +28,9 @@ final class AgencyAlertsViewModel: NSObject, ObservableObject, AgencyAlertsDeleg
     /// `agencyAlertsUpdated()` callback.
     @Published private(set) var isLoading: Bool = false
 
+    /// The last refresh failed, so an empty `alerts` doesn't mean there are none.
+    @Published private(set) var loadFailed: Bool = false
+
     /// IDs of collapsed sections; round-tripped by the VC's collapsible-sections delegate.
     /// Not `@Published` — no observer in the VC, the VC reads/writes through directly.
     var collapsedSections: Set<String> = []
@@ -75,11 +78,13 @@ final class AgencyAlertsViewModel: NSObject, ObservableObject, AgencyAlertsDeleg
     // MARK: - AgencyAlertsDelegate
 
     func agencyAlertsUpdated() {
+        loadFailed = false
         alerts = dedupedAlerts()
         isLoading = false
     }
 
     func agencyAlertsStore(_ store: AgencyAlertsStore, displayError error: Error) {
+        loadFailed = true
         isLoading = false
     }
 

@@ -315,9 +315,11 @@ public struct ErrorReport: Sendable {
     }
 
     /// A response that arrived but can't be read: a decoding failure, or the
-    /// blank 200 that `APIService` reports as `requestNotFound`.
+    /// blank 200 that `APIService` reports as `requestNotFound`. An unusable
+    /// GTFS-Realtime feed is one too: its own message is for developers, and
+    /// isn't translated.
     private static func isUnreadablePayload(_ error: Error) -> Bool {
-        if error is DecodingError { return true }
+        if error is DecodingError || error is GTFSRealtimeError { return true }
         if case .requestNotFound(let response) = error as? APIError, response.statusCode != 404 { return true }
         return false
     }

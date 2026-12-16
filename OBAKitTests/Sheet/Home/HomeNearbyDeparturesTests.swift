@@ -246,6 +246,33 @@ struct HomeNearbyDeparturesTests {
         #expect(log.stopIDs.count == 2)
     }
 
+    /// Offline, the rows would otherwise count old predictions down as live.
+    @Test func `Arrivals that can't be refreshed are dropped once they're old`() async throws {
+        let stops = Array(try stops().prefix(1))
+        let departures = try upcoming()
+        var failing = false
+        let model = HomeNearbyDeparturesSectionModel(
+            fetch: { _ in
+                if failing { throw URLError(.notConnectedToInternet) }
+                return departures
+            },
+            excludedKeys: { [] }
+        )
+        model.stops = stops
+        model.isVisible = true
+        await model.loadTask?.value
+        let loaded = model.rows
+        #expect(loaded.contains { $0.departure != nil })
+
+        failing = true
+        // Stale, but not yet old: kept.
+        await model.loadIfNeeded(now: Date().addingTimeInterval(60))?.value
+        #expect(model.rows == loaded)
+
+        await model.loadIfNeeded(now: Date().addingTimeInterval(HomeNearbyDeparturesSectionModel.dropAfter + 5))?.value
+        #expect(model.rows == stops.map { .stop($0) })
+    }
+
     // MARK: - Extended Row Equality & Boundary Invariants
 
     @Test func `Rebuilding rows with newly excluded bookmarks updates row presentation`() async throws {

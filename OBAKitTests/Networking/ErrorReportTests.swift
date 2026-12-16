@@ -141,6 +141,18 @@ final class ErrorReportTests {
         #expect(report.errorCode == "DecodingError.keyNotFound")
     }
 
+    /// Its own message is untranslated developer English ("Failed to parse
+    /// GTFS-Realtime Protobuf message…"), with or without a region.
+    @Test(arguments: ["Puget Sound", nil])
+    func `An unusable realtime feed reads as unreadable data`(region: String?) {
+        let error = GTFSRealtimeError.emptyData
+        let report = report(error, region: region)
+        #expect(report.cause == .invalidResponseData)
+        #expect(report.explanation != error.errorDescription)
+        #expect(report.summary != error.errorDescription)
+        #expect(ErrorClassifier.category(for: error) == .decoding)
+    }
+
     // MARK: - Follow-ups from #1589
 
     /// The URL rides along without changing what callers match on.
