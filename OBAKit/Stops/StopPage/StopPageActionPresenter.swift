@@ -607,6 +607,13 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
     ///   waiting for dismissal would leave the flag latched and swallow the
     ///   second attempt.
     func showAlarmPermissionDeniedAlert(onPresented: @escaping () -> Void) {
+        let alert = Self.makeAlarmPermissionDeniedAlert(application: application)
+        presentationHost(for: "alarm permission alert")?.present(alert, animated: true)
+        onPresented()
+    }
+
+    /// The alert itself, for the trip page, which sets alarms without this presenter.
+    static func makeAlarmPermissionDeniedAlert(application: Application) -> UIAlertController {
         let alert = UIAlertController(
             title: OBALoc("stop_page.alarm_permission_denied.title", value: "Notifications Are Off", comment: "Title of the alert shown when the user tries to set a departure alarm but notifications are denied in Settings."),
             message: String(
@@ -619,12 +626,11 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
         alert.addAction(UIAlertAction(
             title: OBALoc("stop_page.alarm_permission_denied.open_settings", value: "Open Settings", comment: "Button that opens the system Settings app so the user can enable notifications."),
             style: .default
-        ) { [weak self] _ in
-            guard let self, let url = URL(string: UIApplication.openSettingsURLString) else { return }
-            self.application.open(url, options: [:], completionHandler: nil)
+        ) { [weak application] _ in
+            guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+            application?.open(url, options: [:], completionHandler: nil)
         })
-        presentationHost(for: "alarm permission alert")?.present(alert, animated: true)
-        onPresented()
+        return alert
     }
 
     func showError(_ error: Error) {
@@ -835,7 +841,11 @@ extension StopPageActionPresenter: AlarmBuilderDelegate {
         // it, and the bulletin's view is left on screen and unresponsive.
         Task { @MainActor in
             await alarmBuilder.waitForBulletinDismissal()
-            showError(error)
+            if error as? PushErrors == .authorizationDenied {
+                showAlarmPermissionDeniedAlert(onPresented: {})
+            } else {
+                showError(error)
+            }
         }
         alarmFlow = nil
     }
