@@ -100,6 +100,7 @@ public final class StopArrivalsModel {
     /// Latest scene phase, replayed into a fresh stream when polling starts
     /// so a poll started while backgrounded begins paused.
     @ObservationIgnored private var currentPhase: PollerScenePhase = .active
+    @ObservationIgnored private var pendingRefreshContinuations: [UUID: CheckedContinuation<Void, Never>] = [:]
 
     public init(
         stop: Stop,
@@ -202,6 +203,7 @@ public final class StopArrivalsModel {
         // on the next startPolling().
         scenePhaseContinuation = nil
         refreshContinuation = nil
+        resumeAllPendingRefreshes()
     }
 
     public func retry() {
@@ -231,7 +233,44 @@ public final class StopArrivalsModel {
         refreshContinuation?.yield()
     }
 
+    /// Triggers an immediate fetch and suspends until the next arrivals result
+    /// arrives or polling stops/cancels. Used by `.refreshable` so the refresh
+    /// indicator stays visible until data is updated.
+    public func refreshAndWait() async {
+        let requestID = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                pendingRefreshContinuations[requestID] = continuation
+                if pollTask == nil {
+                    startPolling()
+                } else {
+                    triggerRefresh()
+                }
+                if pollTask == nil {
+                    resumePendingRefresh(id: requestID)
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.resumePendingRefresh(id: requestID)
+            }
+        }
+    }
+
+    private func resumePendingRefresh(id: UUID) {
+        pendingRefreshContinuations.removeValue(forKey: id)?.resume()
+    }
+
+    private func resumeAllPendingRefreshes() {
+        let continuations = pendingRefreshContinuations.values
+        pendingRefreshContinuations.removeAll()
+        for continuation in continuations {
+            continuation.resume()
+        }
+    }
+
     func apply(_ result: Result<[ArrivalDeparture], Error>) {
+        defer { resumeAllPendingRefreshes() }
         let now = Date()
         switch result {
         case .success(let arrivals):
