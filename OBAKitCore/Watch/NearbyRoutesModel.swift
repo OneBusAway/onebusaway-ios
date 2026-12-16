@@ -80,6 +80,7 @@ public final class NearbyRoutesModel {
 
     /// The API service used to fetch the current `directions` snapshot, if any.
     public private(set) var apiService: RESTAPIService?
+    public private(set) var lastRefreshOutcome: WatchRefreshOutcome?
 
     public var isPolling: Bool { pollTask != nil }
 
@@ -98,6 +99,7 @@ public final class NearbyRoutesModel {
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var isLastRefreshOffline = false
     @ObservationIgnored private var currentRefreshID = 0
+    @ObservationIgnored private var refreshSequence: UInt64 = 0
 
     public init(
         authorizationProvider: @escaping AuthorizationProvider,
@@ -277,7 +279,10 @@ public final class NearbyRoutesModel {
         currentRefreshID += 1
         let refreshID = currentRefreshID
 
-        guard ensureAuthorized() else { return }
+        guard ensureAuthorized() else {
+            recordRefreshOutcome(succeeded: false)
+            return
+        }
 
         showProgress(.locating, userInitiated: userInitiated)
 
@@ -295,6 +300,7 @@ public final class NearbyRoutesModel {
         // outside every region, so the rule keys off where the watch *is*.
         guard hasRegion() else {
             phase = .noRegion
+            recordRefreshOutcome(succeeded: false)
             return
         }
 
@@ -303,6 +309,7 @@ public final class NearbyRoutesModel {
         // synchronously on the main actor; the host reads the provider directly.
         guard let apiService = apiServiceProvider() else {
             phase = .noRegion
+            recordRefreshOutcome(succeeded: false)
             return
         }
 
@@ -342,6 +349,7 @@ public final class NearbyRoutesModel {
                 phase = .failed(Strings.locationFailed)
             }
         }
+        recordRefreshOutcome(succeeded: false)
     }
 
     private func loadDirections(near fix: CLLocation, using apiService: RESTAPIService, userInitiated: Bool, refreshID: Int) async {
@@ -356,6 +364,7 @@ public final class NearbyRoutesModel {
             loadedAt = Date()
             isStale = false
             phase = directions.isEmpty ? .empty : .loaded(directions)
+            recordRefreshOutcome(succeeded: true)
         } catch {
             guard !Task.isCancelled, currentRefreshID == refreshID else { return }
             let isOffline = ErrorClassifier.category(for: error) == .offline
@@ -366,7 +375,13 @@ public final class NearbyRoutesModel {
             } else {
                 phase = .failed(isOffline ? Strings.nearbyOffline : error.localizedDescription)
             }
+            recordRefreshOutcome(succeeded: false)
         }
+    }
+
+    private func recordRefreshOutcome(succeeded: Bool) {
+        refreshSequence &+= 1
+        lastRefreshOutcome = WatchRefreshOutcome(id: refreshSequence, succeeded: succeeded)
     }
 }
 

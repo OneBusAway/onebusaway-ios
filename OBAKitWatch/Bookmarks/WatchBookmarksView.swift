@@ -14,6 +14,8 @@ public struct WatchBookmarksView: View {
     let model: WatchBookmarksModel
     private let onSelectRegion: () -> Void
     @Environment(WatchAppHost.self) private var host
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var haptics = WatchHapticController()
 
     public init(model: WatchBookmarksModel, onSelectRegion: @escaping () -> Void = {}) {
         self.model = model
@@ -23,6 +25,7 @@ public struct WatchBookmarksView: View {
     public var body: some View {
         content
             .navigationTitle(OBALoc("bookmarks.title", value: "Bookmarks", comment: "Bookmarks navigation title"))
+            .watchSensoryHaptics(trigger: haptics.lastTrigger)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
@@ -36,12 +39,43 @@ public struct WatchBookmarksView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        haptics.beginManualRefresh()
                         model.refresh()
                     } label: {
                         Label(Strings.refresh, systemImage: "arrow.clockwise")
                     }
                 }
             }
+            .onChange(of: model.phase) { _, phase in
+                if case .loaded(let sections) = phase {
+                    evaluateThresholdHaptics(sections)
+                }
+            }
+            .onChange(of: model.lastRefreshOutcome) { _, outcome in
+                if let outcome {
+                    haptics.completeManualRefresh(succeeded: outcome.succeeded, scenePhase: scenePhase)
+                }
+            }
+            .task(id: scenePhase == .active) {
+                guard scenePhase == .active else { return }
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(10))
+                    guard !Task.isCancelled else { break }
+                    if case .loaded(let sections) = model.phase {
+                        evaluateThresholdHaptics(sections)
+                    }
+                }
+            }
+    }
+
+    private func evaluateThresholdHaptics(_ sections: [WatchBookmarkSection]) {
+        let snapshots = sections
+            .flatMap(\.bookmarks)
+            .compactMap { item -> WatchArrivalSnapshot? in
+                guard let arrival = item.nextArrival else { return nil }
+                return WatchArrivalSnapshot(id: "\(item.id.uuidString):\(arrival.id)", departureDate: arrival.arrivalDepartureDate)
+            }
+        haptics.evaluateArrivals(snapshots, scenePhase: scenePhase)
     }
 
     @ViewBuilder

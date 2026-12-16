@@ -17,17 +17,25 @@ struct NearbyRoutesView: View {
     @Environment(WatchAppHost.self) private var host: WatchAppHost?
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
+    @State private var haptics = WatchHapticController()
 
     var body: some View {
         content
             .navigationTitle(OBALoc("nearby.title", value: "Nearby", comment: "Nearby screen title"))
+            .watchSensoryHaptics(trigger: haptics.lastTrigger)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        haptics.beginManualRefresh()
                         model.refresh()
                     } label: {
                         Label(Strings.refresh, systemImage: "arrow.clockwise")
                     }
+                }
+            }
+            .onChange(of: model.lastRefreshOutcome) { _, outcome in
+                if let outcome {
+                    haptics.completeManualRefresh(succeeded: outcome.succeeded, scenePhase: scenePhase)
                 }
             }
             .onAppear {
@@ -80,14 +88,20 @@ struct NearbyRoutesView: View {
                 text: message,
                 systemImage: "exclamationmark.triangle",
                 actionTitle: Strings.retry,
-                action: { model.refresh() }
+                action: {
+                    haptics.beginManualRefresh()
+                    model.refresh()
+                }
             )
         case .empty:
             MessageView(
                 text: OBALoc("nearby.empty", value: "No departures nearby in the next hour.", comment: "No nearby stop has a departure in the next 60 minutes"),
                 systemImage: "bus",
                 actionTitle: Strings.retry,
-                action: { model.refresh() }
+                action: {
+                    haptics.beginManualRefresh()
+                    model.refresh()
+                }
             )
         case .loaded(let directions):
             List {
