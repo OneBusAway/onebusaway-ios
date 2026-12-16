@@ -80,42 +80,77 @@ public struct WatchBookmarksView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch model.phase {
-        case .loading:
-            ProgressView(OBALoc("bookmarks.loading", value: "Loading bookmarks…", comment: "Loading state while bookmark arrivals fetch"))
-        case .empty:
-            MessageView(
-                text: OBALoc("bookmarks.empty", value: "No bookmarks yet. Add bookmarks on your iPhone to see them here.", comment: "Empty state when no bookmarks exist"),
-                systemImage: "bookmark"
-            )
-        case .noRegion:
-            MessageView(
-                text: Strings.noTransitRegion,
-                systemImage: "map",
-                actionTitle: OBALoc("region.picker.select_button", value: "Select Region", comment: "Button title opening the manual region picker"),
-                action: onSelectRegion
-            )
-        case .loaded(let sections):
-            List {
-                ForEach(sections) { section in
-                    if section.title.isEmpty {
-                        ForEach(section.bookmarks) { bookmarkArrival in
-                            NavigationLink(value: bookmarkArrival.bookmark.stop) {
-                                WatchBookmarkRow(bookmarkArrival: bookmarkArrival, formatters: host.formatters)
-                            }
-                        }
-                    } else {
-                        Section(section.title) {
+        let loadedBookmarkIDs: [UUID] = {
+            if case .loaded(let sections) = model.phase {
+                return sections.flatMap(\.bookmarks).map(\.id)
+            }
+            return []
+        }()
+        let isLoaded: Bool = {
+            if case .loaded = model.phase { return true }
+            return false
+        }()
+
+        WatchCrownScrollContainer(
+            itemIDs: loadedBookmarkIDs,
+            isLoaded: isLoaded
+        ) { isListFocused, scrollState in
+            switch model.phase {
+            case .loading:
+                ProgressView(OBALoc("bookmarks.loading", value: "Loading bookmarks…", comment: "Loading state while bookmark arrivals fetch"))
+            case .empty:
+                MessageView(
+                    text: OBALoc("bookmarks.empty", value: "No bookmarks yet. Add bookmarks on your iPhone to see them here.", comment: "Empty state when no bookmarks exist"),
+                    systemImage: "bookmark"
+                )
+            case .noRegion:
+                MessageView(
+                    text: Strings.noTransitRegion,
+                    systemImage: "map",
+                    actionTitle: OBALoc("region.picker.select_button", value: "Select Region", comment: "Button title opening the manual region picker"),
+                    action: onSelectRegion
+                )
+            case .loaded(let sections):
+                List {
+                    ForEach(sections) { section in
+                        if section.title.isEmpty {
                             ForEach(section.bookmarks) { bookmarkArrival in
-                                NavigationLink(value: bookmarkArrival.bookmark.stop) {
-                                    WatchBookmarkRow(bookmarkArrival: bookmarkArrival, formatters: host.formatters)
+                                bookmarkRowLink(bookmarkArrival, scrollState: scrollState)
+                            }
+                        } else {
+                            Section(section.title) {
+                                ForEach(section.bookmarks) { bookmarkArrival in
+                                    bookmarkRowLink(bookmarkArrival, scrollState: scrollState)
                                 }
                             }
                         }
                     }
                 }
+                .watchCrownList(
+                    isFocused: isListFocused,
+                    scrollState: scrollState,
+                    isLoaded: {
+                        if case .loaded = model.phase { return true }
+                        return false
+                    },
+                    onRefresh: {
+                        haptics.beginManualRefresh()
+                        await model.refreshAndWait()
+                    }
+                )
             }
         }
+    }
+
+    @ViewBuilder
+    private func bookmarkRowLink(
+        _ bookmarkArrival: WatchBookmarkArrival,
+        scrollState: Binding<WatchListScrollState<UUID>>
+    ) -> some View {
+        NavigationLink(value: bookmarkArrival.bookmark.stop) {
+            WatchBookmarkRow(bookmarkArrival: bookmarkArrival, formatters: host.formatters)
+        }
+        .watchCrownRow(id: bookmarkArrival.id, scrollState: scrollState)
     }
 }
 

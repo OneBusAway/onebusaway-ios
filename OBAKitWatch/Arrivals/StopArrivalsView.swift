@@ -87,53 +87,79 @@ struct StopArrivalsView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch model.phase {
-        case .loading:
-            ProgressView(OBALoc("arrivals.loading", value: "Loading departures…", comment: "Progress text"))
-        case .empty(let updatedAt):
-            VStack(spacing: 8) {
+        let loadedArrivals: [ArrivalDeparture] = {
+            if case .loaded(let arrivals, _, _) = model.phase {
+                return arrivals
+            }
+            return []
+        }()
+        let isLoaded: Bool = {
+            if case .loaded = model.phase { return true }
+            return false
+        }()
+
+        WatchCrownScrollContainer(
+            itemIDs: loadedArrivals.map(\.id),
+            isLoaded: isLoaded
+        ) { isListFocused, scrollState in
+            switch model.phase {
+            case .loading:
+                ProgressView(OBALoc("arrivals.loading", value: "Loading departures…", comment: "Progress text"))
+            case .empty(let updatedAt):
+                VStack(spacing: 8) {
+                    MessageView(
+                        text: OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"),
+                        systemImage: "bus",
+                        actionTitle: Strings.retry,
+                        action: { model.retry() }
+                    )
+                    updatedAtText(updatedAt)
+                }
+            case .offline:
                 MessageView(
-                    text: OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"),
-                    systemImage: "bus",
+                    text: Strings.offlineTitle,
+                    secondaryText: Strings.offlineSummary,
+                    systemImage: "wifi.slash",
                     actionTitle: Strings.retry,
                     action: {
                         haptics.beginManualRefresh()
                         model.retry()
                     }
                 )
-                updatedAtText(updatedAt)
-            }
-        case .offline:
-            MessageView(
-                text: Strings.offlineTitle,
-                secondaryText: Strings.offlineSummary,
-                systemImage: "wifi.slash",
-                actionTitle: Strings.retry,
-                action: {
-                    haptics.beginManualRefresh()
-                    model.retry()
-                }
-            )
-        case .failed(let message):
-            MessageView(
-                text: message,
-                systemImage: "exclamationmark.triangle",
-                actionTitle: Strings.retry,
-                action: {
-                    haptics.beginManualRefresh()
-                    model.retry()
-                }
-            )
-        case .loaded(let arrivals, let updatedAt, let stale):
-            List {
-                Section {
-                    ForEach(arrivals) { arrival in
-                        ArrivalRow(arrival: arrival, formatters: host.formatters)
+            case .failed(let message):
+                MessageView(
+                    text: message,
+                    systemImage: "exclamationmark.triangle",
+                    actionTitle: Strings.retry,
+                    action: {
+                        haptics.beginManualRefresh()
+                        model.retry()
                     }
-                } footer: {
-                    updatedAtText(updatedAt)
-                        .foregroundStyle(stale ? .orange : .secondary)
+                )
+            case .loaded(let arrivals, let updatedAt, let stale):
+                List {
+                    Section {
+                        ForEach(arrivals) { arrival in
+                            ArrivalRow(arrival: arrival, formatters: host.formatters)
+                                .watchCrownRow(id: arrival.id, scrollState: scrollState, allowsTapSelection: true)
+                        }
+                    } footer: {
+                        updatedAtText(updatedAt)
+                            .foregroundStyle(stale ? .orange : .secondary)
+                    }
                 }
+                .watchCrownList(
+                    isFocused: isListFocused,
+                    scrollState: scrollState,
+                    isLoaded: {
+                        if case .loaded = model.phase { return true }
+                        return false
+                    },
+                    onRefresh: {
+                        haptics.beginManualRefresh()
+                        await model.refreshAndWait()
+                    }
+                )
             }
         }
     }
