@@ -89,7 +89,7 @@ public enum NextBusControlResolver {
 
         if let nextScheduled = upcomingScheduled.first {
             let route = nextScheduled.route?.shortName ?? bookmark.routeShortName ?? ""
-            let headsign = nextScheduled.tripHeadsign ?? bookmark.tripHeadsign ?? ""
+            let headsign = nextScheduled.tripHeadsign.isEmpty ? (bookmark.tripHeadsign ?? "") : nextScheduled.tripHeadsign
             let subtitle = routeSubtitle(route: route, headsign: headsign, bookmark: bookmark) ?? noDeparturesSubtitle
             return NextBusControlState(
                 bookmarkID: bookmark.id,

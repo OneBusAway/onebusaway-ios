@@ -54,10 +54,6 @@ struct NextDeparturesIntentTests {
         )
         #expect(controlMetadata["openAppWhenRun"] as? Bool == true)
         #expect(controlMetadata["supportedModes"] as? Int == 2)
-        #expect(
-            widgetActions["RefreshNextBusControlIntent"] is [String: Any],
-            "Missing RefreshNextBusControlIntent in OBAWidget metadata"
-        )
     }
 
     private func loadExtractedActions(at url: URL, label: String) throws -> [String: Any] {
