@@ -213,7 +213,8 @@ public struct MapItemView: View {
                 actionButton(
                     title: OBALoc("map_item_controller.plan_trip", value: "Plan Trip", comment: "Plan trip button"),
                     icon: "arrow.triangle.turn.up.right.circle.fill",
-                    backgroundColor: Color(uiColor: ThemeColors.shared.brand),
+                    // White text needs the darker green; it's 2.8:1 on `brand`.
+                    backgroundColor: Color(uiColor: ThemeColors.shared.brandAccent),
                     foregroundColor: .white,
                     accessibilityLabel: OBALoc("map_item_controller.plan_trip_accessibility", value: "Plan trip to this location", comment: "Accessibility label for plan trip button")
                 ) {

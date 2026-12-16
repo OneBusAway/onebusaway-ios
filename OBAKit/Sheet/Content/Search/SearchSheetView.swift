@@ -115,6 +115,8 @@ struct SearchSheetView: View {
         .onChange(of: viewModel.isSearching) { _, isSearching in
             if isSearching {
                 ProgressHUD.show()
+                // The HUD is a bare spinner, silent to VoiceOver.
+                AccessibilityAnnouncement.post(Strings.loading)
             } else {
                 ProgressHUD.dismiss()
             }

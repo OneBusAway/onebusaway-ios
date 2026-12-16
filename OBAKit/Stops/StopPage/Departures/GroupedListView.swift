@@ -264,6 +264,8 @@ struct GroupedListView: View {
                 .foregroundStyle(alarm != nil ? Color.white : Color.secondary)
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .background(alarm != nil ? Color(uiColor: ThemeColors.shared.departureOnTimeFill) : Color(uiColor: .tertiarySystemFill), in: Capsule())
+                // Taller than the pill, for a 44pt target; layout is unchanged.
+                .contentShape(Rectangle().inset(by: -8))
             }
             .buttonStyle(.plain)
         }
@@ -362,6 +364,8 @@ struct GroupedListView: View {
                     .frame(width: alarmCircleSize, height: alarmCircleSize)
                     .background(alarm != nil ? Color(uiColor: ThemeColors.shared.departureOnTimeFill) : Color.clear, in: Circle())
                     .overlay(Circle().strokeBorder(Color(uiColor: .separator), lineWidth: alarm != nil ? 0 : 1.5))
+                    // A 44pt target around the smaller circle, as in `DepartureRowView`.
+                    .contentShape(Circle().inset(by: min(0, (alarmCircleSize - GlassCircleMetrics.minimumTouchTarget) / 2)))
             }
             .buttonStyle(.plain)
         }
@@ -378,6 +382,10 @@ struct GroupedListView: View {
             adherence: status.accessibilityStatusDescription
         )
         var extras: [String] = []
+        // The row shows a set alarm only as a filled bell.
+        if alarmLookup(departure) != nil {
+            extras.append(StopPageAccessibilityCopy.alarmSet)
+        }
         if isTransferTrip(departure) {
             extras.append(OBALoc("stop_page.row.a11y_transfer_trip", value: "your transfer trip", comment: "VoiceOver clause appended to a departure row that matches the rider's inbound transfer trip."))
         }
