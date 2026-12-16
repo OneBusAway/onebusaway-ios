@@ -5,7 +5,7 @@
 "api_error.cellular_data_restricted_fmt" = "%1$@当前无法访问蜂窝移动数据。请前往“设置”>“蜂窝网络”，为%2$@开启蜂窝移动数据，或连接到Wi-Fi网络。";
 
 /* An error shown when the server returns data the app can't understand, indicating a likely server-side issue. */
-"api_error.decoding_failure" = "服务器返回了意外的数据。这通常表示服务器出现了问题。请稍后重试。";
+"api_error.decoding_failure" = "服务器返回了此应用无法读取的数据。这通常是站点或机构数据源的问题。请稍后重试。";
 
 /* An error message that informs the user that the wrong kind of content was received from the server. */
 "api_error.invalid_content_type_fmt" = "预计从服务器收到%1$@数据，但收到了%2$@。";
@@ -31,7 +31,7 @@
 "api_error.server_error_fmt" = "%@的服务器在处理您的请求时遇到错误。请重试。";
 
 /* An error shown when the regional transit server is unavailable. The first substituted value is the region name, the second is the app name. */
-"api_error.server_unavailable_fmt" = "%1$@的服务器目前似乎已停止服务，因此%2$@无法显示该地区的公交信息。服务器恢复后，App将重新正常运行。";
+"api_error.server_unavailable_fmt" = "无法连接到%1$@的服务器。%2$@目前无法显示该地区的公交信息。服务器可能已停机，或者VPN或防火墙阻止了访问。";
 
 /* An error message that tells the user that surveys are not available. */
 "api_error.survey_service_not_configured" = "此地区不提供问卷服务。";

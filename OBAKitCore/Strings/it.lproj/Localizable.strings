@@ -5,7 +5,7 @@
 "api_error.cellular_data_restricted_fmt" = "L'app %1$@ non è attualmente autorizzata ad accedere ai dati cellulari. Per risolvere il problema, vai su Impostazioni > Cellulare e attiva i dati cellulari per %2$@, oppure connettiti a una rete WiFi.";
 
 /* An error shown when the server returns data the app can't understand, indicating a likely server-side issue. */
-"api_error.decoding_failure" = "Il server ha restituito dati imprevisti. Di solito questo significa che il server sta riscontrando dei problemi. Riprova tra poco.";
+"api_error.decoding_failure" = "Il server ha restituito dati che questa app non può leggere. Di solito è un problema con la fermata o il feed dell'agenzia. Riprova tra poco.";
 
 /* An error message that informs the user that the wrong kind of content was received from the server. */
 "api_error.invalid_content_type_fmt" = "Si sarebbero dovuti ricevere %1$@ dati dal server, invece ne sono stati ricevuti %2$@.";
@@ -31,7 +31,7 @@
 "api_error.server_error_fmt" = "Il server di %@ ha riscontrato un errore durante l'elaborazione della tua richiesta. Riprova.";
 
 /* An error shown when the regional transit server is unavailable. The first substituted value is the region name, the second is the app name. */
-"api_error.server_unavailable_fmt" = "Il server di %1$@ sembra non essere raggiungibile al momento, quindi %2$@ non può mostrare le informazioni di trasporto per questa regione. L'app tornerà a funzionare non appena il server sarà di nuovo attivo.";
+"api_error.server_unavailable_fmt" = "Impossibile raggiungere il server di %1$@. %2$@ non può mostrare le informazioni di trasporto per questa regione al momento. Il server potrebbe essere fuori servizio, oppure una VPN o un firewall potrebbe bloccarlo.";
 
 /* An error message that tells the user that surveys are not available. */
 "api_error.survey_service_not_configured" = "Il servizio sondaggi non è disponibile in questa regione.";
@@ -569,7 +569,7 @@
 "voiceover.arrivaldeparture_route_fmt" = "Linea %@";
 
 /* VoiceOver text describing a route that is scheduled to arrive (no realtime data was available). */
-"voiceover.arrivaldeparture_scheduled_arrives_in_x_minutes_fmt" = "arrivo previsto tra %1$d minuti alle%2$@.";
+"voiceover.arrivaldeparture_scheduled_arrives_in_x_minutes_fmt" = "arrivo previsto tra %1$d minuti alle %2$@.";
 
 /* VoiceOver text describing a route that is scheduled to depart. (no realtime data was available) */
 "voiceover.arrivaldeparture_scheduled_departs_in_x_minutes_fmt" = "partenza prevista tra %1$d minuti alle %2$@.";

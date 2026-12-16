@@ -5,7 +5,7 @@
 "api_error.cellular_data_restricted_fmt" = "%1$@ no tiene permiso para usar datos móviles en este momento. Para solucionarlo, vaya a Configuración > Datos móviles y active los datos móviles para %2$@, o conéctese a una red WiFi.";
 
 /* An error shown when the server returns data the app can't understand, indicating a likely server-side issue. */
-"api_error.decoding_failure" = "El servidor devolvió datos inesperados. Esto suele indicar que el servidor está teniendo problemas. Por favor inténtelo de nuevo en unos momentos.";
+"api_error.decoding_failure" = "El servidor devolvió datos que esta aplicación no puede leer. Suele ser un problema con la parada o el feed de la agencia. Inténtelo de nuevo en unos momentos.";
 
 /* An error message that informs the user that the wrong kind of content was received from the server. */
 "api_error.invalid_content_type_fmt" = "Se esperaba recibir %1$@ datos del servidor, pero recibimos %2$@ en su lugar.";
@@ -13,7 +13,7 @@
 "api_error.invalid_response_data_fmt" = "El servidor de %1$@ devolvió datos que esta aplicación no puede leer. Suele ser un problema con la parada o el feed de la agencia, no con %2$@. Inténtelo de nuevo en unos momentos.";
 
 /* An error that tells the user that the network connection isn't working. */
-"api_error.network_failure" = "No fue posible conectarse a Internet o al servidor. Por favor verifique su conexión de red e intenténtelo nuevamente. ";
+"api_error.network_failure" = "No fue posible conectarse a Internet o al servidor. Por favor verifique su conexión de red e inténtelo nuevamente.";
 
 /* An error message that tells the user that no region has been selected. */
 "api_error.no_region_selected" = "No se ha seleccionado ninguna región. Por favor elija una región para continuar.";
@@ -31,7 +31,7 @@
 "api_error.server_error_fmt" = "El servidor de %@ encontró un error al procesar su solicitud. Por favor inténtelo de nuevo.";
 
 /* An error shown when the regional transit server is unavailable. The first substituted value is the region name, the second is the app name. */
-"api_error.server_unavailable_fmt" = "El servidor de %1$@ parece estar caído en este momento, por lo que %2$@ no puede mostrar la información de transporte de esta región. La aplicación debería volver a funcionar cuando el servidor esté disponible.";
+"api_error.server_unavailable_fmt" = "No se puede conectar con el servidor de %1$@. %2$@ no puede mostrar la información de transporte de esta región en este momento. Puede que el servidor esté caído, o que una VPN o un cortafuegos lo esté bloqueando.";
 
 /* An error message that tells the user that surveys are not available. */
 "api_error.survey_service_not_configured" = "El servicio de encuestas no está disponible en esta región.";
@@ -220,10 +220,10 @@
 "departure_time.a11y_rescheduled_fmt" = "según el horario a las %1$@, ahora se espera a las %2$@";
 
 /* Use for vehicles that arrived X minutes ago. */
-"formatters.arrived_x_min_ago_fmt" = "Llegó hace %dmin";
+"formatters.arrived_x_min_ago_fmt" = "Llegó hace %d min";
 
 /* Use for vehicles arriving in X minutes. */
-"formatters.arrives_in_x_min_fmt" = "Llega en %dmin";
+"formatters.arrives_in_x_min_fmt" = "Llega en %d min";
 "formatters.caption.arrives" = "Llega";
 "formatters.caption.departs" = "Sale";
 "formatters.caption.arrived" = "Llegó";
@@ -305,28 +305,28 @@
 "formatters.cardinal_direction_abbrev.west" = "O";
 
 /* Use for vehicles that departed X minutes ago. */
-"formatters.departed_x_min_ago_fmt" = "Salió hace %dmin";
+"formatters.departed_x_min_ago_fmt" = "Salió hace %d min";
 
 /* Use for vehicles departing now. */
 "formatters.departing_now" = "Saliendo ahora";
 
 /* Use for vehicles departing in X minutes. */
-"formatters.departs_in_x_min_fmt" = "Sale en %dmin";
+"formatters.departs_in_x_min_fmt" = "Sale en %d min";
 
 /* Format string for describing an early future arrival schedule deviation. e.g. arrives 3 min early. Note that the abbrevation for 'minutes' should make sense for both singular and plural forms. */
 "formatters.deviation.arrival_future_early_fmt" = "llega %d min antes";
 
 /* Format string for describing a late future arrival schedule deviation. e.g. arrives 3 min late. Note that the abbrevation for 'minutes' should make sense for both singular and plural forms. */
-"formatters.deviation.arrival_future_late_fmt" = "llega %dmin tarde";
+"formatters.deviation.arrival_future_late_fmt" = "llega %d min tarde";
 
 /* Describes an on-time arrival. e.g. arrives on time. */
 "formatters.deviation.arrival_future_on_time" = "llega a tiempo";
 
 /* Format string for describing an early arrival schedule deviation. e.g. Arrived 3 min early. Note that the abbrevation for 'minutes' should make sense for both singular and plural forms. */
-"formatters.deviation.arrival_past_early_fmt" = "llegó %dmin antes";
+"formatters.deviation.arrival_past_early_fmt" = "llegó %d min antes";
 
 /* Format string for describing a late arrival schedule deviation. e.g. Arrived 3 min late. Note that the abbrevation for 'minutes' should make sense for both singular and plural forms. */
-"formatters.deviation.arrival_past_late_fmt" = "llegó %dmin tarde";
+"formatters.deviation.arrival_past_late_fmt" = "llegó %d min tarde";
 
 /* Describes an on-time arrival. e.g. arrived on time. */
 "formatters.deviation.arrival_past_on_time" = "llegó a tiempo";
@@ -338,10 +338,10 @@
 "formatters.deviation.departure_future_early_fmt" = "sale %d min antes";
 
 /* Format string for describing a late future departure schedule deviation. e.g. departs 3 min late. Note that the abbrevation for 'minutes' should make sense for both singular and plural forms. */
-"formatters.deviation.departure_future_late_fmt" = "sale %dmin tarde";
+"formatters.deviation.departure_future_late_fmt" = "sale %d min tarde";
 
 /* Format string for describing an early departure schedule deviation. e.g. Departed 3 min early. Note that the abbrevation for 'minutes' should make sense for both singular and plural forms. */
-"formatters.deviation.departure_past_early_fmt" = "salió %dmin antes";
+"formatters.deviation.departure_past_early_fmt" = "salió %d min antes";
 
 /* Format string for describing a late departure schedule deviation. e.g. Departed 3 min late. Note that the abbrevation for 'minutes' should make sense for both singular and plural forms. */
 "formatters.deviation.departure_past_late_fmt" = "salió %d min tarde";
@@ -401,7 +401,7 @@
 "route_type.bus" = "Bus";
 
 /* Cable car. Used for street-level cable cars where the cable runs beneath the car. */
-"route_type.cable_car" = "Cable Car";
+"route_type.cable_car" = "Tranvía de cable";
 
 /* Ferry. Used for short- and long-distance boat service. */
 "route_type.ferry" = "Transbordador";
@@ -410,7 +410,7 @@
 "route_type.funicular" = "Funicular";
 
 /* Gondola, Suspended cable car. Typically used for aerial cable cars where the car is suspended from the cable. */
-"route_type.gondola" = "Gondola";
+"route_type.gondola" = "Telecabina";
 
 /* Tram, Streetcar, Light rail. Any light rail or street level system within a metropolitan area. */
 "route_type.light_rail" = "Tranvía";
@@ -548,19 +548,19 @@
 "trip_problem_code.user_description.wrong_headsign" = "Destino incorrecto";
 
 /* VoiceOver text describing a route that has already arrived, regardless of realtime data availability. */
-"voiceover.arrivaldeparture_arrived_x_minutes_ago_fmt" = "Llegó hace %1$dminutos a las %2$@.";
+"voiceover.arrivaldeparture_arrived_x_minutes_ago_fmt" = "Llegó hace %1$d minutos a las %2$@.";
 
 /* VoiceOver text describing a future arrival that is based off realtime data. */
-"voiceover.arrivaldeparture_arriving_in_x_minutes" = "Llegando en %1$dminutos a las %2$@.";
+"voiceover.arrivaldeparture_arriving_in_x_minutes" = "Llegando en %1$d minutos a las %2$@.";
 
 /* VoiceOver text describing a route that is arriving now, regardless of realtime data availability. */
 "voiceover.arrivaldeparture_arriving_now" = "¡llegando ahora!";
 
 /* VoiceOver text describing a route that has already departed, regardless of realtime data availability. */
-"voiceover.arrivaldeparture_departed_x_minutes_ago_fmt" = "salió hace %1$dminutos a las %2$@.";
+"voiceover.arrivaldeparture_departed_x_minutes_ago_fmt" = "salió hace %1$d minutos a las %2$@.";
 
 /* VoiceOver text describing a future departure that is based off realtime data. */
-"voiceover.arrivaldeparture_departing_in_x_minutes_fmt" = "saliendo en %1$dminutos  a las %2$@.";
+"voiceover.arrivaldeparture_departing_in_x_minutes_fmt" = "saliendo en %1$d minutos a las %2$@.";
 
 /* VoiceOver text describing a route that is departing now, regardless of realtime data availability. */
 "voiceover.arrivaldeparture_departing_now" = "¡saliendo ahora!";
@@ -569,10 +569,10 @@
 "voiceover.arrivaldeparture_route_fmt" = "Ruta %@";
 
 /* VoiceOver text describing a route that is scheduled to arrive (no realtime data was available). */
-"voiceover.arrivaldeparture_scheduled_arrives_in_x_minutes_fmt" = "planificado que llegue en %1$dminutos a las %2$@.";
+"voiceover.arrivaldeparture_scheduled_arrives_in_x_minutes_fmt" = "planificado que llegue en %1$d minutos a las %2$@.";
 
 /* VoiceOver text describing a route that is scheduled to depart. (no realtime data was available) */
-"voiceover.arrivaldeparture_scheduled_departs_in_x_minutes_fmt" = "planificado que salga en %1$dminutos a las %2$@.";
+"voiceover.arrivaldeparture_scheduled_departs_in_x_minutes_fmt" = "planificado que salga en %1$d minutos a las %2$@.";
 
 /* Weather condition label for clear skies. */
 "weather.condition.clear" = "Despejado";

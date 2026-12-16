@@ -29,10 +29,7 @@
         "common.error",
         "more_controller.debug_section.push_id.title",
         "problem_details.row.error",
-        "rental_detail.scooters_available",
-        "route_type.cable_car",
         "route_type.funicular",
-        "route_type.gondola",
         "settings_controller.experimental_section.title",
         "settings_controller.walking_directions.apple",
         "settings_controller.walking_directions.google"
@@ -123,8 +120,7 @@
         "more_controller.debug_section.push_id.title",
         "more_controller.my_location.region_row_title",
         "onboarding.done.region_row",
-        "problem_details.row.region",
-        "route_type.gondola"
+        "problem_details.row.region"
       ],
       "pt-BR": [
         "route_type.funicular",

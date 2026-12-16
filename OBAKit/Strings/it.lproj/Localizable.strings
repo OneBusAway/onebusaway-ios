@@ -329,7 +329,7 @@
 "edit_bookmark_controller.group_section.header_title" = "Gruppo di segnalibri";
 
 /* Title of the Bookmark Name header. */
-"edit_bookmark_controller.name_section.header_title" = "Nome del gruppo";
+"edit_bookmark_controller.name_section.header_title" = "Nome del segnalibro";
 
 /* Button on the Add Bookmark screen that clears the chosen destination stop. */
 "edit_bookmark_controller.remove_destination_button" = "Rimuovi destinazione";
