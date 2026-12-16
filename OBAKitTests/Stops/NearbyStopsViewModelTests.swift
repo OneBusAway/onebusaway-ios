@@ -257,6 +257,11 @@ final class NearbyStopsViewModelTests: OBATestCase {
     @Test @MainActor
     func `NearbyStopsViewController cancels loadTask on deinit without reporting error`() async throws {
         let mockLoader = makeDataLoader(stubStops: true)
+        mockLoader.mock(
+            URLString: "https://api.pugetsound.onebusaway.org/api/where/stops-for-location.json",
+            with: Fixtures.loadData(file: "stops_for_location_seattle.json")
+        )
+        Fixtures.stubAllAgencyAlerts(dataLoader: mockLoader)
         let gate = GatedDataLoader(mockLoader, gating: { request in
             request.url?.path.contains("stops-for-location") ?? false
         }, holdsAfterResponse: true)
