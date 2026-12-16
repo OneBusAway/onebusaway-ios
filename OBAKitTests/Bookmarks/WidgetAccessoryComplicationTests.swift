@@ -7,10 +7,10 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import CoreGraphics
 import Foundation
 import SwiftUI
 import Testing
-import UIKit
 @testable import OBAKitCore
 
 @MainActor
@@ -91,9 +91,23 @@ struct WidgetAccessoryComplicationTests {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2.0
         let cgImage = try #require(renderer.cgImage)
-        let uiImage = UIImage(cgImage: cgImage)
-        let png = try #require(uiImage.pngData())
-        return (cgImage, png)
+
+        // Draw into an explicit RGBA8 buffer so comparisons don't depend on
+        // ImageIO PNG encoding (which can fail in headless CI environments).
+        let width = cgImage.width
+        let height = cgImage.height
+        var buffer = [UInt8](repeating: 0, count: width * height * 4)
+        let context = try #require(CGContext(
+            data: &buffer,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return (cgImage, Data(buffer))
     }
 
     // MARK: - Presentation Logic
