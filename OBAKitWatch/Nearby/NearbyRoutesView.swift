@@ -13,20 +13,29 @@ import OBAKitCore
 
 struct NearbyRoutesView: View {
     let model: NearbyRoutesModel
+    var onSelectRegion: () -> Void = {}
     @Environment(WatchAppHost.self) private var host: WatchAppHost?
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
+    @State private var haptics = WatchHapticController()
 
     var body: some View {
         content
             .navigationTitle(OBALoc("nearby.title", value: "Nearby", comment: "Nearby screen title"))
+            .watchSensoryHaptics(trigger: haptics.lastTrigger)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        haptics.beginManualRefresh()
                         model.refresh()
                     } label: {
                         Label(Strings.refresh, systemImage: "arrow.clockwise")
                     }
+                }
+            }
+            .onChange(of: model.lastRefreshOutcome) { _, outcome in
+                if let outcome {
+                    haptics.completeManualRefresh(succeeded: outcome.succeeded, scenePhase: scenePhase)
                 }
             }
             .onAppear {
@@ -80,21 +89,29 @@ struct NearbyRoutesView: View {
             case .noRegion:
                 MessageView(
                     text: OBALoc("nearby.no_region", value: "No transit region here.", comment: "The fix is outside every supported region"),
-                    systemImage: "map"
+                    systemImage: "map",
+                    actionTitle: OBALoc("region.picker.select_button", value: "Select Region", comment: "Button title opening the manual region picker"),
+                    action: onSelectRegion
                 )
             case .failed(let message):
                 MessageView(
                     text: message,
                     systemImage: "exclamationmark.triangle",
                     actionTitle: Strings.retry,
-                    action: { model.refresh() }
+                    action: {
+                        haptics.beginManualRefresh()
+                        model.refresh()
+                    }
                 )
             case .empty:
                 MessageView(
                     text: OBALoc("nearby.empty", value: "No departures nearby in the next hour.", comment: "No nearby stop has a departure in the next 60 minutes"),
                     systemImage: "bus",
                     actionTitle: Strings.retry,
-                    action: { model.refresh() }
+                    action: {
+                        haptics.beginManualRefresh()
+                        model.refresh()
+                    }
                 )
             case .loaded(let directions):
                 List {
@@ -127,6 +144,7 @@ struct NearbyRoutesView: View {
                         return false
                     },
                     onRefresh: {
+                        haptics.beginManualRefresh()
                         await model.performRefresh(userInitiated: true)
                     }
                 )

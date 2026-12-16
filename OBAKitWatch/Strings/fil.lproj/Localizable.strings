@@ -66,3 +66,33 @@
 
 /* The saved departures have left; the time is from the saved timetable */
 "bookmarks.offline_timetable" = "Offline, nakatakdang oras";
+
+/* Progress text while downloading available transit regions */
+"region.picker.loading" = "Nilo-load ang mga rehiyon…";
+
+/* Shown in the watch region picker when no transit regions are loaded */
+"region.picker.empty" = "Walang available na rehiyon.";
+
+/* Automatic location-based region selection row title */
+"region.picker.automatic" = "Awtomatiko";
+
+/* Subtitle explaining automatic region selection */
+"region.picker.automatic_subtitle" = "Gamitin ang kasalukuyang lokasyon";
+
+/* Section header above the list of selectable transit regions */
+"region.picker.regions_header" = "Mga Rehiyon ng Transit";
+
+/* Navigation title for the standalone watch region picker sheet */
+"region.picker.title" = "Pumili ng Rehiyon";
+
+/* Dismiss button in the watch region picker sheet */
+"region.picker.done" = "Tapos";
+
+/* Button title opening the manual region picker */
+"region.picker.select_button" = "Pumili ng Rehiyon";
+
+/* Toolbar button label to switch transit region */
+"region.picker.change" = "Rehiyon";
+
+/* Toggle to reveal experimental transit regions in the watch region picker */
+"region.picker.show_experimental" = "Ipakita ang Eksperimental";

@@ -1023,27 +1023,47 @@ public class MapRegionManager: NSObject,
         guard let apiService = application.apiService else {
             return
         }
+        let result = await Self.fetchStops(for: route, from: apiService)
+        await showStops(result, for: searchResponse)
+    }
 
+    func loadSearchResponse(_ searchResponse: SearchResponse, route: Route) {
+        routeSearchTask?.cancel()
+        routeSearchTask = nil
+        guard let apiService = application.apiService else {
+            return
+        }
+        // `self` is weak and only taken back once the fetch is done, so a fetch in
+        // flight doesn't keep the manager alive and the cancel in `deinit` can run.
+        routeSearchTask = Task { [weak self] in
+            let result = await MapRegionManager.fetchStops(for: route, from: apiService)
+            await self?.showStops(result, for: searchResponse)
+        }
+    }
+
+    private static func fetchStops(for route: Route, from apiService: RESTAPIService) async -> Result<StopsForRoute, Error> {
         do {
-            let response = try await apiService.getStopsForRoute(routeID: route.id)
+            return .success(try await apiService.getStopsForRoute(routeID: route.id).entry)
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    /// Shows a route's stops, or the error, if `searchResponse` is still the current search.
+    private func showStops(_ result: Result<StopsForRoute, Error>, for searchResponse: SearchResponse) async {
+        switch result {
+        case .success(let stopsForRoute):
             guard !Task.isCancelled, self.searchResponse === searchResponse else {
                 return
             }
             routeSearchTask = nil
-            self.searchResponse = SearchResponse(response: searchResponse, substituteResult: response.entry)
-        } catch {
+            self.searchResponse = SearchResponse(response: searchResponse, substituteResult: stopsForRoute)
+        case .failure(let error):
             guard !Task.isCancelled, !error.isCancellation, self.searchResponse === searchResponse else {
                 return
             }
             routeSearchTask = nil
             await self.application.displayError(error)
-        }
-    }
-
-    func loadSearchResponse(_ searchResponse: SearchResponse, route: Route) {
-        routeSearchTask?.cancel()
-        routeSearchTask = Task {
-            await _loadSearchResponse(searchResponse, route: route)
         }
     }
 

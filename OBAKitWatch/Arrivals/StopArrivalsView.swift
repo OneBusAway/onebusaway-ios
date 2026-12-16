@@ -15,10 +15,22 @@ struct StopArrivalsView: View {
     @Environment(WatchAppHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
+    @State private var haptics = WatchHapticController()
 
     var body: some View {
         content
             .navigationTitle(model.stop.nameWithLocalizedDirectionAbbreviation)
+            .watchSensoryHaptics(trigger: haptics.lastTrigger)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        haptics.beginManualRefresh()
+                        model.triggerRefresh()
+                    } label: {
+                        Label(Strings.refresh, systemImage: "arrow.clockwise")
+                    }
+                }
+            }
             .onAppear {
                 isVisible = true
                 model.startPolling()
@@ -26,6 +38,26 @@ struct StopArrivalsView: View {
             .onDisappear {
                 isVisible = false
                 model.stopPolling()
+            }
+            .onChange(of: model.phase) { _, phase in
+                if case .loaded(let arrivals, _, _) = phase {
+                    evaluateThresholdHaptics(arrivals)
+                }
+            }
+            .onChange(of: model.lastRefreshOutcome) { _, outcome in
+                if let outcome {
+                    haptics.completeManualRefresh(succeeded: outcome.succeeded, scenePhase: scenePhase)
+                }
+            }
+            .task(id: isVisible && scenePhase == .active) {
+                guard isVisible, scenePhase == .active else { return }
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(10))
+                    guard !Task.isCancelled else { break }
+                    if case .loaded(let arrivals, _, _) = model.phase {
+                        evaluateThresholdHaptics(arrivals)
+                    }
+                }
             }
             .onChange(of: scenePhase) { _, phase in
                 // Forward the phase so the poller pauses in the background and
@@ -89,14 +121,20 @@ struct StopArrivalsView: View {
                     secondaryText: Strings.offlineSummary,
                     systemImage: "wifi.slash",
                     actionTitle: Strings.retry,
-                    action: { model.retry() }
+                    action: {
+                        haptics.beginManualRefresh()
+                        model.retry()
+                    }
                 )
             case .failed(let message):
                 MessageView(
                     text: message,
                     systemImage: "exclamationmark.triangle",
                     actionTitle: Strings.retry,
-                    action: { model.retry() }
+                    action: {
+                        haptics.beginManualRefresh()
+                        model.retry()
+                    }
                 )
             case .loaded(let arrivals, let updatedAt, let stale):
                 List {
@@ -118,6 +156,7 @@ struct StopArrivalsView: View {
                         return false
                     },
                     onRefresh: {
+                        haptics.beginManualRefresh()
                         await model.refreshAndWait()
                     }
                 )
@@ -131,6 +170,13 @@ struct StopArrivalsView: View {
             host.formatters.timeFormatter.string(from: date)
         ))
         .font(.caption2)
+    }
+
+    private func evaluateThresholdHaptics(_ arrivals: [ArrivalDeparture]) {
+        let snapshots = arrivals.map {
+            WatchArrivalSnapshot(id: $0.id, departureDate: $0.arrivalDepartureDate)
+        }
+        haptics.evaluateArrivals(snapshots, scenePhase: scenePhase)
     }
 }
 
