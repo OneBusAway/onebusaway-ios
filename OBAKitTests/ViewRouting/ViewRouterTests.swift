@@ -368,6 +368,37 @@ final class ViewRouterTests: OBATestCase {
         #expect(pushed.transferContext == context)
     }
 
+    /// In classic mode with nothing to push from, the route falls back to
+    /// `pushStopFromOutside`, which has to carry the transfer context too.
+    @Test func `navigate to stopDetails keeps the transfer context on the classic fallback path`() throws {
+        let application = buildApplication(queue: OperationQueue(), dataLoader: MockDataLoader(testName: "ViewRouterTests"))
+        #expect(application.userDataStore.highlightTransferTrip)
+
+        let root = UIViewController()
+        let navigation = UINavigationController(rootViewController: root)
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.rootViewController = navigation
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        let delegate = TestAppDelegate()
+        delegate.uiApplication = .shared
+        application.delegate = delegate
+
+        let context = TransferContext(
+            arrivalTime: Date(timeIntervalSince1970: 1_700_000_000),
+            fromRouteShortName: "49",
+            fromTripHeadsign: "Downtown Seattle Broadway",
+            fromTripID: "1_40984902"
+        )
+
+        let handled = application.viewRouter.navigate(to: .stopDetails(stopID: "1_4321", transferContext: context))
+
+        #expect(handled)
+        let pushed = try #require(navigation.viewControllers.last as? StopPageViewController)
+        #expect(pushed.transferContext == context)
+    }
+
     @Test func `openURL presents Safari only for HTTP(S), opens safe schemes, and drops blocked schemes`() throws {
         let application = buildApplication(queue: OperationQueue(), dataLoader: MockDataLoader(testName: "ViewRouterTests"))
         let delegate = ViewRouterURLDelegate()

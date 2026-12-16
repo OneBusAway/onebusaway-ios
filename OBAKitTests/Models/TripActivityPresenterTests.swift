@@ -363,4 +363,13 @@ final class TripActivityPresenterTests {
         #expect(spoken.contains("in 5 minutes"))
         #expect(spoken.contains("later departures, in 15 minutes"))
     }
+
+    @Test func `Presenter selects soonest arrival from unsorted ContentState`() {
+        let later = arrival(offsetSeconds: 900, status: .onTime, deviation: 0, now: now)
+        let soonest = arrival(offsetSeconds: 180, status: .delayed, deviation: 120, now: now)
+        let state = TripAttributes.ContentState(arrivals: [later, soonest])
+
+        #expect(presenter.trailingState(for: state, now: now) == .countdown(soonest))
+        #expect(presenter.primaryColor(for: state, now: now) == formatters.colorForScheduleStatus(.delayed))
+    }
 }

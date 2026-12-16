@@ -18,6 +18,8 @@ public final class WatchRegionCoordinator: NSObject, RegionsServiceDelegate {
     public private(set) var currentRegion: Region?
     public private(set) var isRegionFromSync: Bool
     public var onCurrentRegionChanged: (@MainActor (Region?) -> Void)?
+    public var onRegionsListChanged: (@MainActor ([Region]) -> Void)?
+    public var onAutomaticSelectionChanged: (@MainActor (Bool) -> Void)?
 
     private let regionsService: RegionsService
     private let apiServiceProvider: StandaloneAPIServiceProvider
@@ -55,6 +57,43 @@ public final class WatchRegionCoordinator: NSObject, RegionsServiceDelegate {
 
         self.apiServiceProvider.sync(with: initialRegion)
         regionsService.addDelegate(self)
+    }
+
+    /// Manually selects `region` for standalone watch operation, disabling
+    /// automatic region selection so companion sync or missing location fixes
+    /// will not override the user's explicit choice.
+    public func selectRegionManually(_ region: Region) {
+        if region.isCustom == true {
+            do {
+                try regionsService.saveCustomRegion(region)
+            } catch {
+                Logger.error("WatchRegionCoordinator: Failed to register custom region during manual selection: \(error)")
+            }
+        }
+
+        regionsService.automaticallySelectRegion = false
+        regionsService.currentRegion = region
+        setRegionState(region, isFromSync: false)
+    }
+
+    /// Re-enables automatic region selection from location or companion sync.
+    public func enableAutomaticRegionSelection() {
+        regionsService.automaticallySelectRegion = true
+
+        if regionsService.physicallyLocatedRegion != nil {
+            setRegionFromSync(false)
+            return
+        }
+
+        if let syncedRegion = validSyncedFallback(in: regionsService), applySyncedRegion(syncedRegion) {
+            return
+        }
+
+        // No location fix and no synced fallback: drop the manual pick so the
+        // watch returns to automatic standby and accepts later phone payloads.
+        userDefaults.removeObject(forKey: RegionsService.currentRegionIdentifierUserDefaultsKey)
+        ResolvedRegionStore(userDefaults: userDefaults).write(nil)
+        setRegionState(nil, isFromSync: true)
     }
 
     /// Applies `region` received from the companion app when no region is
@@ -149,6 +188,7 @@ public final class WatchRegionCoordinator: NSObject, RegionsServiceDelegate {
     }
 
     public func regionsService(_ service: RegionsService, updatedRegionsList regions: [Region]) {
+        onRegionsListChanged?(service.allRegions)
         guard currentRegion != nil else {
             apiServiceProvider.sync(with: nil)
             return
@@ -161,5 +201,13 @@ public final class WatchRegionCoordinator: NSObject, RegionsServiceDelegate {
         } else {
             setRegionState(nil, isFromSync: false)
         }
+    }
+
+    public func regionsService(_ service: RegionsService, updatedCustomRegions regions: [Region]) {
+        onRegionsListChanged?(service.allRegions)
+    }
+
+    public func regionsService(_ service: RegionsService, changedAutomaticRegionSelection value: Bool) {
+        onAutomaticSelectionChanged?(value)
     }
 }
