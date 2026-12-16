@@ -182,7 +182,7 @@ In GitHub Actions workflows (`.github/workflows/tests.yml`), the watch smoke tes
   run: scripts/watch_smoke_test DerivedData
 ```
 
-The iOS app smoke tests run last in the `test` job, against the `App.app` the `build` job already produced (`--skip-build`, laid out as `$RUNNER_TEMP/smoke/Build/Products`), on the devices the test slices never use:
+The iOS app smoke tests run in the `smoke` (`App Smoke Tests`) job in parallel with the `test-slice` matrix once `build` finishes, against the `App.app` the `build` job already produced (`--skip-build`, laid out as `$RUNNER_TEMP/smoke/Build/Products`), on devices the test slices never use (plus the primary iPhone check), and feed into the `test` gate:
 
 - **iPad app launch smoke test**: `scripts/app_smoke_test "$RUNNER_TEMP/smoke" --skip-build --ipad`, on the newest runtime.
 - **iOS 18 runtime launch smoke test**: `--ipad --os 18`. If the image has no iOS 18 runtime, the step downloads one (`xcodebuild -downloadPlatform iOS -buildVersion $IOS_18_RUNTIME`) and creates an iPad on it if none appears. A runtime that cannot be downloaded, or no iPad device type on it, fails the step with an `::error::`; it never skips.
