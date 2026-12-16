@@ -1317,15 +1317,23 @@ class MapViewController: UIViewController,
 
     var loadingIndicatorTimer: Timer?
 
+    /// Map data loads that have started and not finished. Loads overlap, so the
+    /// spinner stays up until the last one finishes, not the first (#2353).
+    private(set) var dataLoadsInFlight = 0
+
     public func mapRegionManagerDataLoadingStarted(_ manager: MapRegionManager) {
-        // Overlapping loads would otherwise orphan an earlier timer, which
-        // could show the spinner after all loads have finished.
+        dataLoadsInFlight += 1
+        // A load that overlaps another rides on the timer the first one started.
+        guard dataLoadsInFlight == 1 else { return }
+
+        // Never orphan a scheduled timer: one left running could show the
+        // spinner after every load has finished.
         loadingIndicatorTimer?.invalidate()
         loadingIndicatorTimer = nil
 
         // If loading takes more than a second, show the activity indicator.
         loadingIndicatorTimer = Timer.scheduledMainActorTimer(withTimeInterval: 1, repeats: false) { [weak self] in
-            guard let self = self else { return }
+            guard let self = self, self.dataLoadsInFlight > 0 else { return }
             UIView.transition(with: self.toolbar.stackView, duration: 0.25, options: .allowAnimatedContent, animations: {
                 self.toolbar.stackView.addArrangedSubview(self.loadingIndicator)
                 self.loadingIndicator.startAnimating()
@@ -1334,6 +1342,11 @@ class MapViewController: UIViewController,
     }
 
     public func mapRegionManagerDataLoadingFinished(_ manager: MapRegionManager) {
+        // Never below zero: a load that started before this controller was
+        // listening finishes without a start.
+        dataLoadsInFlight = max(dataLoadsInFlight - 1, 0)
+        guard dataLoadsInFlight == 0 else { return }
+
         loadingIndicatorTimer?.invalidate()
         loadingIndicatorTimer = nil
 

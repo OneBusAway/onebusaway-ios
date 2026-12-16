@@ -47,4 +47,26 @@ final class AlarmTests: OBATestCase {
         #expect(roundtripped.tripDate! == tripDate)
         #expect(roundtripped.alarmDate! == alarmDate)
     }
+
+    @Test func `Alarm equality and hash normalize deepLink serviceDate precision drift`() throws {
+        let baseServiceDate = Date(timeIntervalSinceReferenceDate: 100.0)
+        let driftedServiceDate = Date(timeIntervalSinceReferenceDate: 100.0 + 1e-12)
+        try #require(baseServiceDate != driftedServiceDate)
+        try #require(baseServiceDate.timeIntervalSince1970 == driftedServiceDate.timeIntervalSince1970)
+
+        let alarm1 = try! Fixtures.loadAlarm()
+        alarm1.deepLink = ArrivalDepartureDeepLink(
+            title: "Title", regionID: 1, stopID: "1234", tripID: "9876",
+            serviceDate: baseServiceDate, stopSequence: 7, vehicleID: "3456"
+        )
+
+        let alarm2 = try! Fixtures.loadAlarm()
+        alarm2.deepLink = ArrivalDepartureDeepLink(
+            title: "Title", regionID: 1, stopID: "1234", tripID: "9876",
+            serviceDate: driftedServiceDate, stopSequence: 7, vehicleID: "3456"
+        )
+
+        #expect(alarm1.isEqual(alarm2))
+        #expect(alarm1.hash == alarm2.hash)
+    }
 }

@@ -13,20 +13,29 @@ import OBAKitCore
 
 struct NearbyRoutesView: View {
     let model: NearbyRoutesModel
+    var onSelectRegion: () -> Void = {}
     @Environment(WatchAppHost.self) private var host: WatchAppHost?
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
+    @State private var haptics = WatchHapticController()
 
     var body: some View {
         content
             .navigationTitle(OBALoc("nearby.title", value: "Nearby", comment: "Nearby screen title"))
+            .watchSensoryHaptics(trigger: haptics.lastTrigger)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
+                        haptics.beginManualRefresh()
                         model.refresh()
                     } label: {
                         Label(Strings.refresh, systemImage: "arrow.clockwise")
                     }
+                }
+            }
+            .onChange(of: model.lastRefreshOutcome) { _, outcome in
+                if let outcome {
+                    haptics.completeManualRefresh(succeeded: outcome.succeeded, scenePhase: scenePhase)
                 }
             }
             .onAppear {
@@ -52,61 +61,93 @@ struct NearbyRoutesView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch model.phase {
-        case .awaitingAuthorization:
-            MessageView(
-                text: OBALoc("nearby.awaiting_authorization", value: "Allow location access to see stops near you.", comment: "Shown while the system location prompt is up"),
-                systemImage: "location"
-            )
-        case .locationDenied:
-            MessageView(
-                text: OBALoc("nearby.location_denied", value: "Location access is off. Nearby stops need your location.", comment: "Shown when location is denied or restricted"),
-                systemImage: "location.slash"
-            )
-        case .locating:
-            ProgressView(OBALoc("nearby.locating", value: "Finding your location…", comment: "Progress text"))
-        case .loading:
-            ProgressView(OBALoc("nearby.loading", value: "Finding nearby routes…", comment: "Progress text while nearby stops' departures load"))
-        case .noRegion:
-            MessageView(
-                text: OBALoc("nearby.no_region", value: "No transit region here.", comment: "The fix is outside every supported region"),
-                systemImage: "map"
-            )
-        case .failed(let message):
-            MessageView(
-                text: message,
-                systemImage: "exclamationmark.triangle",
-                actionTitle: Strings.retry,
-                action: { model.refresh() }
-            )
-        case .empty:
-            MessageView(
-                text: OBALoc("nearby.empty", value: "No departures nearby in the next hour.", comment: "No nearby stop has a departure in the next 60 minutes"),
-                systemImage: "bus",
-                actionTitle: Strings.retry,
-                action: { model.refresh() }
-            )
-        case .loaded(let directions):
-            List {
-                Section {
-                    ForEach(directions) { direction in
-                        NavigationLink(value: direction.key) {
-                            RouteDirectionCard(direction: direction)
-                        }
+        let loadedDirections = model.directions
+        let isLoaded: Bool = {
+            if case .loaded = model.phase { return true }
+            return false
+        }()
+
+        WatchCrownScrollContainer(
+            itemIDs: loadedDirections.map(\.id),
+            isLoaded: isLoaded
+        ) { isListFocused, scrollState in
+            switch model.phase {
+            case .awaitingAuthorization:
+                MessageView(
+                    text: OBALoc("nearby.awaiting_authorization", value: "Allow location access to see stops near you.", comment: "Shown while the system location prompt is up"),
+                    systemImage: "location"
+                )
+            case .locationDenied:
+                MessageView(
+                    text: OBALoc("nearby.location_denied", value: "Location access is off. Nearby stops need your location.", comment: "Shown when location is denied or restricted"),
+                    systemImage: "location.slash"
+                )
+            case .locating:
+                ProgressView(OBALoc("nearby.locating", value: "Finding your location…", comment: "Progress text"))
+            case .loading:
+                ProgressView(OBALoc("nearby.loading", value: "Finding nearby routes…", comment: "Progress text while nearby stops' departures load"))
+            case .noRegion:
+                MessageView(
+                    text: OBALoc("nearby.no_region", value: "No transit region here.", comment: "The fix is outside every supported region"),
+                    systemImage: "map",
+                    actionTitle: OBALoc("region.picker.select_button", value: "Select Region", comment: "Button title opening the manual region picker"),
+                    action: onSelectRegion
+                )
+            case .failed(let message):
+                MessageView(
+                    text: message,
+                    systemImage: "exclamationmark.triangle",
+                    actionTitle: Strings.retry,
+                    action: {
+                        haptics.beginManualRefresh()
+                        model.refresh()
                     }
-                } footer: {
-                    if let loadedAt = model.loadedAt {
-                        VStack(alignment: .leading, spacing: 2) {
-                            updatedAtText(loadedAt)
-                            if model.isStale {
-                                Text(OBALoc("nearby.stale", value: "This data may be out of date.", comment: "Shown when nearby routes could not be refreshed"))
-                                    .font(.caption2)
+                )
+            case .empty:
+                MessageView(
+                    text: OBALoc("nearby.empty", value: "No departures nearby in the next hour.", comment: "No nearby stop has a departure in the next 60 minutes"),
+                    systemImage: "bus",
+                    actionTitle: Strings.retry,
+                    action: {
+                        haptics.beginManualRefresh()
+                        model.refresh()
+                    }
+                )
+            case .loaded(let directions):
+                List {
+                    Section {
+                        ForEach(directions) { direction in
+                            NavigationLink(value: direction.key) {
+                                RouteDirectionCard(direction: direction)
                             }
+                            .watchCrownRow(id: direction.id, scrollState: scrollState)
                         }
-                        .foregroundStyle(model.isStale ? .orange : .secondary)
-                        .accessibilityElement(children: .combine)
+                    } footer: {
+                        if let loadedAt = model.loadedAt {
+                            VStack(alignment: .leading, spacing: 2) {
+                                updatedAtText(loadedAt)
+                                if model.isStale {
+                                    Text(OBALoc("nearby.stale", value: "This data may be out of date.", comment: "Shown when nearby routes could not be refreshed"))
+                                        .font(.caption2)
+                                }
+                            }
+                            .foregroundStyle(model.isStale ? .orange : .secondary)
+                            .accessibilityElement(children: .combine)
+                        }
                     }
                 }
+                .watchCrownList(
+                    isFocused: isListFocused,
+                    scrollState: scrollState,
+                    isLoaded: {
+                        if case .loaded = model.phase { return true }
+                        return false
+                    },
+                    onRefresh: {
+                        haptics.beginManualRefresh()
+                        await model.performRefresh(userInitiated: true)
+                    }
+                )
             }
         }
     }

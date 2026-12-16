@@ -375,6 +375,8 @@ final class SearchInteractorTests: OBATestCase {
         // Hold the first lookup until the second has started, so the first
         // finishes stale and only the stale-result guard keeps it out.
         let gate = LookupGate(holding: prefix)
+        // Frees the held lookup if the test exits before releasing it below.
+        defer { gate.release() }
         interactor.cachedStopLookup = { repository, codePrefix, regionID, limit in
             gate.record(codePrefix)
             gate.waitIfHeld(codePrefix)
@@ -399,13 +401,23 @@ final class SearchInteractorTests: OBATestCase {
         private let semaphore = DispatchSemaphore(value: 0)
         private let lock = NSLock()
         private var recorded: [String] = []
+        private var released = false
 
         init(holding held: String) { self.held = held }
 
         var lookups: [String] { lock.withLock { recorded } }
         func record(_ prefix: String) { lock.withLock { recorded.append(prefix) } }
         func waitIfHeld(_ prefix: String) { if prefix == held { semaphore.wait() } }
-        func release() { semaphore.signal() }
+
+        /// Lets the held lookup go. Only the first call signals, so a `defer` can
+        /// call it again safely.
+        func release() {
+            let isFirstRelease = lock.withLock {
+                defer { released = true }
+                return !released
+            }
+            if isFirstRelease { semaphore.signal() }
+        }
     }
 
     /// "29" matches seven stops in the fixture and "292" four of them.
