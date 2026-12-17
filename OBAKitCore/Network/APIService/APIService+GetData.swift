@@ -23,21 +23,26 @@ extension APIService {
         return method == "GET" || method == "HEAD"
     }
 
-    nonisolated func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let result = try await performRequestWithAttemptStart(request)
+    /// Sends `request`, retrying a GET or HEAD under the service's `retryPolicy`.
+    ///
+    /// - parameter allowsRetries: Pass `false` for a GET that changes server state,
+    ///   such as a problem report. If the server saved it and the reply then timed
+    ///   out or failed, a retry would send it again (#1727).
+    nonisolated func data(for request: URLRequest, allowsRetries: Bool = true) async throws -> (Data, HTTPURLResponse) {
+        let result = try await performRequestWithAttemptStart(request, allowsRetries: allowsRetries)
         return (result.data, result.response)
     }
 
     /// Performs `request`, returning the clock reading captured right before the
     /// successful network attempt so latency excludes retries and backoff.
-    private nonisolated func performRequestWithAttemptStart(_ request: URLRequest) async throws -> APIDataResponse {
+    private nonisolated func performRequestWithAttemptStart(_ request: URLRequest, allowsRetries: Bool = true) async throws -> APIDataResponse {
         let loader = dataLoader
         let requestLogger = logger
         let tracker = (self as? ServerClockTrackable)?.serverClockTracker
         let readClock: @Sendable () -> ServerClockReading = {
             tracker?.readClock() ?? ServerClockReading.current()
         }
-        guard Self.isIdempotent(request: request) else {
+        guard allowsRetries, Self.isIdempotent(request: request) else {
             let started = readClock()
             let (data, response) = try await Self.performData(for: request, dataLoader: loader, logger: requestLogger)
             return APIDataResponse(data: data, response: response, requestStartedAt: started)
@@ -109,7 +114,8 @@ extension APIService {
     nonisolated func getDataWithRequestStart(
         for url: URL,
         cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
-        timeoutPolicy: RequestTimeoutPolicy = .interactive
+        timeoutPolicy: RequestTimeoutPolicy = .interactive,
+        allowsRetries: Bool = true
     ) async throws -> APIDataResponse {
         var request = URLRequest(url: url, cachePolicy: cachePolicy, timeoutInterval: timeoutPolicy.interval)
         request.httpMethod = "GET"
@@ -119,15 +125,16 @@ extension APIService {
         // when parsing coordinates like "47.123" with a locale that expects "47,123".
         request.setValue("en-US", forHTTPHeaderField: "Accept-Language")
 
-        return try await performRequestWithAttemptStart(request)
+        return try await performRequestWithAttemptStart(request, allowsRetries: allowsRetries)
     }
 
     nonisolated func getData(
         for url: URL,
         cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
-        timeoutPolicy: RequestTimeoutPolicy = .interactive
+        timeoutPolicy: RequestTimeoutPolicy = .interactive,
+        allowsRetries: Bool = true
     ) async throws -> (Data, HTTPURLResponse) {
-        let result = try await getDataWithRequestStart(for: url, cachePolicy: cachePolicy, timeoutPolicy: timeoutPolicy)
+        let result = try await getDataWithRequestStart(for: url, cachePolicy: cachePolicy, timeoutPolicy: timeoutPolicy, allowsRetries: allowsRetries)
         return (result.data, result.response)
     }
 
@@ -135,9 +142,10 @@ extension APIService {
         for url: URL,
         decodeAs: T.Type,
         using decoder: DataDecoder,
-        timeoutPolicy: RequestTimeoutPolicy = .interactive
+        timeoutPolicy: RequestTimeoutPolicy = .interactive,
+        allowsRetries: Bool = true
     ) async throws -> T {
-        try await getDataAndResponse(for: url, decodeAs: decodeAs, using: decoder, cachePolicy: .useProtocolCachePolicy, timeoutPolicy: timeoutPolicy).decoded
+        try await getDataAndResponse(for: url, decodeAs: decodeAs, using: decoder, cachePolicy: .useProtocolCachePolicy, timeoutPolicy: timeoutPolicy, allowsRetries: allowsRetries).decoded
     }
 
     private nonisolated func getDataAndResponse<T: Decodable>(
@@ -145,9 +153,10 @@ extension APIService {
         decodeAs: T.Type,
         using decoder: DataDecoder,
         cachePolicy: URLRequest.CachePolicy,
-        timeoutPolicy: RequestTimeoutPolicy = .interactive
+        timeoutPolicy: RequestTimeoutPolicy = .interactive,
+        allowsRetries: Bool = true
     ) async throws -> (decoded: T, result: APIDataResponse) {
-        let result = try await self.getDataWithRequestStart(for: url, cachePolicy: cachePolicy, timeoutPolicy: timeoutPolicy)
+        let result = try await self.getDataWithRequestStart(for: url, cachePolicy: cachePolicy, timeoutPolicy: timeoutPolicy, allowsRetries: allowsRetries)
         let decoded = try decode(decodeAs, from: result.data, response: result.response, url: url, using: decoder)
         return (decoded, result)
     }

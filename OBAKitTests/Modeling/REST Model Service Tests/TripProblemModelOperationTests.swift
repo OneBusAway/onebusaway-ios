@@ -53,4 +53,34 @@ final class TripProblemModelOperationTests: OBATestCase {
         let response = try await restService.getTripProblem(report: report)
         #expect(response.code == 200)
     }
+
+    // MARK: - Retries
+
+    /// The server may have filed a report whose reply failed, so the report goes
+    /// out once, even from a service that retries reads (#1727).
+    @Test func `A trip problem report that gets a 500 is sent once`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: Data("{}".utf8), statusCode: 500) { _ in true }
+        let service = buildRESTService(dataLoader: dataLoader, retryPolicy: .standard)
+
+        await #expect(throws: APIError.self) {
+            _ = try await service.getTripProblem(report: self.makeReport())
+        }
+        #expect(dataLoader.recordedRequests.count == 1)
+    }
+
+    @Test func `A trip problem report that times out is sent once`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.timedOut)) { _ in true })
+        let service = buildRESTService(dataLoader: dataLoader, retryPolicy: .standard)
+
+        await #expect(throws: URLError.self) {
+            _ = try await service.getTripProblem(report: self.makeReport())
+        }
+        #expect(dataLoader.recordedRequests.count == 1)
+    }
+
+    private func makeReport() -> RESTAPIService.TripProblemReport {
+        RESTAPIService.TripProblemReport(tripID: tripID, serviceDate: serviceDate, code: code, userOnVehicle: userOnVehicle)
+    }
 }

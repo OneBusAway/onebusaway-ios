@@ -74,7 +74,7 @@ private final class BackgroundTaskRunCoordinator: Sendable {
 
 /// Coordinates background stop-cache synchronization for `BGProcessingTask` launches.
 ///
-/// Runs ``RegionStopSyncService`` inside a cancellable Swift `Task`, cancels it
+/// Runs `RegionStopSyncService` inside a cancellable Swift `Task`, cancels it
 /// immediately when the system invokes `expirationHandler`, and guarantees
 /// `setTaskCompleted(success:)` is delivered at most once per launch.
 public final class BackgroundStopSyncHandler: Sendable {

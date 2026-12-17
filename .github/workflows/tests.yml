@@ -788,6 +788,10 @@ jobs:
     - name: Check module boundaries
       run: scripts/check_module_boundaries
 
+    - name: Validate DocC documentation builds
+      timeout-minutes: 25
+      run: scripts/docs --check --derived-data DerivedData-Package
+
     - name: Install xcodegen
       env:
         HOMEBREW_NO_AUTO_UPDATE: 1
@@ -854,6 +858,20 @@ jobs:
       run: |
         scripts/generate_project KiedyBus
         scripts/assert_no_watch_target
+
+    - name: Build KiedyBus white-label App target
+      timeout-minutes: 25
+      run: |
+        set -o pipefail
+        xcodebuild build \
+          -project 'OBAKit.xcodeproj' \
+          -scheme 'App' \
+          -destination 'generic/platform=iOS' \
+          -derivedDataPath DerivedData \
+          COMPILATION_CACHE_ENABLE_CACHING=YES \
+          COMPILATION_CACHE_CAS_PATH="$CAS_PATH" \
+          CODE_SIGNING_ALLOWED=NO \
+          -quiet
 
     # Same assertion, for the flag the release lane depends on.
     - name: OneBusAway --no-watch generates no watch targets

@@ -246,6 +246,9 @@ public class Application: CoreApplication, PushServiceDelegate {
 
         configureAppearanceProxies()
         observeShortcutLifecycle()
+        liveActivityTracker.onActivitiesChanged = { [bookmarkWidgetRefresher] in
+            bookmarkWidgetRefresher.reloadBookmarkControls()
+        }
 
         #if DEBUG
         applyScreenshotLaunchHooks()
