@@ -84,6 +84,7 @@ public struct ClockSkewEstimator: Sendable {
     private(set) var lastAcceptedSample: ServerClockSample?
     private var pendingBackwardSample: ServerClockSample?
     private var lastEmittedServerNow: Date?
+    private(set) var lastConfirmedBackwardPredecessor: ServerClockSample?
 
     public init(capacity: Int = 5) {
         self.init(capacity: capacity, ntpStepThreshold: Self.defaultNTPStepThreshold)
@@ -100,6 +101,17 @@ public struct ClockSkewEstimator: Sendable {
 
     @discardableResult
     mutating func recordSample(_ sample: ServerClockSample) -> ClockSampleRecordOutcome {
+        lastConfirmedBackwardPredecessor = nil
+        if let predecessor = sample.confirmedBackwardPredecessor,
+           let monotonic = sample.monotonicTimestamp,
+           let predecessorMonotonic = predecessor.monotonicTimestamp {
+            return adoptConfirmedBackwardStep(
+                sample,
+                monotonic: monotonic,
+                predecessor: predecessor,
+                predecessorMonotonic: predecessorMonotonic
+            )
+        }
         guard let monotonic = sample.monotonicTimestamp else {
             let wasEmpty = offsets.isEmpty && monotonicOffsets.isEmpty
             appendOffset(sample.deviceOffset, to: &offsets)
@@ -230,6 +242,7 @@ public struct ClockSkewEstimator: Sendable {
             lastAcceptedSample = sample
             pendingBackwardSample = nil
             lastEmittedServerNow = nil
+            lastConfirmedBackwardPredecessor = pending
             return .recorded(step: .serverClock(delta: serverStep))
         }
 
@@ -241,6 +254,37 @@ public struct ClockSkewEstimator: Sendable {
             pendingBackwardSample = sample
         }
         return .rejectedOutOfOrder
+    }
+
+    private mutating func adoptConfirmedBackwardStep(
+        _ sample: ServerClockSample,
+        monotonic: TimeInterval,
+        predecessor: ServerClockSamplePredecessor,
+        predecessorMonotonic: TimeInterval
+    ) -> ClockSampleRecordOutcome {
+        let previous = lastAcceptedSample
+        if let previous, let previousMonotonic = previous.monotonicTimestamp, monotonic < previousMonotonic {
+            return .rejectedOutOfOrder
+        }
+
+        let monotonicOffset = monotonic - sample.serverTime.timeIntervalSince1970
+        let predecessorMonoOffset = predecessorMonotonic - predecessor.serverTime.timeIntervalSince1970
+        offsets = []
+        monotonicOffsets = []
+        appendOffset(predecessor.deviceOffset, to: &offsets)
+        appendOffset(sample.deviceOffset, to: &offsets)
+        appendOffset(predecessorMonoOffset, to: &monotonicOffsets)
+        appendOffset(monotonicOffset, to: &monotonicOffsets)
+        lastAcceptedSample = sample
+        pendingBackwardSample = nil
+        lastEmittedServerNow = nil
+
+        var step: ClockStepKind?
+        if let previous, let previousMonotonic = previous.monotonicTimestamp {
+            let elapsed = monotonic - previousMonotonic
+            step = .serverClock(delta: sample.serverTime.timeIntervalSince(previous.serverTime) - elapsed)
+        }
+        return .recorded(step: step)
     }
 
     private func isConsistent(_ sample: ServerClockSample, following pending: ServerClockSample) -> Bool {

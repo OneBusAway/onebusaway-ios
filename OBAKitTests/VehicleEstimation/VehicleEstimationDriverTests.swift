@@ -250,6 +250,39 @@ final class VehicleEstimationDriverTests {
         expectClose(published.last??.fixAge, 0, within: 0.001)
     }
 
+    @Test func `A confirmed backward step is adopted on the next driver update`() {
+        device.now = F.t0
+        device.monotonic = 100
+        let first = ServerClockSample(
+            serverTime: F.t0,
+            receivedAt: F.t0,
+            monotonicTimestamp: 100,
+            latency: 0.1
+        )
+        driver.update(input(), serverClocks: [first])
+        expectClose(published.last??.fixAge, 0, within: 0.001)
+
+        // The tracker withheld the first backward-step response and confirmed the
+        // next one with its predecessor attached.
+        device.now = F.t0 + 30
+        device.monotonic = 130
+        let predecessor = ServerClockSample(
+            serverTime: F.t0 + 12,
+            receivedAt: F.t0 + 20,
+            monotonicTimestamp: 120,
+            latency: 0.1
+        )
+        let confirmed = ServerClockSample(
+            serverTime: F.t0 + 22,
+            receivedAt: F.t0 + 30,
+            monotonicTimestamp: 130,
+            latency: 0.1
+        ).withConfirmedBackwardPredecessor(predecessor)
+
+        driver.update(input(), serverClocks: [confirmed])
+        expectClose(published.last??.fixAge, 22, within: 0.001)
+    }
+
     @Test func `Monotonic samples keep server time steady across a device wall-clock step`() {
         device.now = F.t0
         device.monotonic = 100

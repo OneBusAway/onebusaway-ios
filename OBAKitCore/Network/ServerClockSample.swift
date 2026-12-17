@@ -45,6 +45,24 @@ protocol ServerClockTrackable: Sendable {
     nonisolated var serverClockTracker: ServerClockTracker { get }
 }
 
+/// The first sample of a confirmed backward server-clock step, carried on the
+/// confirming sample so downstream estimators can adopt the correction.
+struct ServerClockSamplePredecessor: Sendable, Equatable {
+    let serverTime: Date
+    let receivedAt: Date
+    let monotonicTimestamp: TimeInterval?
+
+    init(_ sample: ServerClockSample) {
+        self.serverTime = sample.serverTime
+        self.receivedAt = sample.receivedAt
+        self.monotonicTimestamp = sample.monotonicTimestamp
+    }
+
+    var deviceOffset: TimeInterval {
+        receivedAt.timeIntervalSince(serverTime)
+    }
+}
+
 /// What time the server thought it was, paired with when the device received the
 /// answer. Vehicle position estimation measures how old a fix is against the
 /// device clock, and uses these to correct that clock for skew.
@@ -74,6 +92,11 @@ public struct ServerClockSample: Sendable, Equatable {
     /// Monotonic device timestamp (in seconds) when the request started, if captured.
     let requestStartedAt: TimeInterval?
 
+    /// The first sample of a backward server-clock step that this sample confirmed.
+    /// Downstream estimators use it to adopt the correction without waiting for
+    /// another response.
+    let confirmedBackwardPredecessor: ServerClockSamplePredecessor?
+
     public init(
         serverTime: Date,
         receivedAt: Date,
@@ -94,13 +117,15 @@ public struct ServerClockSample: Sendable, Equatable {
         receivedAt: Date,
         monotonicTimestamp: TimeInterval?,
         latency: TimeInterval,
-        requestStartedAt: TimeInterval?
+        requestStartedAt: TimeInterval?,
+        confirmedBackwardPredecessor: ServerClockSamplePredecessor? = nil
     ) {
         self.serverTime = serverTime
         self.receivedAt = receivedAt
         self.monotonicTimestamp = monotonicTimestamp
         self.latency = max(latency, 0)
         self.requestStartedAt = requestStartedAt
+        self.confirmedBackwardPredecessor = confirmedBackwardPredecessor
     }
 
     /// - Parameters:
@@ -141,6 +166,20 @@ public struct ServerClockSample: Sendable, Equatable {
         self.monotonicTimestamp = monotonicTimestamp
         self.latency = max(latency, 0)
         self.requestStartedAt = requestStartedAt
+        self.confirmedBackwardPredecessor = nil
+    }
+
+    /// Returns a copy carrying the earlier sample that confirmed the same backward
+    /// server-clock step with this one.
+    func withConfirmedBackwardPredecessor(_ predecessor: ServerClockSample) -> ServerClockSample {
+        ServerClockSample(
+            serverTime: serverTime,
+            receivedAt: receivedAt,
+            monotonicTimestamp: monotonicTimestamp,
+            latency: latency,
+            requestStartedAt: requestStartedAt,
+            confirmedBackwardPredecessor: ServerClockSamplePredecessor(predecessor)
+        )
     }
 
     /// `receivedAt − serverTime`: positive when the device clock runs ahead of the server's.
@@ -204,7 +243,10 @@ final class ServerClockTracker: Sendable {
                 return nil
             }
             let outcome = recordLocked(sample, state: &state)
-            return (sample, outcome)
+            let delivered = state.estimator.lastConfirmedBackwardPredecessor.map {
+                sample.withConfirmedBackwardPredecessor($0)
+            } ?? sample
+            return (delivered, outcome)
         }
     }
 

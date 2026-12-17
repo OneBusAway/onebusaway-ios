@@ -538,17 +538,79 @@ final class ServerClockSampleTests: OBATestCase {
         #expect(abs(sample.latency - 0.25) < 0.0001)
     }
 
-    @Test func `Concurrent response records all succeed with the tracker's clock`() async {
+    @Test func `Confirmed backward step carries its predecessor to downstream estimators`() throws {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let clock = DeterministicClockFixture(wallTime: base, monotonicTime: 100)
+        let tracker = ServerClockTracker(ntpStepThreshold: 5.0, clock: { clock.reading() })
+
+        let first = try #require(tracker.recordResponse(currentTime: 1_700_000_000_000, age: "0", requestStartedAt: nil))
+        #expect(first.outcome == .recorded(step: nil))
+
+        clock.advance(wallBy: 20, monotonicBy: 20)
+        let pending = tracker.recordResponse(currentTime: 1_700_000_012_000, age: "0", requestStartedAt: nil)
+        #expect(pending?.outcome == .rejectedOutOfOrder)
+
+        clock.advance(wallBy: 10, monotonicBy: 10)
+        let confirming = try #require(tracker.recordResponse(currentTime: 1_700_000_022_000, age: "0", requestStartedAt: nil))
+        guard case .recorded(.serverClock(let trackerDelta)) = confirming.outcome else {
+            Issue.record("Expected confirmed backward serverClock step")
+            return
+        }
+        #expect(abs(trackerDelta + 8) < 0.001)
+
+        let predecessor = try #require(confirming.sample.confirmedBackwardPredecessor)
+        #expect(predecessor.serverTime == base.addingTimeInterval(12))
+        #expect(predecessor.monotonicTimestamp == 120)
+
+        var downstream = ClockSkewEstimator(capacity: 5, ntpStepThreshold: 5.0)
+        #expect(downstream.recordSample(first.sample) == .recorded(step: nil))
+        guard case .recorded(.serverClock(let downstreamDelta)) = downstream.recordSample(confirming.sample) else {
+            Issue.record("Expected downstream estimator to adopt the confirmed backward step")
+            return
+        }
+        #expect(abs(downstreamDelta + 8) < 0.001)
+        #expect(abs(downstream.deviceOffset - 8) < 0.001)
+        let resolved = downstream.advancingServerNow(deviceNow: base.addingTimeInterval(30), monotonicNow: 130)
+        #expect(abs(resolved.timeIntervalSince1970 - (base.timeIntervalSince1970 + 22)) < 0.001)
+    }
+
+    @Test func `Concurrent response recording reads distinct increasing clocks under one lock`() async {
         let clock = DeterministicClockFixture(
             wallTime: Date(timeIntervalSince1970: 1_700_000_000),
             monotonicTime: 100
         )
-        let tracker = ServerClockTracker(clock: { clock.reading() })
+        let reads = SyncCounter(0)
+        let firstRead = DispatchSemaphore(value: 0)
+        let secondFinished = DispatchSemaphore(value: 0)
+        let tracker = ServerClockTracker(clock: {
+            let readNumber = reads.increment()
+            let reading = clock.advanceAndRead(wallBy: 0.01, monotonicBy: 0.01)
+            if readNumber == 1 {
+                firstRead.signal()
+                // If the clock were read before taking the tracker's lock, the
+                // second response could read a later timestamp and record first.
+                // With the read under the lock, it cannot proceed until this times out.
+                _ = secondFinished.wait(timeout: .now() + 0.25)
+            }
+            return reading
+        })
+
         let outcomes = await withTaskGroup(of: ClockSampleRecordOutcome?.self) { group in
-            for _ in 0..<32 {
-                group.addTask {
-                    tracker.recordResponse(currentTime: 1_700_000_000_000, age: "0", requestStartedAt: nil)?.outcome
+            group.addTask {
+                let result = tracker.recordResponse(currentTime: 1_700_000_000_000, age: "0", requestStartedAt: nil)
+                secondFinished.signal()
+                return result?.outcome
+            }
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                DispatchQueue.global().async {
+                    firstRead.wait()
+                    continuation.resume()
                 }
+            }
+            group.addTask {
+                let result = tracker.recordResponse(currentTime: 1_700_000_000_000, age: "0", requestStartedAt: nil)
+                secondFinished.signal()
+                return result?.outcome
             }
             var collected: [ClockSampleRecordOutcome?] = []
             for await outcome in group {
@@ -557,10 +619,13 @@ final class ServerClockSampleTests: OBATestCase {
             return collected
         }
 
-        #expect(outcomes.count == 32)
+        #expect(outcomes.count == 2)
         #expect(outcomes.allSatisfy { $0 == .recorded(step: nil) })
+        #expect(reads.get() == 2)
         #expect(tracker.rejectedOutOfOrderCount == 0)
         #expect(tracker.lastOutcome == .recorded(step: nil))
+        let lastMonotonic = tracker.lastAcceptedSample?.monotonicTimestamp ?? 0
+        #expect(abs(lastMonotonic - 100.02) < 0.001)
     }
 
     // MARK: - Helpers
@@ -610,6 +675,16 @@ private nonisolated final class DeterministicClockFixture: Sendable {
                 wallTime: current.wallTime.addingTimeInterval(wallBy),
                 monotonicTime: current.monotonicTime + monotonicBy
             )
+        }
+    }
+
+    func advanceAndRead(wallBy: TimeInterval, monotonicBy: TimeInterval) -> ServerClockReading {
+        state.withLock { current in
+            current = ServerClockReading(
+                wallTime: current.wallTime.addingTimeInterval(wallBy),
+                monotonicTime: current.monotonicTime + monotonicBy
+            )
+            return current
         }
     }
 }
