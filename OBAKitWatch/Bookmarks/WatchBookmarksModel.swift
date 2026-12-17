@@ -135,7 +135,8 @@ public final class WatchBookmarksModel {
         }
 
         guard let apiService = host.apiService,
-              let bookmarks = host.bookmarkStore.bookmarks(for: host.currentRegion, apiService: apiService) else {
+              let region = host.currentRegion,
+              let bookmarks = host.bookmarkStore.bookmarks(for: region, apiService: apiService) else {
             offlineTracker.reset()
             self.phase = .noRegion
             recordRefreshOutcome(succeeded: false)
@@ -148,6 +149,8 @@ public final class WatchBookmarksModel {
             recordRefreshOutcome(succeeded: true)
             return
         }
+
+        offlineTracker.setRegion(region.regionIdentifier)
 
         if case .loaded = self.phase {
             // Keep existing sections visible during refresh to avoid a spinner flash.

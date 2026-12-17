@@ -200,6 +200,9 @@ public struct WatchBookmarkOfflineStateTracker: Equatable, Sendable {
     private var lastGoodAt: Date?
     private var consecutiveTotalOfflineFailures = 0
 
+    /// The region the last good departures came from.
+    private var regionIdentifier: RegionIdentifier?
+
     /// Number of consecutive all-offline batches during which still-upcoming last-good
     /// departures are retained under a stale banner before transitioning to the explicit
     /// `.offline` screen. A default of 1 bridges single transient drops while ensuring a
@@ -210,10 +213,21 @@ public struct WatchBookmarkOfflineStateTracker: Equatable, Sendable {
         self.maxRetainedOfflineFailures = maxRetainedOfflineFailures
     }
 
+    /// Forgets the last good departures and the region they came from.
     public mutating func reset() {
         lastGoodDepartures.removeAll()
         lastGoodAt = nil
         consecutiveTotalOfflineFailures = 0
+        regionIdentifier = nil
+    }
+
+    /// Call before evaluating a batch for `regionIdentifier`. Resets the tracker
+    /// when its data came from another region, so an offline batch never shows
+    /// the old region's last live time.
+    public mutating func setRegion(_ regionIdentifier: RegionIdentifier) {
+        guard regionIdentifier != self.regionIdentifier else { return }
+        reset()
+        self.regionIdentifier = regionIdentifier
     }
 
     public mutating func evaluate(
