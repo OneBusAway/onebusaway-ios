@@ -126,7 +126,8 @@ module WhitelabelValidator
       return
     end
 
-    list = payload.dig("data", "list")
+    data = payload["data"]
+    list = data.is_a?(Hash) ? data["list"] : nil
     unless list.is_a?(Array) && !list.empty?
       errors << "#{app_name}: #{path} must contain a non-empty 'data.list' array"
       return
@@ -612,6 +613,13 @@ module WhitelabelValidator
       File.write(File.join(app_dir, "Resources", "regions.json"), JSON.generate(regions))
       err = validate_app_dir(app_dir)
       check.call("planted missing region 'experimental' field caught", err.any? { |e| e.include?("experimental") }, err.join("; "))
+
+      app_dir = build_valid_fixture(File.join(tmp, "non_object_region_data"))
+      regions = JSON.parse(File.read(File.join(app_dir, "Resources", "regions.json")))
+      regions["data"] = []
+      File.write(File.join(app_dir, "Resources", "regions.json"), JSON.generate(regions))
+      err = validate_app_dir(app_dir)
+      check.call("planted non-object regions.json 'data' caught", err.any? { |e| e.include?("data.list") }, err.join("; "))
 
       # 7. Missing WatchApp BundledRegionsFileName caught
       app_dir = build_valid_fixture(File.join(tmp, "bad_watch_regions"), include_watch: true)
