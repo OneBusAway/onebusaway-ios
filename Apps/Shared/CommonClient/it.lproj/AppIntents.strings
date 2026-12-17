@@ -66,3 +66,9 @@
 
 /* App Intents: parameter title for the Live Activity identifier. */
 "live_activity_intent.activity_id_parameter_title" = "ID attività";
+
+/* App Intents: title of the Control Center toggle action that starts or stops trip tracking. */
+"track_trip_control_intent.title" = "Attiva/disattiva monitoraggio corsa";
+
+/* App Intents: label of the boolean tracking parameter on Toggle Trip Tracking. */
+"track_trip_control_intent.value_parameter_title" = "Monitoraggio";

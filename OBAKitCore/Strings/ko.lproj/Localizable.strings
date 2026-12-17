@@ -806,6 +806,18 @@
 /* VoiceOver accessibility label for the End button on a Live Activity card. */
 "live_activity.a11y_end" = "실시간 현황 종료";
 
+/* Title of the Track Trip Control Center toggle when no trip bookmarks are saved. */
+"widget.control.track_trip.empty_title" = "운행 추적";
+
+/* On-state value label for the Track Trip Control Center toggle while a Live Activity is running. */
+"widget.control.track_trip.tracking_value" = "추적 중";
+
+/* Off-state value label for the Track Trip Control Center toggle when no Live Activity is running. */
+"widget.control.track_trip.idle_value" = "끔";
+
+/* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
+"widget.control.track_trip.no_bookmarks_error" = "실시간 현황 추적을 시작하려면 앱에서 노선 즐겨찾기를 추가하세요.";
+
 /* Display name for the watchOS Next Departure complication. */
 "watch_complication.display_name" = "다음 출발";
 

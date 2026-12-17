@@ -10,6 +10,7 @@
 import AppIntents
 import Foundation
 import OBAKitCore
+import WidgetKit
 
 /// Shared control handler configured from the executing bundle (`App.app` when
 /// the system invokes a `LiveActivityIntent` in the app process, or `OBAWidget.appex`).
@@ -94,6 +95,7 @@ struct EndLiveActivityIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult {
         await LiveActivityIntentController.makeHandler().end(activityID: activityID)
+        ControlCenter.shared.reloadControls(ofKind: WidgetKinds.trackTripControl)
         return .result()
     }
 }

@@ -224,6 +224,7 @@ extension RESTAPIService {
         nullBodyError: APIError,
         cachePolicy: URLRequest.CachePolicy
     ) async throws -> RESTAPIResponse<StopArrivals> {
+        let requestStartedAt = captureServerClockReading()
         let stopData: Data
         let httpResponse: HTTPURLResponse
         do {
@@ -280,7 +281,7 @@ extension RESTAPIService {
 
         let synthesized = try JSONSerialization.data(withJSONObject: root)
         let decoded = try decoder.decode(RESTAPIResponse<StopArrivals>.self, from: synthesized)
-        return stampServerClock(on: decoded, from: httpResponse)
+        return stampServerClock(on: decoded, from: httpResponse, requestStartedAt: requestStartedAt)
     }
 
     /// The arrival a deep link (an alarm, a shared trip) names.
@@ -490,9 +491,10 @@ extension RESTAPIService {
     nonisolated func getData<T: Decodable & Sendable>(
         for url: URL,
         decodeAs decodeType: T.Type,
-        timeoutPolicy: RequestTimeoutPolicy = .interactive
+        timeoutPolicy: RequestTimeoutPolicy = .interactive,
+        allowsRetries: Bool = true
     ) async throws -> T {
-        return try await getData(for: url, decodeAs: decodeType, using: self.decoder, timeoutPolicy: timeoutPolicy)
+        return try await getData(for: url, decodeAs: decodeType, using: self.decoder, timeoutPolicy: timeoutPolicy, allowsRetries: allowsRetries)
     }
 
     nonisolated func getData<T: Decodable & Sendable>(
