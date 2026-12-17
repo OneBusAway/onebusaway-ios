@@ -208,7 +208,9 @@ public struct MapItemView: View {
     /// Text and icon colour of the buttons beside Plan Trip. `brand` is 2.5:1 on their
     /// background in light mode. Not `brandAccent` either: its dark shade is 3.7:1
     /// as text there. The app's accent colour is 4.5:1 or better in both modes.
-    private static let secondaryActionTint = Color(uiColor: .accentColor)
+    /// Not `UIColor.accentColor`, which traps in a host app with no `AccentColor`
+    /// asset (OBAKit is a published package): fall back to `brandAccent` there.
+    private static let secondaryActionTint = Color(uiColor: UIColor(named: "AccentColor") ?? ThemeColors.shared.brandAccent)
 
     /// The action buttons row containing Plan Trip, Call, Website, and Nearby Stops buttons.
     private var actionButtonsRow: some View {

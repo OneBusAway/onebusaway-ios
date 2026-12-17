@@ -272,6 +272,20 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         #expect(!controller.floatingPanel.view.accessibilityElementsHidden)
     }
 
+    /// Route stops opens over search results without collapsing them, so the top of
+    /// the list stays drawn above it and must stay reachable.
+    @Test func `A semi-modal panel over an expanded search panel leaves it to VoiceOver until it collapses`() throws {
+        let (controller, window) = makeHostedMapController()
+        defer { window.isHidden = true }
+
+        controller.floatingPanel.move(to: .full, animated: false)
+        controller.showSemiModalPanel(childController: UIViewController())
+        #expect(!controller.floatingPanel.view.accessibilityElementsHidden)
+
+        controller.floatingPanel.move(to: .tip, animated: false)
+        #expect(controller.floatingPanel.view.accessibilityElementsHidden)
+    }
+
     @Test func `The trip planner hides the search panel from VoiceOver until dismissed`() async throws {
         let region = try await ensureCurrentRegionLoaded()
         try #require(region.supportsOTP)
