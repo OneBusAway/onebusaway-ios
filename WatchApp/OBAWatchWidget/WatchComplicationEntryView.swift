@@ -16,6 +16,8 @@ struct WatchComplicationEntryView: View {
     let formatters: Formatters
 
     @Environment(\.widgetFamily) private var widgetFamily
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+    @Environment(\.locale) private var locale
 
     var body: some View {
         switch widgetFamily {
@@ -38,7 +40,7 @@ struct WatchComplicationEntryView: View {
         item.routeShortName ?? item.displayTitle ?? Strings.bookmark
     }
 
-    private var countdownText: String {
+    private var staticCountdownText: String {
         if let minutes = item.minutesUntilDeparture() {
             return minutes == 0
                 ? formatters.shortFormattedTime(untilMinutes: 0, temporalState: .present)
@@ -48,6 +50,30 @@ struct WatchComplicationEntryView: View {
             return formatters.timeFormatter.string(from: departureDate)
         }
         return "--"
+    }
+
+    @ViewBuilder
+    private func countdownView(font: Font) -> some View {
+        if let departureDate = item.nextDepartureDate, departureDate > entry.date {
+            TickingCountdownText(
+                departure: departureDate,
+                font: font,
+                color: .primary
+            )
+        } else {
+            Text(verbatim: staticCountdownText)
+                .font(font.monospacedDigit())
+        }
+    }
+
+    private var inlineCountdownText: Text {
+        if let departureDate = item.nextDepartureDate, departureDate > entry.date {
+            if isLuminanceReduced {
+                return Text(verbatim: TickingCountdownText.snapshot(departure: departureDate, now: entry.date, locale: locale))
+            }
+            return Text(.dateRange(endingAt: departureDate), format: TickingCountdownText.visibleFormat(locale: locale))
+        }
+        return Text(verbatim: staticCountdownText)
     }
 
     private var rectangularView: some View {
@@ -63,8 +89,7 @@ struct WatchComplicationEntryView: View {
 
                     Spacer(minLength: 2)
 
-                    Text(verbatim: countdownText)
-                        .font(.headline.monospacedDigit())
+                    countdownView(font: .headline)
                         .lineLimit(1)
                         .widgetAccentable()
                 }
@@ -102,8 +127,7 @@ struct WatchComplicationEntryView: View {
                     .minimumScaleFactor(0.6)
                     .widgetAccentable()
 
-                Text(verbatim: countdownText)
-                    .font(.caption.monospacedDigit().weight(.semibold))
+                countdownView(font: .caption.weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             } else {
@@ -118,7 +142,15 @@ struct WatchComplicationEntryView: View {
         Label {
             if let departureDate = item.nextDepartureDate {
                 let clockText = formatters.timeFormatter.string(from: departureDate)
-                Text(verbatim: "\(routeLabel) · \(countdownText) (\(clockText))")
+                let combined = Text(verbatim: "\(routeLabel) · ") + inlineCountdownText + Text(verbatim: " (\(clockText))")
+                if departureDate > entry.date {
+                    combined.accessibilityLabel(
+                        Text(verbatim: "\(routeLabel), ")
+                            + TickingCountdownText.spokenText(departure: departureDate, isLuminanceReduced: isLuminanceReduced, locale: locale)
+                    )
+                } else {
+                    combined
+                }
             } else if item.bookmark != nil {
                 Text(verbatim: routeLabel)
             } else {
@@ -130,12 +162,19 @@ struct WatchComplicationEntryView: View {
     }
 
     private var cornerView: some View {
-        Text(verbatim: item.bookmark != nil ? countdownText : "--")
-            .font(.headline.monospacedDigit())
-            .widgetCurvesContent()
-            .widgetAccentable()
-            .widgetLabel {
-                Text(verbatim: item.bookmark != nil ? routeLabel : Strings.emptyBookmarkTitle)
+        Group {
+            if item.bookmark != nil {
+                inlineCountdownText
+                    .font(.headline.monospacedDigit())
+            } else {
+                Text(verbatim: "--")
+                    .font(.headline.monospacedDigit())
             }
+        }
+        .widgetCurvesContent()
+        .widgetAccentable()
+        .widgetLabel {
+            Text(verbatim: item.bookmark != nil ? routeLabel : Strings.emptyBookmarkTitle)
+        }
     }
 }

@@ -805,3 +805,12 @@
 
 /* VoiceOver accessibility label for the End button on a Live Activity card. */
 "live_activity.a11y_end" = "Termina attività in tempo reale";
+
+/* Display name for the watchOS Next Departure complication. */
+"watch_complication.display_name" = "Prossima partenza";
+
+/* Description for the watchOS Next Departure complication in the complication gallery. */
+"watch_complication.description" = "Mostra la prossima partenza per il tuo segnalibro preferito principale.";
+
+/* Placeholder stop name shown in watchOS complication gallery previews. */
+"watch_complication.placeholder.stop_name" = "Prossima fermata";

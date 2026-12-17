@@ -68,17 +68,21 @@ public final class WatchBookmarkStore {
         return bookmarks.filter { Int($0.regionIdentifier) == currentRegion.regionIdentifier }
     }
 
-    public convenience init(userDefaults: UserDefaults) {
-        self.init(userDefaults: userDefaults, quarantineLogger: nil)
+    public convenience init(userDefaults: UserDefaults, quarantineCorrupted: Bool = true) {
+        self.init(userDefaults: userDefaults, quarantineCorrupted: quarantineCorrupted, quarantineLogger: nil)
     }
 
-    init(userDefaults: UserDefaults, quarantineLogger: ((String) -> Void)?) {
+    init(userDefaults: UserDefaults, quarantineCorrupted: Bool = true, quarantineLogger: ((String) -> Void)?) {
         self.userDefaults = userDefaults
         if let data = userDefaults.data(forKey: Self.payloadKey) {
             do {
                 self.payload = try WatchSyncPayload.decode(fromBinaryPlist: data)
             } catch {
-                quarantineCorruptedPayload(data, error: error, quarantineLogger: quarantineLogger)
+                if quarantineCorrupted {
+                    quarantineCorruptedPayload(data, error: error, quarantineLogger: quarantineLogger)
+                } else {
+                    self.payload = nil
+                }
             }
         }
     }

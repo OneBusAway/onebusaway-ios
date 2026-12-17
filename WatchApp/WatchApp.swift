@@ -9,13 +9,16 @@
 
 import SwiftUI
 import OBAKitWatch
+import WidgetKit
 
 /// The thin, white-label shell. Everything with a branch in it lives in
 /// OBAKitWatch (views, host) or OBAKitCore (logic); an app opts in through its
 /// `Apps/<App>/watch.yml`.
 @main
 struct WatchApp: App {
-    @State private var host = WatchAppHost.fromMainBundle()
+    @State private var host = WatchAppHost.fromMainBundle {
+        WidgetCenter.shared.reloadAllTimelines()
+    }
 
     var body: some Scene {
         WindowGroup {

@@ -219,4 +219,66 @@ final class WatchComplicationDataProviderTests: OBATestCase {
         #expect(snapshot.entries.count == 1)
         #expect(snapshot.reloadDate == fixedNow.addingTimeInterval(60 * 60))
     }
+
+    @Test func `Retired region is rejected by complication provider without querying network`() async throws {
+        let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
+        let region = Fixtures.pugetSoundRegion
+        let store = WatchBookmarkStore(userDefaults: userDefaults)
+        let favorite = makeBookmark(
+            name: "75 Favorite",
+            stopID: "1_75414",
+            regionIdentifier: Int32(region.regionIdentifier),
+            isFavorite: true
+        )
+        #expect(try store.update(payload: WatchSyncPayload(
+            bookmarks: [favorite],
+            groups: [],
+            region: region
+        )))
+
+        RegionsService.recordDroppedRegionIdentifier(region.regionIdentifier, userDefaults: userDefaults)
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.cannotFindHost)) { request in
+            Issue.record("Unexpected request for retired region: \(request.url?.absoluteString ?? "")")
+            return true
+        })
+
+        let provider = WatchComplicationDataProvider(
+            userDefaults: userDefaults,
+            bundledRegionsFilePath: nil,
+            restServerAPIKey: "TEST",
+            appVersion: "26.5.0",
+            dataLoader: dataLoader,
+            savedArrivals: nil,
+            now: { fixedNow }
+        )
+
+        #expect(provider.localSnapshot().region == nil)
+        let snapshot = await provider.loadTimeline()
+        #expect(snapshot.region == nil)
+        #expect(snapshot.bookmark == nil)
+    }
+
+    @Test func `Complication provider reads corrupt payload without quarantining WatchApp data`() {
+        let rawCorrupted = Data([0xDE, 0xAD, 0xBE, 0xEF])
+        userDefaults.set(rawCorrupted, forKey: WatchBookmarkStore.payloadKey)
+
+        let provider = WatchComplicationDataProvider(
+            userDefaults: userDefaults,
+            bundledRegionsFilePath: nil,
+            restServerAPIKey: "TEST",
+            appVersion: "26.5.0",
+            dataLoader: MockDataLoader(testName: name),
+            savedArrivals: nil
+        )
+
+        let local = provider.localSnapshot()
+        #expect(local.bookmark == nil)
+        #expect(userDefaults.data(forKey: WatchBookmarkStore.payloadKey) == rawCorrupted)
+        #expect(userDefaults.data(forKey: WatchBookmarkStore.quarantinedPayloadKey) == nil)
+        #expect(WatchComplicationDataProvider.WatchComplicationStrings.displayName == "Next Departure")
+        #expect(!WatchComplicationDataProvider.WatchComplicationStrings.description.isEmpty)
+        #expect(WatchComplicationDataProvider.WatchComplicationStrings.placeholderStopName == "Next Stop")
+    }
 }

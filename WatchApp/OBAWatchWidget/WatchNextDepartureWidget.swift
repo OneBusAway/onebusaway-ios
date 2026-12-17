@@ -29,16 +29,16 @@ struct WatchNextDepartureTimelineProvider: TimelineProvider {
                 regionName: nil,
                 bookmark: WatchBookmark(
                     id: UUID(),
-                    name: "Next Stop",
+                    name: WatchComplicationDataProvider.WatchComplicationStrings.placeholderStopName,
                     regionIdentifier: 1,
                     stopID: "placeholder",
-                    stopName: "Transit Center",
+                    stopName: WatchComplicationDataProvider.WatchComplicationStrings.placeholderStopName,
                     latitude: 0,
                     longitude: 0,
                     isFavorite: true,
                     routeID: "route",
                     routeShortName: "44",
-                    tripHeadsign: "Downtown"
+                    tripHeadsign: nil
                 ),
                 departure: nil
             )
@@ -99,8 +99,8 @@ struct WatchNextDepartureWidget: Widget {
             WatchComplicationEntryView(entry: entry, formatters: formatters)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
-        .configurationDisplayName(Text("Next Departure"))
-        .description(Text("Shows the next departure for your top favorite bookmark."))
+        .configurationDisplayName(WatchComplicationDataProvider.WatchComplicationStrings.displayName)
+        .description(WatchComplicationDataProvider.WatchComplicationStrings.description)
         .supportedFamilies([
             .accessoryRectangular,
             .accessoryCircular,

@@ -814,3 +814,12 @@
 
 /* VoiceOver accessibility label for the End button on a Live Activity card. */
 "live_activity.a11y_end" = "End Live Activity";
+
+/* Display name for the watchOS Next Departure complication. */
+"watch_complication.display_name" = "Next Departure";
+
+/* Description for the watchOS Next Departure complication in the complication gallery. */
+"watch_complication.description" = "Shows the next departure for your top favorite bookmark.";
+
+/* Placeholder stop name shown in watchOS complication gallery previews. */
+"watch_complication.placeholder.stop_name" = "Next Stop";

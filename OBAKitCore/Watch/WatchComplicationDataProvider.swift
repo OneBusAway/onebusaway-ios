@@ -111,6 +111,33 @@ public struct WatchComplicationSnapshot: Equatable, Sendable {
 /// never run launch side effects, region fetches, or SQLite migrations.
 @MainActor
 public final class WatchComplicationDataProvider {
+    /// Localized strings for watchOS complication metadata and placeholders.
+    public enum WatchComplicationStrings {
+        public static var displayName: String {
+            OBALoc(
+                "watch_complication.display_name",
+                value: "Next Departure",
+                comment: "Display name for the watchOS Next Departure complication."
+            )
+        }
+
+        public static var description: String {
+            OBALoc(
+                "watch_complication.description",
+                value: "Shows the next departure for your top favorite bookmark.",
+                comment: "Description for the watchOS Next Departure complication in the complication gallery."
+            )
+        }
+
+        public static var placeholderStopName: String {
+            OBALoc(
+                "watch_complication.placeholder.stop_name",
+                value: "Next Stop",
+                comment: "Placeholder stop name shown in watchOS complication gallery previews."
+            )
+        }
+    }
+
     private let userDefaults: UserDefaults
     private let bundledRegionsFilePath: String?
     private let restServerAPIKey: String?
@@ -186,7 +213,7 @@ public final class WatchComplicationDataProvider {
     /// Resolves the active region and top-favorite bookmark without making a network request.
     public func localSnapshot() -> WatchComplicationSnapshot {
         let currentDate = now()
-        let bookmarkStore = WatchBookmarkStore(userDefaults: userDefaults)
+        let bookmarkStore = WatchBookmarkStore(userDefaults: userDefaults, quarantineCorrupted: false)
         guard let region = resolvedRegion(bookmarkStore: bookmarkStore) else {
             return .empty(at: currentDate)
         }
@@ -216,7 +243,7 @@ public final class WatchComplicationDataProvider {
     /// `WidgetTimelinePlanner` timeline spanning upcoming departure boundaries.
     public func loadTimeline() async -> WatchComplicationSnapshot {
         let currentDate = now()
-        let bookmarkStore = WatchBookmarkStore(userDefaults: userDefaults)
+        let bookmarkStore = WatchBookmarkStore(userDefaults: userDefaults, quarantineCorrupted: false)
         guard let region = resolvedRegion(bookmarkStore: bookmarkStore) else {
             return .empty(at: currentDate)
         }
@@ -278,7 +305,15 @@ public final class WatchComplicationDataProvider {
 
     private func resolvedRegion(bookmarkStore: WatchBookmarkStore) -> Region? {
         let regionStore = ResolvedRegionStore(userDefaults: userDefaults)
-        return regionStore.region(bundledRegionsFilePath: bundledRegionsFilePath) ?? bookmarkStore.syncedRegion
+        if let resolved = regionStore.region(bundledRegionsFilePath: bundledRegionsFilePath),
+           !RegionsService.isDroppedRegionIdentifier(resolved.regionIdentifier, userDefaults: userDefaults) {
+            return resolved
+        }
+        if let synced = bookmarkStore.syncedRegion,
+           !RegionsService.isDroppedRegionIdentifier(synced.regionIdentifier, userDefaults: userDefaults) {
+            return synced
+        }
+        return nil
     }
 
     private func buildSnapshot(

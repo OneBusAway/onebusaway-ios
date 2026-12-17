@@ -805,3 +805,12 @@
 
 /* VoiceOver accessibility label for the End button on a Live Activity card. */
 "live_activity.a11y_end" = "실시간 현황 종료";
+
+/* Display name for the watchOS Next Departure complication. */
+"watch_complication.display_name" = "다음 출발";
+
+/* Description for the watchOS Next Departure complication in the complication gallery. */
+"watch_complication.description" = "첫 번째 즐겨찾기의 다음 출발 시간을 표시합니다.";
+
+/* Placeholder stop name shown in watchOS complication gallery previews. */
+"watch_complication.placeholder.stop_name" = "다음 정류장";
