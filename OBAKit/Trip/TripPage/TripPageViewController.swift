@@ -872,7 +872,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     // MARK: - AlarmBuilderDelegate
 
     func alarmBuilderStartedRequest(_ alarmBuilder: AlarmBuilder) {
-        ProgressHUD.showLoading()
+        ProgressHUD.show()
     }
 
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, alarmCreated alarm: Alarm) {

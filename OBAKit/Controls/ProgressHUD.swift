@@ -9,6 +9,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 // THE SOFTWARE.
 
+import OBAKitCore
 import UIKit
 
 // swiftlint:disable comment_spacing control_statement cyclomatic_complexity no_space_in_method_call unused_closure_parameter notification_center_detachment file_length opening_brace switch_case_alignment for_where
@@ -155,6 +156,9 @@ public extension ProgressHUD {
 		DispatchQueue.main.async {
 			shared.setup(status: status, hide: false, interaction: interaction)
 		}
+		// OBA: the HUD never takes VoiceOver focus, so without this a VoiceOver
+		// user taps, hears nothing, and can't tell the tap landed.
+		AccessibilityAnnouncement.post(status ?? Strings.loading)
 	}
 
 	// MARK: -

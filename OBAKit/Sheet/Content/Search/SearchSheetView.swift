@@ -114,7 +114,7 @@ struct SearchSheetView: View {
         // request, and it's already what `SearchManager` shows on the UIKit path.
         .onChange(of: viewModel.isSearching) { _, isSearching in
             if isSearching {
-                ProgressHUD.showLoading()
+                ProgressHUD.show()
             } else {
                 ProgressHUD.dismiss()
             }

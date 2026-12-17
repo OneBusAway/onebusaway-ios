@@ -360,9 +360,17 @@ final class LocalizationTests {
 
     /// Every locale must carry all the plural keys, with the CLDR-mandatory `other` category.
     /// A dropped entry degrades silently to the `.strings` fallback ("1 stops").
-    @Test(arguments: [("OBAKit", Self.pluralKeys), ("OBAKitCore", Self.corePluralKeys)])
-    func `Every locale stringsdict is well formed`(module: String, pluralKeys: Set<String>) {
-        let bundle = module == "OBAKit" ? Bundle.obaKit : Bundle.obaKitCore
+    enum StringsModule: String, CaseIterable, Sendable {
+        case obaKit = "OBAKit", obaKitCore = "OBAKitCore"
+
+        var bundle: Bundle { self == .obaKit ? .obaKit : .obaKitCore }
+        var pluralKeys: Set<String> { self == .obaKit ? LocalizationTests.pluralKeys : LocalizationTests.corePluralKeys }
+    }
+
+    @Test(arguments: StringsModule.allCases)
+    func `Every locale stringsdict is well formed`(module: StringsModule) {
+        let bundle = module.bundle
+        let pluralKeys = module.pluralKeys
 
         for localization in bundle.localizations where localization != "Base" {
             guard let url = bundle.url(forResource: "Localizable", withExtension: "stringsdict",
@@ -374,7 +382,7 @@ final class LocalizationTests {
             }
 
             let missing = pluralKeys.subtracting(dict.keys)
-            #expect(missing.isEmpty, "\(module) \(localization)/stringsdict is missing \(missing.sorted())")
+            #expect(missing.isEmpty, "\(module.rawValue) \(localization)/stringsdict is missing \(missing.sorted())")
 
             for key in pluralKeys {
                 guard let entry = dict[key] as? [String: Any],

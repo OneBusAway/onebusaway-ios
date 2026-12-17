@@ -128,16 +128,22 @@ final class MapSheetModelTests: OBATestCase {
 
     // MARK: - Trip Suggestions
 
-    /// Suggestions need precise location. Turned on with approximate location, the
-    /// switch used to read On and never suggest anything.
-    @Test func `Turning on trip suggestions with approximate location asks for precise location`() throws {
+    /// A model that offers the Trip Suggestions switch, and the app's location manager.
+    private func makeTripSuggestionModel() throws -> (MapSheetModel, MockAuthorizedLocationManager) {
         let locationManager = try #require(application.locationService.locationManager as? MockAuthorizedLocationManager)
-        locationManager.overrideAccuracyAuthorization = .reducedAccuracy
         let model = MapSheetModel(
             mapRegionManager: application.mapRegionManager,
             mapViewModel: MapViewModel(application: application),
             tripSuggestionDefaults: userDefaults
         ) { _ in }
+        return (model, locationManager)
+    }
+
+    /// Suggestions need precise location. Turned on with approximate location, the
+    /// switch used to read On and never suggest anything.
+    @Test func `Turning on trip suggestions with approximate location asks for precise location`() throws {
+        let (model, locationManager) = try makeTripSuggestionModel()
+        locationManager.overrideAccuracyAuthorization = .reducedAccuracy
 
         model.setTripSuggestionsEnabled(false)
         #expect(locationManager.fullAccuracyPurposeKeys.isEmpty)
@@ -147,12 +153,7 @@ final class MapSheetModelTests: OBATestCase {
     }
 
     @Test func `Turning on trip suggestions with precise location asks nothing`() throws {
-        let locationManager = try #require(application.locationService.locationManager as? MockAuthorizedLocationManager)
-        let model = MapSheetModel(
-            mapRegionManager: application.mapRegionManager,
-            mapViewModel: MapViewModel(application: application),
-            tripSuggestionDefaults: userDefaults
-        ) { _ in }
+        let (model, locationManager) = try makeTripSuggestionModel()
 
         model.setTripSuggestionsEnabled(true)
         #expect(locationManager.fullAccuracyPurposeKeys.isEmpty)

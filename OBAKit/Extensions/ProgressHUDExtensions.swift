@@ -17,14 +17,6 @@ extension ProgressHUD {
     /// early by the prior call's timer. MainActor-isolated via `ProgressHUD`.
     private static var pendingDismiss: DispatchWorkItem?
 
-    /// Shows the bare spinner and tells VoiceOver that something is loading.
-    /// The HUD never takes focus, so `show()` alone is silent to VoiceOver: the
-    /// rider taps, hears nothing, and can't tell the tap landed.
-    class func showLoading() {
-        show()
-        AccessibilityAnnouncement.post(Strings.loading)
-    }
-
     /// Displays the 'success' indicator with an optional message, and then dismisses the HUD `dismissAfter` seconds later.
     /// - Parameter message: Optional message to show the user. Defaults to `nil`.
     /// - Parameter dismissAfter: How many seconds until the HUD should be dismissed. Defaults to `3.0`.

@@ -172,7 +172,7 @@ public class RecentStopsViewController: UIViewController, AppContext {
         alarmNavigationGeneration &+= 1
         let generation = alarmNavigationGeneration
 
-        ProgressHUD.showLoading()
+        ProgressHUD.show()
 
         defer {
             if self.alarmNavigationGeneration == generation {

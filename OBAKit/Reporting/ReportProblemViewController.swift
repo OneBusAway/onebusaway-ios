@@ -69,7 +69,7 @@ class ReportProblemViewController: TaskController<StopArrivals>,
             throw UnstructuredError("")
         }
 
-        ProgressHUD.showLoading()
+        ProgressHUD.show()
         defer {
             Task { @MainActor in
                 ProgressHUD.dismiss()

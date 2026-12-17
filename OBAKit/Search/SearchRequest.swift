@@ -120,7 +120,7 @@ public class SearchManager: NSObject {
         let generation = searchGeneration
 
         if request.searchType == .vehicleID {
-            ProgressHUD.showLoading()
+            ProgressHUD.show()
         }
         defer {
             if request.searchType == .vehicleID {
