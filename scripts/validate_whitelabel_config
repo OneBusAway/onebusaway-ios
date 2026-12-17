@@ -8,7 +8,7 @@
 #   2. App Group entitlements consistency across project.yml, watch.yml, *.entitlements (when present), and OBAKitConfig
 #   3. Required OBAKitConfig keys and URLs
 #   4. Valid PrivacyInfo.xcprivacy plist structure and required privacy keys
-#   5. Valid bundled regions.json schema and region bounds
+#   5. Valid bundled regions.json schema and region bounds (each app's, and the shared OBAWidget/Resources copy)
 #
 # Usage:
 #   scripts/validate_whitelabel_config [--apps-dir PATH]
@@ -126,7 +126,8 @@ module WhitelabelValidator
       return
     end
 
-    list = payload.dig("data", "list")
+    data = payload["data"]
+    list = data.is_a?(Hash) ? data["list"] : nil
     unless list.is_a?(Array) && !list.empty?
       errors << "#{app_name}: #{path} must contain a non-empty 'data.list' array"
       return
@@ -267,9 +268,16 @@ module WhitelabelValidator
     regions_file = target_config&.dig("BundledRegionsFileName")
     return unless non_empty_string?(regions_file)
 
-    resources_candidate = File.join(app_dir, "Resources", regions_file)
-    direct_candidate = File.join(app_dir, regions_file)
-    regions_path = File.file?(resources_candidate) ? resources_candidate : direct_candidate
+    regions_path =
+      if target_name == "OBAWidget"
+        # Every app's widget is built from the shared OBAWidget/ directory
+        # (OBAWidget/project.yml), so it bundles that copy, not the app's.
+        File.join(File.expand_path("../..", app_dir), "OBAWidget", "Resources", regions_file)
+      else
+        resources_candidate = File.join(app_dir, "Resources", regions_file)
+        direct_candidate = File.join(app_dir, regions_file)
+        File.file?(resources_candidate) ? resources_candidate : direct_candidate
+      end
     return if validated_paths[regions_path]
 
     validated_paths[regions_path] = true
@@ -436,7 +444,7 @@ module WhitelabelValidator
       </plist>
     PLIST
 
-    File.write(File.join(app_dir, "Resources", "regions.json"), JSON.generate(
+    regions_json = JSON.generate(
       code: 200,
       text: "OK",
       version: 3,
@@ -459,7 +467,11 @@ module WhitelabelValidator
           }
         ]
       }
-    ))
+    )
+    File.write(File.join(app_dir, "Resources", "regions.json"), regions_json)
+    widget_resources_dir = File.join(root_dir, "OBAWidget", "Resources")
+    FileUtils.mkdir_p(widget_resources_dir)
+    File.write(File.join(widget_resources_dir, "regions.json"), regions_json)
 
     if include_watch
       File.write(File.join(app_dir, "watch.yml"), <<~YAML)
@@ -602,6 +614,13 @@ module WhitelabelValidator
       err = validate_app_dir(app_dir)
       check.call("planted missing region 'experimental' field caught", err.any? { |e| e.include?("experimental") }, err.join("; "))
 
+      app_dir = build_valid_fixture(File.join(tmp, "non_object_region_data"))
+      regions = JSON.parse(File.read(File.join(app_dir, "Resources", "regions.json")))
+      regions["data"] = []
+      File.write(File.join(app_dir, "Resources", "regions.json"), JSON.generate(regions))
+      err = validate_app_dir(app_dir)
+      check.call("planted non-object regions.json 'data' caught", err.any? { |e| e.include?("data.list") }, err.join("; "))
+
       # 7. Missing WatchApp BundledRegionsFileName caught
       app_dir = build_valid_fixture(File.join(tmp, "bad_watch_regions"), include_watch: true)
       watch_yml = File.read(File.join(app_dir, "watch.yml")).sub(
@@ -612,7 +631,26 @@ module WhitelabelValidator
       err = validate_app_dir(app_dir)
       check.call("planted missing WatchApp BundledRegionsFileName caught", err.any? { |e| e.include?("missing-watch-regions.json") }, err.join("; "))
 
-      # 8. Missing required OBAKitConfig key caught
+      # 8. Broken OBAWidget regions.json caught when the app's own file is fine
+      app_dir = build_valid_fixture(File.join(tmp, "bad_widget_regions"))
+      File.write(File.join(tmp, "bad_widget_regions", "OBAWidget", "Resources", "regions.json"), "{ not valid json")
+      err = validate_app_dir(app_dir)
+      check.call(
+        "planted invalid OBAWidget regions.json caught",
+        err.any? { |e| e.include?("(OBAWidget)") && e.include?("Invalid JSON") },
+        err.join("; ")
+      )
+
+      app_dir = build_valid_fixture(File.join(tmp, "missing_widget_regions"))
+      File.delete(File.join(tmp, "missing_widget_regions", "OBAWidget", "Resources", "regions.json"))
+      err = validate_app_dir(app_dir)
+      check.call(
+        "planted missing OBAWidget regions.json caught",
+        err.any? { |e| e.include?("(OBAWidget)") && e.include?("Missing bundled regions file") },
+        err.join("; ")
+      )
+
+      # 9. Missing required OBAKitConfig key caught
       app_dir = build_valid_fixture(File.join(tmp, "bad_config"))
       yml = File.read(File.join(app_dir, "project.yml")).sub(/^\s*PrivacyPolicyURL:.*\n/, "")
       File.write(File.join(app_dir, "project.yml"), yml)

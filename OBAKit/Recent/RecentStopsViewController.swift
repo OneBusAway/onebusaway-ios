@@ -18,6 +18,8 @@ public class RecentStopsViewController: UIViewController, AppContext {
     let viewModel: RecentStopsViewModel
     private(set) var hostingController: UIHostingController<RecentStopsListView>?
     private var cancellables = Set<AnyCancellable>()
+    private(set) var alarmNavigationTask: Task<Void, Never>?
+    private var alarmNavigationGeneration: UInt64 = 0
 
     // MARK: - Init
 
@@ -78,6 +80,25 @@ public class RecentStopsViewController: UIViewController, AppContext {
         navigationItem.rightBarButtonItem?.isEnabled = !viewModel.recentStops.isEmpty
     }
 
+    isolated deinit {
+        alarmNavigationTask?.cancel()
+    }
+
+    public override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        cancelAlarmNavigation()
+    }
+
+    func cancelAlarmNavigation() {
+        alarmNavigationGeneration &+= 1
+        let hadTask = alarmNavigationTask != nil
+        alarmNavigationTask?.cancel()
+        alarmNavigationTask = nil
+        if hadTask {
+            ProgressHUD.dismiss()
+        }
+    }
+
     public override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
 
@@ -127,33 +148,55 @@ public class RecentStopsViewController: UIViewController, AppContext {
     }
 
     func onSelectAlarm(_ viewModel: AlarmViewModel) {
-        Task(priority: .userInitiated) {
-            await self.showDeepLink(deepLink: viewModel.deepLink)
+        cancelAlarmNavigation()
+        alarmNavigationTask = Task(priority: .userInitiated) { [weak self] in
+            await self?.showDeepLink(deepLink: viewModel.deepLink)
         }
     }
 
     func showDeepLink(deepLink: ArrivalDepartureDeepLink) async {
-        guard let apiService = self.application.apiService else { return }
-        await MainActor.run {
-            ProgressHUD.show()
+        guard !Task.isCancelled else { return }
+        guard self.application.currentRegion?.regionIdentifier == deepLink.regionID else {
+            let activeRegion = (self.application.currentRegion?.regionIdentifier).map(String.init) ?? "none"
+            Logger.warn("Dropping alarm deep link for trip \(deepLink.tripID) in region \(deepLink.regionID) because active region is \(activeRegion).")
+            let message = OBALoc(
+                "recent_stops.alarm_in_other_region",
+                value: "This alarm is in a different region than the one you're using, so it can't be opened.",
+                comment: "Shown when the rider taps a recent alarm that belongs to a transit region other than the currently selected one."
+            )
+            await self.application.displayError(UnstructuredError(message))
+            return
         }
+        guard let apiService = self.application.apiService else { return }
+
+        alarmNavigationGeneration &+= 1
+        let generation = alarmNavigationGeneration
+
+        ProgressHUD.show()
 
         defer {
-            Task { @MainActor in
+            if self.alarmNavigationGeneration == generation {
                 ProgressHUD.dismiss()
             }
         }
 
         do {
             let response = try await apiService.getTripArrivalDepartureAtStop(deepLink: deepLink)
-
-            await MainActor.run {
-                self.application.viewRouter.navigateTo(
-                    arrivalDeparture: response.entry,
-                    from: self,
-                    destinationStopID: deepLink.destinationStopID
-                )
+            guard !Task.isCancelled,
+                  self.alarmNavigationGeneration == generation,
+                  self.application.currentRegion?.regionIdentifier == deepLink.regionID else {
+                return
             }
+
+            self.application.viewRouter.navigateTo(
+                arrivalDeparture: response.entry,
+                from: self,
+                destinationStopID: deepLink.destinationStopID
+            )
+        } catch is CancellationError {
+            return
+        } catch let error where error.isCancellation || Task.isCancelled || self.alarmNavigationGeneration != generation || self.application.currentRegion?.regionIdentifier != deepLink.regionID {
+            return
         } catch {
             await self.application.displayError(error)
         }

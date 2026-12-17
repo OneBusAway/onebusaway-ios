@@ -95,8 +95,27 @@ public class SearchResultsController: UIViewController, AppContext, OBAListViewD
 
     // MARK: - Actions
 
-    @objc private func close() {
+    isolated deinit {
+        activeVehicleTask?.cancel()
+        viewModel.cancelVehicleLookup()
+    }
+
+    override public func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        if isBeingDismissed || isMovingFromParent || navigationController?.isBeingDismissed == true {
+            cancelActiveVehicleLookup()
+        }
+    }
+
+    @objc func close() {
+        cancelActiveVehicleLookup()
         delegate?.dismissModalController(self)
+    }
+
+    private func cancelActiveVehicleLookup() {
+        activeVehicleTask?.cancel()
+        activeVehicleTask = nil
+        viewModel.cancelVehicleLookup()
     }
 
     // MARK: - Rows
@@ -149,6 +168,7 @@ public class SearchResultsController: UIViewController, AppContext, OBAListViewD
 
         let onSelectAction: OBAListViewAction<OBAListRowView.SubtitleViewModel>? = isLoading ? nil : { [weak self] _ in
             guard let self, self.loadingVehicleID == nil else { return }
+            self.activeVehicleTask?.cancel()
             self.activeVehicleTask = Task(priority: .userInitiated) { [weak self] in
                 await self?.viewModel.selectVehicle(vehicleID: vehicleID)
             }
@@ -166,6 +186,7 @@ public class SearchResultsController: UIViewController, AppContext, OBAListViewD
     private func listViewItem(for item: Any) -> AnyOBAListViewItem? {
         let tapHandler: VoidBlock = { [weak self] in
             guard let self else { return }
+            self.cancelActiveVehicleLookup()
             self.application.mapRegionManager.searchResponse = self.viewModel.response(substituting: item)
             self.delegate?.dismissModalController(self)
         }

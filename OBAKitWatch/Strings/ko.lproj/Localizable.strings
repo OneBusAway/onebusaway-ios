@@ -67,6 +67,12 @@
 /* The saved departures have left; the time is from the saved timetable */
 "bookmarks.offline_timetable" = "오프라인, 시간표 기준";
 
+/* Banner title shown on watch bookmarks when showing stale cached arrivals offline */
+"bookmarks.offline_banner_title" = "연결할 수 없음";
+
+/* Banner subtitle explaining that cached departures are shown while offline */
+"bookmarks.offline_banner_subtitle" = "저장된 출발 정보를 표시하는 중입니다.";
+
 /* Progress text while downloading available transit regions */
 "region.picker.loading" = "지역을 불러오는 중…";
 
