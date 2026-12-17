@@ -36,21 +36,66 @@ public struct NextBusControlState: Equatable, Sendable {
 /// stop name for whole-stop bookmarks, with no network requests or time-dependent text.
 /// Lives in `OBAKitCore` so `OBAKitTests` can verify resolution without linking the widget extension.
 public enum NextBusControlResolver {
+    /// Returns bookmarks in `regionIdentifier` in Bookmarks-tab display order:
+    /// groups sorted by `sortOrder`, bookmarks within each group sorted by `sortOrder`,
+    /// then ungrouped bookmarks sorted by `sortOrder`.
+    public static func orderedBookmarks(
+        from bookmarks: [Bookmark],
+        groups: [BookmarkGroup] = [],
+        regionIdentifier: Int?
+    ) -> [Bookmark] {
+        guard let regionIdentifier else { return [] }
+        let regional = bookmarks.filter { $0.regionIdentifier == regionIdentifier }
+        let sortedGroups = groups.sorted { $0.sortOrder < $1.sortOrder }
+
+        var ordered: [Bookmark] = []
+        ordered.reserveCapacity(regional.count)
+        var seenIDs = Set<UUID>()
+
+        for group in sortedGroups {
+            let groupBookmarks = regional
+                .filter { $0.groupID == group.id }
+                .sorted { $0.sortOrder < $1.sortOrder }
+            for bookmark in groupBookmarks where seenIDs.insert(bookmark.id).inserted {
+                ordered.append(bookmark)
+            }
+        }
+
+        let ungrouped = regional
+            .filter { $0.groupID == nil && !seenIDs.contains($0.id) }
+            .sorted { $0.sortOrder < $1.sortOrder }
+        for bookmark in ungrouped where seenIDs.insert(bookmark.id).inserted {
+            ordered.append(bookmark)
+        }
+
+        let orphaned = regional
+            .filter { !seenIDs.contains($0.id) }
+            .sorted { $0.sortOrder < $1.sortOrder }
+        ordered.append(contentsOf: orphaned)
+
+        return ordered
+    }
+
     /// Picks the primary bookmark in `regionIdentifier`, prioritizing favorited bookmarks
-    /// in stored order before falling back to the first region bookmark.
-    public static func primaryBookmark(from bookmarks: [Bookmark], regionIdentifier: Int?) -> Bookmark? {
-        let offered = BookmarkControlCatalog.bookmarks(from: bookmarks, regionIdentifier: regionIdentifier)
+    /// in display order before falling back to the first displayed region bookmark.
+    public static func primaryBookmark(
+        from bookmarks: [Bookmark],
+        groups: [BookmarkGroup] = [],
+        regionIdentifier: Int?
+    ) -> Bookmark? {
+        let offered = orderedBookmarks(from: bookmarks, groups: groups, regionIdentifier: regionIdentifier)
         return offered.first(where: \.isFavorite) ?? offered.first
     }
 
     /// Resolves the control's title and static subtitle from cached bookmarks only.
     public static func resolve(
         bookmarks: [Bookmark],
+        groups: [BookmarkGroup] = [],
         regionIdentifier: Int?,
         emptyTitle: String,
         emptySubtitle: String
     ) -> NextBusControlState {
-        guard let bookmark = primaryBookmark(from: bookmarks, regionIdentifier: regionIdentifier) else {
+        guard let bookmark = primaryBookmark(from: bookmarks, groups: groups, regionIdentifier: regionIdentifier) else {
             return NextBusControlState(
                 bookmarkID: nil,
                 title: emptyTitle,

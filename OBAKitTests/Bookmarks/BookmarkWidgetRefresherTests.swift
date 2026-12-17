@@ -226,10 +226,26 @@ final class BookmarkWidgetRefresherTests: OBATestCase {
         #expect(controlReloads == 0)
     }
 
+    @Test @MainActor func `Changing bookmark groups reloads controls without reloading timelines`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let recorder = ReloadRecorder()
+        var controlReloads = 0
+        let refresher = BookmarkWidgetRefresher(reloadKind: { recorder.record(kind: $0) }, reloadControls: { controlReloads += 1 })
+
+        let group = BookmarkGroup(name: "Commute", sortOrder: 0)
+        application.userDataStore.upsert(bookmarkGroup: group)
+        await drainMainActor()
+
+        #expect(controlReloads == 1)
+        #expect(recorder.reloadedKinds.isEmpty)
+        withExtendedLifetime(refresher) {}
+    }
+
     @Test @MainActor func `Control kind matches the registered extension kind`() {
         #expect(WidgetKinds.bookmarkControl == "OBABookmarkControl")
-        #expect(WidgetKinds.nextBusControl == "OBANextBusControl")
-        #expect(WidgetKinds.controlKinds == ["OBABookmarkControl", "OBANextBusControl"])
+        #expect(WidgetKinds.primaryBookmarkControl == "OBAPrimaryBookmarkControl")
+        #expect(WidgetKinds.controlKinds == ["OBABookmarkControl", "OBAPrimaryBookmarkControl"])
     }
 
     @Test @MainActor func `Reloading bookmark controls does not reload widget timelines`() {

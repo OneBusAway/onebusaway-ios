@@ -15,7 +15,7 @@ import WidgetKit
 /// An iOS 18 Control Center, Lock Screen, and Action button control that automatically
 /// follows the rider's first favorited bookmark in the active region and opens its stop.
 struct NextBusControlWidget: ControlWidget {
-    static let kind = WidgetKinds.nextBusControl
+    static let kind = WidgetKinds.primaryBookmarkControl
 
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: Self.kind, provider: NextBusControlValueProvider()) { value in
@@ -47,6 +47,7 @@ struct NextBusControlValueProvider: ControlValueProvider {
         let state = BookmarkControlStore.storedState()
         return NextBusControlResolver.resolve(
             bookmarks: state.bookmarks,
+            groups: state.groups,
             regionIdentifier: state.region?.regionIdentifier,
             emptyTitle: WidgetStrings.controlNextBusEmptyTitle,
             emptySubtitle: WidgetStrings.controlNextBusEmptySubtitle

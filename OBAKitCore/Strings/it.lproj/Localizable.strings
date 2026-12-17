@@ -608,7 +608,7 @@
 "widget.control.next_bus.empty_subtitle" = "Aggiungi un segnalibro";
 
 /* Title of the Primary Bookmark Control Center control when no bookmarks are saved. */
-"widget.control.next_bus.empty_title" = "Preferito principale";
+"widget.control.next_bus.empty_title" = "Segnalibro principale";
 
 
 /* Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical. */

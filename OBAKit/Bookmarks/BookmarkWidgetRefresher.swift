@@ -70,6 +70,12 @@ final class BookmarkWidgetRefresher {
             name: .bookmarksDidChange,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(bookmarkGroupsDidChange),
+            name: .bookmarkGroupsDidChange,
+            object: nil
+        )
     }
 
     init(reloadKind: @escaping (String) -> Void, reloadControls: @escaping () -> Void = { BookmarkWidgetRefresher.defaultReloadControls() }) {
@@ -82,6 +88,12 @@ final class BookmarkWidgetRefresher {
             name: .bookmarksDidChange,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(bookmarkGroupsDidChange),
+            name: .bookmarkGroupsDidChange,
+            object: nil
+        )
     }
 
     /// `.bookmarksDidChange` may be posted off the main actor, so hop rather than
@@ -90,6 +102,13 @@ final class BookmarkWidgetRefresher {
     @objc private nonisolated func bookmarksDidChange() {
         Task { @MainActor in
             self.reloadTimelines()
+            self.reloadControls()
+        }
+    }
+
+    /// Group edits or reordering can change which bookmark appears first in display order.
+    @objc private nonisolated func bookmarkGroupsDidChange() {
+        Task { @MainActor in
             self.reloadControls()
         }
     }

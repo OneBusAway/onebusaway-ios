@@ -77,6 +77,74 @@ final class WidgetNextBusControlTests: OBATestCase {
         #expect(resolved?.id == fav.id)
     }
 
+    @Test func `Preserves primary favorite in display order across two groups when adding a bookmark`() throws {
+        let store = UserDefaultsStore(userDefaults: userDefaults)
+        let morningGroup = BookmarkGroup(name: "Morning", sortOrder: 0)
+        let workGroup = BookmarkGroup(name: "Work", sortOrder: 1)
+        store.upsert(bookmarkGroup: morningGroup)
+        store.upsert(bookmarkGroup: workGroup)
+
+        let home = try makeStopBookmark(name: "Home", isFavorite: true)
+        let office = try makeStopBookmark(name: "Office", isFavorite: true)
+        store.add(home, to: morningGroup)
+        store.add(office, to: workGroup)
+
+        #expect(NextBusControlResolver.primaryBookmark(
+            from: store.bookmarks,
+            groups: store.bookmarkGroups,
+            regionIdentifier: regionID
+        )?.id == home.id)
+
+        // Adding another bookmark to `morningGroup` moves that group's bookmarks
+        // to the end of `store.bookmarks` (after `office`), which must not
+        // change the primary bookmark in display order.
+        let cafe = try makeStopBookmark(name: "Cafe", isFavorite: true)
+        store.add(cafe, to: morningGroup)
+
+        #expect(store.bookmarks.first(where: \.isFavorite)?.id == office.id)
+        #expect(NextBusControlResolver.primaryBookmark(
+            from: store.bookmarks,
+            groups: store.bookmarkGroups,
+            regionIdentifier: regionID
+        )?.id == home.id)
+
+        // Reordering groups updates which favorite is displayed first.
+        store.upsert(bookmarkGroup: BookmarkGroup(name: workGroup.name, id: workGroup.id, sortOrder: 0))
+        store.upsert(bookmarkGroup: BookmarkGroup(name: morningGroup.name, id: morningGroup.id, sortOrder: 1))
+
+        #expect(NextBusControlResolver.primaryBookmark(
+            from: store.bookmarks,
+            groups: store.bookmarkGroups,
+            regionIdentifier: regionID
+        )?.id == office.id)
+    }
+
+    @Test func `Grouped favorite stays ahead of ungrouped favorites when ungrouped bookmarks are added`() throws {
+        let store = UserDefaultsStore(userDefaults: userDefaults)
+        let workGroup = BookmarkGroup(name: "Work", sortOrder: 0)
+        store.upsert(bookmarkGroup: workGroup)
+
+        let home = try makeStopBookmark(name: "Home", isFavorite: true)
+        let office = try makeStopBookmark(name: "Office", isFavorite: true)
+        store.add(home, to: nil)
+        store.add(office, to: workGroup)
+
+        #expect(NextBusControlResolver.primaryBookmark(
+            from: store.bookmarks,
+            groups: store.bookmarkGroups,
+            regionIdentifier: regionID
+        )?.id == office.id)
+
+        let errands = try makeStopBookmark(name: "Errands", isFavorite: true)
+        store.add(errands, to: nil)
+
+        #expect(NextBusControlResolver.primaryBookmark(
+            from: store.bookmarks,
+            groups: store.bookmarkGroups,
+            regionIdentifier: regionID
+        )?.id == office.id)
+    }
+
     @Test func `Empty bookmarks or nil region resolves placeholder state`() throws {
         let fav = try makeStopBookmark(name: "Morning Bus", isFavorite: true)
 
@@ -154,8 +222,12 @@ final class WidgetNextBusControlTests: OBATestCase {
         var receivedRegionID: Int?
 
         let token = center.addObserver(forName: .bookmarkControlOpenRequested, object: nil, queue: nil) { note in
-            receivedStopID = note.userInfo?[BookmarkControlOpenRequest.stopIDUserInfoKey] as? StopID
-            receivedRegionID = note.userInfo?[BookmarkControlOpenRequest.regionIDUserInfoKey] as? Int
+            let stopID = note.userInfo?[BookmarkControlOpenRequest.stopIDUserInfoKey] as? StopID
+            let regionID = note.userInfo?[BookmarkControlOpenRequest.regionIDUserInfoKey] as? Int
+            MainActor.assumeIsolated {
+                receivedStopID = stopID
+                receivedRegionID = regionID
+            }
         }
         defer { center.removeObserver(token) }
 
