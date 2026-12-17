@@ -11,6 +11,7 @@ import Foundation
 import CoreLocation
 import Observation
 import OBAKitCore
+import WatchKit
 
 /// The watch app's service graph. Built once by the `@main` struct and passed
 /// down with `.environment(host)`; screens read `@Environment(WatchAppHost.self)`.
@@ -63,6 +64,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     @ObservationIgnored private let regionCoordinator: WatchRegionCoordinator
     @ObservationIgnored private let resolvedRegionPersister: ResolvedRegionPersister
     @ObservationIgnored private let sessionBridge: WatchSessionBridge
+    @ObservationIgnored private let backgroundRefreshCoordinator: WatchBackgroundRefreshCoordinator
     @ObservationIgnored private var syncObserverTask: Task<Void, Never>?
     @ObservationIgnored private var sessionObserverTask: Task<Void, Never>?
 
@@ -74,6 +76,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         regionsAPIPath: String?,
         apiKey: String,
         appVersion: String,
+        appGroupIdentifier: String? = nil,
         dataLoader: URLDataLoader = URLSession.shared,
         sessionBridge: WatchSessionBridge = .shared
     ) {
@@ -135,6 +138,24 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         self.isAutomaticRegionSelection = regionsService.automaticallySelectRegion
         self.authorizationStatus = locationService.authorizationStatus
         self.sessionConnectionState = sessionBridge.connectionState
+
+        let savedArrivalsStore = SavedArrivalsStore.appGroup(identifier: appGroupIdentifier) ?? .appDefault
+        self.backgroundRefreshCoordinator = WatchBackgroundRefreshCoordinator(
+            userDefaults: userDefaults,
+            savedArrivals: savedArrivalsStore,
+            scheduleRefresh: { preferredDate in
+                Task { @MainActor in
+                    WKApplication.shared().scheduleBackgroundRefresh(
+                        withPreferredDate: preferredDate,
+                        userInfo: nil
+                    ) { error in
+                        if let error {
+                            Logger.warn("WatchAppHost: Failed to schedule background refresh: \(error.localizedDescription)")
+                        }
+                    }
+                }
+            }
+        )
 
         super.init()
 
@@ -229,7 +250,24 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
             regionsServerBaseURL: bundle.regionsServerBaseAddress,
             regionsAPIPath: bundle.regionsServerAPIPath,
             apiKey: apiKey,
-            appVersion: bundle.appVersion
+            appVersion: bundle.appVersion,
+            appGroupIdentifier: appGroup
+        )
+    }
+
+    /// Schedules the next watchOS `.appRefresh` background task via `WKApplication`.
+    public func scheduleBackgroundRefresh(preferredDate: Date? = nil) {
+        backgroundRefreshCoordinator.scheduleNextRefresh(preferredDate: preferredDate)
+    }
+
+    /// Handles a `.backgroundTask(.appRefresh)` wakeup by pre-fetching top favorite
+    /// departures into the App Group store within the 7.5-second bounded budget.
+    @discardableResult
+    public func handleBackgroundRefresh() async -> WatchBackgroundRefreshCoordinator.RefreshOutcome {
+        await backgroundRefreshCoordinator.performRefresh(
+            bookmarks: bookmarkStore.bookmarks,
+            region: currentRegion,
+            apiService: apiService
         )
     }
 

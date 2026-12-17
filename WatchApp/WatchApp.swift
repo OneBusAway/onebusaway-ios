@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import OBAKitCore
 import OBAKitWatch
 
 /// The thin, white-label shell. Everything with a branch in it lives in
@@ -15,12 +16,22 @@ import OBAKitWatch
 /// `Apps/<App>/watch.yml`.
 @main
 struct WatchApp: App {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var host = WatchAppHost.fromMainBundle()
 
     var body: some Scene {
+        let host = self.host
         WindowGroup {
             WatchRootView()
                 .environment(host)
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .background {
+                host.scheduleBackgroundRefresh()
+            }
+        }
+        .backgroundTask(.appRefresh(WatchBackgroundRefreshCoordinator.taskIdentifier(for: .main))) {
+            _ = await host.handleBackgroundRefresh()
         }
     }
 }

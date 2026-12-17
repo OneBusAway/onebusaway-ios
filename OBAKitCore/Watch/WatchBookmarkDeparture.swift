@@ -176,7 +176,7 @@ extension BookmarkArrivalsLoader {
     /// departure, or offline, the next saved one, then the next timetable trip
     /// for the bookmark's route and headsign. `nil` when the stop failed with
     /// nothing saved.
-    private static func departure(
+    static func departure(
         for request: BookmarkArrivalsRequest,
         result: Result<[ArrivalDeparture], Error>,
         now: Date
