@@ -788,6 +788,10 @@ jobs:
     - name: Check module boundaries
       run: scripts/check_module_boundaries
 
+    - name: Validate DocC documentation builds
+      timeout-minutes: 25
+      run: scripts/docs --check --derived-data DerivedData-Package
+
     - name: Install xcodegen
       env:
         HOMEBREW_NO_AUTO_UPDATE: 1
