@@ -179,18 +179,47 @@ final class ServerClockTracker: Sendable {
     @discardableResult
     func record(_ sample: ServerClockSample) -> ClockSampleRecordOutcome {
         state.withLock { state in
-            let outcome = state.estimator.recordSample(sample)
-            state.lastOutcome = outcome
-            switch outcome {
-            case .rejectedOutOfOrder:
-                state.rejectedOutOfOrderCount += 1
-            case .recorded(let step):
-                if step != nil {
-                    state.detectedStepCount += 1
-                }
-            }
-            return outcome
+            recordLocked(sample, state: &state)
         }
+    }
+
+    /// Reads the tracker's clock and records the response sample under the same lock,
+    /// so concurrent responses are timestamped and admitted in a single order.
+    func recordResponse(
+        currentTime: Int64?,
+        age: String?,
+        requestStartedAt: ServerClockReading?
+    ) -> (sample: ServerClockSample, outcome: ClockSampleRecordOutcome)? {
+        state.withLock { state -> (sample: ServerClockSample, outcome: ClockSampleRecordOutcome)? in
+            let received = clock()
+            let rawLatency = requestStartedAt.map { received.monotonicTime - $0.monotonicTime } ?? 0
+            guard let sample = ServerClockSample(
+                currentTime: currentTime,
+                age: age,
+                receivedAt: received.wallTime,
+                monotonicTimestamp: received.monotonicTime,
+                latency: max(rawLatency, 0),
+                requestStartedAt: requestStartedAt?.monotonicTime
+            ) else {
+                return nil
+            }
+            let outcome = recordLocked(sample, state: &state)
+            return (sample, outcome)
+        }
+    }
+
+    private func recordLocked(_ sample: ServerClockSample, state: inout State) -> ClockSampleRecordOutcome {
+        let outcome = state.estimator.recordSample(sample)
+        state.lastOutcome = outcome
+        switch outcome {
+        case .rejectedOutOfOrder:
+            state.rejectedOutOfOrderCount += 1
+        case .recorded(let step):
+            if step != nil {
+                state.detectedStepCount += 1
+            }
+        }
+        return outcome
     }
 
     /// Returns the estimated current server time, anchored to monotonic device time when

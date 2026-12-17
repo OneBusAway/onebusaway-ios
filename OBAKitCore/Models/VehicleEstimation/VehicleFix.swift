@@ -84,7 +84,6 @@ public struct ClockSkewEstimator: Sendable {
     private(set) var lastAcceptedSample: ServerClockSample?
     private var pendingBackwardSample: ServerClockSample?
     private var lastEmittedServerNow: Date?
-    private(set) var serverStepGeneration: Int = 0
 
     public init(capacity: Int = 5) {
         self.init(capacity: capacity, ntpStepThreshold: Self.defaultNTPStepThreshold)
@@ -102,7 +101,11 @@ public struct ClockSkewEstimator: Sendable {
     @discardableResult
     mutating func recordSample(_ sample: ServerClockSample) -> ClockSampleRecordOutcome {
         guard let monotonic = sample.monotonicTimestamp else {
+            let wasEmpty = offsets.isEmpty && monotonicOffsets.isEmpty
             appendOffset(sample.deviceOffset, to: &offsets)
+            if wasEmpty {
+                lastEmittedServerNow = nil
+            }
             return .recorded(step: nil)
         }
         return recordMonotonicSample(sample, monotonic: monotonic)
@@ -131,6 +134,7 @@ public struct ClockSkewEstimator: Sendable {
     /// or device wall-clock steps, re-anchoring only on a confirmed backward server clock step.
     public mutating func advancingServerNow(deviceNow: Date, monotonicNow: TimeInterval? = nil) -> Date {
         let candidate = serverNow(deviceNow: deviceNow, monotonicNow: monotonicNow)
+        guard !offsets.isEmpty || !monotonicOffsets.isEmpty else { return candidate }
         let resolved = lastEmittedServerNow.map { max(candidate, $0) } ?? candidate
         lastEmittedServerNow = resolved
         return resolved
@@ -143,6 +147,7 @@ public struct ClockSkewEstimator: Sendable {
         guard let last = lastAcceptedSample, let lastMonotonic = last.monotonicTimestamp else {
             lastAcceptedSample = sample
             pendingBackwardSample = nil
+            lastEmittedServerNow = nil
             appendOffset(wallOffset, to: &offsets)
             appendOffset(monotonicOffset, to: &monotonicOffsets)
             return .recorded(step: nil)
@@ -166,7 +171,7 @@ public struct ClockSkewEstimator: Sendable {
         let serverStep = serverElapsed - monotonicElapsed
         let latencySlack = max(sample.latency, last.latency)
 
-        if serverElapsed < 0 {
+        if serverElapsed < 0 || serverStep < -(ntpStepThreshold + latencySlack) {
             return handleBackwardServerTime(
                 sample: sample,
                 monotonicOffset: monotonicOffset,
@@ -225,7 +230,6 @@ public struct ClockSkewEstimator: Sendable {
             lastAcceptedSample = sample
             pendingBackwardSample = nil
             lastEmittedServerNow = nil
-            serverStepGeneration += 1
             return .recorded(step: .serverClock(delta: serverStep))
         }
 

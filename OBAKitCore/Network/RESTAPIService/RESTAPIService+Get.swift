@@ -224,14 +224,14 @@ extension RESTAPIService {
         nullBodyError: APIError,
         cachePolicy: URLRequest.CachePolicy
     ) async throws -> RESTAPIResponse<StopArrivals> {
-        let requestStartedAt = captureServerClockReading()
-        let stopData: Data
-        let httpResponse: HTTPURLResponse
+        let stopResult: APIDataResponse
         do {
-            (stopData, httpResponse) = try await getData(for: urlBuilder.getStop(stopID: stopID), cachePolicy: cachePolicy)
+            stopResult = try await getDataWithRequestStart(for: urlBuilder.getStop(stopID: stopID), cachePolicy: cachePolicy)
         } catch let stopError as APIError where stopError.indicatesMissingStop {
             throw nullBodyError
         }
+        let stopData = stopResult.data
+        let httpResponse = stopResult.response
 
         // Only a body that says "no such stop" may read as a missing stop. Anything
         // else that isn't a usable stop (a captive portal's HTML, a malformed body,
@@ -281,7 +281,7 @@ extension RESTAPIService {
 
         let synthesized = try JSONSerialization.data(withJSONObject: root)
         let decoded = try decoder.decode(RESTAPIResponse<StopArrivals>.self, from: synthesized)
-        return stampServerClock(on: decoded, from: httpResponse, requestStartedAt: requestStartedAt)
+        return stampServerClock(on: decoded, from: httpResponse, requestStartedAt: stopResult.requestStartedAt)
     }
 
     /// The arrival a deep link (an alarm, a shared trip) names.

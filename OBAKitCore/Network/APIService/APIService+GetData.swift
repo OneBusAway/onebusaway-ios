@@ -8,6 +8,13 @@
 import Foundation
 import os
 
+/// A successful response with the clock reading from when its request attempt began.
+struct APIDataResponse: Sendable {
+    let data: Data
+    let response: HTTPURLResponse
+    let requestStartedAt: ServerClockReading
+}
+
 extension APIService {
     private static func isIdempotent(request: URLRequest) -> Bool {
         guard let method = request.httpMethod?.uppercased() else {
@@ -17,14 +24,29 @@ extension APIService {
     }
 
     nonisolated func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let result = try await performRequestWithAttemptStart(request)
+        return (result.data, result.response)
+    }
+
+    /// Performs `request`, returning the clock reading captured right before the
+    /// successful network attempt so latency excludes retries and backoff.
+    private nonisolated func performRequestWithAttemptStart(_ request: URLRequest) async throws -> APIDataResponse {
         let loader = dataLoader
         let requestLogger = logger
+        let tracker = (self as? ServerClockTrackable)?.serverClockTracker
+        let readClock: @Sendable () -> ServerClockReading = {
+            tracker?.readClock() ?? ServerClockReading.current()
+        }
         guard Self.isIdempotent(request: request) else {
-            return try await Self.performData(for: request, dataLoader: loader, logger: requestLogger)
+            let started = readClock()
+            let (data, response) = try await Self.performData(for: request, dataLoader: loader, logger: requestLogger)
+            return APIDataResponse(data: data, response: response, requestStartedAt: started)
         }
         let policy = retryPolicy
         return try await policy.execute { _ in
-            try await Self.performData(for: request, dataLoader: loader, logger: requestLogger)
+            let started = readClock()
+            let (data, response) = try await Self.performData(for: request, dataLoader: loader, logger: requestLogger)
+            return APIDataResponse(data: data, response: response, requestStartedAt: started)
         }
     }
 
@@ -84,11 +106,11 @@ extension APIService {
         return (data, httpResponse)
     }
 
-    nonisolated func getData(
+    nonisolated func getDataWithRequestStart(
         for url: URL,
         cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
         timeoutPolicy: RequestTimeoutPolicy = .interactive
-    ) async throws -> (Data, HTTPURLResponse) {
+    ) async throws -> APIDataResponse {
         var request = URLRequest(url: url, cachePolicy: cachePolicy, timeoutInterval: timeoutPolicy.interval)
         request.httpMethod = "GET"
         request.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
@@ -97,7 +119,16 @@ extension APIService {
         // when parsing coordinates like "47.123" with a locale that expects "47,123".
         request.setValue("en-US", forHTTPHeaderField: "Accept-Language")
 
-        return try await data(for: request)
+        return try await performRequestWithAttemptStart(request)
+    }
+
+    nonisolated func getData(
+        for url: URL,
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
+        timeoutPolicy: RequestTimeoutPolicy = .interactive
+    ) async throws -> (Data, HTTPURLResponse) {
+        let result = try await getDataWithRequestStart(for: url, cachePolicy: cachePolicy, timeoutPolicy: timeoutPolicy)
+        return (result.data, result.response)
     }
 
     nonisolated func getData<T: Decodable>(
@@ -106,7 +137,7 @@ extension APIService {
         using decoder: DataDecoder,
         timeoutPolicy: RequestTimeoutPolicy = .interactive
     ) async throws -> T {
-        try await getDataAndResponse(for: url, decodeAs: decodeAs, using: decoder, cachePolicy: .useProtocolCachePolicy, timeoutPolicy: timeoutPolicy).0
+        try await getDataAndResponse(for: url, decodeAs: decodeAs, using: decoder, cachePolicy: .useProtocolCachePolicy, timeoutPolicy: timeoutPolicy).decoded
     }
 
     private nonisolated func getDataAndResponse<T: Decodable>(
@@ -115,9 +146,10 @@ extension APIService {
         using decoder: DataDecoder,
         cachePolicy: URLRequest.CachePolicy,
         timeoutPolicy: RequestTimeoutPolicy = .interactive
-    ) async throws -> (T, HTTPURLResponse) {
-        let (data, response) = try await self.getData(for: url, cachePolicy: cachePolicy, timeoutPolicy: timeoutPolicy)
-        return (try decode(decodeAs, from: data, response: response, url: url, using: decoder), response)
+    ) async throws -> (decoded: T, result: APIDataResponse) {
+        let result = try await self.getDataWithRequestStart(for: url, cachePolicy: cachePolicy, timeoutPolicy: timeoutPolicy)
+        let decoded = try decode(decodeAs, from: result.data, response: result.response, url: url, using: decoder)
+        return (decoded, result)
     }
 
     private nonisolated func decode<T: Decodable>(
@@ -160,9 +192,8 @@ extension APIService {
         cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
         timeoutPolicy: RequestTimeoutPolicy = .interactive
     ) async throws -> RESTAPIResponse<T> {
-        let requestStartedAt = captureServerClockReading()
-        let (decoded, response) = try await getDataAndResponse(for: url, decodeAs: RESTAPIResponse<T>.self, using: decoder, cachePolicy: cachePolicy, timeoutPolicy: timeoutPolicy)
-        return stampServerClock(on: decoded, from: response, requestStartedAt: requestStartedAt)
+        let result = try await getDataAndResponse(for: url, decodeAs: RESTAPIResponse<T>.self, using: decoder, cachePolicy: cachePolicy, timeoutPolicy: timeoutPolicy)
+        return stampServerClock(on: result.decoded, from: result.result.response, requestStartedAt: result.result.requestStartedAt)
     }
 
     /// `getData(for:decodeRESTAPIResponseAs:...)`, also returning the response
@@ -173,14 +204,9 @@ extension APIService {
         using decoder: DataDecoder,
         cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
     ) async throws -> (RESTAPIResponse<T>, Data) {
-        let requestStartedAt = captureServerClockReading()
-        let (data, response) = try await self.getData(for: url, cachePolicy: cachePolicy)
-        let decoded = try decode(RESTAPIResponse<T>.self, from: data, response: response, url: url, using: decoder)
-        return (stampServerClock(on: decoded, from: response, requestStartedAt: requestStartedAt), data)
-    }
-
-    nonisolated func captureServerClockReading() -> ServerClockReading {
-        (self as? ServerClockTrackable)?.serverClockTracker.readClock() ?? ServerClockReading.current()
+        let result = try await self.getDataWithRequestStart(for: url, cachePolicy: cachePolicy)
+        let decoded = try decode(RESTAPIResponse<T>.self, from: result.data, response: result.response, url: url, using: decoder)
+        return (stampServerClock(on: decoded, from: result.response, requestStartedAt: result.requestStartedAt), result.data)
     }
 
     /// Returns a copy of `response` stamped with its `ServerClockSample`: its
@@ -193,35 +219,45 @@ extension APIService {
         from http: HTTPURLResponse,
         requestStartedAt: ServerClockReading? = nil
     ) -> Response {
-        let tracker = (self as? ServerClockTrackable)?.serverClockTracker
-        let received = tracker?.readClock() ?? ServerClockReading.current()
-        let rawLatency = requestStartedAt.map { received.monotonicTime - $0.monotonicTime } ?? 0
-        guard let sample = ServerClockSample(
+        let age = http.value(forHTTPHeaderField: "Age")
+
+        guard let tracker = (self as? ServerClockTrackable)?.serverClockTracker else {
+            let received = ServerClockReading.current()
+            let rawLatency = requestStartedAt.map { received.monotonicTime - $0.monotonicTime } ?? 0
+            guard let sample = ServerClockSample(
+                currentTime: response.currentTime,
+                age: age,
+                receivedAt: received.wallTime,
+                monotonicTimestamp: received.monotonicTime,
+                latency: max(rawLatency, 0),
+                requestStartedAt: requestStartedAt?.monotonicTime
+            ) else {
+                return response
+            }
+            return response.withServerClock(sample)
+        }
+
+        guard let recorded = tracker.recordResponse(
             currentTime: response.currentTime,
-            age: http.value(forHTTPHeaderField: "Age"),
-            receivedAt: received.wallTime,
-            monotonicTimestamp: received.monotonicTime,
-            latency: max(rawLatency, 0),
-            requestStartedAt: requestStartedAt?.monotonicTime
+            age: age,
+            requestStartedAt: requestStartedAt
         ) else {
             return response
         }
 
-        if let outcome = tracker?.record(sample) {
-            switch outcome {
-            case .rejectedOutOfOrder:
-                logger.debug("Filtered out-of-order server clock sample for \(http.url?.path ?? "<unknown>", privacy: .public).")
-                return response.withServerClock(nil)
-            case .recorded(.deviceClock(let delta)):
-                logger.info("Detected device clock NTP step (\(delta, privacy: .public)s) while tracking server clock.")
-            case .recorded(.serverClock(let delta)):
-                logger.info("Detected server clock step (\(delta, privacy: .public)s) while tracking server clock.")
-            case .recorded(nil):
-                break
-            }
+        switch recorded.outcome {
+        case .rejectedOutOfOrder:
+            logger.debug("Filtered out-of-order server clock sample for \(http.url?.path ?? "<unknown>", privacy: .public).")
+            return response.withServerClock(nil)
+        case .recorded(.deviceClock(let delta)):
+            logger.info("Detected device clock NTP step (\(delta, privacy: .public)s) while tracking server clock.")
+        case .recorded(.serverClock(let delta)):
+            logger.info("Detected server clock step (\(delta, privacy: .public)s) while tracking server clock.")
+        case .recorded(nil):
+            break
         }
 
-        return response.withServerClock(sample)
+        return response.withServerClock(recorded.sample)
     }
 
     nonisolated func errorLooksLikeCaptivePortal(_ error: NSError) -> Bool {
