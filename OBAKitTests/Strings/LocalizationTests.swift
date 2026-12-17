@@ -153,7 +153,10 @@ final class LocalizationTests {
 
     nonisolated private static let appTables = [
         "OBAKit/Strings|Localizable",
-        "OBAKitCore/Strings|Localizable"
+        "OBAKitCore/Strings|Localizable",
+        "OBAWidget/Strings|AppIntents",
+        "Apps/Shared/CommonClient|AppIntents",
+        "Apps/Shared/CommonClient|AppShortcuts"
     ]
 
     private static let locales = ["ar", "en", "es", "fil", "fr", "it", "ko", "pl", "pt-BR", "ru", "vi", "zh-Hans", "zh-Hant"]
