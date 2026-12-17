@@ -116,6 +116,8 @@ xcodebuild docbuild \
   -scheme App \
   -destination 'generic/platform=iOS' \
   -derivedDataPath "$DERIVED_DATA" \
+  ${EXTRA_XCODEBUILD_ARGS[@]+"${EXTRA_XCODEBUILD_ARGS[@]}"} \
+  ${CACHE_SETTINGS[@]+"${CACHE_SETTINGS[@]}"} \
   CODE_SIGNING_ALLOWED=NO \
   -quiet
 
@@ -124,6 +126,8 @@ xcodebuild docbuild \
   -scheme OBAKitWatch \
   -destination 'generic/platform=watchOS' \
   -derivedDataPath "$DERIVED_DATA_WATCH" \
+  ${EXTRA_XCODEBUILD_ARGS[@]+"${EXTRA_XCODEBUILD_ARGS[@]}"} \
+  ${CACHE_SETTINGS[@]+"${CACHE_SETTINGS[@]}"} \
   CODE_SIGNING_ALLOWED=NO \
   -quiet
 
@@ -168,4 +172,7 @@ if [ -n "${HOSTING_BASE_PATH:-}" ]; then
   fi
 fi
 
-rm -rf "$DERIVED_DATA" "$DERIVED_DATA_WATCH" Combined.doccarchive
+rm -rf Combined.doccarchive
+if [ "$CUSTOM_DERIVED_DATA" = false ]; then
+  rm -rf "$DERIVED_DATA" "$DERIVED_DATA_WATCH"
+fi
