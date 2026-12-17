@@ -116,9 +116,6 @@ open class CoreApplication: NSObject,
     /// Task running `regionsService.updateRegionsList()` from `init`.
     nonisolated(unsafe) private var regionsUpdateTask: Task<Void, Never>?
 
-    /// Tracks background stop-cache pruning so `deinit` can cancel pending work.
-    nonisolated(unsafe) private var stopCachePruneTask: Task<Void, Never>?
-
     public init(config: CoreAppConfig) {
         self.config = config
 
@@ -145,15 +142,16 @@ open class CoreApplication: NSObject,
 
     deinit {
         regionsUpdateTask?.cancel()
-        stopCachePruneTask?.cancel()
     }
 
     /// This function reloads the REST API, Obaco Services, and Survey Services.
+    ///
+    /// Stop-cache pruning and incremental vacuuming run out-of-band via
+    /// ``BackgroundMaintenanceHandler`` rather than during launch or region refresh.
     public func refreshServices() {
         refreshRESTAPIService()
         refreshObacoService()
         refreshSurveysService()
-        purgeStaleStopCache()
         apiServicesRefreshed()
     }
 
@@ -227,28 +225,6 @@ open class CoreApplication: NSObject,
               let regionID = currentRegion?.regionIdentifier,
               let apiService else { return }
         scheduler.schedule(regionID: regionID, using: apiService)
-    }
-
-    /// Prunes expired stops across all cached regions, clears retired regions,
-    /// and vacuums the freelist.
-    /// Called during `refreshServices()` (app launch and region change).
-    private func purgeStaleStopCache() {
-        guard let repository = stopCacheRepository else {
-            return
-        }
-        let currentRegionID = currentRegion?.regionIdentifier
-        // Nil when the regions list can't be trusted (or the custom-region
-        // file failed to load), so the prune never retires a region on the
-        // basis of a failed read.
-        let knownRegionIDs = regionsService.trustedKnownRegionIDs
-        stopCachePruneTask?.cancel()
-        stopCachePruneTask = Task.detached(priority: .utility) { [weak repository] in
-            guard !Task.isCancelled, let repository else { return }
-            repository.pruneExpiredStops(
-                activeRegionID: currentRegionID,
-                knownRegionIDs: knownRegionIDs
-            )
-        }
     }
 
     // MARK: - LocationServiceDelegate

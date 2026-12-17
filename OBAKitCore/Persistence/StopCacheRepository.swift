@@ -562,9 +562,15 @@ public final class StopCacheRepository: Sendable {
         }
     }
 
-    private func deleteRowidsInBatches(table: String, where sqlCondition: String, arguments: [DatabaseValueConvertible], batchSize: Int = 500) throws {
+    private func deleteRowidsInBatches(
+        table: String,
+        where sqlCondition: String,
+        arguments: [DatabaseValueConvertible],
+        batchSize: Int = 500,
+        shouldContinue: () -> Bool = { true }
+    ) throws {
         var hasMore = true
-        while hasMore {
+        while hasMore && shouldContinue() {
             hasMore = try database.dbQueue.write { db in
                 let selectArgs = StatementArguments(arguments.map { DatabaseValue(value: $0) } + [DatabaseValue(value: batchSize)])
                 let rowids = try Int64.fetchAll(
@@ -637,6 +643,24 @@ public final class StopCacheRepository: Sendable {
         )
     }
 
+    @discardableResult
+    func pruneExpiredStops(
+        activeRegionID: Int?,
+        olderThan date: Date = Date().addingTimeInterval(-StopCacheFreshnessPolicy.expirationInterval),
+        knownRegionIDs: Set<Int>? = nil,
+        freelistPageThreshold: Int = StopCacheDatabase.defaultFreelistThreshold,
+        shouldContinue: () -> Bool
+    ) -> Bool {
+        prune(
+            activeRegionID: activeRegionID,
+            pruneActiveRegion: true,
+            olderThan: date,
+            knownRegionIDs: knownRegionIDs,
+            freelistPageThreshold: freelistPageThreshold,
+            shouldContinue: shouldContinue
+        )
+    }
+
     /// Prunes inactive and retired regions.
     /// Fully clears retired regions (regions not in `knownRegionIDs`, excluding `activeRegionID`).
     /// Prunes expired stops and routes older than `date` in all inactive regions, preserving the active region.
@@ -663,9 +687,12 @@ public final class StopCacheRepository: Sendable {
         pruneActiveRegion: Bool,
         olderThan date: Date,
         knownRegionIDs: Set<Int>?,
-        freelistPageThreshold: Int
+        freelistPageThreshold: Int,
+        shouldContinue: () -> Bool = { true }
     ) -> Bool {
+        guard shouldContinue() else { return false }
         database.upgradeAutoVacuumIfNeeded()
+        guard shouldContinue() else { return false }
 
         let cachedIDs = cachedRegionIDs()
 
@@ -677,7 +704,8 @@ public final class StopCacheRepository: Sendable {
             }
             retiredIDs = candidateRetired
             for regionId in retiredIDs {
-                clearCache(regionId: regionId)
+                guard shouldContinue() else { return false }
+                clearCache(regionId: regionId, shouldContinue: shouldContinue)
             }
         } else {
             retiredIDs = []
@@ -685,19 +713,21 @@ public final class StopCacheRepository: Sendable {
 
         let remainingIDs = cachedIDs.subtracting(retiredIDs)
         for regionId in remainingIDs {
+            guard shouldContinue() else { return false }
             if let activeRegionID, regionId == activeRegionID {
                 if pruneActiveRegion {
-                    deleteStopsOlderThan(date, regionId: regionId)
+                    deleteStopsOlderThan(date, regionId: regionId, shouldContinue: shouldContinue)
                 }
             } else {
-                deleteStopsOlderThan(date, regionId: regionId)
+                deleteStopsOlderThan(date, regionId: regionId, shouldContinue: shouldContinue)
             }
         }
 
+        guard shouldContinue() else { return false }
         let freelist = database.freelistCount
         if freelist >= freelistPageThreshold {
             do {
-                try database.incrementalVacuumInChunks()
+                try database.incrementalVacuumInChunks(shouldContinue: shouldContinue)
                 return true
             } catch {
                 Logger.error("Failed to run incremental vacuum: \(error)")
@@ -710,22 +740,29 @@ public final class StopCacheRepository: Sendable {
     /// Deletes cached stops and routes older than the given date for a specific region.
     /// A stop's routes are rewritten whenever the stop is, so no fresh stop loses its routes.
     public func deleteStopsOlderThan(_ date: Date, regionId: Int) {
+        deleteStopsOlderThan(date, regionId: regionId, shouldContinue: { true })
+    }
+
+    private func deleteStopsOlderThan(_ date: Date, regionId: Int, shouldContinue: () -> Bool) {
         do {
-            try deleteRows(regionId: regionId, olderThan: date)
+            try deleteRows(regionId: regionId, olderThan: date, shouldContinue: shouldContinue)
         } catch {
             Logger.error("Failed to purge stale stops for region \(regionId): \(error)")
         }
     }
 
-    private func deleteRows(regionId: Int, olderThan date: Date) throws {
+    private func deleteRows(regionId: Int, olderThan date: Date, shouldContinue: () -> Bool = { true }) throws {
         let timestamp = date.timeIntervalSince1970
         for table in ["cachedStop", "cachedRoute", "cachedStopSync", "cachedRouteSync"] {
+            guard shouldContinue() else { return }
             try deleteRowidsInBatches(
                 table: table,
                 where: "regionId = ? AND lastUpdated < ?",
-                arguments: [regionId, timestamp]
+                arguments: [regionId, timestamp],
+                shouldContinue: shouldContinue
             )
         }
+        guard shouldContinue() else { return }
 
         try database.dbQueue.write { db in
             if let syncState = try RegionStopSyncState.fetchOne(db, key: regionId),
@@ -760,15 +797,21 @@ public final class StopCacheRepository: Sendable {
     /// fails partway, the region has no sync state, and the next sync for it does
     /// a full refresh instead of trusting the partly emptied cache.
     public func clearCache(regionId: Int) {
+        clearCache(regionId: regionId, shouldContinue: { true })
+    }
+
+    private func clearCache(regionId: Int, shouldContinue: () -> Bool) {
         do {
             try database.dbQueue.write { db in
                 _ = try RegionStopSyncState.deleteOne(db, key: regionId)
             }
             for table in ["cachedStop", "cachedRoute", "cachedStopSync", "cachedRouteSync"] {
+                guard shouldContinue() else { return }
                 try deleteRowidsInBatches(
                     table: table,
                     where: "regionId = ?",
-                    arguments: [regionId]
+                    arguments: [regionId],
+                    shouldContinue: shouldContinue
                 )
             }
         } catch {

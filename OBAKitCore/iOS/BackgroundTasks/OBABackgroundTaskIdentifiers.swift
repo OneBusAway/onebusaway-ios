@@ -23,6 +23,9 @@ public enum OBABackgroundTaskIdentifiers: Sendable {
     public enum Suffix: String, CaseIterable, Sendable {
         /// Deferred background stop-cache synchronization.
         case stopSync = "background.stopSync"
+
+        /// Periodic background SQLite cache pruning and incremental vacuum.
+        case maintenance = "background.maintenance"
     }
 
     /// Formats a background task identifier for a predefined ``Suffix`` scoped to

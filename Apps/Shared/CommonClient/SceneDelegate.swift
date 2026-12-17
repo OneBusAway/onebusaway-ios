@@ -88,6 +88,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func sceneDidEnterBackground(_ scene: UIScene) {
         guard !anotherSceneIsForegroundActive(than: scene) else { return }
         obaApplication?.scheduleBackgroundStopSyncIfPossible()
+        obaApplication?.scheduleBackgroundMaintenanceIfPossible()
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
