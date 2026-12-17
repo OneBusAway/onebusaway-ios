@@ -465,4 +465,57 @@ import Testing
         #expect(scheduledB.minutes(from: entry1) == 15)
         #expect(scheduledImminent.minutes(from: entry1) == 0)
     }
+
+    // MARK: - Smart Stack Relevance Scoring
+
+    @Test func `Relevance curve increases monotonically as departure approaches and scores imminent arrivals highest`() {
+        let leadTimesMinutes: [Double] = [29, 20, 15, 10, 5, 3, 1]
+        let scores = leadTimesMinutes.map { WidgetTimelinePlanner.relevance(leadTime: $0 * 60).score }
+
+        for index in 0..<(scores.count - 1) {
+            #expect(scores[index] < scores[index + 1], "Expected relevance to increase monotonically as departure gets closer")
+        }
+
+        let fifteenMin = WidgetTimelinePlanner.relevance(leadTime: 15 * 60)
+        #expect(fifteenMin.score >= 40)
+        #expect(fifteenMin.duration == 15 * 60)
+
+        let fourMin = WidgetTimelinePlanner.relevance(leadTime: 4 * 60)
+        #expect(fourMin.score > 80)
+        #expect(fourMin.score <= 100)
+        #expect(fourMin.duration == 4 * 60)
+
+        let thirtySeconds = WidgetTimelinePlanner.relevance(leadTime: 30)
+        #expect(thirtySeconds.score > 95)
+        #expect(thirtySeconds.duration == 30)
+    }
+
+    @Test func `Distant, past, exact-now, and empty departures yield zero relevance`() {
+        #expect(WidgetTimelinePlanner.relevance(departureDates: [], at: upcomingNow) == .init(score: 0, duration: 0))
+        #expect(WidgetTimelinePlanner.relevance(departureDates: [upcomingNow], at: upcomingNow) == .init(score: 0, duration: 0))
+        #expect(WidgetTimelinePlanner.relevance(departureDates: [upcoming(-5)], at: upcomingNow) == .init(score: 0, duration: 0))
+        #expect(WidgetTimelinePlanner.relevance(departureDates: [upcoming(31)], at: upcomingNow) == .init(score: 0, duration: 0))
+        #expect(WidgetTimelinePlanner.relevance(departureDates: [upcoming(60)], at: upcomingNow) == .init(score: 0, duration: 0))
+    }
+
+    @Test func `Relevance follows the soonest upcoming departure and decays after it passes`() {
+        let soon = upcoming(3)
+        let later = upcoming(22)
+
+        // Entry 0 (T0): imminent 3-minute arrival sets high score even with distant departure in list.
+        let atT0 = WidgetTimelinePlanner.relevance(departureDates: [later, soon, upcoming(-2)], at: upcomingNow)
+        #expect(atT0.score > 85)
+        #expect(atT0.duration == 3 * 60)
+
+        // Entry 1 (T0 + 5m): 3-minute bus has passed, relevance decays to the 17-minute-away bus.
+        let atT5 = WidgetTimelinePlanner.relevance(departureDates: [later, soon], at: upcoming(5))
+        #expect(atT5.score > 0)
+        #expect(atT5.score < atT0.score)
+        #expect(atT5.score < 40)
+        #expect(atT5.duration == 17 * 60)
+
+        // Entry 2 (T0 + 25m): after all departures pass, relevance drops to 0.
+        let atT25 = WidgetTimelinePlanner.relevance(departureDates: [later, soon], at: upcoming(25))
+        #expect(atT25 == .init(score: 0, duration: 0))
+    }
 }

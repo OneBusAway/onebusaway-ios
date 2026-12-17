@@ -32,6 +32,26 @@ public struct WidgetTimelinePlanner: Sendable {
         public let reloadDate: Date
     }
 
+    public struct Relevance: Equatable, Sendable {
+        /// Smart Stack priority score (`0` = irrelevant, up to `100` = imminent departure).
+        public let score: Float
+
+        /// How long from the timeline entry date this relevance remains valid (`0` when `score == 0`).
+        public let duration: TimeInterval
+
+        public init(score: Float, duration: TimeInterval) {
+            self.score = score
+            self.duration = duration
+        }
+    }
+
+    /// Maximum lead time before departure that yields non-zero Smart Stack relevance (30 minutes).
+    static let relevanceHorizon: TimeInterval = 30 * 60
+    /// Lead-time threshold marking high Smart Stack relevance (15 minutes).
+    static let highRelevanceWindow: TimeInterval = 15 * 60
+    /// Lead-time threshold marking imminent Smart Stack relevance (5 minutes).
+    static let imminentRelevanceWindow: TimeInterval = 5 * 60
+
     /// 30 min × 18 waking hours = 36 reloads a day, under the 40–70 budget
     /// with room left for reloads the app triggers itself.
     static let reloadIntervalWithDepartures: TimeInterval = 30 * 60
@@ -89,5 +109,39 @@ extension WidgetTimelinePlanner {
     /// expired for this timeline entry.
     public static func departures(_ departures: [ArrivalDeparture], visibleAt entryDate: Date) -> [ArrivalDeparture] {
         departures.filter { $0.arrivalDepartureDate > entryDate }
+    }
+
+    /// Computes Smart Stack relevance for an entry at `entryDate` from the nearest upcoming departure.
+    ///
+    /// Past/expired (`<= entryDate`) or distant (`> 30 min`) departures yield `0`.
+    /// Within 30 minutes, the score increases monotonically toward `100` as arrival approaches:
+    /// `(0, 40)` from `30` down to `15` min, `[40, 80)` from `15` down to `5` min, and
+    /// `[80, 100)` inside `5` min.
+    public static func relevance(departureDates: [Date], at entryDate: Date) -> Relevance {
+        guard let nextDeparture = departureDates.filter({ $0 > entryDate }).min() else {
+            return Relevance(score: 0, duration: 0)
+        }
+        return relevance(leadTime: nextDeparture.timeIntervalSince(entryDate))
+    }
+
+    /// Computes Smart Stack relevance directly from seconds remaining until the next departure.
+    public static func relevance(leadTime: TimeInterval) -> Relevance {
+        guard leadTime > 0, leadTime <= relevanceHorizon else {
+            return Relevance(score: 0, duration: 0)
+        }
+
+        let score: Double
+        if leadTime <= imminentRelevanceWindow {
+            score = 80 + 20 * (1 - leadTime / imminentRelevanceWindow)
+        } else if leadTime <= highRelevanceWindow {
+            score = 40 + 40 * (1 - (leadTime - imminentRelevanceWindow) / (highRelevanceWindow - imminentRelevanceWindow))
+        } else {
+            score = 40 * (1 - (leadTime - highRelevanceWindow) / (relevanceHorizon - highRelevanceWindow))
+        }
+
+        return Relevance(
+            score: Float(max(0, min(100, score))),
+            duration: min(leadTime, reloadIntervalWithDepartures)
+        )
     }
 }
