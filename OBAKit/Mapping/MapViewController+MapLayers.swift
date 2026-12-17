@@ -284,6 +284,12 @@ extension MapViewController: RegionsServiceDelegate {
 
         configureStopRouteFocusLayer()
 
+        // Switching via a region pin keeps the map onscreen. When it's offscreen,
+        // viewDidAppear will refresh the forecast on return.
+        if viewIfLoaded?.window != nil {
+            Task { [weak viewModel] in await viewModel?.loadWeather() }
+        }
+
         // A first launch has no region when the map appears; the region picker
         // supplies one here. `apiService` was rebuilt in `willUpdateToRegion`.
         showLaunchRouteIfNeeded()
