@@ -2041,6 +2041,9 @@
 "stops_controller.directions_from_here" = "從這裡出發的路線";
 /* Stop Location menu action that opens the trip planner with this stop as the destination. */
 "stops_controller.directions_to_here" = "到這裡的路線";
+/* Shown when the rider asks for an alert as they near the stop where they get off, but they are already close enough that the alert could not fire. */
+"trip_get_off_alerts.already_near" = "你已在此站牌附近";
+
 /* Header above the trip's full stop list. %d is the number of stops. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
 "trip_page.all_stops_fmt" = "全部 %d 站";
 /* VoiceOver label for the trip page's back button. %@ is the name of the screen it goes back to, usually a stop, e.g. 'Back to 3rd Ave & Pike St'. */

@@ -239,7 +239,7 @@ final class StopPageActionPresenterTests: OBATestCase {
         let host = makeHost()
         let (presenter, _) = makePresenter(host: host)
 
-        presenter.showProximityAlertSettingsAlert(reason: reason)
+        presenter.proximityAlertFlow.showSettingsAlert(reason: reason)
 
         let presented = await waitForPresentation(on: host)
         let alert = try #require(presented as? UIAlertController)
@@ -257,7 +257,7 @@ final class StopPageActionPresenterTests: OBATestCase {
         let host = makeHost()
         let (presenter, _) = makePresenter(host: host)
 
-        presenter.showProximityAlertSettingsAlert(reason: .locationRestricted)
+        presenter.proximityAlertFlow.showSettingsAlert(reason: .locationRestricted)
 
         let presented = await waitForPresentation(on: host)
         let alert = try #require(presented as? UIAlertController)
@@ -275,7 +275,7 @@ final class StopPageActionPresenterTests: OBATestCase {
         let host = makeHost()
         let (presenter, _) = makePresenter(host: host)
 
-        presenter.showProximityAlertLimitAlert(limit: 20)
+        presenter.proximityAlertFlow.showLimitAlert(limit: 20)
 
         let presented = await waitForPresentation(on: host)
         let alert = try #require(presented as? UIAlertController)
