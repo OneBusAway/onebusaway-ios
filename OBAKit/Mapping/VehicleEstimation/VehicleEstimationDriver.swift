@@ -59,6 +59,7 @@ final class VehicleEstimationDriver {
     private let reduceMotion: () -> Bool
     private let clock: any Clock<Duration>
     private let now: () -> Date
+    private let monotonicNow: () -> TimeInterval
     private let tunables: VehicleEstimationTunables
 
     private struct Vehicle {
@@ -86,6 +87,7 @@ final class VehicleEstimationDriver {
         reduceMotion: @escaping () -> Bool = { UIAccessibility.isReduceMotionEnabled },
         clock: any Clock<Duration> = ContinuousClock(),
         now: @escaping () -> Date = Date.init,
+        monotonicNow: @escaping () -> TimeInterval = { ServerClockSample.currentMonotonicTimestamp },
         tunables: VehicleEstimationTunables = .default,
         notificationCenter: NotificationCenter = .default
     ) {
@@ -93,6 +95,7 @@ final class VehicleEstimationDriver {
         self.reduceMotion = reduceMotion
         self.clock = clock
         self.now = now
+        self.monotonicNow = monotonicNow
         self.tunables = tunables
         self.notificationCenter = notificationCenter
 
@@ -135,8 +138,11 @@ final class VehicleEstimationDriver {
             return
         }
 
-        serverClocks.forEach { skew.record($0) }
-        let serverNow = skew.serverNow(deviceNow: now())
+        let orderedClocks = serverClocks.sorted {
+            ($0.monotonicTimestamp ?? $0.receivedAt.timeIntervalSince1970) < ($1.monotonicTimestamp ?? $1.receivedAt.timeIntervalSince1970)
+        }
+        orderedClocks.forEach { skew.record($0) }
+        let serverNow = skew.advancingServerNow(deviceNow: now(), monotonicNow: monotonicNow())
 
         var next: [String: Vehicle] = [:]
         for input in inputs {
@@ -221,7 +227,7 @@ final class VehicleEstimationDriver {
             return
         }
 
-        let serverNow = skew.serverNow(deviceNow: deviceNow)
+        let serverNow = skew.advancingServerNow(deviceNow: deviceNow, monotonicNow: monotonicNow())
         var next: [String: VehicleEstimate] = [:]
         for key in vehicles.keys {
             next[key] = vehicles[key]?.track.estimate(at: serverNow)

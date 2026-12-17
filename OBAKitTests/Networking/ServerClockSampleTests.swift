@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Synchronization
 import Testing
 @testable import OBAKit
 @testable import OBAKitCore
@@ -16,7 +17,8 @@ import Testing
 
 /// A REST response says what time the server thought it was. Vehicle position
 /// estimation compares that with the device clock to correct for skew, so a cached
-/// response must count the time it spent in the cache (`Age`).
+/// response must count the time it spent in the cache (`Age`), while monotonic
+/// skew tracking prevents backward jumps from out-of-order replies or wall-clock steps.
 @Suite(.serialized)
 final class ServerClockSampleTests: OBATestCase {
     let tripID = "1_18196913"
@@ -37,6 +39,8 @@ final class ServerClockSampleTests: OBATestCase {
         #expect(abs(sample.serverTime.timeIntervalSince(fixtureServerTime)) < 0.001)
         #expect(sample.receivedAt >= before)
         #expect(sample.receivedAt <= Date())
+        #expect(sample.monotonicTimestamp != nil)
+        #expect(sample.latency >= 0)
     }
 
     @Test func `A cached response's server time is advanced by its Age`() async throws {
@@ -165,6 +169,420 @@ final class ServerClockSampleTests: OBATestCase {
         #expect(stops.count == 26)
         #expect(!shape.points.isEmpty)
         #expect(stopsForRoute.routeID == "1_100002")
+    }
+
+    // MARK: - Negative Latency Clamping
+
+    @Test func `Negative latency and negative Age header clamp cleanly to zero`() {
+        let received = Date(timeIntervalSince1970: 1_800_000_000)
+        let direct = ServerClockSample(
+            serverTime: received.addingTimeInterval(-2),
+            receivedAt: received,
+            monotonicTimestamp: 100,
+            latency: -3.5
+        )
+        #expect(direct.latency == 0)
+
+        let envelopeSample = ServerClockSample(
+            currentTime: 1_800_000_000_000,
+            age: "-12",
+            receivedAt: received,
+            monotonicTimestamp: 100,
+            latency: -0.75
+        )
+        #expect(envelopeSample?.serverTime == Date(timeIntervalSince1970: 1_800_000_000))
+        #expect(envelopeSample?.latency == 0)
+    }
+
+    @Test func `APIService clamps negative latency when monotonic clock moves backward mid-request`() async throws {
+        let baseData = Fixtures.loadData(file: "trip_details_1_18196913.json")
+        let clock = DeterministicClockFixture(
+            wallTime: Date(timeIntervalSince1970: 1_343_587_068),
+            monotonicTime: 500
+        )
+        let tracker = ServerClockTracker(clock: { clock.reading() })
+        let loader = SequencedClockDataLoader { _ in
+            // Simulate a non-monotonic step backward in the clock fixture mid-request.
+            clock.advance(wallBy: -10, monotonicBy: -5)
+            return try Self.tripDetailsPayload(from: baseData, currentTimeMs: 1_343_587_067_230)
+        }
+        let service = makeTrackedRESTService(dataLoader: loader, tracker: tracker)
+
+        let response = try await service.getTrip(tripID: tripID, vehicleID: nil, serviceDate: nil)
+        let sample = try #require(response.serverClock)
+        #expect(sample.latency == 0)
+        #expect(sample.monotonicTimestamp == 495)
+    }
+
+    @Test func `APIService measures positive monotonic latency even when wall clock steps backward mid-request`() async throws {
+        let baseData = Fixtures.loadData(file: "trip_details_1_18196913.json")
+        let clock = DeterministicClockFixture(
+            wallTime: Date(timeIntervalSince1970: 1_700_000_000),
+            monotonicTime: 100
+        )
+        let tracker = ServerClockTracker(clock: { clock.reading() })
+        let loader = SequencedClockDataLoader { _ in
+            // Wall clock jumps backward 30s during the request while 1.5s of monotonic time elapses.
+            clock.advance(wallBy: -30, monotonicBy: 1.5)
+            return try Self.tripDetailsPayload(from: baseData, currentTimeMs: 1_700_000_000_000)
+        }
+        let service = makeTrackedRESTService(dataLoader: loader, tracker: tracker)
+
+        let response = try await service.getTrip(tripID: tripID, vehicleID: nil, serviceDate: nil)
+        let sample = try #require(response.serverClock)
+        #expect(abs(sample.latency - 1.5) < 0.0001)
+    }
+
+    // MARK: - Out-of-Order Response Filtering
+
+    @Test func `Out-of-order overlapping responses from APIService are filtered without backward clock jumps`() async throws {
+        let baseData = Fixtures.loadData(file: "trip_details_1_18196913.json")
+        let clock = DeterministicClockFixture(
+            wallTime: Date(timeIntervalSince1970: 1_700_000_000),
+            monotonicTime: 100
+        )
+        let tracker = ServerClockTracker(clock: { clock.reading() })
+        let gate = OutOfOrderGate()
+
+        let loader = SequencedClockDataLoader { request in
+            let path = request.url?.path ?? ""
+            if path.contains("slow-trip") {
+                // Request 1 starts at mono=100, then waits until Request 2 completes.
+                gate.signalSlowStarted()
+                await gate.waitForFastCompleted()
+                clock.advance(wallBy: 2, monotonicBy: 2)
+                return try Self.tripDetailsPayload(from: baseData, currentTimeMs: 1_700_000_000_000)
+            } else {
+                // Request 2 starts at mono=105 and finishes at mono=106 with newer server time.
+                clock.advance(wallBy: 1, monotonicBy: 1)
+                return try Self.tripDetailsPayload(from: baseData, currentTimeMs: 1_700_000_005_000)
+            }
+        }
+        let service = makeTrackedRESTService(dataLoader: loader, tracker: tracker)
+
+        async let slowCall = service.getTrip(tripID: "slow-trip", vehicleID: nil, serviceDate: nil)
+        await gate.waitForSlowStarted()
+
+        // Advance clock to start Request 2 after Request 1 is already in flight.
+        clock.advance(wallBy: 5, monotonicBy: 5)
+        let fastResponse = try await service.getTrip(tripID: "fast-trip", vehicleID: nil, serviceDate: nil)
+        gate.signalFastCompleted()
+
+        let slowResponse = try await slowCall
+
+        #expect(fastResponse.serverClock?.serverTime == Date(timeIntervalSince1970: 1_700_000_005))
+        #expect(slowResponse.serverClock == nil)
+        #expect(tracker.rejectedOutOfOrderCount == 1)
+        #expect(tracker.lastOutcome == .rejectedOutOfOrder)
+        #expect(tracker.lastAcceptedSample?.serverTime == Date(timeIntervalSince1970: 1_700_000_005))
+
+        // Tracked serverNow stays monotonic at 1_700_000_005 + (108 - 106) = 1_700_000_007, never jumping back to 000.
+        let now = tracker.serverNow()
+        #expect(abs(now.timeIntervalSince1970 - 1_700_000_007) < 0.001)
+    }
+
+    @Test func `Single stale sequential response and sub-threshold cache jitter do not trigger backward jump or false step`() {
+        let clock = DeterministicClockFixture(
+            wallTime: Date(timeIntervalSince1970: 1_700_000_100),
+            monotonicTime: 200
+        )
+        let tracker = ServerClockTracker(ntpStepThreshold: 5.0, clock: { clock.reading() })
+
+        let fresh = ServerClockSample(
+            serverTime: Date(timeIntervalSince1970: 1_700_000_100),
+            receivedAt: clock.reading().wallTime,
+            monotonicTimestamp: clock.reading().monotonicTime,
+            latency: 0.1
+        )
+        #expect(tracker.record(fresh) == .recorded(step: nil))
+
+        // Two consecutive cached responses slightly behind `fresh` (sub-second Age rounding jitter)
+        // must be filtered without falsely declaring a server NTP step.
+        clock.advance(wallBy: 0.2, monotonicBy: 0.2)
+        let jitter1 = ServerClockSample(
+            serverTime: Date(timeIntervalSince1970: 1_700_000_099.4),
+            receivedAt: clock.reading().wallTime,
+            monotonicTimestamp: clock.reading().monotonicTime,
+            latency: 0.1
+        )
+        #expect(tracker.record(jitter1) == .rejectedOutOfOrder)
+
+        clock.advance(wallBy: 0.3, monotonicBy: 0.3)
+        let jitter2 = ServerClockSample(
+            serverTime: Date(timeIntervalSince1970: 1_700_000_099.7),
+            receivedAt: clock.reading().wallTime,
+            monotonicTimestamp: clock.reading().monotonicTime,
+            latency: 0.1
+        )
+        #expect(tracker.record(jitter2) == .rejectedOutOfOrder)
+        #expect(tracker.detectedStepCount == 0)
+        #expect(tracker.lastAcceptedSample == fresh)
+
+        // Single large stale response (-10s) is also rejected without jumping backward.
+        clock.advance(wallBy: 4.5, monotonicBy: 4.5)
+        let stale = ServerClockSample(
+            serverTime: Date(timeIntervalSince1970: 1_700_000_090),
+            receivedAt: clock.reading().wallTime,
+            monotonicTimestamp: clock.reading().monotonicTime,
+            latency: 0.2
+        )
+        #expect(tracker.record(stale) == .rejectedOutOfOrder)
+        #expect(tracker.lastAcceptedSample == fresh)
+        #expect(abs(tracker.serverNow().timeIntervalSince1970 - 1_700_000_105) < 0.001)
+    }
+
+    // MARK: - Large NTP Step Detection & Monotonic Skew Tracking
+
+    @Test func `Large backward device wall-clock NTP step is detected without backward serverNow jump`() async throws {
+        let baseData = Fixtures.loadData(file: "trip_details_1_18196913.json")
+        let clock = DeterministicClockFixture(
+            wallTime: Date(timeIntervalSince1970: 1_700_000_000),
+            monotonicTime: 100
+        )
+        let tracker = ServerClockTracker(ntpStepThreshold: 5.0, clock: { clock.reading() })
+        let stepMs = SyncCounter(1_700_000_000_000)
+
+        let loader = SequencedClockDataLoader { _ in
+            clock.advance(wallBy: 0.2, monotonicBy: 0.2)
+            return try Self.tripDetailsPayload(from: baseData, currentTimeMs: stepMs.get())
+        }
+        let service = makeTrackedRESTService(dataLoader: loader, tracker: tracker)
+
+        // Poll 1: device wall == server (offset 0.2), monotonic == 100.2
+        _ = try await service.getTrip(tripID: tripID, vehicleID: nil, serviceDate: nil)
+        #expect(abs(tracker.deviceOffset - 0.2) < 0.001)
+        let serverNowBeforeStep = tracker.serverNow()
+
+        // Device NTP steps wall clock BACKWARD by 60 seconds while 10s of monotonic time passes.
+        clock.advance(wallBy: -50, monotonicBy: 10)
+        // Even before the next network response arrives, serverNow() uses monotonic skew and never jumps backward.
+        let serverNowDuringStep = tracker.serverNow()
+        #expect(serverNowDuringStep >= serverNowBeforeStep)
+        #expect(abs(serverNowDuringStep.timeIntervalSince1970 - 1_700_000_010.0) < 0.001)
+
+        // Poll 2: server has advanced +10.2s, while device wall clock is ~60s behind.
+        stepMs.set(1_700_000_010_200)
+        _ = try await service.getTrip(tripID: tripID, vehicleID: nil, serviceDate: nil)
+
+        #expect(tracker.detectedStepCount == 1)
+        guard case .recorded(.deviceClock(let delta))? = tracker.lastOutcome else {
+            Issue.record("Expected deviceClock step outcome, got \(String(describing: tracker.lastOutcome))")
+            return
+        }
+        #expect(abs(delta - (-60.0)) < 0.001)
+        // Wall-clock deviceOffset re-anchors immediately to -60s instead of averaging with pre-step samples.
+        #expect(abs(tracker.deviceOffset - (-59.8)) < 0.001)
+        // Monotonic serverNow remains continuous and smooth.
+        #expect(tracker.serverNow() >= serverNowDuringStep)
+    }
+
+    @Test func `Large forward device wall-clock NTP step is detected and resets stale wall offsets`() {
+        let clock = DeterministicClockFixture(
+            wallTime: Date(timeIntervalSince1970: 1_700_000_000),
+            monotonicTime: 10
+        )
+        let tracker = ServerClockTracker(ntpStepThreshold: 5.0, clock: { clock.reading() })
+
+        let s1 = ServerClockSample(
+            serverTime: Date(timeIntervalSince1970: 1_700_000_000),
+            receivedAt: clock.reading().wallTime,
+            monotonicTimestamp: clock.reading().monotonicTime,
+            latency: 0.05
+        )
+        #expect(tracker.record(s1) == .recorded(step: nil))
+
+        // Device clock jumps +120s ahead over 5s of monotonic elapsed time.
+        clock.advance(wallBy: 125, monotonicBy: 5)
+        let s2 = ServerClockSample(
+            serverTime: Date(timeIntervalSince1970: 1_700_000_005),
+            receivedAt: clock.reading().wallTime,
+            monotonicTimestamp: clock.reading().monotonicTime,
+            latency: 0.05
+        )
+        let outcome = tracker.record(s2)
+        guard case .recorded(.deviceClock(let delta)) = outcome else {
+            Issue.record("Expected deviceClock step, got \(outcome)")
+            return
+        }
+        #expect(abs(delta - 120) < 0.001)
+        #expect(abs(tracker.deviceOffset - 120) < 0.001)
+        #expect(abs(tracker.serverNow().timeIntervalSince1970 - 1_700_000_005) < 0.001)
+    }
+
+    @Test func `Large forward and confirmed backward server NTP steps are detected cleanly`() {
+        var estimator = ClockSkewEstimator(capacity: 5, ntpStepThreshold: 5.0)
+        let baseWall = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let s1 = ServerClockSample(serverTime: baseWall, receivedAt: baseWall, monotonicTimestamp: 10, latency: 0.1)
+        #expect(estimator.recordSample(s1) == .recorded(step: nil))
+
+        // Server steps +40s forward over 2s of monotonic time.
+        let s2 = ServerClockSample(
+            serverTime: baseWall.addingTimeInterval(42),
+            receivedAt: baseWall.addingTimeInterval(2),
+            monotonicTimestamp: 12,
+            latency: 0.1
+        )
+        guard case .recorded(.serverClock(let forwardDelta)) = estimator.recordSample(s2) else {
+            Issue.record("Expected forward serverClock step")
+            return
+        }
+        #expect(abs(forwardDelta - 40) < 0.001)
+        #expect(abs(estimator.advancingServerNow(deviceNow: baseWall.addingTimeInterval(2), monotonicNow: 12).timeIntervalSince1970 - (baseWall.timeIntervalSince1970 + 42)) < 0.001)
+
+        // Single backward sample (-25s) is rejected as potential out-of-order.
+        let b1 = ServerClockSample(
+            serverTime: baseWall.addingTimeInterval(17),
+            receivedAt: baseWall.addingTimeInterval(4),
+            monotonicTimestamp: 14,
+            latency: 0.1
+        )
+        #expect(estimator.recordSample(b1) == .rejectedOutOfOrder)
+
+        // Second consecutive consistent sample (+2s later on both monotonic and server clocks) confirms backward step.
+        let b2 = ServerClockSample(
+            serverTime: baseWall.addingTimeInterval(19),
+            receivedAt: baseWall.addingTimeInterval(6),
+            monotonicTimestamp: 16,
+            latency: 0.1
+        )
+        guard case .recorded(.serverClock(let backwardDelta)) = estimator.recordSample(b2) else {
+            Issue.record("Expected confirmed backward serverClock step")
+            return
+        }
+        #expect(backwardDelta < -20)
+        #expect(estimator.serverStepGeneration == 1)
+        #expect(abs(estimator.advancingServerNow(deviceNow: baseWall.addingTimeInterval(6), monotonicNow: 16).timeIntervalSince1970 - (baseWall.timeIntervalSince1970 + 19)) < 0.001)
+    }
+
+    // MARK: - Helpers
+
+    private func makeTrackedRESTService(dataLoader: URLDataLoader, tracker: ServerClockTracker) -> RESTAPIService {
+        let config = APIServiceConfiguration(
+            baseURL: baseURL,
+            apiKey: apiKey,
+            uuid: uuid,
+            appVersion: appVersion,
+            regionIdentifier: pugetSoundRegionIdentifier
+        )
+        return RESTAPIService(
+            config,
+            dataLoader: dataLoader,
+            onDemandSupport: OnDemandSupport(),
+            retryPolicy: .disabled,
+            serverClockTracker: tracker
+        )
+    }
+
+    private nonisolated static func tripDetailsPayload(from baseData: Data, currentTimeMs: Int64) throws -> Data {
+        var json = try JSONSerialization.jsonObject(with: baseData) as! [String: Any]
+        json["currentTime"] = currentTimeMs
+        return try JSONSerialization.data(withJSONObject: json)
+    }
+}
+
+private nonisolated final class DeterministicClockFixture: Sendable {
+    private let state: Mutex<ServerClockReading>
+
+    init(wallTime: Date, monotonicTime: TimeInterval) {
+        self.state = Mutex(ServerClockReading(wallTime: wallTime, monotonicTime: monotonicTime))
+    }
+
+    func reading() -> ServerClockReading {
+        state.withLock { $0 }
+    }
+
+    func advance(wallBy: TimeInterval, monotonicBy: TimeInterval) {
+        state.withLock { current in
+            current = ServerClockReading(
+                wallTime: current.wallTime.addingTimeInterval(wallBy),
+                monotonicTime: current.monotonicTime + monotonicBy
+            )
+        }
+    }
+}
+
+private nonisolated final class SyncCounter: Sendable {
+    private let value: Mutex<Int64>
+
+    init(_ initial: Int64) {
+        self.value = Mutex(initial)
+    }
+
+    func get() -> Int64 { value.withLock { $0 } }
+    func set(_ next: Int64) { value.withLock { $0 = next } }
+}
+
+private nonisolated final class OutOfOrderGate: Sendable {
+    private struct State: Sendable {
+        var slowStarted = false
+        var slowStartWaiters: [CheckedContinuation<Void, Never>] = []
+        var fastCompleted = false
+        var fastWaiters: [CheckedContinuation<Void, Never>] = []
+    }
+
+    private let state = Mutex(State())
+
+    func signalSlowStarted() {
+        let waiters = state.withLock { s -> [CheckedContinuation<Void, Never>] in
+            s.slowStarted = true
+            let w = s.slowStartWaiters
+            s.slowStartWaiters.removeAll()
+            return w
+        }
+        waiters.forEach { $0.resume() }
+    }
+
+    func waitForSlowStarted() async {
+        await withCheckedContinuation { cont in
+            let resumeNow = state.withLock { s -> Bool in
+                if s.slowStarted { return true }
+                s.slowStartWaiters.append(cont)
+                return false
+            }
+            if resumeNow { cont.resume() }
+        }
+    }
+
+    func signalFastCompleted() {
+        let waiters = state.withLock { s -> [CheckedContinuation<Void, Never>] in
+            s.fastCompleted = true
+            let w = s.fastWaiters
+            s.fastWaiters.removeAll()
+            return w
+        }
+        waiters.forEach { $0.resume() }
+    }
+
+    func waitForFastCompleted() async {
+        await withCheckedContinuation { cont in
+            let resumeNow = state.withLock { s -> Bool in
+                if s.fastCompleted { return true }
+                s.fastWaiters.append(cont)
+                return false
+            }
+            if resumeNow { cont.resume() }
+        }
+    }
+}
+
+private nonisolated final class SequencedClockDataLoader: NSObject, URLDataLoader, @unchecked Sendable {
+    private let handler: @Sendable (URLRequest) async throws -> Data
+
+    init(handler: @escaping @Sendable (URLRequest) async throws -> Data) {
+        self.handler = handler
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let data = try await handler(request)
+        let url = try #require(request.url ?? URL(string: "https://www.example.com"))
+        let response = try #require(HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: "HTTP/1.1",
+            headerFields: ["Content-Type": "application/json"]
+        ))
+        return (data, response)
     }
 }
 
