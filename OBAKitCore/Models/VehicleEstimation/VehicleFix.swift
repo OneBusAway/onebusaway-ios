@@ -113,11 +113,7 @@ public struct ClockSkewEstimator: Sendable {
             )
         }
         guard let monotonic = sample.monotonicTimestamp else {
-            let wasEmpty = offsets.isEmpty && monotonicOffsets.isEmpty
             appendOffset(sample.deviceOffset, to: &offsets)
-            if wasEmpty {
-                lastEmittedServerNow = nil
-            }
             return .recorded(step: nil)
         }
         return recordMonotonicSample(sample, monotonic: monotonic)
@@ -144,6 +140,8 @@ public struct ClockSkewEstimator: Sendable {
 
     /// Estimates current server time without retreating backward across minor median jitter
     /// or device wall-clock steps, re-anchoring only on a confirmed backward server clock step.
+    /// With no samples recorded it returns the raw candidate and stores nothing, so device
+    /// time never becomes the anchor before the first real sample.
     public mutating func advancingServerNow(deviceNow: Date, monotonicNow: TimeInterval? = nil) -> Date {
         let candidate = serverNow(deviceNow: deviceNow, monotonicNow: monotonicNow)
         guard !offsets.isEmpty || !monotonicOffsets.isEmpty else { return candidate }
