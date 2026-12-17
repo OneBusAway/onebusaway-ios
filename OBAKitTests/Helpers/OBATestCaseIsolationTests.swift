@@ -109,7 +109,9 @@ final class OBATestCaseIsolationTests {
             let testCase = try await HarnessCase()
             let dataLoader = MockDataLoader(testName: "parallel-\(idx)")
             let app = testCase.buildApplication(queue: testCase.queue, dataLoader: dataLoader)
-            let storage = testCase.makeRegionsFileStorage()
+            // Not `makeRegionsFileStorage()`: `app` saves its fetched regions there,
+            // which can land between the save and the load below.
+            let storage = RegionsFileStorage(baseDirectory: testCase.regionsStorageDirectory.appendingPathComponent("probe", isDirectory: true))
             workers.append(ParallelWorker(testCase: testCase, app: app, storage: storage))
         }
 

@@ -167,7 +167,10 @@ class AlarmBuilder: NSObject {
             // method and `AlarmBuilderDelegate` are all already main-actor
             // isolated. When the delegate has gone, the `defer` above sees the
             // same nil and dismisses the HUD itself.
-            delegate?.alarmBuilder(self, error: AlarmBuilderErrors.creationFailed)
+            //
+            // The error itself, not a stand-in: the delegate tells a rider whose
+            // notifications are off how to turn them on, and words the rest.
+            delegate?.alarmBuilder(self, error: error)
             return
         }
 
@@ -175,10 +178,6 @@ class AlarmBuilder: NSObject {
         alarm.set(tripDate: self.arrivalDeparture.arrivalDepartureDate, alarmOffset: minutes)
 
         delegate?.alarmBuilder(self, alarmCreated: alarm)
-    }
-
-    public enum AlarmBuilderErrors: Error {
-        case creationFailed
     }
 }
 

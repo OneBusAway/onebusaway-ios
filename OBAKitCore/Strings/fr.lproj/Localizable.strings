@@ -5,7 +5,7 @@
 "api_error.cellular_data_restricted_fmt" = "L'app %1$@ n'est actuellement pas autorisée à accéder aux données cellulaires. Pour corriger cela, allez dans Réglages > Données cellulaires et activez les données cellulaires pour %2$@, ou connectez-vous à un réseau Wi-Fi.";
 
 /* An error shown when the server returns data the app can't understand, indicating a likely server-side issue. */
-"api_error.decoding_failure" = "Le serveur a renvoyé des données inattendues. Cela signifie généralement qu'il rencontre des problèmes. Veuillez réessayer dans quelques instants.";
+"api_error.decoding_failure" = "Le serveur a renvoyé des données que cette app ne peut pas lire. Il s'agit généralement d'un problème lié à l'arrêt ou au flux de l'agence. Réessayez dans quelques instants.";
 
 /* An error message that informs the user that the wrong kind of content was received from the server. */
 "api_error.invalid_content_type_fmt" = "Nous attendions des données %1$@ du serveur, mais nous avons reçu %2$@ à la place.";
@@ -31,7 +31,7 @@
 "api_error.server_error_fmt" = "Le serveur de %@ a rencontré une erreur en traitant votre requête. Veuillez réessayer.";
 
 /* An error shown when the regional transit server is unavailable. The first substituted value is the region name, the second is the app name. */
-"api_error.server_unavailable_fmt" = "Le serveur de la région %1$@ semble hors service pour le moment ; %2$@ ne peut donc pas afficher les informations de transport pour cette région. L'app devrait de nouveau fonctionner une fois le serveur rétabli.";
+"api_error.server_unavailable_fmt" = "Impossible de joindre le serveur de la région %1$@. %2$@ ne peut pas afficher les informations de transport pour cette région pour le moment. Le serveur est peut-être hors service, ou bloqué par un VPN ou un pare-feu.";
 
 /* An error message that tells the user that surveys are not available. */
 "api_error.survey_service_not_configured" = "Le service d'enquêtes n'est pas disponible dans cette région.";

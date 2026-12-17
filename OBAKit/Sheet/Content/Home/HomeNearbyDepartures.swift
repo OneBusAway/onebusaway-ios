@@ -198,6 +198,11 @@ final class HomeNearbyDeparturesSectionModel: ObservableObject {
     /// sheet's poll interval.
     static let staleAfter: TimeInterval = 30
 
+    /// How long a stop keeps its arrivals when they can't be refreshed. The rows
+    /// count down in real-time colors with nothing to say the data is old, so past
+    /// this a stop goes back to a plain row rather than pass old predictions off as live.
+    static let dropAfter: TimeInterval = 120
+
     /// How far ahead to look. Shorter than the stop page's: this lists what
     /// leaves next, and an hour covers that.
     static let minutesAfter: UInt = 60
@@ -254,11 +259,18 @@ final class HomeNearbyDeparturesSectionModel: ObservableObject {
         return task
     }
 
-    /// A failed fetch stores nothing, so the stop keeps what it had, or stays a
-    /// plain stop row, and is due again on the next activation.
+    /// A failed fetch stores nothing, so the stop keeps what it had for up to
+    /// `dropAfter`, or stays a plain stop row, and is due again on the next activation.
     private func finish(_ id: StopID, arrivals: [ArrivalDeparture]?, date: Date) {
         inFlight.remove(id)
-        guard let arrivals, nearest.contains(where: { $0.id == id }) else { return }
+        guard nearest.contains(where: { $0.id == id }) else { return }
+        guard let arrivals else {
+            if let held = loaded[id], date.timeIntervalSince(held.date) > Self.dropAfter {
+                loaded[id] = nil
+                rebuildRows()
+            }
+            return
+        }
         loaded[id] = Loaded(arrivals: arrivals, date: date)
         rebuildRows()
     }

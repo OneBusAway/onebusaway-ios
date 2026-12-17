@@ -1580,7 +1580,7 @@
 "stop_page.walk_chip_minutes_fmt" = "%d د مشيًا";
 
 /* Second half of the walk divider: when the rider would reach the stop if they left now. %@ is a clock time, e.g. 8:20 PM. */
-"stop_page.walk_divider.at_stop_fmt" = "عند الموقف %@";
+"stop_page.walk_divider.at_stop_fmt" = "في الموقف عند %@";
 
 /* VoiceOver description of the walk divider. %d is walk minutes. */
 "stop_page.walk_divider_a11y_fmt" = "المغادرات فوق هذه النقطة تغادر قبل أن تصل إلى الموقف سيرًا خلال %d دقيقة";
@@ -2555,7 +2555,7 @@
 "trip_suggestion.title_one_line_fmt" = "على %@؟";
 
 /* Placeholder text in the stop cluster picker's search bar. */
-"stop_cluster_picker.search_placeholder" = "تصفية حسب الاسم أو المسار";
+"stop_cluster_picker.search_placeholder" = "تصفية حسب الاسم أو الخط";
 
 /* Settings > Weather section title */
 "settings_controller.weather_section.title" = "الطقس";

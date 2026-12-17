@@ -98,6 +98,11 @@ final class StopTripPlannerActionTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         stubStopsForLocation(dataLoader: dataLoader)
         Fixtures.stubOnDemandViewportProbe(dataLoader: dataLoader)
+        // The map fetches the weather when it appears. It can land after this test
+        // has returned, and unstubbed it takes the whole test run down with it.
+        dataLoader.mock(data: Fixtures.loadData(file: "pugetsound-weather.json")) { request in
+            request.url?.path.contains("/weather.json") ?? false
+        }
         let application = buildApplication(queue: queue, dataLoader: dataLoader)
         let region = try #require(await waitForRegion(application))
         #expect(region.supportsOTP)

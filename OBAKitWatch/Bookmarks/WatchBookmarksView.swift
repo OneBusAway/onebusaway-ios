@@ -16,6 +16,12 @@ public struct WatchBookmarksView: View {
     @Environment(WatchAppHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
     @State private var haptics = WatchHapticController()
+    @State private var isVisible = false
+
+    /// The phase the haptics are judged by: inactive while another tab or a stop
+    /// covers this screen. The model refreshes on there, and a cue would be felt
+    /// on the wrong screen, or twice for one bus (#2546).
+    private var hapticPhase: ScenePhase { isVisible ? scenePhase : .inactive }
 
     public init(model: WatchBookmarksModel, onSelectRegion: @escaping () -> Void = {}) {
         self.model = model
@@ -46,6 +52,8 @@ public struct WatchBookmarksView: View {
                     }
                 }
             }
+            .onAppear { isVisible = true }
+            .onDisappear { isVisible = false }
             .onChange(of: model.phase) { _, phase in
                 if case .loaded(let sections, _) = phase {
                     evaluateThresholdHaptics(sections)
@@ -53,7 +61,7 @@ public struct WatchBookmarksView: View {
             }
             .onChange(of: model.lastRefreshOutcome) { _, outcome in
                 if let outcome {
-                    haptics.completeManualRefresh(succeeded: outcome.succeeded, scenePhase: scenePhase)
+                    haptics.completeManualRefresh(succeeded: outcome.succeeded, scenePhase: hapticPhase)
                 }
             }
             .task(id: scenePhase == .active) {
@@ -75,7 +83,7 @@ public struct WatchBookmarksView: View {
                 guard let arrival = item.nextArrival else { return nil }
                 return WatchArrivalSnapshot(id: "\(item.id.uuidString):\(arrival.id)", departureDate: arrival.arrivalDepartureDate)
             }
-        haptics.evaluateArrivals(snapshots, scenePhase: scenePhase)
+        haptics.evaluateArrivals(snapshots, scenePhase: hapticPhase)
     }
 
     @ViewBuilder

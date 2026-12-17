@@ -27,6 +27,7 @@ class DonationCell: OBAListViewCell {
         let label = UILabel.autolayoutNew()
         label.numberOfLines = 0
         label.font = .preferredFont(forTextStyle: .title3).bold
+        label.adjustsFontForContentSizeCategory = true
 
         label.text = String(
             format: OBALoc("donation_cell.title", value: "🚨 %@ needs your help", comment: "Title of the donation widget that appears on the stop view controller. %@ is the app name."),

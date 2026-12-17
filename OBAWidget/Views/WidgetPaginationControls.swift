@@ -26,7 +26,7 @@ struct WidgetPaginationControls: View {
     var body: some View {
         HStack(spacing: 2) {
             Button(intent: PreviousBookmarkPageIntent()) {
-                Image(systemName: "chevron.left")
+                Image(systemName: "chevron.backward")
                     .font(.caption.weight(.semibold))
                     // Wider than the glyph so it's easier to hit. 24 tall
                     // matches the refresh button next to it.
@@ -43,7 +43,7 @@ struct WidgetPaginationControls: View {
                 .accessibilityLabel(Text(verbatim: WidgetStrings.pageIndicator(current: currentPage + 1, total: totalPages)))
 
             Button(intent: NextBookmarkPageIntent()) {
-                Image(systemName: "chevron.right")
+                Image(systemName: "chevron.forward")
                     .font(.caption.weight(.semibold))
                     .frame(minWidth: 28, minHeight: 24)
                     .contentShape(Rectangle())

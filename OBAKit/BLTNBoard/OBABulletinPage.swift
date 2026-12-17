@@ -17,7 +17,8 @@ class ThemedBulletinPage: BLTNPageItem {
     }
 
     private func customizeAppearance() {
-        appearance.actionButtonColor = ThemeColors.shared.brand
+        // Not `brand`: the button's white title is 2.8:1 on it, short of the 4.5:1 text needs.
+        appearance.actionButtonColor = ThemeColors.shared.brandAccent
         appearance.alternativeButtonTitleColor = ThemeColors.shared.brandTint
         appearance.imageViewTintColor = ThemeColors.shared.brand
     }

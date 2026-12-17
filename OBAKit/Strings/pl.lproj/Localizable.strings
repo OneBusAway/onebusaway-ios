@@ -206,7 +206,7 @@
 "data_migration_bulletin.explanation_1" = "Zaktualizuj swoje ostatnie przystanki i zakładki, aby działały z najnowszą wersją aplikacji, wystarczy to zrobić tylko raz.";
 
 /* Second bullet point of DataMigrationBulletinPage explanation */
-"data_migration_bulletin.explanation_2" = "Nie będziesz mógł zobaczyć swoich ostatnich postojów ani zakładek, dopóki nie dokonasz aktualizacji.";
+"data_migration_bulletin.explanation_2" = "Nie będziesz mógł zobaczyć swoich ostatnich przystanków ani zakładek, dopóki nie dokonasz aktualizacji.";
 
 /* Third bullet point of DataMigrationBulletinPage explanation */
 "data_migration_bulletin.explanation_3" = "Aktualizacja może zająć trochę czasu, a podczas aktualizacji wymagane jest połączenie Wi-Fi lub połączenie komórkowe.";
@@ -1830,25 +1830,25 @@
 "voiceover.bookmarkarrivaldata.label.stopbookmark_fmt" = "Zakładka przystanku, %@";
 
 /* Voiceover text describing an arrival, then a departure in the near-future, regardless of realtime data availability. */
-"voiceover.bookmarkarrivaldata.value.followingarrivalthendeparture_fmt" = "Śledzenie przyjazd za %1$dminut i odjazd za %2$d minut.";
+"voiceover.bookmarkarrivaldata.value.followingarrivalthendeparture_fmt" = "Następny przyjazd za %1$d min i odjazd za %2$d min.";
 
 /* Voiceover text describing a departure, then an arrival in the near-future, regardless of realtime data availability. */
-"voiceover.bookmarkarrivaldata.value.followingdeparturethenarrival_fmt" = "Śledzenie odjazd za %1$d minut i przyjazd za %2$d minut.";
+"voiceover.bookmarkarrivaldata.value.followingdeparturethenarrival_fmt" = "Następny odjazd za %1$d min i przyjazd za %2$d min.";
 
 /* Voiceover text describing the one additional arrival in the near-future, regardless of realtime data availability. */
-"voiceover.bookmarkarrivaldata.value.followingonearrival_fmt" = "Śledzenie przyjazd za %d minut.";
+"voiceover.bookmarkarrivaldata.value.followingonearrival_fmt" = "Następny przyjazd za %d min.";
 
 /* Voiceover text describing the one additional departure in the near-future, regardless of realtime data availability. */
-"voiceover.bookmarkarrivaldata.value.followingonedeparture_fmt" = "Śledzenie odjazd za %d minut.";
+"voiceover.bookmarkarrivaldata.value.followingonedeparture_fmt" = "Następny odjazd za %d min.";
 
 /* Voiceover text describing the two additional arrivals in the near-future, regardless of realtime data availability. */
-"voiceover.bookmarkarrivaldata.value.followingtwoarrivals_fmt" = "Śledzenie dwa przyjazdy za %1$d minut i %2$d minut.";
+"voiceover.bookmarkarrivaldata.value.followingtwoarrivals_fmt" = "Następne dwa przyjazdy za %1$d min i %2$d min.";
 
 /* Voiceover text describing the two additional departures in the near-future, regardless of realtime data availability. */
-"voiceover.bookmarkarrivaldata.value.followingtwodepartures_fmt" = "Śledzenie dwóch odjazdów za %1$d minut i %2$d minut.";
+"voiceover.bookmarkarrivaldata.value.followingtwodepartures_fmt" = "Następne dwa odjazdy za %1$d min i %2$d min.";
 
 /* Voiceover text describing no departures in the near-future. */
-"voiceover.bookmarkarrivaldata.value.noupcomingdepartures_fmt" = "Brak przyjazdów";
+"voiceover.bookmarkarrivaldata.value.noupcomingdepartures_fmt" = "Brak nadchodzących odjazdów";
 
 /* Spoken value for the map weather control. First %@ is the temperature, second is the weather condition. */
 "weather.button_accessibility_value_format" = "%1$@, %2$@";

@@ -5,7 +5,7 @@
 "api_error.cellular_data_restricted_fmt" = "Kasalukuyang hindi pinapayagan ang %1$@ app na ma-access ang cellular data. Para ayusin ito, pumunta sa Settings > Cellular at i-enable ang cellular data para sa %2$@ app, o kumonekta sa isang WiFi network.";
 
 /* An error shown when the server returns data the app can't understand, indicating a likely server-side issue. */
-"api_error.decoding_failure" = "Hindi inaasahang data ang ibinalik ng server. Kadalasan ay nangangahulugan itong may problema ang server. Pakisubukang muli sa ilang sandali.";
+"api_error.decoding_failure" = "Nagbalik ang server ng data na hindi mabasa ng app na ito. Kadalasan ay problema ito sa stop o agency feed. Pakisubukang muli sa ilang sandali.";
 
 /* An error message that informs the user that the wrong kind of content was received from the server. */
 "api_error.invalid_content_type_fmt" = "Inaasahan naming makatanggap ng %1$@ na data mula sa server, pero %2$@ ang natanggap namin.";
@@ -31,7 +31,7 @@
 "api_error.server_error_fmt" = "Nagkaroon ng error ang server para sa %@ habang pinoproseso ang iyong kahilingan. Pakisubukang muli.";
 
 /* An error shown when the regional transit server is unavailable. The first substituted value is the region name, the second is the app name. */
-"api_error.server_unavailable_fmt" = "Mukhang down ngayon ang server para sa %1$@, kaya hindi maipakita ng %2$@ app ang impormasyon ng transit para sa rehiyong ito. Gagana muli ang app kapag bumalik na ang server.";
+"api_error.server_unavailable_fmt" = "Hindi maabot ang server para sa %1$@. Hindi maipakita ng %2$@ app ang impormasyon ng transit para sa rehiyong ito ngayon. Maaaring down ang server, o hinaharangan ito ng VPN o firewall.";
 
 /* An error message that tells the user that surveys are not available. */
 "api_error.survey_service_not_configured" = "Hindi available ang serbisyo ng survey sa rehiyong ito.";

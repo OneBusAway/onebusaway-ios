@@ -1848,7 +1848,7 @@
 "voiceover.bookmarkarrivaldata.value.followingtwodepartures_fmt" = "下两班离站车分别将在%1$d分钟和%2$d分钟后离开。";
 
 /* Voiceover text describing no departures in the near-future. */
-"voiceover.bookmarkarrivaldata.value.noupcomingdepartures_fmt" = "没有即将到达的车辆。";
+"voiceover.bookmarkarrivaldata.value.noupcomingdepartures_fmt" = "没有即将离站的班次";
 
 /* Spoken value for the map weather control. First %@ is the temperature, second is the weather condition. */
 "weather.button_accessibility_value_format" = "%1$@，%2$@";

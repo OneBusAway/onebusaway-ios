@@ -126,8 +126,8 @@ final class AlarmBuilderTests: OBATestCase {
         #expect(requests.bodies.count == 1)
         #expect(delegate.created.isEmpty)
         #expect(delegate.errors.count == 1)
-        let error = try #require(delegate.errors.first as? AlarmBuilder.AlarmBuilderErrors)
-        #expect(error == .creationFailed)
+        // The real failure, which `AlertPresenter` can word, not a stand-in.
+        #expect(delegate.errors.first is APIError)
     }
 
     /// The sidecar sends the alarm as a push, so without a push ID there's
@@ -185,8 +185,8 @@ final class AlarmBuilderTests: OBATestCase {
         #expect(requests.bodies.isEmpty)
         #expect(delegate.created.isEmpty)
         #expect(delegate.errors.count == 1)
-        let error = try #require(delegate.errors.first as? AlarmBuilder.AlarmBuilderErrors)
-        #expect(error == .creationFailed)
+        // Kept as is: the delegates answer it with a way into Settings.
+        #expect(delegate.errors.first as? PushErrors == .authorizationDenied)
     }
 
     @Test func `waitForBulletinDismissal returns cleanly when not showing or when timeout elapses`() async throws {
