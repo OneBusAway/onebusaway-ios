@@ -41,19 +41,21 @@ struct NextDeparturesIntentTests {
             #expect((metadata["openAppWhenRun"] as? Bool ?? false) == false)
             #expect(metadata["supportedModes"] as? Int == 1)
         }
-        for intentName in ["TrackBookmarkIntent", "OpenBookmarkControlIntent"] {
+        for intentName in ["TrackBookmarkIntent", "OpenBookmarkControlIntent", "TrackTripControlIntent"] {
             let metadata = try #require(appActions[intentName] as? [String: Any], "Missing \(intentName) in App metadata")
             #expect(metadata["openAppWhenRun"] as? Bool == true)
             #expect(metadata["supportedModes"] as? Int == 2)
         }
 
         let widgetActions = try loadExtractedActions(at: widgetActionsDataURL, label: "OBAWidget")
-        let controlMetadata = try #require(
-            widgetActions["OpenBookmarkControlIntent"] as? [String: Any],
-            "Missing OpenBookmarkControlIntent in OBAWidget metadata"
-        )
-        #expect(controlMetadata["openAppWhenRun"] as? Bool == true)
-        #expect(controlMetadata["supportedModes"] as? Int == 2)
+        for controlIntent in ["OpenBookmarkControlIntent", "TrackTripControlIntent"] {
+            let controlMetadata = try #require(
+                widgetActions[controlIntent] as? [String: Any],
+                "Missing \(controlIntent) in OBAWidget metadata"
+            )
+            #expect(controlMetadata["openAppWhenRun"] as? Bool == true)
+            #expect(controlMetadata["supportedModes"] as? Int == 2)
+        }
     }
 
     private func loadExtractedActions(at url: URL, label: String) throws -> [String: Any] {
