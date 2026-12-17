@@ -31,6 +31,7 @@ struct ScheduleForStopView: View {
     @State private var routeViewModel: ScheduleForRouteViewModel?
     @State private var isShowingFullRouteSchedule = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private let application: Application
 
@@ -212,7 +213,8 @@ struct ScheduleForStopView: View {
                     Text(String(format: StopScheduleStrings.toDestination, departure.headsign))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        // The destination decides the row; don't cut it off at large text sizes.
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 }
                 .padding(.vertical, 4)
             }

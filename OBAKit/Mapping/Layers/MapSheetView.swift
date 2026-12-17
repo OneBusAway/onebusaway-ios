@@ -239,6 +239,9 @@ struct MapLayerTile: Identifiable, Equatable {
         guard let tripSuggestionDefaults else { return }
         objectWillChange.send()
         TripSuggestionSettings.setEnabled(enabled, userDefaults: tripSuggestionDefaults)
+        if enabled {
+            mapViewModel.requestFullAccuracyForTripSuggestions()
+        }
     }
 
     // MARK: - Routes on Map

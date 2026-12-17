@@ -57,7 +57,7 @@ final class LocalizationTests {
     /// to mean anything. The parity checks below can't see that; it's a call-site property.
     /// A test *can* pin it per key by asserting a locale whose categories differ from the
     /// root's — see `Polish layer count reaches its few and many forms`.
-    private static let pluralKeys: Set<String> = [
+    nonisolated private static let pluralKeys: Set<String> = [
         "stop_page.service_alerts.summary_fmt",
         "stop_page.service_alerts.show_all_fmt",
         "stop_page.past_toggle_show_a11y_fmt",
@@ -97,7 +97,26 @@ final class LocalizationTests {
         // The trip page's collapsed runs of stops (#1576).
         "trip_page.stop_list.run_count_fmt",
         "trip_page.stop_list.a11y_run_passed_fmt",
-        "trip_page.stop_list.a11y_run_approaching_fmt"
+        "trip_page.stop_list.a11y_run_approaching_fmt",
+        // Bookmark cards' VoiceOver "Following departure in 1 minutes." Two-count keys bind
+        // the first minute count to "count" and the second to "second".
+        "voiceover.bookmarkarrivaldata.value.followingtwoarrivals_fmt",
+        "voiceover.bookmarkarrivaldata.value.followingtwodepartures_fmt",
+        "voiceover.bookmarkarrivaldata.value.followingarrivalthendeparture_fmt",
+        "voiceover.bookmarkarrivaldata.value.followingdeparturethenarrival_fmt",
+        "voiceover.bookmarkarrivaldata.value.followingonearrival_fmt",
+        "voiceover.bookmarkarrivaldata.value.followingonedeparture_fmt"
+    ]
+
+    /// OBAKitCore's plural keys: `Formatters.accessibilityValueForArrivalDeparture`, which
+    /// VoiceOver speaks on every Home nearby row and bookmark card ("arriving in 1 minutes").
+    nonisolated private static let corePluralKeys: Set<String> = [
+        "voiceover.arrivaldeparture_arrived_x_minutes_ago_fmt",
+        "voiceover.arrivaldeparture_departed_x_minutes_ago_fmt",
+        "voiceover.arrivaldeparture_arriving_in_x_minutes",
+        "voiceover.arrivaldeparture_departing_in_x_minutes_fmt",
+        "voiceover.arrivaldeparture_scheduled_arrives_in_x_minutes_fmt",
+        "voiceover.arrivaldeparture_scheduled_departs_in_x_minutes_fmt"
     ]
 
     /// `%@`, `%d`, `%1$@`, `%2$d`, … and the escaped `%%`.
@@ -117,16 +136,16 @@ final class LocalizationTests {
 
     /// Treats a named locale's `.lproj` as its own bundle so a test can load a
     /// localization the host does not prefer.
-    private func lprojBundle(_ localization: String) -> Bundle? {
-        guard let path = Bundle.obaKit.path(forResource: localization, ofType: "lproj") else { return nil }
+    private func lprojBundle(_ localization: String, in module: Bundle = .obaKit) -> Bundle? {
+        guard let path = module.path(forResource: localization, ofType: "lproj") else { return nil }
         return Bundle(path: path)
     }
 
     /// A named locale's own copy of a key. Going through `localizedString(forKey:)`
     /// keeps the `Localizable.stringsdict` rules attached to the returned format,
     /// which parsing the plist by hand would not.
-    private func localizedFormat(forKey key: String, localization: String) -> String? {
-        guard let bundle = lprojBundle(localization) else { return nil }
+    private func localizedFormat(forKey key: String, localization: String, in module: Bundle = .obaKit) -> String? {
+        guard let bundle = lprojBundle(localization, in: module) else { return nil }
 
         let value = bundle.localizedString(forKey: key, value: "MISSING", table: nil)
         return value == "MISSING" ? nil : value
@@ -341,8 +360,17 @@ final class LocalizationTests {
 
     /// Every locale must carry all the plural keys, with the CLDR-mandatory `other` category.
     /// A dropped entry degrades silently to the `.strings` fallback ("1 stops").
-    @Test func `Every locale stringsdict is well formed`() {
-        let bundle = Bundle.obaKit
+    enum StringsModule: String, CaseIterable, Sendable {
+        case obaKit = "OBAKit", obaKitCore = "OBAKitCore"
+
+        var bundle: Bundle { self == .obaKit ? .obaKit : .obaKitCore }
+        var pluralKeys: Set<String> { self == .obaKit ? LocalizationTests.pluralKeys : LocalizationTests.corePluralKeys }
+    }
+
+    @Test(arguments: StringsModule.allCases)
+    func `Every locale stringsdict is well formed`(module: StringsModule) {
+        let bundle = module.bundle
+        let pluralKeys = module.pluralKeys
 
         for localization in bundle.localizations where localization != "Base" {
             guard let url = bundle.url(forResource: "Localizable", withExtension: "stringsdict",
@@ -353,10 +381,10 @@ final class LocalizationTests {
                 return
             }
 
-            let missing = Self.pluralKeys.subtracting(dict.keys)
-            #expect(missing.isEmpty, "\(localization)/stringsdict is missing \(missing.sorted())")
+            let missing = pluralKeys.subtracting(dict.keys)
+            #expect(missing.isEmpty, "\(module.rawValue) \(localization)/stringsdict is missing \(missing.sorted())")
 
-            for key in Self.pluralKeys {
+            for key in pluralKeys {
                 guard let entry = dict[key] as? [String: Any],
                       let variable = entry["count"] as? [String: Any]
                 else {
@@ -689,6 +717,43 @@ final class LocalizationTests {
         #expect(String(format: format, locale: polish, "standardowa", 1) == "standardowa, 1 warstwa włączona")
         #expect(String(format: format, locale: polish, "standardowa", 3) == "standardowa, 3 warstwy włączone")
         #expect(String(format: format, locale: polish, "standardowa", 5) == "standardowa, 5 warstw włączonych")
+    }
+
+    /// VoiceOver speaks this on every Home nearby row; it said "przyjeżdża za 1 minut".
+    @Test func `Polish VoiceOver arrival countdown reaches its one, few and many forms`() throws {
+        let format = try #require(localizedFormat(
+            forKey: "voiceover.arrivaldeparture_arriving_in_x_minutes", localization: "pl", in: .obaKitCore
+        ))
+        let polish = Locale(identifier: "pl")
+
+        #expect(String(format: format, locale: polish, 1, "9:57") == "przyjeżdża za 1 minutę o 9:57.")
+        #expect(String(format: format, locale: polish, 3, "9:57") == "przyjeżdża za 3 minuty o 9:57.")
+        #expect(String(format: format, locale: polish, 5, "9:57") == "przyjeżdża za 5 minut o 9:57.")
+    }
+
+    /// Two counts in one sentence, each with its own plural variable.
+    @Test func `Polish following departures resolve each count's form`() throws {
+        let format = try #require(localizedFormat(
+            forKey: "voiceover.bookmarkarrivaldata.value.followingarrivalthendeparture_fmt", localization: "pl"
+        ))
+        let polish = Locale(identifier: "pl")
+
+        #expect(String(format: format, locale: polish, 1, 5) == "Następny przyjazd za 1 minutę i odjazd za 5 minut.")
+        #expect(String(format: format, locale: polish, 22, 1) == "Następny przyjazd za 22 minuty i odjazd za 1 minutę.")
+    }
+
+    /// Arabic said "دقائق" (the 3–10 form) at every count.
+    @Test func `Arabic VoiceOver departure countdown reaches its one, two and many forms`() throws {
+        let format = try #require(localizedFormat(
+            forKey: "voiceover.arrivaldeparture_departing_in_x_minutes_fmt", localization: "ar", in: .obaKitCore
+        ))
+        let arabic = Locale(identifier: "ar")
+
+        #expect(String(format: format, locale: arabic, 1, "9:57").contains("دقيقة واحدة"))
+        #expect(String(format: format, locale: arabic, 2, "9:57").contains("دقيقتين"))
+        #expect(String(format: format, locale: arabic, 3, "9:57").contains("دقائق"))
+        #expect(String(format: format, locale: arabic, 11, "9:57").contains("دقيقة"))
+        #expect(!String(format: format, locale: arabic, 11, "9:57").contains("دقائق"))
     }
 
     /// Siri speaks this countdown, so a wrong plural form is heard, not just seen.

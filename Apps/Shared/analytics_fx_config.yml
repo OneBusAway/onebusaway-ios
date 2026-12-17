@@ -13,7 +13,10 @@ targets:
   App:
     dependencies:
       - package: Firebase
-        product: FirebaseAnalytics
+        # Core, not FirebaseAnalytics: that product also embeds the IDFA and Google
+        # Ads on-device conversion SDKs. The app never asks to track and declares
+        # NSPrivacyTracking false. Same `import FirebaseAnalytics` module.
+        product: FirebaseAnalyticsCore
       - package: Firebase
         product: FirebaseCrashlytics
     sources:

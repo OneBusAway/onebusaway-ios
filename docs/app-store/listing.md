@@ -24,7 +24,7 @@ seattle,tampa,san diego,dc,adelaide,king county,metro,sound transit,hart,mts,wma
 
 ## What's New
 
-The map now comes first. It fills the screen, with everything else in a panel you pull up over it.
+On iPhone, the map now comes first. It fills the screen, with everything else in a panel you pull up over it. On iPad, it's the default with iPadOS 27; on earlier versions, turn off Classic tab bar layout in Settings to try it.
 
 - A new look: Home, Recent, and Bookmarks are in the panel over the map. Settings and More are at the bottom of Home. Prefer the tab bar? Turn on Classic tab bar layout in Settings.
 - Nearby departures: Home lists what's leaving next from the stops around you.
@@ -50,9 +50,9 @@ BEFORE YOU LEAVE
 
 - See real-time arrivals at the stops around you, or search by route, address, or stop number.
 - Bookmark the routes you ride every day and check them in one tap, from a widget, or on your wrist.
-- Ask Siri, "When is my next bus?"
+- Ask Siri, "When is my next bus in OneBusAway?"
 - Set an alarm that reminds you to head out before your bus arrives.
-- Plan door-to-door trips across every agency in your region.
+- Plan door-to-door trips across every agency in your region, where your region supports it.
 
 ON THE WAY
 
@@ -60,11 +60,11 @@ ON THE WAY
 - Watch your bus, train, ferry, or streetcar move on the map.
 - Get an alert as you approach your stop, so you can relax instead of watching for it.
 - Read service alerts from your agency, right on the stop and trip pages.
-- Report a ghost bus when the app shows a vehicle that never arrives.
+- Report a ghost bus when the app shows a vehicle that never arrives, in supported regions.
 
 GETTING AROUND
 
-- Find nearby bikes and scooters, in supporting regions.
+- Find nearby bikes and scooters, in supported regions.
 - See on-demand and dial-a-ride services, with their booking deadlines.
 - Turn on Bike Mode to estimate how long it takes to ride to a stop.
 
@@ -74,7 +74,6 @@ OneBusAway works with VoiceOver, Dynamic Type, and dark mode, and is translated 
 
 WHERE ONEBUSAWAY WORKS
 
-- Davis, CA
 - New York, NY
 - San Diego, CA
 - Seattle / Tacoma / Puget Sound, WA

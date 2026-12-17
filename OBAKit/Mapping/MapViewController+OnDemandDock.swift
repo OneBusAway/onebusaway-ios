@@ -59,6 +59,7 @@ extension MapViewController {
         let isCompact = traitCollection.horizontalSizeClass != .regular
         onDemandProbeController.setMapMostlyCovered(isCompact && floatingPanel.state == .full)
         layoutOnDemandDock()
+        updateCoveredPanelAccessibility()
     }
 
     /// Pins the dock for the current size class, anchor panel and that

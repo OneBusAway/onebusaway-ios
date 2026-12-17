@@ -778,15 +778,9 @@ class MapViewController: UIViewController,
             self.stopFocusCancellables.removeAll()
             (self.mapRegionManager.mapLayer(id: StopRouteFocusMapLayer.layerID) as? StopRouteFocusMapLayer)?.end()
             self.stopSheetStopID = nil
-            self.floatingPanel.view.accessibilityElementsHidden = false
 
             self.scheduleFeedbackPrompt()
         }
-
-        // The search panel is still there beneath the stop sheet, where VoiceOver and
-        // Speak Screen read it in place of what's drawn (#2329). After `present`, like
-        // everything below: a stop-to-stop swap runs the outgoing handler inside it.
-        floatingPanel.view.accessibilityElementsHidden = true
 
         // ORDERING IS LOAD-BEARING. `StopSheetPresenter.present` tears the outgoing
         // presentation down as its FIRST statement, which synchronously runs the

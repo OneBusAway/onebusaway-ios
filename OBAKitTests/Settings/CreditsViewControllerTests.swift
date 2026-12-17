@@ -93,13 +93,14 @@ final class CreditsViewControllerTests: OBATestCase {
 
     // MARK: - Tests
 
+    /// The checkout this file is in: OBAKitTests/Settings/ is two levels down.
+    private static var repoRoot: URL {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    }
+
     /// A library copied into OBAKit/ThirdParty ships inside the app, so its license must be on this screen.
     @Test func `Every library vendored under OBAKit/ThirdParty is credited on the screen`() throws {
-        let thirdParty = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .appendingPathComponent("OBAKit/ThirdParty")
+        let thirdParty = Self.repoRoot.appendingPathComponent("OBAKit/ThirdParty")
         let vendored = try FileManager.default
             .contentsOfDirectory(at: thirdParty, includingPropertiesForKeys: [.isDirectoryKey])
             .filter { try $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true }
@@ -113,6 +114,26 @@ final class CreditsViewControllerTests: OBATestCase {
         for library in vendored {
             #expect(credits[library]?.isEmpty == false, "\(library) has no license in OBAKit_Credits.plist")
             #expect(listed.contains(library), "\(library) is not listed on the Credits screen")
+        }
+    }
+
+    /// A package OBAKit depends on ships inside every app built from it, so its license must be listed too.
+    /// GRDB and OTPKit were missing from 26.4 and 26.5 until a release review caught it.
+    @Test func `Every package in Package.swift is credited`() throws {
+        let manifest = Self.repoRoot.appendingPathComponent("Package.swift")
+        let source = try String(contentsOf: manifest, encoding: .utf8)
+        let names = source.matches(of: /\.package\(url: "[^"]*\/([^\/"]+?)(?:\.git)?"/).map { String($0.1) }
+        #expect(!names.isEmpty, "Found no packages in \(manifest.path)")
+
+        // "swift-protobuf" is credited as "Swift Protobuf", "GRDB.swift" as "GRDB".
+        func normalized(_ name: String) -> String {
+            var name = name.lowercased()
+            if name.hasSuffix(".swift") { name.removeLast(".swift".count) }
+            return name.filter { $0.isLetter || $0.isNumber }
+        }
+        let credited = Set(try plistCredits().keys.map(normalized))
+        for name in names {
+            #expect(credited.contains(normalized(name)), "\(name) has no license in OBAKit_Credits.plist")
         }
     }
 
