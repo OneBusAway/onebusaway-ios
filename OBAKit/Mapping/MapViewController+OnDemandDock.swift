@@ -59,6 +59,18 @@ extension MapViewController {
         let isCompact = traitCollection.horizontalSizeClass != .regular
         onDemandProbeController.setMapMostlyCovered(isCompact && floatingPanel.state == .full)
         layoutOnDemandDock()
+        updateCoveredPanelAccessibility()
+    }
+
+    /// Panels that are drawn over stay in the view hierarchy, where VoiceOver and
+    /// Speak Screen read them in place of what's on screen (#2329). The search panel
+    /// is covered by the stop sheet and by every semi-modal panel (route stops, place
+    /// details, trip planner); the trip planner is covered by a stop sheet opened
+    /// from it. Runs from `updateOnDemandDockContext()`, which every one of those
+    /// presentations and dismissals already calls, `stopSheetStopID` included.
+    func updateCoveredPanelAccessibility() {
+        floatingPanel.view.accessibilityElementsHidden = isStopSheetPresented || hasSemiModalPanelPresented
+        semiModalTripPlannerController?.view.accessibilityElementsHidden = isStopSheetPresented
     }
 
     /// Pins the dock for the current size class, anchor panel and that

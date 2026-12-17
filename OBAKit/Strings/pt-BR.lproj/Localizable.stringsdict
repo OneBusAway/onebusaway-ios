@@ -574,5 +574,145 @@
 			<string>%d paradas</string>
 		</dict>
 	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingarrivalthendeparture_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Próxima chegada em %1$#@count@ e partida em %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d minuto</string>
+			<key>other</key>
+			<string>%1$d minutos</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%2$d minuto</string>
+			<key>other</key>
+			<string>%2$d minutos</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingdeparturethenarrival_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Próxima partida em %1$#@count@ e chegada em %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d minuto</string>
+			<key>other</key>
+			<string>%1$d minutos</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%2$d minuto</string>
+			<key>other</key>
+			<string>%2$d minutos</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingonearrival_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Próxima chegada em %#@count@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d minuto</string>
+			<key>other</key>
+			<string>%d minutos</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingonedeparture_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Próxima partida em %#@count@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d minuto</string>
+			<key>other</key>
+			<string>%d minutos</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingtwoarrivals_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Próximas duas chegadas em %1$#@count@ e %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d minuto</string>
+			<key>other</key>
+			<string>%1$d minutos</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%2$d minuto</string>
+			<key>other</key>
+			<string>%2$d minutos</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingtwodepartures_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Próximas duas partidas em %1$#@count@ e %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d minuto</string>
+			<key>other</key>
+			<string>%1$d minutos</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%2$d minuto</string>
+			<key>other</key>
+			<string>%2$d minutos</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

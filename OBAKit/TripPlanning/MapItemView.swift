@@ -228,7 +228,9 @@ public struct MapItemView: View {
                     title: OBALoc("map_item_controller.nearby_stops", value: "Nearby Stops", comment: "Button that shows the stops near this map item."),
                     icon: "mappin.and.ellipse",
                     backgroundColor: Color(uiColor: .secondarySystemBackground),
-                    foregroundColor: Color(uiColor: ThemeColors.shared.brand),
+                    // `brand` is 2.5:1 on this background in light mode;
+                    // the accent colour is 4.5:1 or better in both modes.
+                    foregroundColor: Color(uiColor: .accentColor),
                     accessibilityLabel: OBALoc("map_item_controller.nearby_stops_accessibility", value: "View nearby transit stops", comment: "Accessibility label for nearby stops button")
                 ) {
                     viewModel.showNearbyStops()
@@ -240,7 +242,9 @@ public struct MapItemView: View {
                     title: OBALoc("map_item_controller.call", value: "Call", comment: "Call button"),
                     icon: "phone.fill",
                     backgroundColor: Color(uiColor: .secondarySystemBackground),
-                    foregroundColor: Color(uiColor: ThemeColors.shared.brand),
+                    // `brand` is 2.5:1 on this background in light mode;
+                    // the accent colour is 4.5:1 or better in both modes.
+                    foregroundColor: Color(uiColor: .accentColor),
                     accessibilityLabel: OBALoc("map_item_controller.call_accessibility", value: "Call phone number", comment: "Accessibility label for call button")
                 ) {
                     viewModel.callPhoneNumber()
@@ -252,7 +256,9 @@ public struct MapItemView: View {
                     title: OBALoc("map_item_controller.website", value: "Website", comment: "Website button"),
                     icon: "safari.fill",
                     backgroundColor: Color(uiColor: .secondarySystemBackground),
-                    foregroundColor: Color(uiColor: ThemeColors.shared.brand),
+                    // `brand` is 2.5:1 on this background in light mode;
+                    // the accent colour is 4.5:1 or better in both modes.
+                    foregroundColor: Color(uiColor: .accentColor),
                     accessibilityLabel: OBALoc("map_item_controller.website_accessibility", value: "Open website", comment: "Accessibility label for website button")
                 ) {
                     viewModel.openURL()

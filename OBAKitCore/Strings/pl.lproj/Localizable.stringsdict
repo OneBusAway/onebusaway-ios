@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>voiceover.arrivaldeparture_arrived_x_minutes_ago_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>przyjechał %1$#@count@ temu o %2$@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d minuty</string>
+			<key>many</key>
+			<string>%1$d minut</string>
+			<key>one</key>
+			<string>%1$d minutę</string>
+			<key>other</key>
+			<string>%1$d minuty</string>
+		</dict>
+	</dict>
+	<key>voiceover.arrivaldeparture_arriving_in_x_minutes</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>przyjeżdża za %1$#@count@ o %2$@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d minuty</string>
+			<key>many</key>
+			<string>%1$d minut</string>
+			<key>one</key>
+			<string>%1$d minutę</string>
+			<key>other</key>
+			<string>%1$d minuty</string>
+		</dict>
+	</dict>
+	<key>voiceover.arrivaldeparture_departed_x_minutes_ago_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>odjechał %1$#@count@ temu o %2$@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d minuty</string>
+			<key>many</key>
+			<string>%1$d minut</string>
+			<key>one</key>
+			<string>%1$d minutę</string>
+			<key>other</key>
+			<string>%1$d minuty</string>
+		</dict>
+	</dict>
+	<key>voiceover.arrivaldeparture_departing_in_x_minutes_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>odjeżdża za %1$#@count@ o %2$@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d minuty</string>
+			<key>many</key>
+			<string>%1$d minut</string>
+			<key>one</key>
+			<string>%1$d minutę</string>
+			<key>other</key>
+			<string>%1$d minuty</string>
+		</dict>
+	</dict>
+	<key>voiceover.arrivaldeparture_scheduled_arrives_in_x_minutes_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>powinien przyjechać za %1$#@count@ o %2$@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d minuty</string>
+			<key>many</key>
+			<string>%1$d minut</string>
+			<key>one</key>
+			<string>%1$d minutę</string>
+			<key>other</key>
+			<string>%1$d minuty</string>
+		</dict>
+	</dict>
+	<key>voiceover.arrivaldeparture_scheduled_departs_in_x_minutes_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>powinien odjechać za %1$#@count@ o %2$@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d minuty</string>
+			<key>many</key>
+			<string>%1$d minut</string>
+			<key>one</key>
+			<string>%1$d minutę</string>
+			<key>other</key>
+			<string>%1$d minuty</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

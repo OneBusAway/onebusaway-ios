@@ -135,7 +135,7 @@ class AlarmBuilder: NSObject {
 
         let arrivalDeparture = self.arrivalDeparture
 
-        ProgressHUD.show()
+        ProgressHUD.showLoading()
 
         defer {
             Task { @MainActor in

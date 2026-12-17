@@ -116,6 +116,30 @@ final class CreditsViewControllerTests: OBATestCase {
         }
     }
 
+    /// A package OBAKit depends on ships inside every app built from it, so its license must be listed too.
+    /// GRDB and OTPKit were missing from 26.4 and 26.5 until a release review caught it.
+    @Test func `Every package in Package.swift is credited`() throws {
+        let manifest = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Package.swift")
+        let source = try String(contentsOf: manifest, encoding: .utf8)
+        let names = source.matches(of: /\.package\(url: "[^"]*\/([^\/"]+?)(?:\.git)?"/).map { String($0.1) }
+        #expect(!names.isEmpty, "Found no packages in \(manifest.path)")
+
+        // "swift-protobuf" is credited as "Swift Protobuf", "GRDB.swift" as "GRDB".
+        func normalized(_ name: String) -> String {
+            var name = name.lowercased()
+            if name.hasSuffix(".swift") { name.removeLast(".swift".count) }
+            return name.filter { $0.isLetter || $0.isNumber }
+        }
+        let credited = Set(try plistCredits().keys.map(normalized))
+        for name in names {
+            #expect(credited.contains(normalized(name)), "\(name) has no license in OBAKit_Credits.plist")
+        }
+    }
+
     @Test func `The screen lists the framework's credits and the app's, ignoring case when sorting`() throws {
         let appCredits = ["abseil": "Apache License", "zlib": "zlib License"]
         let (controller, delegate) = buildController(appCredits: appCredits)

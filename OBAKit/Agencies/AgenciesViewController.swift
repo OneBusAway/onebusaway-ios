@@ -35,7 +35,7 @@ class AgenciesViewController: TaskController<[AgencyWithCoverage]>, OBAListViewD
     }
 
     override func loadData() async throws -> [AgencyWithCoverage] {
-        ProgressHUD.show()
+        ProgressHUD.showLoading()
         defer {
             Task { @MainActor in
                 ProgressHUD.dismiss()

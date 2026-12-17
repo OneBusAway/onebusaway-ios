@@ -249,4 +249,41 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         #expect(itemPanel.state == .hidden)
         #expect(plannerPanel.state != .hidden)
     }
+
+    // MARK: - VoiceOver over covered panels (#2329)
+
+    /// A covered panel stays in the hierarchy, where VoiceOver and Speak Screen read
+    /// it in place of the panel on screen. #2548 fixed this for the stop sheet only.
+    @Test func `Semi-modal panels hide the search panel from VoiceOver until dismissed`() throws {
+        let (controller, window) = makeHostedMapController()
+        defer { window.isHidden = true }
+        #expect(!controller.floatingPanel.view.accessibilityElementsHidden)
+
+        controller.displayMapItemController(makeMapItem())
+        #expect(controller.floatingPanel.view.accessibilityElementsHidden, "place details")
+
+        controller.dismissExistingMapItemController(animated: false)
+        #expect(!controller.floatingPanel.view.accessibilityElementsHidden)
+
+        controller.showSemiModalPanel(childController: UIViewController())
+        #expect(controller.floatingPanel.view.accessibilityElementsHidden, "route stops")
+
+        controller.dismissExistingSemiModalPanel(animated: false)
+        #expect(!controller.floatingPanel.view.accessibilityElementsHidden)
+    }
+
+    @Test func `The trip planner hides the search panel from VoiceOver until dismissed`() async throws {
+        let region = try await ensureCurrentRegionLoaded()
+        try #require(region.supportsOTP)
+        try #require(application.userDataStore.isTripPlanningEnabled(for: region))
+
+        let (controller, window) = makeHostedMapController()
+        defer { window.isHidden = true }
+
+        controller.showTripPlanner(destination: makeMapItem())
+        #expect(controller.floatingPanel.view.accessibilityElementsHidden)
+
+        controller.dismissTripPlannerController()
+        #expect(!controller.floatingPanel.view.accessibilityElementsHidden)
+    }
 }

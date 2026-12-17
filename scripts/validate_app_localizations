@@ -50,6 +50,7 @@ TABLES = [
 ]
 STRINGSDICT_TABLES = [
     ("OBAKit/Strings", "Localizable"),
+    ("OBAKitCore/Strings", "Localizable"),
 ]
 
 

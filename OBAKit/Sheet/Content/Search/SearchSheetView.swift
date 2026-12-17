@@ -114,9 +114,7 @@ struct SearchSheetView: View {
         // request, and it's already what `SearchManager` shows on the UIKit path.
         .onChange(of: viewModel.isSearching) { _, isSearching in
             if isSearching {
-                ProgressHUD.show()
-                // The HUD is a bare spinner, silent to VoiceOver.
-                AccessibilityAnnouncement.post(Strings.loading)
+                ProgressHUD.showLoading()
             } else {
                 ProgressHUD.dismiss()
             }

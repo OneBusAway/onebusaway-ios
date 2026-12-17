@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>voiceover.arrivaldeparture_arrived_x_minutes_ago_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>đã đến %1$#@count@ trước, lúc %2$@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%1$d phút</string>
+		</dict>
+	</dict>
+	<key>voiceover.arrivaldeparture_arriving_in_x_minutes</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>sẽ đến sau %1$#@count@, lúc %2$@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%1$d phút</string>
+		</dict>
+	</dict>
+	<key>voiceover.arrivaldeparture_departed_x_minutes_ago_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>đã khởi hành %1$#@count@ trước, lúc %2$@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%1$d phút</string>
+		</dict>
+	</dict>
+	<key>voiceover.arrivaldeparture_departing_in_x_minutes_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>sẽ khởi hành sau %1$#@count@, lúc %2$@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%1$d phút</string>
+		</dict>
+	</dict>
+	<key>voiceover.arrivaldeparture_scheduled_arrives_in_x_minutes_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>theo lịch sẽ đến sau %1$#@count@, lúc %2$@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%1$d phút</string>
+		</dict>
+	</dict>
+	<key>voiceover.arrivaldeparture_scheduled_departs_in_x_minutes_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>theo lịch sẽ khởi hành sau %1$#@count@, lúc %2$@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>%1$d phút</string>
+		</dict>
+	</dict>
+</dict>
+</plist>
