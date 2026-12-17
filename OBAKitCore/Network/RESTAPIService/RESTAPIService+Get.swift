@@ -491,9 +491,10 @@ extension RESTAPIService {
     nonisolated func getData<T: Decodable & Sendable>(
         for url: URL,
         decodeAs decodeType: T.Type,
-        timeoutPolicy: RequestTimeoutPolicy = .interactive
+        timeoutPolicy: RequestTimeoutPolicy = .interactive,
+        allowsRetries: Bool = true
     ) async throws -> T {
-        return try await getData(for: url, decodeAs: decodeType, using: self.decoder, timeoutPolicy: timeoutPolicy)
+        return try await getData(for: url, decodeAs: decodeType, using: self.decoder, timeoutPolicy: timeoutPolicy, allowsRetries: allowsRetries)
     }
 
     nonisolated func getData<T: Decodable & Sendable>(
