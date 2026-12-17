@@ -180,6 +180,45 @@ class LocalizationValidatorsCLITests(unittest.TestCase):
             self.assertEqual(with_flag.returncode, 1)
             self.assertIn("orphaned.commented_key", with_flag.stdout)
 
+    def test_unused_keys_normalizes_app_shortcuts_interpolations(self):
+        import importlib.machinery
+        import importlib.util
+
+        loader = importlib.machinery.SourceFileLoader(
+            "validate_app_localizations",
+            str(REPO_ROOT / "scripts" / "validate_app_localizations"),
+        )
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        validator = importlib.util.module_from_spec(spec)
+        loader.exec_module(validator)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            common_dir = root / "Apps" / "Shared" / "CommonClient"
+            en_dir = common_dir / "en.lproj"
+            en_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(
+                REPO_ROOT / "Apps" / "Shared" / "CommonClient" / "OBAAppShortcuts.swift",
+                common_dir / "OBAAppShortcuts.swift",
+            )
+            shutil.copy2(
+                REPO_ROOT / "Apps" / "Shared" / "CommonClient" / "en.lproj" / "AppShortcuts.strings",
+                en_dir / "AppShortcuts.strings",
+            )
+
+            shortcuts = parse_strings_file(en_dir / "AppShortcuts.strings")
+            failures = []
+            checked = validator.validate_unused_keys(
+                root,
+                {("Apps/Shared/CommonClient", "AppShortcuts"): shortcuts},
+                failures,
+            )
+            self.assertEqual(checked, len(shortcuts))
+            self.assertEqual(failures, [])
+            corpus = validator.collect_production_source_corpus(root)
+            self.assertIn('"Track ${bookmark} with ${applicationName}"', corpus)
+            self.assertIn('"When is the next bus at ${stop} in ${applicationName}"', corpus)
+
 
 if __name__ == "__main__":
     unittest.main()

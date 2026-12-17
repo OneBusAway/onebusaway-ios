@@ -297,9 +297,9 @@ def collect_production_source_corpus(repo_root: Path) -> str:
                 continue
             if path.suffix in {".swift", ".m", ".mm", ".h"}:
                 content = strip_source_comments(content)
-            # Normalize AppIntents shortcut interpolation `\(.param)` to `${param}` so
-            # AppShortcuts.strings keys match when AppShortcuts is included in TABLES.
-            content = re.sub(r"\\\(\.([A-Za-z_][A-Za-z0-9_]*)\)", r"${\1}", content)
+            # Normalize AppIntents shortcut interpolations `\(.param)` and `\(\.$param)`
+            # to `${param}` so AppShortcuts.strings keys match when AppShortcuts is in TABLES.
+            content = re.sub(r"\\\(\\?\.\$?([A-Za-z_][A-Za-z0-9_]*)\)", r"${\1}", content)
             chunks.append(content)
     return "\n".join(chunks)
 
