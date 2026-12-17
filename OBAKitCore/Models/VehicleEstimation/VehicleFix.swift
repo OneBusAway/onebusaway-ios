@@ -159,7 +159,6 @@ public struct ClockSkewEstimator: Sendable {
         guard let last = lastAcceptedSample, let lastMonotonic = last.monotonicTimestamp else {
             lastAcceptedSample = sample
             pendingBackwardSample = nil
-            lastEmittedServerNow = nil
             appendOffset(wallOffset, to: &offsets)
             appendOffset(monotonicOffset, to: &monotonicOffsets)
             return .recorded(step: nil)

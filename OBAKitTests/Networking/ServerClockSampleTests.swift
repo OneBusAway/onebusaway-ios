@@ -475,6 +475,27 @@ final class ServerClockSampleTests: OBATestCase {
         #expect(abs(wallEstimator.advancingServerNow(deviceNow: deviceNow).timeIntervalSince(baseWall)) < 0.001)
     }
 
+    @Test func `First monotonic sample preserves an existing wall-clock emission anchor`() {
+        var estimator = ClockSkewEstimator(capacity: 5, ntpStepThreshold: 5.0)
+        let baseWall = Date(timeIntervalSince1970: 1_700_000_000)
+
+        estimator.record(ServerClockSample(serverTime: baseWall, receivedAt: baseWall))
+        let emitted = estimator.advancingServerNow(deviceNow: baseWall.addingTimeInterval(10))
+        #expect(emitted == baseWall.addingTimeInterval(10))
+
+        let firstMonotonic = ServerClockSample(
+            serverTime: baseWall.addingTimeInterval(9),
+            receivedAt: baseWall.addingTimeInterval(11),
+            monotonicTimestamp: 111,
+            latency: 0.1
+        )
+        #expect(estimator.recordSample(firstMonotonic) == .recorded(step: nil))
+        let clamped = estimator.advancingServerNow(deviceNow: baseWall.addingTimeInterval(11), monotonicNow: 111)
+        #expect(clamped == emitted)
+        let caughtUp = estimator.advancingServerNow(deviceNow: baseWall.addingTimeInterval(13), monotonicNow: 113)
+        #expect(abs(caughtUp.timeIntervalSince1970 - (baseWall.timeIntervalSince1970 + 11)) < 0.001)
+    }
+
     @Test func `Backward server step smaller than the gap between samples is detected and resets offsets`() {
         var estimator = ClockSkewEstimator(capacity: 5, ntpStepThreshold: 5.0)
         let baseWall = Date(timeIntervalSince1970: 1_700_000_000)
