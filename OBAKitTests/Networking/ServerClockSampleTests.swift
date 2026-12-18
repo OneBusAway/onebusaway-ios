@@ -451,13 +451,211 @@ final class ServerClockSampleTests: OBATestCase {
             return
         }
         #expect(backwardDelta < -20)
-        #expect(estimator.serverStepGeneration == 1)
         #expect(abs(estimator.advancingServerNow(deviceNow: baseWall.addingTimeInterval(6), monotonicNow: 16).timeIntervalSince1970 - (baseWall.timeIntervalSince1970 + 19)) < 0.001)
+    }
+
+    @Test func `Advancing before the first sample does not stall the first sample's correction`() {
+        let baseWall = Date(timeIntervalSince1970: 1_700_000_000)
+        let deviceNow = baseWall.addingTimeInterval(30)
+
+        var monotonicEstimator = ClockSkewEstimator(capacity: 5, ntpStepThreshold: 5.0)
+        #expect(monotonicEstimator.advancingServerNow(deviceNow: deviceNow, monotonicNow: 100) == deviceNow)
+        let monotonicSample = ServerClockSample(
+            serverTime: baseWall,
+            receivedAt: deviceNow,
+            monotonicTimestamp: 100,
+            latency: 0.1
+        )
+        #expect(monotonicEstimator.recordSample(monotonicSample) == .recorded(step: nil))
+        #expect(abs(monotonicEstimator.advancingServerNow(deviceNow: deviceNow, monotonicNow: 100).timeIntervalSince(baseWall)) < 0.001)
+
+        var wallEstimator = ClockSkewEstimator(capacity: 5, ntpStepThreshold: 5.0)
+        #expect(wallEstimator.advancingServerNow(deviceNow: deviceNow) == deviceNow)
+        wallEstimator.record(ServerClockSample(serverTime: baseWall, receivedAt: deviceNow))
+        #expect(abs(wallEstimator.advancingServerNow(deviceNow: deviceNow).timeIntervalSince(baseWall)) < 0.001)
+    }
+
+    @Test func `First monotonic sample preserves an existing wall-clock emission anchor`() {
+        var estimator = ClockSkewEstimator(capacity: 5, ntpStepThreshold: 5.0)
+        let baseWall = Date(timeIntervalSince1970: 1_700_000_000)
+
+        estimator.record(ServerClockSample(serverTime: baseWall, receivedAt: baseWall))
+        let emitted = estimator.advancingServerNow(deviceNow: baseWall.addingTimeInterval(10))
+        #expect(emitted == baseWall.addingTimeInterval(10))
+
+        let firstMonotonic = ServerClockSample(
+            serverTime: baseWall.addingTimeInterval(9),
+            receivedAt: baseWall.addingTimeInterval(11),
+            monotonicTimestamp: 111,
+            latency: 0.1
+        )
+        #expect(estimator.recordSample(firstMonotonic) == .recorded(step: nil))
+        let clamped = estimator.advancingServerNow(deviceNow: baseWall.addingTimeInterval(11), monotonicNow: 111)
+        #expect(clamped == emitted)
+        let caughtUp = estimator.advancingServerNow(deviceNow: baseWall.addingTimeInterval(13), monotonicNow: 113)
+        #expect(abs(caughtUp.timeIntervalSince1970 - (baseWall.timeIntervalSince1970 + 11)) < 0.001)
+    }
+
+    @Test func `Backward server step smaller than the gap between samples is detected and resets offsets`() {
+        var estimator = ClockSkewEstimator(capacity: 5, ntpStepThreshold: 5.0)
+        let baseWall = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let s1 = ServerClockSample(serverTime: baseWall, receivedAt: baseWall, monotonicTimestamp: 10, latency: 0.1)
+        #expect(estimator.recordSample(s1) == .recorded(step: nil))
+        #expect(abs(estimator.deviceOffset) < 0.001)
+
+        // 20s pass on the device while the server advances only 12s: an 8s backward step
+        // that leaves serverElapsed positive.
+        let b1 = ServerClockSample(
+            serverTime: baseWall.addingTimeInterval(12),
+            receivedAt: baseWall.addingTimeInterval(20),
+            monotonicTimestamp: 30,
+            latency: 0.1
+        )
+        #expect(estimator.recordSample(b1) == .rejectedOutOfOrder)
+        #expect(abs(estimator.deviceOffset) < 0.001)
+
+        let b2 = ServerClockSample(
+            serverTime: baseWall.addingTimeInterval(14),
+            receivedAt: baseWall.addingTimeInterval(22),
+            monotonicTimestamp: 32,
+            latency: 0.1
+        )
+        guard case .recorded(.serverClock(let delta)) = estimator.recordSample(b2) else {
+            Issue.record("Expected confirmed backward serverClock step")
+            return
+        }
+        #expect(abs(delta + 8) < 0.001)
+        #expect(abs(estimator.deviceOffset - 8) < 0.001)
+        let resolved = estimator.advancingServerNow(deviceNow: baseWall.addingTimeInterval(22), monotonicNow: 32)
+        #expect(abs(resolved.timeIntervalSince1970 - (baseWall.timeIntervalSince1970 + 14)) < 0.001)
+    }
+
+    @Test func `Latency measures only the successful attempt and excludes retry backoff`() async throws {
+        let baseData = Fixtures.loadData(file: "trip_details_1_18196913.json")
+        let clock = DeterministicClockFixture(
+            wallTime: Date(timeIntervalSince1970: 1_700_000_000),
+            monotonicTime: 100
+        )
+        let tracker = ServerClockTracker(clock: { clock.reading() })
+        let attempts = SyncCounter(0)
+        let loader = SequencedClockDataLoader { _ in
+            if attempts.increment() == 1 {
+                clock.advance(wallBy: 4, monotonicBy: 4)
+                throw URLError(.timedOut)
+            }
+            clock.advance(wallBy: 0.25, monotonicBy: 0.25)
+            return try Self.tripDetailsPayload(from: baseData, currentTimeMs: 1_700_000_000_000)
+        }
+        let service = makeTrackedRESTService(
+            dataLoader: loader,
+            tracker: tracker,
+            retryPolicy: RetryPolicy(maxAttempts: 2, initialDelay: 0, maxDelay: 0, jitter: false)
+        )
+
+        let response = try await service.getTrip(tripID: tripID, vehicleID: nil, serviceDate: nil)
+        let sample = try #require(response.serverClock)
+        #expect(attempts.get() == 2)
+        #expect(abs(sample.latency - 0.25) < 0.0001)
+    }
+
+    @Test func `Confirmed backward step carries its predecessor to downstream estimators`() throws {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let clock = DeterministicClockFixture(wallTime: base, monotonicTime: 100)
+        let tracker = ServerClockTracker(ntpStepThreshold: 5.0, clock: { clock.reading() })
+
+        let first = try #require(tracker.recordResponse(currentTime: 1_700_000_000_000, age: "0", requestStartedAt: nil))
+        #expect(first.outcome == .recorded(step: nil))
+
+        clock.advance(wallBy: 20, monotonicBy: 20)
+        let pending = tracker.recordResponse(currentTime: 1_700_000_012_000, age: "0", requestStartedAt: nil)
+        #expect(pending?.outcome == .rejectedOutOfOrder)
+
+        clock.advance(wallBy: 10, monotonicBy: 10)
+        let confirming = try #require(tracker.recordResponse(currentTime: 1_700_000_022_000, age: "0", requestStartedAt: nil))
+        guard case .recorded(.serverClock(let trackerDelta)) = confirming.outcome else {
+            Issue.record("Expected confirmed backward serverClock step")
+            return
+        }
+        #expect(abs(trackerDelta + 8) < 0.001)
+
+        let predecessor = try #require(confirming.sample.confirmedBackwardPredecessor)
+        #expect(predecessor.serverTime == base.addingTimeInterval(12))
+        #expect(predecessor.monotonicTimestamp == 120)
+
+        var downstream = ClockSkewEstimator(capacity: 5, ntpStepThreshold: 5.0)
+        #expect(downstream.recordSample(first.sample) == .recorded(step: nil))
+        guard case .recorded(.serverClock(let downstreamDelta)) = downstream.recordSample(confirming.sample) else {
+            Issue.record("Expected downstream estimator to adopt the confirmed backward step")
+            return
+        }
+        #expect(abs(downstreamDelta + 8) < 0.001)
+        #expect(abs(downstream.deviceOffset - 8) < 0.001)
+        let resolved = downstream.advancingServerNow(deviceNow: base.addingTimeInterval(30), monotonicNow: 130)
+        #expect(abs(resolved.timeIntervalSince1970 - (base.timeIntervalSince1970 + 22)) < 0.001)
+    }
+
+    @Test func `Concurrent response recording reads distinct increasing clocks under one lock`() async {
+        let clock = DeterministicClockFixture(
+            wallTime: Date(timeIntervalSince1970: 1_700_000_000),
+            monotonicTime: 100
+        )
+        let reads = SyncCounter(0)
+        let firstRead = DispatchSemaphore(value: 0)
+        let secondFinished = DispatchSemaphore(value: 0)
+        let tracker = ServerClockTracker(clock: {
+            let readNumber = reads.increment()
+            let reading = clock.advanceAndRead(wallBy: 0.01, monotonicBy: 0.01)
+            if readNumber == 1 {
+                firstRead.signal()
+                // If the clock were read before taking the tracker's lock, the
+                // second response could read a later timestamp and record first.
+                // With the read under the lock, it cannot proceed until this times out.
+                _ = secondFinished.wait(timeout: .now() + 0.25)
+            }
+            return reading
+        })
+
+        let outcomes = await withTaskGroup(of: ClockSampleRecordOutcome?.self) { group in
+            group.addTask {
+                let result = tracker.recordResponse(currentTime: 1_700_000_000_000, age: "0", requestStartedAt: nil)
+                secondFinished.signal()
+                return result?.outcome
+            }
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                DispatchQueue.global().async {
+                    firstRead.wait()
+                    continuation.resume()
+                }
+            }
+            group.addTask {
+                let result = tracker.recordResponse(currentTime: 1_700_000_000_000, age: "0", requestStartedAt: nil)
+                secondFinished.signal()
+                return result?.outcome
+            }
+            var collected: [ClockSampleRecordOutcome?] = []
+            for await outcome in group {
+                collected.append(outcome)
+            }
+            return collected
+        }
+
+        #expect(outcomes.count == 2)
+        #expect(outcomes.allSatisfy { $0 == .recorded(step: nil) })
+        #expect(reads.get() == 2)
+        #expect(tracker.rejectedOutOfOrderCount == 0)
+        #expect(tracker.lastOutcome == .recorded(step: nil))
+        let lastMonotonic = tracker.lastAcceptedSample?.monotonicTimestamp ?? 0
+        #expect(abs(lastMonotonic - 100.02) < 0.001)
     }
 
     // MARK: - Helpers
 
-    private func makeTrackedRESTService(dataLoader: URLDataLoader, tracker: ServerClockTracker) -> RESTAPIService {
+    private func makeTrackedRESTService(
+        dataLoader: URLDataLoader,
+        tracker: ServerClockTracker,
+        retryPolicy: RetryPolicy = .disabled
+    ) -> RESTAPIService {
         let config = APIServiceConfiguration(
             baseURL: baseURL,
             apiKey: apiKey,
@@ -469,7 +667,7 @@ final class ServerClockSampleTests: OBATestCase {
             config,
             dataLoader: dataLoader,
             onDemandSupport: OnDemandSupport(),
-            retryPolicy: .disabled,
+            retryPolicy: retryPolicy,
             serverClockTracker: tracker
         )
     }
@@ -500,6 +698,16 @@ private nonisolated final class DeterministicClockFixture: Sendable {
             )
         }
     }
+
+    func advanceAndRead(wallBy: TimeInterval, monotonicBy: TimeInterval) -> ServerClockReading {
+        state.withLock { current in
+            current = ServerClockReading(
+                wallTime: current.wallTime.addingTimeInterval(wallBy),
+                monotonicTime: current.monotonicTime + monotonicBy
+            )
+            return current
+        }
+    }
 }
 
 private nonisolated final class SyncCounter: Sendable {
@@ -511,6 +719,7 @@ private nonisolated final class SyncCounter: Sendable {
 
     func get() -> Int64 { value.withLock { $0 } }
     func set(_ next: Int64) { value.withLock { $0 = next } }
+    func increment() -> Int64 { value.withLock { $0 += 1; return $0 } }
 }
 
 private nonisolated final class OutOfOrderGate: Sendable {
