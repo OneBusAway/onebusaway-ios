@@ -79,14 +79,14 @@ class RouteStopsViewController: VisualEffectViewController,
     /// so the header coalesces instead of trapping — the same treatment
     /// `RouteStopsSheetView` gives it.
     static func title(for stopsForRoute: StopsForRoute) -> String {
-        stopsForRoute.route?.shortName ?? ""
+        stopsForRoute.route?.displayName ?? ""
     }
 
     /// `Route.agency` is populated the same way, and may be missing even when the
     /// route resolved. Falling through to nil leaves the subtitle blank rather
     /// than crashing the sheet.
     static func subtitle(for stopsForRoute: StopsForRoute) -> String? {
-        stopsForRoute.route?.longName ?? stopsForRoute.route?.agency?.name
+        stopsForRoute.route?.distinctLongName ?? stopsForRoute.route?.agency?.name
     }
 
     /// Maps the resolved stops to list rows. Empty when `StopsForRoute.stops` was

@@ -32,6 +32,8 @@ public final class MapPanelRootController: UIViewController {
     let stopsObserver: MapStopsObserver
     let probeController: OnDemandProbeController
     let layersModel: MapPanelLayersModel
+    /// For `showRouteOnMap(_:)`. Weak because the root view owns the factory.
+    private weak var factory: AppSheetViewFactory?
 
     public init(application: Application) {
         self.application = application
@@ -97,6 +99,7 @@ public final class MapPanelRootController: UIViewController {
         self.stopsObserver = stopsObserver
         self.probeController = probeController
         self.layersModel = layersModel
+        self.factory = factory
         super.init(nibName: nil, bundle: nil)
         self.bridge.host = self
         self.application.viewRouter.register(mapPanelRootController: self)
@@ -206,6 +209,13 @@ public final class MapPanelRootController: UIViewController {
             }
             try? await Task.sleep(for: .milliseconds(50))
         }
+    }
+
+    /// Shows only `route` on the map, the way picking it in Routes on Map does: loads
+    /// its stops, then closes the open sheets and opens the route's sheet. A failed
+    /// load shows an error and leaves the sheets as they were.
+    func showRouteOnMap(_ route: Route) async {
+        await factory?.showRouteOnMap(route)
     }
 
     /// Navigates to the specified route within the sheet coordinator.

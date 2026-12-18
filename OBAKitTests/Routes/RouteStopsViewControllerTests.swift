@@ -77,4 +77,31 @@ final class RouteStopsViewControllerTests {
         #expect(RouteStopsViewController.title(for: stopsForRoute) == "44")
         #expect(RouteStopsViewController.subtitle(for: stopsForRoute) == nil)
     }
+
+    /// Washington State Ferries routes have no short name. The header shows the long
+    /// name, and the agency under it rather than the same name twice.
+    @Test func `A route with no short name is titled by its long name`() throws {
+        let stopsForRoute = try unresolvedStopsForRoute(routeID: "95_2116")
+        let references = try Fixtures.dictionaryToModel(
+            type: References.self,
+            dictionary: [
+                "agencies": [[
+                    "id": "95", "name": "Washington State Ferries", "lang": "en", "phone": "",
+                    "privateService": false, "timezone": "America/Los_Angeles", "url": "https://wsdot.wa.gov/ferries"
+                ]],
+                "routes": [[
+                    "agencyId": "95",
+                    "id": "95_2116",
+                    "shortName": "",
+                    "longName": "Tahlequah - Point Defiance",
+                    "type": 4
+                ]]
+            ]
+        )
+
+        stopsForRoute.loadReferences(references, regionIdentifier: nil)
+
+        #expect(RouteStopsViewController.title(for: stopsForRoute) == "Tahlequah - Point Defiance")
+        #expect(RouteStopsViewController.subtitle(for: stopsForRoute) == "Washington State Ferries")
+    }
 }

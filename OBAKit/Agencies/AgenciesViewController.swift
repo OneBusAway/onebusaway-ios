@@ -79,6 +79,10 @@ class AgenciesViewController: TaskController<[AgencyWithCoverage]>, OBAListViewD
     func agencyOptionsAlert(_ agency: AgencyWithCoverage) -> UIAlertController {
         let alert = UIAlertController(title: agency.agency?.name ?? agency.agencyID, message: nil, preferredStyle: .actionSheet)
 
+        alert.addAction(UIAlertAction(title: Strings.agenciesRoutes, style: .default) { [weak self] _ in
+            self?.showRoutes(agency)
+        })
+
         alert.addAction(UIAlertAction(
             title: OBALoc("agencies_controller.open_website", value: "Open Website", comment: "Action to open agency website"),
             style: .default
@@ -111,6 +115,19 @@ class AgenciesViewController: TaskController<[AgencyWithCoverage]>, OBAListViewD
     var showsOnDemandAction: Bool {
         guard let apiService = application.apiService else { return false }
         return !apiService.onDemandSupport.isKnownUnsupported(baseURL: apiService.baseURL)
+    }
+
+    /// Pushes the agency's route list. It needs only the agency ID, so it opens
+    /// even when the agency's details didn't resolve.
+    func showRoutes(_ agency: AgencyWithCoverage) {
+        let controller = AgencyRoutesHostingController(
+            model: AgencyRoutesModel(agency: agency, application: application),
+            regionName: application.currentRegion?.name
+        ) { [weak self] route, host in
+            guard let self else { return }
+            Task { await self.application.viewRouter.showRouteOnMap(route, from: host) }
+        }
+        application.viewRouter.navigate(to: controller, from: self)
     }
 
     func showOnDemandServices(_ agency: AgencyWithCoverage) {

@@ -126,7 +126,7 @@ final class AgenciesViewControllerTests: OBATestCase {
 
     // MARK: - Options sheet
 
-    @Test func `An agency with a phone number offers its website, a call, on-demand services and cancel`() throws {
+    @Test func `An agency with a phone number offers its routes, website, a call, on-demand services and cancel`() throws {
         let (controller, _) = buildController()
         let pierce = try agency(id: "3")
         #expect(pierce.agency.phone == "(253)581-8000")
@@ -134,7 +134,7 @@ final class AgenciesViewControllerTests: OBATestCase {
         let alert = controller.agencyOptionsAlert(pierce)
 
         #expect(alert.title == "Pierce Transit")
-        #expect(alert.actions.dropLast().map(\.title) == ["Open Website", "Call Agency", Strings.agenciesOnDemandServices])
+        #expect(alert.actions.dropLast().map(\.title) == ["Routes", "Open Website", "Call Agency", Strings.agenciesOnDemandServices])
         #expect(alert.actions.last?.style == .cancel)
     }
 
@@ -145,7 +145,7 @@ final class AgenciesViewControllerTests: OBATestCase {
 
         let alert = controller.agencyOptionsAlert(childrens)
 
-        #expect(alert.actions.dropLast().map(\.title) == ["Open Website", Strings.agenciesOnDemandServices])
+        #expect(alert.actions.dropLast().map(\.title) == ["Routes", "Open Website", Strings.agenciesOnDemandServices])
         #expect(alert.actions.last?.style == .cancel)
     }
 
@@ -187,6 +187,47 @@ final class AgenciesViewControllerTests: OBATestCase {
 
         #expect(navigation.viewControllers.count == 2)
         #expect(navigation.topViewController is OnDemandServicesListViewController)
+    }
+
+    @Test func `Routes opens the agency's route list, titled with its name`() throws {
+        let (controller, _) = buildController()
+        let navigation = UINavigationController(rootViewController: controller)
+
+        let options = controller.agencyOptionsAlert(try agency(id: "3"))
+        let routes = try action(options, titled: "Routes")
+        withExtendedLifetime((controller, options)) { trigger(routes) }
+
+        let list = try #require(navigation.topViewController as? AgencyRoutesHostingController)
+        #expect(navigation.viewControllers.count == 2)
+        #expect(list.title == "Pierce Transit")
+        #expect(list.rootView.model.agencyID == "3")
+        #expect(list.navigationItem.searchController?.searchBar.placeholder == "Search routes")
+    }
+
+    /// The route list needs only the agency ID, so it opens even when the agency's
+    /// details didn't resolve.
+    @Test func `Routes opens for an unresolved agency, titled with its ID`() throws {
+        let (controller, _) = buildController()
+        let navigation = UINavigationController(rootViewController: controller)
+        let unresolved = try #require(unresolvedAgencies().first { $0.agencyID == "3" })
+
+        controller.showRoutes(unresolved)
+
+        let list = try #require(navigation.topViewController as? AgencyRoutesHostingController)
+        #expect(list.title == "3")
+    }
+
+    @Test func `Typing in the route list's search field filters the list`() throws {
+        let (controller, _) = buildController()
+        let navigation = UINavigationController(rootViewController: controller)
+        controller.showRoutes(try agency(id: "3"))
+        let list = try #require(navigation.topViewController as? AgencyRoutesHostingController)
+        let searchController = try #require(list.navigationItem.searchController)
+
+        searchController.searchBar.text = "Tacoma"
+        list.updateSearchResults(for: searchController)
+
+        #expect(list.rootView.model.query == "Tacoma")
     }
 
     @Test func `Opening an HTTP(S) agency website presents Safari`() throws {
@@ -239,7 +280,7 @@ final class AgenciesViewControllerTests: OBATestCase {
         let alert = controller.agencyOptionsAlert(unresolved)
 
         #expect(alert.title == "3")
-        #expect(alert.actions.dropLast().map(\.title) == ["Open Website", Strings.agenciesOnDemandServices])
+        #expect(alert.actions.dropLast().map(\.title) == ["Routes", "Open Website", Strings.agenciesOnDemandServices])
         #expect(alert.actions.last?.style == .cancel)
     }
 
