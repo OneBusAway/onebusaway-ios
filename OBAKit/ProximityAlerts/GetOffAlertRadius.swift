@@ -22,6 +22,10 @@ import OBAKitCore
 /// It is then no more than half the straight line between where the leg starts
 /// and ends. iOS sends no entry for a region the device is already inside, so a
 /// circle that reached the boarding stop would never fire.
+///
+/// Last comes `ProximityAlert.minimumRadiusMeters`, which `ProximityAlert`
+/// raises any smaller radius to. Applying it here keeps the already-near checks
+/// measuring the circle that is armed on a leg shorter than twice that floor.
 enum GetOffAlertRadius {
 
     /// Warning wanted before the stop: time to wake up, gather things and get to
@@ -52,6 +56,6 @@ enum GetOffAlertRadius {
 
         let start = CLLocation(latitude: leg.from.lat, longitude: leg.from.lon)
         let end = CLLocation(latitude: leg.to.lat, longitude: leg.to.lon)
-        return min(kept, start.distance(from: end) / 2)
+        return max(min(kept, start.distance(from: end) / 2), ProximityAlert.minimumRadiusMeters)
     }
 }

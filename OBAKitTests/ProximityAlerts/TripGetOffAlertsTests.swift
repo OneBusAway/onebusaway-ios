@@ -321,6 +321,58 @@ final class TripGetOffAlertsTests: OBATestCase {
         #expect(store.proximityAlerts.isEmpty)
     }
 
+    /// A 60 m leg: half of it is 30 m, and the alert is armed at its 50 m floor.
+    private static let shortLegEnd = F.coordinate(boardFirst, metresNorth: 60)
+    private static let shortLeg = F.leg(
+        from: F.place(boardFirst, stopId: "kcm:100", name: "First"),
+        to: F.place(shortLegEnd, stopId: "kcm:500", name: "Next"),
+        distance: 60,
+        duration: 30
+    )
+
+    private func makeShortLegProvider(duringLookup: (() -> Void)? = nil) -> TripGetOffAlerts {
+        makeProvider(manager: makeManager()) { _ in
+            duringLookup?()
+            return [F.stop("1_500", at: Self.shortLegEnd, name: "Next")]
+        }
+    }
+
+    /// 45 m from the stop is outside half the leg but inside the 50 m region
+    /// the alert would be armed with, so the alert could never fire.
+    @Test func `On a leg under 100 m, 45 m from the stop is already near`() {
+        let provider = makeShortLegProvider()
+        moveRider(to: Self.shortLegEnd, metresNorth: -45)
+
+        #expect(provider.getOffAlertState(for: Self.shortLeg) == .unavailable)
+        #expect(provider.toggle(for: Self.shortLeg) == nil)
+
+        #expect(notices == [TripGetOffAlerts.alreadyNearText])
+        #expect(store.proximityAlerts.isEmpty)
+    }
+
+    @Test func `On a leg under 100 m, coming 45 m from the stop during the lookup sets nothing`() async throws {
+        let provider = makeShortLegProvider { [unowned self] in
+            self.moveRider(to: Self.shortLegEnd, metresNorth: -45)
+        }
+        moveRider(to: Self.shortLegEnd, metresNorth: -55)
+
+        await provider.toggle(for: Self.shortLeg)?.value
+
+        #expect(notices == [TripGetOffAlerts.alreadyNearText])
+        #expect(store.proximityAlerts.isEmpty)
+    }
+
+    @Test func `On a leg under 100 m, 55 m from the stop sets the 50 m alert the checks measured`() async throws {
+        let provider = makeShortLegProvider()
+        moveRider(to: Self.shortLegEnd, metresNorth: -55)
+
+        #expect(provider.getOffAlertState(for: Self.shortLeg) == .off)
+        await provider.toggle(for: Self.shortLeg)?.value
+
+        #expect(store.proximityAlerts.map(\.stopID) == ["1_500"])
+        #expect(store.proximityAlerts.map(\.radiusMeters) == [ProximityAlert.minimumRadiusMeters])
+    }
+
     // MARK: - Failures
 
     @Test func `A failed lookup says so and sets nothing`() async throws {

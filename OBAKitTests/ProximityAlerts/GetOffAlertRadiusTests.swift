@@ -62,4 +62,11 @@ struct GetOffAlertRadiusTests {
 
         #expect(abs(radius - 150) < 1)
     }
+
+    /// Half of 60 m is 30 m, under the 50 m `ProximityAlert` arms at least.
+    @Test func `A leg under 100 m gets the alert's 50 m floor`() {
+        let radius = GetOffAlertRadius.meters(for: Self.leg(distance: 60, duration: 30, straightLine: 60))
+
+        #expect(radius == ProximityAlert.minimumRadiusMeters)
+    }
 }
