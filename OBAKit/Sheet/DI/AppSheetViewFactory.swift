@@ -364,19 +364,35 @@ final class AppSheetViewFactory {
     /// way. Back pops the route rather than letting the page dismiss
     /// itself from UIKit: the coordinator's stack is what holds the sheet on
     /// screen, so it is closed there, as `StopDetailsSheetView`'s Close is.
-    func tripDetailsView(tripConvertible: TripConvertible, destinationStopID: StopID? = nil) -> TripPageSheetHost {
-        TripPageSheetHost(
-            application: application,
+    func tripDetailsView(tripConvertible: TripConvertible, destinationStopID: StopID? = nil) -> TripPageSheetView {
+        let owner = AppSheetRoute.tripDetails(tripConvertible, destinationStopID: destinationStopID)
+        return TripPageSheetView(
             tripConvertible: tripConvertible,
             destinationStopID: destinationStopID,
+            makeViewModel: {
+                let viewModel = TripViewModel(
+                    application: self.application,
+                    tripConvertible: tripConvertible,
+                    destinationStopID: destinationStopID
+                )
+                viewModel.shouldSkipProgrammaticRefresh = { UIAccessibility.isVoiceOverRunning }
+                return viewModel
+            },
+            makePresenter: {
+                TripPageActionPresenter(
+                    application: self.application,
+                    presentingController: self.presentingController
+                )
+            },
+            userDefaults: application.userDefaults,
+            formatters: application.formatters,
             onMapFocusChanged: { [tripFocusMapDisplayModel, coordinator] focus in
                 // Ending the drawing is the route stack's job, not the page's.
                 guard let focus else { return }
-                let owner = AppSheetRoute.tripDetails(tripConvertible, destinationStopID: destinationStopID)
-                // The page reports from `viewWillAppear`, which runs while SwiftUI is
+                // The sheet reports from `onAppear`, which can run while SwiftUI is
                 // still building this sheet. Publishing the map's state from inside
-                // that update is undefined behaviour, and SwiftUI says so at runtime
-                // ("Publishing changes from within view updates"), so it waits a turn.
+                // that update is undefined behaviour ("Publishing changes from within
+                // view updates"), so wait a turn.
                 Task { @MainActor in
                     // The sheet can close during that turn. The stack change that
                     // would have cleared the drawing has already been handled by
@@ -393,7 +409,7 @@ final class AppSheetViewFactory {
             onSelectStop: { [coordinator] stopID, transferContext in
                 coordinator.open(
                     .stopDetails(stopID: stopID, transferContext: transferContext),
-                    from: .tripDetails(tripConvertible, destinationStopID: destinationStopID)
+                    from: owner
                 )
             },
             // What the trip starts as or continues as opens above it, so Back
@@ -409,7 +425,7 @@ final class AppSheetViewFactory {
                 })
                 coordinator.open(
                     alreadyOpen ?? .tripDetails(adjacent),
-                    from: .tripDetails(tripConvertible, destinationStopID: destinationStopID)
+                    from: owner
                 )
             },
             onClose: { [coordinator] in coordinator.pop() }
