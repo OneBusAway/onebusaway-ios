@@ -674,7 +674,7 @@ final class AppSheetViewFactory {
     }
 
     func routeStopsView(stopsForRoute: StopsForRoute) -> RouteStopsSheetView {
-        RouteStopsSheetView(stopsForRoute: stopsForRoute, displayModel: searchDisplayModel)
+        RouteStopsSheetView(stopsForRoute: stopsForRoute, displayModel: searchDisplayModel, application: application)
     }
 
     func searchResultsView(response: SearchResponse) -> SearchResultsSheetView {
