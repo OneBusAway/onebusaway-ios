@@ -55,27 +55,54 @@ class ContactUsHelper: NSObject {
         return mailComposer
     }
 
+    static let cantSendEmailTitle = OBALoc(
+        "contact_us_helper.cant_send_email.title",
+        value: "Can't Send Email via Mail.app",
+        comment: "Title of the alert that appears when the user's device isn't configured to send email."
+    )
+
+    static let copyEmailButtonTitle = OBALoc(
+        "contact_us_helper.cant_send_email.copy_email_button",
+        value: "Copy Email Address",
+        comment: "A button that lets the user copy an email address to the clipboard."
+    )
+
+    static let copyMessageButtonTitle = OBALoc(
+        "contact_us_helper.cant_send_email.copy_message_button",
+        value: "Copy Debug Info",
+        comment: "A button that lets the user copy a default message, including debug info, to the clipboard."
+    )
+
+    func cantSendEmailBody(for target: EmailTarget) -> String {
+        let email = emailAddress(for: target)
+        let bodyFormat = OBALoc("contact_us_helper.cant_send_email.body_fmt", value: "In order to contact us, you'll need to email us at %@. Please tap 'Copy Debug Info' to copy information to the clipboard that will be helpful for us to fix this problem. Please include this information in your email.", comment: "Body of the the alert that appears when you try sending an email without Mail.app set up")
+        return String(format: bodyFormat, email)
+    }
+
+    func copyEmailToClipboard(for target: EmailTarget) {
+        UIPasteboard.general.string = emailAddress(for: target)
+    }
+
+    func copyDebugInfoToClipboard(for target: EmailTarget) {
+        guard
+            let data = messageTemplate(for: target).data(using: .utf8),
+            let str = try? NSAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.html], documentAttributes: nil)
+        else { return }
+
+        UIPasteboard.general.set(attributedString: str)
+    }
+
     /// Creates an alert from which the user can copy the same information as exists in the body of the mail composer created in `buildMailComposer()`
     /// - Parameter target: The target of the message—app developers or transit agency.
     func buildCantSendEmailAlert(target: EmailTarget) -> UIAlertController {
-        let email = emailAddress(for: target)
-        let title = OBALoc("contact_us_helper.cant_send_email.title", value: "Can't Send Email via Mail.app", comment: "Title of the alert that appears when the user's device isn't configured to send email.")
-        let bodyFormat = OBALoc("contact_us_helper.cant_send_email.body_fmt", value: "In order to contact us, you'll need to email us at %@. Please tap 'Copy Debug Info' to copy information to the clipboard that will be helpful for us to fix this problem. Please include this information in your email.", comment: "Body of the the alert that appears when you try sending an email without Mail.app set up")
+        let alert = UIAlertController(title: Self.cantSendEmailTitle, message: cantSendEmailBody(for: target), preferredStyle: .alert)
 
-        let alert = UIAlertController(title: title, message: String(format: bodyFormat, email), preferredStyle: .alert)
-
-        alert.addAction(title: OBALoc("contact_us_helper.cant_send_email.copy_email_button", value: "Copy Email Address", comment: "A button that lets the user copy an email address to the clipboard.")) { _ in
-            UIPasteboard.general.string = email
+        alert.addAction(title: Self.copyEmailButtonTitle) { [weak self] _ in
+            self?.copyEmailToClipboard(for: target)
         }
 
-        alert.addAction(title: OBALoc("contact_us_helper.cant_send_email.copy_message_button", value: "Copy Debug Info", comment: "A button that lets the user copy a default message, including debug info, to the clipboard.")) { [weak self] _ in
-            guard
-                let self = self,
-                let data = self.messageTemplate(for: target).data(using: .utf8),
-                let str = try? NSAttributedString(data: data, options: [.documentType: NSAttributedString.DocumentType.html], documentAttributes: nil)
-            else { return }
-
-            UIPasteboard.general.set(attributedString: str)
+        alert.addAction(title: Self.copyMessageButtonTitle) { [weak self] _ in
+            self?.copyDebugInfoToClipboard(for: target)
         }
 
         alert.addAction(UIAlertAction.cancelAction)
@@ -127,7 +154,7 @@ class ContactUsHelper: NSObject {
 
     // MARK: - Disambiguators
 
-    private func emailAddress(for target: EmailTarget) -> String {
+    func emailAddress(for target: EmailTarget) -> String {
         if target == .appDevelopers {
             return appDevelopersEmail
         }

@@ -13,7 +13,7 @@ import OBAKitCore
 @testable import OBAKit
 
 /// The wiring of the map panel's trip sheet, driven through the representable's
-/// `makeTripPage` seam, as `MoreSheetHostTests` does for its host.
+/// `makeTripPage` seam.
 @Suite(.serialized)
 final class TripPageSheetHostTests: OBATestCase {
 
