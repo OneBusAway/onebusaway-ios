@@ -95,7 +95,7 @@ public class RecentStopsViewController: UIViewController, AppContext {
         alarmNavigationTask?.cancel()
         alarmNavigationTask = nil
         if hadTask {
-            ProgressHUD.dismiss()
+            LoadingOverlayPresenter.dismiss()
         }
     }
 
@@ -172,11 +172,11 @@ public class RecentStopsViewController: UIViewController, AppContext {
         alarmNavigationGeneration &+= 1
         let generation = alarmNavigationGeneration
 
-        ProgressHUD.show()
+        let loadingToken = LoadingOverlayPresenter.show()
 
         defer {
             if self.alarmNavigationGeneration == generation {
-                ProgressHUD.dismiss()
+                LoadingOverlayPresenter.dismiss(token: loadingToken)
             }
         }
 

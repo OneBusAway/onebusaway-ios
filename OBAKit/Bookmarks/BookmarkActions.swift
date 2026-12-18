@@ -253,7 +253,7 @@ final class BookmarkActions {
     /// appearing to do nothing.
     private func showLiveActivityStartedToast() {
         let message = OBALoc("live_activity.started.title", value: "Tracking on Lock Screen", comment: "Toast shown when a Live Activity starts on the Lock Screen")
-        ProgressHUD.showSuccessAndDismiss(message: message)
+        LoadingOverlayPresenter.showSuccessAndDismiss(message: message)
     }
 
     /// Hands `activity` to the app-scoped tracker, which owns the push-token and lifecycle
