@@ -37,8 +37,8 @@ public final class WatchTripModel {
     public private(set) var phase: Phase = .loading
     public private(set) var lastRefreshOutcome: WatchRefreshOutcome?
 
-    /// Set once the trip has ended or the watch has left its region. Nothing
-    /// more will be fetched on the cadence.
+    /// Set once the trip has ended or the watch is outside the trip's region.
+    /// Nothing more will be fetched on the cadence.
     @ObservationIgnored private(set) var isFinished = false
 
     @ObservationIgnored private let apiServiceProvider: APIServiceProvider
@@ -176,19 +176,31 @@ public final class WatchTripModel {
             return nil
         }
         guard let tripService else {
+            // A screen left over from the previous region still offers its
+            // departures, and that trip means nothing to this region's server.
+            if let departureRegion = departure.regionIdentifier,
+               let serviceRegion = service.regionIdentifier,
+               departureRegion != serviceRegion {
+                stopOutsideTripRegion()
+                return nil
+            }
             tripService = service
             return service
         }
         guard Self.isSameRegion(tripService, service) else {
             // The watch has left the trip's region, for good as far as this
             // screen goes: keep what it showed and stop asking.
-            isFinished = true
-            pollTask?.cancel()
-            pollTask = nil
-            showUnreachable(otherwise: .unavailable)
+            stopOutsideTripRegion()
             return nil
         }
         return service
+    }
+
+    private func stopOutsideTripRegion() {
+        isFinished = true
+        pollTask?.cancel()
+        pollTask = nil
+        showUnreachable(otherwise: .unavailable)
     }
 
     /// Keeps loaded rows, marked stale; with nothing loaded, shows `phase`.

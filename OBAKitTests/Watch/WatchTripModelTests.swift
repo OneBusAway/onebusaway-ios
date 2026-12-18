@@ -384,6 +384,49 @@ final class WatchTripModelTests: OBATestCase {
         #expect(loader.requestCount == 2)
     }
 
+    /// The captured departure as a region's own server would have decoded it.
+    private func departure(fromRegion regionIdentifier: Int) throws -> ArrivalDeparture {
+        try JSONDecoder.RESTDecoder(regionIdentifier: regionIdentifier)
+            .decode(RESTAPIResponse<ArrivalDeparture>.self, from: Fixtures.loadData(file: "arrival-and-departure-for-stop-1_1120.json"))
+            .list
+    }
+
+    @Test(.timeLimit(.minutes(1))) func `a departure from another region is never fetched`() async throws {
+        // A route screen left over from the previous region still offers its
+        // departures; the current region's server knows nothing of the trip.
+        let dataLoader = MockDataLoader(testName: name)
+        mockTripDetails(dataLoader)
+        let clock = TestClock()
+        let model = try makeModel(
+            service: buildRESTService(dataLoader: dataLoader),
+            clock: clock,
+            departure: departure(fromRegion: pugetSoundRegionIdentifier + 1)
+        )
+        defer { model.stopPolling() }
+
+        model.startPolling()
+        await waitForPhase("unavailable", of: model)
+        #expect(model.isFinished)
+
+        clock.advance(by: .seconds(120))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(tripDetailsRequests(dataLoader) == 0)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func `a departure from the current region is fetched`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        mockTripDetails(dataLoader)
+        let model = try makeModel(
+            service: buildRESTService(dataLoader: dataLoader),
+            departure: departure(fromRegion: pugetSoundRegionIdentifier)
+        )
+        defer { model.stopPolling() }
+
+        model.startPolling()
+        await waitForPhase("loaded", of: model)
+        #expect(tripDetailsRequests(dataLoader) == 1)
+    }
+
     @Test(.timeLimit(.minutes(1))) func `a region change keeps the rows stale and stops fetching`() async throws {
         let tripRegionLoader = MockDataLoader(testName: name)
         mockTripDetails(tripRegionLoader)
