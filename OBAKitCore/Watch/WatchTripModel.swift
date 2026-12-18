@@ -1,0 +1,254 @@
+//
+//  WatchTripModel.swift
+//  OBAKitCore
+//
+//  Copyright © Open Transit Software Foundation
+//  This source code is licensed under the Apache 2.0 license found in the
+//  LICENSE file in the root directory of this source tree.
+//
+
+import Foundation
+import Observation
+
+/// Drives the watch's trip screen: the stops of the trip behind one departure,
+/// fetched with trip-details and polled while the screen is on the wrist.
+///
+/// One request per poll, at the stop screen's cadence
+/// (`StopPollingCadencePolicy`): 30 seconds, slower in Low Power Mode or on a
+/// flapping connection, backing off after errors.
+@MainActor
+@Observable
+public final class WatchTripModel {
+    public enum Phase {
+        case loading
+        case offline
+        case failed(String)
+        /// The server has no stop list for this trip.
+        case unavailable
+        /// `stale` is set when a later fetch failed or the watch left the
+        /// trip's region; the stops and `updatedAt` are the last good ones.
+        case loaded(WatchTripStops, updatedAt: Date, stale: Bool)
+    }
+
+    public typealias APIServiceProvider = @MainActor () -> RESTAPIService?
+    public typealias PowerStateProvider = @Sendable () -> Bool
+
+    public let departure: ArrivalDeparture
+    public private(set) var phase: Phase = .loading
+    public private(set) var lastRefreshOutcome: WatchRefreshOutcome?
+
+    /// Set once the trip has ended or the watch has left its region. Nothing
+    /// more will be fetched on the cadence.
+    @ObservationIgnored private(set) var isFinished = false
+
+    @ObservationIgnored private let apiServiceProvider: APIServiceProvider
+    @ObservationIgnored private let cadencePolicy: StopPollingCadencePolicy
+    @ObservationIgnored private let clock: any Clock<Duration> & Sendable
+    @ObservationIgnored private let powerStateProvider: PowerStateProvider
+    @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private var stabilityTracker = PollingStabilityTracker()
+    /// Bumped by every fetch and by `stopPolling()`. A response that comes
+    /// back for an older value is dropped.
+    @ObservationIgnored private var currentRefreshID = 0
+    @ObservationIgnored private var refreshSequence: UInt64 = 0
+    /// The service the trip was first fetched with. The trip belongs to its
+    /// region; another region's server knows nothing about it.
+    @ObservationIgnored private var tripService: RESTAPIService?
+
+    public init(
+        departure: ArrivalDeparture,
+        apiServiceProvider: @escaping APIServiceProvider,
+        cadencePolicy: StopPollingCadencePolicy = .standard,
+        clock: any Clock<Duration> & Sendable = ContinuousClock(),
+        powerStateProvider: @escaping PowerStateProvider = { ProcessInfo.processInfo.isLowPowerModeEnabled }
+    ) {
+        self.departure = departure
+        self.apiServiceProvider = apiServiceProvider
+        self.cadencePolicy = cadencePolicy
+        self.clock = clock
+        self.powerStateProvider = powerStateProvider
+    }
+
+    /// Fetches now, then again on the cadence until `stopPolling()`.
+    public func startPolling() {
+        startPolling(fetchingFirst: true)
+    }
+
+    /// Stops the cadence and drops any response still on its way.
+    public func stopPolling() {
+        pollTask?.cancel()
+        pollTask = nil
+        currentRefreshID += 1
+    }
+
+    /// Fetches now and returns once the result is applied: Retry, the refresh
+    /// button and pull-to-refresh. A running poll picks its cadence up again
+    /// from here.
+    public func refresh() async {
+        let wasPolling = pollTask != nil
+        stopPolling()
+        switch phase {
+        case .failed, .offline:
+            phase = .loading
+        case .loading, .unavailable, .loaded:
+            break
+        }
+        let refreshID = await fetch()
+        // Not if the screen stopped polling, or another refresh started,
+        // while this one was out.
+        if wasPolling, refreshID == currentRefreshID {
+            startPolling(fetchingFirst: false)
+        }
+    }
+
+    // MARK: - Polling
+
+    private func startPolling(fetchingFirst: Bool) {
+        guard pollTask == nil, !isFinished else { return }
+        pollTask = Task { [weak self] in
+            await self?.runPollingLoop(fetchingFirst: fetchingFirst)
+        }
+    }
+
+    private func runPollingLoop(fetchingFirst: Bool) async {
+        var fetchesNow = fetchingFirst
+        while !Task.isCancelled, !isFinished {
+            if fetchesNow {
+                await fetch()
+                guard !Task.isCancelled, !isFinished else { return }
+            }
+            fetchesNow = true
+
+            let interval = cadencePolicy.interval(
+                isLowPower: powerStateProvider(),
+                isFlapping: stabilityTracker.isFlapping,
+                consecutiveErrors: stabilityTracker.consecutiveErrors
+            )
+            do {
+                try await clock.sleep(for: interval)
+            } catch {
+                return
+            }
+        }
+    }
+
+    /// One trip-details request. Returns the refresh ID it ran under.
+    @discardableResult
+    private func fetch() async -> Int {
+        currentRefreshID += 1
+        let refreshID = currentRefreshID
+
+        guard let apiService = serviceForFetch() else { return refreshID }
+
+        do {
+            let details = try await apiService.getTrip(
+                tripID: departure.tripID,
+                vehicleID: departure.vehicleID,
+                serviceDate: departure.serviceDate
+            ).entry
+            guard !Task.isCancelled, currentRefreshID == refreshID else { return refreshID }
+            apply(details)
+        } catch {
+            guard !Task.isCancelled, currentRefreshID == refreshID else { return refreshID }
+            apply(error)
+        }
+        return refreshID
+    }
+
+    /// The service for the next request, or `nil` when there is none or it now
+    /// serves another region than the trip's.
+    private func serviceForFetch() -> RESTAPIService? {
+        guard let service = apiServiceProvider() else {
+            // No region yet; a later poll asks again.
+            showUnreachable(otherwise: .failed(Strings.noTransitRegion))
+            return nil
+        }
+        guard let tripService else {
+            tripService = service
+            return service
+        }
+        guard Self.isSameRegion(tripService, service) else {
+            // The watch has left the trip's region, for good as far as this
+            // screen goes: keep what it showed and stop asking.
+            isFinished = true
+            pollTask?.cancel()
+            pollTask = nil
+            showUnreachable(otherwise: .unavailable)
+            return nil
+        }
+        return service
+    }
+
+    /// Keeps loaded rows, marked stale; with nothing loaded, shows `phase`.
+    private func showUnreachable(otherwise phase: Phase) {
+        if case .loaded(let stops, let updatedAt, _) = self.phase {
+            self.phase = .loaded(stops, updatedAt: updatedAt, stale: true)
+        } else {
+            self.phase = phase
+        }
+        recordRefreshOutcome(succeeded: false)
+    }
+
+    /// The rule `RouteDirectionModel` uses: the region ID when the service has
+    /// one, else the base URL without its query.
+    private static func isSameRegion(_ lhs: RESTAPIService, _ rhs: RESTAPIService) -> Bool {
+        if let lhsID = lhs.regionIdentifier, let rhsID = rhs.regionIdentifier {
+            return lhsID == rhsID
+        }
+        var lhsURL = URLComponents(url: lhs.baseURL, resolvingAgainstBaseURL: false)
+        lhsURL?.query = nil
+        var rhsURL = URLComponents(url: rhs.baseURL, resolvingAgainstBaseURL: false)
+        rhsURL?.query = nil
+        return lhsURL?.url == rhsURL?.url
+    }
+
+    // MARK: - Applying results
+
+    private func apply(_ details: TripDetails) {
+        stabilityTracker.recordSuccess()
+        if let stops = WatchTripStops(details: details, departure: departure) {
+            phase = .loaded(stops, updatedAt: Date(), stale: false)
+            if stops.progress == .ended {
+                // The vehicle is on a later trip; this one won't change again.
+                isFinished = true
+            }
+        } else {
+            phase = .unavailable
+        }
+        recordRefreshOutcome(succeeded: true)
+    }
+
+    private func apply(_ error: Error) {
+        // A cancellation from below (URLSession can report one without this
+        // task being cancelled) is nobody's failure.
+        guard !error.isCancellation else { return }
+
+        stabilityTracker.recordFailure()
+        let category = ErrorClassifier.category(for: error)
+        switch phase {
+        case .loaded(let stops, let updatedAt, _):
+            phase = .loaded(stops, updatedAt: updatedAt, stale: true)
+        case .unavailable:
+            break
+        case .loading, .offline, .failed:
+            switch category {
+            case .offline:
+                phase = .offline
+            case .decoding:
+                // Trip-details without a schedule can't be read as a stop list.
+                // Logged, so a real decoding bug doesn't pass as a trip the
+                // server simply has no stops for.
+                Logger.error("WatchTripModel: trip \(departure.tripID) could not be decoded; showing it as unavailable: \(error)")
+                phase = .unavailable
+            case .timeout, .server, .authentication, .unknown:
+                phase = .failed(error.localizedDescription)
+            }
+        }
+        recordRefreshOutcome(succeeded: false)
+    }
+
+    private func recordRefreshOutcome(succeeded: Bool) {
+        refreshSequence &+= 1
+        lastRefreshOutcome = WatchRefreshOutcome(id: refreshSequence, succeeded: succeeded)
+    }
+}

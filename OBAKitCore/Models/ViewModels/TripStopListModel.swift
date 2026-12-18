@@ -1,6 +1,6 @@
 //
 //  TripStopListModel.swift
-//  OBAKit
+//  OBAKitCore
 //
 //  Copyright © Open Transit Software Foundation
 //  This source code is licensed under the Apache 2.0 license found in the
@@ -9,7 +9,6 @@
 
 import CoreLocation
 import Foundation
-import OBAKitCore
 
 /// Abstraction over `TripStopTime` so this logic is testable with stubs — the
 /// real type only decodes from JSON. Mirrors `ApproachTimelineStop`, which does
@@ -31,38 +30,38 @@ protocol TripStopListEntry {
 /// which is the trip page's. They deliberately stay separate: `ApproachSlice`
 /// windows the trip down to a few stops, where this keeps every stop and only
 /// folds runs of them behind rows the rider can expand (see `groups`).
-struct TripStopListModel {
+public struct TripStopListModel: Sendable {
 
-    struct Row: Identifiable {
+    public struct Row: Identifiable, Sendable {
         /// Position-qualified rather than the bare stop ID: a loop route visits
         /// the same stop more than once, and `ForEach` collapses rows that share
         /// an id.
-        let id: String
+        public let id: String
         /// The stop itself. Carried rather than parsed back out of `id`: that
         /// string is a rendering identity, and reversing it to recover data it
         /// happens to embed is the kind of coupling that breaks silently the
         /// first time the identity format changes.
-        let stopID: StopID
-        let name: String
-        let coordinate: CLLocationCoordinate2D?
+        public let stopID: StopID
+        public let name: String
+        public let coordinate: CLLocationCoordinate2D?
         /// Optional because `TripStopTime.arrivalDate` is, once it crosses the
         /// module boundary. A row with no time renders without one.
-        let date: Date?
+        public let date: Date?
         /// Strictly behind the vehicle. The vehicle's own stop is not passed —
         /// it renders active, matching `ApproachTimelineView`.
-        let isPassed: Bool
-        let isVehicleHere: Bool
-        let isUserStop: Bool
+        public let isPassed: Bool
+        public let isVehicleHere: Bool
+        public let isUserStop: Bool
         /// Where the rider got on, when a shared link named where they step off.
         /// When set, this row carries the boarding stop marker and `isUserStop`
         /// marks the destination. See `RiderStops.boardingMarkerIndex`.
-        let isBoardingStop: Bool
+        public let isBoardingStop: Bool
         /// Whether this stop is outside the shared ride (before boarding or after
         /// stepping off). Faded like a passed stop. See `RiderStops.rideIndices`.
-        let isOutsideRide: Bool
+        public let isOutsideRide: Bool
         /// The end of the line. Carries the terminal marker on the map and the
         /// end cap on the list's connector.
-        let isTerminal: Bool
+        public let isTerminal: Bool
 
         init(
             id: String,
@@ -91,10 +90,10 @@ struct TripStopListModel {
         }
     }
 
-    let rows: [Row]
+    public let rows: [Row]
     /// Where the vehicle is, or `nil` on a trip with no live position — in which
     /// case no stop is passed, because nothing is known to have happened yet.
-    let vehicleIndex: Int?
+    public let vehicleIndex: Int?
     /// The row marked as the rider's stop, if any.
     let userIndex: Int?
     /// The row marked as the boarding stop on a shared trip, if any.
@@ -115,7 +114,7 @@ struct TripStopListModel {
     /// The stop list the trip page shows for `convertible`. Its list and its
     /// map's dots are both built from this, so they can't disagree about which
     /// stop is the rider's on a shared trip.
-    static func make(
+    public static func make(
         convertible: TripConvertible,
         details: TripDetails?,
         sharedDestinationStopID: StopID?
@@ -198,14 +197,14 @@ struct TripStopListModel {
     /// The rider's rows on a trip. One resolution feeds the stop list and the
     /// trip's other readers, so none of them can disagree about which row is
     /// "your stop".
-    struct RiderStops {
+    public struct RiderStops: Sendable {
         /// Where the rider boards: the row the trip's own `ArrivalDeparture` is
         /// for, so its `arrivalDepartureMinutes` count down to this row.
         let boardingIndex: Int?
         /// Where a shared trip link says the rider steps off. `nil` when the
         /// link named no destination, or the trip never reaches it after
         /// boarding.
-        let destinationIndex: Int?
+        public let destinationIndex: Int?
 
         /// The row that carries the rider's-stop marker. On a shared trip that
         /// is the destination: the recipient is being shown someone else's
@@ -237,7 +236,7 @@ struct TripStopListModel {
     /// Resolves the rider's rows from the trip's `ArrivalDeparture`.
     /// `sharedDestinationStopID` is set when the trip was opened from a shared
     /// link that named where the sharer steps off. See #449.
-    static func riderStops(
+    public static func riderStops(
         in stopTimes: [TripStopTime],
         arrivalDeparture: ArrivalDeparture?,
         sharedDestinationStopID: StopID?
@@ -343,7 +342,7 @@ struct TripStopListModel {
 /// rider's stop are never inside a run.
 extension TripStopListModel {
 
-    enum CollapsedGroupKind {
+    public enum CollapsedGroupKind: Sendable {
         /// Behind the vehicle. Drawn gray, like the stops inside it.
         case passed
         /// Between the vehicle and the rider's stop. Drawn in the route color.
@@ -351,27 +350,27 @@ extension TripStopListModel {
     }
 
     /// Consecutive rows drawn as one expandable row.
-    struct CollapsedGroup: Identifiable {
+    public struct CollapsedGroup: Identifiable, Sendable {
         /// Names the run by what it is, not where it starts, so a run the rider
         /// expanded stays expanded as the vehicle moves along and the run grows.
-        let id: String
-        let kind: CollapsedGroupKind
+        public let id: String
+        public let kind: CollapsedGroupKind
         /// Where the run sits in the model's rows. Never empty.
         let range: Range<Int>
-        let rows: ArraySlice<Row>
+        public let rows: ArraySlice<Row>
 
-        var isPassed: Bool { kind == .passed }
-        var firstDate: Date? { rows.lazy.compactMap(\.date).first }
-        var lastDate: Date? { rows.reversed().lazy.compactMap(\.date).first }
+        public var isPassed: Bool { kind == .passed }
+        public var firstDate: Date? { rows.lazy.compactMap(\.date).first }
+        public var lastDate: Date? { rows.reversed().lazy.compactMap(\.date).first }
     }
 
     /// One line of the list as drawn: a stop, or a run with its stops listed
     /// beneath it when expanded.
-    enum Item: Identifiable {
+    public enum Item: Identifiable, Sendable {
         case stop(Row)
         case group(CollapsedGroup, isExpanded: Bool)
 
-        var id: String {
+        public var id: String {
             switch self {
             case .stop(let row): row.id
             case .group(let group, _): "group-\(group.id)"
@@ -379,7 +378,7 @@ extension TripStopListModel {
         }
 
         /// Whether the line leaving this item's foot is behind the vehicle.
-        var isPassed: Bool {
+        public var isPassed: Bool {
             switch self {
             case .stop(let row): row.isPassed
             case .group(let group, _): group.isPassed
@@ -453,7 +452,7 @@ extension TripStopListModel {
     }
 
     /// The list as drawn, given which runs the rider has expanded.
-    func items(expanded: Set<CollapsedGroup.ID>) -> [Item] {
+    public func items(expanded: Set<CollapsedGroup.ID>) -> [Item] {
         var items: [Item] = []
         var next = 0
         for group in groups {

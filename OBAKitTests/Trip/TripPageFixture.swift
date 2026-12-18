@@ -9,7 +9,7 @@
 
 import Testing
 import UIKit
-import OBAKitCore
+@testable import OBAKitCore
 @testable import OBAKit
 
 /// The recipe for a real `TripPageViewController`, shared by the suites that

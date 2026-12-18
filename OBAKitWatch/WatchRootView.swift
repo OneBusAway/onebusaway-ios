@@ -45,6 +45,9 @@ public struct WatchRootView: View {
                 .navigationDestination(for: Stop.self) { stop in
                     StopArrivalsScreen(stop: stop)
                 }
+                .navigationDestination(for: ArrivalDeparture.self) { departure in
+                    WatchTripScreen(departure: departure)
+                }
             }
             .tabItem {
                 Label(OBALoc("bookmarks.tab", value: "Bookmarks", comment: "Bookmarks tab title"), systemImage: "bookmark.fill")
@@ -69,6 +72,9 @@ public struct WatchRootView: View {
                 .navigationDestination(for: Stop.self) { stop in
                     StopArrivalsScreen(stop: stop)
                 }
+                .navigationDestination(for: ArrivalDeparture.self) { departure in
+                    WatchTripScreen(departure: departure)
+                }
             }
             .tabItem {
                 Label(OBALoc("nearby.tab", value: "Nearby", comment: "Nearby tab title"), systemImage: "location.fill")
@@ -92,6 +98,9 @@ public struct WatchRootView: View {
                 }
                 .navigationDestination(for: Stop.self) { stop in
                     StopArrivalsScreen(stop: stop)
+                }
+                .navigationDestination(for: ArrivalDeparture.self) { departure in
+                    WatchTripScreen(departure: departure)
                 }
             }
             .tabItem {
