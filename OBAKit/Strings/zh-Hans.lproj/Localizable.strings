@@ -478,12 +478,6 @@
 /* Loading state text */
 "loading" = "加载中……";
 
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "请允许本App使用您的定位信息，以便更好地帮您找到附近的公交车站。";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "您好！";
-
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "前往“设置”页面打开定位分享";
 

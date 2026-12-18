@@ -478,12 +478,6 @@
 /* Loading state text */
 "loading" = "Ładowanie…";
 
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "Zezwól aplikacji na dostęp do Twojej lokalizacji, aby ułatwić wyszukiwanie Twoich najbliższych przystanków.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "Witaj!";
-
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "Włącz w ustawieniach";
 

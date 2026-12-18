@@ -478,12 +478,6 @@
 /* Loading state text */
 "loading" = "Загрузка…";
 
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "Разрешите приложению доступ к вашей геопозиции, чтобы было проще находить остановки рядом с вами.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "Добро пожаловать!";
-
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "Включить в Настройках";
 
