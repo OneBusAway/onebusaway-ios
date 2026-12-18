@@ -120,7 +120,6 @@ public struct WatchRootView: View {
                 searchService = WatchSearchService(
                     apiServiceProvider: { [weak host] in host?.apiService },
                     regionProvider: { [weak host] in host?.currentRegion },
-                    locationProvider: { [weak host] in host?.locationService.currentLocation },
                     userDefaults: host.userDefaults
                 )
             }
@@ -141,7 +140,7 @@ public struct WatchRootView: View {
         .onChange(of: host.currentRegion) { _, _ in
             bookmarksModel?.refresh()
             nearby?.clearForRegionChange()
-            searchService?.clearSearch()
+            searchService?.regionDidChange()
             if tab == .nearby {
                 nearby?.refresh()
             }
