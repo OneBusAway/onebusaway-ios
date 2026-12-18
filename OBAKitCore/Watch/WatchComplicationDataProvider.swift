@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Synchronization
 
 /// Resolved state for a single timeline entry shown by watchOS complications.
 public struct WatchComplicationTimelineItem: Equatable, Sendable {
@@ -104,8 +105,78 @@ public struct WatchComplicationSnapshot: Equatable, Sendable {
     }
 }
 
-/// Resolves the top-favorite synced watch bookmark and its departure timeline
-/// directly from the shared App Group `UserDefaults` and `BookmarkArrivalsLoader`.
+/// Thread-safe, bounded multi-slot cache keeping independent timeline snapshots per
+/// `(regionIdentifier, bookmarkID)` so simultaneous complications (e.g. Home vs Office)
+/// never collide or overwrite each other while avoiding redundant network fetches within TTL.
+public final class WatchComplicationSlotCache: Sendable {
+    public nonisolated static let defaultTTL: TimeInterval = 45
+    public nonisolated static let maxSlots = 16
+
+    private struct SlotKey: Hashable, Sendable {
+        let regionIdentifier: Int
+        let bookmarkID: UUID
+    }
+
+    private struct Entry: Sendable {
+        let snapshot: WatchComplicationSnapshot
+        let payloadRevision: String
+        let cachedAt: Date
+    }
+
+    private let entries = Mutex<[SlotKey: Entry]>([:])
+
+    public init() {}
+
+    public func snapshot(
+        regionIdentifier: Int,
+        bookmarkID: UUID,
+        payloadRevision: String,
+        at now: Date,
+        ttl: TimeInterval = WatchComplicationSlotCache.defaultTTL
+    ) -> WatchComplicationSnapshot? {
+        guard ttl > 0 else { return nil }
+        let key = SlotKey(regionIdentifier: regionIdentifier, bookmarkID: bookmarkID)
+        return entries.withLock { store in
+            guard let entry = store[key],
+                  entry.payloadRevision == payloadRevision,
+                  now.timeIntervalSince(entry.cachedAt) <= ttl else {
+                return nil
+            }
+            return entry.snapshot
+        }
+    }
+
+    public func store(
+        _ snapshot: WatchComplicationSnapshot,
+        regionIdentifier: Int,
+        bookmarkID: UUID,
+        payloadRevision: String,
+        at now: Date
+    ) {
+        let key = SlotKey(regionIdentifier: regionIdentifier, bookmarkID: bookmarkID)
+        entries.withLock { store in
+            store[key] = Entry(snapshot: snapshot, payloadRevision: payloadRevision, cachedAt: now)
+            while store.count > Self.maxSlots {
+                if let oldestKey = store.min(by: { $0.value.cachedAt < $1.value.cachedAt })?.key {
+                    store.removeValue(forKey: oldestKey)
+                } else {
+                    break
+                }
+            }
+        }
+    }
+
+    public func removeAll() {
+        entries.withLock { $0.removeAll() }
+    }
+
+    public var count: Int {
+        entries.withLock { $0.count }
+    }
+}
+
+/// Resolves synced watch bookmarks and their departure timelines directly from
+/// the shared App Group `UserDefaults` and `BookmarkArrivalsLoader`.
 ///
 /// Deliberately avoids `CoreApplication` so complication reloads stay fast and
 /// never run launch side effects, region fetches, or SQLite migrations.
@@ -124,7 +195,7 @@ public final class WatchComplicationDataProvider {
         public static var description: String {
             OBALoc(
                 "watch_complication.description",
-                value: "Shows the next departure for your top favorite bookmark.",
+                value: "Shows the next departure for a bookmarked stop.",
                 comment: "Description for the watchOS Next Departure complication in the complication gallery."
             )
         }
@@ -136,6 +207,22 @@ public final class WatchComplicationDataProvider {
                 comment: "Placeholder stop name shown in watchOS complication gallery previews."
             )
         }
+
+        public static var intentTitle: String {
+            OBALoc(
+                "watch_complication.intent.title",
+                value: "Select Bookmark",
+                comment: "Configuration intent title for choosing a bookmark on an Apple Watch complication."
+            )
+        }
+
+        public static var bookmarkParameterTitle: String {
+            OBALoc(
+                "watch_complication.intent.bookmark_parameter",
+                value: "Bookmark",
+                comment: "Configuration parameter label for selecting a bookmark on an Apple Watch complication."
+            )
+        }
     }
 
     private let userDefaults: UserDefaults
@@ -144,6 +231,8 @@ public final class WatchComplicationDataProvider {
     private let appVersion: String
     private let dataLoader: URLDataLoader
     private let savedArrivals: SavedArrivalsStore?
+    private let slotCache: WatchComplicationSlotCache
+    private let slotCacheTTL: TimeInterval
     private let now: @Sendable () -> Date
 
     public init(
@@ -153,6 +242,8 @@ public final class WatchComplicationDataProvider {
         appVersion: String,
         dataLoader: URLDataLoader = URLSession.shared,
         savedArrivals: SavedArrivalsStore? = .appDefault,
+        slotCache: WatchComplicationSlotCache = WatchComplicationSlotCache(),
+        slotCacheTTL: TimeInterval = WatchComplicationSlotCache.defaultTTL,
         now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.userDefaults = userDefaults
@@ -161,6 +252,8 @@ public final class WatchComplicationDataProvider {
         self.appVersion = appVersion
         self.dataLoader = dataLoader
         self.savedArrivals = savedArrivals
+        self.slotCache = slotCache
+        self.slotCacheTTL = slotCacheTTL
         self.now = now
     }
 
@@ -181,22 +274,21 @@ public final class WatchComplicationDataProvider {
         )
     }
 
-    /// Orders regional bookmarks by synced group order (ungrouped last)
-    /// and selects the first favorited bookmark, falling back to the first regional bookmark.
-    public static func topFavoriteBookmark(
+    /// Orders regional bookmarks by synced group order (ungrouped last).
+    public static func orderedRegionalBookmarks(
         from bookmarks: [WatchBookmark],
         groups: [WatchBookmarkGroup],
         regionIdentifier: Int
-    ) -> WatchBookmark? {
+    ) -> [WatchBookmark] {
         let regional = bookmarks.filter { Int($0.regionIdentifier) == regionIdentifier }
-        guard !regional.isEmpty else { return nil }
+        guard !regional.isEmpty else { return [] }
 
         let groupRank = Dictionary(
             groups.enumerated().map { ($0.element.id, $0.offset) },
             uniquingKeysWith: { first, _ in first }
         )
 
-        let ordered = regional.enumerated()
+        return regional.enumerated()
             .sorted { lhs, rhs in
                 let lhsRank = lhs.element.groupID.flatMap { groupRank[$0] } ?? Int.max
                 let rhsRank = rhs.element.groupID.flatMap { groupRank[$0] } ?? Int.max
@@ -206,23 +298,92 @@ public final class WatchComplicationDataProvider {
                 return lhs.offset < rhs.offset
             }
             .map(\.element)
+    }
 
+    /// Orders regional bookmarks by synced group order (ungrouped last)
+    /// and selects the first favorited bookmark, falling back to the first regional bookmark.
+    public static func topFavoriteBookmark(
+        from bookmarks: [WatchBookmark],
+        groups: [WatchBookmarkGroup],
+        regionIdentifier: Int
+    ) -> WatchBookmark? {
+        let ordered = orderedRegionalBookmarks(from: bookmarks, groups: groups, regionIdentifier: regionIdentifier)
         return ordered.first(where: \.isFavorite) ?? ordered.first
     }
 
-    /// Resolves the active region and top-favorite bookmark without making a network request.
-    public func localSnapshot() -> WatchComplicationSnapshot {
+    /// Resolves an explicit `bookmarkID` override within `regionIdentifier`, falling back
+    /// cleanly to `topFavoriteBookmark` when `bookmarkID` is nil or no longer exists.
+    public static func resolveBookmark(
+        bookmarkID: UUID?,
+        from bookmarks: [WatchBookmark],
+        groups: [WatchBookmarkGroup],
+        regionIdentifier: Int
+    ) -> WatchBookmark? {
+        let ordered = orderedRegionalBookmarks(from: bookmarks, groups: groups, regionIdentifier: regionIdentifier)
+        if let bookmarkID, let explicit = ordered.first(where: { $0.id == bookmarkID }) {
+            return explicit
+        }
+        return ordered.first(where: \.isFavorite) ?? ordered.first
+    }
+
+    /// Returns all synced bookmarks in the active region ordered with favorites first.
+    public func availableBookmarks() -> [WatchBookmark] {
+        let bookmarkStore = WatchBookmarkStore(userDefaults: userDefaults, quarantineCorrupted: false)
+        guard let region = resolvedRegion(bookmarkStore: bookmarkStore) else { return [] }
+        let ordered = Self.orderedRegionalBookmarks(
+            from: bookmarkStore.bookmarks,
+            groups: bookmarkStore.groups,
+            regionIdentifier: region.regionIdentifier
+        )
+        return ordered.filter(\.isFavorite) + ordered.filter { !$0.isFavorite }
+    }
+
+    /// Resolves synced bookmarks matching `ids` in the active region, preserving requested order.
+    public func bookmarks(withIDs ids: [UUID]) -> [WatchBookmark] {
+        let availableByID = Dictionary(
+            availableBookmarks().map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return ids.compactMap { availableByID[$0] }
+    }
+
+    /// Clears all cached multi-slot timelines.
+    public func invalidateCache() {
+        slotCache.removeAll()
+    }
+
+    /// Number of distinct `(region, bookmark)` slot timelines currently cached.
+    public var cachedSlotCount: Int {
+        slotCache.count
+    }
+
+    /// Resolves the active region and target bookmark (or top favorite) without making a network request.
+    public func localSnapshot(bookmarkID: UUID? = nil) -> WatchComplicationSnapshot {
         let currentDate = now()
         let bookmarkStore = WatchBookmarkStore(userDefaults: userDefaults, quarantineCorrupted: false)
         guard let region = resolvedRegion(bookmarkStore: bookmarkStore) else {
             return .empty(at: currentDate)
         }
 
-        let bookmark = Self.topFavoriteBookmark(
+        let bookmark = Self.resolveBookmark(
+            bookmarkID: bookmarkID,
             from: bookmarkStore.bookmarks,
             groups: bookmarkStore.groups,
             regionIdentifier: region.regionIdentifier
         )
+
+        if let bookmark {
+            let revision = bookmarkStore.payload?.revision ?? ""
+            if let cached = slotCache.snapshot(
+                regionIdentifier: region.regionIdentifier,
+                bookmarkID: bookmark.id,
+                payloadRevision: revision,
+                at: currentDate,
+                ttl: slotCacheTTL
+            ) {
+                return cached
+            }
+        }
 
         return WatchComplicationSnapshot(
             region: region,
@@ -239,16 +400,17 @@ public final class WatchComplicationDataProvider {
         )
     }
 
-    /// Fetches departures for the top-favorite regional bookmark and plans a
-    /// `WidgetTimelinePlanner` timeline spanning upcoming departure boundaries.
-    public func loadTimeline() async -> WatchComplicationSnapshot {
+    /// Fetches departures for the specified bookmark (falling back to top-favorite if deleted/nil)
+    /// and caches the resulting `WatchComplicationSnapshot` independently per slot.
+    public func loadTimeline(bookmarkID: UUID? = nil) async -> WatchComplicationSnapshot {
         let currentDate = now()
         let bookmarkStore = WatchBookmarkStore(userDefaults: userDefaults, quarantineCorrupted: false)
         guard let region = resolvedRegion(bookmarkStore: bookmarkStore) else {
             return .empty(at: currentDate)
         }
 
-        guard let bookmark = Self.topFavoriteBookmark(
+        guard let bookmark = Self.resolveBookmark(
+            bookmarkID: bookmarkID,
             from: bookmarkStore.bookmarks,
             groups: bookmarkStore.groups,
             regionIdentifier: region.regionIdentifier
@@ -268,9 +430,36 @@ public final class WatchComplicationDataProvider {
             )
         }
 
+        let payloadRevision = bookmarkStore.payload?.revision ?? ""
+        if let cached = slotCache.snapshot(
+            regionIdentifier: region.regionIdentifier,
+            bookmarkID: bookmark.id,
+            payloadRevision: payloadRevision,
+            at: currentDate,
+            ttl: slotCacheTTL
+        ) {
+            return cached
+        }
+
+        let snapshot = await fetchAndBuildSnapshot(region: region, bookmark: bookmark, now: currentDate)
+        slotCache.store(
+            snapshot,
+            regionIdentifier: region.regionIdentifier,
+            bookmarkID: bookmark.id,
+            payloadRevision: payloadRevision,
+            at: currentDate
+        )
+        return snapshot
+    }
+
+    private func fetchAndBuildSnapshot(
+        region: Region,
+        bookmark: WatchBookmark,
+        now currentDate: Date
+    ) async -> WatchComplicationSnapshot {
         guard let restServerAPIKey else {
             Logger.error("WatchComplicationDataProvider: missing REST API key.")
-            return localSnapshot()
+            return localSnapshot(bookmarkID: bookmark.id)
         }
 
         let apiService = RESTAPIService.standalone(
@@ -323,47 +512,17 @@ public final class WatchComplicationDataProvider {
         result: Result<[ArrivalDeparture], Error>?,
         now: Date
     ) -> WatchComplicationSnapshot {
-        let matchingLiveArrivals: [ArrivalDeparture]
-        let matchingFallbackScheduled: [ScheduledDeparture]
-        let savedAt: Date?
-
-        switch result {
-        case .success(let arrivals):
-            matchingLiveArrivals = request.matching(arrivals).filter { $0.arrivalDepartureDate > now }
-            matchingFallbackScheduled = []
-            savedAt = nil
-        case .failure(let fallback as SavedArrivalsFallback):
-            matchingLiveArrivals = request.matching(fallback.arrivals).filter { $0.arrivalDepartureDate > now }
-            matchingFallbackScheduled = fallback.scheduledDepartures
-                .filter { departure in
-                    departure.date > now && (request.tripKey.map {
-                        departure.matches($0, timetableHeadsigns: fallback.timetableHeadsigns[$0] ?? [])
-                    } ?? true)
-                }
-                .sorted { $0.date < $1.date }
-            savedAt = fallback.savedAt
-        case .failure(let error):
-            Logger.error("WatchComplicationDataProvider: arrivals failed for stop \(request.stopID): \(error.localizedDescription)")
-            matchingLiveArrivals = []
-            matchingFallbackScheduled = []
-            savedAt = nil
-        case .none:
-            matchingLiveArrivals = []
-            matchingFallbackScheduled = []
-            savedAt = nil
-        }
-
-        let boundaryDates = matchingLiveArrivals.map(\.arrivalDepartureDate)
-            + matchingFallbackScheduled.map(\.date)
+        let extracted = extractDepartures(request: request, result: result, now: now)
+        let boundaryDates = extracted.live.map(\.arrivalDepartureDate) + extracted.scheduled.map(\.date)
         let plan = WidgetTimelinePlanner().plan(departureDates: boundaryDates, now: now)
 
         let entries = plan.entryDates.map { entryDate in
-            let nextArrival = matchingLiveArrivals.first { $0.arrivalDepartureDate > entryDate }
+            let nextArrival = extracted.live.first { $0.arrivalDepartureDate > entryDate }
             let nextScheduled = nextArrival == nil
-                ? matchingFallbackScheduled.first { $0.date > entryDate }
+                ? extracted.scheduled.first { $0.date > entryDate }
                 : nil
             let departure: WatchBookmarkDeparture? = if nextArrival != nil || nextScheduled != nil {
-                WatchBookmarkDeparture(arrival: nextArrival, scheduledDeparture: nextScheduled, savedAt: savedAt)
+                WatchBookmarkDeparture(arrival: nextArrival, scheduledDeparture: nextScheduled, savedAt: extracted.savedAt)
             } else {
                 nil
             }
@@ -382,5 +541,41 @@ public final class WatchComplicationDataProvider {
             reloadDate: plan.reloadDate,
             entries: entries
         )
+    }
+
+    private struct ExtractedDepartures {
+        let live: [ArrivalDeparture]
+        let scheduled: [ScheduledDeparture]
+        let savedAt: Date?
+    }
+
+    private func extractDepartures(
+        request: BookmarkArrivalsRequest,
+        result: Result<[ArrivalDeparture], Error>?,
+        now: Date
+    ) -> ExtractedDepartures {
+        switch result {
+        case .success(let arrivals):
+            return ExtractedDepartures(
+                live: request.matching(arrivals).filter { $0.arrivalDepartureDate > now },
+                scheduled: [],
+                savedAt: nil
+            )
+        case .failure(let fallback as SavedArrivalsFallback):
+            let live = request.matching(fallback.arrivals).filter { $0.arrivalDepartureDate > now }
+            let scheduled = fallback.scheduledDepartures
+                .filter { departure in
+                    departure.date > now && (request.tripKey.map {
+                        departure.matches($0, timetableHeadsigns: fallback.timetableHeadsigns[$0] ?? [])
+                    } ?? true)
+                }
+                .sorted { $0.date < $1.date }
+            return ExtractedDepartures(live: live, scheduled: scheduled, savedAt: fallback.savedAt)
+        case .failure(let error):
+            Logger.error("WatchComplicationDataProvider: arrivals failed for stop \(request.stopID): \(error.localizedDescription)")
+            return ExtractedDepartures(live: [], scheduled: [], savedAt: nil)
+        case .none:
+            return ExtractedDepartures(live: [], scheduled: [], savedAt: nil)
+        }
     }
 }

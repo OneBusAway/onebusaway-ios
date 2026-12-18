@@ -826,3 +826,9 @@
 
 /* Placeholder stop name shown in watchOS complication gallery previews. */
 "watch_complication.placeholder.stop_name" = "Следующая остановка";
+
+/* Configuration intent title for choosing a bookmark on an Apple Watch complication. */
+"watch_complication.intent.title" = "Выбрать закладку";
+
+/* Configuration parameter label for selecting a bookmark on an Apple Watch complication. */
+"watch_complication.intent.bookmark_parameter" = "Закладка";

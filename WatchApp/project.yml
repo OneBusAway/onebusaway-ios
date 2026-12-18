@@ -5,6 +5,7 @@ targets:
     deploymentTarget: "11.0"
     sources:
       - path: "."
+        type: group
         excludes: ["project.yml", "OBAWatchWidget"]
     dependencies:
       - package: OBAKit
@@ -59,6 +60,8 @@ targets:
     deploymentTarget: "11.0"
     sources:
       - path: OBAWatchWidget
+        type: group
+        excludes: ["Info.plist"]
     dependencies:
       - package: OBAKit
         product: OBAKitCore

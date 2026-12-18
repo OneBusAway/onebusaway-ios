@@ -1,0 +1,11 @@
+/* Configuration intent title */
+"watch_complication.intent.title" = "즐겨찾기 선택";
+
+/* Configuration intent description */
+"watch_complication.intent.description" = "이 컴플리케이션에 표시할 즐겨찾기 정류장을 선택하세요.";
+
+/* Bookmark parameter title */
+"watch_complication.intent.bookmark_parameter" = "즐겨찾기";
+
+/* Bookmark entity type name */
+"watch_complication.entity.type_name" = "즐겨찾기";

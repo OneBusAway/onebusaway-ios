@@ -1,0 +1,11 @@
+/* Configuration intent title */
+"watch_complication.intent.title" = "تحديد إشارة مرجعية";
+
+/* Configuration intent description */
+"watch_complication.intent.description" = "اختر المحطة المحفوظة لعرضها في هذه الإضافة.";
+
+/* Bookmark parameter title */
+"watch_complication.intent.bookmark_parameter" = "إشارة مرجعية";
+
+/* Bookmark entity type name */
+"watch_complication.entity.type_name" = "إشارة مرجعية";

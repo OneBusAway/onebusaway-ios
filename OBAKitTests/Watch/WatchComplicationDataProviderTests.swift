@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Synchronization
 import Testing
 @testable import OBAKitCore
 
@@ -102,28 +103,18 @@ final class WatchComplicationDataProviderTests: OBATestCase {
         let region = Fixtures.pugetSoundRegion
         let savedArrivals = SavedArrivalsStore(directory: savedArrivalsDirectory)
         let store = WatchBookmarkStore(userDefaults: userDefaults)
-
         let firstFavorite = makeBookmark(
             name: "75 Favorite",
             stopID: "1_75414",
             regionIdentifier: Int32(region.regionIdentifier),
             isFavorite: true
         )
-        let payload = try WatchSyncPayload(
-            bookmarks: [firstFavorite],
-            groups: [],
-            region: region
-        )
-        #expect(store.update(payload: payload))
+        #expect(try store.update(payload: WatchSyncPayload(bookmarks: [firstFavorite], groups: [], region: region)))
 
         let dataLoader = MockDataLoader(testName: name)
         let body = try arrivalsBody(departingInMinutes: [6, 18], referenceNow: fixedNow)
-        dataLoader.mock(data: body) { [arrivalsPath] request in
-            request.url?.path.contains(arrivalsPath) ?? false
-        }
-        dataLoader.mock(data: Fixtures.loadData(file: scheduleFixture)) { [schedulePath] request in
-            request.url?.path.contains(schedulePath) ?? false
-        }
+        dataLoader.mock(data: body) { [arrivalsPath] in $0.url?.path.contains(arrivalsPath) ?? false }
+        dataLoader.mock(data: Fixtures.loadData(file: scheduleFixture)) { [schedulePath] in $0.url?.path.contains(schedulePath) ?? false }
 
         let provider = WatchComplicationDataProvider(
             userDefaults: userDefaults,
@@ -145,18 +136,13 @@ final class WatchComplicationDataProviderTests: OBATestCase {
         #expect(snapshot.bookmark?.id == firstFavorite.id)
         #expect(snapshot.reloadDate == fixedNow.addingTimeInterval(30 * 60))
         #expect(snapshot.entries.count == 3)
-
         #expect(snapshot.entries[0].date == fixedNow)
         #expect(snapshot.entries[0].minutesUntilDeparture() == 6)
         #expect(snapshot.entries[0].routeShortName == "75")
         #expect(snapshot.entries[0].isRealTime)
-
-        let firstBoundary = fixedNow.addingTimeInterval(6 * 60)
-        #expect(snapshot.entries[1].date == firstBoundary)
+        #expect(snapshot.entries[1].date == fixedNow.addingTimeInterval(6 * 60))
         #expect(snapshot.entries[1].minutesUntilDeparture() == 12)
-
-        let secondBoundary = fixedNow.addingTimeInterval(18 * 60)
-        #expect(snapshot.entries[2].date == secondBoundary)
+        #expect(snapshot.entries[2].date == fixedNow.addingTimeInterval(18 * 60))
         #expect(snapshot.entries[2].nextDepartureDate == nil)
     }
 
@@ -280,5 +266,120 @@ final class WatchComplicationDataProviderTests: OBATestCase {
         #expect(WatchComplicationDataProvider.WatchComplicationStrings.displayName == "Next Departure")
         #expect(!WatchComplicationDataProvider.WatchComplicationStrings.description.isEmpty)
         #expect(WatchComplicationDataProvider.WatchComplicationStrings.placeholderStopName == "Next Stop")
+    }
+
+    @Test func `Per-bookmark override resolves distinct slots and caches independently`() async throws {
+        let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
+        let region = Fixtures.pugetSoundRegion
+        let store = WatchBookmarkStore(userDefaults: userDefaults)
+        let home = makeBookmark(name: "Home", stopID: "1_75414", regionIdentifier: Int32(region.regionIdentifier), isFavorite: true)
+        let office = makeBookmark(
+            name: "Office",
+            stopID: "1_75414",
+            regionIdentifier: Int32(region.regionIdentifier),
+            isFavorite: false,
+            routeID: "1_100269",
+            routeShortName: "44",
+            tripHeadsign: "Ballard"
+        )
+        let retiredRegionOther = makeBookmark(name: "Old Trip", stopID: "2_100", regionIdentifier: 99, isFavorite: true)
+        #expect(try store.update(payload: WatchSyncPayload(sequenceNumber: 1, bookmarks: [home, office, retiredRegionOther], groups: [], region: region)))
+
+        let arrivalsCalls = Mutex(0)
+        let dataLoader = MockDataLoader(testName: name)
+        let body = try arrivalsBody(departingInMinutes: [6], referenceNow: fixedNow)
+        dataLoader.mock(data: body) { [arrivalsPath] request in
+            guard request.url?.path.contains(arrivalsPath) == true else { return false }
+            arrivalsCalls.withLock { $0 += 1 }
+            return true
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: scheduleFixture)) { [schedulePath] in $0.url?.path.contains(schedulePath) ?? false }
+
+        let currentNow = Mutex(fixedNow)
+        let provider = WatchComplicationDataProvider(
+            userDefaults: userDefaults, bundledRegionsFilePath: nil, restServerAPIKey: "TEST",
+            appVersion: "26.5.0", dataLoader: dataLoader, savedArrivals: nil, slotCacheTTL: 45,
+            now: { currentNow.withLock { $0 } }
+        )
+
+        #expect(provider.availableBookmarks().map(\.id) == [home.id, office.id])
+        #expect(provider.bookmarks(withIDs: [office.id, retiredRegionOther.id]).map(\.id) == [office.id])
+
+        let officeSnapshot = await provider.loadTimeline(bookmarkID: office.id)
+        #expect(officeSnapshot.bookmark?.id == office.id)
+        #expect(officeSnapshot.entries.first?.routeShortName == "44")
+
+        let homeSnapshot = await provider.loadTimeline(bookmarkID: home.id)
+        #expect(homeSnapshot.bookmark?.id == home.id)
+        #expect(homeSnapshot.entries.first?.routeShortName == "75")
+        #expect(provider.cachedSlotCount == 2)
+        #expect(arrivalsCalls.withLock { $0 } == 2)
+
+        #expect(await provider.loadTimeline(bookmarkID: office.id).bookmark?.id == office.id)
+        #expect(arrivalsCalls.withLock { $0 } == 2)
+
+        currentNow.withLock { $0 = fixedNow.addingTimeInterval(60) }
+        _ = await provider.loadTimeline(bookmarkID: office.id)
+        #expect(arrivalsCalls.withLock { $0 } == 3)
+    }
+
+    @Test func `Deleted or retired bookmark override falls back to top favorite`() async throws {
+        let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
+        let region = Fixtures.pugetSoundRegion
+        let store = WatchBookmarkStore(userDefaults: userDefaults)
+        let home = makeBookmark(name: "Home", stopID: "1_75414", regionIdentifier: Int32(region.regionIdentifier), isFavorite: true)
+        let deletedID = UUID()
+        let retired = makeBookmark(name: "Old", stopID: "2_100", regionIdentifier: 99, isFavorite: true)
+        #expect(try store.update(payload: WatchSyncPayload(sequenceNumber: 2, bookmarks: [home, retired], groups: [], region: region)))
+
+        let dataLoader = MockDataLoader(testName: name)
+        let body = try arrivalsBody(departingInMinutes: [6], referenceNow: fixedNow)
+        dataLoader.mock(data: body) { [arrivalsPath] in $0.url?.path.contains(arrivalsPath) ?? false }
+        dataLoader.mock(data: Fixtures.loadData(file: scheduleFixture)) { [schedulePath] in $0.url?.path.contains(schedulePath) ?? false }
+
+        let provider = WatchComplicationDataProvider(
+            userDefaults: userDefaults, bundledRegionsFilePath: nil, restServerAPIKey: "TEST",
+            appVersion: "26.5.0", dataLoader: dataLoader, savedArrivals: nil, now: { fixedNow }
+        )
+
+        #expect(await provider.loadTimeline(bookmarkID: deletedID).bookmark?.id == home.id)
+        #expect(await provider.loadTimeline(bookmarkID: retired.id).bookmark?.id == home.id)
+    }
+
+    @Test func `Watch complication configuration strings exist across all 13 locales`() throws {
+        let locales = ["ar", "en", "es", "fil", "fr", "it", "ko", "pl", "pt-BR", "ru", "vi", "zh-Hans", "zh-Hant"]
+        let coreKeys = [
+            "watch_complication.display_name",
+            "watch_complication.description",
+            "watch_complication.placeholder.stop_name",
+            "watch_complication.intent.title",
+            "watch_complication.intent.bookmark_parameter"
+        ]
+        let appIntentKeys = [
+            "watch_complication.intent.title",
+            "watch_complication.intent.description",
+            "watch_complication.intent.bookmark_parameter",
+            "watch_complication.entity.type_name"
+        ]
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+
+        for locale in locales {
+            let corePath = repoRoot.appendingPathComponent("OBAKitCore/Strings/\(locale).lproj/Localizable.strings")
+            let coreDict = try #require(NSDictionary(contentsOf: corePath) as? [String: String])
+            for key in coreKeys {
+                let value = coreDict[key]
+                #expect(value != nil && !(value?.isEmpty ?? true), "Missing \(key) in OBAKitCore \(locale)")
+            }
+
+            let intentPath = repoRoot.appendingPathComponent("WatchApp/OBAWatchWidget/Strings/\(locale).lproj/AppIntents.strings")
+            let intentDict = try #require(NSDictionary(contentsOf: intentPath) as? [String: String])
+            for key in appIntentKeys {
+                let value = intentDict[key]
+                #expect(value != nil && !(value?.isEmpty ?? true), "Missing \(key) in OBAWatchWidget \(locale)")
+            }
+        }
     }
 }
