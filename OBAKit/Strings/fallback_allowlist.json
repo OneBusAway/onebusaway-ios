@@ -82,6 +82,7 @@
         "settings_controller.walking_directions.apple",
         "settings_controller.walking_directions.google",
         "trip_page.bookmark",
+        "watch_complication.intent.bookmark_parameter",
         "trip_status_annotation.title_fmt",
         "trip_suggestion.bus_number_fmt",
         "vehicle_problem_controller.on_vehicle_section.vehicle_id_title",

@@ -817,3 +817,18 @@
 
 /* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
 "widget.control.track_trip.no_bookmarks_error" = "أضف إشارة مرجعية لرحلة في التطبيق لبدء تتبع النشاط المباشر.";
+
+/* Display name for the watchOS Next Departure complication. */
+"watch_complication.display_name" = "المغادرة التالية";
+
+/* Description for the watchOS Next Departure complication in the complication gallery. */
+"watch_complication.description" = "يعرض المغادرة التالية لأول إشارة مرجعية مفضلة لديك.";
+
+/* Placeholder stop name shown in watchOS complication gallery previews. */
+"watch_complication.placeholder.stop_name" = "المحطة التالية";
+
+/* Configuration intent title for choosing a bookmark on an Apple Watch complication. */
+"watch_complication.intent.title" = "تحديد إشارة مرجعية";
+
+/* Configuration parameter label for selecting a bookmark on an Apple Watch complication. */
+"watch_complication.intent.bookmark_parameter" = "إشارة مرجعية";

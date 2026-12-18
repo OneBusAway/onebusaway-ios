@@ -5,12 +5,14 @@ targets:
     deploymentTarget: "11.0"
     sources:
       - path: "."
-        excludes: ["project.yml"]
+        type: group
+        excludes: ["project.yml", "OBAWatchWidget"]
     dependencies:
       - package: OBAKit
         product: OBAKitWatch
       - package: OBAKit
         product: OBAKitCore
+      - target: OBAWatchWidget
     scheme:
       gatherCoverageData: false
     # Lints the whole repository, for watch-only builds; App does the same.
@@ -52,3 +54,29 @@ targets:
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
         # White-label convention: each app names its watch icon set WatchAppIcon in its own catalog.
         ASSETCATALOG_COMPILER_APPICON_NAME: WatchAppIcon
+  OBAWatchWidget:
+    type: app-extension
+    platform: watchOS
+    deploymentTarget: "11.0"
+    sources:
+      - path: OBAWatchWidget
+        type: group
+        excludes: ["Info.plist"]
+    dependencies:
+      - package: OBAKit
+        product: OBAKitCore
+      - sdk: SwiftUI.framework
+      - sdk: WidgetKit.framework
+    scheme:
+      gatherCoverageData: false
+    info:
+      path: OBAWatchWidget/Info.plist
+      properties:
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        APPLICATION_EXTENSION_API_ONLY: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
