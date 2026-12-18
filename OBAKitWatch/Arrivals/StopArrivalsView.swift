@@ -87,9 +87,12 @@ struct StopArrivalsView: View {
 
     @ViewBuilder
     private var content: some View {
-        let loadedArrivals: [ArrivalDeparture] = {
+        let scrollItemIDs: [String] = {
             if case .loaded(let arrivals, _, _) = model.phase {
-                return arrivals
+                if !arrivals.isEmpty {
+                    return arrivals.map(\.id)
+                }
+                return model.scheduledDepartures.map { "\($0.tripID)-\($0.date.timeIntervalSince1970)" }
             }
             return []
         }()
@@ -99,7 +102,7 @@ struct StopArrivalsView: View {
         }()
 
         WatchCrownScrollContainer(
-            itemIDs: loadedArrivals.map(\.id),
+            itemIDs: scrollItemIDs,
             isLoaded: isLoaded
         ) { isListFocused, scrollState in
             switch model.phase {
@@ -137,31 +140,102 @@ struct StopArrivalsView: View {
                     }
                 )
             case .loaded(let arrivals, let updatedAt, let stale):
-                List {
-                    Section {
-                        ForEach(arrivals) { arrival in
-                            ArrivalRow(arrival: arrival, formatters: host.formatters)
-                                .watchCrownRow(id: arrival.id, scrollState: scrollState, allowsTapSelection: true)
-                        }
-                    } footer: {
-                        updatedAtText(updatedAt)
-                            .foregroundStyle(stale ? .orange : .secondary)
-                    }
-                }
-                .watchCrownList(
-                    isFocused: isListFocused,
-                    scrollState: scrollState,
-                    isLoaded: {
-                        if case .loaded = model.phase { return true }
-                        return false
-                    },
-                    onRefresh: {
-                        haptics.beginManualRefresh()
-                        await model.refreshAndWait()
-                    }
+                loadedListView(
+                    arrivals: arrivals,
+                    updatedAt: updatedAt,
+                    stale: stale,
+                    isListFocused: isListFocused,
+                    scrollState: scrollState
                 )
             }
         }
+    }
+
+    @ViewBuilder
+    private func loadedListView(
+        arrivals: [ArrivalDeparture],
+        updatedAt: Date,
+        stale: Bool,
+        isListFocused: FocusState<Bool>.Binding,
+        scrollState: Binding<WatchListScrollState<String>>
+    ) -> some View {
+        List {
+            if stale || model.isShowingOfflineFallback {
+                Section {
+                    offlineFallbackBanner(arrivalsEmpty: arrivals.isEmpty, savedAt: model.offlineSavedAt ?? updatedAt)
+                }
+            }
+            if !arrivals.isEmpty {
+                Section {
+                    ForEach(arrivals) { arrival in
+                        ArrivalRow(arrival: arrival, formatters: host.formatters)
+                            .watchCrownRow(id: arrival.id, scrollState: scrollState, allowsTapSelection: true)
+                    }
+                }
+            }
+            if !model.scheduledDepartures.isEmpty {
+                Section {
+                    ForEach(model.scheduledDepartures, id: \.self) { departure in
+                        let rowID = "\(departure.tripID)-\(departure.date.timeIntervalSince1970)"
+                        WatchScheduledDepartureRow(departure: departure, formatters: host.formatters)
+                            .watchCrownRow(id: rowID, scrollState: scrollState, allowsTapSelection: true)
+                    }
+                } header: {
+                    Label(
+                        OBALoc("bookmarks.offline_timetable", value: "Offline, scheduled times", comment: "The saved departures have left; the time is from the saved timetable"),
+                        systemImage: "clock"
+                    )
+                    .font(.caption2)
+                }
+            }
+            Section {
+                EmptyView()
+            } footer: {
+                updatedAtText(updatedAt)
+                    .foregroundStyle(stale ? .orange : .secondary)
+            }
+        }
+        .watchCrownList(
+            isFocused: isListFocused,
+            scrollState: scrollState,
+            isLoaded: {
+                if case .loaded = model.phase { return true }
+                return false
+            },
+            onRefresh: {
+                haptics.beginManualRefresh()
+                await model.refreshAndWait()
+            }
+        )
+    }
+
+    private func offlineFallbackBanner(arrivalsEmpty: Bool, savedAt: Date) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "wifi.slash")
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
+                Text(OBALoc("bookmarks.offline_banner_title", value: "Connection unavailable", comment: "Banner title shown on watch bookmarks when showing stale cached arrivals offline"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.orange)
+            }
+            Text(
+                arrivalsEmpty
+                    ? OBALoc("bookmarks.offline_timetable", value: "Offline, scheduled times", comment: "The saved departures have left; the time is from the saved timetable")
+                    : String(
+                        format: OBALoc("bookmarks.offline_saved_fmt", value: "Offline, saved %@", comment: "%@ is the time the departure was saved, e.g. 8:42 AM"),
+                        host.formatters.timeFormatter.string(from: savedAt)
+                    )
+            )
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            Button(Strings.retry) {
+                haptics.beginManualRefresh()
+                model.retry()
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(.vertical, 2)
     }
 
     private func updatedAtText(_ date: Date) -> Text {
@@ -177,6 +251,53 @@ struct StopArrivalsView: View {
             WatchArrivalSnapshot(id: $0.id, departureDate: $0.arrivalDepartureDate)
         }
         haptics.evaluateArrivals(snapshots, scenePhase: scenePhase)
+    }
+}
+
+private struct WatchScheduledDepartureRow: View {
+    let departure: ScheduledDeparture
+    let formatters: Formatters
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var layoutMetrics: WatchRowLayoutMetrics {
+        WatchRowLayoutMetrics(screenWidth: WatchScreenMetrics.width, dynamicTypeSize: dynamicTypeSize)
+    }
+
+    private var routeName: String {
+        departure.route?.shortName ?? departure.routeID
+    }
+
+    private var routeColor: Color {
+        Color(uiColor: departure.route?.color ?? ThemeColors.shared.brand)
+    }
+
+    private var routeTextColor: Color? {
+        departure.route?.textColor.map { Color(uiColor: $0) }
+    }
+
+    var body: some View {
+        let metrics = layoutMetrics
+        HStack(alignment: .center, spacing: metrics.horizontalSpacing) {
+            RouteBadgeView(
+                routeShortName: routeName,
+                routeColor: routeColor,
+                routeTextColor: routeTextColor,
+                size: metrics.routeBadgeSize,
+                maxScale: metrics.badgeMaxScale
+            )
+            VStack(alignment: .leading, spacing: 1) {
+                Text(departure.tripHeadsign)
+                    .font(.caption)
+                    .lineLimit(metrics.headsignLineLimit)
+                Text(formatters.timeFormatter.string(from: departure.date))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            CountdownView(departure: departure.date, isRealTime: false, color: .secondary, emphasized: false)
+        }
+        .padding(.vertical, metrics.rowVerticalPadding)
     }
 }
 

@@ -76,7 +76,13 @@ public final class StopArrivalsModel {
 
     public let stop: Stop
     public private(set) var phase: Phase
+    public private(set) var scheduledDepartures: [ScheduledDeparture] = []
+    public private(set) var offlineSavedAt: Date?
     public private(set) var lastRefreshOutcome: WatchRefreshOutcome?
+
+    public var isShowingOfflineFallback: Bool {
+        offlineSavedAt != nil
+    }
 
     @ObservationIgnored private var refreshSequence: UInt64 = 0
 
@@ -86,6 +92,8 @@ public final class StopArrivalsModel {
     @ObservationIgnored private let clock: any Clock<Duration> & Sendable
     @ObservationIgnored private let powerStateProvider: PowerStateProvider
     @ObservationIgnored private let notificationCenter: NotificationCenter
+    @ObservationIgnored private let maxCachedAge: TimeInterval?
+    @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var pollTask: Task<Void, Never>?
 
     /// Continuations for the streams forwarded to the running poller. These
@@ -110,7 +118,9 @@ public final class StopArrivalsModel {
         poller: StopArrivalsPoller = StopArrivalsPoller(),
         clock: any Clock<Duration> & Sendable = ContinuousClock(),
         powerStateProvider: @escaping PowerStateProvider = { ProcessInfo.processInfo.isLowPowerModeEnabled },
-        notificationCenter: NotificationCenter = .default
+        notificationCenter: NotificationCenter = .default,
+        maxCachedAge: TimeInterval? = nil,
+        now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.stop = stop
         self.apiServiceProvider = apiServiceProvider
@@ -125,6 +135,8 @@ public final class StopArrivalsModel {
         self.clock = clock
         self.powerStateProvider = powerStateProvider
         self.notificationCenter = notificationCenter
+        self.maxCachedAge = maxCachedAge
+        self.now = now
         self.phase = .loading
     }
 
@@ -136,7 +148,9 @@ public final class StopArrivalsModel {
         poller: StopArrivalsPoller = StopArrivalsPoller(),
         clock: any Clock<Duration> & Sendable = ContinuousClock(),
         powerStateProvider: @escaping PowerStateProvider = { ProcessInfo.processInfo.isLowPowerModeEnabled },
-        notificationCenter: NotificationCenter = .default
+        notificationCenter: NotificationCenter = .default,
+        maxCachedAge: TimeInterval? = nil,
+        now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.init(
             stop: stop,
@@ -146,7 +160,9 @@ public final class StopArrivalsModel {
             poller: poller,
             clock: clock,
             powerStateProvider: powerStateProvider,
-            notificationCenter: notificationCenter
+            notificationCenter: notificationCenter,
+            maxCachedAge: maxCachedAge,
+            now: now
         )
     }
 
@@ -271,20 +287,53 @@ public final class StopArrivalsModel {
 
     func apply(_ result: Result<[ArrivalDeparture], Error>) {
         defer { resumeAllPendingRefreshes() }
-        let now = Date()
+        let currentNow = now()
         switch result {
         case .success(let arrivals):
-            phase = arrivals.isEmpty ? .empty(updatedAt: now) : .loaded(arrivals, updatedAt: now, stale: false)
+            scheduledDepartures = []
+            offlineSavedAt = nil
+            phase = arrivals.isEmpty ? .empty(updatedAt: currentNow) : .loaded(arrivals, updatedAt: currentNow, stale: false)
             recordRefreshOutcome(succeeded: true)
+        case .failure(let fallback as SavedArrivalsFallback):
+            if !fallback.arrivals.isEmpty || !fallback.scheduledDepartures.isEmpty {
+                scheduledDepartures = fallback.scheduledDepartures
+                offlineSavedAt = fallback.savedAt
+                phase = .loaded(fallback.arrivals, updatedAt: fallback.savedAt, stale: true)
+            } else if let maxCachedAge,
+                      case .loaded(_, let updatedAt, _) = phase,
+                      currentNow.timeIntervalSince(updatedAt) > maxCachedAge {
+                scheduledDepartures = []
+                offlineSavedAt = nil
+                phase = .offline
+            } else if case .loaded(let arrivals, let updatedAt, _) = phase {
+                phase = .loaded(arrivals, updatedAt: updatedAt, stale: true)
+            } else {
+                scheduledDepartures = []
+                offlineSavedAt = nil
+                phase = .offline
+            }
+            recordRefreshOutcome(succeeded: false)
         case .failure(let error):
             switch phase {
             case .loaded(let arrivals, let updatedAt, _):
-                phase = .loaded(arrivals, updatedAt: updatedAt, stale: true)
+                if let maxCachedAge,
+                   ErrorClassifier.category(for: error) == .offline,
+                   currentNow.timeIntervalSince(updatedAt) > maxCachedAge {
+                    scheduledDepartures = []
+                    offlineSavedAt = nil
+                    phase = .offline
+                } else {
+                    phase = .loaded(arrivals, updatedAt: updatedAt, stale: true)
+                }
             case .empty:
                 if ErrorClassifier.category(for: error) == .offline {
+                    scheduledDepartures = []
+                    offlineSavedAt = nil
                     phase = .offline
                 }
             case .loading, .failed, .offline:
+                scheduledDepartures = []
+                offlineSavedAt = nil
                 if ErrorClassifier.category(for: error) == .offline {
                     phase = .offline
                 } else {
