@@ -167,22 +167,51 @@ final class AgencyRoutesModelTests: OBATestCase {
         }
     }
 
-    @Test func `The model built from an agency loads that agency's routes from the server`() async throws {
-        let dataLoader = MockDataLoader(testName: name)
+    /// An app whose server answers Sound Transit's routes.
+    private func makeApplication(dataLoader: MockDataLoader) -> Application {
         dataLoader.mock(data: Fixtures.loadData(file: "routes_for_agency_40.json")) { request in
             request.url?.path.hasSuffix("/api/where/routes-for-agency/40.json") ?? false
         }
-        let application = buildApplication(queue: OperationQueue(), dataLoader: dataLoader)
+        return buildApplication(queue: OperationQueue(), dataLoader: dataLoader)
+    }
+
+    /// Sound Transit as the agencies list has it.
+    private func soundTransitAgency() throws -> AgencyWithCoverage {
         let agencies = try JSONDecoder.RESTDecoder().decode(
             RESTAPIResponse<[AgencyWithCoverage]>.self,
             from: Fixtures.loadData(file: "agencies_with_coverage.json")
         ).list
-        let soundTransit = try #require(agencies.first { $0.agencyID == "40" })
+        return try #require(agencies.first { $0.agencyID == "40" })
+    }
 
-        let model = AgencyRoutesModel(agency: soundTransit, application: application)
+    @Test func `The model built from an agency loads that agency's routes from the server`() async throws {
+        let application = makeApplication(dataLoader: MockDataLoader(testName: name))
+
+        let model = AgencyRoutesModel(agency: try soundTransitAgency(), application: application)
         await model.loadIfNeeded()
 
         #expect(model.agencyID == "40")
+        #expect(model.sections.flatMap(\.routes).count == 10)
+    }
+
+    /// The agency ID means nothing to another region's server, so Retry after a
+    /// region change still asks the server the list opened with.
+    @Test func `Loading after a region change still asks the region the list opened in`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.onUnmatchedRequest = MockDataLoader.throwOnUnmatchedRequest
+        let application = makeApplication(dataLoader: dataLoader)
+        let model = AgencyRoutesModel(agency: try soundTransitAgency(), application: application)
+        let openedHost = try #require(application.apiService?.baseURL.host())
+
+        application.regionsService.currentRegion = Fixtures.tampaRegion
+        let newHost = try #require(application.apiService?.baseURL.host())
+        try #require(newHost != openedHost, "the region change kept the same server")
+        await model.load()
+
+        let hosts = dataLoader.recordedRequests
+            .filter { $0.url?.path.contains("/routes-for-agency/") ?? false }
+            .compactMap { $0.url?.host() }
+        #expect(hosts == [openedHost])
         #expect(model.sections.flatMap(\.routes).count == 10)
     }
 

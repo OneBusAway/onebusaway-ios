@@ -52,11 +52,14 @@ final class AgencyRoutesModel {
         self.loader = loader
     }
 
-    /// Loads from the current region's server. With no region selected, loading
-    /// fails the same way a route search does.
+    /// Loads from the server of the region the list was opened in. The agency ID
+    /// means nothing to another region's server, so a region change doesn't move
+    /// Retry there. With no region selected, loading fails the same way a route
+    /// search does.
     convenience init(agency: AgencyWithCoverage, application: Application) {
-        self.init(agencyID: agency.agencyID, agencyName: agency.agency?.name ?? agency.agencyID) { [weak application] agencyID in
-            guard let apiService = application?.apiService else {
+        let apiService = application.apiService
+        self.init(agencyID: agency.agencyID, agencyName: agency.agency?.name ?? agency.agencyID) { agencyID in
+            guard let apiService else {
                 throw APIError.noRegionSelected
             }
             return try await apiService.getRoutesForAgency(agencyID: agencyID).list

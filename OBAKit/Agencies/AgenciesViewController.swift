@@ -125,7 +125,7 @@ class AgenciesViewController: TaskController<[AgencyWithCoverage]>, OBAListViewD
             regionName: application.currentRegion?.name
         ) { [weak self] route, host in
             guard let self else { return }
-            Task { await self.application.viewRouter.showRouteOnMap(route, from: host) }
+            await self.application.viewRouter.showRouteOnMap(route, from: host)
         }
         application.viewRouter.navigate(to: controller, from: self)
     }
