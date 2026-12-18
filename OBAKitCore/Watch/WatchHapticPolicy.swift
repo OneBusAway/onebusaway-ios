@@ -14,6 +14,8 @@ public enum WatchHapticCue: Equatable, Sendable {
     case refreshSuccess
     case refreshFailure
     case arrivalThresholdReached
+    case alightingApproaching
+    case alightingArrived
 }
 
 /// Reports completion of an individual refresh attempt using an incrementing

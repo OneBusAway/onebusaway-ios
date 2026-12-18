@@ -102,3 +102,33 @@
 
 /* Toggle to reveal experimental transit regions in the watch region picker */
 "region.picker.show_experimental" = "Show Experimental";
+
+/* Button title to start a proximity alert reminding the rider to get off at this stop on Apple Watch */
+"alighting.action.start" = "Alert Me to Get Off";
+
+/* Button title to cancel the active get-off proximity alert on Apple Watch */
+"alighting.action.cancel" = "Cancel Get-Off Alert";
+
+/* Status shown on Apple Watch while waiting to approach the target stop */
+"alighting.status.monitoring" = "Monitoring distance to stop";
+
+/* Status shown on Apple Watch when approaching the target stop. %@ is formatted distance. */
+"alighting.status.approaching_fmt" = "Approaching stop (%@)";
+
+/* Local notification title when nearing the alighting stop on Apple Watch */
+"alighting.notification.approaching.title" = "Approaching Your Stop";
+
+/* Local notification body when nearing the alighting stop. %@ is the stop name. */
+"alighting.notification.approaching.body_fmt" = "Almost at %@. Get ready to get off.";
+
+/* Local notification title when arriving at the alighting stop on Apple Watch */
+"alighting.notification.arrived.title" = "Get Off Now";
+
+/* Local notification body when arriving at the alighting stop. %@ is the stop name. */
+"alighting.notification.arrived.body_fmt" = "You have arrived at %@.";
+
+/* Shown when location access is denied for watch get-off alerts */
+"alighting.permission.location_denied" = "Enable Location access in Settings to get alighting reminders.";
+
+/* Shown when notification permission is denied for watch get-off alerts */
+"alighting.permission.notifications_denied" = "Notifications are disabled; haptics will only fire while the app is open.";

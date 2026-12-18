@@ -72,8 +72,10 @@ extension View {
                 return .success
             case .refreshFailure:
                 return .error
-            case .arrivalThresholdReached:
+            case .arrivalThresholdReached, .alightingApproaching:
                 return .warning
+            case .alightingArrived:
+                return .impact(weight: .heavy, intensity: 1.0)
             }
         }
     }
