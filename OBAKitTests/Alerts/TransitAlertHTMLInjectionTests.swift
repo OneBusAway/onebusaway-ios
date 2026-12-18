@@ -313,54 +313,6 @@ final class TransitAlertNativeRenderingTests {
     }
 }
 
-// MARK: - ServiceAlert HTMLBuilder Tests
-
-@Suite(.serialized)
-struct ServiceAlertHTMLBuilderTests {
-
-    private func rendered(tag: HTMLBuilder.Tag = .p, value: String) -> String {
-        var builder = HTMLBuilder()
-        builder.append(tag, value: value)
-        return builder.HTML
-    }
-
-    @Test
-    func `Script payload in value is escaped`() {
-        let html = rendered(value: "<script>alert('xss')</script>")
-        #expect(!html.contains("<script>"))
-        #expect(html.contains("&lt;script&gt;"))
-    }
-
-    @Test
-    func `img onerror payload in value is escaped`() {
-        let html = rendered(value: #"<img src=x onerror="evil()">"#)
-        #expect(!html.contains("<img"))
-        #expect(html.contains("&lt;img"))
-    }
-
-    @Test
-    func `Ampersand and quotes in value are escaped`() {
-        let html = rendered(value: #"Buses & Trains "express" 'local'"#)
-        #expect(html.contains("&amp;"))
-        #expect(html.contains("&quot;"))
-        #expect(html.contains("&#x27;"))
-    }
-
-    @Test
-    func `Tag structure survives escaping`() {
-        let html = rendered(tag: .h1, value: "Hello <b>world</b>")
-        #expect(html.hasPrefix("<h1>"))
-        #expect(html.hasSuffix("</h1>"))
-        #expect(html.contains("Hello &lt;b&gt;world&lt;/b&gt;"))
-    }
-
-    @Test
-    func `Plain text passes through with tags only`() {
-        let html = rendered(value: "Route 44 delayed.")
-        #expect(html == "<p>Route 44 delayed.</p>")
-    }
-}
-
 // MARK: - ServiceAlert URL Routing Tests
 
 @Suite(.serialized)

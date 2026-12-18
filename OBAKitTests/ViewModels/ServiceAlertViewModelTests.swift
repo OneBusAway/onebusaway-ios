@@ -9,14 +9,11 @@
 
 import Foundation
 import Testing
-import Combine
 @testable import OBAKit
 @testable import OBAKitCore
 
-// swiftlint:disable force_try
-
-/// Tests for `ServiceAlertViewModel`. Verifies HTML build, idempotent
-/// `viewDidAppear()`, and mark-as-read side effect.
+/// Tests for `ServiceAlertViewModel`. Verifies sanitized native content
+/// construction, idempotent `viewDidAppear()`, and mark-as-read side effect.
 @Suite(.serialized)
 final class ServiceAlertViewModelTests: OBATestCase {
     var queue: OperationQueue!
@@ -68,47 +65,24 @@ final class ServiceAlertViewModelTests: OBATestCase {
         return try #require(response.references?.serviceAlerts.first)
     }
 
-    @MainActor
-    private func waitForRender(viewModel: ServiceAlertViewModel) async -> String? {
-        for _ in 0..<50 {
-            if let html = viewModel.renderedHTML { return html }
-            try? await Task.sleep(nanoseconds: 50_000_000)
-        }
-        return viewModel.renderedHTML
-    }
-
     // MARK: - Tests
 
     @Test @MainActor
-    func `Rendered HTML is nil before view did appear`() throws {
+    func `Content is populated immediately with sanitized title and core sections`() throws {
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader)
         let alert = try loadServiceAlert()
 
         let viewModel = ServiceAlertViewModel(serviceAlert: alert, application: app)
-        #expect(viewModel.renderedHTML == nil)
+        #expect(!viewModel.content.title.isEmpty)
+        #expect(!viewModel.content.createdAtText.isEmpty)
+        // The fixture's situation has at least one active window.
+        #expect(viewModel.content.sections.contains(where: { $0.id == "in_effect" }))
+        #expect(!viewModel.hasMarkedRead)
     }
 
     @Test @MainActor
-    func `View did appear builds HTML and contains core sections`() async throws {
-        let dataLoader = MockDataLoader(testName: name)
-        let app = createApplication(dataLoader: dataLoader)
-        let alert = try loadServiceAlert()
-
-        let viewModel = ServiceAlertViewModel(serviceAlert: alert, application: app)
-        viewModel.viewDidAppear()
-
-        let html = await waitForRender(viewModel: viewModel)
-        let rendered = try #require(html)
-        #expect(rendered.contains("<html>"))
-        #expect(rendered.contains("</html>"))
-        #expect(rendered.contains("<h1>"))
-        // The fixture's situation has at least one active window + an affected route.
-        #expect(rendered.contains("In Effect"))
-    }
-
-    @Test @MainActor
-    func `View did appear marks alert as read`() async throws {
+    func `View did appear marks alert as read`() throws {
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader)
         let alert = try loadServiceAlert()
@@ -118,23 +92,23 @@ final class ServiceAlertViewModelTests: OBATestCase {
         let viewModel = ServiceAlertViewModel(serviceAlert: alert, application: app)
         viewModel.viewDidAppear()
 
+        #expect(viewModel.hasMarkedRead)
         #expect(!app.userDataStore.isUnread(serviceAlert: alert))
     }
 
     @Test @MainActor
-    func `View did appear is idempotent`() async throws {
+    func `View did appear is idempotent`() throws {
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader)
         let alert = try loadServiceAlert()
 
         let viewModel = ServiceAlertViewModel(serviceAlert: alert, application: app)
+        let initialContent = viewModel.content
         viewModel.viewDidAppear()
-        _ = await waitForRender(viewModel: viewModel)
-        let firstHTML = viewModel.renderedHTML
+        #expect(viewModel.hasMarkedRead)
 
         viewModel.viewDidAppear()
-        // Allow a tick to confirm no re-render mutates the value to something else.
-        try? await Task.sleep(nanoseconds: 100_000_000)
-        #expect(viewModel.renderedHTML == firstHTML)
+        #expect(viewModel.hasMarkedRead)
+        #expect(viewModel.content == initialContent)
     }
 }

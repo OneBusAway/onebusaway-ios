@@ -7,53 +7,45 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import UIKit
-import Combine
 import OBAKitCore
-@preconcurrency import WebKit
+import SwiftUI
+import UIKit
 
-final class ServiceAlertViewController: UIViewController, WKNavigationDelegate {
-    lazy var webView: DocumentWebView = {
-        let config = WKWebViewConfiguration()
-        config.dataDetectorTypes = [.all]
-        let webView = DocumentWebView(frame: .zero, configuration: config)
-        webView.translatesAutoresizingMaskIntoConstraints = false
-        webView.navigationDelegate = self
-
-        return webView
-    }()
-
+/// Classic UIKit host wrapping the native SwiftUI `ServiceAlertDetailView` for a `ServiceAlert`.
+final class ServiceAlertViewController: UIHostingController<ServiceAlertDetailView> {
     private let application: Application
-    private let viewModel: ServiceAlertViewModel
-    private var cancellables = Set<AnyCancellable>()
+    let viewModel: ServiceAlertViewModel
 
     init(serviceAlert: ServiceAlert, application: Application) {
         self.application = application
-        self.viewModel = ServiceAlertViewModel(serviceAlert: serviceAlert, application: application)
-        super.init(nibName: nil, bundle: nil)
+        let viewModel = ServiceAlertViewModel(serviceAlert: serviceAlert, application: application)
+        self.viewModel = viewModel
+
+        var openURLFromHost: ((URL) -> Void)?
+        let detailView = ServiceAlertDetailView(
+            viewModel: viewModel,
+            onOpenURL: { url in
+                openURLFromHost?(url)
+            }
+        )
+        super.init(rootView: detailView)
+
+        openURLFromHost = { [weak self] url in
+            _ = self?.openAlertURL(url)
+        }
 
         title = Strings.serviceAlert
+        navigationItem.largeTitleDisplayMode = .never
     }
 
-    required init?(coder: NSCoder) {
+    @available(*, unavailable)
+    @MainActor required dynamic init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-
-        navigationItem.rightBarButtonItem = UIActivityIndicatorView.asNavigationItem()
-
-        view.addSubview(webView)
-        webView.pinToSuperview(.edges)
-
-        viewModel.$renderedHTML
-            .compactMap { $0 }
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] html in
-                self?.webView.setPageContent(html)
-            }
-            .store(in: &cancellables)
+        view.backgroundColor = ThemeColors.shared.systemBackground
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -61,7 +53,7 @@ final class ServiceAlertViewController: UIViewController, WKNavigationDelegate {
         viewModel.viewDidAppear()
     }
 
-    // MARK: - WKNavigationDelegate
+    // MARK: - Link Routing
 
     static func isSafariURL(_ url: URL) -> Bool {
         url.isHTTPOrHTTPS
@@ -71,27 +63,13 @@ final class ServiceAlertViewController: UIViewController, WKNavigationDelegate {
         url.isBlockedExternalURL
     }
 
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-        guard navigationAction.navigationType == .linkActivated else {
-            decisionHandler(.allow)
-            return
+    /// Validates `url` against the alert link allowlist before handing off to `ViewRouter`.
+    @discardableResult
+    func openAlertURL(_ url: URL) -> Bool {
+        guard ServiceAlertHTMLSanitizer.isAllowedLinkURL(url) else {
+            return false
         }
-
-        guard let url = navigationAction.request.url else {
-            decisionHandler(.cancel)
-            return
-        }
-
         application.viewRouter.openURL(url, from: self)
-
-        decisionHandler(.cancel)
-    }
-
-    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        self.navigationItem.rightBarButtonItem = UIActivityIndicatorView.asNavigationItem()
-    }
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        self.navigationItem.rightBarButtonItem = nil
+        return true
     }
 }
