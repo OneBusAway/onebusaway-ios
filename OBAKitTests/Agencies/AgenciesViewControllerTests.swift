@@ -230,6 +230,57 @@ final class AgenciesViewControllerTests: OBATestCase {
         #expect(list.rootView.model.query == "Tacoma")
     }
 
+    /// How each pick in `routeListWithSlowPicks` ended, by route ID.
+    private final class PickRecorder {
+        var started: [RouteID] = []
+        var cancelled: [RouteID] = []
+        var finished: [RouteID] = []
+    }
+
+    /// A route list whose picks wait for cancellation, five seconds at most, the way
+    /// a pick waits for a slow stops-for-route response.
+    private func routeListWithSlowPicks(_ recorder: PickRecorder) -> AgencyRoutesHostingController {
+        let model = AgencyRoutesModel(agencyID: "3", agencyName: "Pierce Transit") { _ in [] }
+        return AgencyRoutesHostingController(model: model, regionName: nil) { route, _ in
+            recorder.started.append(route.id)
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !Task.isCancelled, ContinuousClock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            if Task.isCancelled { recorder.cancelled.append(route.id) }
+            recorder.finished.append(route.id)
+        }
+    }
+
+    @Test func `Backing out of the route list cancels a pick still loading`() async throws {
+        let recorder = PickRecorder()
+        let list = routeListWithSlowPicks(recorder)
+        let navigation = UINavigationController(rootViewController: UIViewController())
+        try show(navigation)
+        navigation.pushViewController(list, animated: false)
+        await poll(until: { list.viewIfLoaded?.window != nil }, "the route list never appeared")
+
+        list.rootView.onSelectRoute(try Fixtures.createRoute(id: "3_1"))
+        await poll(until: { recorder.started == ["3_1"] }, "the pick never started")
+        navigation.popViewController(animated: false)
+        await poll(until: { recorder.finished == ["3_1"] }, timeout: .seconds(10), "the pick never finished")
+
+        #expect(recorder.cancelled == ["3_1"])
+    }
+
+    @Test func `Picking another route cancels the first pick`() async throws {
+        let recorder = PickRecorder()
+        let list = routeListWithSlowPicks(recorder)
+
+        list.rootView.onSelectRoute(try Fixtures.createRoute(id: "3_1"))
+        await poll(until: { recorder.started == ["3_1"] }, "the first pick never started")
+        list.rootView.onSelectRoute(try Fixtures.createRoute(id: "3_2"))
+        await poll(until: { recorder.finished.contains("3_1") }, timeout: .seconds(10), "the first pick never finished")
+
+        #expect(recorder.cancelled == ["3_1"])
+        #expect(recorder.started == ["3_1", "3_2"])
+    }
+
     @Test func `Opening an HTTP(S) agency website presents Safari`() throws {
         let (controller, _) = buildController()
         try show(controller)

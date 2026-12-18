@@ -378,6 +378,29 @@ final class ViewRouterTests: OBATestCase {
         #expect(moreIsStillOpen)
     }
 
+    /// The agency route list cancels a pick the rider backs out of. The route's
+    /// stops arriving after that change nothing, and a cancelled pick is no error.
+    @Test func `showRouteOnMap on the map panel, cancelled while the route loads, changes nothing and reports no error`() async throws {
+        let dataLoader = PathGatedMockDataLoader(testName: "ViewRouterTests", gating: "/api/where/stops-for-route/", gateInitially: true)
+        stubStopsForRoute(dataLoader)
+        let application = buildApplication(queue: OperationQueue(), dataLoader: dataLoader)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+        let panel = MapPanelRootController(application: application)
+        application.viewRouter.rootNavigateTo(page: .more, from: panel)
+        let route = try Fixtures.createRoute(id: "1_44")
+        let errorsBefore = analytics.reportedErrors.count
+
+        let pick = Task { await application.viewRouter.showRouteOnMap(route, from: panel) }
+        await dataLoader.gate.waitUntilEntered()
+        pick.cancel()
+        dataLoader.gate.release()
+        await pick.value
+
+        let moreIsStillOpen = panel.coordinator.stackedRoutes == [.more]
+        #expect(moreIsStillOpen)
+        #expect(analytics.reportedErrors.count == errorsBefore)
+    }
+
     /// On the classic tabs the route list is in the More tab, so the route has to be
     /// shown on the Map tab, over anything pushed there.
     @Test func `showRouteOnMap on the classic tabs switches to the map, pops it to the map, and shows the route`() async throws {

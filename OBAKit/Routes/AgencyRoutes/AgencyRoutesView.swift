@@ -80,13 +80,18 @@ struct AgencyRoutesView: View {
 final class AgencyRoutesHostingController: UIHostingController<AgencyRoutesView>, UISearchResultsUpdating {
 
     private let model: AgencyRoutesModel
+    private let onSelectRoute: @MainActor (Route, UIViewController) async -> Void
 
-    init(model: AgencyRoutesModel, regionName: String?, onSelectRoute: @escaping (Route, UIViewController) -> Void) {
+    /// The pick still loading its route, if any. Leaving the list or picking another
+    /// route cancels it, so a slow response can't show a route the rider has left.
+    private var pickTask: Task<Void, Never>?
+
+    init(model: AgencyRoutesModel, regionName: String?, onSelectRoute: @escaping @MainActor (Route, UIViewController) async -> Void) {
         self.model = model
+        self.onSelectRoute = onSelectRoute
         weak var weakSelf: AgencyRoutesHostingController?
         super.init(rootView: AgencyRoutesView(model: model, regionName: regionName) { route in
-            guard let host = weakSelf else { return }
-            onSelectRoute(route, host)
+            weakSelf?.select(route)
         })
         weakSelf = self
 
@@ -106,5 +111,21 @@ final class AgencyRoutesHostingController: UIHostingController<AgencyRoutesView>
 
     func updateSearchResults(for searchController: UISearchController) {
         model.query = searchController.searchBar.text ?? ""
+    }
+
+    private func select(_ route: Route) {
+        pickTask?.cancel()
+        pickTask = Task {
+            await onSelectRoute(route, self)
+        }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        // Back, or the sheet holding the list closing. A pick that went through has
+        // already finished by now, so this stops only one still loading.
+        if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
+            pickTask?.cancel()
+        }
     }
 }
