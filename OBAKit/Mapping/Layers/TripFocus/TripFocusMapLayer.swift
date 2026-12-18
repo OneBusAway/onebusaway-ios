@@ -53,7 +53,8 @@ final class TripFocusMapLayer: NSObject, MapLayer {
     static let layerID = "tripFocus"
 
     var id: String { Self.layerID }
-    var title: String {
+    var title: String { Self.followedTripTitle }
+    static var followedTripTitle: String {
         OBALoc("map_layers.trip_focus", value: "Followed trip",
                comment: "Map sheet row for the layer drawing the trip the rider is following.")
     }
@@ -191,12 +192,12 @@ final class TripFocusMapLayer: NSObject, MapLayer {
         if let estimatedProgress {
             strokeCut = TripShapeSplit.unitDistance(coordinates: content.shape, atFraction: estimatedProgress)
             add(coordinates: content.shape, isSpent: true)
-            add(coordinates: content.shape, isSpent: false)
+            add(coordinates: content.shape, isSpent: false, color: content.aheadColor)
         } else {
             strokeCut = nil
             let split = content.shapeSplit()
             add(coordinates: split.spent, isSpent: true)
-            add(coordinates: split.ahead, isSpent: false)
+            add(coordinates: split.ahead, isSpent: false, color: content.aheadColor)
         }
     }
 
@@ -209,12 +210,12 @@ final class TripFocusMapLayer: NSObject, MapLayer {
         }
     }
 
-    private func add(coordinates: [CLLocationCoordinate2D], isSpent: Bool) {
+    private func add(coordinates: [CLLocationCoordinate2D], isSpent: Bool, color: UIColor? = nil) {
         guard coordinates.count >= 2 else { return }
 
         // Only the half ahead points the way: behind the bus, there is no way left to go.
         let parts: [RouteLinePart] = isSpent ? [.casing, .core] : [.casing, .core, .arrows]
-        let overlays = parts.map { TripShapeOverlay.make(coordinates: coordinates, isSpent: isSpent, part: $0) }
+        let overlays = parts.map { TripShapeOverlay.make(coordinates: coordinates, isSpent: isSpent, part: $0, color: color) }
         shapeOverlays.append(contentsOf: overlays)
         mapView.addOverlays(overlays, level: .aboveRoads)
     }
@@ -385,7 +386,7 @@ final class TripFocusMapLayer: NSObject, MapLayer {
     func renderer(for overlay: MKOverlay, in mapView: MKMapView) -> MKOverlayRenderer? {
         guard let overlay = overlay as? TripShapeOverlay else { return nil }
 
-        let color = focus?.content?.routeColor ?? tintColor
+        let color = overlay.color ?? tintColor
         let renderer: MKPolylineRenderer
         if overlay.isSpent {
             renderer = MKPolylineRenderer(polyline: overlay)

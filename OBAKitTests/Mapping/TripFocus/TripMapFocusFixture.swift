@@ -56,12 +56,13 @@ enum TripMapFocusFixture {
     ) -> TripMapFocus.Content {
         TripMapFocus.Content(
             tripID: tripID,
-            routeColor: .systemRed,
+            routeColor: .systemBlue,
             routeType: .bus,
             shape: shape,
             progress: progress,
             stops: stops,
             vehicle: vehicle,
+            delay: TripDelay(vehicle, thresholds: TripDelayThresholds()),
             showsReportedPositions: showsReportedPositions
         )
     }

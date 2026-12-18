@@ -123,6 +123,18 @@ final class TripViewModelTests: OBATestCase {
 
     // MARK: - Tests
 
+    @Test @MainActor
+    func `Map delay uses the latest status and saved cutoffs`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        app.tripDelayThresholds = TripDelayThresholds(yellow: 3, red: 4)
+        let viewModel = TripViewModel(application: app, tripConvertible: try makeTripConvertible())
+        let earlier = try TripMapFocusFixture.vehicle().updating(isRealTime: true, scheduleDeviation: 0, lastUpdate: .distantPast)
+        let later = earlier.updating(scheduleDeviation: 240, lastUpdate: .now)
+
+        #expect(viewModel.mapDelay(status: earlier, refreshed: later)?.color == .systemRed)
+        #expect(viewModel.mapDelay(status: later, refreshed: earlier)?.color == .systemRed)
+    }
+
     /// A cancelled `loadData()` task must not surface a user-facing error: its
     /// fetches fail with cancellation, which is not something the rider did.
     @Test @MainActor

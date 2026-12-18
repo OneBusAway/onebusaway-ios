@@ -1317,6 +1317,12 @@
 /* Settings > Surveys section title */
 "settings_controller.survey_section.title" = "Ankiety";
 
+/* Minimum delay for a red trip line */
+"settings_controller.trip_delay.red" = "Czerwony na mapie od %d min opóźnienia";
+
+/* Minimum delay for a yellow trip line */
+"settings_controller.trip_delay.yellow" = "Żółty na mapie od %d min opóźnienia";
+
 /* Apple Maps walking directions provider option */
 "settings_controller.walking_directions.apple" = "Mapy Apple";
 

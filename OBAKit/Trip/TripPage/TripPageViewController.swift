@@ -484,6 +484,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
                 },
                 stops: stops,
                 vehicle: status,
+                delay: viewModel.mapDelay(status: status, refreshed: details?.status),
                 showsReportedPositions: FeatureFlags.showsRawVehicleFix(userDefaults: application.userDefaults)
             )
         )

@@ -1317,6 +1317,12 @@
 /* Settings > Surveys section title */
 "settings_controller.survey_section.title" = "問卷";
 
+/* Minimum delay for a red trip line */
+"settings_controller.trip_delay.red" = "誤點 %d 分鐘以上時在地圖上顯示為紅色";
+
+/* Minimum delay for a yellow trip line */
+"settings_controller.trip_delay.yellow" = "誤點 %d 分鐘以上時在地圖上顯示為黃色";
+
 /* Apple Maps walking directions provider option */
 "settings_controller.walking_directions.apple" = "Apple 地圖";
 

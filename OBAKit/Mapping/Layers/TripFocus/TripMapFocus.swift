@@ -14,6 +14,31 @@ import MapKit
 import OBAKitCore
 import UIKit
 
+/// Shared by the trip card and the remaining line on both maps.
+struct TripDelay {
+    let color: UIColor
+    private let deviation: Int
+
+    var label: String {
+        let adherence: ScheduleStatus = deviation == 0 ? .onTime : (deviation < 0 ? .early : .delayed)
+        return DepartureStatus(isRealTime: true, scheduleStatus: adherence, deviationMinutes: deviation).label
+    }
+
+    init?(_ status: TripStatus?, thresholds: TripDelayThresholds) {
+        guard let status, status.isRealTime,
+              let minutes = Int(exactly: (status.scheduleDeviation / 60).rounded(.towardZero)),
+              minutes != Int.min else { return nil }
+        deviation = minutes
+        if minutes >= thresholds.red {
+            color = .systemRed
+        } else if minutes >= thresholds.yellow {
+            color = .systemYellow
+        } else {
+            color = .systemGreen
+        }
+    }
+}
+
 /// The single channel between the trip page and whatever is drawing the map.
 ///
 /// Mirrors `StopMapFocus`, and for the same reason: the page publishes one value
@@ -41,6 +66,11 @@ final class TripMapFocus: ObservableObject {
         /// the list can never disagree about which stops are behind the bus.
         let stops: [TripStopListModel.Row]
         let vehicle: TripStatus?
+        var delay: TripDelay?
+        var aheadColor: UIColor {
+            delay?.color ?? routeColor
+        }
+
         /// Debug: beside an estimated marker, also draw where the feed put the
         /// vehicle. See `FeatureFlags.showsRawVehicleFixKey`.
         var showsReportedPositions = false

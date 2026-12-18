@@ -1317,6 +1317,12 @@
 /* Settings > Surveys section title */
 "settings_controller.survey_section.title" = "설문조사";
 
+/* Minimum delay for a red trip line */
+"settings_controller.trip_delay.red" = "%d분 이상 지연 시 지도에 빨간색으로 표시";
+
+/* Minimum delay for a yellow trip line */
+"settings_controller.trip_delay.yellow" = "%d분 이상 지연 시 지도에 노란색으로 표시";
+
 /* Apple Maps walking directions provider option */
 "settings_controller.walking_directions.apple" = "Apple 지도";
 

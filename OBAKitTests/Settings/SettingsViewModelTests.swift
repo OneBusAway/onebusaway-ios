@@ -41,6 +41,17 @@ final class SettingsViewModelTests: OBATestCase {
 
     private var defaults: UserDefaults { application.userDefaults }
 
+    @Test func `Trip delay cutoffs persist and stay ordered`() {
+        let settings = makeViewModel()
+        settings.redDelayMinutes = 10
+        settings.yellowDelayMinutes = 4
+        let restored = makeViewModel()
+        #expect(restored.yellowDelayMinutes == 4)
+        #expect(restored.redDelayMinutes == 10)
+        restored.redDelayMinutes = 3
+        #expect(restored.redDelayMinutes > restored.yellowDelayMinutes)
+    }
+
     // MARK: - Debug Mode
 
     @Test func `Turning debug mode off turns off what it exposed`() {
