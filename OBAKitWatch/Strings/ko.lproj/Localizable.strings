@@ -102,3 +102,18 @@
 
 /* Toggle to reveal experimental transit regions in the watch region picker */
 "region.picker.show_experimental" = "실험적 지역 표시";
+
+/* Label for a severe transit service alert on Apple Watch */
+"alerts.severity.severe" = "심각한 경보";
+
+/* Label for a warning-level transit service alert on Apple Watch */
+"alerts.severity.warning" = "운행 주의";
+
+/* Label for an informational transit service alert on Apple Watch */
+"alerts.severity.info" = "운행 안내";
+
+/* Banner title showing how many active service alerts affect a stop on Apple Watch */
+"alerts.banner_count_fmt" = "운행 경보 %d건";
+
+/* Empty state when viewing service alerts on Apple Watch */
+"alerts.detail.empty" = "활성화된 운행 경보가 없습니다.";

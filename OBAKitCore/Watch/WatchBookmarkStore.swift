@@ -56,6 +56,18 @@ public final class WatchBookmarkStore {
         payload?.region
     }
 
+    public var alerts: [WatchServiceAlert] {
+        payload?.alerts ?? []
+    }
+
+    public func alerts(for bookmark: WatchBookmark) -> [WatchServiceAlert] {
+        alerts.filter { $0.matches(bookmark: bookmark) }
+    }
+
+    public func alerts(for stop: Stop, arrivals: [ArrivalDeparture] = []) -> [WatchServiceAlert] {
+        alerts.filter { $0.matches(stop: stop, arrivals: arrivals) }
+    }
+
     /// Filters stored bookmarks for the active watch region.
     ///
     /// Returns `nil` when either `currentRegion` or `apiService` is unavailable so

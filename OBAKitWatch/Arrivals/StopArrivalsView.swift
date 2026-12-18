@@ -16,6 +16,31 @@ struct StopArrivalsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
     @State private var haptics = WatchHapticController()
+    @State private var isAlertsSheetPresented = false
+
+    private var activeAlerts: [WatchServiceAlert] {
+        let loadedArrivals: [ArrivalDeparture]
+        if case .loaded(let arrivals, _, _) = model.phase {
+            loadedArrivals = arrivals
+        } else {
+            loadedArrivals = []
+        }
+
+        let syncedAlerts = host.alerts(for: model.stop, arrivals: loadedArrivals)
+        let arrivalAlerts = loadedArrivals
+            .flatMap(\.serviceAlerts)
+            .compactMap(WatchServiceAlert.init(serviceAlert:))
+
+        var seenIDs = Set<String>()
+        return (syncedAlerts + arrivalAlerts)
+            .filter { seenIDs.insert($0.id).inserted }
+            .sorted { lhs, rhs in
+                if lhs.severity != rhs.severity {
+                    return lhs.severity > rhs.severity
+                }
+                return lhs.id < rhs.id
+            }
+    }
 
     var body: some View {
         content
@@ -34,6 +59,10 @@ struct StopArrivalsView: View {
             .onAppear {
                 isVisible = true
                 model.startPolling()
+            }
+            .sheet(isPresented: $isAlertsSheetPresented) {
+                WatchAlertDetailView(alerts: activeAlerts)
+                    .environment(host)
             }
             .onDisappear {
                 isVisible = false
@@ -138,6 +167,13 @@ struct StopArrivalsView: View {
                 )
             case .loaded(let arrivals, let updatedAt, let stale):
                 List {
+                    if !activeAlerts.isEmpty {
+                        Section {
+                            WatchAlertBannerButton(alerts: activeAlerts) {
+                                isAlertsSheetPresented = true
+                            }
+                        }
+                    }
                     Section {
                         ForEach(arrivals) { arrival in
                             ArrivalRow(arrival: arrival, formatters: host.formatters)

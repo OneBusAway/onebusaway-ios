@@ -221,7 +221,8 @@ public class Application: CoreApplication, PushServiceDelegate {
 
         bookmarkWatchSyncSender = BookmarkWatchSyncSender(
             userDataStore: userDataStore,
-            regionsService: regionsService
+            regionsService: regionsService,
+            alertsStore: alertsStore
         )
 
         resolvedRegionPersister = ResolvedRegionPersister(

@@ -102,3 +102,18 @@
 
 /* Toggle to reveal experimental transit regions in the watch region picker */
 "region.picker.show_experimental" = "Mostrar experimentais";
+
+/* Label for a severe transit service alert on Apple Watch */
+"alerts.severity.severe" = "Alerta grave";
+
+/* Label for a warning-level transit service alert on Apple Watch */
+"alerts.severity.warning" = "Aviso de serviço";
+
+/* Label for an informational transit service alert on Apple Watch */
+"alerts.severity.info" = "Informação do serviço";
+
+/* Banner title showing how many active service alerts affect a stop on Apple Watch */
+"alerts.banner_count_fmt" = "%d alertas de serviço";
+
+/* Empty state when viewing service alerts on Apple Watch */
+"alerts.detail.empty" = "Nenhum alerta de serviço ativo.";
