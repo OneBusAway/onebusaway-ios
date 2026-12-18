@@ -69,7 +69,24 @@ class RouteStopsViewController: VisualEffectViewController,
             self.application.viewRouter.navigateTo(stopID: stopID, from: self)
         }
 
-        return [OBAListViewSection(id: "stops", contents: rows)]
+        var sections = [OBAListViewSection]()
+        // No stops means no list in `RouteStopsSheetView`, so no row there either.
+        if !rows.isEmpty, ScheduleViewControllerFactory.canPresentSchedule(stopID: nil, application: application) {
+            var schedule = OBAListRowView.DefaultViewModel(title: Strings.schedule) { [weak self] _ in
+                self?.showSchedule()
+            }
+            schedule.image = UIImage(systemName: "calendar")
+            sections.append(OBAListViewSection(id: "schedule", contents: [schedule]))
+        }
+        sections.append(OBAListViewSection(id: "stops", contents: rows))
+        return sections
+    }
+
+    /// The row that calls this is hidden when the server has no schedule-for-route
+    /// (OBA 2.0.x): a route sheet has no stop to fall back to.
+    func showSchedule() {
+        let controller = ScheduleForRouteViewController(routeID: stopsForRoute.id, application: application)
+        application.viewRouter.present(controller, from: self)
     }
 
     // MARK: - Presentation
