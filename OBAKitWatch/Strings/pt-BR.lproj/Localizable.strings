@@ -102,3 +102,42 @@
 
 /* Toggle to reveal experimental transit regions in the watch region picker */
 "region.picker.show_experimental" = "Mostrar experimentais";
+
+/* Search tab bar item title */
+"search.tab" = "Buscar";
+
+/* Watch search screen title */
+"search.title" = "Buscar";
+
+/* Search field placeholder for stop number or route name on Apple Watch */
+"search.prompt" = "Nº da parada ou linha";
+
+/* Progress text while searching stops and routes on Apple Watch */
+"search.searching" = "Buscando…";
+
+/* Hint shown on the watch search screen before any query is entered */
+"search.idle_hint" = "Busque pelo número da parada ou nome da linha.";
+
+/* Empty state when a watch search returns no stops or routes. %@ is the search query. */
+"search.empty_fmt" = "Nenhuma parada ou linha encontrada para “%@”.";
+
+/* Section header for an exact stop-number search match on Apple Watch */
+"search.exact_stop_section" = "Parada exata";
+
+/* Section header for matching bus/rail stops in watch search */
+"search.stops_section" = "Paradas";
+
+/* Section header for matching transit routes in watch search */
+"search.routes_section" = "Linhas";
+
+/* Subtitle displaying a transit stop's rider-facing stop code. %@ is the stop code. */
+"search.stop_code_fmt" = "Parada #%@";
+
+/* Button to clear the watch search query */
+"search.clear" = "Limpar";
+
+/* Progress text while loading stops for a selected route on Apple Watch */
+"search.route_stops.loading" = "Carregando paradas da linha…";
+
+/* Empty state when a route has no listed stops on Apple Watch */
+"search.route_stops.empty" = "Nenhuma parada encontrada para esta linha.";
