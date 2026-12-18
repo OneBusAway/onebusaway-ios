@@ -2092,7 +2092,7 @@
 /* VoiceOver clause on a stop the vehicle has already served. */
 "trip_page.stop_list.a11y_passed" = "已过站";
 /* VoiceOver label for a collapsed run of stops between the vehicle and the rider's stop, e.g. '5 stops before your stop'. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
-"trip_page.stop_list.a11y_run_approaching_fmt" = "距您的车站还有%d站";
+"trip_page.stop_list.a11y_run_approaching_fmt" = "您的车站前有%d站";
 /* VoiceOver label for a collapsed run of stops the vehicle has passed, e.g. '12 passed stops'. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
 "trip_page.stop_list.a11y_run_passed_fmt" = "已过%d站";
 /* VoiceOver time range of a collapsed run of stops. %1$@ is the first stop's time, %2$@ the last's, e.g. '9:52 AM to 10:22 AM'. */

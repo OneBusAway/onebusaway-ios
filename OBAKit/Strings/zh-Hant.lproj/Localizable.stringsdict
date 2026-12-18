@@ -465,7 +465,7 @@
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
 			<key>other</key>
-			<string>距您的站牌還有 %d 站</string>
+			<string>您的站牌前有 %d 站</string>
 		</dict>
 	</dict>
 	<key>trip_page.stop_list.a11y_run_passed_fmt</key>
