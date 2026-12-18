@@ -775,7 +775,8 @@ class MapViewController: UIViewController,
                 self.mapRegionManager.mapView.deselectAnnotation(annotation, animated: true)
             }
 
-            self.stopFocusCancellables.removeAll()
+            self.stopFocusTasks.forEach { $0.cancel() }
+            self.stopFocusTasks.removeAll()
             (self.mapRegionManager.mapLayer(id: StopRouteFocusMapLayer.layerID) as? StopRouteFocusMapLayer)?.end()
             self.stopSheetStopID = nil
 
@@ -871,53 +872,33 @@ class MapViewController: UIViewController,
             stopPageVC?.showTripPage(for: departure)
         }
 
-        // Combine over a @MainActor ObservableObject from UIKit: the same pattern
-        // `StopPageViewController.bindArrivalsFeedback()` uses under Swift 6
-        // strict concurrency. `sink(receiveValue:)` takes a plain non-Sendable
-        // closure, so it inherits @MainActor and crosses no isolation boundary.
-        //
-        // Everything the layer needs comes from the closure's parameters. Nothing
-        // here may re-read `viewModel.stopArrivals`: `@Published` fires in
-        // `willSet`, so inside this sink that property still holds the OLD value —
-        // nil on the first load. `apply` exists to make that mistake unavailable.
-        viewModel.$stopArrivals
-            .combineLatest(viewModel.$isListFiltered, viewModel.$stopPreferences)
-            .sink { [weak layer, weak viewModel] arrivals, isListFiltered, preferences in
-                // Read back, unlike `stopArrivals`: the view model sets it before them.
-                layer?.apply(
-                    arrivals: arrivals,
-                    isListFiltered: isListFiltered,
-                    preferences: preferences,
-                    serverClock: viewModel?.arrivalsServerClock
-                )
-            }
-            .store(in: &stopFocusCancellables)
+        stopFocusTasks.append(observeTracking { [weak layer, weak viewModel] in
+            guard let layer, let viewModel else { return }
+            layer.apply(
+                arrivals: viewModel.stopArrivals,
+                isListFiltered: viewModel.isListFiltered,
+                preferences: viewModel.stopPreferences,
+                serverClock: viewModel.arrivalsServerClock
+            )
+        })
     }
 
     /// Keeps the tapped stop visible above the sheet, independent of whether the
     /// "Route lines & vehicles" layer is enabled — camera framing is not layer
     /// content, so a rider who disables that layer must not also lose
     /// recentering (the bug the spec's "Camera" section exists to fix).
-    ///
-    /// Subscribing to `$stop` — rather than reading `viewModel.stop` once at
-    /// present time — also covers `show(stopID:)` (deep links, nearby-stop
-    /// rows), where the stop loads asynchronously after the sheet is already
-    /// up; a one-time read there would see nil and leave the stop behind the
-    /// sheet. `@Published` replays its current value to a new subscriber, so
-    /// this still fires immediately when the stop is already loaded (the
-    /// `show(stop:)` path).
     private func beginRecentering(stopPageVC: StopPageViewController) {
-        stopPageVC.viewModel.$stop
-            .compactMap { $0 }
-            .first()
-            .sink { [weak self] stop in
-                self?.centerMapAboveSheet(on: stop.coordinate)
-            }
-            .store(in: &stopFocusCancellables)
+        let viewModel = stopPageVC.viewModel
+        var didCenter = false
+        stopFocusTasks.append(observeTracking { [weak self, weak viewModel] in
+            guard !didCenter, let self, let viewModel, let stop = viewModel.stop else { return }
+            didCenter = true
+            self.centerMapAboveSheet(on: stop.coordinate)
+        })
     }
 
     /// Torn down alongside the layer when the sheet closes.
-    private var stopFocusCancellables = Set<AnyCancellable>()
+    private var stopFocusTasks: [Task<Void, Never>] = []
 
     /// Owns the half-detent panel that shows the redesigned Stop page over the map.
     /// Internal so trip-planner tests can put a sheet up the same way a map pin does.

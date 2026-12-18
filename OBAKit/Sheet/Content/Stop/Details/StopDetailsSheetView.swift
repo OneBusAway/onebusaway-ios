@@ -60,7 +60,7 @@ struct StopDetailsSheetRootView: View {
     var body: some View {
         StopDetailsSheetView(
             stopID: stopID,
-            viewModel: makeViewModel(),
+            makeViewModel: makeViewModel,
             presenter: makePresenter(),
             feedback: makeFeedback(),
             formatters: formatters,
@@ -79,16 +79,16 @@ struct StopDetailsSheetRootView: View {
 ///
 /// This is the only view here that observes `StopViewModel`; the header, the
 /// actions and the sections all take plain values, so the view model's
-/// refresh and status-timer churn re-evaluates one shallow body.
+/// refresh and status-timer updates re-evaluate one shallow body, and
+/// `@Observable` invalidates only for properties actually read here.
 struct StopDetailsSheetView: View {
     /// The stop this sheet was built for. Stored rather than read off the view
-    /// model because the model lives in a `@StateObject` that SwiftUI only
-    /// instantiates at render time — this is what identifies the view before
-    /// then, both in debug output and to the factory's tests.
+    /// model because the model is built once on appear and kept in `@State`.
     let stopID: StopID
 
     @Environment(\.isCoveredBySheet) private var isCoveredBySheet
-    @StateObject private var viewModel: StopViewModel
+    private let makeViewModel: () -> StopViewModel
+    @State private var viewModel: StopViewModel?
     @SheetCoordinatorEnvironment private var coordinator: SheetCoordinator<AppSheetRoute>
 
     /// `@StateObject`, not a plain `let`, for the same reason `viewModel` is
@@ -155,7 +155,7 @@ struct StopDetailsSheetView: View {
 
     init(
         stopID: StopID,
-        viewModel: @autoclosure @escaping () -> StopViewModel,
+        makeViewModel: @escaping () -> StopViewModel,
         presenter: @autoclosure @escaping () -> StopPageActionPresenter,
         feedback: @autoclosure @escaping () -> DataLoadFeedbackGenerator,
         formatters: Formatters,
@@ -164,87 +164,88 @@ struct StopDetailsSheetView: View {
     ) {
         self.stopID = stopID
         self.mapLink = mapLink
-        _viewModel = StateObject(wrappedValue: viewModel())
+        self.makeViewModel = makeViewModel
         _presenter = StateObject(wrappedValue: presenter())
         _feedback = StateObject(wrappedValue: feedback())
         self.formatters = formatters
         self.userDefaults = userDefaults
     }
 
-    /// Built once per body evaluation and threaded down, rather than computed.
-    ///
-    /// The handler is a 17-field struct of freshly-allocated closures wrapping
-    /// three more closure structs. As a computed property the chrome, the header
-    /// and the departures list rebuilt it ten times per pass — on a screen the
-    /// view model republishes on a per-second status timer — and every closure
-    /// identity changed each time, so nothing downstream could diff as equal.
-    private func makeNavigation() -> StopPageNavigationHandler {
+    private func makeNavigation(viewModel: StopViewModel) -> StopPageNavigationHandler {
         presenter.makeNavigationHandler(viewModel: viewModel, closeSheet: { coordinator.pop() })
     }
 
     // MARK: - Body
 
     var body: some View {
-        // `ScrollViewReader` is a passthrough container: it hands out a proxy and
-        // takes no part in layout, so it cannot feed scroll geometry back into
-        // the list.
-        ScrollViewReader { proxy in
-            sheetBody(proxy: proxy)
+        Group {
+            if let viewModel {
+                ScrollViewReader { proxy in
+                    sheetBody(proxy: proxy, viewModel: viewModel)
+                }
+            } else {
+                Color.clear
+            }
         }
-        .onReceive(viewModel.$isLoading.filter { $0 }) { _ in prepareForLoad() }
+        // Built here rather than in `init`: `makeViewModel` allocates sub-models and
+        // notification tasks, and `@State`'s initial value would run eagerly on
+        // every parent body pass during map drags.
+        .onAppear {
+            if viewModel == nil {
+                viewModel = makeViewModel()
+            }
+        }
     }
 
-    private func sheetBody(proxy: ScrollViewProxy) -> some View {
+    private func sheetBody(proxy: ScrollViewProxy, viewModel: StopViewModel) -> some View {
+        _ = viewModel.formattersTimeZoneGeneration
         let content = StopPageContent(viewModel: viewModel)
-        let navigation = makeNavigation()
+        let navigation = makeNavigation(viewModel: viewModel)
 
-        return list(content: content, navigation: navigation)
+        return applySheetObservers(
+            to: configuredList(proxy: proxy, content: content, navigation: navigation, viewModel: viewModel),
+            content: content,
+            viewModel: viewModel
+        )
+    }
+
+    private func configuredList(
+        proxy: ScrollViewProxy,
+        content: StopPageContent,
+        navigation: StopPageNavigationHandler,
+        viewModel: StopViewModel
+    ) -> some View {
+        list(content: content, navigation: navigation, viewModel: viewModel)
             .listStyle(.plain)
-            // No `.refreshable`: a pull at the top of a sheet resizes it. This
-            // presentation refreshes from Refresh in the top bar's More menu, and
-            // by itself every few seconds.
-            //
-            // Scroll position drives the title's OPACITY and the scroll-to-top
-            // overlay position — never the height of the top bar's inset below.
-            // An inset whose height depends on scroll position feeds back on
-            // itself: measured on device, collapsing a 170pt header shifted
-            // `contentOffset.y + contentInsets.top` by exactly 170, so the metric
-            // is not inset-invariant and any mid-range progress oscillates
-            // (progress -> inset -> offset -> progress) until the main thread is
-            // pegged and the whole app stops responding.
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 geometry.contentOffset.y + geometry.contentInsets.top
             } action: { _, offset in
                 track(scrollOffset: offset)
             }
-            // A second, separate observation so each stays single-purpose. Like
-            // the offset above it is read-only: it feeds a predicate and an
-            // overlay, never layout.
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 geometry.containerSize.height
             } action: { _, height in
                 viewportHeight = height
             }
-            // The bar is fixed height, so nothing here resizes as the list
-            // scrolls. An inset whose height tracked scroll position is what
-            // pegged the main thread here once; a constant one has no such loop.
             .stopSheetChrome {
-                topBar(navigation: navigation)
+                topBar(navigation: navigation, viewModel: viewModel)
                     // Sizes the collapsed detent; see `StopCollapsedDetent`.
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                         collapsedMeasurements.topBarHeight = height
                         publishCollapsedMeasurements()
                     }
             }
-            // An overlay: it takes no part in the list's layout, so it cannot
-            // feed back into scroll geometry.
             .overlay(alignment: .bottomTrailing) { scrollToTopOverlay(proxy: proxy) }
-            // The sheet can't be swiped away (#1751), and the system's own
-            // escape would only try to; VoiceOver's two-finger scrub closes it
-            // as Close does.
             .accessibilityAction(.escape) { coordinator.pop() }
-            // Uncovered again: this sheet's measurements size the detent.
             .onChange(of: isCoveredBySheet) { publishCollapsedMeasurements() }
+    }
+
+    private func applySheetObservers(
+        to baseView: some View,
+        content: StopPageContent,
+        viewModel: StopViewModel
+    ) -> some View {
+        baseView
             .stopPageLifecycle(
                 viewModel: viewModel,
                 userDefaults: userDefaults,
@@ -262,37 +263,40 @@ struct StopDetailsSheetView: View {
             .environment(\.obaFormatters, formatters)
             .onChange(of: content.routeGroupIDs) { _, ids in reconcileExpandedGroup(against: ids) }
             .refreshesOnForeground(
-                // A covered sheet starts when it's uncovered instead.
                 onForeground: { if !isCoveredBySheet { Task { await viewModel.start() } } },
                 onBackground: { viewModel.deactivate() }
             )
-            .onReceive(viewModel.$stop.compactMap { $0 }, perform: publishUserActivity(for:))
-            .onReceive(viewModel.$stopArrivals.compactMap { $0 }) { _ in signalFirstLoad() }
-            .onAppear { mapLink.show(mapFocus, viewModel.stop) }
-            // The emitted values, never `viewModel`'s properties read back:
-            // `@Published` emits in `willSet`, so those still hold the old ones.
-            .onReceive(
-                viewModel.$stopArrivals.combineLatest(viewModel.$isListFiltered, viewModel.$stopPreferences)
-            ) { arrivals, isListFiltered, preferences in
-                // Read back, unlike `stopArrivals`: the view model sets it before them.
-                mapLink.apply(arrivals, isListFiltered, preferences, viewModel.arrivalsServerClock)
+            .onChange(of: viewModel.isLoading) { _, isLoading in
+                if isLoading { prepareForLoad() }
             }
-            .onReceive(viewModel.$operationError.compactMap { $0 }) { _ in feedback.dataLoad(.failed) }
-            .onReceive(viewModel.presentFullSurvey, perform: showFullSurvey(_:))
-            .onReceive(viewModel.surveySubmissionError, perform: presenter.showError)
-            .onReceive(viewModel.$alarmError.compactMap { $0 }, perform: presenter.showError)
-            .onReceive(viewModel.$alarmPermissionDenied.dropFirst().filter { $0 }) { _ in
-                showAlarmPermissionDenied()
+            .onChange(of: viewModel.stop, initial: true) { _, stop in
+                if let stop { publishUserActivity(for: stop) }
+            }
+            .onChange(of: viewModel.stopArrivals != nil, initial: true) { _, hasArrivals in
+                if hasArrivals { signalFirstLoad() }
+            }
+            .onAppear { mapLink.show(mapFocus, viewModel.stop) }
+            .onChange(of: viewModel.operationErrorCount) { _, _ in
+                if viewModel.operationError != nil { feedback.dataLoad(.failed) }
+            }
+            .onChange(of: viewModel.alarmErrorCount) { _, _ in
+                if let error = viewModel.alarmError { presenter.showError(error) }
+            }
+            .onChange(of: viewModel.alarmPermissionDenied) { _, denied in
+                if denied { showAlarmPermissionDenied(viewModel: viewModel) }
+            }
+            .task {
+                await observeSheetSideEffects(viewModel: viewModel)
             }
             .onDisappear(perform: invalidateUserActivity)
     }
 
     // MARK: - Content
 
-    private func list(content: StopPageContent, navigation: StopPageNavigationHandler) -> some View {
+    private func list(content: StopPageContent, navigation: StopPageNavigationHandler, viewModel: StopViewModel) -> some View {
         List {
-            headerRows(showsLoadingState: content.showsLoadingState, navigation: navigation)
-            departures(content: content, navigation: navigation)
+            headerRows(showsLoadingState: content.showsLoadingState, navigation: navigation, viewModel: viewModel)
+            departures(content: content, navigation: navigation, viewModel: viewModel)
         }
     }
 
@@ -301,12 +305,12 @@ struct StopDetailsSheetView: View {
     /// pull-to-refresh, so a retry goes through the same spinner-floored path as
     /// the top bar's button. And the stale-arrivals notice carries the
     /// "Updated: …" line, which this sheet shows nowhere else.
-    private func departuresBuilder(navigation: StopPageNavigationHandler) -> StopDeparturesBuilder {
+    private func departuresBuilder(navigation: StopPageNavigationHandler, viewModel: StopViewModel) -> StopDeparturesBuilder {
         StopDeparturesBuilder(
             viewModel: viewModel,
             navigation: navigation,
             userDefaults: userDefaults,
-            onRetry: refresh,
+            onRetry: { refresh(viewModel: viewModel) },
             expandedGroupID: $expandedGroupID,
             donationHidden: $donationHidden,
             pastCollapsed: $pastCollapsed,
@@ -314,8 +318,9 @@ struct StopDetailsSheetView: View {
         )
     }
 
-    private func departures(content: StopPageContent, navigation: StopPageNavigationHandler) -> some View {
-        departuresBuilder(navigation: navigation).sections(content: content, walkTime: viewModel.walkTime)
+    private func departures(content: StopPageContent, navigation: StopPageNavigationHandler, viewModel: StopViewModel) -> some View {
+        departuresBuilder(navigation: navigation, viewModel: viewModel)
+            .sections(content: content, walkTime: viewModel.walkTime)
     }
 
     // MARK: - List actions
@@ -323,7 +328,7 @@ struct StopDetailsSheetView: View {
     /// A warm refresh usually resolves in well under a frame, so the spinner
     /// would appear and vanish before the eye caught it — reading as "the button
     /// did nothing". Hold it for a floor so the tap always has a visible result.
-    private func refresh() {
+    private func refresh(viewModel: StopViewModel) {
         guard !isManuallyRefreshing else { return }
         // Set before the `Task`, not inside it. The guard reads synchronously
         // but the task body resumes after a hop, so two taps landing in the
@@ -401,7 +406,41 @@ struct StopDetailsSheetView: View {
         feedback.dataLoad(.success)
     }
 
-    private func showFullSurvey(_ payload: StopViewModel.FullSurveyPresentation) {
+    private func observeSheetSideEffects(viewModel: StopViewModel) async {
+        let mapTask = observeTracking {
+            mapLink.apply(
+                viewModel.stopArrivals,
+                viewModel.isListFiltered,
+                viewModel.stopPreferences,
+                viewModel.arrivalsServerClock
+            )
+        }
+        let presentations = viewModel.fullSurveyPresentations()
+        let errors = viewModel.surveySubmissionErrors()
+        let presentationTask = Task {
+            for await payload in presentations {
+                guard !Task.isCancelled else { break }
+                showFullSurvey(payload, viewModel: viewModel)
+            }
+        }
+        let errorTask = Task {
+            for await error in errors {
+                guard !Task.isCancelled else { break }
+                presenter.showError(error)
+            }
+        }
+        await withTaskCancellationHandler {
+            await mapTask.value
+            await presentationTask.value
+            await errorTask.value
+        } onCancel: {
+            mapTask.cancel()
+            presentationTask.cancel()
+            errorTask.cancel()
+        }
+    }
+
+    private func showFullSurvey(_ payload: StopViewModel.FullSurveyPresentation, viewModel: StopViewModel) {
         presenter.showFullSurvey(
             payload.survey,
             heroResponseID: payload.heroResponseID,
@@ -410,7 +449,7 @@ struct StopDetailsSheetView: View {
         )
     }
 
-    private func showAlarmPermissionDenied() {
+    private func showAlarmPermissionDenied(viewModel: StopViewModel) {
         presenter.showAlarmPermissionDeniedAlert {
             // Reset so a later already-denied attempt re-fires the binding.
             viewModel.clearAlarmPermissionDenied()
@@ -419,34 +458,21 @@ struct StopDetailsSheetView: View {
 
     // MARK: - Chrome
 
-    private func topBar(navigation: StopPageNavigationHandler) -> some View {
+    private func topBar(navigation: StopPageNavigationHandler, viewModel: StopViewModel) -> some View {
         StopDetailsSheetTopBar(
             title: viewModel.stop?.name ?? "",
             titleOpacity: Double(titleProgress),
             isRefreshing: isManuallyRefreshing,
             onClose: { coordinator.pop() },
-            actions: { actionRow(navigation: navigation) }
+            actions: { actionRow(navigation: navigation, viewModel: viewModel) }
         )
     }
 
-    /// Distance scrolled, in points, over which the stop name fades into the
-    /// pinned bar. A plain constant: it drives opacity only, so it never needs
-    /// to match the header's real height, and keeping it out of layout is what
-    /// makes the fade safe.
     private static let titleFadeDistance: CGFloat = 120
-
-    /// How long the refresh spinner stays up at minimum.
     private static let minimumSpinnerDuration: Duration = .milliseconds(600)
 
-    /// The stop's identity block. Scrolls with the list — there is no sticky
-    /// chrome below the top bar for it to collide with.
-    ///
-    /// The map-free header, not `StopPageHeaderView`'s dark map card: this sheet
-    /// sits over a live map, so a map thumbnail inside it spends the sheet's
-    /// scarce height showing the rider something they can see by looking up.
-    /// Close is suppressed because the pinned top bar carries one.
     @ViewBuilder
-    private func headerRows(showsLoadingState: Bool, navigation: StopPageNavigationHandler) -> some View {
+    private func headerRows(showsLoadingState: Bool, navigation: StopPageNavigationHandler, viewModel: StopViewModel) -> some View {
         Section {
             Group {
                 if let stop = viewModel.stop {
@@ -475,14 +501,10 @@ struct StopDetailsSheetView: View {
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
         }
-        // The scroll-to-top target. The id belongs on the Section: a row-level id
-        // does not resolve for `ScrollViewReader` in this List. It rides the
-        // existing header rather than a zero-height sentinel row, which would pick
-        // up the List's minimum row height and leave a visible gap.
         .id(Self.topRowID)
     }
 
-    private func actionRow(navigation: StopPageNavigationHandler) -> some View {
+    private func actionRow(navigation: StopPageNavigationHandler, viewModel: StopViewModel) -> some View {
         StopPageActionRow(
             state: StopPageActionRowState(
                 hasStop: viewModel.stop != nil,
@@ -495,9 +517,6 @@ struct StopDetailsSheetView: View {
             onSchedule: navigation.showScheduleForStop,
             onSetListFiltered: { filtered in
                 viewModel.isListFiltered = filtered
-                // Picking "Filtered Routes" opens the picker, matching the
-                // pushed presentation's `filterMenu()` — otherwise choosing it
-                // on a stop with no saved hidden routes silently does nothing.
                 if filtered { navigation.showRouteFilter() }
             },
             onSetDepartureFilter: { viewModel.updateArrivalDepartureFilter($0) },
@@ -510,7 +529,7 @@ struct StopDetailsSheetView: View {
             onReportProblem: navigation.showReportProblem,
             isProximityAlertActive: viewModel.proximityAlert != nil,
             onToggleProximityAlert: navigation.toggleProximityAlert,
-            onRefresh: refresh,
+            onRefresh: { refresh(viewModel: viewModel) },
             refreshStatus: viewModel.statusText
         )
     }
