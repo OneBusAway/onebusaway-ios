@@ -21,6 +21,7 @@ struct StopArrivalsView: View {
         content
             .navigationTitle(model.stop.nameWithLocalizedDirectionAbbreviation)
             .watchSensoryHaptics(trigger: haptics.lastTrigger)
+            .watchSensoryHaptics(trigger: host.alightingMonitor.lastHapticTrigger)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -139,6 +140,9 @@ struct StopArrivalsView: View {
             case .loaded(let arrivals, let updatedAt, let stale):
                 List {
                     Section {
+                        alightingReminderRow
+                    }
+                    Section {
                         ForEach(arrivals) { arrival in
                             ArrivalRow(arrival: arrival, formatters: host.formatters)
                                 .watchCrownRow(id: arrival.id, scrollState: scrollState, allowsTapSelection: true)
@@ -161,6 +165,68 @@ struct StopArrivalsView: View {
                     }
                 )
             }
+        }
+    }
+
+    private var alightingReminderRow: some View {
+        let isMonitoring = host.alightingMonitor.isMonitoring(stopID: model.stop.id)
+        return VStack(alignment: .leading, spacing: 4) {
+            Button {
+                if isMonitoring {
+                    host.alightingMonitor.stopMonitoring()
+                } else {
+                    Task {
+                        await host.alightingMonitor.startMonitoring(stop: model.stop)
+                    }
+                }
+            } label: {
+                Label(
+                    isMonitoring
+                        ? OBALoc("alighting.action.cancel", value: "Cancel Get-Off Alert", comment: "Button title to cancel the active get-off proximity alert on Apple Watch")
+                        : OBALoc("alighting.action.start", value: "Alert Me to Get Off", comment: "Button title to start a proximity alert reminding the rider to get off at this stop on Apple Watch"),
+                    systemImage: isMonitoring ? "bell.slash.fill" : "bell.badge"
+                )
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(isMonitoring ? Color.orange : Color.accentColor)
+            }
+
+            if isMonitoring {
+                alightingStatusView
+            } else if let issue = host.alightingMonitor.permissionIssue {
+                Text(
+                    issue == .locationDenied
+                        ? OBALoc("alighting.permission.location_denied", value: "Enable Location access in Settings to get alighting reminders.", comment: "Shown when location access is denied for watch get-off alerts")
+                        : OBALoc("alighting.permission.notifications_denied", value: "Notifications are disabled; haptics will only fire while the app is open.", comment: "Shown when notification permission is denied for watch get-off alerts")
+                )
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            } else if let arrivedName = host.alightingMonitor.lastArrivedStopName,
+                      arrivedName == model.stop.nameWithLocalizedDirectionAbbreviation {
+                Text(String(
+                    format: OBALoc("alighting.notification.arrived.body_fmt", value: "You have arrived at %@.", comment: "Local notification body when arriving at the alighting stop. %@ is the stop name."),
+                    arrivedName
+                ))
+                .font(.caption2)
+                .foregroundStyle(.green)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private var alightingStatusView: some View {
+        switch host.alightingMonitor.stage {
+        case .approaching(let distance):
+            Text(String(
+                format: OBALoc("alighting.status.approaching_fmt", value: "Approaching stop (%@)", comment: "Status shown on Apple Watch when approaching the target stop. %@ is formatted distance."),
+                host.formatters.distanceFormatter.string(fromDistance: distance)
+            ))
+            .font(.caption2)
+            .foregroundStyle(.orange)
+        case .monitoring, .idle, .arrived:
+            Text(OBALoc("alighting.status.monitoring", value: "Monitoring distance to stop", comment: "Status shown on Apple Watch while waiting to approach the target stop"))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         }
     }
 

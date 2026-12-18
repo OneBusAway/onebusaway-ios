@@ -27,6 +27,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     public let regionsService: RegionsService
     public let formatters: Formatters
     public let bookmarkStore: WatchBookmarkStore
+    public let alightingMonitor: WatchAlightingMonitor
 
     /// Follows `regionsService.currentRegion`; nil until a region is known.
     public var apiService: RESTAPIService? { apiServiceProvider.apiService }
@@ -120,6 +121,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
 
         let bookmarkStore = WatchBookmarkStore(userDefaults: userDefaults)
         self.bookmarkStore = bookmarkStore
+        self.alightingMonitor = WatchAlightingMonitor(locationService: locationService)
         self.sessionBridge = sessionBridge
 
         let coordinator = WatchRegionCoordinator(

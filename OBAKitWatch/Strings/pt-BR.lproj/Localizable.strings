@@ -102,3 +102,33 @@
 
 /* Toggle to reveal experimental transit regions in the watch region picker */
 "region.picker.show_experimental" = "Mostrar experimentais";
+
+/* Button title to start a proximity alert reminding the rider to get off at this stop on Apple Watch */
+"alighting.action.start" = "Avisar para descer";
+
+/* Button title to cancel the active get-off proximity alert on Apple Watch */
+"alighting.action.cancel" = "Cancelar alerta de descida";
+
+/* Status shown on Apple Watch while waiting to approach the target stop */
+"alighting.status.monitoring" = "Monitorando distância até a parada";
+
+/* Status shown on Apple Watch when approaching the target stop. %@ is formatted distance. */
+"alighting.status.approaching_fmt" = "Aproximando-se da parada (%@)";
+
+/* Local notification title when nearing the alighting stop on Apple Watch */
+"alighting.notification.approaching.title" = "Chegando à sua parada";
+
+/* Local notification body when nearing the alighting stop. %@ is the stop name. */
+"alighting.notification.approaching.body_fmt" = "Quase em %@. Prepare-se para descer.";
+
+/* Local notification title when arriving at the alighting stop on Apple Watch */
+"alighting.notification.arrived.title" = "Desça agora";
+
+/* Local notification body when arriving at the alighting stop. %@ is the stop name. */
+"alighting.notification.arrived.body_fmt" = "Você chegou a %@.";
+
+/* Shown when location access is denied for watch get-off alerts */
+"alighting.permission.location_denied" = "Ative o acesso à localização nos Ajustes para receber alertas de descida.";
+
+/* Shown when notification permission is denied for watch get-off alerts */
+"alighting.permission.notifications_denied" = "Notificações desativadas; o retorno tátil só funcionará com o app aberto.";
