@@ -46,9 +46,14 @@ public final class WatchTripModel {
     @ObservationIgnored private let clock: any Clock<Duration> & Sendable
     @ObservationIgnored private let powerStateProvider: PowerStateProvider
     @ObservationIgnored private var pollTask: Task<Void, Never>?
+    /// Whether the screen wants the cadence: set by `startPolling()`, cleared
+    /// by `stopPolling()`. Kept apart from `pollTask`, which a refresh clears
+    /// while it is out: with two refreshes overlapping, the second would find
+    /// no task and never hand the cadence back.
+    @ObservationIgnored private var wantsPolling = false
     @ObservationIgnored private var stabilityTracker = PollingStabilityTracker()
-    /// Bumped by every fetch and by `stopPolling()`. A response that comes
-    /// back for an older value is dropped.
+    /// Bumped by every fetch and whenever the loop is cancelled. A response
+    /// that comes back for an older value is dropped.
     @ObservationIgnored private var currentRefreshID = 0
     @ObservationIgnored private var refreshSequence: UInt64 = 0
     /// The service the trip was first fetched with. The trip belongs to its
@@ -71,22 +76,21 @@ public final class WatchTripModel {
 
     /// Fetches now, then again on the cadence until `stopPolling()`.
     public func startPolling() {
+        wantsPolling = true
         startPolling(fetchingFirst: true)
     }
 
     /// Stops the cadence and drops any response still on its way.
     public func stopPolling() {
-        pollTask?.cancel()
-        pollTask = nil
-        currentRefreshID += 1
+        wantsPolling = false
+        cancelPollTask()
     }
 
     /// Fetches now and returns once the result is applied: Retry, the refresh
     /// button and pull-to-refresh. A running poll picks its cadence up again
     /// from here.
     public func refresh() async {
-        let wasPolling = pollTask != nil
-        stopPolling()
+        cancelPollTask()
         switch phase {
         case .failed, .offline:
             phase = .loading
@@ -95,13 +99,21 @@ public final class WatchTripModel {
         }
         let refreshID = await fetch()
         // Not if the screen stopped polling, or another refresh started,
-        // while this one was out.
-        if wasPolling, refreshID == currentRefreshID {
+        // while this one was out: the newest one restarts it.
+        if wantsPolling, refreshID == currentRefreshID {
             startPolling(fetchingFirst: false)
         }
     }
 
     // MARK: - Polling
+
+    /// Ends the running loop and drops any response still on its way, without
+    /// changing whether the screen wants the cadence.
+    private func cancelPollTask() {
+        pollTask?.cancel()
+        pollTask = nil
+        currentRefreshID += 1
+    }
 
     private func startPolling(fetchingFirst: Bool) {
         guard pollTask == nil, !isFinished else { return }

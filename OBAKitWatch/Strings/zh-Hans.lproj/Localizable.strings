@@ -158,7 +158,7 @@
 "trip.run_passed_fmt" = "已过%d站";
 
 /* A folded run of stops between the vehicle and the rider's stop. %d is how many */
-"trip.run_approaching_fmt" = "距您的车站还有%d站";
+"trip.run_approaching_fmt" = "您的车站前有%d站";
 
 /* VoiceOver clause on the stop the vehicle is currently at */
 "trip.a11y_vehicle_here" = "车辆已到站";

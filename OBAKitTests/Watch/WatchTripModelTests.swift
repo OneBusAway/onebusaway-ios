@@ -279,28 +279,109 @@ final class WatchTripModelTests: OBATestCase {
 
         #expect(tripDetailsRequests(dataLoader) == 1)
         #expect(clock.sleeperCount == 0)
+
+        // A refresh still fetches, but the trip is over: no cadence after it.
+        await model.refresh()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(tripDetailsRequests(dataLoader) == 2)
+        #expect(clock.sleeperCount == 0)
     }
 
-    @Test(.timeLimit(.minutes(1))) func `a late response from an older fetch is dropped`() async throws {
-        let loader = HeldFirstRequestLoader(firstResponse: Fixtures.loadData(file: "trip_details_1_801199401.json"))
+    @Test(.timeLimit(.minutes(1))) func `a refresh while polling keeps the cadence`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        mockTripDetails(dataLoader)
+        let clock = TestClock()
+        let model = try makeModel(service: buildRESTService(dataLoader: dataLoader), clock: clock)
+        defer { model.stopPolling() }
+
+        model.startPolling()
+        await waitForPhase("loaded", of: model)
+        await clock.waitForSleepers(count: 1)
+
+        await model.refresh()
+        #expect(tripDetailsRequests(dataLoader) == 2)
+
+        await poll(until: { clock.sleeperCount == 1 }, "expected the cadence to be running again")
+        clock.advance(by: .seconds(30))
+        await poll(until: { self.tripDetailsRequests(dataLoader) == 3 }, "expected a poll 30 s after the refresh")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func `a refresh while not polling leaves the cadence stopped`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        mockTripDetails(dataLoader)
+        let clock = TestClock()
+        let model = try makeModel(service: buildRESTService(dataLoader: dataLoader), clock: clock)
+
+        // Never started.
+        await model.refresh()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(tripDetailsRequests(dataLoader) == 1)
+        #expect(clock.sleeperCount == 0)
+
+        // Started, then stopped.
+        model.startPolling()
+        await clock.waitForSleepers(count: 1)
+        model.stopPolling()
+        await model.refresh()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(tripDetailsRequests(dataLoader) == 3)
+        #expect(clock.sleeperCount == 0)
+    }
+
+    /// A polling model whose first fetch failed, on a service that holds the
+    /// second request (the first refresh) until it is released.
+    private func pollingAfterFailure(_ loader: HeldRequestLoader, clock: TestClock) async throws -> WatchTripModel {
         let service = RESTAPIService(
             APIServiceConfiguration(baseURL: baseURL, apiKey: apiKey, uuid: uuid, appVersion: appVersion, regionIdentifier: pugetSoundRegionIdentifier),
             dataLoader: loader,
             retryPolicy: .disabled
         )
-        let model = try makeModel(service: service)
+        let model = try makeModel(service: service, clock: clock)
+        model.startPolling()
+        await waitForPhase("failed", of: model)
+        await clock.waitForSleepers(count: 1)
+        return model
+    }
+
+    @Test(.timeLimit(.minutes(1))) func `a late response from an older fetch is dropped`() async throws {
+        let loader = HeldRequestLoader(heldRequest: 2, response: Fixtures.loadData(file: "trip_details_1_801199401.json"))
+        let clock = TestClock()
+        let model = try await pollingAfterFailure(loader, clock: clock)
+        defer { model.stopPolling() }
 
         // Two refreshes overlap, as when Retry is tapped twice: the first is
         // still out when the second comes back with an error.
         let first = Task { await model.refresh() }
-        await poll(until: { loader.requestCount == 1 }, "expected the first fetch to be out")
+        await poll(until: { loader.requestCount == 2 }, "expected the first refresh to be out")
         await model.refresh()
         #expect(phaseName(model.phase) == "failed")
 
-        loader.releaseFirst()
+        loader.releaseHeld()
         await first.value
 
         #expect(phaseName(model.phase) == "failed")
+
+        // The newest refresh handed the cadence back.
+        await poll(until: { clock.sleeperCount == 1 }, "expected polling to resume after the double refresh")
+        clock.advance(by: .seconds(600))
+        await poll(until: { loader.requestCount == 4 }, "expected a poll after the double refresh")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func `stopPolling during a refresh keeps the cadence stopped`() async throws {
+        let loader = HeldRequestLoader(heldRequest: 2, response: Fixtures.loadData(file: "trip_details_1_801199401.json"))
+        let clock = TestClock()
+        let model = try await pollingAfterFailure(loader, clock: clock)
+
+        let refresh = Task { await model.refresh() }
+        await poll(until: { loader.requestCount == 2 }, "expected the refresh to be out")
+        model.stopPolling()
+        loader.releaseHeld()
+        await refresh.value
+
+        clock.advance(by: .seconds(600))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(clock.sleeperCount == 0)
+        #expect(loader.requestCount == 2)
     }
 
     @Test(.timeLimit(.minutes(1))) func `a region change keeps the rows stale and stops fetching`() async throws {
@@ -353,25 +434,27 @@ private final class ServiceBox {
     var service: RESTAPIService?
 }
 
-/// Holds the first request until `releaseFirst()`, ignoring cancellation the
-/// way a response already on the wire does, and answers every later one with
-/// a server error.
-private nonisolated final class HeldFirstRequestLoader: NSObject, URLDataLoader, @unchecked Sendable {
+/// Holds request number `heldRequest` until `releaseHeld()`, ignoring
+/// cancellation the way a response already on the wire does, then answers it
+/// with `response`. Every other request gets a server error.
+private nonisolated final class HeldRequestLoader: NSObject, URLDataLoader, @unchecked Sendable {
     private let lock = NSLock()
-    private let firstResponse: Data
+    private let heldRequest: Int
+    private let response: Data
     private var count = 0
     private var released = false
     private var held: CheckedContinuation<Void, Never>?
 
-    init(firstResponse: Data) {
-        self.firstResponse = firstResponse
+    init(heldRequest: Int, response: Data) {
+        self.heldRequest = heldRequest
+        self.response = response
     }
 
     var requestCount: Int {
         lock.withLock { count }
     }
 
-    func releaseFirst() {
+    func releaseHeld() {
         let continuation = lock.withLock { () -> CheckedContinuation<Void, Never>? in
             released = true
             defer { held = nil }
@@ -388,7 +471,7 @@ private nonisolated final class HeldFirstRequestLoader: NSObject, URLDataLoader,
         guard let url = request.url else { throw URLError(.badURL) }
         let headers = ["Content-Type": "application/json"]
 
-        guard number == 1 else {
+        guard number == heldRequest else {
             guard let response = HTTPURLResponse(url: url, statusCode: 500, httpVersion: nil, headerFields: headers) else {
                 throw URLError(.badServerResponse)
             }
@@ -408,6 +491,6 @@ private nonisolated final class HeldFirstRequestLoader: NSObject, URLDataLoader,
         guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers) else {
             throw URLError(.badServerResponse)
         }
-        return (firstResponse, response)
+        return (self.response, response)
     }
 }
