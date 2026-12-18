@@ -1,6 +1,6 @@
 //
 //  TripCameraFraming.swift
-//  OBAKit
+//  OBAKitCore
 //
 //  Copyright © Open Transit Software Foundation
 //  This source code is licensed under the Apache 2.0 license found in the
@@ -19,25 +19,25 @@ import MapKit
 ///
 /// Pure geometry, deliberately: this is the part worth testing, and it needs
 /// neither a map view nor a live location to be exercised.
-nonisolated enum TripCameraFraming {
+public nonisolated enum TripCameraFraming {
 
     /// The smallest span the camera will frame, in metres. A bus pulling up to
     /// the rider's own stop puts the two required points metres apart, and
     /// fitting that bounding rect slams the camera to maximum zoom.
-    static let minimumSpan: CLLocationDistance = 400
+    public static let minimumSpan: CLLocationDistance = 400
 
     /// How much larger the corridor may make the framed rect before it is
     /// dropped. A trip can loop miles away from both endpoints before coming
     /// back, and framing that detour shrinks the two points the rider actually
     /// came to compare.
-    static let maximumCorridorExpansion: Double = 2.5
+    public static let maximumCorridorExpansion: Double = 2.5
 
     // MARK: - Framing
 
     /// The rect to frame, or `nil` when there is no vehicle position to build
     /// one around — the caller falls back to the trip's own shape there, since
     /// framing the rider alone says nothing about where the bus is.
-    static func rect(
+    public static func rect(
         vehicle: CLLocationCoordinate2D?,
         userLocation: CLLocationCoordinate2D?,
         corridor: [CLLocationCoordinate2D] = []
@@ -55,7 +55,7 @@ nonisolated enum TripCameraFraming {
 
     /// A framing rect around a bare list of coordinates, never degenerate.
     /// `nil` when there is nothing to frame.
-    static func rect(of coordinates: [CLLocationCoordinate2D]) -> MKMapRect? {
+    public static func rect(of coordinates: [CLLocationCoordinate2D]) -> MKMapRect? {
         let rect = boundingRect(of: coordinates)
         guard !rect.isNull else { return nil }
         return expanded(rect, toAtLeast: minimumSpan)
@@ -69,7 +69,7 @@ nonisolated enum TripCameraFraming {
     /// Truncated rather than run to the end of the line: the trip usually
     /// continues well past the rider's stop, and framing the rest of it spends
     /// the map on track the rider will never ride.
-    static func corridor(
+    public static func corridor(
         ahead: [CLLocationCoordinate2D],
         userLocation: CLLocationCoordinate2D?
     ) -> [CLLocationCoordinate2D] {
@@ -90,7 +90,7 @@ nonisolated enum TripCameraFraming {
 
     // MARK: - Rect helpers
 
-    static func boundingRect(of coordinates: [CLLocationCoordinate2D]) -> MKMapRect {
+    public static func boundingRect(of coordinates: [CLLocationCoordinate2D]) -> MKMapRect {
         coordinates.reduce(MKMapRect.null) {
             $0.union(MKMapRect(origin: MKMapPoint($1), size: MKMapSize()))
         }
