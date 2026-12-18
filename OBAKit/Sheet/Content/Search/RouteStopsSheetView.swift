@@ -61,7 +61,7 @@ struct RouteStopsSheetView: View {
                 .toolbar {
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 0) {
-                            Text(stopsForRoute.route?.shortName ?? "")
+                            Text(stopsForRoute.route?.displayName ?? "")
                                 .font(.headline)
                             if let subtitle = routeSubtitle {
                                 Text(subtitle)
@@ -125,6 +125,6 @@ struct RouteStopsSheetView: View {
 
     private var routeSubtitle: String? {
         guard let route = stopsForRoute.route else { return nil }
-        return route.longName ?? route.agency?.name
+        return route.distinctLongName ?? route.agency?.name
     }
 }

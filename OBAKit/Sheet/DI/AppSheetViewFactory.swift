@@ -456,7 +456,7 @@ final class AppSheetViewFactory {
     ///
     /// Resolved before unwinding, for the reason `SearchResultsSelection.select`
     /// gives: a failed request leaves the rider on the list they tapped.
-    private func showRouteOnMap(_ route: Route) async {
+    func showRouteOnMap(_ route: Route) async {
         let router = searchResultRouter
         let stackAtTap = coordinator.allRoutes
         let resolved = await router.resolve(result: route)

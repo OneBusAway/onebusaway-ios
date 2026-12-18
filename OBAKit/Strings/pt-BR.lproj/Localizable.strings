@@ -25,11 +25,23 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "Abrir Site";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "Linhas";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "Agências";
 
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Alertas";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "Esta agência não tem linhas";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "Buscar linhas";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "Não foi possível carregar as linhas";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d minutos";
