@@ -264,6 +264,63 @@ final class TripGetOffAlertsTests: OBATestCase {
         #expect(store.proximityAlerts.isEmpty)
     }
 
+    /// The tap-time check passed, then the rider came inside the radius while
+    /// the stop was looked up.
+    @Test func `Coming inside the radius during the lookup sets nothing`() async throws {
+        let provider = makeProvider(manager: makeManager()) { [unowned self] _ in
+            self.moveRider(to: Self.transfer, metresNorth: -100)
+            return Self.stops
+        }
+        moveRider(to: Self.transfer, metresNorth: -500)
+
+        await provider.toggle(for: Self.firstLeg)?.value
+
+        #expect(notices == [TripGetOffAlerts.alreadyNearText])
+        #expect(store.proximityAlerts.isEmpty)
+    }
+
+    @Test func `Staying outside the radius during the lookup sets the alert`() async throws {
+        let provider = makeProvider(manager: makeManager()) { [unowned self] _ in
+            self.moveRider(to: Self.transfer, metresNorth: -460)
+            return Self.stops
+        }
+        moveRider(to: Self.transfer, metresNorth: -500)
+
+        await provider.toggle(for: Self.firstLeg)?.value
+
+        #expect(storedStopIDs == ["1_200"])
+        #expect(!notices.contains(TripGetOffAlerts.alreadyNearText))
+    }
+
+    /// A device that monitors at most 150 m watches a 150 m region for this
+    /// 450 m leg. 300 m away is outside it, so the alert can still fire.
+    @Test func `Both checks use the radius the device will monitor`() async throws {
+        locationManager.maximumRegionMonitoringDistance = 150
+        let provider = makeProvider(manager: makeManager())
+        moveRider(to: Self.transfer, metresNorth: -300)
+
+        #expect(provider.getOffAlertState(for: Self.firstLeg) == .off)
+        await provider.toggle(for: Self.firstLeg)?.value
+
+        #expect(storedStopIDs == ["1_200"])
+    }
+
+    /// The region is centred on the matched OneBusAway stop, here 90 m north of
+    /// the planner's. The rider is 520 m from the planner's stop, outside its
+    /// 450 m, but 430 m from the matched one.
+    @Test func `The last check measures to the stop the alert is centred on`() async throws {
+        let matched = F.coordinate(Self.transfer, metresNorth: 90)
+        let provider = makeProvider(manager: makeManager()) { _ in
+            [F.stop("1_200", at: matched, name: "Transfer")]
+        }
+        moveRider(to: Self.transfer, metresNorth: 520)
+
+        await provider.toggle(for: Self.firstLeg)?.value
+
+        #expect(notices == [TripGetOffAlerts.alreadyNearText])
+        #expect(store.proximityAlerts.isEmpty)
+    }
+
     // MARK: - Failures
 
     @Test func `A failed lookup says so and sets nothing`() async throws {

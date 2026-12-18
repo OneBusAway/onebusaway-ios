@@ -95,6 +95,17 @@ extension LocationService {
         Set(monitoredProximityRegions.compactMap { Self.proximityAlertID(forRegionIdentifier: $0.identifier) })
     }
 
+    /// The radius an alert asking for `requested` is monitored at: the device's
+    /// maximum, when that is smaller.
+    ///
+    /// Public so a screen can tell whether the rider is already inside the region
+    /// before it is registered. iOS sends no entry for a region the device starts
+    /// inside, so such an alert never fires.
+    public func monitoredProximityRadius(for requested: CLLocationDistance) -> CLLocationDistance {
+        let deviceMaximum = regionMonitor.maximumRegionMonitoringDistance
+        return deviceMaximum > 0 ? min(requested, deviceMaximum) : requested
+    }
+
     /// Starts monitoring a geofence region for the given proximity alert.
     ///
     /// The result is deliberately *not* `@discardableResult`. Region monitoring
@@ -132,8 +143,7 @@ extension LocationService {
         // `isMonitoringAvailable(for:)` check and a result case to carry it.
         // Both points flagged in review of #1292.
         let requestedRadius = alert.radiusMeters
-        let deviceMaximum = regionMonitor.maximumRegionMonitoringDistance
-        let radius = deviceMaximum > 0 ? min(requestedRadius, deviceMaximum) : requestedRadius
+        let radius = monitoredProximityRadius(for: requestedRadius)
 
         let region = CLCircularRegion(center: alert.coordinate, radius: radius, identifier: identifier)
         region.notifyOnEntry = true
@@ -141,7 +151,7 @@ extension LocationService {
         regionMonitor.startMonitoring(for: region)
 
         guard radius == requestedRadius else {
-            Logger.warn("Proximity alert \(alert.id) radius \(requestedRadius)m exceeds the device maximum \(deviceMaximum)m; monitoring at \(radius)m.")
+            Logger.warn("Proximity alert \(alert.id) radius \(requestedRadius)m exceeds the device maximum \(regionMonitor.maximumRegionMonitoringDistance)m; monitoring at \(radius)m.")
             return .startedWithClampedRadius(requested: requestedRadius, monitored: radius)
         }
 

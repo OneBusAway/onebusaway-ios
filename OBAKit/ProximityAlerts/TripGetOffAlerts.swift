@@ -56,6 +56,7 @@ final class TripGetOffAlerts: NSObject, GetOffAlertProvider {
 
     @ObservationIgnored private let proximityAlertManager: ProximityAlertManager
     @ObservationIgnored private let flow: ProximityAlertFlow
+    @ObservationIgnored private let locationService: LocationService
     @ObservationIgnored private let findStops: StopLookup
     @ObservationIgnored private let showNotice: (String) -> Void
 
@@ -92,6 +93,7 @@ final class TripGetOffAlerts: NSObject, GetOffAlertProvider {
     ) {
         self.proximityAlertManager = proximityAlertManager
         self.flow = flow
+        self.locationService = locationService
         self.findStops = findStops
         self.showNotice = showNotice
         self.storedAlerts = proximityAlertManager.proximityAlerts
@@ -240,7 +242,8 @@ final class TripGetOffAlerts: NSObject, GetOffAlertProvider {
             existingAlert: { nil },
             showMessage: { [weak self] message in self?.showNotice(message) },
             refresh: { [weak self] in self?.refreshStoredAlerts() },
-            armed: { [weak self] alert in self?.noteArmed(alert) }
+            armed: { [weak self] alert in self?.noteArmed(alert) },
+            shouldArm: { [weak self] stop in self?.canStillArm(at: stop, for: leg) ?? false }
         )
         guard let flowTap = flow.toggle(for: stop, radiusMeters: GetOffAlertRadius.meters(for: leg), screen: screen) else {
             return
@@ -275,10 +278,28 @@ final class TripGetOffAlerts: NSObject, GetOffAlertProvider {
         return PlannedStopMatcher.alert(for: place, in: active)
     }
 
+    /// The radius the device will really monitor for `leg`'s alert, which can be
+    /// smaller than the one asked for.
+    private func monitoredRadius(for leg: Leg) -> CLLocationDistance {
+        locationService.monitoredProximityRadius(for: GetOffAlertRadius.meters(for: leg))
+    }
+
     private func isRiderNear(_ leg: Leg) -> Bool {
         guard let riderLocation else { return false }
         let stop = CLLocation(latitude: leg.to.lat, longitude: leg.to.lon)
-        return riderLocation.distance(from: stop) <= GetOffAlertRadius.meters(for: leg)
+        return riderLocation.distance(from: stop) <= monitoredRadius(for: leg)
+    }
+
+    /// Asked by the flow just before it arms. The rider may have come inside the
+    /// radius during the stop lookup or a prompt, and the tap-time check can't
+    /// see that. Measured to `stop`, where the region is centred.
+    private func canStillArm(at stop: Stop, for leg: Leg) -> Bool {
+        guard let riderLocation, riderLocation.distance(from: stop.location) <= monitoredRadius(for: leg) else {
+            return true
+        }
+        Logger.info("Not setting a get-off alert on stop \(stop.id): the rider came inside its radius while it was being set.")
+        showNotice(Self.alreadyNearText)
+        return false
     }
 
     private func refreshStoredAlerts() {

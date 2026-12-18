@@ -43,6 +43,11 @@ final class ProximityAlertFlow: NSObject {
 
         /// The alert this tap armed, once it is stored and monitored.
         let armed: (ProximityAlert) -> Void
+
+        /// Asked just before arming, after every prompt this tap raised. False
+        /// arms nothing, and the screen has told the rider why. The Stop page
+        /// always arms.
+        var shouldArm: (Stop) -> Bool = { _ in true }
     }
 
     /// How long to wait for an answer before assuming no prompt was raised.
@@ -167,6 +172,10 @@ final class ProximityAlertFlow: NSObject {
     private func arm(for stop: Stop, radiusMeters: CLLocationDistance, screen: Screen, canResolveAgain: Bool) async {
         guard !Task.isCancelled else {
             Logger.info("Not arming a proximity alert on stop \(stop.id): the tap was cancelled.")
+            return
+        }
+        guard screen.shouldArm(stop) else {
+            Logger.info("Not arming a proximity alert on stop \(stop.id): the screen declined it.")
             return
         }
 
