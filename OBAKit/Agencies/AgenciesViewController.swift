@@ -35,12 +35,8 @@ class AgenciesViewController: TaskController<[AgencyWithCoverage]>, OBAListViewD
     }
 
     override func loadData() async throws -> [AgencyWithCoverage] {
-        ProgressHUD.show()
-        defer {
-            Task { @MainActor in
-                ProgressHUD.dismiss()
-            }
-        }
+        let loadingToken = LoadingOverlayPresenter.show()
+        defer { LoadingOverlayPresenter.dismiss(token: loadingToken) }
 
         return try await viewModel.loadData()
     }

@@ -15,6 +15,7 @@ import OBAKitCore
 struct SearchSheetView: View {
     @StateObject private var viewModel: SearchSheetViewModel
     @State private var isSearchPresented = false
+    @State private var loadingToken: LoadingOverlayPresenter.Token?
 
     let placeholder: String
 
@@ -106,22 +107,28 @@ struct SearchSheetView: View {
             // rebuild, so `onChange` won't fire and the HUD has to be restored here or
             // an in-flight search runs with nothing on screen.
             if viewModel.isSearching {
-                ProgressHUD.show()
+                loadingToken = LoadingOverlayPresenter.show()
             }
         }
-        // The app-wide HUD rather than a spinner of our own: it centres itself over
+        // The app-wide overlay rather than a spinner of our own: it centres itself over
         // everything, which is what the rest of the app does for an in-flight
         // request, and it's already what `SearchManager` shows on the UIKit path.
         .onChange(of: viewModel.isSearching) { _, isSearching in
             if isSearching {
-                ProgressHUD.show()
+                loadingToken = LoadingOverlayPresenter.show()
             } else {
-                ProgressHUD.dismiss()
+                LoadingOverlayPresenter.dismiss(token: loadingToken)
+                loadingToken = nil
             }
         }
-        // The HUD lives in its own window, so leaving search mid-request would
+        // The overlay lives in its own window, so leaving search mid-request would
         // otherwise strand it on screen with nothing left to dismiss it.
-        .onDisappear { ProgressHUD.dismiss() }
+        .onDisappear {
+            if let loadingToken {
+                LoadingOverlayPresenter.dismiss(token: loadingToken)
+                self.loadingToken = nil
+            }
+        }
         // Outcomes go to an alert rather than a banner above the list: the banner
         // pushed the list down on every failed search, and it sat in the one place
         // the user is looking while typing.
