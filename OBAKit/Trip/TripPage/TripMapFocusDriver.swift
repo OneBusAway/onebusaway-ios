@@ -82,12 +82,16 @@ final class TripMapFocusDriver: ObservableObject {
             .store(in: &cancellables)
 
         vehicleEstimation.onEstimate = { [weak self] estimate in
-            guard let self else { return }
-            mapFocus.applyVehicleEstimate(estimate)
-            let isEstimated = estimate?.isEstimatedPosition ?? false
-            if isEstimated != isVehiclePositionEstimated {
-                isVehiclePositionEstimated = isEstimated
-            }
+            self?.applyVehicleEstimate(estimate)
+        }
+    }
+
+    /// Applies an updated vehicle position estimate to `mapFocus` and updates `isVehiclePositionEstimated`.
+    func applyVehicleEstimate(_ estimate: VehicleEstimate?) {
+        mapFocus.applyVehicleEstimate(estimate)
+        let isEstimated = estimate?.isEstimatedPosition ?? false
+        if isEstimated != isVehiclePositionEstimated {
+            isVehiclePositionEstimated = isEstimated
         }
     }
 

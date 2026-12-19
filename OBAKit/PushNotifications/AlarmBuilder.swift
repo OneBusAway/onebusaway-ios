@@ -135,7 +135,7 @@ class AlarmBuilder: NSObject {
 
         let arrivalDeparture = self.arrivalDeparture
 
-        ProgressHUD.show()
+        LoadingOverlayPresenter.show()
 
         defer {
             Task { @MainActor in
@@ -148,7 +148,7 @@ class AlarmBuilder: NSObject {
                 // The delegate is weak, so with nobody left to own it, fall back
                 // to dismissing here rather than stranding a spinner on screen.
                 if self.delegate == nil {
-                    ProgressHUD.dismiss()
+                    LoadingOverlayPresenter.dismiss()
                 }
                 self.bulletinManager.dismissBulletin(animated: true)
                 self.isCreatingAlarm = false

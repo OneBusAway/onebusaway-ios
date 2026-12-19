@@ -25,11 +25,23 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "Ouvrir le site web";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "Lignes";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "Agences";
 
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Alertes";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "Cette agence n’a aucune ligne";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "Rechercher une ligne";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "Impossible de charger les lignes";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d minutes";
@@ -465,12 +477,6 @@
 
 /* Loading state text */
 "loading" = "Chargement…";
-
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "Veuillez autoriser l'app à accéder à votre position pour faciliter la recherche de vos arrêts de transport.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "Bienvenue !";
 
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "Activer dans Réglages";

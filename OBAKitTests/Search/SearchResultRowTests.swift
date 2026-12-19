@@ -75,6 +75,26 @@ final class SearchResultRowTests: OBATestCase {
     }
 
     @Test @MainActor
+    func `A route result with no short name shows its long name`() throws {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let route = try Fixtures.dictionaryToModel(
+            type: Route.self,
+            dictionary: [
+                "agencyId": "95",
+                "id": "95_2116",
+                "shortName": "",
+                "longName": "Tahlequah - Point Defiance",
+                "type": 4
+            ]
+        )
+
+        let row = try #require(SearchResultRow.row(for: route, application: application, onSelect: { }))
+
+        #expect(row.title == "Tahlequah - Point Defiance")
+        #expect(row.subtitle == nil)
+    }
+
+    @Test @MainActor
     func `A map item result shows the place name`() throws {
         let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
         let placemark = MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3))

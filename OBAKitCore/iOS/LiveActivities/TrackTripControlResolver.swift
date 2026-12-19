@@ -82,19 +82,13 @@ public enum TrackTripControlResolver {
         return tripBookmarks.first(where: \.isFavorite) ?? tripBookmarks.first
     }
 
-    /// Builds `TripAttributes.StaticData` matching `BookmarkActions.liveActivityStaticData`
+    /// Builds `TripAttributes.StaticData` with the same keys as `BookmarkActions.liveActivityStaticData`
     /// so `tracksSameTrip(as:)` identifies activities started from any in-app entry point.
     public static func staticData(for bookmark: Bookmark, regionID: Int) -> TripAttributes.StaticData {
-        let routeShortName: String
-        if let shortName = bookmark.routeShortName?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !shortName.isEmpty {
-            routeShortName = shortName
-        } else {
-            routeShortName = bookmark.name
-        }
+        let keys = TripAttributes.StaticData.bookmarkKeys(for: bookmark)
         return TripAttributes.StaticData(
-            routeShortName: routeShortName,
-            routeHeadsign: bookmark.tripHeadsign ?? "",
+            routeShortName: keys.routeShortName,
+            routeHeadsign: keys.routeHeadsign,
             stopID: bookmark.stopID,
             regionID: regionID,
             tripID: ""

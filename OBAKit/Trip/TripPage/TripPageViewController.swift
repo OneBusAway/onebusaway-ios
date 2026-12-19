@@ -38,7 +38,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     private let originTitle: String?
 
     private let actionPresenter: TripPageActionPresenter
-    private let focusDriver: TripMapFocusDriver
+    let focusDriver: TripMapFocusDriver
     private var cancellables = Set<AnyCancellable>()
 
     /// Test seams for driving Live Activity authorization and failure paths without
@@ -149,7 +149,14 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
 
         focusDriver.$isVehiclePositionEstimated
             .dropFirst()
-            .sink { [weak self] _ in self?.render() }
+            .sink { [weak self] isEstimated in
+                guard let self else { return }
+                self.render(
+                    convertible: self.viewModel.tripConvertible,
+                    details: self.viewModel.tripDetails,
+                    isVehiclePositionEstimated: isEstimated
+                )
+            }
             .store(in: &cancellables)
 
         viewModel.$isLoading
@@ -313,12 +320,21 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     private var departure: ArrivalDeparture? { viewModel.tripConvertible.arrivalDeparture }
 
     private func render() {
-        render(convertible: viewModel.tripConvertible, details: viewModel.tripDetails)
+        render(
+            convertible: viewModel.tripConvertible,
+            details: viewModel.tripDetails,
+            isVehiclePositionEstimated: focusDriver.isVehiclePositionEstimated
+        )
     }
 
-    private func render(convertible: TripConvertible, details: TripDetails?) {
+    private func render(
+        convertible: TripConvertible,
+        details: TripDetails?,
+        isVehiclePositionEstimated: Bool? = nil
+    ) {
         let departure = convertible.arrivalDeparture
-        let existingAlarm = actionPresenter.refreshAlarmState(for: departure)
+        let existingAlarm = actionPresenter.refreshAlarmState(for: departure, notify: false)
+        let resolvedEstimated = isVehiclePositionEstimated ?? focusDriver.isVehiclePositionEstimated
         stackEntry.title = pageTitle(for: departure)
         stackEntry.navigationItem.rightBarButtonItem = showsSystemNavigationBar ? refreshBarButton : nil
         rootView = TripPageRootView(
@@ -339,7 +355,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
             hasAlarm: existingAlarm != nil,
             isTrackingLiveActivity: actionPresenter.isTrackingLiveActivity,
             isCollapsed: isAtTip,
-            isVehiclePositionEstimated: focusDriver.isVehiclePositionEstimated
+            isVehiclePositionEstimated: resolvedEstimated
         )
     }
 

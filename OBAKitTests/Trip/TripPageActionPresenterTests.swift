@@ -7,12 +7,13 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import CoreLocation
 import Foundation
 import MapKit
 import SwiftUI
 import Testing
 import UIKit
-import OBAKitCore
+@testable import OBAKitCore
 @testable import OBAKit
 
 /// Tests `TripPageActionPresenter` and `TripPageView` flows shared by
@@ -204,5 +205,69 @@ final class TripPageActionPresenterTests: OBATestCase {
         let render = try HostedRender(VStack { Spacer(); bar }, size: CGSize(width: 390, height: 500))
         #expect(render.width > 0)
         #expect(render.height > 0)
+    }
+
+    // MARK: - Classic Controller Vehicle Estimation & Presenter Alarm State
+
+    @Test
+    func `Classic TripPageViewController reflects new isVehiclePositionEstimated immediately without willSet lag`() throws {
+        let app = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        app.regionsService.currentRegion = Fixtures.pugetSoundRegion
+        let departure = try makeDeparture()
+        let controller = TripPageViewController(application: app, arrivalDeparture: departure)
+        controller.loadViewIfNeeded()
+
+        #expect(controller.rootView.isVehiclePositionEstimated == false)
+
+        let estimated = VehicleEstimate(
+            coordinate: CLLocationCoordinate2D(latitude: 47.65, longitude: -122.31),
+            distanceAlongShape: 100,
+            progress: 0.25,
+            bearingDegrees: 90,
+            fixTime: Date(),
+            fixAge: 5,
+            mode: .estimated,
+            shouldSnap: false
+        )
+        controller.focusDriver.applyVehicleEstimate(estimated)
+        #expect(controller.rootView.isVehiclePositionEstimated == true)
+
+        let raw = VehicleEstimate(
+            coordinate: CLLocationCoordinate2D(latitude: 47.65, longitude: -122.31),
+            distanceAlongShape: nil,
+            progress: nil,
+            bearingDegrees: nil,
+            fixTime: Date(),
+            fixAge: 0,
+            mode: .raw(.offShape),
+            shouldSnap: false
+        )
+        controller.focusDriver.applyVehicleEstimate(raw)
+        #expect(controller.rootView.isVehiclePositionEstimated == false)
+    }
+
+    @Test
+    func `refreshAlarmState skips onStateChanged when notify is false`() throws {
+        let app = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        app.regionsService.currentRegion = Fixtures.pugetSoundRegion
+        let departure = try makeDeparture()
+        let alarm = try Fixtures.loadAlarm()
+        alarm.deepLink = ArrivalDepartureDeepLink(arrivalDeparture: departure, regionID: Fixtures.pugetSoundRegion.regionIdentifier)
+        alarm.set(tripDate: Date(timeIntervalSinceNow: 900), alarmOffset: 5)
+        app.userDataStore.add(alarm: alarm)
+
+        let presenter = TripPageActionPresenter(application: app, presentingController: { nil })
+        var changeCount = 0
+        presenter.onStateChanged = { changeCount += 1 }
+
+        let silentAlarm = presenter.refreshAlarmState(for: departure, notify: false)
+        #expect(silentAlarm == alarm)
+        #expect(presenter.existingAlarm == alarm)
+        #expect(changeCount == 0)
+
+        let cleared = presenter.refreshAlarmState(for: nil, notify: true)
+        #expect(cleared == nil)
+        #expect(presenter.existingAlarm == nil)
+        #expect(changeCount == 1)
     }
 }

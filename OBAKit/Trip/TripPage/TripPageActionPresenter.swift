@@ -169,11 +169,13 @@ final class TripPageActionPresenter: NSObject,
 
     /// Refreshes `existingAlarm` from `application.userDataStore`, pruning expired alarms.
     @discardableResult
-    func refreshAlarmState(for departure: ArrivalDeparture?) -> Alarm? {
+    func refreshAlarmState(for departure: ArrivalDeparture?, notify: Bool = true) -> Alarm? {
         let alarm = lookUpAlarm(for: departure)
         if existingAlarm != alarm {
             existingAlarm = alarm
-            onStateChanged?()
+            if notify {
+                onStateChanged?()
+            }
         }
         return alarm
     }
@@ -382,7 +384,7 @@ final class TripPageActionPresenter: NSObject,
     }
 
     private static func showGhostBusReportSent() {
-        ProgressHUD.showSuccessAndDismiss(message: OBALoc(
+        LoadingOverlayPresenter.showSuccessAndDismiss(message: OBALoc(
             "trip_page.ghost_bus_report_sent",
             value: "Thanks! Your report was sent.",
             comment: "Confirmation shown after a ghost bus report (a scheduled bus that never came) is submitted."
@@ -485,7 +487,7 @@ final class TripPageActionPresenter: NSObject,
     // MARK: - AlarmBuilderDelegate
 
     func alarmBuilderStartedRequest(_ alarmBuilder: AlarmBuilder) {
-        ProgressHUD.show()
+        LoadingOverlayPresenter.show()
     }
 
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, alarmCreated alarm: Alarm) {
@@ -502,11 +504,11 @@ final class TripPageActionPresenter: NSObject,
         }
 
         let message = OBALoc("stop_controller.alarm_created_message", value: "Alarm created", comment: "A message that appears when a user's alarm is created.")
-        ProgressHUD.showSuccessAndDismiss(message: message)
+        LoadingOverlayPresenter.showSuccessAndDismiss(message: message)
     }
 
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, error: Error) {
-        ProgressHUD.dismiss()
+        LoadingOverlayPresenter.dismiss()
         Task { @MainActor [weak self] in
             await alarmBuilder.waitForBulletinDismissal()
             guard let self, let host = presentationHost(for: "alarm error") else { return }

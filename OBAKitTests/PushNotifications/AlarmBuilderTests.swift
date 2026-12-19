@@ -39,12 +39,12 @@ final class AlarmBuilderTests: OBATestCase {
 
         func alarmBuilder(_ alarmBuilder: AlarmBuilder, alarmCreated alarm: Alarm) {
             created.append(alarm)
-            ProgressHUD.dismiss()
+            LoadingOverlayPresenter.dismiss()
         }
 
         func alarmBuilder(_ alarmBuilder: AlarmBuilder, error: Error) {
             errors.append(error)
-            ProgressHUD.dismiss()
+            LoadingOverlayPresenter.dismiss()
         }
     }
 

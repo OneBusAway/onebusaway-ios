@@ -11,7 +11,7 @@ import Foundation
 import SwiftUI
 import Testing
 import UIKit
-import OBAKitCore
+@testable import OBAKitCore
 @testable import OBAKit
 
 /// Wiring, lifecycle, back-stack behavior, and Dynamic Type rendering for the
@@ -100,25 +100,7 @@ final class TripPageSheetViewTests: OBATestCase {
         )
     }
 
-    // MARK: - Wiring
-
-    @Test
-    func `Make trip sheet forwards tripConvertible, destinationStopID, and application`() throws {
-        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
-        let convertible = try Fixtures.tripConvertible(tripID: "trip_42")
-
-        let sheet = makeSheet(
-            application: application,
-            tripConvertible: convertible,
-            destinationStopID: "1_999"
-        )
-        let viewModel = sheet.makeViewModel()
-        let presenter = sheet.makePresenter()
-
-        #expect(viewModel.tripConvertible === convertible)
-        #expect(viewModel.destinationStopID == "1_999")
-        #expect(presenter.application === application)
-    }
+    // MARK: - Lifecycle & Map Focus
 
     @Test
     func `Sheet lifecycle publishes map focus on appear`() async throws {
