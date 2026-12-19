@@ -55,7 +55,7 @@ extension StopCacheRepository {
                 return rankedIDs.compactMap { byID[$0] }
             }
         } catch {
-            Logger.error("Failed to search cached stops matching '\(query)' in region \(regionId): \(error)")
+            Logger.error("Failed to search cached stops by name in region \(regionId): \(error)")
             return []
         }
     }
