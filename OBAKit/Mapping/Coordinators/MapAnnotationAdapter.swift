@@ -198,8 +198,9 @@ final class MapAnnotationAdapter {
 
             // Re-apply presentation after identity rebinding. MapKit recycles
             // views on unnecessary re-adds and shows its default icon until
-            // presentation is applied again; `prepareForReuse` only clears the
-            // label stack.
+            // presentation is applied again; `prepareForReuse` only resets the
+            // clustering identifier, alert flag, title, and accessibility
+            // state and hides the label stack.
             view.annotation = annotation
             view.delegate = stopAnnotationDelegate()
             view.applyPresentation()
