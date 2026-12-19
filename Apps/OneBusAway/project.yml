@@ -60,6 +60,12 @@ targets:
           - org.onebusaway.iphone.user_activity.trip
         BGTaskSchedulerPermittedIdentifiers:
           - org.onebusaway.iphone.background.stopSync
+        UIApplicationSceneManifest:
+          UISceneConfigurations:
+            CPTemplateApplicationSceneSessionRoleApplication:
+              - UISceneConfigurationName: CarPlay Configuration
+                UISceneClassName: CPTemplateApplicationScene
+                UISceneDelegateClassName: "$(PRODUCT_MODULE_NAME).CarPlaySceneDelegate"
         OBAKitConfig:
           AppDevelopersEmailAddress: iphone-app@onebusaway.org
           AppGroup: group.org.onebusaway.iphone
