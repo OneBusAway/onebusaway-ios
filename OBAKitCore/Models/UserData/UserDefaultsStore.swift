@@ -45,6 +45,7 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
         static let stopUIReducedColors = UserDefaultsStore.stopUIReducedColorsKey
         static let stopTripCompactMode = UserDefaultsStore.stopTripCompactModeKey
         static let highlightTransferTrip = UserDefaultsStore.highlightTransferTripKey
+        static let tripDelayThresholds = "UserDataStore.tripDelayThresholds"
         static let showRegionTimeZone = UserDefaultsStore.showRegionTimeZoneKey
     }
 

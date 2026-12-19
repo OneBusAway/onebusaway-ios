@@ -162,6 +162,15 @@ struct TripPageView: View {
                 VStack(alignment: .leading, spacing: StopTripSpacing.tripPage(compactMode)) {
                     card
 
+                    if let delay = viewModel.mapDelay(status: convertible.tripStatus, refreshed: viewModel.tripDetails?.status) {
+                        Text(verbatim: "\(Strings.followedTrip) · \(delay.label)")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color(uiColor: delay.color).opacity(0.2), in: Capsule())
+                    }
+
                     // The trip's own alerts, as the classic trip panel lists them
                     // above its stops. The stop page's card, so the two read alike.
                     if let alerts = viewModel.tripDetails?.serviceAlerts, !alerts.isEmpty {

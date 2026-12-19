@@ -40,6 +40,12 @@ open class CoreApplication: NSObject,
         return userDefaultsStore
     }
 
+    /// Swift-only preference backed by the same store as the Objective-C user data API.
+    public var tripDelayThresholds: TripDelayThresholds {
+        get { userDefaultsStore.tripDelayThresholds }
+        set { userDefaultsStore.tripDelayThresholds = newValue }
+    }
+
     /// The data store for `StopPreference` data.
     public var stopPreferencesDataStore: StopPreferencesStore {
         return userDefaultsStore

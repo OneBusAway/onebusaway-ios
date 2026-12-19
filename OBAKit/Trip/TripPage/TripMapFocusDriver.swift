@@ -159,6 +159,7 @@ final class TripMapFocusDriver: ObservableObject {
                 },
                 stops: stops,
                 vehicle: status,
+                delay: boundViewModel?.mapDelay(status: status, refreshed: details?.status),
                 showsReportedPositions: FeatureFlags.showsRawVehicleFix(userDefaults: userDefaults)
             )
         )
