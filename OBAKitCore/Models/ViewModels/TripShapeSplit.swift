@@ -1,6 +1,6 @@
 //
 //  TripShapeSplit.swift
-//  OBAKit
+//  OBAKitCore
 //
 //  Copyright © Open Transit Software Foundation
 //  This source code is licensed under the Apache 2.0 license found in the
@@ -21,15 +21,20 @@ import MapKit
 /// the split point on the line the rider is looking at, which is what matters
 /// here; using the raw meters would drift the vehicle off the drawn shape
 /// wherever the two measures disagree.
-nonisolated enum TripShapeSplit {
+public nonisolated enum TripShapeSplit {
 
-    struct Result {
+    public struct Result: Sendable {
         /// Behind the vehicle. Empty when the trip hasn't started.
-        var spent: [CLLocationCoordinate2D]
+        public var spent: [CLLocationCoordinate2D]
         /// Ahead of the vehicle. Empty when the trip is over.
-        var ahead: [CLLocationCoordinate2D]
+        public var ahead: [CLLocationCoordinate2D]
 
-        static let empty = Result(spent: [], ahead: [])
+        public init(spent: [CLLocationCoordinate2D], ahead: [CLLocationCoordinate2D]) {
+            self.spent = spent
+            self.ahead = ahead
+        }
+
+        public static let empty = Result(spent: [], ahead: [])
     }
 
     /// How far along the trip the vehicle is, as a fraction of the whole.
@@ -37,7 +42,7 @@ nonisolated enum TripShapeSplit {
     /// - Returns: `nil` when the trip reports no total distance — a schedule-only
     ///   trip, or a feed that omits the field. There is no progress to draw, which
     ///   is different from progress of zero.
-    static func fraction(distanceAlongTrip: Double, totalDistanceAlongTrip: Double) -> Double? {
+    public static func fraction(distanceAlongTrip: Double, totalDistanceAlongTrip: Double) -> Double? {
         guard totalDistanceAlongTrip > 0 else { return nil }
         return min(max(distanceAlongTrip / totalDistanceAlongTrip, 0), 1)
     }
@@ -45,13 +50,13 @@ nonisolated enum TripShapeSplit {
     /// Where `split` would cut, as MapKit's unit distance along a polyline of
     /// `coordinates`: what `MKPolylineRenderer.strokeStart` takes. That runs by
     /// map points, which stretch with latitude, so it is not `fraction` itself.
-    static func unitDistance(coordinates: [CLLocationCoordinate2D], atFraction fraction: Double) -> CGFloat {
+    public static func unitDistance(coordinates: [CLLocationCoordinate2D], atFraction fraction: Double) -> CGFloat {
         let total = mapLength(coordinates)
         guard total > 0 else { return 0 }
         return CGFloat(min(mapLength(split(coordinates: coordinates, atFraction: fraction).spent) / total, 1))
     }
 
-    static func split(coordinates: [CLLocationCoordinate2D], atFraction fraction: Double) -> Result {
+    public static func split(coordinates: [CLLocationCoordinate2D], atFraction fraction: Double) -> Result {
         // One point is not a line; there is nothing to draw on either side of a cut.
         guard coordinates.count >= 2 else { return .empty }
 
