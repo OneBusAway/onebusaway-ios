@@ -22,6 +22,7 @@ final class VehicleEstimationDriverTests {
     /// The device clock, which the tests move by hand alongside `clock`.
     private final class DeviceClock {
         var now = EstimationFixtures.t0
+        var monotonic: TimeInterval = 100
     }
 
     private let clock = TestClock()
@@ -36,6 +37,7 @@ final class VehicleEstimationDriverTests {
             reduceMotion: { [unowned self] in reduceMotion },
             clock: clock,
             now: { [unowned self] in device.now },
+            monotonicNow: { [unowned self] in device.monotonic },
             notificationCenter: notificationCenter
         )
         driver.onEstimate = { [unowned self] in published.append($0) }
@@ -63,6 +65,7 @@ final class VehicleEstimationDriverTests {
     private func advance(_ seconds: Int) async {
         let before = published.count
         device.now += TimeInterval(seconds)
+        device.monotonic += TimeInterval(seconds)
         clock.advance(by: .seconds(seconds))
         await poll(until: { self.published.count > before }, "a tick should publish")
     }
@@ -160,7 +163,9 @@ final class VehicleEstimationDriverTests {
     private func advanceFrame() async {
         await poll(until: { self.clock.sleeperCount == 1 })
         let before = published.count
-        device.now += TimeInterval(VehicleEstimationDriver.rewindFrameInterval.timeInterval)
+        let interval = TimeInterval(VehicleEstimationDriver.rewindFrameInterval.timeInterval)
+        device.now += interval
+        device.monotonic += interval
         clock.advance(by: VehicleEstimationDriver.rewindFrameInterval)
         await poll(until: { self.published.count > before }, "a frame should publish")
     }
@@ -227,6 +232,92 @@ final class VehicleEstimationDriverTests {
         let sample = ServerClockSample(serverTime: F.t0 + 10, receivedAt: F.t0 + 40)
         driver.update(input(), serverClocks: [sample])
         expectClose(published.last??.fixAge, 10, within: 0.001)
+    }
+
+    @Test func `A poll with no clock sample does not stall the first monotonic sample`() {
+        device.now = F.t0 + 30
+        device.monotonic = 100
+        driver.update(input(), serverClocks: [])
+        expectClose(published.last??.fixAge, 30, within: 0.001)
+
+        let sample = ServerClockSample(
+            serverTime: F.t0,
+            receivedAt: F.t0 + 30,
+            monotonicTimestamp: 100,
+            latency: 0.1
+        )
+        driver.update(input(), serverClocks: [sample])
+        expectClose(published.last??.fixAge, 0, within: 0.001)
+    }
+
+    @Test func `A confirmed backward step is adopted on the next driver update`() {
+        device.now = F.t0
+        device.monotonic = 100
+        let first = ServerClockSample(
+            serverTime: F.t0,
+            receivedAt: F.t0,
+            monotonicTimestamp: 100,
+            latency: 0.1
+        )
+        driver.update(input(), serverClocks: [first])
+        expectClose(published.last??.fixAge, 0, within: 0.001)
+
+        // The tracker withheld the first backward-step response and confirmed the
+        // next one with its predecessor attached.
+        device.now = F.t0 + 30
+        device.monotonic = 130
+        let predecessor = ServerClockSample(
+            serverTime: F.t0 + 12,
+            receivedAt: F.t0 + 20,
+            monotonicTimestamp: 120,
+            latency: 0.1
+        )
+        let confirmed = ServerClockSample(
+            serverTime: F.t0 + 22,
+            receivedAt: F.t0 + 30,
+            monotonicTimestamp: 130,
+            latency: 0.1
+        ).withConfirmedBackwardPredecessor(predecessor)
+
+        driver.update(input(), serverClocks: [confirmed])
+        expectClose(published.last??.fixAge, 22, within: 0.001)
+    }
+
+    @Test func `Monotonic samples keep server time steady across a device wall-clock step`() {
+        device.now = F.t0
+        device.monotonic = 100
+        let sample = ServerClockSample(
+            serverTime: F.t0,
+            receivedAt: F.t0,
+            monotonicTimestamp: 100,
+            latency: 0.1
+        )
+        driver.update(input(), serverClocks: [sample])
+        expectClose(published.last??.fixAge, 0, within: 0.001)
+
+        // The device wall clock jumps back 60 s while 10 s of monotonic time pass.
+        device.now = F.t0 - 50
+        device.monotonic = 110
+        driver.update(input(), serverClocks: [])
+        expectClose(published.last??.fixAge, 10, within: 0.001)
+    }
+
+    @Test func `Server clock samples sort wall-only and monotonic readings on one time base`() {
+        let earlierWallOnly = ServerClockSample(serverTime: F.t0 - 4, receivedAt: F.t0 - 4)
+        let monotonicSample = ServerClockSample(
+            serverTime: F.t0,
+            receivedAt: F.t0,
+            monotonicTimestamp: 100,
+            latency: 0.1
+        )
+        let laterWallOnly = ServerClockSample(serverTime: F.t0 + 2, receivedAt: F.t0 + 2)
+
+        let ordered = VehicleEstimationDriver.orderedServerClocks(
+            [laterWallOnly, monotonicSample, earlierWallOnly],
+            deviceNow: F.t0,
+            monotonicNow: 100
+        )
+        #expect(ordered == [earlierWallOnly, monotonicSample, laterWallOnly])
     }
 
     // MARK: - Several vehicles

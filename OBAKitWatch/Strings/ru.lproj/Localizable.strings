@@ -102,3 +102,42 @@
 
 /* Toggle to reveal experimental transit regions in the watch region picker */
 "region.picker.show_experimental" = "Показать тестовые";
+
+/* Search tab bar item title */
+"search.tab" = "Поиск";
+
+/* Watch search screen title */
+"search.title" = "Поиск";
+
+/* Search field placeholder for stop number or route name on Apple Watch */
+"search.prompt" = "№ остановки или маршрут";
+
+/* Progress text while searching stops and routes on Apple Watch */
+"search.searching" = "Поиск…";
+
+/* Hint shown on the watch search screen before any query is entered */
+"search.idle_hint" = "Ищите по номеру остановки или названию маршрута.";
+
+/* Empty state when a watch search returns no stops or routes. %@ is the search query. */
+"search.empty_fmt" = "Не найдено остановок и маршрутов по запросу «%@».";
+
+/* Section header for an exact stop-number search match on Apple Watch */
+"search.exact_stop_section" = "Точное совпадение остановки";
+
+/* Section header for matching bus/rail stops in watch search */
+"search.stops_section" = "Остановки";
+
+/* Section header for matching transit routes in watch search */
+"search.routes_section" = "Маршруты";
+
+/* Subtitle displaying a transit stop's rider-facing stop code. %@ is the stop code. */
+"search.stop_code_fmt" = "Остановка #%@";
+
+/* Button to clear the watch search query */
+"search.clear" = "Очистить";
+
+/* Progress text while loading stops for a selected route on Apple Watch */
+"search.route_stops.loading" = "Загрузка остановок маршрута…";
+
+/* Empty state when a route has no listed stops on Apple Watch */
+"search.route_stops.empty" = "Для этого маршрута не найдено остановок.";
