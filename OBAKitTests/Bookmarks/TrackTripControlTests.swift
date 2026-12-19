@@ -196,6 +196,57 @@ final class TrackTripControlTests: OBATestCase {
         #expect(noopStop == .alreadyStopped)
     }
 
+    /// A bookmark whose stored route short name is blank or padded must key its
+    /// Live Activity the same way in the app and in the control, or the toggle
+    /// shows Off while the trip is tracked and can't stop it.
+    @Test(arguments: ["", "   ", "  44  "])
+    func `Control matches an in-app activity when the route short name is blank or padded`(storedRouteShortName: String) throws {
+        let source = try makeTripBookmark(name: "44 Ballard", routeShortName: "44", tripHeadsign: "Ballard")
+        var json = try #require(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(source)) as? [String: Any]
+        )
+        json["routeShortName"] = storedRouteShortName
+        let bookmark = try JSONDecoder().decode(Bookmark.self, from: JSONSerialization.data(withJSONObject: json))
+        try #require(bookmark.routeShortName == storedRouteShortName)
+
+        let inAppStaticData = BookmarkActions.liveActivityStaticData(
+            for: bookmark,
+            regionID: regionID,
+            arrivalDepartures: []
+        )
+        // Raw, so it still matches the stop's arrivals and stop-page activities.
+        #expect(inAppStaticData.routeShortName == storedRouteShortName)
+
+        // A stop-page start stores the departure's raw route short name.
+        let stopPageStaticData = TripAttributes.StaticData(
+            routeShortName: storedRouteShortName,
+            routeHeadsign: "Ballard",
+            stopID: bookmark.stopID,
+            tripID: "1_trip_pinned"
+        )
+        #expect(stopPageStaticData.tracksSameTrip(as: inAppStaticData))
+
+        let activity = TrackTripControlResolver.RunningActivity(id: "act-in-app", staticData: inAppStaticData)
+        let state = TrackTripControlResolver.resolve(
+            bookmarks: [bookmark],
+            regionIdentifier: regionID,
+            runningActivities: [activity],
+            emptyTitle: WidgetStrings.controlTrackTripEmptyTitle,
+            trackingSubtitle: WidgetStrings.controlTrackTripTrackingValue,
+            idleSubtitle: WidgetStrings.controlTrackTripIdleValue
+        )
+        #expect(state.isTracking)
+        #expect(state.activeActivityID == "act-in-app")
+
+        let stop = try TrackTripControlResolver.toggleAction(
+            targetValue: false,
+            bookmarks: [bookmark],
+            regionIdentifier: regionID,
+            runningActivities: [activity]
+        )
+        #expect(stop == .stopTracking(activityID: "act-in-app"))
+    }
+
     // MARK: - TrackBookmarkIntent & Control Reload Synchronization
 
     @Test func `TrackBookmarkIntent throws error dialog when bookmark is missing`() async {

@@ -25,11 +25,23 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "웹 사이트 열기";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "노선";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "운영 기관";
 
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "알림";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "이 운영 기관에는 노선이 없습니다";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "노선 검색";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "노선을 불러올 수 없습니다";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d분";
@@ -465,12 +477,6 @@
 
 /* Loading state text */
 "loading" = "불러오는 중…";
-
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "대중교통 정류장을 더 쉽게 찾을 수 있도록 앱이 사용자의 위치에 접근하도록 허용해 주세요.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "환영합니다!";
 
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "설정에서 켜기";
@@ -1176,23 +1182,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "노선";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "영향을 받는 운영 기관";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "영향을 받는 노선";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "영향을 받는 정류장";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "영향을 받는 운행";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "적용 기간";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "더 알아보기: %@";
 
 /* 설정 > 손쉬운 사용 > 새 정류장 및 여행 화면 간격을 좁힙니다 */
 "settings_controller.accessibility_section.compact_stop_trip" = "정류장·여행 화면 압축";

@@ -100,8 +100,8 @@ enum SearchResultRow {
         case let route as Route:
             return SearchListRow(
                 kind: .searchResult(id: route.id),
-                title: route.shortName,
-                subtitle: route.longName ?? route.agency?.name,
+                title: route.displayName,
+                subtitle: route.distinctLongName ?? route.agency?.name,
                 icon: .uiImage(Icons.route),
                 accessory: .disclosureIndicator,
                 action: onSelect

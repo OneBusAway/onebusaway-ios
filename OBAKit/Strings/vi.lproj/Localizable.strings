@@ -25,11 +25,23 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "Mở trang web";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "Tuyến";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "Đơn vị vận tải";
 
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Cảnh báo";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "Đơn vị vận tải này không có tuyến nào";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "Tìm tuyến";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "Không thể tải các tuyến";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d phút";
@@ -465,12 +477,6 @@
 
 /* Loading state text */
 "loading" = "Đang tải…";
-
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "Vui lòng cho phép ứng dụng truy cập vị trí của bạn để việc tìm các điểm dừng phương tiện công cộng dễ dàng hơn.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "Chào mừng!";
 
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "Bật trong Cài đặt";
@@ -1176,23 +1182,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "Tuyến";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "Đơn vị vận tải bị ảnh hưởng";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "Tuyến bị ảnh hưởng";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "Điểm dừng bị ảnh hưởng";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "Chuyến đi bị ảnh hưởng";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "Đang có hiệu lực";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "Tìm hiểu thêm: %@";
 
 /* Cài đặt > Trợ năng > Thu hẹp khoảng cách trên màn hình điểm dừng và chuyến mới */
 "settings_controller.accessibility_section.compact_stop_trip" = "Trang dừng và chuyến gọn";

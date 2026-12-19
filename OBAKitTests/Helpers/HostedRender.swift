@@ -12,7 +12,7 @@ import Testing
 import UIKit
 
 /// Renders a SwiftUI view through a real `UIHostingController` in a scene-attached
-/// window, in the requested interface style (`.light` by default), and returns its pixels.
+/// window (defaulting to light mode) and returns its pixels.
 ///
 /// `ImageRenderer` is not a substitute: it draws `List` and other UIKit-backed
 /// containers as a placeholder, and some bugs only appear inside a `List` row.
@@ -23,18 +23,10 @@ struct HostedRender {
     /// RGBA8, row-major from the top-left.
     private let bytes: [UInt8]
 
-    init<V: View>(
-        _ view: V,
-        size: CGSize,
-        userInterfaceStyle: UIUserInterfaceStyle = .light,
-        accessibilityContrast: UIAccessibilityContrast = .unspecified
-    ) throws {
+    init<V: View>(_ view: V, size: CGSize, userInterfaceStyle: UIUserInterfaceStyle = .light) throws {
         let host = UIHostingController(rootView: view)
         let window = UIWindow(windowScene: try testWindowScene())
         window.overrideUserInterfaceStyle = userInterfaceStyle
-        if accessibilityContrast != .unspecified {
-            window.traitOverrides.accessibilityContrast = accessibilityContrast
-        }
         window.frame = CGRect(origin: .zero, size: size)
         window.rootViewController = host
         window.isHidden = false

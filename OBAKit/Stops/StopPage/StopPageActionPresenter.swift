@@ -802,12 +802,12 @@ extension StopPageActionPresenter: AlarmBuilderDelegate {
         }
 
         let message = OBALoc("stop_controller.alarm_created_message", value: "Alarm created", comment: "A message that appears when a user's alarm is created.")
-        ProgressHUD.showSuccessAndDismiss(message: message)
+        LoadingOverlayPresenter.showSuccessAndDismiss(message: message)
         alarmFlow = nil
     }
 
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, error: Error) {
-        ProgressHUD.dismiss()
+        LoadingOverlayPresenter.dismiss()
 
         // Report only once the bulletin is gone.
         //
@@ -844,7 +844,7 @@ extension StopPageActionPresenter: BookmarkEditorDelegate {
             let msg = isNewBookmark
                 ? OBALoc("stops_controller.created_new_bookmark", value: "Added Bookmark", comment: "Message displayed when a new bookmark is created.")
                 : OBALoc("stops_controller.updated_bookmark", value: "Updated Bookmark", comment: "Message displayed an existing bookmark is updated.")
-            ProgressHUD.showSuccessAndDismiss(message: msg, dismissAfter: 1.0)
+            LoadingOverlayPresenter.showSuccessAndDismiss(message: msg, dismissAfter: 1.0)
             self?.notifyModalDismissed()
         }
     }

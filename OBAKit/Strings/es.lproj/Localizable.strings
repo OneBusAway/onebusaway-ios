@@ -25,11 +25,23 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "Abrir Sitio Web";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "Rutas";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "Agencias";
 
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Alertas";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "Esta agencia no tiene rutas";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "Buscar rutas";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "No se pudieron cargar las rutas";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d minutos";
@@ -465,12 +477,6 @@
 
 /* Loading state text */
 "loading" = "Cargando...";
-
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "Por favor permitir a la aplicación acceder a su ubicación para hacer más fácil encontrar su parada.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "¡Bien venido!";
 
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "Seleccionar en Opciones";
@@ -1176,23 +1182,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "Rutas";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "Agencias Afectadas";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "Rutas Afectadas";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "Paradas Afectadas";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "Viajes Afectados";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "En Effecto";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "Aprender más: %@";
 
 /* Ajustes > Accesibilidad > Reduce el espacio en las nuevas pantallas de parada y viaje */
 "settings_controller.accessibility_section.compact_stop_trip" = "Páginas de parada y viaje compactas";

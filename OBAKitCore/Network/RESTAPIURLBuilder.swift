@@ -306,6 +306,20 @@ extension RESTAPIURLBuilder {
         ))
     }
 
+    /// Creates a full URL for the `getRoutesForAgency` API call, including query params.
+    ///
+    /// - API Endpoint: `/api/where/routes-for-agency/{id}.json`
+    ///
+    /// - Parameters:
+    ///   - id: The agency ID.
+    /// - Returns: An URL suitable for making a request to retrieve information.
+    func getRoutesForAgency(id: String) -> URL {
+        generateURL(path: String(
+            format: "/api/where/routes-for-agency/%@.json",
+            NetworkHelpers.escapePathVariable(id)
+        ))
+    }
+
     /// Creates a full URL for the `getRoute` API call, including query params.
     ///
     /// - API Endpoint: `/api/where/routes-for-location.json`

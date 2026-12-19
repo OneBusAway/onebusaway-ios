@@ -25,11 +25,23 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "Buksan ang Website";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "Mga Ruta";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "Mga Ahensya";
 
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Mga Alerto";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "Walang ruta ang ahensyang ito";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "Maghanap ng ruta";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "Hindi ma-load ang mga ruta";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d minuto";
@@ -465,12 +477,6 @@
 
 /* Loading state text */
 "loading" = "Naglo-load…";
-
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "Pakipayagan ang app na ma-access ang iyong lokasyon para mas madaling mahanap ang mga hintuan ng transit.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "Maligayang Pagdating!";
 
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "I-on sa Mga Setting";
@@ -1176,23 +1182,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "Mga Ruta";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "Mga Apektadong Ahensya";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "Mga Apektadong Ruta";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "Mga Apektadong Hintuan";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "Mga Apektadong Biyahe";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "May Bisa";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "Alamin pa: %@";
 
 /* Settings > Accessibility > Masikip na spacing sa bagong stop at trip screens */
 "settings_controller.accessibility_section.compact_stop_trip" = "Siksik na stop at trip pages";
