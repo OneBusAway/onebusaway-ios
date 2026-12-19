@@ -817,3 +817,12 @@
 
 /* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
 "widget.control.track_trip.no_bookmarks_error" = "請先在 App 中新增行程書籤，再開始即時動態追蹤。";
+
+/* Display name for the watchOS Next Departure complication. */
+"watch_complication.display_name" = "下一班發車";
+
+/* Description for the watchOS Next Departure complication in the complication gallery. */
+"watch_complication.description" = "顯示你第一個最愛書籤的下一班發車時間。";
+
+/* Placeholder stop name shown in watchOS complication gallery previews. */
+"watch_complication.placeholder.stop_name" = "下一站";

@@ -817,3 +817,12 @@
 
 /* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
 "widget.control.track_trip.no_bookmarks_error" = "Добавьте закладку рейса в приложении, чтобы начать отслеживание.";
+
+/* Display name for the watchOS Next Departure complication. */
+"watch_complication.display_name" = "Следующее отправление";
+
+/* Description for the watchOS Next Departure complication in the complication gallery. */
+"watch_complication.description" = "Показывает следующее отправление для вашей первой избранной закладки.";
+
+/* Placeholder stop name shown in watchOS complication gallery previews. */
+"watch_complication.placeholder.stop_name" = "Следующая остановка";
