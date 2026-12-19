@@ -25,11 +25,23 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "打开网站";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "线路";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "交通局网站";
 
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "通知";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "该交通机构没有线路";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "搜索线路";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "无法加载线路";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d分钟";
@@ -978,6 +990,9 @@
 /* Title of the notification shown when the rider nears the stop they set a destination alert on. */
 "proximity_alert.notification.title" = "即将到达您的站点";
 
+/* Shown when the rider taps a recent alarm that belongs to a transit region other than the currently selected one. */
+"recent_stops.alarm_in_other_region" = "此闹钟位于与您当前使用的地区不同的地区，因此无法打开。";
+
 /* A button below the list of recent stops that deletes all of them, after asking. */
 "recent_stops.clear_all" = "清除最近浏览过的车站";
 
@@ -1845,7 +1860,7 @@
 "voiceover.bookmarkarrivaldata.value.followingtwodepartures_fmt" = "下两班离站车分别将在%1$d分钟和%2$d分钟后离开。";
 
 /* Voiceover text describing no departures in the near-future. */
-"voiceover.bookmarkarrivaldata.value.noupcomingdepartures_fmt" = "没有即将到达的车辆。";
+"voiceover.bookmarkarrivaldata.value.noupcomingdepartures_fmt" = "没有即将离站的班次";
 
 /* Spoken value for the map weather control. First %@ is the temperature, second is the weather condition. */
 "weather.button_accessibility_value_format" = "%1$@，%2$@";

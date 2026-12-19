@@ -67,6 +67,12 @@
 /* The saved departures have left; the time is from the saved timetable */
 "bookmarks.offline_timetable" = "离线，按时刻表";
 
+/* Banner title shown on watch bookmarks when showing stale cached arrivals offline */
+"bookmarks.offline_banner_title" = "连接不可用";
+
+/* Banner subtitle explaining that cached departures are shown while offline */
+"bookmarks.offline_banner_subtitle" = "正在显示已保存的班次。";
+
 /* Progress text while downloading available transit regions */
 "region.picker.loading" = "正在加载区域…";
 
@@ -96,3 +102,42 @@
 
 /* Toggle to reveal experimental transit regions in the watch region picker */
 "region.picker.show_experimental" = "显示实验性区域";
+
+/* Search tab bar item title */
+"search.tab" = "搜索";
+
+/* Watch search screen title */
+"search.title" = "搜索";
+
+/* Search field placeholder for stop number or route name on Apple Watch */
+"search.prompt" = "站点编号或线路";
+
+/* Progress text while searching stops and routes on Apple Watch */
+"search.searching" = "正在搜索…";
+
+/* Hint shown on the watch search screen before any query is entered */
+"search.idle_hint" = "按站点编号或线路名称搜索。";
+
+/* Empty state when a watch search returns no stops or routes. %@ is the search query. */
+"search.empty_fmt" = "未找到与“%@”相关的站点或线路。";
+
+/* Section header for an exact stop-number search match on Apple Watch */
+"search.exact_stop_section" = "精确匹配的站点";
+
+/* Section header for matching bus/rail stops in watch search */
+"search.stops_section" = "站点";
+
+/* Section header for matching transit routes in watch search */
+"search.routes_section" = "线路";
+
+/* Subtitle displaying a transit stop's rider-facing stop code. %@ is the stop code. */
+"search.stop_code_fmt" = "站点 #%@";
+
+/* Button to clear the watch search query */
+"search.clear" = "清除";
+
+/* Progress text while loading stops for a selected route on Apple Watch */
+"search.route_stops.loading" = "正在加载线路站点…";
+
+/* Empty state when a route has no listed stops on Apple Watch */
+"search.route_stops.empty" = "未找到该线路的站点。";

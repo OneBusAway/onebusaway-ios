@@ -152,10 +152,10 @@ extension Formatters {
         let following = timetable.dropFirst().prefix(2).map { max(0, $0.minutes) }
         if following.count == 2 {
             let format = OBALoc("voiceover.bookmarkarrivaldata.value.followingtwodepartures_fmt", value: "Following two departures in %d minutes and %d minutes.", comment: "Voiceover text describing the two additional departures in the near-future, regardless of realtime data availability.")
-            value += " " + String(format: format, following[0], following[1])
+            value += " " + String.localizedStringWithFormat(format, following[0], following[1])
         } else if let next = following.first {
             let format = OBALoc("voiceover.bookmarkarrivaldata.value.followingonedeparture_fmt", value: "Following departure in %d minutes.", comment: "Voiceover text describing the one additional departure in the near-future, regardless of realtime data availability.")
-            value += " " + String(format: format, next)
+            value += " " + String.localizedStringWithFormat(format, next)
         }
         return value
     }
@@ -204,12 +204,14 @@ extension Formatters {
                 case (false, true): formatString = OBALoc("voiceover.bookmarkarrivaldata.value.followingdeparturethenarrival_fmt", value: "Following departure in %d minutes and arrival in %d minutes.", comment: "Voiceover text describing a departure, then an arrival in the near-future, regardless of realtime data availability.")
                 }
 
-                textToAppend = String(format: formatString, secondArrDepTime, thirdArrDepTime)
+                // localizedStringWithFormat: plurals in Localizable.stringsdict, whose
+                // few/many forms `String(format:)` never reaches.
+                textToAppend = String.localizedStringWithFormat(formatString, secondArrDepTime, thirdArrDepTime)
             } else {
                 let formatString = secondArrDepIsArrival
                     ? OBALoc("voiceover.bookmarkarrivaldata.value.followingonearrival_fmt", value: "Following arrival in %d minutes.", comment: "Voiceover text describing the one additional arrival in the near-future, regardless of realtime data availability.")
                     : OBALoc("voiceover.bookmarkarrivaldata.value.followingonedeparture_fmt", value: "Following departure in %d minutes.", comment: "Voiceover text describing the one additional departure in the near-future, regardless of realtime data availability.")
-                textToAppend = String(format: formatString, secondArrDepTime)
+                textToAppend = String.localizedStringWithFormat(formatString, secondArrDepTime)
             }
 
             value += " " + textToAppend

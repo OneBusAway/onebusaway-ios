@@ -84,6 +84,40 @@ public enum WidgetStrings {
     public static var controlChooseBookmark: String {
         OBALoc("widget.control.choose_bookmark", value: "Choose Bookmark", comment: "Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted.")
     }
+
+    // MARK: - Primary Bookmark control
+
+    /// Primary label of the Primary Bookmark control when no bookmark exists in the active region.
+    public static var controlNextBusEmptyTitle: String {
+        OBALoc("widget.control.next_bus.empty_title", value: "Primary Bookmark", comment: "Title of the Primary Bookmark Control Center control when no bookmarks are saved.")
+    }
+
+    /// Secondary label of the Primary Bookmark control when no bookmark exists in the active region.
+    public static var controlNextBusEmptySubtitle: String {
+        OBALoc("widget.control.next_bus.empty_subtitle", value: "Add a bookmark", comment: "Subtitle of the Primary Bookmark Control Center control prompting the rider to add a bookmark.")
+    }
+
+    // MARK: - Track Trip control
+
+    /// Primary label of the Track Trip toggle control when no trip bookmark exists in the active region.
+    public static var controlTrackTripEmptyTitle: String {
+        OBALoc("widget.control.track_trip.empty_title", value: "Track Trip", comment: "Title of the Track Trip Control Center toggle when no trip bookmarks are saved.")
+    }
+
+    /// Status value label shown on the Track Trip control when Live Activity tracking is active.
+    public static var controlTrackTripTrackingValue: String {
+        OBALoc("widget.control.track_trip.tracking_value", value: "Tracking", comment: "On-state value label for the Track Trip Control Center toggle while a Live Activity is running.")
+    }
+
+    /// Status value label shown on the Track Trip control when Live Activity tracking is off.
+    public static var controlTrackTripIdleValue: String {
+        OBALoc("widget.control.track_trip.idle_value", value: "Off", comment: "Off-state value label for the Track Trip Control Center toggle when no Live Activity is running.")
+    }
+
+    /// Error dialog text shown when the rider toggles trip tracking without any eligible trip bookmarks.
+    public static var controlTrackTripNoBookmarksError: String {
+        OBALoc("widget.control.track_trip.no_bookmarks_error", value: "Add a trip bookmark in the app to start Live Activity tracking.", comment: "Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region.")
+    }
 }
 
 #endif // os(iOS)

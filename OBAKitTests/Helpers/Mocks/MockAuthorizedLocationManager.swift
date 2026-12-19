@@ -73,9 +73,12 @@ class MockAuthorizedLocationManager: NSObject, RegionMonitoringLocationManager {
         authorizationStatus = .authorizedAlways
     }
 
+    /// Purpose keys of every temporary full-accuracy request, in order.
+    private(set) var fullAccuracyPurposeKeys: [String] = []
+
     @available(iOS 14, *)
     func requestTemporaryFullAccuracyAuthorization(withPurposeKey purposeKey: String) {
-        // nop.
+        fullAccuracyPurposeKeys.append(purposeKey)
     }
 
     public var location: CLLocation? {

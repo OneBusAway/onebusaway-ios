@@ -16,6 +16,12 @@ public struct WatchBookmarksView: View {
     @Environment(WatchAppHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
     @State private var haptics = WatchHapticController()
+    @State private var isVisible = false
+
+    /// The phase the haptics are judged by: inactive while another tab or a stop
+    /// covers this screen. The model refreshes on there, and a cue would be felt
+    /// on the wrong screen, or twice for one bus (#2546).
+    private var hapticPhase: ScenePhase { isVisible ? scenePhase : .inactive }
 
     public init(model: WatchBookmarksModel, onSelectRegion: @escaping () -> Void = {}) {
         self.model = model
@@ -46,14 +52,16 @@ public struct WatchBookmarksView: View {
                     }
                 }
             }
+            .onAppear { isVisible = true }
+            .onDisappear { isVisible = false }
             .onChange(of: model.phase) { _, phase in
-                if case .loaded(let sections) = phase {
+                if case .loaded(let sections, _) = phase {
                     evaluateThresholdHaptics(sections)
                 }
             }
             .onChange(of: model.lastRefreshOutcome) { _, outcome in
                 if let outcome {
-                    haptics.completeManualRefresh(succeeded: outcome.succeeded, scenePhase: scenePhase)
+                    haptics.completeManualRefresh(succeeded: outcome.succeeded, scenePhase: hapticPhase)
                 }
             }
             .task(id: scenePhase == .active) {
@@ -61,7 +69,7 @@ public struct WatchBookmarksView: View {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(10))
                     guard !Task.isCancelled else { break }
-                    if case .loaded(let sections) = model.phase {
+                    if case .loaded(let sections, _) = model.phase {
                         evaluateThresholdHaptics(sections)
                     }
                 }
@@ -75,13 +83,13 @@ public struct WatchBookmarksView: View {
                 guard let arrival = item.nextArrival else { return nil }
                 return WatchArrivalSnapshot(id: "\(item.id.uuidString):\(arrival.id)", departureDate: arrival.arrivalDepartureDate)
             }
-        haptics.evaluateArrivals(snapshots, scenePhase: scenePhase)
+        haptics.evaluateArrivals(snapshots, scenePhase: hapticPhase)
     }
 
     @ViewBuilder
     private var content: some View {
         let loadedBookmarkIDs: [UUID] = {
-            if case .loaded(let sections) = model.phase {
+            if case .loaded(let sections, _) = model.phase {
                 return sections.flatMap(\.bookmarks).map(\.id)
             }
             return []
@@ -112,8 +120,34 @@ public struct WatchBookmarksView: View {
                     actionTitle: OBALoc("region.picker.select_button", value: "Select Region", comment: "Button title opening the manual region picker"),
                     action: onSelectRegion
                 )
-            case .loaded(let sections):
+            case .offline:
+                MessageView(
+                    text: Strings.offlineTitle,
+                    secondaryText: Strings.offlineSummary,
+                    systemImage: "wifi.slash",
+                    actionTitle: Strings.retry,
+                    action: {
+                        haptics.beginManualRefresh()
+                        model.retry()
+                    }
+                )
+            case .failed(let message):
+                MessageView(
+                    text: message,
+                    systemImage: "exclamationmark.triangle",
+                    actionTitle: Strings.retry,
+                    action: {
+                        haptics.beginManualRefresh()
+                        model.retry()
+                    }
+                )
+            case .loaded(let sections, let stale):
                 List {
+                    if stale {
+                        Section {
+                            offlineRecoveryBanner
+                        }
+                    }
                     ForEach(sections) { section in
                         if section.title.isEmpty {
                             ForEach(section.bookmarks) { bookmarkArrival in
@@ -125,6 +159,18 @@ public struct WatchBookmarksView: View {
                                     bookmarkRowLink(bookmarkArrival, scrollState: scrollState)
                                 }
                             }
+                        }
+                    }
+                    if let lastUpdatedAt = model.lastUpdatedAt {
+                        Section {
+                            EmptyView()
+                        } footer: {
+                            Text(String(
+                                format: OBALoc("arrivals.updated_at_fmt", value: "Updated at %@", comment: "%@ is a short time, e.g. 3:42 PM"),
+                                host.formatters.timeFormatter.string(from: lastUpdatedAt)
+                            ))
+                            .font(.caption2)
+                            .foregroundStyle(stale ? .orange : .secondary)
                         }
                     }
                 }
@@ -142,6 +188,28 @@ public struct WatchBookmarksView: View {
                 )
             }
         }
+    }
+
+    private var offlineRecoveryBanner: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "wifi.slash")
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
+                Text(OBALoc("bookmarks.offline_banner_title", value: "Connection unavailable", comment: "Banner title shown on watch bookmarks when showing stale cached arrivals offline"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.orange)
+            }
+            Text(OBALoc("bookmarks.offline_banner_subtitle", value: "Showing saved departures.", comment: "Banner subtitle explaining that cached departures are shown while offline"))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Button(Strings.retry) {
+                haptics.beginManualRefresh()
+                model.retry()
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(.vertical, 2)
     }
 
     @ViewBuilder

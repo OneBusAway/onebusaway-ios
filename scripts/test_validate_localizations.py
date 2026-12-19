@@ -3,6 +3,7 @@
 
 import os
 import plistlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -115,6 +116,79 @@ class LocalizationValidatorsCLITests(unittest.TestCase):
                 f"{script_name} failed without plutil:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}",
             )
             self.assertIn("[PASS]", res.stdout)
+
+    def _run_app_validator(self, repo_root: Path) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, str(REPO_ROOT / "scripts" / "validate_app_localizations"), "--repo-root", str(repo_root)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+
+    def _copy_localization_tree(self, dst: Path):
+        for rel in (
+            "OBAKit/Strings",
+            "OBAKitCore/Strings",
+            "OBAWidget/Strings",
+            "Apps/Shared/CommonClient",
+            "Apps/OneBusAway",
+        ):
+            src_dir = REPO_ROOT / rel
+            dst_dir = dst / rel
+            dst_dir.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(src_dir, dst_dir, dirs_exist_ok=True)
+
+    def test_catches_missing_app_intents_key(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._copy_localization_tree(root)
+            target = root / "OBAWidget" / "Strings" / "fr.lproj" / "AppIntents.strings"
+            text = target.read_text(encoding="utf-8")
+            filtered = "\n".join(line for line in text.splitlines() if "refresh_widget_intent.title" not in line) + "\n"
+            target.write_text(filtered, encoding="utf-8")
+
+            res = self._run_app_validator(root)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("OBAWidget/Strings/fr.lproj/AppIntents.strings", res.stdout)
+            self.assertIn("refresh_widget_intent.title", res.stdout)
+
+    def test_catches_missing_application_name_token_in_app_shortcuts(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._copy_localization_tree(root)
+            target = root / "Apps" / "Shared" / "CommonClient" / "fr.lproj" / "AppShortcuts.strings"
+            lines = target.read_text(encoding="utf-8").splitlines()
+            mutated = []
+            replaced = False
+            for line in lines:
+                if not replaced and "=" in line and "${applicationName}" in line:
+                    lhs, rhs = line.split("=", 1)
+                    mutated.append(lhs + "=" + rhs.replace("${applicationName}", "OneBusAway", 1))
+                    replaced = True
+                else:
+                    mutated.append(line)
+            self.assertTrue(replaced)
+            target.write_text("\n".join(mutated) + "\n", encoding="utf-8")
+
+            res = self._run_app_validator(root)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("Apps/Shared/CommonClient/fr.lproj/AppShortcuts.strings", res.stdout)
+            self.assertIn("${applicationName}", res.stdout)
+
+    def test_catches_missing_app_shortcuts_key(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._copy_localization_tree(root)
+            target = root / "Apps" / "Shared" / "CommonClient" / "es.lproj" / "AppShortcuts.strings"
+            text = target.read_text(encoding="utf-8")
+            filtered = "\n".join(line for line in text.splitlines() if "Start ${applicationName} Live Activity" not in line) + "\n"
+            target.write_text(filtered, encoding="utf-8")
+
+            res = self._run_app_validator(root)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("Apps/Shared/CommonClient/es.lproj/AppShortcuts.strings", res.stdout)
+            self.assertIn("Start ${applicationName} Live Activity", res.stdout)
 
 
 if __name__ == "__main__":

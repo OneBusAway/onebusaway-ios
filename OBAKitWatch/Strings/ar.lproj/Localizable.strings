@@ -67,6 +67,12 @@
 /* The saved departures have left; the time is from the saved timetable */
 "bookmarks.offline_timetable" = "غير متصل، أوقات الجدول";
 
+/* Banner title shown on watch bookmarks when showing stale cached arrivals offline */
+"bookmarks.offline_banner_title" = "الاتصال غير متاح";
+
+/* Banner subtitle explaining that cached departures are shown while offline */
+"bookmarks.offline_banner_subtitle" = "عرض المغادرات المحفوظة.";
+
 /* Progress text while downloading available transit regions */
 "region.picker.loading" = "جارٍ تحميل المناطق…";
 
@@ -96,3 +102,42 @@
 
 /* Toggle to reveal experimental transit regions in the watch region picker */
 "region.picker.show_experimental" = "إظهار التجريبية";
+
+/* Search tab bar item title */
+"search.tab" = "بحث";
+
+/* Watch search screen title */
+"search.title" = "بحث";
+
+/* Search field placeholder for stop number or route name on Apple Watch */
+"search.prompt" = "رقم المحطة أو الخط";
+
+/* Progress text while searching stops and routes on Apple Watch */
+"search.searching" = "جارٍ البحث…";
+
+/* Hint shown on the watch search screen before any query is entered */
+"search.idle_hint" = "ابحث برقم المحطة أو اسم الخط.";
+
+/* Empty state when a watch search returns no stops or routes. %@ is the search query. */
+"search.empty_fmt" = "لم يتم العثور على محطات أو خطوط لـ \"%@\".";
+
+/* Section header for an exact stop-number search match on Apple Watch */
+"search.exact_stop_section" = "تطابق تام للمحطة";
+
+/* Section header for matching bus/rail stops in watch search */
+"search.stops_section" = "المحطات";
+
+/* Section header for matching transit routes in watch search */
+"search.routes_section" = "الخطوط";
+
+/* Subtitle displaying a transit stop's rider-facing stop code. %@ is the stop code. */
+"search.stop_code_fmt" = "محطة #%@";
+
+/* Button to clear the watch search query */
+"search.clear" = "مسح";
+
+/* Progress text while loading stops for a selected route on Apple Watch */
+"search.route_stops.loading" = "جارٍ تحميل محطات الخط…";
+
+/* Empty state when a route has no listed stops on Apple Watch */
+"search.route_stops.empty" = "لم يتم العثور على محطات لهذا الخط.";

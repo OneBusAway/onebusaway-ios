@@ -5,7 +5,7 @@
 "api_error.cellular_data_restricted_fmt" = "Aplikacja %1$@ nie ma obecnie dostępu do danych komórkowych. Aby to naprawić, przejdź do Ustawienia > Sieć komórkowa i włącz dane komórkowe dla aplikacji %2$@ lub połącz się z siecią Wi-Fi.";
 
 /* An error shown when the server returns data the app can't understand, indicating a likely server-side issue. */
-"api_error.decoding_failure" = "Serwer zwrócił nieoczekiwane dane. Zwykle oznacza to problemy po stronie serwera. Spróbuj ponownie za chwilę.";
+"api_error.decoding_failure" = "Serwer zwrócił dane, których ta aplikacja nie potrafi odczytać. Zwykle oznacza to problem z przystankiem lub feedem agencji. Spróbuj ponownie za chwilę.";
 
 /* An error message that informs the user that the wrong kind of content was received from the server. */
 "api_error.invalid_content_type_fmt" = "Spodziewano się otrzymać %1$@ danych z serwera, ale otrzymano %2$@ w zamian.";
@@ -31,7 +31,7 @@
 "api_error.server_error_fmt" = "Serwer regionu %@ napotkał błąd podczas obsługi Twojego żądania. Spróbuj ponownie.";
 
 /* An error shown when the regional transit server is unavailable. The first substituted value is the region name, the second is the app name. */
-"api_error.server_unavailable_fmt" = "Serwer regionu %1$@ wygląda na niedostępny, więc aplikacja %2$@ nie może pokazać informacji o komunikacji w tym regionie. Aplikacja powinna zacząć znów działać, gdy serwer wróci do pracy.";
+"api_error.server_unavailable_fmt" = "Nie można połączyć się z serwerem regionu %1$@. Aplikacja %2$@ nie może teraz pokazać informacji o komunikacji w tym regionie. Serwer może być niedostępny albo blokuje go VPN lub zapora sieciowa.";
 
 /* An error message that tells the user that surveys are not available. */
 "api_error.survey_service_not_configured" = "Usługa ankiet nie jest dostępna w tym regionie.";
@@ -220,7 +220,7 @@
 "departure_time.a11y_rescheduled_fmt" = "według rozkładu %1$@, przewidywana godzina %2$@";
 
 /* Use for vehicles that arrived X minutes ago. */
-"formatters.arrived_x_min_ago_fmt" = "Przyejchał %d min temu";
+"formatters.arrived_x_min_ago_fmt" = "Przyjechał %d min temu";
 
 /* Use for vehicles arriving in X minutes. */
 "formatters.arrives_in_x_min_fmt" = "Przyjeżdża za %d min";
@@ -410,7 +410,7 @@
 "route_type.funicular" = "Kolejka linowa";
 
 /* Gondola, Suspended cable car. Typically used for aerial cable cars where the car is suspended from the cable. */
-"route_type.gondola" = "Gondola";
+"route_type.gondola" = "Kolej gondolowa";
 
 /* Tram, Streetcar, Light rail. Any light rail or street level system within a metropolitan area. */
 "route_type.light_rail" = "Tramwaj";
@@ -603,6 +603,13 @@
 
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "Wybierz zakładkę";
+
+/* Subtitle of the Primary Bookmark Control Center control prompting the rider to add a bookmark. */
+"widget.control.next_bus.empty_subtitle" = "Dodaj zakładkę";
+
+/* Title of the Primary Bookmark Control Center control when no bookmarks are saved. */
+"widget.control.next_bus.empty_title" = "Główna zakładka";
+
 
 /* Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical. */
 "widget.empty_state" = "Włącz „Pokaż w widgecie Widok dnia” dla zakładki, aby ją tu zobaczyć.";
@@ -798,3 +805,15 @@
 
 /* VoiceOver accessibility label for the End button on a Live Activity card. */
 "live_activity.a11y_end" = "Zakończ aktywność na żywo";
+
+/* Title of the Track Trip Control Center toggle when no trip bookmarks are saved. */
+"widget.control.track_trip.empty_title" = "Śledź kurs";
+
+/* On-state value label for the Track Trip Control Center toggle while a Live Activity is running. */
+"widget.control.track_trip.tracking_value" = "Śledzenie";
+
+/* Off-state value label for the Track Trip Control Center toggle when no Live Activity is running. */
+"widget.control.track_trip.idle_value" = "Wył.";
+
+/* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
+"widget.control.track_trip.no_bookmarks_error" = "Dodaj zakładkę kursu w aplikacji, aby rozpocząć śledzenie na żywo.";

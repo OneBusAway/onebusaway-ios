@@ -712,5 +712,185 @@
 			<string>%d остановки</string>
 		</dict>
 	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingarrivalthendeparture_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Следующее прибытие через %1$#@count@ и отправление через %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d минуты</string>
+			<key>many</key>
+			<string>%1$d минут</string>
+			<key>one</key>
+			<string>%1$d минуту</string>
+			<key>other</key>
+			<string>%1$d минуты</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%2$d минуты</string>
+			<key>many</key>
+			<string>%2$d минут</string>
+			<key>one</key>
+			<string>%2$d минуту</string>
+			<key>other</key>
+			<string>%2$d минуты</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingdeparturethenarrival_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Следующее отправление через %1$#@count@ и прибытие через %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d минуты</string>
+			<key>many</key>
+			<string>%1$d минут</string>
+			<key>one</key>
+			<string>%1$d минуту</string>
+			<key>other</key>
+			<string>%1$d минуты</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%2$d минуты</string>
+			<key>many</key>
+			<string>%2$d минут</string>
+			<key>one</key>
+			<string>%2$d минуту</string>
+			<key>other</key>
+			<string>%2$d минуты</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingonearrival_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Следующее прибытие через %#@count@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%d минуты</string>
+			<key>many</key>
+			<string>%d минут</string>
+			<key>one</key>
+			<string>%d минуту</string>
+			<key>other</key>
+			<string>%d минуты</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingonedeparture_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Следующее отправление через %#@count@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%d минуты</string>
+			<key>many</key>
+			<string>%d минут</string>
+			<key>one</key>
+			<string>%d минуту</string>
+			<key>other</key>
+			<string>%d минуты</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingtwoarrivals_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Следующие два прибытия через %1$#@count@ и %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d минуты</string>
+			<key>many</key>
+			<string>%1$d минут</string>
+			<key>one</key>
+			<string>%1$d минуту</string>
+			<key>other</key>
+			<string>%1$d минуты</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%2$d минуты</string>
+			<key>many</key>
+			<string>%2$d минут</string>
+			<key>one</key>
+			<string>%2$d минуту</string>
+			<key>other</key>
+			<string>%2$d минуты</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingtwodepartures_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Следующие два отправления через %1$#@count@ и %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d минуты</string>
+			<key>many</key>
+			<string>%1$d минут</string>
+			<key>one</key>
+			<string>%1$d минуту</string>
+			<key>other</key>
+			<string>%1$d минуты</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%2$d минуты</string>
+			<key>many</key>
+			<string>%2$d минут</string>
+			<key>one</key>
+			<string>%2$d минуту</string>
+			<key>other</key>
+			<string>%2$d минуты</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

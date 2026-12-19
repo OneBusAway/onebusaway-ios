@@ -20,6 +20,8 @@ import OBAKitCore
 struct NextDeparturesCardView<Actions: View>: View {
     let model: NextDeparturesCardModel
     @ViewBuilder let actions: () -> Actions
+    // Not private: that would make the memberwise initializer private too.
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -68,7 +70,8 @@ struct NextDeparturesCardView<Actions: View>: View {
                     Text(headsign)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        // The destination decides the card; don't cut it off at large text sizes.
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 }
             }
         }

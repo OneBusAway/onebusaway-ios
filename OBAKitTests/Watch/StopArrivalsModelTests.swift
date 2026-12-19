@@ -121,6 +121,24 @@ struct StopArrivalsModelTests {
         }
     }
 
+    @Test @MainActor func `Failure on an already stale list still advances lastRefreshOutcome`() throws {
+        let model = StopArrivalsModel(stop: makeStop(), apiService: nil)
+        let error = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
+
+        model.apply(.success([try makeArrival()]))
+        model.apply(.failure(error))
+        let stalePhase = model.phase
+        let firstFailure = try #require(model.lastRefreshOutcome)
+
+        // The phase doesn't change, so only the outcome can tell the view this refresh failed.
+        model.apply(.failure(error))
+
+        #expect(model.phase == stalePhase)
+        let secondFailure = try #require(model.lastRefreshOutcome)
+        #expect(secondFailure.id != firstFailure.id)
+        #expect(secondFailure.succeeded == false)
+    }
+
     @Test @MainActor func `Recovery after stale loaded phase restores fresh loaded state`() throws {
         let stop = makeStop()
         let model = StopArrivalsModel(stop: stop, apiService: nil)

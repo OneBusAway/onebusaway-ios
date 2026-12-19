@@ -45,8 +45,13 @@ public final class LiveActivityTracker {
     /// One lifecycle-observation task per activity id.
     private var lifecycleTasks: [String: Task<Void, Never>] = [:]
 
-    public init(registry: LiveActivityRegistry) {
+    /// Optional hook invoked after a Live Activity starts tracking or finishes unregistering
+    /// so external surfaces (such as Control Center toggles) stay synchronized.
+    public var onActivitiesChanged: (() -> Void)?
+
+    public init(registry: LiveActivityRegistry, onActivitiesChanged: (() -> Void)? = nil) {
         self.registry = registry
+        self.onActivitiesChanged = onActivitiesChanged
     }
 
     /// The trip context that OBACloud needs in order to push updates to an activity. All fields
@@ -109,6 +114,7 @@ public final class LiveActivityTracker {
         }
 
         observeLifecycle(of: activity)
+        onActivitiesChanged?()
     }
 
     /// Observes `activity`'s dismiss/end state so its server-side subscription is deleted, without
@@ -178,6 +184,7 @@ public final class LiveActivityTracker {
         await registry.unregister(activityID: activityID)
 
         lifecycleTask?.cancel()
+        onActivitiesChanged?()
     }
 }
 

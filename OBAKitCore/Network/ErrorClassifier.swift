@@ -32,6 +32,8 @@ public enum ErrorClassifier {
 
     /// Returns the stable category for a raw or already-classified error.
     public static func category(for error: Error) -> Category {
+        if error is GTFSRealtimeError { return .decoding }
+
         if let apiError = error as? APIError {
             switch apiError {
             case .requestFailure(let response):
@@ -105,8 +107,9 @@ public enum ErrorClassifier {
 
         // DecodingErrors surface raw Swift messages like
         // "The data couldn't be read because it is missing."
-        // That is bad payload, not an unreachable host (#1276).
-        if error is DecodingError {
+        // That is bad payload, not an unreachable host (#1276). An unusable
+        // GTFS-Realtime feed is the same, with untranslated messages of its own.
+        if error is DecodingError || error is GTFSRealtimeError {
             return classifyDecodingError(error, regionName: regionName)
         }
 

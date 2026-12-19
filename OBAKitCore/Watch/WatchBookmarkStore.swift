@@ -179,3 +179,120 @@ public final class WatchBookmarkStore {
         userDefaults.removeObject(forKey: Self.quarantineMetadataKey)
     }
 }
+
+/// Evaluates watch bookmark arrival batch results to transition cleanly between
+/// fresh, stale-retained, offline, and error phases without silently wiping departures.
+public struct WatchBookmarkOfflineStateTracker: Equatable, Sendable {
+    public enum Status: Equatable, Sendable {
+        /// `updatedAt` is omitted when no fresh fetch timestamp or saved departure
+        /// timestamp exists so callers never display `now` for unrefreshed data.
+        case loaded(stale: Bool, updatedAt: Date?)
+        case offline
+        case failed
+    }
+
+    public struct Evaluation: Equatable, Sendable {
+        public let departures: [UUID: WatchBookmarkDeparture]
+        public let status: Status
+    }
+
+    private var lastGoodDepartures: [UUID: WatchBookmarkDeparture] = [:]
+    private var lastGoodAt: Date?
+    private var consecutiveTotalOfflineFailures = 0
+
+    /// The region the last good departures came from.
+    private var regionIdentifier: RegionIdentifier?
+
+    /// Number of consecutive all-offline batches during which still-upcoming last-good
+    /// departures are retained under a stale banner before transitioning to the explicit
+    /// `.offline` screen. A default of 1 bridges single transient drops while ensuring a
+    /// persistent outage surfaces recovery instead of keeping stale data indefinitely.
+    private let maxRetainedOfflineFailures: Int
+
+    public init(maxRetainedOfflineFailures: Int = 1) {
+        self.maxRetainedOfflineFailures = maxRetainedOfflineFailures
+    }
+
+    /// Forgets the last good departures and the region they came from.
+    public mutating func reset() {
+        lastGoodDepartures.removeAll()
+        lastGoodAt = nil
+        consecutiveTotalOfflineFailures = 0
+        regionIdentifier = nil
+    }
+
+    /// Call before evaluating a batch for `regionIdentifier`. Resets the tracker
+    /// when its data came from another region, so an offline batch never shows
+    /// the old region's last live time.
+    public mutating func setRegion(_ regionIdentifier: RegionIdentifier) {
+        guard regionIdentifier != self.regionIdentifier else { return }
+        reset()
+        self.regionIdentifier = regionIdentifier
+    }
+
+    public mutating func evaluate(
+        batch: WatchBookmarkDeparturesBatch,
+        now: Date = Date()
+    ) -> Evaluation {
+        // Total offline failure with no saved fallback arrivals.
+        if batch.allStopsFailedOffline {
+            consecutiveTotalOfflineFailures += 1
+            let retained = activeLastGoodDepartures(at: now)
+            if !retained.isEmpty, consecutiveTotalOfflineFailures <= maxRetainedOfflineFailures {
+                let timestamp = lastGoodAt ?? retained.values.compactMap(\.savedAt).min()
+                return Evaluation(
+                    departures: retained,
+                    status: .loaded(stale: true, updatedAt: timestamp)
+                )
+            }
+            return Evaluation(departures: [:], status: .offline)
+        }
+
+        consecutiveTotalOfflineFailures = 0
+
+        // Retain still-upcoming last-good departures only for bookmarks whose stops failed
+        // due to connectivity; non-network failures (e.g. 404/5xx) drop the row instead of
+        // mislabeling it as "Offline, saved".
+        var merged = batch.departures
+        for (bookmarkID, prior) in activeLastGoodDepartures(at: now)
+        where merged[bookmarkID] == nil && batch.offlineBookmarkIDs.contains(bookmarkID) {
+            merged[bookmarkID] = prior
+        }
+
+        guard !merged.isEmpty else {
+            return Evaluation(departures: [:], status: batch.offlineStopCount > 0 ? .offline : .failed)
+        }
+
+        let hasLiveDepartures = batch.hasLiveDepartures
+        if hasLiveDepartures {
+            lastGoodAt = now
+        }
+        lastGoodDepartures = merged
+
+        // Only surface the offline banner when at least one stop failed due to connectivity;
+        // a non-network partial failure (e.g. a removed stop returning 404 or 5xx) keeps
+        // the list live so one bad stop doesn't show "Connection unavailable" over live data.
+        let isStale = batch.offlineStopCount > 0
+        let updatedAt = hasLiveDepartures
+            ? now
+            : (lastGoodAt ?? merged.values.compactMap(\.savedAt).min())
+
+        return Evaluation(
+            departures: merged,
+            status: .loaded(stale: isStale, updatedAt: updatedAt)
+        )
+    }
+
+    private func activeLastGoodDepartures(at now: Date) -> [UUID: WatchBookmarkDeparture] {
+        var active = [UUID: WatchBookmarkDeparture]()
+        for (bookmarkID, departure) in lastGoodDepartures {
+            guard let date = departure.date, date > now else { continue }
+            active[bookmarkID] = WatchBookmarkDeparture(
+                arrival: departure.arrival,
+                scheduledDeparture: departure.scheduledDeparture,
+                savedAt: departure.savedAt ?? lastGoodAt
+            )
+        }
+        return active
+    }
+}

@@ -288,8 +288,12 @@ public class Formatters: NSObject {
     public func accessibilityValueForArrivalDeparture(arrivalDepartureDate: Date, arrivalDepartureMinutes: Int, arrivalDepartureStatus: ArrivalDepartureStatus, temporalState: TemporalState, scheduleStatus: ScheduleStatus) -> String {
         let arrDepTime = formattedClockTime(arrivalDepartureDate)
 
+        // Always the locale, unlike `formattingLocale(for:)`: these keys are plurals in
+        // Localizable.stringsdict, and without a locale `String(format:)` applies the
+        // root plural rule, which never reaches Slavic few/many or Arabic two/few.
+        // The digit grouping a locale adds is inaudible; these strings are only spoken.
         let apply: (String) -> String = {
-            Self.isolateRTLString(String(format: $0, locale: Self.formattingLocale(for: self.locale), abs(arrivalDepartureMinutes), arrDepTime), locale: self.locale)
+            Self.isolateRTLString(String(format: $0, locale: self.locale, abs(arrivalDepartureMinutes), arrDepTime), locale: self.locale)
         }
 
         let scheduleStatusString: String

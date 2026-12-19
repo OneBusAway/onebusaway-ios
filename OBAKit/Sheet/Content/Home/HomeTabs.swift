@@ -337,7 +337,11 @@ struct HomeTabBar: View {
     /// `#486621` in light mode: legible as text on the light tint below, which
     /// the lighter brand green is not. In dark mode the dark brand accent falls
     /// short of 4.5:1 on the sheet, so the lighter brand green takes over there.
-    private let accent = Color(uiColor: UIColor { traits in
+    ///
+    /// `@Sendable`, so the closure isn't tied to the main actor: UIKit and SwiftUI
+    /// may resolve a dynamic color on a rendering thread, where a main-actor
+    /// closure traps. Static, so a redraw doesn't make a new color.
+    private static let accent = Color(uiColor: UIColor { @Sendable traits in
         traits.userInterfaceStyle == .dark ? ThemeColors.shared.brand : ThemeColors.shared.brandAccent
     })
     private let tint = Color(uiColor: ThemeColors.shared.brand).opacity(0.16)
@@ -385,7 +389,7 @@ struct HomeTabBar: View {
             // share of the collapsed sheet. Riders using those sizes get the
             // large content viewer instead, by touching and holding a tab.
             .dynamicTypeSize(...Self.maximumDynamicTypeSize)
-            .foregroundStyle(isSelected ? accent : Color(uiColor: .label))
+            .foregroundStyle(isSelected ? Self.accent : Color(uiColor: .label))
             .frame(maxWidth: .infinity, minHeight: Self.minimumHeight)
             .padding(.vertical, 6)
             .contentShape(.rect)

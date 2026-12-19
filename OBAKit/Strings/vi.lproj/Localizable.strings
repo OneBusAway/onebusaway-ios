@@ -25,11 +25,23 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "Mở trang web";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "Tuyến";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "Đơn vị vận tải";
 
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Cảnh báo";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "Đơn vị vận tải này không có tuyến nào";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "Tìm tuyến";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "Không thể tải các tuyến";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d phút";
@@ -977,6 +989,9 @@
 
 /* Title of the notification shown when the rider nears the stop they set a destination alert on. */
 "proximity_alert.notification.title" = "Sắp đến điểm dừng của bạn";
+
+/* Shown when the rider taps a recent alarm that belongs to a transit region other than the currently selected one. */
+"recent_stops.alarm_in_other_region" = "Lời nhắc này thuộc một khu vực khác với khu vực bạn đang dùng nên không thể mở.";
 
 /* A button below the list of recent stops that deletes all of them, after asking. */
 "recent_stops.clear_all" = "Xóa điểm dừng gần đây";

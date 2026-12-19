@@ -67,6 +67,12 @@
 /* The saved departures have left; the time is from the saved timetable */
 "bookmarks.offline_timetable" = "Sin conexión, horarios programados";
 
+/* Banner title shown on watch bookmarks when showing stale cached arrivals offline */
+"bookmarks.offline_banner_title" = "Conexión no disponible";
+
+/* Banner subtitle explaining that cached departures are shown while offline */
+"bookmarks.offline_banner_subtitle" = "Mostrando salidas guardadas.";
+
 /* Progress text while downloading available transit regions */
 "region.picker.loading" = "Cargando regiones…";
 
@@ -96,3 +102,42 @@
 
 /* Toggle to reveal experimental transit regions in the watch region picker */
 "region.picker.show_experimental" = "Mostrar experimentales";
+
+/* Search tab bar item title */
+"search.tab" = "Buscar";
+
+/* Watch search screen title */
+"search.title" = "Buscar";
+
+/* Search field placeholder for stop number or route name on Apple Watch */
+"search.prompt" = "N.º de parada o línea";
+
+/* Progress text while searching stops and routes on Apple Watch */
+"search.searching" = "Buscando…";
+
+/* Hint shown on the watch search screen before any query is entered */
+"search.idle_hint" = "Busca por número de parada o nombre de línea.";
+
+/* Empty state when a watch search returns no stops or routes. %@ is the search query. */
+"search.empty_fmt" = "No se encontraron paradas ni líneas para «%@».";
+
+/* Section header for an exact stop-number search match on Apple Watch */
+"search.exact_stop_section" = "Parada exacta";
+
+/* Section header for matching bus/rail stops in watch search */
+"search.stops_section" = "Paradas";
+
+/* Section header for matching transit routes in watch search */
+"search.routes_section" = "Líneas";
+
+/* Subtitle displaying a transit stop's rider-facing stop code. %@ is the stop code. */
+"search.stop_code_fmt" = "Parada #%@";
+
+/* Button to clear the watch search query */
+"search.clear" = "Borrar";
+
+/* Progress text while loading stops for a selected route on Apple Watch */
+"search.route_stops.loading" = "Cargando paradas de la línea…";
+
+/* Empty state when a route has no listed stops on Apple Watch */
+"search.route_stops.empty" = "No se encontraron paradas para esta línea.";

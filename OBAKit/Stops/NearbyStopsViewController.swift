@@ -30,6 +30,7 @@ class NearbyStopsViewController: UIViewController,
 
     private let listView = OBAListView()
     private var cancellables = Set<AnyCancellable>()
+    private(set) var loadTask: Task<Void, Never>?
 
     // MARK: - Init
 
@@ -46,6 +47,10 @@ class NearbyStopsViewController: UIViewController,
 
     // MARK: - UIViewController
 
+    isolated deinit {
+        loadTask?.cancel()
+    }
+
     public override func viewDidLoad() {
         super.viewDidLoad()
 
@@ -57,8 +62,8 @@ class NearbyStopsViewController: UIViewController,
         configureSearchController()
         bindViewModel()
 
-        Task(priority: .userInitiated) {
-            await viewModel.loadStops()
+        loadTask = Task(priority: .userInitiated) { [weak self] in
+            await self?.viewModel.loadStops()
         }
     }
 

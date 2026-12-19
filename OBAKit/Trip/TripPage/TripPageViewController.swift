@@ -784,7 +784,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     }
 
     private static func showGhostBusReportSent() {
-        ProgressHUD.showSuccessAndDismiss(message: OBALoc(
+        LoadingOverlayPresenter.showSuccessAndDismiss(message: OBALoc(
             "trip_page.ghost_bus_report_sent",
             value: "Thanks! Your report was sent.",
             comment: "Confirmation shown after a ghost bus report (a scheduled bus that never came) is submitted."
@@ -872,7 +872,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     // MARK: - AlarmBuilderDelegate
 
     func alarmBuilderStartedRequest(_ alarmBuilder: AlarmBuilder) {
-        ProgressHUD.show()
+        LoadingOverlayPresenter.show()
     }
 
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, alarmCreated alarm: Alarm) {
@@ -893,19 +893,23 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         }
 
         let message = OBALoc("stop_controller.alarm_created_message", value: "Alarm created", comment: "A message that appears when a user's alarm is created.")
-        ProgressHUD.showSuccessAndDismiss(message: message)
+        LoadingOverlayPresenter.showSuccessAndDismiss(message: message)
         render()
     }
 
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, error: Error) {
-        ProgressHUD.dismiss()
+        LoadingOverlayPresenter.dismiss()
         // Wait until the alarm bulletin finishes dismissing (`defer` runs after
         // calling this delegate) so presenting the error alert on `self` does
         // not collide with the bulletin's modal dismissal.
         Task { @MainActor [weak self] in
             await alarmBuilder.waitForBulletinDismissal()
             guard let self else { return }
-            await AlertPresenter.show(error: error, presentingController: self)
+            if error as? PushErrors == .authorizationDenied {
+                self.present(UIAlertController.alarmPermissionDenied(application: self.application), animated: true)
+            } else {
+                await AlertPresenter.show(error: error, presentingController: self)
+            }
         }
     }
 

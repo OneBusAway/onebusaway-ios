@@ -332,6 +332,17 @@ class MapViewModel: NSObject, ObservableObject, LocationServiceDelegate {
         application.locationService.requestTemporaryFullAccuracyAuthorization(withPurposeKey: purposeKey)
     }
 
+    /// Trip suggestions need precise location (`TripSuggestionController.isAllowed`).
+    /// Turned on with approximate location, the switch would otherwise read On and
+    /// never suggest anything, so ask once, at the moment the rider wants the feature.
+    func requestFullAccuracyForTripSuggestions() {
+        let locationService = application.locationService
+        guard locationService.isLocationUseAuthorized,
+              locationService.accuracyAuthorization == .reducedAccuracy
+        else { return }
+        requestTemporaryFullAccuracy(purposeKey: MapStatusView.fullAccuracyPurposeKey)
+    }
+
     // MARK: - Map Type
 
     /// Selects a specific base map type (the Map sheet's basemap tiles) and

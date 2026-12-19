@@ -205,6 +205,13 @@ public struct MapItemView: View {
         return result
     }
 
+    /// Text and icon colour of the buttons beside Plan Trip. `brand` is 2.5:1 on their
+    /// background in light mode. Not `brandAccent` either: its dark shade is 3.7:1
+    /// as text there. The app's accent colour is 4.5:1 or better in both modes.
+    /// Not `UIColor.accentColor`, which traps in a host app with no `AccentColor`
+    /// asset (OBAKit is a published package): fall back to `brandAccent` there.
+    private static let secondaryActionTint = Color(uiColor: UIColor(named: "AccentColor") ?? ThemeColors.shared.brandAccent)
+
     /// The action buttons row containing Plan Trip, Call, Website, and Nearby Stops buttons.
     private var actionButtonsRow: some View {
         HStack(spacing: 12) {
@@ -213,7 +220,8 @@ public struct MapItemView: View {
                 actionButton(
                     title: OBALoc("map_item_controller.plan_trip", value: "Plan Trip", comment: "Plan trip button"),
                     icon: "arrow.triangle.turn.up.right.circle.fill",
-                    backgroundColor: Color(uiColor: ThemeColors.shared.brand),
+                    // White text needs the darker green; it's 2.8:1 on `brand`.
+                    backgroundColor: Color(uiColor: ThemeColors.shared.brandAccent),
                     foregroundColor: .white,
                     accessibilityLabel: OBALoc("map_item_controller.plan_trip_accessibility", value: "Plan trip to this location", comment: "Accessibility label for plan trip button")
                 ) {
@@ -227,7 +235,7 @@ public struct MapItemView: View {
                     title: OBALoc("map_item_controller.nearby_stops", value: "Nearby Stops", comment: "Button that shows the stops near this map item."),
                     icon: "mappin.and.ellipse",
                     backgroundColor: Color(uiColor: .secondarySystemBackground),
-                    foregroundColor: Color(uiColor: ThemeColors.shared.brand),
+                    foregroundColor: Self.secondaryActionTint,
                     accessibilityLabel: OBALoc("map_item_controller.nearby_stops_accessibility", value: "View nearby transit stops", comment: "Accessibility label for nearby stops button")
                 ) {
                     viewModel.showNearbyStops()
@@ -239,7 +247,7 @@ public struct MapItemView: View {
                     title: OBALoc("map_item_controller.call", value: "Call", comment: "Call button"),
                     icon: "phone.fill",
                     backgroundColor: Color(uiColor: .secondarySystemBackground),
-                    foregroundColor: Color(uiColor: ThemeColors.shared.brand),
+                    foregroundColor: Self.secondaryActionTint,
                     accessibilityLabel: OBALoc("map_item_controller.call_accessibility", value: "Call phone number", comment: "Accessibility label for call button")
                 ) {
                     viewModel.callPhoneNumber()
@@ -251,7 +259,7 @@ public struct MapItemView: View {
                     title: OBALoc("map_item_controller.website", value: "Website", comment: "Website button"),
                     icon: "safari.fill",
                     backgroundColor: Color(uiColor: .secondarySystemBackground),
-                    foregroundColor: Color(uiColor: ThemeColors.shared.brand),
+                    foregroundColor: Self.secondaryActionTint,
                     accessibilityLabel: OBALoc("map_item_controller.website_accessibility", value: "Open website", comment: "Accessibility label for website button")
                 ) {
                     viewModel.openURL()
