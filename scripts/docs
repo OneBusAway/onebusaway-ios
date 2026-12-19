@@ -136,10 +136,18 @@ check_docc_catalog "OBAKitCore" "iphoneos" "$DERIVED_DATA"
 check_docc_catalog "OBAKit" "iphoneos" "$DERIVED_DATA"
 check_docc_catalog "OBAKitWatch" "watchos" "$DERIVED_DATA_WATCH"
 
-# Locate the .doccarchive files
-CORE_ARCHIVE=$(find "$DERIVED_DATA" -type d -name 'OBAKitCore.doccarchive' | head -1)
-KIT_ARCHIVE=$(find "$DERIVED_DATA" -type d -name 'OBAKit.doccarchive' | head -1)
-WATCH_ARCHIVE=$(find "$DERIVED_DATA_WATCH" -type d -name 'OBAKitWatch.doccarchive' | head -1)
+# Locate the .doccarchive files. Match on the platform folder: the builds can
+# leave an OBAKitCore.doccarchive for each platform, and with --derived-data
+# they share one directory.
+CORE_ARCHIVE=$(find "$DERIVED_DATA" -type d -path '*/Debug-iphoneos/OBAKitCore.doccarchive' | head -1)
+KIT_ARCHIVE=$(find "$DERIVED_DATA" -type d -path '*/Debug-iphoneos/OBAKit.doccarchive' | head -1)
+WATCH_ARCHIVE=$(find "$DERIVED_DATA_WATCH" -type d -path '*/Debug-watchos/OBAKitWatch.doccarchive' | head -1)
+for archive in "$CORE_ARCHIVE" "$KIT_ARCHIVE" "$WATCH_ARCHIVE"; do
+  if [ -z "$archive" ]; then
+    echo "[ERROR] Could not locate the OBAKitCore, OBAKit and OBAKitWatch .doccarchive files" >&2
+    exit 1
+  fi
+done
 
 # Merge into a combined archive with a synthesized landing page
 xcrun docc merge \

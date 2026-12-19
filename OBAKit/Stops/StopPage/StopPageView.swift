@@ -176,6 +176,7 @@ struct StopPageView: View {
 
     var body: some View {
         let _ = viewModel.formattersTimeZoneGeneration
+        let _ = viewModel.statusTickGeneration
         // Hoist the mode-aware walk value so the chronological partition and the
         // divider read one snapshot of it. The header shows its own always-on
         // walk and bike estimates, independent of Bike Mode.

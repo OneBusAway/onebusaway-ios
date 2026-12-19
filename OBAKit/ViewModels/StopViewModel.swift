@@ -164,6 +164,7 @@ final class StopViewModel {
     var minutesAfter: UInt { arrivalsStore.minutesAfter }
     var isLoadMoreExhausted: Bool { arrivalsStore.isLoadMoreExhausted }
     var formattersTimeZoneGeneration: Int { arrivalsStore.formattersTimeZoneGeneration }
+    var statusTickGeneration: UInt { arrivalsStore.statusTickGeneration }
     var shouldRefresh: Bool { arrivalsStore.shouldRefresh }
     var shouldRequestDonations: Bool { environment.shouldRequestDonations }
 

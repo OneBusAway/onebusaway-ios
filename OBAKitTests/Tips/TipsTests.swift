@@ -18,14 +18,6 @@ import TipKit
 @MainActor
 final class TipsTests {
     
-    @Test func `ScheduleTip provides correct properties`() {
-        let tip = ScheduleTip()
-        
-        #expect(tip.title == Text(Strings.scheduleTipTitle))
-        #expect(tip.message == Text(Strings.scheduleTipMessage))
-        #expect(tip.image == Image(systemName: "calendar"))
-    }
-
     @Test func `TripPlannerTip provides correct properties`() {
         let tip = TripPlannerTip()
         

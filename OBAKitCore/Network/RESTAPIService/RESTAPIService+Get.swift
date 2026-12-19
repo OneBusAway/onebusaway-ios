@@ -364,6 +364,24 @@ extension RESTAPIService {
         )
     }
 
+    /// Retrieve every route an agency runs.
+    ///
+    /// The server answers in one response, unsorted. Even the largest agencies checked
+    /// (about 400 routes, roughly 130 KB) do not set `limitExceeded`.
+    ///
+    /// - API Endpoint: `/api/where/routes-for-agency/{id}.json`
+    /// - [View REST API documentation](https://developer.onebusaway.org/api/where/methods/routes-for-agency)
+    ///
+    /// - parameter agencyID: The ID of the agency.
+    /// - throws: ``APIError`` or other errors.
+    /// - returns: The ``RESTAPIResponse`` for [``Route``].
+    public nonisolated func getRoutesForAgency(agencyID: String) async throws -> RESTAPIResponse<[Route]> {
+        return try await getData(
+            for: urlBuilder.getRoutesForAgency(id: agencyID),
+            decodeRESTAPIResponseAs: [Route].self
+        )
+    }
+
     /// Retrieve the set of stops serving a particular route, including groups by direction of travel.
     ///
     /// The `stops-for-route` method first and foremost provides a method for retrieving the set of stops

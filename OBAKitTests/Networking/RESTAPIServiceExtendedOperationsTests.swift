@@ -94,6 +94,22 @@ final class RESTAPIServiceExtendedOperationsTests: OBATestCase {
         #expect(!response.list.isEmpty)
     }
 
+    // MARK: - getRoutesForAgency
+
+    @Test func `getRoutesForAgency requests the agency's routes and decodes every one, with its agency`() async throws {
+        dataLoader.mock(data: Fixtures.loadData(file: "routes_for_agency_40.json")) { request in
+            request.url?.path.hasSuffix("/api/where/routes-for-agency/40.json") ?? false
+        }
+
+        let response = try await restService.getRoutesForAgency(agencyID: "40")
+
+        #expect(response.list.map(\.id) == [
+            "40_532", "40_560", "40_SNDR_EV", "40_TLINE", "40_SNDR_TL",
+            "40_2-SHUTTLE", "40_100236", "40_100479", "40_2LINE", "40_1-SHUTTLE"
+        ])
+        #expect(Set(response.list.map { $0.agency?.name }) == ["Sound Transit"])
+    }
+
     // MARK: - getScheduleForStop with Date
 
     @Test func `getScheduleForStop includes formatted date in request query`() async throws {

@@ -18,20 +18,34 @@ import Observation
 func observeTracking(
     _ apply: @escaping @MainActor () -> Void
 ) -> Task<Void, Never> {
+    observeTracking(track: apply, apply: { _ in })
+}
+
+/// Tracks only the `@Observable` properties read inside `track` and applies
+/// the returned snapshot inside `apply` outside observation tracking, so
+/// incidental property reads during UI updates do not create hidden subscriptions.
+@MainActor
+@discardableResult
+func observeTracking<Value>(
+    track: @escaping @MainActor () -> Value,
+    apply: @escaping @MainActor (Value) -> Void
+) -> Task<Void, Never> {
     let (stream, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-    withObservationTracking {
-        apply()
+    let initial = withObservationTracking {
+        track()
     } onChange: {
         continuation.yield()
     }
+    apply(initial)
     return Task { @MainActor in
         for await _ in stream {
             guard !Task.isCancelled else { break }
-            withObservationTracking {
-                apply()
+            let next = withObservationTracking {
+                track()
             } onChange: {
                 continuation.yield()
             }
+            apply(next)
         }
         continuation.finish()
     }

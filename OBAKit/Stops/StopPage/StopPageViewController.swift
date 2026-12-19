@@ -342,24 +342,29 @@ class StopPageViewController: UIHostingController<StopPageRootView>,
     /// the page pushed next instead, which otherwise said only "Back".
     private func bindChrome() {
         var lastStop: Stop?
-        observationTasks.append(observeTracking { [weak self] in
-            guard let self else { return }
-            let stop = self.viewModel.stop
-            _ = self.viewModel.stopPreferences
-            _ = self.viewModel.hasServiceAlerts
-            _ = self.viewModel.isListFiltered
-            _ = self.viewModel.hasSavedArrivals
-            _ = self.viewModel.arrivalDepartureFilter
-            _ = self.viewModel.proximityAlert != nil
-
-            if stop != lastStop {
-                lastStop = stop
-                self.navigationItem.backButtonTitle = stop?.name
-                self.beginUserActivity()
+        observationTasks.append(observeTracking(
+            track: { [weak self] in
+                guard let self else { return nil as Stop? }
+                let stop = self.viewModel.stop
+                _ = self.viewModel.stopPreferences
+                _ = self.viewModel.hasServiceAlerts
+                _ = self.viewModel.isListFiltered
+                _ = self.viewModel.hasSavedArrivals
+                _ = self.viewModel.arrivalDepartureFilter
+                _ = self.viewModel.proximityAlert != nil
+                return stop
+            },
+            apply: { [weak self] stop in
+                guard let self else { return }
+                if stop != lastStop {
+                    lastStop = stop
+                    self.navigationItem.backButtonTitle = stop?.name
+                    self.beginUserActivity()
+                }
+                self.configureBarButtons()
+                self.configureAccessibilityActions()
             }
-            self.configureBarButtons()
-            self.configureAccessibilityActions()
-        })
+        ))
     }
 
     /// Haptic feedback for data loads: a success tap on the first arrivals load
@@ -556,7 +561,7 @@ private extension StopPageViewController {
             ),
         ]
 
-        if !(viewModel.stopArrivals?.serviceAlerts ?? []).isEmpty {
+        if viewModel.hasServiceAlerts {
             actions.insert(
                 UIAccessibilityCustomAction(
                     name: Strings.serviceAlerts,
@@ -577,7 +582,7 @@ private extension StopPageViewController {
     }
 
     @objc private func accessibilityShowServiceAlertsAction() -> Bool {
-        guard !(viewModel.stopArrivals?.serviceAlerts ?? []).isEmpty else { return false }
+        guard viewModel.hasServiceAlerts else { return false }
         showServiceAlerts()
         return true
     }
@@ -656,7 +661,7 @@ private extension StopPageViewController {
         }
 
         // Disable the alerts action if there are no service alerts.
-        if (viewModel.stopArrivals?.serviceAlerts ?? []).isEmpty {
+        if !viewModel.hasServiceAlerts {
             alertsAction.attributes = .disabled
         }
 

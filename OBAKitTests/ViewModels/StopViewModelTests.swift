@@ -221,24 +221,42 @@ final class StopViewModelTests: OBATestCase {
 
         let viewModel = StopViewModel(application: app, stopID: testStopID)
 
-        var observed: [UInt] = []
-        let observer = observeTracking {
-            observed.append(viewModel.minutesAfter)
-        }
-        defer { observer.cancel() }
-
         await viewModel.refresh()
-        for _ in 0..<5 { await Task.yield() }
 
-        // Strictly increasing trajectory ending at the cap.
-        #expect(observed == observed.sorted())
-        #expect(observed.last == 720)
+        let requestedMinutesAfter: [UInt] = dataLoader.recordedRequestURLs.compactMap { url in
+            guard url.path.contains("/api/where/arrivals-and-departures-for-stop"),
+                  let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  let raw = components.queryItems?.first(where: { $0.name == "minutesAfter" })?.value
+            else { return nil }
+            return UInt(raw)
+        }
+
+        // Must walk every intermediate extension hop rather than jumping straight to the cap.
+        #expect(requestedMinutesAfter == [35, 95, 155, 215, 275, 395, 515, 635, 720])
         #expect(viewModel.minutesAfter == 720)
         #expect(viewModel.isLoadMoreExhausted)
+    }
 
-        // Verify each hop made strict forward progress (no duplicates).
-        let distinctAscending = Array(NSOrderedSet(array: observed)) as! [UInt]
-        #expect(distinctAscending.count == observed.count)
+    @Test @MainActor
+    func `Status timer ticks advance statusTickGeneration even when statusText is unchanged`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        stubArrivalsAndDepartures(dataLoader: dataLoader, fixture: "arrivals-and-departures-for-stop-1_10914.json")
+        let app = createApplication(dataLoader: dataLoader, analytics: AnalyticsMock())
+        let viewModel = StopViewModel(application: app, stopID: testStopID)
+
+        await viewModel.refresh()
+        let baselineText = viewModel.statusText
+        let changes = OSAllocatedUnfairLock(initialState: 0)
+        withObservationTracking {
+            _ = viewModel.statusTickGeneration
+        } onChange: {
+            changes.withLock { $0 += 1 }
+        }
+
+        viewModel.arrivalsStore.updateStatus()
+
+        #expect(viewModel.statusText == baselineText)
+        #expect(changes.withLock { $0 } == 1)
     }
 
     // MARK: - Analytics fires once (issue #1)

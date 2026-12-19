@@ -37,6 +37,9 @@ final class StopArrivalsStoreModel {
     private(set) var minutesAfter: UInt
     private(set) var isLoadMoreExhausted = false
     private(set) var formattersTimeZoneGeneration = 0
+    /// Incremented on every 15 s status tick so SwiftUI departure countdowns re-evaluate
+    /// even when `statusText` stays equal (e.g. `"Updated: Just Now"`).
+    private(set) var statusTickGeneration: UInt = 0
     private(set) var successfulRefreshCount: UInt = 0
 
     // MARK: - Untracked Configuration & Internals
@@ -353,7 +356,8 @@ final class StopArrivalsStoreModel {
         return minutesAfter < 60 ? 60 : minutesAfter < 240 ? 60 : 120
     }
 
-    private func updateStatus() {
+    func updateStatus() {
+        defer { statusTickGeneration &+= 1 }
         if let savedArrivals {
             statusText = environment.formatters.savedArrivalsText(
                 savedAt: savedArrivals.savedAt,

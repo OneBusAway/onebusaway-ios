@@ -171,6 +171,13 @@ struct StopDetailsSheetView: View {
         self.userDefaults = userDefaults
     }
 
+    /// Built once per body evaluation and threaded down, rather than computed.
+    ///
+    /// The handler is a 17-field struct of freshly-allocated closures wrapping
+    /// three more closure structs. As a computed property the chrome, the header
+    /// and the departures list rebuilt it ten times per pass — on a screen the
+    /// view model republishes on a status timer — and every closure
+    /// identity changed each time, so nothing downstream could diff as equal.
     private func makeNavigation(viewModel: StopViewModel) -> StopPageNavigationHandler {
         presenter.makeNavigationHandler(viewModel: viewModel, closeSheet: { coordinator.pop() })
     }
@@ -178,6 +185,9 @@ struct StopDetailsSheetView: View {
     // MARK: - Body
 
     var body: some View {
+        // `ScrollViewReader` is a passthrough container: it hands out a proxy and
+        // takes no part in layout, so it cannot feed scroll geometry back into
+        // the list.
         Group {
             if let viewModel {
                 ScrollViewReader { proxy in
@@ -199,6 +209,7 @@ struct StopDetailsSheetView: View {
 
     private func sheetBody(proxy: ScrollViewProxy, viewModel: StopViewModel) -> some View {
         _ = viewModel.formattersTimeZoneGeneration
+        _ = viewModel.statusTickGeneration
         let content = StopPageContent(viewModel: viewModel)
         let navigation = makeNavigation(viewModel: viewModel)
 
@@ -217,16 +228,34 @@ struct StopDetailsSheetView: View {
     ) -> some View {
         list(content: content, navigation: navigation, viewModel: viewModel)
             .listStyle(.plain)
+            // No `.refreshable`: a pull at the top of a sheet resizes it. This
+            // presentation refreshes from Refresh in the top bar's More menu, and
+            // by itself every few seconds.
+            //
+            // Scroll position drives the title's OPACITY and the scroll-to-top
+            // overlay position — never the height of the top bar's inset below.
+            // An inset whose height depends on scroll position feeds back on
+            // itself: measured on device, collapsing a 170pt header shifted
+            // `contentOffset.y + contentInsets.top` by exactly 170, so the metric
+            // is not inset-invariant and any mid-range progress oscillates
+            // (progress -> inset -> offset -> progress) until the main thread is
+            // pegged and the whole app stops responding.
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 geometry.contentOffset.y + geometry.contentInsets.top
             } action: { _, offset in
                 track(scrollOffset: offset)
             }
+            // A second, separate observation so each stays single-purpose. Like
+            // the offset above it is read-only: it feeds a predicate and an
+            // overlay, never layout.
             .onScrollGeometryChange(for: CGFloat.self) { geometry in
                 geometry.containerSize.height
             } action: { _, height in
                 viewportHeight = height
             }
+            // The bar is fixed height, so nothing here resizes as the list
+            // scrolls. An inset whose height tracked scroll position is what
+            // pegged the main thread here once; a constant one has no such loop.
             .stopSheetChrome {
                 topBar(navigation: navigation, viewModel: viewModel)
                     // Sizes the collapsed detent; see `StopCollapsedDetent`.
@@ -235,8 +264,14 @@ struct StopDetailsSheetView: View {
                         publishCollapsedMeasurements()
                     }
             }
+            // An overlay: it takes no part in the list's layout, so it cannot
+            // feed back into scroll geometry.
             .overlay(alignment: .bottomTrailing) { scrollToTopOverlay(proxy: proxy) }
+            // The sheet can't be swiped away (#1751), and the system's own
+            // escape would only try to; VoiceOver's two-finger scrub closes it
+            // as Close does.
             .accessibilityAction(.escape) { coordinator.pop() }
+            // Uncovered again: this sheet's measurements size the detent.
             .onChange(of: isCoveredBySheet) { publishCollapsedMeasurements() }
     }
 
@@ -468,9 +503,22 @@ struct StopDetailsSheetView: View {
         )
     }
 
+    /// Distance scrolled, in points, over which the stop name fades into the
+    /// pinned bar. A plain constant: it drives opacity only, so it never needs
+    /// to match the header's real height, and keeping it out of layout is what
+    /// makes the fade safe.
     private static let titleFadeDistance: CGFloat = 120
+
+    /// How long the refresh spinner stays up at minimum.
     private static let minimumSpinnerDuration: Duration = .milliseconds(600)
 
+    /// The stop's identity block. Scrolls with the list — there is no sticky
+    /// chrome below the top bar for it to collide with.
+    ///
+    /// The map-free header, not `StopPageHeaderView`'s dark map card: this sheet
+    /// sits over a live map, so a map thumbnail inside it spends the sheet's
+    /// scarce height showing the rider something they can see by looking up.
+    /// Close is suppressed because the pinned top bar carries one.
     @ViewBuilder
     private func headerRows(showsLoadingState: Bool, navigation: StopPageNavigationHandler, viewModel: StopViewModel) -> some View {
         Section {
@@ -501,6 +549,10 @@ struct StopDetailsSheetView: View {
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
         }
+        // The scroll-to-top target. The id belongs on the Section: a row-level id
+        // does not resolve for `ScrollViewReader` in this List. It rides the
+        // existing header rather than a zero-height sentinel row, which would pick
+        // up the List's minimum row height and leave a visible gap.
         .id(Self.topRowID)
     }
 
@@ -517,6 +569,9 @@ struct StopDetailsSheetView: View {
             onSchedule: navigation.showScheduleForStop,
             onSetListFiltered: { filtered in
                 viewModel.isListFiltered = filtered
+                // Picking "Filtered Routes" opens the picker, matching the
+                // pushed presentation's `filterMenu()` — otherwise choosing it
+                // on a stop with no saved hidden routes silently does nothing.
                 if filtered { navigation.showRouteFilter() }
             },
             onSetDepartureFilter: { viewModel.updateArrivalDepartureFilter($0) },
