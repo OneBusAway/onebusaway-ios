@@ -43,8 +43,10 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.38.1"),
         .package(url: "https://github.com/groue/GRDB.swift.git", from: "7.11.0"),
         .package(url: "https://github.com/SCENEE/FloatingPanel.git", from: "3.2.4"),
-        // Pre-1.0, so a minor release can break the API.
-        .package(url: "https://github.com/OneBusAway/otpkit.git", .upToNextMinor(from: "0.17.0")),
+        // OneBusAway/otpkit#190 has merged to main but is not in a tagged
+        // release yet; track main until one ships, then switch back to a
+        // version range. Pre-1.0, so a minor release can break the API.
+        .package(url: "https://github.com/OneBusAway/otpkit.git", branch: "main"),
     ],
     targets: [
         // Core business logic, networking and models, for iOS and watchOS.
