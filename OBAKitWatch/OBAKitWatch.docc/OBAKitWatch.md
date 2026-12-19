@@ -25,9 +25,6 @@ Logic, networking, caching, and unit-tested state machines remain in `OBAKitCore
 ### Bookmarks
 
 - ``WatchBookmarksView``
-- ``WatchBookmarksModel``
-- ``WatchBookmarkSection``
-- ``WatchBookmarkArrival``
 
 ### Route Details
 

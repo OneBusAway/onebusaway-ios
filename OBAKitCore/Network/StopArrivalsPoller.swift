@@ -77,6 +77,18 @@ public enum PollerScenePhase: Sendable {
 public struct StopArrivalsPoller: Sendable {
 
     public let minutesAfter: UInt
+    private let savedArrivals: SavedArrivalsStore?
+    private let agencyTimeZoneProvider: AgencyTimeZoneProvider?
+    private let maxSavedArrivalsAge: TimeInterval?
+    private let maxSavedScheduleAge: TimeInterval?
+    private let now: @Sendable () -> Date
+
+    public static let watchDefault = StopArrivalsPoller(
+        savedArrivals: .appDefault,
+        agencyTimeZoneProvider: .shared,
+        maxSavedArrivalsAge: SavedArrivalsStore.defaultMaxArrivalsAge,
+        maxSavedScheduleAge: SavedArrivalsStore.defaultMaxScheduleAge
+    )
 
     /// Test-only hook, called with the coordinator `arrivals(for:...)` creates.
     /// A test can use it to observe the coordinator the poller actually built —
@@ -85,9 +97,32 @@ public struct StopArrivalsPoller: Sendable {
     /// with. Production code never sets it.
     var onCoordinatorCreated: (@Sendable (PollerCoordinator) -> Void)?
 
-    public init(minutesAfter: UInt = 60) {
+    public init(
+        minutesAfter: UInt = 60,
+        savedArrivals: SavedArrivalsStore? = nil,
+        agencyTimeZoneProvider: AgencyTimeZoneProvider? = nil,
+        maxSavedArrivalsAge: TimeInterval? = nil,
+        maxSavedScheduleAge: TimeInterval? = nil,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.minutesAfter = minutesAfter
+        self.savedArrivals = savedArrivals
+        self.agencyTimeZoneProvider = agencyTimeZoneProvider
+        self.maxSavedArrivalsAge = maxSavedArrivalsAge
+        self.maxSavedScheduleAge = maxSavedScheduleAge
+        self.now = now
         self.onCoordinatorCreated = nil
+    }
+
+    private func makeLoader() -> BookmarkArrivalsLoader {
+        BookmarkArrivalsLoader(
+            minutesAfter: minutesAfter,
+            savedArrivals: savedArrivals,
+            agencyTimeZoneProvider: agencyTimeZoneProvider,
+            maxSavedArrivalsAge: maxSavedArrivalsAge,
+            maxSavedScheduleAge: maxSavedScheduleAge,
+            now: now
+        )
     }
 
     /// Returns an `AsyncStream` delivering arrivals updates on every tick of `clock`.
@@ -149,7 +184,7 @@ public struct StopArrivalsPoller: Sendable {
         cadenceResolver: (@Sendable (_ isLowPower: Bool, _ consecutiveErrors: Int, _ isFlapping: Bool) -> Duration)? = nil,
         recomputesSleepOnPowerChange: Bool = false
     ) -> AsyncStream<Result<[ArrivalDeparture], Error>> {
-        let loader = BookmarkArrivalsLoader(minutesAfter: minutesAfter)
+        let loader = makeLoader()
         let request = BookmarkArrivalsRequest(stopID: stopID)
 
         let (stream, continuation) = AsyncStream<Result<[ArrivalDeparture], Error>>.makeStream()

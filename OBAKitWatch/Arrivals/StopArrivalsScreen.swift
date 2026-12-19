@@ -35,6 +35,12 @@ struct StopArrivalsScreen: View {
 
 extension StopArrivalsModel {
     public convenience init(host: WatchAppHost, stop: Stop, interval: Duration = .seconds(30)) {
-        self.init(stop: stop, apiServiceProvider: { [weak host] in host?.apiService }, interval: interval)
+        self.init(
+            stop: stop,
+            apiServiceProvider: { [weak host] in host?.apiService },
+            interval: interval,
+            poller: .watchDefault,
+            maxCachedAge: SavedArrivalsStore.defaultMaxArrivalsAge
+        )
     }
 }

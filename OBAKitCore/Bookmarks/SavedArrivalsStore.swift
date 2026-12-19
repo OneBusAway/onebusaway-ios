@@ -35,6 +35,12 @@ public struct SavedArrivalsStore: Sendable {
         }
     }
 
+    /// Default maximum age for cached real-time arrivals before falling back solely to timetables.
+    public static let defaultMaxArrivalsAge: TimeInterval = 4 * 3600
+
+    /// Default maximum age for cached daily stop timetables.
+    public static let defaultMaxScheduleAge: TimeInterval = 24 * 3600
+
     let directory: URL
 
     public init(directory: URL) {
@@ -62,11 +68,25 @@ public struct SavedArrivalsStore: Sendable {
 
     /// `stopID`'s saved body of `kind` and when it was saved, or `nil` if none.
     public func load(kind: Kind = .arrivals, stopID: StopID, regionID: Int) -> (body: Data, savedAt: Date)? {
+        load(kind: kind, stopID: stopID, regionID: regionID, maxAge: nil, now: Date())
+    }
+
+    /// `stopID`'s saved body of `kind` and when it was saved, or `nil` if none or older than `maxAge`.
+    public func load(
+        kind: Kind = .arrivals,
+        stopID: StopID,
+        regionID: Int,
+        maxAge: TimeInterval?,
+        now: Date = Date()
+    ) -> (body: Data, savedAt: Date)? {
         let url = fileURL(kind: kind, stopID: stopID, regionID: regionID)
         guard
             let body = try? Data(contentsOf: url),
             let savedAt = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
         else {
+            return nil
+        }
+        if let maxAge, now.timeIntervalSince(savedAt) > maxAge {
             return nil
         }
         return (body, savedAt)
