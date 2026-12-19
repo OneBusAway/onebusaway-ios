@@ -400,6 +400,12 @@
 /* Formatted time text for arrivals/departures. Used for accessibility labels, so be sure to spell out the word for 'minute'. Example: 7 minutes means that this event happens 7 minutes in the future. -7 minutes means 7 minutes in the past. */
 "formatters.time_fmt" = "%d minutes";
 
+/* Said about a transit stop where a rider in a wheelchair can board (GTFS wheelchair_boarding 1: some vehicles at the stop can be boarded in a wheelchair). Read by VoiceOver. */
+"formatters.wheelchair_boarding.accessible" = "Wheelchair accessible";
+
+/* Said about a transit stop where a rider in a wheelchair cannot board (GTFS wheelchair_boarding 2). Shown next to the wheelchair symbol on the stop page, and read by VoiceOver. */
+"formatters.wheelchair_boarding.not_accessible" = "Not wheelchair accessible";
+
 /* VoiceOver lead-in before the spoken list of the next departures on a Live Activity, e.g. '…, later departures, 15 minutes, 22 minutes'. */
 "live_activity.a11y_later_departures" = "later departures";
 

@@ -692,10 +692,27 @@ public class Formatters: NSObject {
             parts.append(routes)
         }
 
+        if let wheelchairBoarding = wheelchairBoardingText(stop.wheelchairBoarding) {
+            parts.append(wheelchairBoarding)
+        }
+
         let fmt = OBALoc("formatters.stop_id_fmt", value: "Stop ID: %@", comment: "A string that prefixes a stop ID to tell the user what that value is.")
         parts.append(String(format: fmt, stop.code))
 
         return parts.joined(separator: "; ")
+    }
+
+    /// Whether a rider in a wheelchair can board at a stop, in words. Nil when the
+    /// agency doesn't say: unknown is not the same as not accessible, so nothing is said.
+    public class func wheelchairBoardingText(_ boarding: WheelchairBoarding) -> String? {
+        switch boarding {
+        case .accessible:
+            return OBALoc("formatters.wheelchair_boarding.accessible", value: "Wheelchair accessible", comment: "Said about a transit stop where a rider in a wheelchair can board (GTFS wheelchair_boarding 1: some vehicles at the stop can be boarded in a wheelchair). Read by VoiceOver.")
+        case .notAccessible:
+            return OBALoc("formatters.wheelchair_boarding.not_accessible", value: "Not wheelchair accessible", comment: "Said about a transit stop where a rider in a wheelchair cannot board (GTFS wheelchair_boarding 2). Shown next to the wheelchair symbol on the stop page, and read by VoiceOver.")
+        case .unknown:
+            return nil
+        }
     }
 
     /// Provides the a localized string representing the cardinal direction that is passed in. For example, `.n` returns `"North"`.
