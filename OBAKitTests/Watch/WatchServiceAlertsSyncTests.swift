@@ -1,0 +1,456 @@
+//
+//  WatchServiceAlertsSyncTests.swift
+//  OBAKitTests
+//
+//  Copyright © Open Transit Software Foundation
+//  This source code is licensed under the Apache 2.0 license found in the
+//  LICENSE file in the root directory of this source tree.
+//
+
+import CoreLocation
+import Foundation
+import Testing
+@testable import OBAKit
+@testable import OBAKitCore
+
+@MainActor
+@Suite(.serialized)
+final class WatchServiceAlertsSyncTests: OBATestCase {
+
+    private final class FakeWatchSyncBridge: BookmarkWatchSyncBridge {
+        var canSendToWatch = false
+        var lastSentPayload: WatchSyncPayload?
+        var lastSentRevision: String? { lastSentPayload?.revision }
+        func activate() {}
+        func send(payload: WatchSyncPayload) throws {
+            lastSentPayload = payload
+        }
+    }
+
+    private func makeBookmark(
+        id: UUID = UUID(),
+        stopID: StopID = "1_100",
+        routeID: RouteID? = "1_40"
+    ) -> WatchBookmark {
+        WatchBookmark(
+            id: id,
+            name: "Downtown",
+            regionIdentifier: 1,
+            stopID: stopID,
+            stopName: "3rd & Pike",
+            latitude: 47.6097,
+            longitude: -122.3378,
+            isFavorite: true,
+            routeID: routeID,
+            routeShortName: routeID == nil ? nil : "40",
+            tripHeadsign: routeID == nil ? nil : "Downtown"
+        )
+    }
+
+    private func makeAgencyAlert(
+        id: String,
+        agencyID: String = "",
+        agency: AgencyWithCoverage? = nil,
+        routeIDs: [String] = [],
+        stopIDs: [String] = [],
+        severity: TransitRealtime_Alert.SeverityLevel = .warning,
+        title: String,
+        body: String? = nil,
+        start: Date? = nil,
+        end: Date? = nil
+    ) throws -> AgencyAlert {
+        var entitySelectors: [TransitRealtime_EntitySelector] = []
+        if routeIDs.isEmpty && stopIDs.isEmpty {
+            var sel = TransitRealtime_EntitySelector()
+            sel.agencyID = agencyID
+            entitySelectors.append(sel)
+        } else {
+            for routeID in routeIDs {
+                var sel = TransitRealtime_EntitySelector()
+                sel.agencyID = agencyID
+                sel.routeID = routeID
+                entitySelectors.append(sel)
+            }
+            for stopID in stopIDs {
+                var sel = TransitRealtime_EntitySelector()
+                sel.agencyID = agencyID
+                sel.stopID = stopID
+                entitySelectors.append(sel)
+            }
+        }
+
+        var header = TransitRealtime_TranslatedString.Translation()
+        header.language = "en"
+        header.text = title
+
+        var alert = TransitRealtime_Alert()
+        alert.severityLevel = severity
+        alert.informedEntity = entitySelectors
+        alert.headerText.translation = [header]
+
+        if let body {
+            var desc = TransitRealtime_TranslatedString.Translation()
+            desc.language = "en"
+            desc.text = body
+            alert.descriptionText.translation = [desc]
+        }
+
+        if start != nil || end != nil {
+            var period = TransitRealtime_TimeRange()
+            if let start {
+                period.start = UInt64(max(0, start.timeIntervalSince1970))
+            }
+            if let end {
+                period.end = UInt64(max(0, end.timeIntervalSince1970))
+            }
+            alert.activePeriod = [period]
+        }
+
+        var feedEntity = TransitRealtime_FeedEntity()
+        feedEntity.id = id
+        feedEntity.alert = alert
+
+        return try AgencyAlert(feedEntity: feedEntity, agency: agency)
+    }
+
+    @Test func `Compact summaries filter to matching active alerts and sort by severity`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let bookmark = makeBookmark(stopID: "1_100", routeID: "1_40")
+
+        let matchingInfo = try makeAgencyAlert(
+            id: "info-1",
+            routeIDs: ["1_40", "1_999"],
+            severity: .info,
+            title: "<p>Minor delay on Route 40</p>",
+            body: "Expect 5 min delays."
+        )
+        let matchingSevere = try makeAgencyAlert(
+            id: "severe-1",
+            stopIDs: ["1_100"],
+            severity: .severe,
+            title: "Stop closed",
+            body: "Use stop 1_101 instead."
+        )
+        let unrelatedAlert = try makeAgencyAlert(
+            id: "unrelated-1",
+            routeIDs: ["1_550"],
+            severity: .severe,
+            title: "Unrelated route"
+        )
+        let expiredAlert = try makeAgencyAlert(
+            id: "expired-1",
+            routeIDs: ["1_40"],
+            severity: .severe,
+            title: "Expired detour",
+            start: now.addingTimeInterval(-7_200),
+            end: now.addingTimeInterval(-3_600)
+        )
+
+        let summaries = WatchServiceAlert.compactSummaries(
+            from: [matchingInfo, unrelatedAlert, expiredAlert, matchingSevere],
+            matching: [bookmark],
+            now: now
+        )
+
+        #expect(summaries.map(\.id) == ["severe-1", "info-1"])
+        #expect(summaries[0].severity == .severe)
+        #expect(summaries[1].severity == .info)
+        #expect(summaries[1].title == "Minor delay on Route 40")
+        #expect(summaries[1].affectedRouteIDs == ["1_40"])
+    }
+
+    @Test func `Payload byte budget caps alerts well below WatchConnectivity limit`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let bookmark = makeBookmark(stopID: "1_100", routeID: "1_40")
+
+        let hugeBody = String(repeating: "Detour via 4th Ave due to construction. ", count: 40)
+        let alerts = try (0..<30).map { index in
+            try makeAgencyAlert(
+                id: "alert-\(index)",
+                routeIDs: ["1_40"],
+                severity: index % 2 == 0 ? .severe : .warning,
+                title: "Service Disruption #\(index): " + String(repeating: "A", count: 200),
+                body: hugeBody
+            )
+        }
+
+        let compact = WatchServiceAlert.compactSummaries(from: alerts, matching: [bookmark], now: now)
+        #expect(compact.count <= WatchServiceAlert.maxAlertsPerPayload)
+        #expect(compact.allSatisfy { $0.title.count <= WatchServiceAlert.maxTitleLength })
+        #expect(compact.allSatisfy { ($0.body?.count ?? 0) <= WatchServiceAlert.maxBodyLength })
+
+        let payload = try WatchSyncPayload(
+            bookmarks: [bookmark],
+            groups: [],
+            region: Fixtures.pugetSoundRegion,
+            alerts: compact
+        )
+        let data = try payload.encodeToBinaryPlist()
+        // WatchConnectivity applicationContext limit is ~65 KB; verify generous headroom.
+        #expect(data.count < 32_768)
+    }
+
+    @Test func `Binary plist round-trips alerts and preserves backward compatibility with legacy payloads`() throws {
+        let alert = WatchServiceAlert(
+            id: "a1",
+            title: "Route 40 reroute",
+            body: "Detouring around Fremont Bridge.",
+            severity: .warning,
+            affectedRouteIDs: ["1_40"],
+            affectedStopIDs: ["1_100"],
+            startDate: Date(timeIntervalSince1970: 1_700_000_000),
+            endDate: Date(timeIntervalSince1970: 1_700_003_600)
+        )
+        let bookmark = makeBookmark()
+
+        let payload = try WatchSyncPayload(
+            schemaVersion: 1,
+            sequenceNumber: 7,
+            bookmarks: [bookmark],
+            groups: [],
+            region: nil,
+            alerts: [alert]
+        )
+        let data = try payload.encodeToBinaryPlist()
+        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
+
+        #expect(decoded.alerts == [alert])
+
+        // Legacy payload missing the "alerts" key decodes cleanly to [].
+        let legacyDict: [String: Any] = [
+            "schemaVersion": 1,
+            "revision": "legacy_rev_alerts",
+            "sequenceNumber": 3,
+            "bookmarks": [],
+            "groups": []
+        ]
+        let legacyData = try PropertyListSerialization.data(fromPropertyList: legacyDict, format: .binary, options: 0)
+        let legacyDecoded = try WatchSyncPayload.decode(fromBinaryPlist: legacyData)
+
+        #expect(legacyDecoded.alerts.isEmpty)
+        #expect(legacyDecoded.sequenceNumber == 3)
+
+        let activeAt = Date(timeIntervalSince1970: 1_700_001_000)
+
+        // Store matching helpers filter cleanly per bookmark and stop while active.
+        let store = WatchBookmarkStore(userDefaults: userDefaults)
+        #expect(store.update(payload: decoded))
+        #expect(store.alerts(for: bookmark, at: activeAt) == [alert])
+
+        let matchingStop = Stop(id: "1_100", name: "3rd & Pike", location: CLLocation(latitude: 47.6, longitude: -122.3))
+        let nonMatchingStop = Stop(id: "1_999", name: "Other Stop", location: CLLocation(latitude: 47.6, longitude: -122.3))
+        #expect(store.alerts(for: matchingStop, at: activeAt) == [alert])
+        #expect(store.alerts(for: nonMatchingStop, at: activeAt).isEmpty)
+    }
+
+    @Test func `BookmarkWatchSyncSender includes matching agency alerts and bumps revision when alerts change`() async throws {
+        let queue = OperationQueue()
+        queue.maxConcurrentOperationCount = 1
+        defer { queue.cancelAllOperations() }
+
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let epochDir = temporaryDirectory.appendingPathComponent("epoch", isDirectory: true)
+        let bridge = FakeWatchSyncBridge()
+
+        let stop = try #require(Fixtures.loadSomeStops().first)
+        let bookmark = Bookmark(name: "My Stop", regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier, stop: stop)
+        application.userDataStore.add(bookmark, to: nil)
+
+        let sender = BookmarkWatchSyncSender(
+            userDataStore: application.userDataStore,
+            regionsService: application.regionsService,
+            alertsStore: application.alertsStore,
+            bridge: bridge,
+            userDefaults: userDefaults,
+            epochDirectory: epochDir,
+            debounceInterval: .milliseconds(20)
+        )
+
+        let initialPayload = try #require(sender.buildPayload())
+        #expect(initialPayload.alerts.isEmpty)
+
+        let activeAlert = try makeAgencyAlert(
+            id: "sync-alert-1",
+            stopIDs: [stop.id],
+            severity: .severe,
+            title: "Major disruption at stop"
+        )
+        application.alertsStore.insertAlerts([activeAlert])
+
+        let updatedPayload = try #require(sender.buildPayload())
+        #expect(updatedPayload.alerts.count == 1)
+        #expect(updatedPayload.alerts.first?.id == "sync-alert-1")
+        #expect(updatedPayload.revision != initialPayload.revision)
+        #expect(updatedPayload.sequenceNumber > initialPayload.sequenceNumber)
+    }
+
+    @Test func `Watch alert badge and detail strings exist across all 13 locales`() throws {
+        let locales = ["ar", "en", "es", "fil", "fr", "it", "ko", "pl", "pt-BR", "ru", "vi", "zh-Hans", "zh-Hant"]
+        let requiredKeys = [
+            "alerts.severity.severe",
+            "alerts.severity.warning",
+            "alerts.severity.info",
+            "alerts.banner_count_fmt",
+            "alerts.detail.empty"
+        ]
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+
+        for locale in locales {
+            let path = repoRoot
+                .appendingPathComponent("OBAKitWatch/Strings/\(locale).lproj/Localizable.strings")
+            let dict = try #require(NSDictionary(contentsOf: path) as? [String: String])
+            for key in requiredKeys {
+                let value = dict[key]
+                #expect(value != nil && !(value?.isEmpty ?? true), "Missing \(key) in \(locale)")
+            }
+
+            let stringsdictPath = repoRoot
+                .appendingPathComponent("OBAKitWatch/Strings/\(locale).lproj/Localizable.stringsdict")
+            let stringsdict = try #require(NSDictionary(contentsOf: stringsdictPath) as? [String: Any])
+            let pluralEntry = try #require(stringsdict["alerts.banner_count_fmt"] as? [String: Any])
+            let countRule = try #require(pluralEntry["count"] as? [String: Any])
+            #expect((countRule["other"] as? String)?.isEmpty == false, "Missing 'other' plural form in \(locale)")
+            if ["ru", "pl", "ar"].contains(locale) {
+                #expect((countRule["one"] as? String)?.isEmpty == false)
+                #expect((countRule["few"] as? String)?.isEmpty == false)
+                #expect((countRule["many"] as? String)?.isEmpty == false)
+            }
+            if locale == "ar" {
+                #expect((countRule["zero"] as? String)?.isEmpty == false)
+                #expect((countRule["two"] as? String)?.isEmpty == false)
+            }
+        }
+    }
+
+    @Test func `Agency-wide alert stays scoped to its own agency across bookmarks and stops`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let agencies = try Fixtures.loadRESTAPIPayload(type: [AgencyWithCoverage].self, fileName: "agencies_with_coverage.json")
+        let agencyOne = try #require(agencies.first { $0.agencyID == "1" })
+
+        let agencyWideAlert = try makeAgencyAlert(
+            id: "agency-1-wide",
+            agencyID: agencyOne.agencyID,
+            agency: agencyOne,
+            severity: .warning,
+            title: "Metro agency-wide notice"
+        )
+        let regionWideAlert = try makeAgencyAlert(
+            id: "region-wide",
+            agencyID: "",
+            agency: nil,
+            severity: .info,
+            title: "Region-wide rider notice"
+        )
+
+        let metroBookmark = makeBookmark(stopID: "1_100", routeID: "1_40")
+        let soundTransitBookmark = makeBookmark(stopID: "40_500", routeID: "40_550")
+
+        let summaries = WatchServiceAlert.compactSummaries(
+            from: [agencyWideAlert, regionWideAlert],
+            matching: [metroBookmark, soundTransitBookmark],
+            now: now
+        )
+        let agencySummary = try #require(summaries.first { $0.id == "agency-1-wide" })
+        let regionSummary = try #require(summaries.first { $0.id == "region-wide" })
+
+        #expect(agencySummary.agencyID == "1")
+        #expect(!agencySummary.isRegionWide)
+        #expect(agencySummary.matches(bookmark: metroBookmark))
+        #expect(!agencySummary.matches(bookmark: soundTransitBookmark))
+
+        let metroStop = Stop(id: "1_100", name: "Metro Stop", location: CLLocation(latitude: 47.6, longitude: -122.3))
+        let soundTransitStop = Stop(id: "40_500", name: "ST Stop", location: CLLocation(latitude: 47.6, longitude: -122.3))
+        #expect(agencySummary.matches(stop: metroStop))
+        #expect(!agencySummary.matches(stop: soundTransitStop))
+
+        #expect(regionSummary.agencyID == nil)
+        #expect(regionSummary.isRegionWide)
+        #expect(regionSummary.matches(bookmark: metroBookmark))
+        #expect(regionSummary.matches(bookmark: soundTransitBookmark))
+        #expect(regionSummary.matches(stop: soundTransitStop))
+    }
+
+    @Test func `WatchBookmarkStore filters expired and future alerts when read on the watch`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let bookmark = makeBookmark(stopID: "1_100", routeID: "1_40")
+        let stop = Stop(id: "1_100", name: "3rd & Pike", location: CLLocation(latitude: 47.6, longitude: -122.3))
+
+        let activeAlert = WatchServiceAlert(
+            id: "active",
+            title: "Active detour",
+            severity: .warning,
+            affectedStopIDs: ["1_100"],
+            startDate: now.addingTimeInterval(-600),
+            endDate: now.addingTimeInterval(600)
+        )
+        let expiredAlert = WatchServiceAlert(
+            id: "expired",
+            title: "Ended detour",
+            severity: .severe,
+            affectedStopIDs: ["1_100"],
+            startDate: now.addingTimeInterval(-3_600),
+            endDate: now
+        )
+        let futureAlert = WatchServiceAlert(
+            id: "future",
+            title: "Tomorrow detour",
+            severity: .info,
+            affectedStopIDs: ["1_100"],
+            startDate: now.addingTimeInterval(600),
+            endDate: now.addingTimeInterval(7_200)
+        )
+
+        let payload = try WatchSyncPayload(
+            bookmarks: [bookmark],
+            groups: [],
+            region: Fixtures.pugetSoundRegion,
+            alerts: [activeAlert, expiredAlert, futureAlert]
+        )
+
+        let store = WatchBookmarkStore(userDefaults: userDefaults)
+        #expect(store.update(payload: payload))
+
+        #expect(store.alerts(at: now).map(\.id) == ["active"])
+        #expect(store.alerts(for: bookmark, at: now).map(\.id) == ["active"])
+        #expect(store.alerts(for: stop, at: now).map(\.id) == ["active"])
+
+        // When watch switches away from the synced region, synced alerts for Puget Sound are excluded.
+        #expect(store.alerts(forRegionIdentifier: Fixtures.tampaRegion.regionIdentifier, at: now).isEmpty)
+        #expect(store.alerts(for: bookmark, currentRegionIdentifier: Fixtures.tampaRegion.regionIdentifier, at: now).isEmpty)
+        #expect(store.alerts(forRegionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier, at: now).map(\.id) == ["active"])
+    }
+
+    @Test func `Unknown alert severity raw value falls back to info without losing payload`() throws {
+        let bookmark = makeBookmark()
+        let alert = WatchServiceAlert(
+            id: "future-severity",
+            title: "Future alert",
+            severity: .severe,
+            affectedStopIDs: ["1_100"]
+        )
+        let payload = try WatchSyncPayload(
+            bookmarks: [bookmark],
+            groups: [],
+            region: nil,
+            alerts: [alert]
+        )
+        let encodedData = try payload.encodeToBinaryPlist()
+        var rawPlist = try #require(
+            try PropertyListSerialization.propertyList(from: encodedData, options: [.mutableContainersAndLeaves], format: nil) as? [String: Any]
+        )
+        var rawAlerts = try #require(rawPlist["alerts"] as? [[String: Any]])
+        rawAlerts[0]["severity"] = "critical_future_value"
+        rawPlist["alerts"] = rawAlerts
+
+        let modifiedData = try PropertyListSerialization.data(fromPropertyList: rawPlist, format: .binary, options: 0)
+        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: modifiedData)
+
+        #expect(decoded.bookmarks == [bookmark])
+        #expect(decoded.alerts.count == 1)
+        #expect(decoded.alerts.first?.severity == .info)
+    }
+}

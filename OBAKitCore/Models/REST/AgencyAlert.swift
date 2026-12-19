@@ -36,6 +36,26 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
     }
     #endif
 
+    public var affectedRouteIDs: [RouteID] {
+        Array(Set(alert.informedEntity.compactMap { $0.hasRouteID && !$0.routeID.isEmpty ? $0.routeID : nil })).sorted()
+    }
+
+    public var affectedStopIDs: [StopID] {
+        Array(Set(alert.informedEntity.compactMap { $0.hasStopID && !$0.stopID.isEmpty ? $0.stopID : nil })).sorted()
+    }
+
+    public var watchSeverity: WatchServiceAlertSeverity {
+        guard alert.hasSeverityLevel else { return .info }
+        switch alert.severityLevel {
+        case .severe:
+            return .severe
+        case .warning:
+            return .warning
+        default:
+            return .info
+        }
+    }
+
     public var isHighSeverity: Bool {
         guard alert.hasSeverityLevel else {
             return false

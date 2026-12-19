@@ -174,3 +174,18 @@
 
 /* VoiceOver value of a folded run of stops whose stops are hidden */
 "trip.a11y_collapsed" = "已折叠";
+
+/* Label for a severe transit service alert on Apple Watch */
+"alerts.severity.severe" = "严重警报";
+
+/* Label for a warning-level transit service alert on Apple Watch */
+"alerts.severity.warning" = "服务警告";
+
+/* Label for an informational transit service alert on Apple Watch */
+"alerts.severity.info" = "服务提示";
+
+/* Banner title showing how many active service alerts affect a stop on Apple Watch */
+"alerts.banner_count_fmt" = "%d 条服务警报";
+
+/* Empty state when viewing service alerts on Apple Watch */
+"alerts.detail.empty" = "当前没有生效的服务警报。";

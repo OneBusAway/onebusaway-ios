@@ -59,6 +59,21 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     /// Cached bookmark groups received from the companion iPhone app.
     public var bookmarkGroups: [WatchBookmarkGroup] { bookmarkStore.groups }
 
+    /// Cached active service alerts synced from the companion iPhone app for the active watch region.
+    public var alerts: [WatchServiceAlert] {
+        bookmarkStore.alerts(forRegionIdentifier: currentRegion?.regionIdentifier)
+    }
+
+    /// Returns active synced service alerts matching the given bookmark.
+    public func alerts(for bookmark: WatchBookmark) -> [WatchServiceAlert] {
+        bookmarkStore.alerts(for: bookmark, currentRegionIdentifier: currentRegion?.regionIdentifier)
+    }
+
+    /// Returns active synced service alerts matching the given stop or its arrivals.
+    public func alerts(for stop: Stop, arrivals: [ArrivalDeparture] = []) -> [WatchServiceAlert] {
+        bookmarkStore.alerts(for: stop, arrivals: arrivals, currentRegionIdentifier: currentRegion?.regionIdentifier)
+    }
+
     // `RegionsService` holds its delegates weakly; the host retains both.
     @ObservationIgnored private let apiServiceProvider: StandaloneAPIServiceProvider
     @ObservationIgnored private let regionCoordinator: WatchRegionCoordinator
