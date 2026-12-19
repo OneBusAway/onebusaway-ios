@@ -102,3 +102,42 @@
 
 /* Toggle to reveal experimental transit regions in the watch region picker */
 "region.picker.show_experimental" = "顯示實驗性區域";
+
+/* Search tab bar item title */
+"search.tab" = "搜尋";
+
+/* Watch search screen title */
+"search.title" = "搜尋";
+
+/* Search field placeholder for stop number or route name on Apple Watch */
+"search.prompt" = "站牌編號或路線";
+
+/* Progress text while searching stops and routes on Apple Watch */
+"search.searching" = "正在搜尋…";
+
+/* Hint shown on the watch search screen before any query is entered */
+"search.idle_hint" = "依站牌編號或路線名稱搜尋。";
+
+/* Empty state when a watch search returns no stops or routes. %@ is the search query. */
+"search.empty_fmt" = "找不到與「%@」相符的站牌或路線。";
+
+/* Section header for an exact stop-number search match on Apple Watch */
+"search.exact_stop_section" = "精確相符的站牌";
+
+/* Section header for matching bus/rail stops in watch search */
+"search.stops_section" = "站牌";
+
+/* Section header for matching transit routes in watch search */
+"search.routes_section" = "路線";
+
+/* Subtitle displaying a transit stop's rider-facing stop code. %@ is the stop code. */
+"search.stop_code_fmt" = "站牌 #%@";
+
+/* Button to clear the watch search query */
+"search.clear" = "清除";
+
+/* Progress text while loading stops for a selected route on Apple Watch */
+"search.route_stops.loading" = "正在載入路線站牌…";
+
+/* Empty state when a route has no listed stops on Apple Watch */
+"search.route_stops.empty" = "找不到此路線的站牌。";

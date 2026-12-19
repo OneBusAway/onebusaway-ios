@@ -224,14 +224,14 @@ extension RESTAPIService {
         nullBodyError: APIError,
         cachePolicy: URLRequest.CachePolicy
     ) async throws -> RESTAPIResponse<StopArrivals> {
-        let requestStartedAt = captureServerClockReading()
-        let stopData: Data
-        let httpResponse: HTTPURLResponse
+        let stopResult: APIDataResponse
         do {
-            (stopData, httpResponse) = try await getData(for: urlBuilder.getStop(stopID: stopID), cachePolicy: cachePolicy)
+            stopResult = try await getDataWithRequestStart(for: urlBuilder.getStop(stopID: stopID), cachePolicy: cachePolicy)
         } catch let stopError as APIError where stopError.indicatesMissingStop {
             throw nullBodyError
         }
+        let stopData = stopResult.data
+        let httpResponse = stopResult.response
 
         // Only a body that says "no such stop" may read as a missing stop. Anything
         // else that isn't a usable stop (a captive portal's HTML, a malformed body,
@@ -281,7 +281,7 @@ extension RESTAPIService {
 
         let synthesized = try JSONSerialization.data(withJSONObject: root)
         let decoded = try decoder.decode(RESTAPIResponse<StopArrivals>.self, from: synthesized)
-        return stampServerClock(on: decoded, from: httpResponse, requestStartedAt: requestStartedAt)
+        return stampServerClock(on: decoded, from: httpResponse, requestStartedAt: stopResult.requestStartedAt)
     }
 
     /// The arrival a deep link (an alarm, a shared trip) names.
@@ -360,6 +360,24 @@ extension RESTAPIService {
     public nonisolated func getRoute(query: String, region: CLCircularRegion) async throws -> RESTAPIResponse<[Route]> {
         return try await getData(
             for: urlBuilder.getRoute(query: query, region: region),
+            decodeRESTAPIResponseAs: [Route].self
+        )
+    }
+
+    /// Retrieve every route an agency runs.
+    ///
+    /// The server answers in one response, unsorted. Even the largest agencies checked
+    /// (about 400 routes, roughly 130 KB) do not set `limitExceeded`.
+    ///
+    /// - API Endpoint: `/api/where/routes-for-agency/{id}.json`
+    /// - [View REST API documentation](https://developer.onebusaway.org/api/where/methods/routes-for-agency)
+    ///
+    /// - parameter agencyID: The ID of the agency.
+    /// - throws: ``APIError`` or other errors.
+    /// - returns: The ``RESTAPIResponse`` for [``Route``].
+    public nonisolated func getRoutesForAgency(agencyID: String) async throws -> RESTAPIResponse<[Route]> {
+        return try await getData(
+            for: urlBuilder.getRoutesForAgency(id: agencyID),
             decodeRESTAPIResponseAs: [Route].self
         )
     }

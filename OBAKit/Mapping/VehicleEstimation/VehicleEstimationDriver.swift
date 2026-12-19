@@ -138,11 +138,11 @@ final class VehicleEstimationDriver {
             return
         }
 
-        let orderedClocks = serverClocks.sorted {
-            ($0.monotonicTimestamp ?? $0.receivedAt.timeIntervalSince1970) < ($1.monotonicTimestamp ?? $1.receivedAt.timeIntervalSince1970)
-        }
+        let deviceNow = now()
+        let monotonicNow = monotonicNow()
+        let orderedClocks = Self.orderedServerClocks(serverClocks, deviceNow: deviceNow, monotonicNow: monotonicNow)
         orderedClocks.forEach { skew.record($0) }
-        let serverNow = skew.advancingServerNow(deviceNow: now(), monotonicNow: monotonicNow())
+        let serverNow = skew.advancingServerNow(deviceNow: deviceNow, monotonicNow: monotonicNow)
 
         var next: [String: Vehicle] = [:]
         for input in inputs {
@@ -258,6 +258,20 @@ final class VehicleEstimationDriver {
             return
         }
         withAnimation(.linear(duration: glideDuration(for: estimate)), move)
+    }
+
+    /// Orders a poll's clock samples by monotonic receipt time. Samples without a
+    /// monotonic timestamp are placed using an equivalent monotonic estimate from
+    /// their wall-clock receipt time, so both kinds share one time base.
+    static func orderedServerClocks(
+        _ samples: [ServerClockSample],
+        deviceNow: Date,
+        monotonicNow: TimeInterval
+    ) -> [ServerClockSample] {
+        func sortKey(_ sample: ServerClockSample) -> TimeInterval {
+            sample.monotonicTimestamp ?? monotonicNow - deviceNow.timeIntervalSince(sample.receivedAt)
+        }
+        return samples.sorted { sortKey($0) < sortKey($1) }
     }
 
     /// Two vehicle IDs refer to different vehicles only when both are non-blank

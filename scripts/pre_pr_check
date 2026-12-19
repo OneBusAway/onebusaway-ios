@@ -301,6 +301,11 @@ run_localization_checks() {
     exit 1
   fi
 
+  if [ -f "scripts/test_validate_localizations.py" ] && ! python3 -m unittest scripts/test_validate_localizations.py; then
+    log_error "Localization validator unit tests failed."
+    exit 1
+  fi
+
   log_success "App and watch localization validation passed."
 }
 
