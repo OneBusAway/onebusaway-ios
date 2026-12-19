@@ -1311,6 +1311,12 @@
 /* Settings > Surveys section title */
 "settings_controller.survey_section.title" = "Опросы";
 
+/* Minimum delay for a red trip line */
+"settings_controller.trip_delay.red" = "Красный на карте при опоздании от %d мин";
+
+/* Minimum delay for a yellow trip line */
+"settings_controller.trip_delay.yellow" = "Жёлтый на карте при опоздании от %d мин";
+
 /* Apple Maps walking directions provider option */
 "settings_controller.walking_directions.apple" = "Apple Maps";
 

@@ -1514,6 +1514,12 @@
 /* Settings > Surveys section title */
 "settings_controller.survey_section.title" = "Surveys";
 
+/* Minimum delay for a red trip line */
+"settings_controller.trip_delay.red" = "Red on map from %d min late";
+
+/* Minimum delay for a yellow trip line */
+"settings_controller.trip_delay.yellow" = "Yellow on map from %d min late";
+
 /* Apple Maps walking directions provider option */
 "settings_controller.walking_directions.apple" = "Apple Maps";
 

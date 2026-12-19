@@ -127,6 +127,34 @@ final class TripViewModelTests: OBATestCase {
 
     // MARK: - Tests
 
+    @Test @MainActor
+    func `Map delay uses the latest status and saved cutoffs`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        app.tripDelayThresholds = TripDelayThresholds(yellow: 3, red: 4)
+        let trip = try makeTripConvertible()
+        let viewModel = TripViewModel(application: app, tripConvertible: trip)
+        let earlier = TripStatus(activeTripID: trip.tripID, lastUpdate: .distantPast, isRealTime: true)
+        let later = earlier.updating(scheduleDeviation: 240, lastUpdate: .now)
+
+        #expect(viewModel.mapDelay(status: earlier, refreshed: later)?.color == .systemRed)
+        #expect(viewModel.mapDelay(status: later, refreshed: earlier)?.color == .systemRed)
+        #expect(viewModel.mapDelay(status: earlier, refreshed: later.updating(statusModifier: .canceled)) == nil)
+    }
+
+    @Test @MainActor
+    func `Map delay ignores a vehicle still serving another trip`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: "arrivals-and-departures_1_29270.json")
+        let arrival = try #require(arrivals.arrivalsAndDepartures.first { $0.tripID == "1_47378446" })
+        let viewModel = TripViewModel(application: app, tripConvertible: TripConvertible(arrivalDeparture: arrival))
+        let previous = try #require(arrival.tripStatus)
+        let matching = TripStatus(activeTripID: arrival.tripID, isRealTime: true, scheduleDeviation: 0)
+
+        #expect(viewModel.mapDelay(status: previous, refreshed: nil) == nil)
+        #expect(viewModel.mapDelay(status: previous, refreshed: matching)?.color == .systemGreen)
+        #expect(viewModel.mapDelay(status: matching, refreshed: previous)?.color == .systemGreen)
+    }
+
     /// A cancelled `loadData()` task must not surface a user-facing error: its
     /// fetches fail with cancellation, which is not something the rider did.
     @Test @MainActor
