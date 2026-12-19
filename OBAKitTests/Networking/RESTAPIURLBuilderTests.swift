@@ -434,6 +434,18 @@ final class RESTAPIURLBuilderTests {
         #expect(components?.path == "/api/where/stops-for-agency/1.json")
     }
 
+    @Test func testGetRoutesForAgency() {
+        let url = builder.getRoutesForAgency(id: "40")
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        #expect(components?.path == "/api/where/routes-for-agency/40.json")
+        #expect(queryValue(url, "key") == "TEST")
+    }
+
+    @Test func testGetRoutesForAgencyEscapesID() {
+        let url = builder.getRoutesForAgency(id: "agency/one 2")
+        #expect(url.absoluteString.contains("/api/where/routes-for-agency/agency%2Fone%202.json"))
+    }
+
     @Test func testGetRouteClampsToMaxRegionalRadius() {
         // maxRegionalRadius is 40,000 meters. Radius below 40,000 should be clamped up to 40,000.
         let circleSmall = CLCircularRegion(center: CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3), radius: 5000.0, identifier: "small")

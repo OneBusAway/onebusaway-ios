@@ -10,6 +10,7 @@
 import CarPlay
 import CoreLocation
 import Foundation
+import Synchronization
 import Testing
 @testable import OBAKit
 @testable import OBAKitCore
@@ -158,6 +159,7 @@ final class CarPlayTemplateCoordinatorTests: OBATestCase {
 
     private func buildTestApplication(
         dataLoader: MockDataLoader,
+        urlDataLoader: (any URLDataLoader)? = nil,
         locationManager: LocationManager? = nil,
         savedArrivals: SavedArrivalsStore? = nil
     ) -> Application {
@@ -173,7 +175,7 @@ final class CarPlayTemplateCoordinatorTests: OBATestCase {
             queue: queue,
             locationService: locationService,
             bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"),
-            dataLoader: dataLoader,
+            dataLoader: urlDataLoader ?? dataLoader,
             fixedRegionName: Fixtures.pugetSoundRegion.name,
             savedArrivals: savedArrivals,
             retryPolicy: .disabled
@@ -562,6 +564,146 @@ final class CarPlayTemplateCoordinatorTests: OBATestCase {
         #expect(coordinator.activeStop == nil)
         #expect(coordinator.activeStopTemplate == nil)
         tickGate.cancelAll()
+    }
+
+    @Test func `Nearby stops settles during a slow load even as location fixes arrive 60 m apart`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        mockNearbyStops(dataLoader)
+        let gatedLoader = GatedDataLoader(
+            dataLoader,
+            gating: { [stopsPath] request in
+                request.url?.path.contains(stopsPath) ?? false
+            },
+            holdsAfterResponse: true
+        )
+
+        let application = buildTestApplication(dataLoader: dataLoader, urlDataLoader: gatedLoader)
+        let interfaceController = MockCarPlayInterfaceController()
+        let coordinator = CarPlayTemplateCoordinator(
+            application: application,
+            interfaceController: interfaceController
+        )
+
+        coordinator.start()
+        defer { coordinator.stop() }
+
+        // Wait until the initial nearby stops request is in flight at the gate.
+        await gatedLoader.waitForRequest()
+        #expect(coordinator.nearbyStopsTemplate.sections.isEmpty)
+
+        // Feed a stream of driving fixes (~60 m apart) while the first load is still running.
+        let base = TestData.mockSeattleLocation
+        let fix1 = CLLocation(latitude: base.coordinate.latitude + 0.00055, longitude: base.coordinate.longitude)
+        let fix2 = CLLocation(latitude: base.coordinate.latitude + 0.00110, longitude: base.coordinate.longitude)
+        let fix3 = CLLocation(latitude: base.coordinate.latitude + 0.00165, longitude: base.coordinate.longitude)
+        #expect(fix1.distance(from: base) >= 55)
+        #expect(fix2.distance(from: fix1) >= 55)
+        #expect(fix3.distance(from: fix2) >= 55)
+
+        coordinator.locationService(application.locationService, locationChanged: fix1)
+        coordinator.locationService(application.locationService, locationChanged: fix2)
+        coordinator.locationService(application.locationService, locationChanged: fix3)
+        await drainMainActor()
+
+        // The in-flight load must NOT be cancelled or duplicated while running.
+        let stopsRequestCountBeforeRelease = dataLoader.recordedRequestURLs.filter { $0.path.contains(stopsPath) }.count
+        #expect(stopsRequestCountBeforeRelease == 1)
+
+        // Release the slow request: the first snapshot settles on screen, and then a single
+        // follow-up load runs for the latest position (fix3, > 50 m from base).
+        gatedLoader.releaseRequest()
+        await poll(until: { !coordinator.nearbyStopsTemplate.sections.isEmpty })
+        await poll(until: {
+            dataLoader.recordedRequestURLs.filter { $0.path.contains(stopsPath) }.count == 2
+        })
+
+        // A small jitter (< 50 m from fix3) triggers no extra refresh.
+        let jitterFix = CLLocation(latitude: fix3.coordinate.latitude + 0.0001, longitude: fix3.coordinate.longitude)
+        #expect(jitterFix.distance(from: fix3) < 50)
+        coordinator.locationService(application.locationService, locationChanged: jitterFix)
+        await drainMainActor()
+        #expect(dataLoader.recordedRequestURLs.filter { $0.path.contains(stopsPath) }.count == 2)
+    }
+
+    @Test func `Favorites countdowns tick across periodic refresh intervals`() async throws {
+        let baseNow = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970))
+        let clockBox = Mutex(baseNow)
+
+        let dataLoader = MockDataLoader(testName: name)
+        mockNearbyStops(dataLoader)
+        // Departure is fixed at baseNow + 8 minutes.
+        let fixedDepartureBody = try arrivalsBody(departingInMinutes: [8], relativeTo: baseNow)
+        mockArrivals(dataLoader, body: fixedDepartureBody)
+
+        let application = buildTestApplication(dataLoader: dataLoader)
+        let arrival = try #require(
+            try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: arrivalsFixture).arrivalsAndDepartures.first
+        )
+        let tripBookmark = try #require(Bookmark(
+            name: "Commute Bus",
+            regionIdentifier: pugetSoundRegionIdentifier,
+            arrivalDeparture: arrival
+        ))
+        application.userDataStore.add(tripBookmark, to: nil)
+
+        let tickGate = RefreshTickGate()
+        let interfaceController = MockCarPlayInterfaceController()
+        let coordinator = CarPlayTemplateCoordinator(
+            application: application,
+            interfaceController: interfaceController,
+            refreshInterval: 30,
+            timetableAllowance: .milliseconds(100),
+            sleep: { _ in try await tickGate.waitForTick() },
+            now: { clockBox.withLock { $0 } }
+        )
+
+        coordinator.start()
+        defer {
+            tickGate.cancelAll()
+            coordinator.stop()
+        }
+
+        await poll(until: { tickGate.sleepCallCount >= 1 })
+        let initialItem = try #require(coordinator.favoritesTemplate.sections.first?.items.first as? CPListItem)
+        #expect(initialItem.detailText?.contains("8m") == true)
+
+        // Advance clock by 2 minutes and advance one periodic tick: 8m -> 6m.
+        clockBox.withLock { $0 = baseNow.addingTimeInterval(120) }
+        tickGate.advanceTick()
+
+        await poll(until: { tickGate.sleepCallCount >= 2 })
+        let tickedItem = try #require(coordinator.favoritesTemplate.sections.first?.items.first as? CPListItem)
+        #expect(tickedItem.detailText?.contains("6m") == true)
+    }
+
+    @Test func `Opening stop departures consumes arrivals stream to completion so today's schedule is saved`() async throws {
+        let testNow = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970))
+        let store = makeSavedArrivalsStore()
+        let dataLoader = MockDataLoader(testName: name)
+        mockNearbyStops(dataLoader)
+        mockArrivals(dataLoader, body: try arrivalsBody(departingInMinutes: [10], relativeTo: testNow))
+
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let scheduleData = Fixtures.loadData(file: scheduleFixture)
+        mockSchedule(dataLoader, body: scheduleData)
+
+        let application = buildTestApplication(dataLoader: dataLoader, savedArrivals: store)
+        let interfaceController = MockCarPlayInterfaceController()
+        let coordinator = CarPlayTemplateCoordinator(
+            application: application,
+            interfaceController: interfaceController,
+            now: { testNow }
+        )
+
+        coordinator.start()
+        defer { coordinator.stop() }
+
+        coordinator.showStopDepartures(for: stop)
+        await poll(until: { !(coordinator.activeStopTemplate?.sections.isEmpty ?? true) })
+
+        // Because loadStopDepartures reads the stream to completion rather than returning early,
+        // BookmarkArrivalsLoader.saveTodaysScheduleIfNeeded finishes and writes the schedule file.
+        #expect(store.load(kind: .schedule, stopID: stop.id, regionID: pugetSoundRegionIdentifier) != nil)
     }
 }
 

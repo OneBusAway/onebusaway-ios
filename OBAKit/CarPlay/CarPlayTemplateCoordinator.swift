@@ -73,9 +73,13 @@ public final class CarPlayTemplateCoordinator: NSObject {
     public private(set) var activeStop: Stop?
 
     private var isStarted = false
+    private var isFavoritesTabSelected = true
     private var lastNearbyRefreshLocation: CLLocation?
+    private var inFlightNearbyOrigin: CLLocation?
+    private var latestObservedLocation: CLLocation?
 
     nonisolated(unsafe) private var favoritesRefreshTask: Task<Void, Never>?
+    nonisolated(unsafe) private var favoritesRefreshLoopTask: Task<Void, Never>?
     nonisolated(unsafe) private var nearbyStopsRefreshTask: Task<Void, Never>?
     nonisolated(unsafe) private var activeStopRefreshTask: Task<Void, Never>?
 
@@ -124,10 +128,10 @@ public final class CarPlayTemplateCoordinator: NSObject {
         super.init()
 
         favorites.trailingNavigationBarButtons = [makeRefreshBarButton { [weak self] in
-            self?.scheduleFavoritesRefresh()
+            self?.triggerFavoritesRefresh()
         }]
         nearby.trailingNavigationBarButtons = [makeRefreshBarButton { [weak self] in
-            self?.scheduleNearbyStopsRefresh()
+            self?.scheduleNearbyStopsRefresh(cancellingInFlight: true)
         }]
 
         self.tabBarTemplate.delegate = self
@@ -135,6 +139,7 @@ public final class CarPlayTemplateCoordinator: NSObject {
 
     deinit {
         favoritesRefreshTask?.cancel()
+        favoritesRefreshLoopTask?.cancel()
         nearbyStopsRefreshTask?.cancel()
         activeStopRefreshTask?.cancel()
         NotificationCenter.default.removeObserver(self)
@@ -169,12 +174,13 @@ public final class CarPlayTemplateCoordinator: NSObject {
         }
 
         // Render cached bookmarks immediately before network calls settle.
+        isFavoritesTabSelected = true
         applyFavoritesSnapshot(dataService.cachedBookmarksSnapshot(), isLoading: true)
         applyNearbyEmptyState(isLoading: true, hasLocation: application.locationService.currentLocation != nil, error: nil)
 
         interfaceController.setRootTemplate(tabBarTemplate, animated: false)
 
-        scheduleFavoritesRefresh()
+        startFavoritesRefreshLoop()
         scheduleNearbyStopsRefresh()
     }
 
@@ -186,8 +192,13 @@ public final class CarPlayTemplateCoordinator: NSObject {
         cancelActiveStopUpdates()
         favoritesRefreshTask?.cancel()
         favoritesRefreshTask = nil
+        favoritesRefreshLoopTask?.cancel()
+        favoritesRefreshLoopTask = nil
         nearbyStopsRefreshTask?.cancel()
         nearbyStopsRefreshTask = nil
+        lastNearbyRefreshLocation = nil
+        inFlightNearbyOrigin = nil
+        latestObservedLocation = nil
 
         application.regionsService.removeDelegate(self)
         application.locationService.removeDelegate(self)
@@ -206,21 +217,32 @@ public final class CarPlayTemplateCoordinator: NSObject {
 
     /// Refreshes Nearby Stops and updates `nearbyStopsTemplate`.
     public func refreshNearbyStops() async {
+        _ = await performNearbyStopsRefresh()
+    }
+
+    @discardableResult
+    private func performNearbyStopsRefresh() async -> CarPlayNearbyStopsSnapshot {
+        let requestOrigin = latestObservedLocation ?? application.locationService.currentLocation
+        inFlightNearbyOrigin = requestOrigin
         applyNearbyEmptyState(
             isLoading: true,
-            hasLocation: application.locationService.currentLocation != nil,
+            hasLocation: requestOrigin != nil,
             error: nil
         )
 
-        let snapshot = await dataService.loadNearbyStopsSnapshot()
-        guard !Task.isCancelled else { return }
+        let snapshot = await dataService.loadNearbyStopsSnapshot(origin: requestOrigin)
+        guard !Task.isCancelled else { return snapshot }
         lastNearbyRefreshLocation = snapshot.origin
+        inFlightNearbyOrigin = nil
         applyNearbySnapshot(snapshot)
+        return snapshot
     }
 
     /// Pushes a live departures `CPListTemplate` for `stop` and starts periodic updates.
     public func showStopDepartures(for stop: Stop) {
         cancelActiveStopUpdates()
+        favoritesRefreshLoopTask?.cancel()
+        favoritesRefreshLoopTask = nil
 
         let stopTemplate = CPListTemplate(title: Formatters.formattedTitle(stop: stop), sections: [])
         stopTemplate.trailingNavigationBarButtons = [makeRefreshBarButton { [weak self] in
@@ -247,6 +269,14 @@ public final class CarPlayTemplateCoordinator: NSObject {
 
     // MARK: - Private Scheduling
 
+    private func triggerFavoritesRefresh() {
+        if isStarted, isFavoritesTabSelected, activeStopTemplate == nil {
+            startFavoritesRefreshLoop()
+        } else {
+            scheduleFavoritesRefresh()
+        }
+    }
+
     private func scheduleFavoritesRefresh() {
         favoritesRefreshTask?.cancel()
         favoritesRefreshTask = Task { @MainActor [weak self] in
@@ -254,10 +284,53 @@ public final class CarPlayTemplateCoordinator: NSObject {
         }
     }
 
-    private func scheduleNearbyStopsRefresh() {
+    private func startFavoritesRefreshLoop() {
+        favoritesRefreshLoopTask?.cancel()
+        favoritesRefreshTask?.cancel()
+        favoritesRefreshTask = nil
+        guard isStarted, isFavoritesTabSelected, activeStopTemplate == nil else {
+            favoritesRefreshLoopTask = nil
+            return
+        }
+
+        let interval = refreshInterval
+        let sleepFn = sleep
+
+        favoritesRefreshLoopTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.isStarted, self.isFavoritesTabSelected, self.activeStopTemplate == nil else {
+                    return
+                }
+                await self.refreshFavorites()
+                guard !Task.isCancelled else { return }
+                do {
+                    try await sleepFn(.seconds(interval))
+                } catch {
+                    return
+                }
+            }
+        }
+    }
+
+    private func scheduleNearbyStopsRefresh(cancellingInFlight: Bool = false) {
+        if !cancellingInFlight, nearbyStopsRefreshTask != nil {
+            return
+        }
         nearbyStopsRefreshTask?.cancel()
+        inFlightNearbyOrigin = latestObservedLocation ?? application.locationService.currentLocation
         nearbyStopsRefreshTask = Task { @MainActor [weak self] in
-            await self?.refreshNearbyStops()
+            guard let self else { return }
+            let snapshot = await self.performNearbyStopsRefresh()
+            guard !Task.isCancelled else { return }
+            self.nearbyStopsRefreshTask = nil
+            self.inFlightNearbyOrigin = nil
+
+            if snapshot.error == nil,
+               let origin = snapshot.origin,
+               let newestLocation = self.latestObservedLocation ?? self.application.locationService.currentLocation,
+               newestLocation.distance(from: origin) >= Self.minimumLocationRefreshDistance {
+                self.scheduleNearbyStopsRefresh(cancellingInFlight: false)
+            }
         }
     }
 
@@ -441,11 +514,11 @@ public final class CarPlayTemplateCoordinator: NSObject {
     // MARK: - Notifications
 
     @objc private func bookmarksDidChange() {
-        scheduleFavoritesRefresh()
+        triggerFavoritesRefresh()
     }
 
     @objc private func formattersTimeZoneDidChange() {
-        scheduleFavoritesRefresh()
+        triggerFavoritesRefresh()
         if activeStop != nil {
             Task { @MainActor [weak self] in
                 await self?.refreshActiveStopDepartures()
@@ -459,6 +532,8 @@ public final class CarPlayTemplateCoordinator: NSObject {
         let hadActiveStop = activeStopTemplate != nil
         cancelActiveStopUpdates()
         lastNearbyRefreshLocation = nil
+        inFlightNearbyOrigin = nil
+        latestObservedLocation = nil
 
         if hadActiveStop {
             interfaceController.popToRootTemplate(animated: true)
@@ -472,8 +547,8 @@ public final class CarPlayTemplateCoordinator: NSObject {
             error: nil
         )
 
-        scheduleFavoritesRefresh()
-        scheduleNearbyStopsRefresh()
+        triggerFavoritesRefresh()
+        scheduleNearbyStopsRefresh(cancellingInFlight: true)
     }
 }
 
@@ -482,8 +557,12 @@ public final class CarPlayTemplateCoordinator: NSObject {
 extension CarPlayTemplateCoordinator: CPTabBarTemplateDelegate {
     public func tabBarTemplate(_ tabBarTemplate: CPTabBarTemplate, didSelect selectedTemplate: CPTemplate) {
         if selectedTemplate === favoritesTemplate {
-            scheduleFavoritesRefresh()
+            isFavoritesTabSelected = true
+            startFavoritesRefreshLoop()
         } else if selectedTemplate === nearbyStopsTemplate {
+            isFavoritesTabSelected = false
+            favoritesRefreshLoopTask?.cancel()
+            favoritesRefreshLoopTask = nil
             scheduleNearbyStopsRefresh()
         }
     }
@@ -498,6 +577,9 @@ extension CarPlayTemplateCoordinator: CPInterfaceControllerDelegate {
         let stillInStack = interfaceController.templates.contains { $0 === aTemplate }
         if !stillInStack {
             cancelActiveStopUpdates()
+            if isStarted, isFavoritesTabSelected {
+                startFavoritesRefreshLoop()
+            }
         }
     }
 }
@@ -518,7 +600,11 @@ extension CarPlayTemplateCoordinator: RegionsServiceDelegate {
 
 extension CarPlayTemplateCoordinator: LocationServiceDelegate {
     public func locationService(_ service: LocationService, locationChanged location: CLLocation) {
-        if let lastLocation = lastNearbyRefreshLocation,
+        latestObservedLocation = location
+        if nearbyStopsRefreshTask != nil {
+            return
+        }
+        if let lastLocation = inFlightNearbyOrigin ?? lastNearbyRefreshLocation,
            location.distance(from: lastLocation) < Self.minimumLocationRefreshDistance {
             return
         }

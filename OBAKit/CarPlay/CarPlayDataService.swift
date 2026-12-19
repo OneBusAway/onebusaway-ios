@@ -130,20 +130,20 @@ final class CarPlayDataService {
         )
     }
 
-    /// Loads nearby transit stops sorted by distance from the current location.
-    func loadNearbyStopsSnapshot() async -> CarPlayNearbyStopsSnapshot {
+    /// Loads nearby transit stops sorted by distance from the provided or current location.
+    func loadNearbyStopsSnapshot(origin overrideOrigin: CLLocation? = nil) async -> CarPlayNearbyStopsSnapshot {
         guard let regionID = application.regionsService.currentRegion?.regionIdentifier,
               let apiService = application.apiService else {
             return CarPlayNearbyStopsSnapshot(
                 regionID: nil,
                 stops: [],
                 origin: nil,
-                hasLocation: application.locationService.currentLocation != nil,
+                hasLocation: (overrideOrigin ?? application.locationService.currentLocation) != nil,
                 error: nil
             )
         }
 
-        guard let location = application.locationService.currentLocation else {
+        guard let location = overrideOrigin ?? application.locationService.currentLocation else {
             return CarPlayNearbyStopsSnapshot(
                 regionID: regionID,
                 stops: [],
@@ -187,10 +187,11 @@ final class CarPlayDataService {
         )
 
         let request = BookmarkArrivalsRequest(stopID: stop.id)
+        var finalState: CarPlayStopDeparturesState?
         for await (_, result) in arrivalsLoader.arrivals(for: [request], using: apiService) {
             switch result {
             case .success(let arrivals):
-                return CarPlayStopDeparturesState(
+                finalState = CarPlayStopDeparturesState(
                     stop: stop,
                     arrivals: arrivals,
                     scheduledDepartures: [],
@@ -200,7 +201,7 @@ final class CarPlayDataService {
                     error: nil
                 )
             case .failure(let fallback as SavedArrivalsFallback):
-                return CarPlayStopDeparturesState(
+                finalState = CarPlayStopDeparturesState(
                     stop: stop,
                     arrivals: fallback.arrivals,
                     scheduledDepartures: fallback.scheduledDepartures,
@@ -210,7 +211,7 @@ final class CarPlayDataService {
                     error: fallback.underlyingError
                 )
             case .failure(let error):
-                return CarPlayStopDeparturesState(
+                finalState = CarPlayStopDeparturesState(
                     stop: stop,
                     arrivals: [],
                     scheduledDepartures: [],
@@ -222,7 +223,7 @@ final class CarPlayDataService {
             }
         }
 
-        return CarPlayStopDeparturesState(stop: stop, isLoading: false, error: nil)
+        return finalState ?? CarPlayStopDeparturesState(stop: stop, isLoading: false, error: nil)
     }
 
     private func groupedBookmarks(inRegionID regionID: Int?) -> [UUID?: [Bookmark]] {

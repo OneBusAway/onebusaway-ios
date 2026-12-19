@@ -14,7 +14,7 @@ import OBAKitCore
 /// Shared ViewModel for `AgenciesViewController`.
 ///
 /// Owns the agency list fetch and sorting. The VC keeps the
-/// `OBAListView`/`ProgressHUD`/`UIAlertController` wiring and routes errors
+/// `OBAListView`/`LoadingOverlayPresenter`/`UIAlertController` wiring and routes errors
 /// through `TaskController`.
 @MainActor
 final class AgenciesViewModel: ObservableObject {

@@ -35,7 +35,7 @@ Made with the maintainer, 2026-09-22.
 | Verification hardware | **Simulator only.** Runtime on a 32-bit watch stays in "Still unknown". |
 | Release lane | **The TestFlight lane passes `--no-watch`** until a hardware pass and App Store Connect setup exist. The watch app never ships by accident. **Superseded 2026-10-15:** the hardware pass is done and the lane embeds the watch app, signed with its own App Store profile (`WATCH_PROVISIONING_PROFILE_BASE64`). |
 | Sequencing | Step 4 = this app. Step 5 = sync plus the Bookmarks tab. Step 6 = the widget, unchanged. |
-| Nearby shape (2026-09-24) | **Route-and-direction cards, route + headsign only.** Times live one tap away on the route screen: nearest stop's next 3 departures, up to 2 "Also nearby" stops, ⇆ to the opposite direction, and a link to the stop's full arrivals. Tapping a departure does nothing yet (trip details deferred). |
+| Nearby shape (2026-09-24) | **Route-and-direction cards, route + headsign only.** Times live one tap away on the route screen: nearest stop's next 3 departures, up to 2 "Also nearby" stops, ⇆ to the opposite direction, and a link to the stop's full arrivals. Tapping a departure does nothing yet (trip details deferred). **Superseded 2026-12-18:** tapping a departure, here or on the stop screen, opens the trip's stops. |
 
 ## What steps 1–3 left the watch to stand on
 

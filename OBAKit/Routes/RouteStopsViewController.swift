@@ -69,7 +69,24 @@ class RouteStopsViewController: VisualEffectViewController,
             self.application.viewRouter.navigateTo(stopID: stopID, from: self)
         }
 
-        return [OBAListViewSection(id: "stops", contents: rows)]
+        var sections = [OBAListViewSection]()
+        // No stops means no list in `RouteStopsSheetView`, so no row there either.
+        if !rows.isEmpty, ScheduleViewControllerFactory.canPresentSchedule(stopID: nil, application: application) {
+            var schedule = OBAListRowView.DefaultViewModel(title: Strings.schedule) { [weak self] _ in
+                self?.showSchedule()
+            }
+            schedule.image = UIImage(systemName: "calendar")
+            sections.append(OBAListViewSection(id: "schedule", contents: [schedule]))
+        }
+        sections.append(OBAListViewSection(id: "stops", contents: rows))
+        return sections
+    }
+
+    /// The row that calls this is hidden when the server has no schedule-for-route
+    /// (OBA 2.0.x): a route sheet has no stop to fall back to.
+    func showSchedule() {
+        let controller = ScheduleForRouteViewController(routeID: stopsForRoute.id, application: application)
+        application.viewRouter.present(controller, from: self)
     }
 
     // MARK: - Presentation
@@ -79,14 +96,14 @@ class RouteStopsViewController: VisualEffectViewController,
     /// so the header coalesces instead of trapping — the same treatment
     /// `RouteStopsSheetView` gives it.
     static func title(for stopsForRoute: StopsForRoute) -> String {
-        stopsForRoute.route?.shortName ?? ""
+        stopsForRoute.route?.displayName ?? ""
     }
 
     /// `Route.agency` is populated the same way, and may be missing even when the
     /// route resolved. Falling through to nil leaves the subtitle blank rather
     /// than crashing the sheet.
     static func subtitle(for stopsForRoute: StopsForRoute) -> String? {
-        stopsForRoute.route?.longName ?? stopsForRoute.route?.agency?.name
+        stopsForRoute.route?.distinctLongName ?? stopsForRoute.route?.agency?.name
     }
 
     /// Maps the resolved stops to list rows. Empty when `StopsForRoute.stops` was

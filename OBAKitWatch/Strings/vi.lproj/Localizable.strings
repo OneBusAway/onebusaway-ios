@@ -102,3 +102,75 @@
 
 /* Toggle to reveal experimental transit regions in the watch region picker */
 "region.picker.show_experimental" = "Hiện khu vực thử nghiệm";
+
+/* Search tab bar item title */
+"search.tab" = "Tìm kiếm";
+
+/* Watch search screen title */
+"search.title" = "Tìm kiếm";
+
+/* Search field placeholder for stop number or route name on Apple Watch */
+"search.prompt" = "Số trạm hoặc tuyến";
+
+/* Progress text while searching stops and routes on Apple Watch */
+"search.searching" = "Đang tìm…";
+
+/* Hint shown on the watch search screen before any query is entered */
+"search.idle_hint" = "Tìm theo số trạm hoặc tên tuyến.";
+
+/* Empty state when a watch search returns no stops or routes. %@ is the search query. */
+"search.empty_fmt" = "Không tìm thấy trạm hoặc tuyến nào cho “%@”.";
+
+/* Section header for an exact stop-number search match on Apple Watch */
+"search.exact_stop_section" = "Trạm khớp chính xác";
+
+/* Section header for matching bus/rail stops in watch search */
+"search.stops_section" = "Các trạm";
+
+/* Section header for matching transit routes in watch search */
+"search.routes_section" = "Các tuyến";
+
+/* Subtitle displaying a transit stop's rider-facing stop code. %@ is the stop code. */
+"search.stop_code_fmt" = "Trạm #%@";
+
+/* Button to clear the watch search query */
+"search.clear" = "Xóa";
+
+/* Progress text while loading stops for a selected route on Apple Watch */
+"search.route_stops.loading" = "Đang tải các trạm của tuyến…";
+
+/* Empty state when a route has no listed stops on Apple Watch */
+"search.route_stops.empty" = "Không tìm thấy trạm nào cho tuyến này.";
+
+/* Trip screen: the server has no stop list for this trip */
+"trip.unavailable" = "Không có thông tin điểm dừng cho chuyến này.";
+
+/* Trip screen status: the vehicle is live on this trip and has gone beyond the rider's stop */
+"trip.passed_your_stop" = "Đã qua điểm dừng của bạn";
+
+/* Trip screen status: the vehicle has moved on to its next trip */
+"trip.ended" = "Chuyến này đã kết thúc.";
+
+/* Trip screen: marks the rider's own stop, on screen and to VoiceOver */
+"trip.your_stop" = "Điểm dừng của bạn";
+
+/* A folded run of stops the vehicle has passed. %d is how many */
+"trip.run_passed_fmt" = "%d điểm dừng đã qua";
+
+/* A folded run of stops between the vehicle and the rider's stop. %d is how many */
+"trip.run_approaching_fmt" = "%d điểm dừng trước điểm dừng của bạn";
+
+/* VoiceOver clause on the stop the vehicle is currently at */
+"trip.a11y_vehicle_here" = "phương tiện đang ở đây";
+
+/* VoiceOver clause on a stop the vehicle has already served */
+"trip.a11y_passed" = "đã đi qua";
+
+/* VoiceOver clause on the final stop of the trip */
+"trip.a11y_last_stop" = "điểm dừng cuối";
+
+/* VoiceOver value of a folded run of stops whose stops are showing */
+"trip.a11y_expanded" = "đã mở rộng";
+
+/* VoiceOver value of a folded run of stops whose stops are hidden */
+"trip.a11y_collapsed" = "đã thu gọn";

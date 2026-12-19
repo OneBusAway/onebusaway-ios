@@ -102,3 +102,75 @@
 
 /* Toggle to reveal experimental transit regions in the watch region picker */
 "region.picker.show_experimental" = "Mostrar experimentais";
+
+/* Search tab bar item title */
+"search.tab" = "Buscar";
+
+/* Watch search screen title */
+"search.title" = "Buscar";
+
+/* Search field placeholder for stop number or route name on Apple Watch */
+"search.prompt" = "Nº da parada ou linha";
+
+/* Progress text while searching stops and routes on Apple Watch */
+"search.searching" = "Buscando…";
+
+/* Hint shown on the watch search screen before any query is entered */
+"search.idle_hint" = "Busque pelo número da parada ou nome da linha.";
+
+/* Empty state when a watch search returns no stops or routes. %@ is the search query. */
+"search.empty_fmt" = "Nenhuma parada ou linha encontrada para “%@”.";
+
+/* Section header for an exact stop-number search match on Apple Watch */
+"search.exact_stop_section" = "Parada exata";
+
+/* Section header for matching bus/rail stops in watch search */
+"search.stops_section" = "Paradas";
+
+/* Section header for matching transit routes in watch search */
+"search.routes_section" = "Linhas";
+
+/* Subtitle displaying a transit stop's rider-facing stop code. %@ is the stop code. */
+"search.stop_code_fmt" = "Parada #%@";
+
+/* Button to clear the watch search query */
+"search.clear" = "Limpar";
+
+/* Progress text while loading stops for a selected route on Apple Watch */
+"search.route_stops.loading" = "Carregando paradas da linha…";
+
+/* Empty state when a route has no listed stops on Apple Watch */
+"search.route_stops.empty" = "Nenhuma parada encontrada para esta linha.";
+
+/* Trip screen: the server has no stop list for this trip */
+"trip.unavailable" = "As paradas desta viagem não estão disponíveis.";
+
+/* Trip screen status: the vehicle is live on this trip and has gone beyond the rider's stop */
+"trip.passed_your_stop" = "Já passou da sua parada";
+
+/* Trip screen status: the vehicle has moved on to its next trip */
+"trip.ended" = "Esta viagem terminou.";
+
+/* Trip screen: marks the rider's own stop, on screen and to VoiceOver */
+"trip.your_stop" = "Sua parada";
+
+/* A folded run of stops the vehicle has passed. %d is how many */
+"trip.run_passed_fmt" = "Paradas já passadas: %d";
+
+/* A folded run of stops between the vehicle and the rider's stop. %d is how many */
+"trip.run_approaching_fmt" = "Paradas antes da sua: %d";
+
+/* VoiceOver clause on the stop the vehicle is currently at */
+"trip.a11y_vehicle_here" = "o veículo está aqui";
+
+/* VoiceOver clause on a stop the vehicle has already served */
+"trip.a11y_passed" = "já passou";
+
+/* VoiceOver clause on the final stop of the trip */
+"trip.a11y_last_stop" = "última parada";
+
+/* VoiceOver value of a folded run of stops whose stops are showing */
+"trip.a11y_expanded" = "expandido";
+
+/* VoiceOver value of a folded run of stops whose stops are hidden */
+"trip.a11y_collapsed" = "recolhido";
