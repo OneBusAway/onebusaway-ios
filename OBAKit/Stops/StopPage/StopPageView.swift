@@ -124,9 +124,10 @@ struct StopPageRootView: View {
 
 /// Root view of the redesigned Stop page. This is the ONLY view that observes
 /// `StopViewModel`; every subview receives plain values so the VM's frequent
-/// `@Published` churn (refresh + status timers) re-evaluates one shallow body.
+/// timer/refresh updates re-evaluate one shallow body, and `@Observable` only
+/// invalidates for properties actually read here.
 struct StopPageView: View {
-    @ObservedObject var viewModel: StopViewModel
+    let viewModel: StopViewModel
 
     /// The app-group suite (injected from the hosting VC). Used for the
     /// "last used sort" seed/write so the SwiftUI page shares the same store as
@@ -174,6 +175,8 @@ struct StopPageView: View {
     @AppStorage("StopViewController.pastDeparturesCollapsed") private var pastCollapsed = true
 
     var body: some View {
+        let _ = viewModel.formattersTimeZoneGeneration
+        let _ = viewModel.statusTickGeneration
         // Hoist the mode-aware walk value so the chronological partition and the
         // divider read one snapshot of it. The header shows its own always-on
         // walk and bike estimates, independent of Bike Mode.

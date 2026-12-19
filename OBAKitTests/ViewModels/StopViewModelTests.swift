@@ -8,8 +8,8 @@
 //
 
 import Foundation
+import os
 import Testing
-import Combine
 import CoreLocation
 @testable import OBAKit
 @testable import OBAKitCore
@@ -221,21 +221,42 @@ final class StopViewModelTests: OBATestCase {
 
         let viewModel = StopViewModel(application: app, stopID: testStopID)
 
-        var observed: [UInt] = []
-        let cancellable = viewModel.$minutesAfter.sink { observed.append($0) }
-        defer { cancellable.cancel() }
-
         await viewModel.refresh()
 
-        // Strictly increasing trajectory ending at the cap.
-        #expect(observed == observed.sorted())
-        #expect(observed.last == 720)
+        let requestedMinutesAfter: [UInt] = dataLoader.recordedRequestURLs.compactMap { url in
+            guard url.path.contains("/api/where/arrivals-and-departures-for-stop"),
+                  let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                  let raw = components.queryItems?.first(where: { $0.name == "minutesAfter" })?.value
+            else { return nil }
+            return UInt(raw)
+        }
+
+        // Must walk every intermediate extension hop rather than jumping straight to the cap.
+        #expect(requestedMinutesAfter == [35, 95, 155, 215, 275, 395, 515, 635, 720])
         #expect(viewModel.minutesAfter == 720)
         #expect(viewModel.isLoadMoreExhausted)
+    }
 
-        // Verify each hop made strict forward progress (no duplicates after the initial value).
-        let distinctAscending = Array(NSOrderedSet(array: observed)) as! [UInt]
-        #expect(distinctAscending.count == observed.count)
+    @Test @MainActor
+    func `Status timer ticks advance statusTickGeneration even when statusText is unchanged`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        stubArrivalsAndDepartures(dataLoader: dataLoader, fixture: "arrivals-and-departures-for-stop-1_10914.json")
+        let app = createApplication(dataLoader: dataLoader, analytics: AnalyticsMock())
+        let viewModel = StopViewModel(application: app, stopID: testStopID)
+
+        await viewModel.refresh()
+        let baselineText = viewModel.statusText
+        let changes = OSAllocatedUnfairLock(initialState: 0)
+        withObservationTracking {
+            _ = viewModel.statusTickGeneration
+        } onChange: {
+            changes.withLock { $0 += 1 }
+        }
+
+        viewModel.arrivalsStore.updateStatus()
+
+        #expect(viewModel.statusText == baselineText)
+        #expect(changes.withLock { $0 } == 1)
     }
 
     // MARK: - Analytics fires once (issue #1)
@@ -484,9 +505,9 @@ final class StopViewModelTests: OBATestCase {
         #expect(viewModel.arrivalDepartureFilter == .estimatedOnly)
     }
 
-    // MARK: - $stop re-emit guard
+    // MARK: - stop re-emit guard
 
-    /// `$stop` must not re-emit across refreshes when the underlying value is unchanged.
+    /// `stop` must not notify observers across refreshes when the underlying value is unchanged.
     /// Re-emission would rebuild `StopPageViewController`'s bar items and user activity
     /// for no reason on every 30 s refresh cycle.
     @Test @MainActor
@@ -496,22 +517,19 @@ final class StopViewModelTests: OBATestCase {
         let app = createApplication(dataLoader: dataLoader, analytics: analytics)
 
         let viewModel = StopViewModel(application: app, stopID: testStopID)
-
-        var emissions = 0
-        let cancellable = viewModel.$stop.sink { _ in emissions += 1 }
-        defer { cancellable.cancel() }
-
-        await viewModel.refresh()
-        let afterFirstRefresh = emissions
-
-        await viewModel.refresh()
         await viewModel.refresh()
 
-        // Baseline: @Published delivers the current value on subscription (nil),
-        // plus the first real assignment in refresh() — so afterFirstRefresh is the
-        // expected steady state. Subsequent refreshes with the same stop must not
-        // increase the count.
-        #expect(emissions == afterFirstRefresh)
+        let changes = OSAllocatedUnfairLock(initialState: 0)
+        withObservationTracking {
+            _ = viewModel.stop
+        } onChange: {
+            changes.withLock { $0 += 1 }
+        }
+
+        await viewModel.refresh()
+        await viewModel.refresh()
+
+        #expect(changes.withLock { $0 } == 0)
     }
 
     // MARK: - shouldRefresh threshold
@@ -557,11 +575,14 @@ final class StopViewModelTests: OBATestCase {
         let viewModel = StopViewModel(application: app, stopID: testStopID)
         var errors: [Error] = []
         var presented: [StopViewModel.FullSurveyPresentation] = []
-        let errSub = viewModel.surveySubmissionError.sink { errors.append($0) }
-        let presSub = viewModel.presentFullSurvey.sink { presented.append($0) }
+        let errStream = viewModel.surveySubmissionErrors()
+        let presStream = viewModel.fullSurveyPresentations()
+        let errSub = Task { for await error in errStream { errors.append(error) } }
+        let presSub = Task { for await payload in presStream { presented.append(payload) } }
         defer { errSub.cancel(); presSub.cancel() }
 
         await viewModel.submitHeroAnswer("yes", stopLocation: nil)
+        for _ in 0..<2 { await Task.yield() }
 
         #expect(errors.isEmpty)
         #expect(presented.isEmpty)
@@ -800,12 +821,15 @@ final class StopViewModelTests: OBATestCase {
 
         var errors: [Error] = []
         var presented: [StopViewModel.FullSurveyPresentation] = []
-        let errSub = viewModel.surveySubmissionError.sink { errors.append($0) }
-        let presSub = viewModel.presentFullSurvey.sink { presented.append($0) }
+        let errStream = viewModel.surveySubmissionErrors()
+        let presStream = viewModel.fullSurveyPresentations()
+        let errSub = Task { for await error in errStream { errors.append(error) } }
+        let presSub = Task { for await payload in presStream { presented.append(payload) } }
         defer { errSub.cancel(); presSub.cancel() }
 
         let coord = CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3)
         await viewModel.submitHeroAnswer("yes", stopLocation: coord)
+        for _ in 0..<2 { await Task.yield() }
 
         #expect(viewModel.currentSurvey == nil)
         #expect(errors.isEmpty)
@@ -833,12 +857,15 @@ final class StopViewModelTests: OBATestCase {
 
         var errors: [Error] = []
         var presented: [StopViewModel.FullSurveyPresentation] = []
-        let errSub = viewModel.surveySubmissionError.sink { errors.append($0) }
-        let presSub = viewModel.presentFullSurvey.sink { presented.append($0) }
+        let errStream = viewModel.surveySubmissionErrors()
+        let presStream = viewModel.fullSurveyPresentations()
+        let errSub = Task { for await error in errStream { errors.append(error) } }
+        let presSub = Task { for await payload in presStream { presented.append(payload) } }
         defer { errSub.cancel(); presSub.cancel() }
 
         let coord = CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3)
         await viewModel.submitHeroAnswer("yes", stopLocation: coord)
+        await poll(until: { !presented.isEmpty })
 
         #expect(viewModel.currentSurvey == nil)
         #expect(errors.isEmpty)
@@ -885,10 +912,12 @@ final class StopViewModelTests: OBATestCase {
         #expect(viewModel.currentSurvey != nil)
 
         var errors: [Error] = []
-        let errSub = viewModel.surveySubmissionError.sink { errors.append($0) }
+        let errStream = viewModel.surveySubmissionErrors()
+        let errSub = Task { for await error in errStream { errors.append(error) } }
         defer { errSub.cancel() }
 
         await viewModel.submitHeroAnswer("yes", stopLocation: nil)
+        await poll(until: { !errors.isEmpty })
 
         #expect(errors.count == 1)
         #expect(viewModel.currentSurvey != nil)
@@ -913,13 +942,15 @@ final class StopViewModelTests: OBATestCase {
         #expect(viewModel.currentSurvey != nil)
 
         var presented: [StopViewModel.FullSurveyPresentation] = []
-        let presSub = viewModel.presentFullSurvey.sink { presented.append($0) }
+        let presStream = viewModel.fullSurveyPresentations()
+        let presSub = Task { for await payload in presStream { presented.append(payload) } }
         defer { presSub.cancel() }
 
         // Kick off two concurrent submits.
         async let a: Void = viewModel.submitHeroAnswer("yes", stopLocation: nil)
         async let b: Void = viewModel.submitHeroAnswer("yes", stopLocation: nil)
         _ = await (a, b)
+        for _ in 0..<2 { await Task.yield() }
 
         // First submit clears `currentSurvey`; second submit's guard (nil currentSurvey
         // OR heroSubmitInFlight) prevents a duplicate emission.
@@ -1632,40 +1663,37 @@ final class StopViewModelTests: OBATestCase {
     /// still refresh the stop page immediately, or the header chips and the
     /// chronological divider would show stale minutes until the next periodic
     /// poll. Mirrors `Arrival departure filter syncs from an external Settings
-    /// change` above: `syncBikeStateFromDefaults` shares that test's subscription
-    /// (#1273) rather than a second one.
+    /// change` above: `syncBikeStateFromDefaults` shares that test's notification
+    /// task (#1273) rather than a second one.
     @Test @MainActor
-    func `Bike Mode toggle from an external Settings change emits objectWillChange`() async {
+    func `Bike Mode toggle from an external Settings change invalidates travel time observers`() async {
         let dataLoader = MockDataLoader(testName: name)
         let app = createApplication(dataLoader: dataLoader, analytics: AnalyticsMock())
 
         let viewModel = StopViewModel(application: app, stopID: testStopID)
         await viewModel.refresh()
 
-        var emissions = 0
-        let cancellable = viewModel.objectWillChange.sink { emissions += 1 }
-        defer { cancellable.cancel() }
-
-        // `refresh()` above has its own async side effects (e.g. recording this
-        // stop as recently viewed) that can still be landing on the main queue
-        // here, each a legitimate `objectWillChange` in its own right. Let that
-        // settle before measuring, so the assertion below isolates this write's
-        // effect from that unrelated background noise, not just its raw count.
         for _ in 0..<5 { await Task.yield() }
-        let baseline = emissions
+
+        let changes = OSAllocatedUnfairLock(initialState: 0)
+        withObservationTracking {
+            _ = viewModel.walkTime
+            _ = viewModel.isBikeModeEnabled
+        } onChange: {
+            changes.withLock { $0 += 1 }
+        }
 
         // Settings' write path.
         app.userDataStore.bikeModeEnabled = true
 
-        // `UserDefaults.didChangeNotification` fan-out is `receive(on: main)`,
-        // so give the runloop a few hops to deliver.
+        // Give the async UserDefaults notification task a few turns to deliver.
         for _ in 0..<5 { await Task.yield() }
 
-        #expect(emissions > baseline)
+        #expect(changes.withLock { $0 } == 1)
     }
 
     /// The no-op guard on the same path: re-persisting an unchanged bike setting
-    /// must not emit beyond baseline — pins `syncBikeStateFromDefaults`'s
+    /// must not invalidate observers — pins `syncBikeStateFromDefaults`'s
     /// `current != lastBikeState` check so a rider isn't paying a re-render on
     /// every unrelated Settings write.
     @Test @MainActor
@@ -1676,21 +1704,22 @@ final class StopViewModelTests: OBATestCase {
         let viewModel = StopViewModel(application: app, stopID: testStopID)
         await viewModel.refresh()
 
-        var emissions = 0
-        let cancellable = viewModel.objectWillChange.sink { emissions += 1 }
-        defer { cancellable.cancel() }
-
-        // See the sibling test above for why this settles against a baseline
-        // rather than an absolute count.
         for _ in 0..<5 { await Task.yield() }
-        let baseline = emissions
+
+        let changes = OSAllocatedUnfairLock(initialState: 0)
+        withObservationTracking {
+            _ = viewModel.walkTime
+            _ = viewModel.isBikeModeEnabled
+        } onChange: {
+            changes.withLock { $0 += 1 }
+        }
 
         // Re-writing the already-current value: nothing bike-related actually changed.
         app.userDataStore.bikeModeEnabled = app.userDataStore.bikeModeEnabled
 
         for _ in 0..<5 { await Task.yield() }
 
-        #expect(emissions == baseline)
+        #expect(changes.withLock { $0 } == 0)
     }
 
     // MARK: - Estimated vehicle positions
