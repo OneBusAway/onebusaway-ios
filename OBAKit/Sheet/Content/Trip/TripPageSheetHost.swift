@@ -58,8 +58,7 @@ struct TripPageSheetHost: UIViewControllerRepresentable {
         uiViewController.setCoveredBySheet(context.environment.isCoveredBySheet)
     }
 
-    /// Internal factory seam, for the reason `MoreSheetHost.makeNavigationController`
-    /// gives: tests can inspect the wiring without a `UIHostingController`.
+    /// Internal factory seam: tests can inspect the wiring without a `UIHostingController`.
     /// Production code goes through `makeUIViewController`.
     static func makeTripPage(
         application: Application,
