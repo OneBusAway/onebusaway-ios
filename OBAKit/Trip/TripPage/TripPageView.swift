@@ -19,6 +19,7 @@ struct TripPageActions {
     var canAlarm = false
     var canStartLiveActivity = false
     var canReportGhostBus = false
+    var canShare = false
     var onBack: () -> Void = {}
     /// The whole row, not just its stop: the time on it is when this trip
     /// reaches the stop, which the stop it opens needs for transfers.
@@ -30,6 +31,7 @@ struct TripPageActions {
     var onSchedule: () -> Void = {}
     var onAlarm: () -> Void = {}
     var onReportGhostBus: () -> Void = {}
+    var onShare: () -> Void = {}
     var onSelectAlert: (ServiceAlert) -> Void = { _ in }
 }
 
@@ -225,12 +227,14 @@ struct TripPageView: View {
                     canAlarm: actions.canAlarm,
                     hasAlarm: hasAlarm,
                     canReportGhostBus: actions.canReportGhostBus,
+                    canShare: actions.canShare,
                     maxHeight: pageHeight > 0 ? pageHeight * Self.actionBarHeightShare : nil,
                     onLiveActivity: actions.onLiveActivity,
                     onBookmark: actions.onBookmark,
                     onSchedule: actions.onSchedule,
                     onAlarm: actions.onAlarm,
-                    onReportGhostBus: actions.onReportGhostBus
+                    onReportGhostBus: actions.onReportGhostBus,
+                    onShare: actions.onShare
                 )
             }
         }
@@ -365,7 +369,8 @@ private struct TripPageBackRow: View {
                         Text(formatters.updatedText(since: lastUpdated))
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -408,6 +413,8 @@ private struct TripPageBackRow: View {
             .symbolEffect(.rotate, options: .repeat(.continuous), isActive: isSpinning)
             .frame(width: 32, height: 32)
             .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+            // The circle is a fixed 32pt; cap symbol scaling past xxxLarge so glyphs stay centered inside it.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             // Hit area grows to the 44pt minimum without growing the glyph or
             // the row: a negative inset extends the shape past the frame.
             .contentShape(Circle().inset(by: -6))
