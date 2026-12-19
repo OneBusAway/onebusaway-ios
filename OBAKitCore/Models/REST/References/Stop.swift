@@ -12,14 +12,29 @@ import CoreLocation
 
 public typealias StopID = String
 
+/// Whether a rider in a wheelchair can board at a stop: GTFS `wheelchair_boarding`.
+///
+/// The REST API spells the cases `ACCESSIBLE`, `NOT_ACCESSIBLE` and `UNKNOWN`. The raw
+/// values stay the case names, because that is what `Stop.encode(to:)` writes into
+/// bookmarks, recent stops, the stop cache and watch sync, so both spellings decode.
+/// Anything else is `.unknown`.
 public enum WheelchairBoarding: String, Decodable {
     case accessible
     case notAccessible
     case unknown
 
     public init(from decoder: Decoder) throws {
-        let val = try decoder.singleValueContainer().decode(String.self)
-        self = WheelchairBoarding(rawValue: val) ?? .unknown
+        let value = try decoder.singleValueContainer().decode(String.self)
+        self = WheelchairBoarding(rawValue: value) ?? WheelchairBoarding(serverValue: value) ?? .unknown
+    }
+
+    private init?(serverValue: String) {
+        switch serverValue {
+        case "ACCESSIBLE": self = .accessible
+        case "NOT_ACCESSIBLE": self = .notAccessible
+        case "UNKNOWN": self = .unknown
+        default: return nil
+        }
     }
 }
 
