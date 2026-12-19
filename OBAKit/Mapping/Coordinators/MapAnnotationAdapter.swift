@@ -108,9 +108,10 @@ final class MapAnnotationAdapter {
         })
     }
 
-    /// Removes stop annotations for the layer toggle, but never a stop the rider is
-    /// actively looking at: a searched or selected stop is explicit user intent and
-    /// outranks the browse-layer preference (bookmarks get the same exemption).
+    /// Removes every unselected `Stop` annotation for the layer toggle. A stop
+    /// that is selected stays, whether its selection came from a `Stop` or a
+    /// `Bookmark` pin; route-search pins are not exempt unless selected.
+    /// `Bookmark` annotations are never removed here.
     func removeStopAnnotationsPreservingSelection() {
         guard let mapView else { return }
         let selected = selectedStopIDs
@@ -146,12 +147,18 @@ final class MapAnnotationAdapter {
             .filter { changes.bookmarkIDsToRemove.contains($0.id) }
         let annotationsToRemove: [MKAnnotation] = stopsToRemove + bookmarksToRemove
 
+        // Deselect before removing: selected annotations that leave are still
+        // removed, so drop their selection first instead of handing MapKit an
+        // annotation that disappears while selected.
         for annotation in annotationsToRemove {
             guard mapView.selectedAnnotations.contains(where: { $0 === annotation }) else { continue }
             mapView.deselectAnnotation(annotation, animated: false)
         }
         mapView.removeAnnotations(annotationsToRemove)
 
+        // Add bookmarks before stops: a bookmark shadows the Stop annotation
+        // for the same stop ID, so it goes on first and the stop batch skips
+        // that ID.
         mapView.addAnnotations(bookmarksHash.values.filter { changes.bookmarkIDsToAdd.contains($0.id) })
         mapView.addAnnotations(stops.filter { changes.stopIDsToAdd.contains($0.id) })
 
@@ -189,9 +196,10 @@ final class MapAnnotationAdapter {
                 continue
             }
 
-            // Re-apply presentation after identity rebinding. The icon flash this
-            // PR removes came from MapKit recycling views on unnecessary re-adds,
-            // not from `prepareForReuse` (which only clears the label stack).
+            // Re-apply presentation after identity rebinding. MapKit recycles
+            // views on unnecessary re-adds and shows its default icon until
+            // presentation is applied again; `prepareForReuse` only clears the
+            // label stack.
             view.annotation = annotation
             view.delegate = stopAnnotationDelegate()
             view.applyPresentation()

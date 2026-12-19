@@ -268,7 +268,7 @@ final class MapCameraCoordinator {
         // re-derived on every settle — and a route search suppresses stop
         // reloading without ever clearing `searchResponse` on its own, so a
         // warning updated after that guard freezes until the search is
-        // cancelled. Mirrors the ordering `MapPanelRootView.onMapCameraChange`
+        // cancelled. Mirrors the ordering `MapCanvasView.handleCameraEnd`
         // already uses.
         onZoomInStatusChanged(zoomInStatus)
 
@@ -511,8 +511,10 @@ final class MapCameraCoordinator {
                 // `nil` means no API service, so nothing was fetched and there is
                 // nothing to publish — bail rather than blanking a band that
                 // already has pins. An *empty* result is different: the fetch
-                // succeeded and this region really has no stops, so it must be
-                // published so `stops` stops describing the region we left.
+                // succeeded and is saved. Without a cache repository the caller
+                // publishes `fetched` directly; with one it re-serves the cache
+                // band, which can still hold earlier stops because saving
+                // upserts rather than replacing the region.
                 guard let fetched = try await self.refreshStopCache(in: region), !Task.isCancelled else { return }
 
                 // Nothing in view: look wider once before showing an empty map.
@@ -549,7 +551,7 @@ final class MapCameraCoordinator {
                     return
                 }
                 Logger.error("Map panel stop refresh failed: \(error)")
-                // Surface the error only when nothing is on-screen.
+                // Surface the error when this request did not serve cached stops.
                 if !servedFromCache {
                     await self.application.displayError(error)
                 }
@@ -563,8 +565,12 @@ final class MapCameraCoordinator {
     /// Returns `true` when the caller has nothing left to do: the wider stops
     /// were published, or the request was superseded while fetching them.
     /// Returns `false` when `fetched` had stops, or the wider search found
-    /// none or failed, so the caller publishes `fetched` as usual. The wider
-    /// search is best effort, so its failure is never surfaced.
+    /// none or failed. The caller then publishes `fetched` directly when there
+    /// is no cache repository; with one it re-serves the cache band, which can
+    /// publish earlier cached stops because saving upserts rather than
+    /// replacing the region, and falls back to `fetched` only when that read
+    /// is empty. The wider search is best effort, so its failure is never
+    /// surfaced.
     ///
     /// Published as fetched: the cache band read only covers the default
     /// fudge factor, so re-serving from the cache would drop the wider stops.
