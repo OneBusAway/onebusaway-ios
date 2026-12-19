@@ -1182,23 +1182,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "Rutas";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "Agencias Afectadas";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "Rutas Afectadas";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "Paradas Afectadas";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "Viajes Afectados";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "En Effecto";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "Aprender más: %@";
 
 /* Ajustes > Accesibilidad > Reduce el espacio en las nuevas pantallas de parada y viaje */
 "settings_controller.accessibility_section.compact_stop_trip" = "Páginas de parada y viaje compactas";

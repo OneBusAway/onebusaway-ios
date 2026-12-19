@@ -1182,23 +1182,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "الخطوط";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "الهيئات المتأثرة";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "الخطوط المتأثرة";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "المواقف المتأثرة";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "الرحلات المتأثرة";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "ساري المفعول";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "معرفة المزيد: %@";
 
 /* الإعدادات > تسهيلات الاستخدام > تضييق المسافات في شاشات المحطة والرحلة الجديدة */
 "settings_controller.accessibility_section.compact_stop_trip" = "صفحات محطة ورحلة مضغوطة";
