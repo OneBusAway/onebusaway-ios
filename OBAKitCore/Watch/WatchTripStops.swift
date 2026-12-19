@@ -1,0 +1,116 @@
+//
+//  WatchTripStops.swift
+//  OBAKitCore
+//
+//  Copyright © Open Transit Software Foundation
+//  This source code is licensed under the Apache 2.0 license found in the
+//  LICENSE file in the root directory of this source tree.
+//
+
+import Foundation
+
+/// What the watch's trip screen shows for one trip-details response: the
+/// phone's stop list, given a vehicle position only when the status can vouch
+/// for it, and one line on where the trip stands for the rider.
+public struct WatchTripStops: Sendable {
+
+    /// Where the trip's vehicle is, as far as its status says.
+    enum VehicleState: Equatable, Sendable {
+        /// Live on this trip, nearest to this stop.
+        case onTrip(closestStopID: StopID)
+        /// Live, but still finishing an earlier trip of its block.
+        case notStarted
+        /// Live, and already on a later trip of its block: this one is over.
+        case ended
+        /// No live position: no status, a schedule-only status, or a canceled trip.
+        case noRealTime
+    }
+
+    /// What the status line under the header says.
+    public enum Progress: Equatable, Sendable {
+        /// The vehicle is live on this trip and hasn't gone past the rider's stop.
+        case live
+        /// The vehicle is live on this trip, beyond the rider's stop.
+        case pastYourStop
+        /// The vehicle has moved on to a later trip of its block.
+        case ended
+        /// Nothing live to show for this trip: scheduled times only.
+        case scheduled
+    }
+
+    public let stopList: TripStopListModel
+    public let progress: Progress
+
+    /// `nil` when the trip has no stop times to list.
+    ///
+    /// The vehicle comes from this response's status alone. The departure
+    /// says which trip and stop the rider tapped, which don't change; its own
+    /// status is from the moment of the tap, so it is never used: a response
+    /// without a status means the server has none now.
+    public init?(details: TripDetails, departure: ArrivalDeparture) {
+        self.init(
+            stopTimes: details.stopTimes,
+            status: details.status,
+            tripID: departure.tripID,
+            blockTripSequence: departure.blockTripSequence,
+            userStopID: departure.stopID,
+            userStopSequence: departure.stopSequence
+        )
+    }
+
+    init?(
+        stopTimes: [TripStopTime],
+        status: TripStatus?,
+        tripID: TripIdentifier,
+        blockTripSequence: Int,
+        userStopID: StopID,
+        userStopSequence: Int?
+    ) {
+        guard !stopTimes.isEmpty else { return nil }
+
+        let vehicle = Self.vehicleState(status: status, tripID: tripID, blockTripSequence: blockTripSequence)
+        var closestStopID: StopID?
+        if case .onTrip(let stopID) = vehicle {
+            closestStopID = stopID
+        }
+        let stopList = TripStopListModel.make(
+            stopTimes: stopTimes,
+            userStopID: userStopID,
+            userStopSequence: userStopSequence,
+            closestStopID: closestStopID
+        )
+
+        self.stopList = stopList
+        self.progress = Self.progress(vehicle: vehicle, vehicleIndex: stopList.vehicleIndex, userIndex: stopList.userIndex)
+    }
+
+    /// The closest stop counts only under the rule `VehicleFix` applies: a
+    /// real-time status, not canceled, for this trip. A vehicle still finishing
+    /// another trip of its block is near that trip's stops, not this one's;
+    /// its block position says whether this trip is still ahead of it or over.
+    static func vehicleState(status: TripStatus?, tripID: TripIdentifier, blockTripSequence: Int) -> VehicleState {
+        guard let status, status.isRealTime, status.statusModifier != .canceled else {
+            return .noRealTime
+        }
+        guard status.activeTripID == tripID else {
+            return status.blockTripSequence > blockTripSequence ? .ended : .notStarted
+        }
+        return .onTrip(closestStopID: status.closestStopID)
+    }
+
+    private static func progress(vehicle: VehicleState, vehicleIndex: Int?, userIndex: Int?) -> Progress {
+        switch vehicle {
+        case .ended:
+            return .ended
+        case .notStarted, .noRealTime:
+            return .scheduled
+        case .onTrip:
+            // A live vehicle whose stop isn't on the list is still live; it
+            // just has no row to sit on.
+            if let vehicleIndex, let userIndex, vehicleIndex > userIndex {
+                return .pastYourStop
+            }
+            return .live
+        }
+    }
+}

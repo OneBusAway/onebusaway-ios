@@ -135,12 +135,6 @@ final class MapPanelStateBridge: NSObject, FloatingPanelControllerDelegate, MapP
         }
     }
 
-    func updateCoveredPanelAccessibility(tripPlannerPanel: FloatingPanelController?) {
-        let isSearchPanelCollapsed = floatingPanel.state == .tip || floatingPanel.state == .hidden
-        floatingPanel.view.accessibilityElementsHidden = isSearchPanelCollapsed && (isStopSheetPresented || hasSemiModalPanelPresented(tripPlannerPanel: tripPlannerPanel))
-        tripPlannerPanel?.view.accessibilityElementsHidden = isStopSheetPresented
-    }
-
     // MARK: - Stop Sheet Presentation
 
     private var prefersPushedStopPage: Bool {
@@ -211,13 +205,33 @@ final class MapPanelStateBridge: NSObject, FloatingPanelControllerDelegate, MapP
             self.host?.locationPromptPresenter.scheduleFeedbackPrompt()
         }
 
-        // ORDERING IS LOAD-BEARING: `stopSheet.present` tears down any outgoing
-        // presentation synchronously first, which runs its dismiss handler.
+        // ORDERING IS LOAD-BEARING. `StopSheetPresenter.present` tears the outgoing
+        // presentation down as its FIRST statement, which synchronously runs the
+        // outgoing dismiss handler — and that handler ends the layer. Building and
+        // activating the new focus before this call would have the outgoing handler
+        // immediately tear down what we just set up: a blank map on every
+        // stop-to-stop tap.
         let focus = StopMapFocus()
         stopPageVC.attach(focus: focus)
         beginRouteFocus(focus: focus, stopPageVC: stopPageVC)
+
+        // Camera framing is not layer content, so it must not answer to the
+        // "Route lines & vehicles" Map-sheet toggle the way `beginRouteFocus`
+        // does — a rider who turns that layer off must not also lose stop
+        // recentering. Unconditional, but still after `stopSheet.present`
+        // above for the same outgoing-teardown ordering reason.
         beginRecentering(stopPageVC: stopPageVC)
+
+        // Also after `stopSheet.present`, and for the same reason: a stop-to-stop
+        // swap runs the outgoing sheet's dismiss handler inside that call, and
+        // that handler clears this.
         stopSheetStopID = stopPageVC.viewModel.stopID
+
+        // `StopSheetPresenter.present` tears the outgoing presentation down as its first
+        // statement, which runs the handler above synchronously — so a stop-to-stop swap
+        // arms the prompt for a sheet that is being replaced, not dismissed. Cancelling
+        // *after* the call is what unschedules that, whereas cancelling before it would
+        // be undone a line later.
         host.locationPromptPresenter.cancelScheduledFeedbackPrompt()
     }
 

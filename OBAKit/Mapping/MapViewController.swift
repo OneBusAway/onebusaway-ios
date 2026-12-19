@@ -279,7 +279,17 @@ class MapViewController: UIViewController,
     private func bindViewModel() {
         toolbarCoordinator.bind { [weak self] mapType in
             guard let self else { return }
+            // Persistence is owned by `MapViewModel.toggleMapType()`; the
+            // sink here only mirrors the selection onto MapKit's mapView
+            // and refreshes the toolbar icon so both stay in step when
+            // the value changes through any path (VM toggle, external
+            // defaults edit, cross-view sync).
             self.mapRegionManager.mapView.mapType = mapType.mkMapType
+            // Route mode swaps in `tripPlannerMapView` and hides the main map,
+            // so a change made mid-trip has to reach the map the rider can see
+            // too. Gated on the flag rather than applied unconditionally: the
+            // trip map is lazy, and setting a property on it would build it for
+            // riders who never plan a trip. See #1451.
             if self.isShowingTripPlannerMap {
                 self.tripPlannerMapView.mapType = mapType.mkMapType
             }

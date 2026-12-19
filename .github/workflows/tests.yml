@@ -13,7 +13,8 @@ on:
 #
 # Six jobs. `lint` lints and runs script self-tests on Ubuntu; `build` builds
 # the shipping iOS app and its tests; `watch` builds the Swift package on its
-# own, compiles and launches the watch stack, and checks project generation.
+# own, compiles and launches the watch stack, checks project generation, and
+# compiles the KiedyBus white-label app.
 # Those three start together. Once `build` finishes, `test-slice` (4 parallel
 # matrix legs: Core, App, Widget, Watch) and `smoke` (`App Smoke Tests`) run
 # concurrently, and `test` aggregates their logs and outcomes under the
@@ -687,8 +688,9 @@ jobs:
         echo "All parallel test slices and smoke tests passed."
 
   # The watch stack: a device-architecture compile and a launch on the
-  # simulator, then the project-generation checks. Its own job, so it neither
-  # waits on the iOS tests nor can cost them their results.
+  # simulator, then the project-generation checks and the KiedyBus compile.
+  # Its own job, so it neither waits on the iOS tests nor can cost them their
+  # results.
   watch:
     runs-on: xcode-27
     permissions:
@@ -842,17 +844,9 @@ jobs:
       timeout-minutes: 15
       run: scripts/watch_smoke_test DerivedData
 
-    # main only; see the build job's "Restore compilation cache".
-    - name: Save compilation cache
-      if: (success() || failure()) && github.event_name == 'push'
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ env.CAS_PATH }}
-        key: cas-watch-${{ steps.keys.outputs.xcode }}-${{ steps.keys.outputs.image }}-${{ steps.keys.outputs.month }}-${{ github.run_id }}
-
-    # Last, because generating another app replaces the root project.yml and
-    # OBAKit.xcodeproj. An app with no watch.yml must generate exactly the
-    # project it generated before the watch targets existed.
+    # After the watch steps, because generating another app replaces the root
+    # project.yml and OBAKit.xcodeproj. An app with no watch.yml must generate
+    # exactly the project it generated before the watch targets existed.
     - name: KiedyBus generates no watch targets
       if: success() || failure()
       run: |
@@ -879,3 +873,12 @@ jobs:
       run: |
         scripts/generate_project OneBusAway --no-watch
         scripts/assert_no_watch_target
+
+    # main only; see the build job's "Restore compilation cache". Last, so the
+    # KiedyBus compile is in the cache too.
+    - name: Save compilation cache
+      if: (success() || failure()) && github.event_name == 'push'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ env.CAS_PATH }}
+        key: cas-watch-${{ steps.keys.outputs.xcode }}-${{ steps.keys.outputs.image }}-${{ steps.keys.outputs.month }}-${{ github.run_id }}

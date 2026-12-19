@@ -35,7 +35,7 @@ extension BookmarkActions {
                 // wildcard in `tracksSameTrip`, so this still reconciles with a
                 // stop-page activity that carries a concrete trip — same rule the
                 // start paths' duplicate guards use.
-                let keys = BookmarkActions.liveActivityKeys(for: bookmark)
+                let keys = TripAttributes.StaticData.bookmarkKeys(for: bookmark)
                 let bookmarkIdentity = TripAttributes.StaticData(
                     routeShortName: keys.routeShortName,
                     routeHeadsign: keys.routeHeadsign,

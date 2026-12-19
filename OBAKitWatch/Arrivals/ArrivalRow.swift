@@ -41,20 +41,15 @@ struct ArrivalRow: View {
         let metrics = layoutMetrics
         Group {
             if metrics.usesStackedLayout {
-                VStack(alignment: .leading, spacing: metrics.verticalSpacing) {
-                    HStack(alignment: .center, spacing: metrics.horizontalSpacing) {
-                        badgeView(metrics: metrics)
-                        Spacer(minLength: 4)
-                        countdownCluster
-                    }
-                    headsignAndTime(metrics: metrics)
-                }
+                stacked(metrics: metrics)
             } else {
-                HStack(alignment: .center, spacing: metrics.horizontalSpacing) {
-                    badgeView(metrics: metrics)
-                    headsignAndTime(metrics: metrics)
-                    Spacer(minLength: 4)
-                    countdownCluster
+                // Side by side while the time and the countdown each fit on
+                // one line, stacked otherwise. On a 40mm watch, or at the
+                // largest text sizes, the column beside the badge was
+                // narrower than "10:06 PM" and split it into "10:06 P" and "M".
+                ViewThatFits(in: .horizontal) {
+                    sideBySide(metrics: metrics)
+                    stacked(metrics: metrics)
                 }
             }
         }
@@ -73,6 +68,27 @@ struct ArrivalRow: View {
         .accessibilityAddTraits(.updatesFrequently)
     }
 
+    private func sideBySide(metrics: WatchRowLayoutMetrics) -> some View {
+        HStack(alignment: .center, spacing: metrics.horizontalSpacing) {
+            badgeView(metrics: metrics)
+            headsignAndTime(metrics: metrics)
+            Spacer(minLength: 4)
+            countdownCluster
+                .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    private func stacked(metrics: WatchRowLayoutMetrics) -> some View {
+        VStack(alignment: .leading, spacing: metrics.verticalSpacing) {
+            HStack(alignment: .center, spacing: metrics.horizontalSpacing) {
+                badgeView(metrics: metrics)
+                Spacer(minLength: 4)
+                countdownCluster
+            }
+            headsignAndTime(metrics: metrics)
+        }
+    }
+
     private func badgeView(metrics: WatchRowLayoutMetrics) -> some View {
         RouteBadgeView(
             routeShortName: arrival.routeShortName,
@@ -89,9 +105,13 @@ struct ArrivalRow: View {
                 .font(.caption)
                 .lineLimit(metrics.headsignLineLimit)
                 .fixedSize(horizontal: false, vertical: metrics.usesStackedLayout)
+                // Wraps to whatever width is left, so only the time and the
+                // countdown decide whether the row fits side by side.
+                .frame(idealWidth: 0)
             Text(formatters.timeFormatter.string(from: arrival.arrivalDepartureDate))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: true, vertical: false)
         }
     }
 

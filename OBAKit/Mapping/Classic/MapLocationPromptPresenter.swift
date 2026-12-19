@@ -78,7 +78,10 @@ final class MapLocationPromptPresenter: NSObject {
 
         let statusTapGesture = UITapGestureRecognizer(target: self, action: #selector(handleMapStatusTap(_:)))
         mapStatusView.addGestureRecognizer(statusTapGesture)
-        containerView.addSubview(mapStatusView)
+        // Place directly above the toolbar so the pill stays below the floating
+        // panel (drawn covered when the panel expands to `.full`) and precedes
+        // the panel in `MapContainerView.accessibilityElements` VoiceOver order.
+        containerView.insertSubview(mapStatusView, aboveSubview: toolbar)
 
         mapStatusView.onLargeContentViewerActivate = { [weak self] in
             self?.activateMapStatus()
@@ -93,6 +96,14 @@ final class MapLocationPromptPresenter: NSObject {
     }
 
     func bind(to viewModel: MapViewModel) {
+        // Redrawn on the next main-queue turn, not inside the change (#1547), for two
+        // reasons. `objectWillChange` fires before the new state lands, so a redraw
+        // from inside it draws the value being replaced. And drawing lays the map
+        // out, which can settle its region and update the warning again from inside
+        // the send, where Combine drops the nested value. Either way "Zoom in for
+        // stops" stayed up at street level with stops on screen. A redraw after the
+        // change reads the settled state, however many changes led to it, and
+        // `objectWillChange` covers every input without a list to keep in step.
         viewModel.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -119,6 +130,15 @@ final class MapLocationPromptPresenter: NSObject {
 
     func renderMapStatus(stopSheetStopID: StopID?, isShowingTripPlannerMap: Bool, viewModel: MapViewModel) {
         let locationState = mapStatusView.state(for: application.locationService)
+        // "Zoom in for stops" stays down while a stop sheet is up: it would sit on
+        // top of the route lines the sheet came up to show, to tell the rider about
+        // stops they are no longer looking for. Location warnings still surface —
+        // those are actionable, and tapping the pill is how you act on them.
+        // The rental hint follows the same rule, for the same reason.
+        //
+        // Both stay down in route mode too. The warnings describe the main map,
+        // which is hidden behind the trip planner's then, and tapping one would zoom
+        // that hidden map.
         let showsZoomHints = stopSheetStopID == nil && !isShowingTripPlannerMap
         mapStatusView.configure(
             for: locationState,

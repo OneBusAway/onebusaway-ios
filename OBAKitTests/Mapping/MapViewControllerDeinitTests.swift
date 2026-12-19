@@ -183,4 +183,17 @@ final class MapViewControllerDeinitTests: OBATestCase {
         #expect(weakFloatingPanel == nil)
         #expect(weakMapPanel == nil)
     }
+
+    @Test func `Status pill sits directly above toolbar and below floating panel in view hierarchy`() throws {
+        let controller = MapViewController(application: application)
+        controller.loadViewIfNeeded()
+
+        let subviews = controller.view.subviews
+        let toolbarIndex = try #require(subviews.firstIndex(where: { $0 === controller.toolbarCoordinator.toolbar }))
+        let statusIndex = try #require(subviews.firstIndex(where: { $0 === controller.locationPromptPresenter.mapStatusView }))
+        let panelIndex = try #require(subviews.firstIndex(where: { $0 === controller.floatingPanel.view }))
+
+        #expect(statusIndex == toolbarIndex + 1)
+        #expect(statusIndex < panelIndex)
+    }
 }
