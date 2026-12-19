@@ -53,7 +53,7 @@ public enum WatchSearchError: Error, Equatable, LocalizedError {
 /// Queries `stops-for-location` (over the active region's `serviceRect` to preserve
 /// multi-agency stop-code matches) and `routes-for-location` concurrently, prioritizes
 /// exact stop-code matches, cancels superseded in-flight searches cleanly, and
-/// persists recent search queries in `UserDefaults`.
+/// persists each region's recent search queries in `UserDefaults`.
 @MainActor
 @Observable
 public final class WatchSearchService {
@@ -69,33 +69,39 @@ public final class WatchSearchService {
 
     public typealias APIServiceProvider = @MainActor () -> RESTAPIService?
     public typealias RegionProvider = @MainActor () -> Region?
-    public typealias LocationProvider = @MainActor () -> CLLocation?
 
+    /// Holds a dictionary from region identifier (as a string) to that region's
+    /// recent queries. A list stored before recents were per region is an array,
+    /// which reads as no recents and is replaced on the next write: which region
+    /// it came from is unknown.
     public nonisolated static let recentSearchesDefaultsKey = "OBAWatchSearchRecentQueries"
     public nonisolated static let maxRecentSearches = 8
 
     public private(set) var phase: Phase = .idle
+    /// The recent queries of the region the service last loaded them for.
     public private(set) var recentSearches: [String]
     public private(set) var lastQuery: String = ""
 
     @ObservationIgnored private let apiServiceProvider: APIServiceProvider
     @ObservationIgnored private let regionProvider: RegionProvider
-    @ObservationIgnored private let locationProvider: LocationProvider
     @ObservationIgnored private let userDefaults: UserDefaults
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var currentSearchID: UInt64 = 0
+    /// The region `recentSearches` belongs to, so a write never lands in another
+    /// region's list; nil when there was no region.
+    @ObservationIgnored private var recentSearchesRegionID: Int?
 
     public init(
         apiServiceProvider: @escaping APIServiceProvider,
         regionProvider: @escaping RegionProvider,
-        locationProvider: @escaping LocationProvider = { nil },
         userDefaults: UserDefaults = .standard
     ) {
         self.apiServiceProvider = apiServiceProvider
         self.regionProvider = regionProvider
-        self.locationProvider = locationProvider
         self.userDefaults = userDefaults
-        self.recentSearches = Self.loadRecentSearches(from: userDefaults)
+        let regionID = regionProvider()?.regionIdentifier
+        self.recentSearchesRegionID = regionID
+        self.recentSearches = Self.loadRecentSearches(from: userDefaults, regionID: regionID)
     }
 
     /// Starts an asynchronous search for `query`, cancelling any superseded search in flight.
@@ -155,6 +161,15 @@ public final class WatchSearchService {
         phase = .idle
     }
 
+    /// Clears the search and shows the current region's recent searches.
+    /// Call it whenever the region changes.
+    public func regionDidChange() {
+        clearSearch()
+        let regionID = regionProvider()?.regionIdentifier
+        recentSearchesRegionID = regionID
+        recentSearches = Self.loadRecentSearches(from: userDefaults, regionID: regionID)
+    }
+
     /// Fetches the stop groupings for a route returned by search.
     public func stopsForRoute(_ route: Route) async throws -> StopsForRoute {
         guard let apiService = apiServiceProvider() else {
@@ -176,26 +191,21 @@ public final class WatchSearchService {
             updated = Array(updated.prefix(Self.maxRecentSearches))
         }
         recentSearches = updated
-        userDefaults.set(updated, forKey: Self.recentSearchesDefaultsKey)
+        storeRecentSearches()
     }
 
     /// Removes a specific query from `recentSearches`.
     public func removeRecentSearch(_ query: String) {
-        let updated = recentSearches.filter {
+        recentSearches = recentSearches.filter {
             $0.caseInsensitiveCompare(query) != .orderedSame
         }
-        recentSearches = updated
-        if updated.isEmpty {
-            userDefaults.removeObject(forKey: Self.recentSearchesDefaultsKey)
-        } else {
-            userDefaults.set(updated, forKey: Self.recentSearchesDefaultsKey)
-        }
+        storeRecentSearches()
     }
 
-    /// Clears all persisted recent watch searches.
+    /// Clears the current region's recent searches.
     public func clearRecentSearches() {
         recentSearches = []
-        userDefaults.removeObject(forKey: Self.recentSearchesDefaultsKey)
+        storeRecentSearches()
     }
 
     // MARK: - Private
@@ -207,6 +217,10 @@ public final class WatchSearchService {
             return phase
         }
 
+        // A clear (the clear button or a region change) can land after `search`
+        // made this task and before it ran. A spinner set now would stay, over an
+        // empty query.
+        guard !Task.isCancelled, currentSearchID == searchID else { return phase }
         phase = .searching
 
         async let stopsOutcome = fetchStops(apiService: apiService, bounds: bounds, query: query)
@@ -286,30 +300,15 @@ public final class WatchSearchService {
         let radiusMeters: CLLocationDistance
     }
     private func resolveSearchBounds() -> SearchBounds? {
-        if let region = regionProvider(), !region.serviceRect.isNull {
-            let coordinateRegion = MKCoordinateRegion(region.serviceRect)
-            let circularRegion = CLCircularRegion(mapRect: region.serviceRect)
-            return SearchBounds(
-                center: coordinateRegion.center,
-                latDelta: coordinateRegion.span.latitudeDelta,
-                lonDelta: coordinateRegion.span.longitudeDelta,
-                radiusMeters: circularRegion.radius
-            )
-        }
-        if let location = locationProvider() {
-            let coordinateRegion = MKCoordinateRegion(
-                center: location.coordinate,
-                latitudinalMeters: 15_000,
-                longitudinalMeters: 15_000
-            )
-            return SearchBounds(
-                center: coordinateRegion.center,
-                latDelta: coordinateRegion.span.latitudeDelta,
-                lonDelta: coordinateRegion.span.longitudeDelta,
-                radiusMeters: 15_000
-            )
-        }
-        return nil
+        guard let region = regionProvider(), !region.serviceRect.isNull else { return nil }
+        let coordinateRegion = MKCoordinateRegion(region.serviceRect)
+        let circularRegion = CLCircularRegion(mapRect: region.serviceRect)
+        return SearchBounds(
+            center: coordinateRegion.center,
+            latDelta: coordinateRegion.span.latitudeDelta,
+            lonDelta: coordinateRegion.span.longitudeDelta,
+            radiusMeters: circularRegion.radius
+        )
     }
 
     private nonisolated func fetchStops(
@@ -324,6 +323,10 @@ public final class WatchSearchService {
         do {
             let response = try await apiService.getStops(region: region, query: query)
             return .success(response.list)
+        } catch let error as APIError where error.isNullResponseBody {
+            // The server's answer to a query it can't parse (`7/8`, `*`, `?`):
+            // HTTP 200 with the body `null`. No stop can match it.
+            return .success([])
         } catch {
             return .failure(error)
         }
@@ -342,6 +345,9 @@ public final class WatchSearchService {
         do {
             let response = try await apiService.getRoute(query: query, region: region)
             return .success(response.list)
+        } catch let error as APIError where error.isNullResponseBody {
+            // `routes-for-location` answers the same unparseable queries the same way.
+            return .success([])
         } catch {
             return .failure(error)
         }
@@ -372,8 +378,24 @@ public final class WatchSearchService {
         error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
-    private nonisolated static func loadRecentSearches(from userDefaults: UserDefaults) -> [String] {
-        let stored = userDefaults.stringArray(forKey: recentSearchesDefaultsKey) ?? []
+    private func storeRecentSearches() {
+        guard let regionID = recentSearchesRegionID else { return }
+        var byRegion = Self.storedRecentSearches(in: userDefaults)
+        byRegion[String(regionID)] = recentSearches.isEmpty ? nil : recentSearches
+        if byRegion.isEmpty {
+            userDefaults.removeObject(forKey: Self.recentSearchesDefaultsKey)
+        } else {
+            userDefaults.set(byRegion, forKey: Self.recentSearchesDefaultsKey)
+        }
+    }
+
+    private nonisolated static func loadRecentSearches(from userDefaults: UserDefaults, regionID: Int?) -> [String] {
+        guard let regionID else { return [] }
+        let stored = storedRecentSearches(in: userDefaults)[String(regionID)] ?? []
         return Array(stored.prefix(maxRecentSearches))
+    }
+
+    private nonisolated static func storedRecentSearches(in userDefaults: UserDefaults) -> [String: [String]] {
+        userDefaults.dictionary(forKey: recentSearchesDefaultsKey) as? [String: [String]] ?? [:]
     }
 }

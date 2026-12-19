@@ -67,6 +67,9 @@
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "This screen is coming soon.";
 
+/* Shown when the rider opens a route from Shortcuts that belongs to a transit region other than the currently selected one. */
+"application.route_in_other_region" = "This route is in a different region than the one you're using, so it can't be opened.";
+
 /* Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one. */
 "application.stop_in_other_region" = "This stop is in a different region than the one you're using, so it can't be opened.";
 
@@ -537,12 +540,6 @@
 
 /* Loading state text */
 "loading" = "Loading...";
-
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "Please allow the app to access your location to make it easier to find your transit stops.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "Welcome!";
 
 /* Button that opens iOS Settings so the user can enable location services for the app. */
 "locationservices_alert_gotosettings.button" = "Turn On in Settings";
@@ -1271,6 +1268,9 @@
 /* Section header for reporting a problem with a specific trip or vehicle service. Feedback helps improve transit data. */
 "report_problem_controller.trip_problem.header" = "Problem with a Trip";
 
+/* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
+"route_entity.fallback_title_fmt" = "Route %@";
+
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "No stops";
 
@@ -1382,23 +1382,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "Routes";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "Affected Agencies";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "Affected Routes";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "Affected Stops";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "Affected Trips";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "In Effect";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "Learn more: %@";
 
 /* Settings > Accessibility > Toggle that tightens spacing on the new stop and trip screens */
 "settings_controller.accessibility_section.compact_stop_trip" = "Compact stop and trip pages";

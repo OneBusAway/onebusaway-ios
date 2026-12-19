@@ -67,6 +67,9 @@
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "Этот экран скоро появится.";
 
+/* Shown when the rider opens a route from Shortcuts that belongs to a transit region other than the currently selected one. */
+"application.route_in_other_region" = "Этот маршрут находится в другом регионе, а не в том, который вы используете, поэтому его нельзя открыть.";
+
 /* Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one. */
 "application.stop_in_other_region" = "Эта остановка находится в другом регионе, а не в том, который вы используете, поэтому её нельзя открыть.";
 
@@ -477,12 +480,6 @@
 
 /* Loading state text */
 "loading" = "Загрузка…";
-
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "Разрешите приложению доступ к вашей геопозиции, чтобы было проще находить остановки рядом с вами.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "Добро пожаловать!";
 
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "Включить в Настройках";
@@ -1077,6 +1074,9 @@
 /* A table header in the 'Report Problem' view controller. */
 "report_problem_controller.trip_problem.header" = "Проблема с рейсом";
 
+/* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
+"route_entity.fallback_title_fmt" = "Маршрут %@";
+
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "Нет остановок";
 
@@ -1188,23 +1188,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "Маршруты";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "Затронутые агентства";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "Затронутые маршруты";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "Затронутые остановки";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "Затронутые рейсы";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "Действует";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "Подробнее: %@";
 
 /* Настройки > Универсальный доступ > Более плотная вёрстка новых экранов остановки и рейса */
 "settings_controller.accessibility_section.compact_stop_trip" = "Компактные страницы остановки и рейса";

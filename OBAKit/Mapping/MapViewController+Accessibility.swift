@@ -19,6 +19,10 @@ extension MapViewController {
     /// The interaction has no delegate: the default lift action sends the button
     /// its `touchUpInside`.
     func configureLargeContentViewer(on toolbar: UIView, buttons: [UIButton]) {
+        Self.configureLargeContentViewer(on: toolbar, buttons: buttons)
+    }
+
+    static func configureLargeContentViewer(on toolbar: UIView, buttons: [UIButton]) {
         for button in buttons {
             button.showsLargeContentViewer = true
             button.scalesLargeContentImage = true

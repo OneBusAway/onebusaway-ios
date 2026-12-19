@@ -11,7 +11,7 @@ import Testing
 import CoreLocation
 import MapKit
 import UIKit
-import OBAKitCore
+@testable import OBAKitCore
 @testable import OBAKit
 
 @MainActor

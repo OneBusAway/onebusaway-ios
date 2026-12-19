@@ -1,0 +1,27 @@
+# Watch Trip Architecture
+
+A trip's stops in order on Apple Watch, with the vehicle and the rider's stop marked.
+
+## Overview
+
+Tapping a departure on the stop screen or the route screen pushes the trip screen for that departure.
+
+### Polling and Lifecycle
+
+- `WatchTripScreen` owns a `WatchTripModel` from `OBAKitCore`, which fetches trip details from `WatchAppHost`'s current `RESTAPIService` on the stop screen's cadence.
+- Polling runs only while the screen or its map is on top and the scene is active, and stops for good once the trip has ended or the watch is outside the trip's region, including a departure left on screen from the previous region. After a failed refresh the stops stay on screen, marked out of date.
+
+### Stops
+
+- `WatchTripStops` builds the list with the phone's `TripStopListModel`. It places the vehicle only from a real-time status for this trip, the rule `VehicleFix` applies.
+- With the phone's thresholds, a run of two or more passed stops folds into one row, split around the rider's stop once the vehicle is past it, and more than three stops between the vehicle and the rider's stop fold into one row.
+
+### Map
+
+- The map button pushes `WatchTripMapView` over the trip screen. It reads the same `WatchTripModel`, so it adds no polling of its own, and the trip screen keeps the cadence running while the map is on top.
+- `WatchTripMap` in `OBAKitCore` decides what it draws, from the same `WatchTripStops` as the list: the vehicle at its `VehicleFix`, the rider's stop, and the trip's shape split at the vehicle with the phone's `TripShapeSplit`, gray behind and in the route's color ahead.
+- The camera frames once, with the phone's `TripCameraFraming` and the rider's stop in place of the rider; polls then move the vehicle, never the camera.
+- A caption (past your stop, ended, scheduled, or the vehicle's last report) is a bottom safe area inset, not an overlay, so the camera frames above it even at the largest text sizes.
+- A fix older than the phone's estimation horizon is faded and captioned with its time, measured against the server's clock.
+- The shape is fetched once per trip screen, the first time the map opens, from the trip's region. Without one the map draws no line.
+- The map never shows the rider's own location: that would need continuous location updates.

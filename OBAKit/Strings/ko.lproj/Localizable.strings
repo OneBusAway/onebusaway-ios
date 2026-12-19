@@ -67,6 +67,9 @@
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "이 화면은 곧 제공될 예정입니다.";
 
+/* Shown when the rider opens a route from Shortcuts that belongs to a transit region other than the currently selected one. */
+"application.route_in_other_region" = "이 노선은 현재 사용 중인 지역과 다른 지역에 있어 열 수 없습니다.";
+
 /* Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one. */
 "application.stop_in_other_region" = "이 정류장은 현재 사용 중인 지역과 다른 지역에 있어 열 수 없습니다.";
 
@@ -477,12 +480,6 @@
 
 /* Loading state text */
 "loading" = "불러오는 중…";
-
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "대중교통 정류장을 더 쉽게 찾을 수 있도록 앱이 사용자의 위치에 접근하도록 허용해 주세요.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "환영합니다!";
 
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "설정에서 켜기";
@@ -1077,6 +1074,9 @@
 /* A table header in the 'Report Problem' view controller. */
 "report_problem_controller.trip_problem.header" = "운행 관련 문제";
 
+/* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
+"route_entity.fallback_title_fmt" = "노선 %@";
+
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "정류장 없음";
 
@@ -1188,23 +1188,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "노선";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "영향을 받는 운영 기관";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "영향을 받는 노선";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "영향을 받는 정류장";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "영향을 받는 운행";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "적용 기간";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "더 알아보기: %@";
 
 /* 설정 > 손쉬운 사용 > 새 정류장 및 여행 화면 간격을 좁힙니다 */
 "settings_controller.accessibility_section.compact_stop_trip" = "정류장·여행 화면 압축";
