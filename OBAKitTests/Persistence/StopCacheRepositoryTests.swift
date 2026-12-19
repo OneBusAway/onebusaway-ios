@@ -1360,6 +1360,142 @@ final class StopCacheRepositoryTests {
         #expect(defaultResults.count == StopCacheRepository.defaultCodePrefixLimit)
         #expect(defaultResults.first?.code == "7001")
     }
+
+    // MARK: - Stop Name Text Search
+
+    @Test func `Stop name search matches case- and diacritic-insensitively with prefix ranked before substring`() {
+        let stops = [
+            makeStop(id: "sub_middle", name: "E Café Royale & 4th"),
+            makeStop(id: "pre_accent", name: "Café du Nord"),
+            makeStop(id: "pre_plain", name: "Cafe Express"),
+            makeStop(id: "pre_decomposed", name: "Cafe\u{0301} Plaza"),
+            makeStop(id: "sub_end", name: "South of the Café"),
+            makeStop(id: "non_match", name: "Broadway & Pine")
+        ]
+        repository.saveStops(stops, regionId: 1)
+        repository.saveStops([makeStop(id: "other_region", name: "Café Station")], regionId: 2)
+
+        let plainQueryMatches = repository.stops(matchingName: "cafe", regionId: 1)
+        #expect(plainQueryMatches.map(\.id) == [
+            "pre_accent",
+            "pre_plain",
+            "pre_decomposed",
+            "sub_middle",
+            "sub_end"
+        ])
+
+        let accentedQueryMatches = repository.stops(matchingName: "  CAFÉ\t", regionId: 1)
+        #expect(accentedQueryMatches.map(\.id) == plainQueryMatches.map(\.id))
+
+        let multiWordMatches = repository.stops(matchingName: "du   nord", regionId: 1)
+        #expect(multiWordMatches.map(\.id) == ["pre_accent"])
+    }
+
+    @Test func `Stop name search ranks by distance within prefix and substring tiers when reference location is provided`() {
+        let reference = CLLocation(latitude: 47.6100, longitude: -122.3300)
+        let stops = [
+            // Prefix matches at different distances (~1.47 km, ~80 m, ~410 m)
+            makeStop(id: "pre_far", name: "Pine St & 15th Ave", lat: 47.6153, lon: -122.3120),
+            makeStop(id: "pre_near", name: "Pine St & 2nd Ave", lat: 47.6102, lon: -122.3310),
+            makeStop(id: "pre_mid", name: "Pine St & 6th Ave", lat: 47.6115, lon: -122.3350),
+            // Substring match closer than all prefix matches: still ranks after prefix tier
+            makeStop(id: "sub_very_near", name: "3rd Ave & Pine St", lat: 47.6101, lon: -122.3301),
+            // Substring match farther out
+            makeStop(id: "sub_far", name: "12th Ave & E Pine St", lat: 47.6150, lon: -122.3160)
+        ]
+        repository.saveStops(stops, regionId: 1)
+
+        let results = repository.stops(matchingName: "pine", regionId: 1, near: reference)
+        #expect(results.map(\.id) == [
+            "pre_near",
+            "pre_mid",
+            "pre_far",
+            "sub_very_near",
+            "sub_far"
+        ])
+    }
+
+    @Test func `Stop name search caps results and applies default limit`() {
+        let totalStops = StopCacheRepository.defaultNameSearchLimit + 12
+        let stops = (1...totalStops).map { index in
+            makeStop(
+                id: String(format: "stop_%03d", index),
+                name: String(format: "Pike Station %03d", index),
+                lat: 47.6100 + Double(index) * 0.001,
+                lon: -122.3300
+            )
+        }
+        repository.saveStops(stops, regionId: 1)
+
+        let defaultResults = repository.stops(matchingName: "pike", regionId: 1)
+        #expect(defaultResults.count == StopCacheRepository.defaultNameSearchLimit)
+        #expect(defaultResults.first?.id == "stop_001")
+
+        let cappedNearest = repository.stops(
+            matchingName: "station",
+            regionId: 1,
+            near: CLLocation(latitude: 47.6720, longitude: -122.3300),
+            limit: 3
+        )
+        #expect(cappedNearest.map(\.id) == ["stop_062", "stop_061", "stop_060"])
+    }
+
+    @Test func `Stop name search handles empty, non-positive limits, invalid reference location, and staged snapshots`() throws {
+        let oldDate = Date(timeIntervalSince1970: 1_000)
+        let syncDate = Date(timeIntervalSince1970: 2_000)
+        let newDate = Date(timeIntervalSince1970: 3_000)
+        let syncID = "sync_name_search"
+
+        let routeMain = makeRoute(id: "route_m", shortName: "10")
+        let routeStaged = makeRoute(id: "route_s", shortName: "49")
+
+        try repository.writeSyncedStops([
+            makeStop(id: "stop_main", name: "Union Station", routes: [routeMain]),
+            makeStop(id: "stop_renamed_staged", name: "Union Bay Old"),
+            makeStop(id: "stop_superseded", name: "Union St Old")
+        ], regionId: 1, syncedAt: oldDate)
+
+        try repository.stageSyncedStops([
+            makeStop(id: "stop_staged_only", name: "Unión Terrace", routes: [routeStaged]),
+            makeStop(id: "stop_renamed_staged", name: "Moved Out"),
+            makeStop(id: "stop_superseded", name: "Union St Newer"),
+            makeStop(id: "stop_renamed_main", name: "Union St Stale")
+        ], regionId: 1, syncID: syncID, syncedAt: syncDate)
+
+        // Unpublished staged snapshot is invisible
+        let beforePublish = repository.stops(matchingName: "union", regionId: 1)
+        #expect(beforePublish.map(\.id) == ["stop_renamed_staged", "stop_superseded", "stop_main"])
+
+        try repository.saveSyncState(RegionStopSyncState(
+            regionId: 1,
+            outcome: .complete,
+            lastAttemptAt: syncDate,
+            lastSuccessAt: syncDate,
+            etag: nil,
+            appVersion: "26.5",
+            publishedSyncID: syncID
+        ))
+        try repository.writeSyncedStops([
+            makeStop(id: "stop_renamed_main", name: "Montlake Terminal")
+        ], regionId: 1, syncedAt: newDate)
+
+        let afterPublish = repository.stops(matchingName: "union", regionId: 1)
+        #expect(afterPublish.map(\.id) == ["stop_superseded", "stop_main", "stop_staged_only"])
+        #expect(afterPublish.first(where: { $0.id == "stop_superseded" })?.name == "Union St Newer")
+        #expect(afterPublish.first(where: { $0.id == "stop_main" })?.routes?.map(\.shortName) == ["10"])
+        #expect(afterPublish.first(where: { $0.id == "stop_staged_only" })?.routes?.map(\.shortName) == ["49"])
+
+        // Invalid reference location falls back gracefully to deterministic alphabetical order
+        let invalidLocation = CLLocation(latitude: .nan, longitude: .nan)
+        let withInvalidLocation = repository.stops(matchingName: "union", regionId: 1, near: invalidLocation)
+        #expect(withInvalidLocation.map(\.id) == afterPublish.map(\.id))
+
+        #expect(repository.stops(matchingName: "", regionId: 1).isEmpty)
+        #expect(repository.stops(matchingName: "   \n\t", regionId: 1).isEmpty)
+        #expect(repository.stops(matchingName: "union", regionId: 1, limit: 0).isEmpty)
+        #expect(repository.stops(matchingName: "union", regionId: 1, limit: -5).isEmpty)
+        #expect(repository.stops(matchingName: "union", regionId: 999).isEmpty)
+    }
 }
 
 // swiftlint:enable force_try

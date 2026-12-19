@@ -347,7 +347,7 @@ public final class StopCacheRepository: Sendable {
         return mainStop
     }
 
-    private func visibleStops(stopIDs: [StopID], regionId: Int, in db: Database) throws -> [CachedStop] {
+    func visibleStops(stopIDs: [StopID], regionId: Int, in db: Database) throws -> [CachedStop] {
         guard !stopIDs.isEmpty else { return [] }
         let publishedSyncID = try RegionStopSyncState.fetchOne(db, key: regionId)?.publishedSyncID
 
