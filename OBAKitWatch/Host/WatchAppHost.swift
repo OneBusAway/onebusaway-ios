@@ -28,6 +28,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     public let regionsService: RegionsService
     public let formatters: Formatters
     public let bookmarkStore: WatchBookmarkStore
+    public let savedArrivalsStore: SavedArrivalsStore
 
     /// Follows `regionsService.currentRegion`; nil until a region is known.
     public var apiService: RESTAPIService? { apiServiceProvider.apiService }
@@ -140,14 +141,17 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         self.sessionConnectionState = sessionBridge.connectionState
 
         let savedArrivalsStore = SavedArrivalsStore.appGroup(identifier: appGroupIdentifier) ?? .appDefault
+        self.savedArrivalsStore = savedArrivalsStore
         self.backgroundRefreshCoordinator = WatchBackgroundRefreshCoordinator(
             userDefaults: userDefaults,
             savedArrivals: savedArrivalsStore,
-            scheduleRefresh: { preferredDate in
+            scheduleRefresh: { preferredDate, taskIdentifier in
                 Task { @MainActor in
+                    // WatchKit routes `.backgroundTask(.appRefresh(id))` only when `userInfo`
+                    // carries the exact identifier string registered on the `App` scene.
                     WKApplication.shared().scheduleBackgroundRefresh(
                         withPreferredDate: preferredDate,
-                        userInfo: nil
+                        userInfo: taskIdentifier as NSString
                     ) { error in
                         if let error {
                             Logger.warn("WatchAppHost: Failed to schedule background refresh: \(error.localizedDescription)")

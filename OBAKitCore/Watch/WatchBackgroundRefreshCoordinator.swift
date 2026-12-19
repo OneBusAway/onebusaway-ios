@@ -109,7 +109,7 @@ public final class WatchBackgroundRefreshCoordinator: Sendable {
         _ onUpdate: @escaping @Sendable ([UUID: WatchBookmarkDeparture]) -> Void
     ) async -> Void
 
-    public typealias ScheduleRefresh = @Sendable (_ preferredDate: Date) -> Void
+    public typealias ScheduleRefresh = @Sendable (_ preferredDate: Date, _ taskIdentifier: String) -> Void
 
     /// Default background task identifier suffix for watchOS app refresh.
     public static let taskIdentifierSuffix = "watch.appRefresh"
@@ -148,6 +148,9 @@ public final class WatchBackgroundRefreshCoordinator: Sendable {
         return Array((favorites + others).prefix(maxCount))
     }
 
+    /// Background task identifier passed when scheduling `.appRefresh` tasks.
+    public let taskIdentifier: String
+
     // `UserDefaults` is documented thread-safe by Apple.
     nonisolated(unsafe) private let userDefaults: UserDefaults
     private let clock: any Clock<Duration>
@@ -161,6 +164,7 @@ public final class WatchBackgroundRefreshCoordinator: Sendable {
     public convenience init(
         userDefaults: UserDefaults,
         savedArrivals: SavedArrivalsStore? = nil,
+        taskIdentifier: String = WatchBackgroundRefreshCoordinator.taskIdentifier(for: .main),
         refreshInterval: TimeInterval = defaultRefreshInterval,
         maxPrefetchBookmarks: Int = defaultMaxPrefetchBookmarks,
         scheduleRefresh: @escaping ScheduleRefresh
@@ -173,6 +177,7 @@ public final class WatchBackgroundRefreshCoordinator: Sendable {
             userDefaults: userDefaults,
             clock: ContinuousClock(),
             now: Date.init,
+            taskIdentifier: taskIdentifier,
             budgetDuration: Self.earlyTerminationBudget,
             refreshInterval: refreshInterval,
             maxPrefetchBookmarks: maxPrefetchBookmarks,
@@ -199,6 +204,7 @@ public final class WatchBackgroundRefreshCoordinator: Sendable {
         userDefaults: UserDefaults,
         clock: any Clock<Duration> = ContinuousClock(),
         now: @escaping @Sendable () -> Date = Date.init,
+        taskIdentifier: String = WatchBackgroundRefreshCoordinator.taskIdentifier(for: .main),
         budgetDuration: Duration = earlyTerminationBudget,
         refreshInterval: TimeInterval = defaultRefreshInterval,
         maxPrefetchBookmarks: Int = defaultMaxPrefetchBookmarks,
@@ -208,6 +214,7 @@ public final class WatchBackgroundRefreshCoordinator: Sendable {
         self.userDefaults = userDefaults
         self.clock = clock
         self.now = now
+        self.taskIdentifier = taskIdentifier
         self.budgetDuration = min(budgetDuration, Self.hardRuntimeBudget)
         self.refreshInterval = max(60, refreshInterval)
         self.maxPrefetchBookmarks = maxPrefetchBookmarks
@@ -219,7 +226,7 @@ public final class WatchBackgroundRefreshCoordinator: Sendable {
     @discardableResult
     public func scheduleNextRefresh(preferredDate: Date? = nil) -> Date {
         let nextDate = preferredDate ?? now().addingTimeInterval(refreshInterval)
-        scheduleRefresh(nextDate)
+        scheduleRefresh(nextDate, taskIdentifier)
         return nextDate
     }
 
@@ -273,6 +280,9 @@ public final class WatchBackgroundRefreshCoordinator: Sendable {
             }
         }
 
+        // `withTaskGroup` awaits all child tasks before returning, even after `group.cancelAll()`,
+        // so enforcing the budget depends on `fetchDepartures` (and the default
+        // `BookmarkArrivalsLoader` / `URLDataLoader`) honoring cooperative task cancellation promptly.
         let raceOutcome: BudgetRaceOutcome = await withTaskCancellationHandler {
             await withTaskGroup(of: BudgetRaceOutcome.self) { group in
                 group.addTask {

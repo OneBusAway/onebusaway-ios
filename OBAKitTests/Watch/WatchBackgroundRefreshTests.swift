@@ -127,7 +127,7 @@ final class WatchBackgroundRefreshTests: OBATestCase {
                     onUpdate(batch.departures)
                 }
             },
-            scheduleRefresh: { date in
+            scheduleRefresh: { date, _ in
                 scheduledDates.withLock { $0.append(date) }
             }
         )
@@ -207,7 +207,7 @@ final class WatchBackgroundRefreshTests: OBATestCase {
                     fetchCancelled.withLock { $0 = true }
                 }
             },
-            scheduleRefresh: { date in
+            scheduleRefresh: { date, _ in
                 scheduledDates.withLock { $0.append(date) }
             }
         )
@@ -267,7 +267,7 @@ final class WatchBackgroundRefreshTests: OBATestCase {
                     fetchCancelled.withLock { $0 = true }
                 }
             },
-            scheduleRefresh: { _ in }
+            scheduleRefresh: { _, _ in }
         )
 
         let bookmark = makeBookmark(
@@ -301,7 +301,7 @@ final class WatchBackgroundRefreshTests: OBATestCase {
             fetchDepartures: { _, _, _ in
                 Issue.record("fetchDepartures must not run when region or bookmarks are unavailable")
             },
-            scheduleRefresh: { date in
+            scheduleRefresh: { date, _ in
                 scheduledDates.withLock { $0.append(date) }
             }
         )
@@ -318,5 +318,99 @@ final class WatchBackgroundRefreshTests: OBATestCase {
 
         let expected = fixedNow.addingTimeInterval(20 * 60)
         #expect(scheduledDates.withLock { $0 } == [expected, expected])
+    }
+
+    @Test func `Scheduling passes the registered appRefresh task identifier`() async {
+        let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
+        let scheduled = Mutex<[(Date, String)]>([])
+        let expectedIdentifier = WatchBackgroundRefreshCoordinator.taskIdentifier(for: .main)
+
+        let coordinator = WatchBackgroundRefreshCoordinator(
+            userDefaults: userDefaults,
+            clock: ContinuousClock(),
+            now: { fixedNow },
+            refreshInterval: 15 * 60,
+            fetchDepartures: { _, _, _ in },
+            scheduleRefresh: { date, taskIdentifier in
+                scheduled.withLock { $0.append((date, taskIdentifier)) }
+            }
+        )
+
+        coordinator.scheduleNextRefresh()
+        _ = await coordinator.performRefresh(bookmarks: [], region: nil, apiService: nil)
+
+        let recorded = scheduled.withLock { $0 }
+        #expect(recorded.count == 2)
+        #expect(recorded.allSatisfy { $0.1 == expectedIdentifier })
+    }
+
+    @Test func `Background refresh output in shared SavedArrivalsStore is read by offline bookmarks loader`() async throws {
+        let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
+        let region = Fixtures.pugetSoundRegion
+        let sharedStore = SavedArrivalsStore(directory: savedArrivalsDirectory)
+
+        let onlineDataLoader = MockDataLoader(testName: "\(name)-online")
+        let responseBody = try arrivalsBody(departingInMinutes: [12], referenceNow: Date())
+        onlineDataLoader.mock(data: responseBody) { [arrivalsPath] request in
+            request.url?.path.contains(arrivalsPath) ?? false
+        }
+        onlineDataLoader.mock(data: Fixtures.loadData(file: scheduleFixture)) { [schedulePath] request in
+            request.url?.path.contains(schedulePath) ?? false
+        }
+        let onlineService = makeWatchAPIService(region: region, dataLoader: onlineDataLoader)
+
+        let scheduledIdentifiers = Mutex<[String]>([])
+        let coordinator = WatchBackgroundRefreshCoordinator(
+            userDefaults: userDefaults,
+            savedArrivals: sharedStore,
+            scheduleRefresh: { _, taskIdentifier in
+                scheduledIdentifiers.withLock { $0.append(taskIdentifier) }
+            }
+        )
+
+        let favBookmark = makeBookmark(
+            name: "75 Favorite",
+            stopID: "1_75414",
+            regionIdentifier: Int32(region.regionIdentifier),
+            isFavorite: true
+        )
+
+        let outcome = await coordinator.performRefresh(
+            bookmarks: [favBookmark],
+            region: region,
+            apiService: onlineService
+        )
+        #expect(outcome.status == .completed)
+        #expect(outcome.cachedBookmarkCount == 1)
+        #expect(scheduledIdentifiers.withLock { $0 } == [WatchBackgroundRefreshCoordinator.taskIdentifier(for: .main)])
+
+        // Now read from the same shared SavedArrivalsStore using the offline bookmarks loader path.
+        let offlineDataLoader = MockDataLoader(testName: "\(name)-offline")
+        offlineDataLoader.mock(response: MockDataResponse(
+            data: nil,
+            urlResponse: nil,
+            error: URLError(.notConnectedToInternet)
+        ) { _ in true })
+        let offlineService = makeWatchAPIService(region: region, dataLoader: offlineDataLoader)
+
+        let modelLoader = BookmarkArrivalsLoader(savedArrivals: sharedStore, agencyTimeZoneProvider: .shared)
+        var latestBatch: WatchBookmarkDeparturesBatch?
+        for await batch in modelLoader.nextDepartureBatchByWatchBookmark(for: [favBookmark], using: offlineService) {
+            latestBatch = batch
+        }
+
+        let batch = try #require(latestBatch)
+        var tracker = WatchBookmarkOfflineStateTracker()
+        tracker.setRegion(region.regionIdentifier)
+        let evaluation = tracker.evaluate(batch: batch, now: fixedNow)
+
+        guard case .loaded(let stale, _) = evaluation.status else {
+            Issue.record("Expected stale loaded status from shared background cache, got \(evaluation.status)")
+            return
+        }
+        #expect(stale)
+        let departure = try #require(evaluation.departures[favBookmark.id])
+        #expect(departure.arrival?.tripID == "trip_0")
+        #expect(departure.savedAt != nil)
     }
 }
