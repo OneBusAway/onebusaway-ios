@@ -161,7 +161,7 @@ struct TripPageView: View {
                     card
 
                     if let delay = viewModel.mapDelay(status: convertible.tripStatus, refreshed: viewModel.tripDetails?.status) {
-                        Text(verbatim: "\(TripFocusMapLayer.followedTripTitle) · \(delay.label)")
+                        Text(verbatim: "\(Strings.followedTrip) · \(delay.label)")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .padding(.horizontal, 10)

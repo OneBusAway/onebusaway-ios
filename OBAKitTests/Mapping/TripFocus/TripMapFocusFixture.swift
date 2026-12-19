@@ -62,7 +62,7 @@ enum TripMapFocusFixture {
             progress: progress,
             stops: stops,
             vehicle: vehicle,
-            delay: TripDelay(vehicle, thresholds: TripDelayThresholds()),
+            delay: TripDelay(status: vehicle, thresholds: TripDelayThresholds()),
             showsReportedPositions: showsReportedPositions
         )
     }

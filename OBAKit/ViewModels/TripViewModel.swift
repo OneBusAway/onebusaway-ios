@@ -115,7 +115,7 @@ class TripViewModel: ObservableObject {
         } else {
             latest = status
         }
-        return TripDelay(latest, thresholds: application.tripDelayThresholds)
+        return TripDelay(status: latest, thresholds: application.tripDelayThresholds)
     }
 
     // MARK: - Private

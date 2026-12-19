@@ -42,12 +42,12 @@ final class TripFocusMapDisplayModelTests {
     @Test func `Custom delay cutoffs change the line but preserve the route identity`() throws {
         let status = try TripMapFocusFixture.vehicle().updating(isRealTime: true, scheduleDeviation: 240)
         var content = TripMapFocusFixture.content(shape: TripMapFocusFixture.shape(), progress: 0.5, vehicle: status)
-        content.delay = TripDelay(status, thresholds: TripDelayThresholds(yellow: 4, red: 8))
+        content.delay = TripDelay(status: status, thresholds: TripDelayThresholds(yellow: 4, red: 8))
         let (model, focus) = try show(content)
         #expect(model.display?.aheadColor == Color(uiColor: .systemYellow))
         #expect(model.display?.routeColor == Color(uiColor: .systemBlue))
 
-        content.delay = TripDelay(status, thresholds: TripDelayThresholds(yellow: 2, red: 4))
+        content.delay = TripDelay(status: status, thresholds: TripDelayThresholds(yellow: 2, red: 4))
         focus.apply(content)
         #expect(model.display?.aheadColor == Color(uiColor: .systemRed))
     }

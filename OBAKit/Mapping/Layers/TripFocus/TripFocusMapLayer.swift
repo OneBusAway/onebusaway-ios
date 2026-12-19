@@ -53,11 +53,7 @@ final class TripFocusMapLayer: NSObject, MapLayer {
     static let layerID = "tripFocus"
 
     var id: String { Self.layerID }
-    var title: String { Self.followedTripTitle }
-    static var followedTripTitle: String {
-        OBALoc("map_layers.trip_focus", value: "Followed trip",
-               comment: "Map sheet row for the layer drawing the trip the rider is following.")
-    }
+    var title: String { Strings.followedTrip }
     let iconName = "point.topleft.down.to.point.bottomright.curvepath"
     var tintColor: UIColor { ThemeColors.shared.brand }
     let group = MapLayerGroup.transit
