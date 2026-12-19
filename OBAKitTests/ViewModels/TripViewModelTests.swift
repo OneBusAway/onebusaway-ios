@@ -144,7 +144,7 @@ final class TripViewModelTests: OBATestCase {
         let arrival = try #require(arrivals.arrivalsAndDepartures.first { $0.tripID == "1_47378446" })
         let viewModel = TripViewModel(application: app, tripConvertible: TripConvertible(arrivalDeparture: arrival))
         let previous = try #require(arrival.tripStatus)
-        let matching = TripStatus(activeTripID: arrival.tripID, isRealTime: true, scheduleDeviation: 0)
+        let matching = TripStatus(activeTripID: arrival.tripID, isRealTime: true)
 
         #expect(viewModel.mapDelay(status: previous, refreshed: nil) == nil)
         #expect(viewModel.mapDelay(status: previous, refreshed: matching)?.color == .systemGreen)

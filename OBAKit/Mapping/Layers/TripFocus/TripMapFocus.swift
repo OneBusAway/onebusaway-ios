@@ -16,26 +16,24 @@ import UIKit
 
 /// Shared by the trip card and the remaining line on both maps.
 struct TripDelay {
-    private let deviationMinutes: Int
+    private let deviation: ScheduleDeviation
     private let thresholds: TripDelayThresholds
 
     init?(status: TripStatus?, thresholds: TripDelayThresholds) {
         guard let status, status.isRealTime, status.statusModifier != .canceled,
-              let minutes = Int(exactly: (status.scheduleDeviation / 60).rounded(.towardZero)),
-              minutes != Int.min else { return nil }
-        self.deviationMinutes = minutes
+              let deviation = ScheduleDeviation(seconds: status.scheduleDeviation) else { return nil }
+        self.deviation = deviation
         self.thresholds = thresholds
     }
 
     var color: UIColor {
-        if deviationMinutes >= thresholds.red { return .systemRed }
-        if deviationMinutes >= thresholds.yellow { return .systemYellow }
+        if deviation.minutes >= thresholds.red { return .systemRed }
+        if deviation.minutes >= thresholds.yellow { return .systemYellow }
         return .systemGreen
     }
 
     var label: String {
-        let adherence: ScheduleStatus = deviationMinutes == 0 ? .onTime : (deviationMinutes < 0 ? .early : .delayed)
-        return DepartureStatus(isRealTime: true, scheduleStatus: adherence, deviationMinutes: deviationMinutes).label
+        DepartureStatus(isRealTime: true, scheduleStatus: deviation.status, deviationMinutes: deviation.minutes).label
     }
 }
 
