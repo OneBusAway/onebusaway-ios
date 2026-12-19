@@ -30,7 +30,9 @@ final class MapCameraCoordinator {
     /// too zoomed-out to load or display stops.
     static let requiredHeightToShowStops = 40000.0
 
-    /// How long a camera settle is coalesced before stops are fetched.
+    /// How long a camera settle is coalesced before stops are fetched. Shared by
+    /// the UIKit `regionChangeRequestTimer` and the SwiftUI `scheduleStopsRequest`
+    /// debounce so retuning one surface can't silently leave the other behind.
     static let stopsRequestDebounceInterval: TimeInterval = 0.25
 
     /// Above this visible-map-rect height (map points), stop pins are too
@@ -47,9 +49,16 @@ final class MapCameraCoordinator {
     private(set) var currentVisibleMapRect: MKMapRect = .world
 
     private var regionChangeRequestTimer: Timer?
+
+    /// In-flight stop fetch started by `requestDataForMapRegion()`.
     private var uiKitStopsRequestTask: Task<Void, Never>?
+
+    /// Monotonic token used to discard stale or cancelled `requestStops(in:)` results.
     private var stopsRequestGeneration: UInt64 = 0
+
+    /// Debounced request task for SwiftUI hosts driving `scheduleStopsRequest(in:)`.
     private var pendingStopsRequestTask: Task<Void, Never>?
+
     private var isHidingRegions: Bool?
 
     // MARK: - Collaborator Callbacks
@@ -254,7 +263,17 @@ final class MapCameraCoordinator {
     }
 
     func reloadStopAnnotations() {
+        // Ahead of every early return below, including the search-result guard.
+        // The pill states something about the current zoom, so it has to be
+        // re-derived on every settle — and a route search suppresses stop
+        // reloading without ever clearing `searchResponse` on its own, so a
+        // warning updated after that guard freezes until the search is
+        // cancelled. Mirrors the ordering `MapPanelRootView.onMapCameraChange`
+        // already uses.
         onZoomInStatusChanged(zoomInStatus)
+
+        // Bookmark pins are user content, so their label gate must refresh even
+        // when stop loading is suppressed by search, zoom, or a disabled layer.
         onRefreshBookmarkLabels()
 
         if searchOverridesStopLoading() {
@@ -264,6 +283,8 @@ final class MapCameraCoordinator {
 
         guard let mapView else { return }
 
+        // The zoom gate applies regardless of the layer toggle: `getStops` with a
+        // region-scale bounding box is exactly what the 40,000-height gate prevents.
         guard mapView.visibleMapRect.height <= Self.requiredHeightToShowStops else {
             cancelUIKitStopsRequest()
             mapView.removeAnnotations(type: Stop.self)
@@ -273,6 +294,8 @@ final class MapCameraCoordinator {
 
         guard isStopsLayerEnabled() else {
             onRemoveStopAnnotationsPreservingSelection()
+            // Data still loads even when annotations are hidden: other surfaces
+            // (like the nearby stops list) read `stops` directly.
             scheduleRegionChangeTimer()
             return
         }
@@ -313,6 +336,16 @@ final class MapCameraCoordinator {
 
     // MARK: - Stop Data Loading & Caching
 
+    /// Loads stops for an explicitly provided region and stores them in `stops`.
+    ///
+    /// Takes the region as a parameter rather than reading `mapView.region`, so
+    /// callers that don't own this manager's `mapView` can drive it. Publishing
+    /// goes through `setStops(_:)`, which diffs this manager's own `mapView`
+    /// annotations — SwiftUI hosts want `scheduleStopsRequest(in:)` instead,
+    /// which debounces, serves the cache first, and skips that diff.
+    ///
+    /// Applies the same fudge factor, cache-save, and cache-fallback behavior as
+    /// the UIKit region-change path.
     func requestStops(in region: MKCoordinateRegion) async {
         guard !Task.isCancelled else { return }
         stopsRequestGeneration &+= 1
@@ -326,11 +359,19 @@ final class MapCameraCoordinator {
             onStopsLoadedForUIKit(stops)
 
             guard !Task.isCancelled, generation == stopsRequestGeneration else { return }
+            // Published before caching, so the pins aren't waiting on a SQLite write.
             await saveStopsToCache(stops)
         } catch {
+            // A cancelled request isn't a failure. It arrives in more than one
+            // shape — Swift's `CancellationError`, or a URLSession
+            // `NSError`/`URLError` carrying `NSURLErrorCancelled` — so match
+            // `scheduleStopsRequest` and check both rather than a typed catch.
+            // Otherwise panning quickly across uncached area pops an error
+            // bulletin for a request the user themselves superseded.
             if Task.isCancelled || error.isCancellation || generation != stopsRequestGeneration { return }
             Logger.error("API stop request failed, attempting cache fallback: \(error)")
 
+            // On API failure, try serving from cache before showing error.
             let cachedStops = await cachedStops(in: mapRegion)
             if Task.isCancelled || generation != stopsRequestGeneration { return }
             if !cachedStops.isEmpty {
@@ -432,7 +473,20 @@ final class MapCameraCoordinator {
         uiKitStopsRequestTask = nil
     }
 
+    /// Debounced, fire-and-forget entrypoint for SwiftUI hosts. Coalesces rapid
+    /// camera settles (on the shared `stopsRequestDebounceInterval`, same as the
+    /// UIKit timer) and cancels any in-flight request before loading stops for
+    /// `region`.
     func scheduleStopsRequest(in region: MKCoordinateRegion) {
+        // Mirror the guard at the top of the UIKit `reloadStopAnnotations`
+        // path: while a single search result is displayed, region stop-loading
+        // is suppressed so the search result isn't overwritten by a camera
+        // settle.
+        //
+        // Cancel rather than merely declining to schedule: a settle from just
+        // before the search may still be sitting in its debounce, and letting
+        // it land would publish the panned region's stops over the search
+        // result — the exact outcome this guard exists to prevent.
         if searchOverridesStopLoading() {
             cancelScheduledStopsRequest()
             return
@@ -442,31 +496,60 @@ final class MapCameraCoordinator {
         pendingStopsRequestTask = Task { [weak self] in
             guard let self else { return }
 
+            // Publish the band around this region immediately (before the
+            // debounce), so a settle over a recently-viewed area shows pins
+            // without waiting on the network.
             let servedFromCache = await self.serveCachedStops(in: region)
 
             try? await Task.sleep(for: .seconds(Self.stopsRequestDebounceInterval))
             guard !Task.isCancelled else { return }
 
             do {
+                // Refresh the cache, but don't publish the raw response —
+                // publishing the narrower network region between two band
+                // publishes flickers the band's outer pins.
+                // `nil` means no API service, so nothing was fetched and there is
+                // nothing to publish — bail rather than blanking a band that
+                // already has pins. An *empty* result is different: the fetch
+                // succeeded and this region really has no stops, so it must be
+                // published so `stops` stops describing the region we left.
                 guard let fetched = try await self.refreshStopCache(in: region), !Task.isCancelled else { return }
 
+                // Nothing in view: look wider once before showing an empty map.
                 if await self.publishWidenedStopsIfEmpty(fetched, in: region) {
                     return
                 }
 
                 if self.application.stopCacheRepository == nil {
+                    // No cache to round-trip through, so publish directly —
+                    // otherwise the map would show no pins at all.
                     self.onStopsPublishedForSwiftUI(fetched)
                 } else {
+                    // Re-serve the band with the fresh stops: band → band, a
+                    // clean incremental add, never band → narrow → band.
                     let republished = await self.serveCachedStops(in: region)
+
+                    // Cache reads can be empty after a successful fetch (e.g. cache write
+                    // failure or missing cache key). Fall back to the fetched stops so the
+                    // map isn't left blank, unless the request was cancelled by a newer one.
                     if !republished, !Task.isCancelled {
                         self.onStopsPublishedForSwiftUI(fetched)
                     }
                 }
             } catch {
+                // A cancelled request isn't a failure — it's the expected
+                // outcome of a newer camera settle superseding this one, and it
+                // arrives in several shapes (Swift `CancellationError`, or a
+                // URLSession `NSError`/`URLError` with `NSURLErrorCancelled`),
+                // so lean on `Error.isCancellation` plus `Task.isCancelled`
+                // rather than a typed catch. Surfacing it would pop a modal
+                // error bulletin every time the user pans across an uncached
+                // area twice in quick succession.
                 if Task.isCancelled || error.isCancellation {
                     return
                 }
                 Logger.error("Map panel stop refresh failed: \(error)")
+                // Surface the error only when nothing is on-screen.
                 if !servedFromCache {
                     await self.application.displayError(error)
                 }
@@ -474,6 +557,17 @@ final class MapCameraCoordinator {
         }
     }
 
+    /// When `fetched` is empty, fetches stops `expandedSearchFudgeFactor` times
+    /// wider than `region` and publishes them.
+    ///
+    /// Returns `true` when the caller has nothing left to do: the wider stops
+    /// were published, or the request was superseded while fetching them.
+    /// Returns `false` when `fetched` had stops, or the wider search found
+    /// none or failed, so the caller publishes `fetched` as usual. The wider
+    /// search is best effort, so its failure is never surfaced.
+    ///
+    /// Published as fetched: the cache band read only covers the default
+    /// fudge factor, so re-serving from the cache would drop the wider stops.
     private func publishWidenedStopsIfEmpty(_ fetched: [Stop], in region: MKCoordinateRegion) async -> Bool {
         guard fetched.isEmpty else { return false }
         let widened: [Stop]
@@ -490,6 +584,10 @@ final class MapCameraCoordinator {
         return true
     }
 
+    /// Cancels any stops request scheduled via `scheduleStopsRequest(in:)` that
+    /// hasn't fired yet. Called by SwiftUI hosts when the camera settles zoomed
+    /// out past `requiredHeightToShowStops`, so a request debounced while zoomed
+    /// in doesn't land after the host has cleared its annotations.
     func cancelScheduledStopsRequest() {
         pendingStopsRequestTask?.cancel()
         pendingStopsRequestTask = nil

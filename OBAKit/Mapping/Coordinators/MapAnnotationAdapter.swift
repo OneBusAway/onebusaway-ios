@@ -80,16 +80,21 @@ final class MapAnnotationAdapter {
 
     // MARK: - Stop & Bookmark Sync
 
+    /// UIKit publish: stores stops and diffs the manager's own `mapView`.
     func setStops(_ newStops: [Stop]) {
         stops = newStops
         displayUniqueStopAnnotations()
     }
 
+    /// SwiftUI publish: stores stops and notifies delegates, skipping the
+    /// offscreen `mapView` diff SwiftUI hosts don't need.
     func publishStopsToDelegates(_ newStops: [Stop]) {
         stops = newStops
         onStopsUpdated(newStops)
     }
 
+    /// Stop IDs the rider is actively looking at — from either a `Stop` or `Bookmark`
+    /// annotation selection. Used to preserve callouts when annotations reload.
     private var selectedStopIDs: Set<StopID> {
         guard let mapView else { return [] }
         return Set(mapView.selectedAnnotations.compactMap { annotation -> StopID? in
@@ -103,6 +108,9 @@ final class MapAnnotationAdapter {
         })
     }
 
+    /// Removes stop annotations for the layer toggle, but never a stop the rider is
+    /// actively looking at: a searched or selected stop is explicit user intent and
+    /// outranks the browse-layer preference (bookmarks get the same exemption).
     func removeStopAnnotationsPreservingSelection() {
         guard let mapView else { return }
         let selected = selectedStopIDs
@@ -113,6 +121,7 @@ final class MapAnnotationAdapter {
 
     func displayUniqueStopAnnotations() {
         guard let mapView else { return }
+        // When multiple bookmarks exist for the same stop, the last one in the bookmarks array takes precedence
         let bookmarksHash = bookmarks.dedupedByStopID()
 
         let existingAnnotations = mapView.annotations
@@ -146,6 +155,11 @@ final class MapAnnotationAdapter {
         mapView.addAnnotations(bookmarksHash.values.filter { changes.bookmarkIDsToAdd.contains($0.id) })
         mapView.addAnnotations(stops.filter { changes.stopIDsToAdd.contains($0.id) })
 
+        // A bookmark↔stop identity change still needs the surviving view rebound.
+        // Only the identity-diff stop IDs — not viewport removals (those annotations
+        // are already gone, so scanning for them is wasted main-thread work on every
+        // pan). No selected bookmark is among them: one that left was deselected above,
+        // and each stop has one bookmark, so none that stayed shares its stop (#1266).
         let affectedStopIDs = Set(bookmarksToRemove.map(\.stopID))
         refreshAnnotationViews(for: Array(affectedStopIDs))
         onStopsUpdated(stops)
@@ -170,10 +184,14 @@ final class MapAnnotationAdapter {
                 continue
             }
 
+            // Rebinding a selected annotation dismisses its callout; skip it.
             guard !mapView.selectedAnnotations.contains(where: { $0 === annotation }) else {
                 continue
             }
 
+            // Re-apply presentation after identity rebinding. The icon flash this
+            // PR removes came from MapKit recycling views on unnecessary re-adds,
+            // not from `prepareForReuse` (which only clears the label stack).
             view.annotation = annotation
             view.delegate = stopAnnotationDelegate()
             view.applyPresentation()
