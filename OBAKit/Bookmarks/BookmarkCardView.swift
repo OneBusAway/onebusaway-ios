@@ -437,7 +437,8 @@ struct StopBookmarkRow: View {
                 .foregroundStyle(.white)
                 .frame(width: 44 * badgeScale, height: 44 * badgeScale)
                 .background(
-                    Color(uiColor: ThemeColors.shared.brand).gradient,
+                    // White on `brand` is 2.8:1, under the 3:1 a glyph needs.
+                    Color(uiColor: ThemeColors.shared.brandAccent).gradient,
                     in: RoundedRectangle(cornerRadius: 44 * badgeScale * 0.28, style: .continuous)
                 )
             VStack(alignment: .leading, spacing: 3) {

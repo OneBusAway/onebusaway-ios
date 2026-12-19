@@ -49,8 +49,26 @@
 /* App Intents: parameter title for the Live Activity identifier. */
 "live_activity_intent.activity_id_parameter_title" = "活动 ID";
 
+/* App Intents: name of the Primary Bookmark control in the Control Center gallery. */
+"next_bus_control.display_name" = "主要书签";
+
+/* App Intents: description of the Primary Bookmark control in the Control Center gallery. */
+"next_bus_control.description" = "自动关注并打开你的第一个收藏书签。";
+
+/* App Intents: name of the Track Trip toggle control in the Control Center gallery. */
+"track_trip_control.display_name" = "跟踪行程";
+
+/* App Intents: description of the Track Trip toggle control in the Control Center gallery. */
+"track_trip_control.description" = "开启或停止主要行程书签的实时活动跟踪。";
+
+/* App Intents: title of the Control Center toggle action that starts or stops trip tracking. */
+"track_trip_control_intent.title" = "切换行程跟踪";
+
+/* App Intents: label of the boolean tracking parameter on Toggle Trip Tracking. */
+"track_trip_control_intent.value_parameter_title" = "跟踪";
+
 /* App Intents: title of the configurable Stop Board accessory widget bookmark selection intent. */
 "select_stop_board_bookmark_intent.title" = "选择站点看板书签";
 
 /* App Intents: description of the configurable Stop Board accessory widget bookmark selection intent. */
-"select_stop_board_bookmark_intent.description" = "选择在锁定屏幕或待机显示上的站点出发看板中显示的书签。";
+"select_stop_board_bookmark_intent.description" = "选择在锁定屏幕上的站点出发看板中显示的书签。";

@@ -5,7 +5,7 @@
 "api_error.cellular_data_restricted_fmt" = "O app %1$@ não tem permissão para acessar os dados móveis no momento. Para corrigir, vá em Ajustes > Celular e ative os dados móveis para o app %2$@, ou conecte-se a uma rede Wi-Fi.";
 
 /* An error shown when the server returns data the app can't understand, indicating a likely server-side issue. */
-"api_error.decoding_failure" = "O servidor retornou dados inesperados. Isso geralmente indica que o servidor está com problemas. Tente novamente em instantes.";
+"api_error.decoding_failure" = "O servidor retornou dados que este app não consegue ler. Geralmente isso indica um problema na parada ou no feed da agência. Tente novamente em instantes.";
 
 /* An error message that informs the user that the wrong kind of content was received from the server. */
 "api_error.invalid_content_type_fmt" = "Esperávamos receber dados %1$@ do servidor, mas recebemos %2$@.";
@@ -31,7 +31,7 @@
 "api_error.server_error_fmt" = "O servidor de %@ encontrou um erro ao processar sua solicitação. Tente novamente.";
 
 /* An error shown when the regional transit server is unavailable. The first substituted value is the region name, the second is the app name. */
-"api_error.server_unavailable_fmt" = "O servidor de %1$@ parece estar fora do ar no momento, então o app %2$@ não consegue mostrar as informações de transporte desta região. Tudo deve voltar a funcionar assim que o servidor for restabelecido.";
+"api_error.server_unavailable_fmt" = "Não foi possível acessar o servidor de %1$@. O app %2$@ não consegue mostrar as informações de transporte desta região no momento. O servidor pode estar fora do ar, ou uma VPN ou um firewall pode estar bloqueando o acesso.";
 
 /* An error message that tells the user that surveys are not available. */
 "api_error.survey_service_not_configured" = "O serviço de pesquisas não está disponível nesta região.";
@@ -604,6 +604,13 @@
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "Escolher favorito";
 
+/* Subtitle of the Primary Bookmark Control Center control prompting the rider to add a bookmark. */
+"widget.control.next_bus.empty_subtitle" = "Adicione um favorito";
+
+/* Title of the Primary Bookmark Control Center control when no bookmarks are saved. */
+"widget.control.next_bus.empty_title" = "Favorito principal";
+
+
 /* Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical. */
 "widget.empty_state" = "Ative “Mostrar no widget de Visualização Hoje” em um favorito para vê-lo aqui.";
 
@@ -613,10 +620,10 @@
 /* Name of the bookmarks widget in the iOS Add Widget gallery. */
 "widget.gallery.display_name" = "Favoritos";
 
-/* Description of the configurable Lock Screen and StandBy Stop Departures Board widget in the iOS Add Widget gallery. */
-"widget.stop_board.description" = "Acompanhe várias linhas e horários offline de um favorito escolhido em Em Espera ou na tela bloqueada.";
+/* Description of the configurable Lock Screen Stop Departures Board widget in the iOS Add Widget gallery. */
+"widget.stop_board.description" = "Acompanhe várias linhas e horários offline de um favorito escolhido na tela bloqueada.";
 
-/* Name of the configurable Lock Screen and StandBy Stop Departures Board widget in the iOS Add Widget gallery. */
+/* Name of the configurable Lock Screen Stop Departures Board widget in the iOS Add Widget gallery. */
 "widget.stop_board.display_name" = "Painel de partidas da parada";
 
 /* Widget header showing when departures were last fetched. %@ is a clock time such as 9:41 AM. */
@@ -804,3 +811,15 @@
 
 /* VoiceOver accessibility label for the End button on a Live Activity card. */
 "live_activity.a11y_end" = "Encerrar Atividade ao Vivo";
+
+/* Title of the Track Trip Control Center toggle when no trip bookmarks are saved. */
+"widget.control.track_trip.empty_title" = "Acompanhar viagem";
+
+/* On-state value label for the Track Trip Control Center toggle while a Live Activity is running. */
+"widget.control.track_trip.tracking_value" = "Acompanhando";
+
+/* Off-state value label for the Track Trip Control Center toggle when no Live Activity is running. */
+"widget.control.track_trip.idle_value" = "Desativado";
+
+/* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
+"widget.control.track_trip.no_bookmarks_error" = "Adicione um favorito de viagem no app para iniciar o acompanhamento ao vivo.";

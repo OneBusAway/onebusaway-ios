@@ -28,6 +28,10 @@ final class MapViewControllerVisibleMapTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         // The map probes for on-demand services when it settles.
         Fixtures.stubOnDemandViewportProbe(dataLoader: dataLoader)
+        // Moving the map makes it fetch the stops there, some time after.
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
+            request.url?.path.contains("/stops-for-location") ?? false
+        }
         application = buildApplication(queue: queue, dataLoader: dataLoader)
     }
 
@@ -62,6 +66,21 @@ final class MapViewControllerVisibleMapTests: OBATestCase {
 
         #expect(controller.isShowingTripPlannerMap == false)
         #expect(controller.visibleMapView === application.mapRegionManager.mapView)
+    }
+
+    /// Closing the planner without starting a trip runs the same teardown.
+    @Test func `Closing the planner without a trip leaves the rider's map where it was`() {
+        let controller = MapViewController(application: application)
+        controller.loadViewIfNeeded()
+        let mainMap = application.mapRegionManager.mapView
+        mainMap.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        controller.tripPlannerMapView.frame = mainMap.frame
+        mainMap.region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3), latitudinalMeters: 1000, longitudinalMeters: 1000)
+        controller.tripPlannerMapView.region = MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: 40.7, longitude: -74.0), latitudinalMeters: 1000, longitudinalMeters: 1000)
+
+        controller.hideTripPlannerMapView()
+
+        #expect(abs(mainMap.region.center.latitude - 47.6) < 0.1)
     }
 
     /// The picker writes to the main map, which is hidden in route mode. Before

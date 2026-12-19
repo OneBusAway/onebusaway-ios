@@ -40,12 +40,15 @@ extension RESTAPIService {
     /// easier for a developer or transit agency staff to diagnose the problem. These reports feed
     /// into the problem reporting admin interface.
     ///
+    /// Sent once, never retried. The API takes reports as GETs, but each one files a report,
+    /// so a retry after a timeout or 5xx the server had already handled would file it twice (#1727).
+    ///
     /// - parameter report: The problem report to submit.
     /// - throws: ``APIError`` or other errors.
     /// - returns: ``CoreRESTAPIResponse``.
     public nonisolated func getStopProblem(report: StopProblemReport) async throws -> CoreRESTAPIResponse {
         let url = urlBuilder.getStopProblem(stopID: report.stopID, code: report.code, comment: report.comment, location: report.location)
-        return try await getData(for: url, decodeAs: CoreRESTAPIResponse.self, timeoutPolicy: .submission)
+        return try await getData(for: url, decodeAs: CoreRESTAPIResponse.self, timeoutPolicy: .submission, allowsRetries: false)
     }
 
     // MARK: - Trip problem reporting
@@ -99,11 +102,14 @@ extension RESTAPIService {
     /// problem (which trip, stop, vehicle, etc was involved), making it easier for a developer or transit agency staff to
     /// diagnose the problem. These reports feed into the problem reporting admin interface.
     ///
+    /// Sent once, never retried. The API takes reports as GETs, but each one files a report,
+    /// so a retry after a timeout or 5xx the server had already handled would file it twice (#1727).
+    ///
     /// - parameter report: The problem report to submit.
     /// - throws: ``APIError`` or other errors.
     /// - returns: ``CoreRESTAPIResponse``.
     public nonisolated func getTripProblem(report: TripProblemReport) async throws -> CoreRESTAPIResponse {
         let url = urlBuilder.getTripProblem(tripID: report.tripID, serviceDate: report.serviceDate, vehicleID: report.vehicleID, stopID: report.stopID, code: report.code, comment: report.comment, userOnVehicle: report.userOnVehicle, location: report.location)
-        return try await getData(for: url, decodeAs: CoreRESTAPIResponse.self, timeoutPolicy: .submission)
+        return try await getData(for: url, decodeAs: CoreRESTAPIResponse.self, timeoutPolicy: .submission, allowsRetries: false)
     }
 }

@@ -134,7 +134,8 @@ private struct NearbyStopsSheetContent: View {
                 }
             }
         } else if !hasCompletedFirstLoad || (viewModel.isLoading && viewModel.stops.isEmpty) {
-            ProgressView()
+            // Captioned: it fills the sheet, and a bare spinner says nothing to VoiceOver.
+            ProgressView(Strings.loading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if sections.isEmpty {
             if hasActiveQuery {

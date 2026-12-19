@@ -58,7 +58,13 @@ extension MapViewController {
         // and this line then put the stale one back. Both maps now track the
         // rider's choice while route mode is up (`bindMapType`), so the main map
         // already holds it. See #1451.
-        mapRegionManager.mapView.region = tripPlannerMapView.region
+        //
+        // And only if the trip map was up. Closing the planner without starting a
+        // trip comes through here too, with the trip map still where it was made or
+        // last left, and the rider's map would jump there.
+        if isShowingTripPlannerMap {
+            mapRegionManager.mapView.region = tripPlannerMapView.region
+        }
 
         // The zoom pills come back with the main map, so judge the region it is
         // coming back at before the flag below redraws them; until it settles, its

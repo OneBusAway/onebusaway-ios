@@ -856,5 +856,225 @@
 			<string>%d موقف</string>
 		</dict>
 	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingarrivalthendeparture_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>الوصول التالي خلال %1$#@count@ والمغادرة خلال %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d دقائق</string>
+			<key>many</key>
+			<string>%1$d دقيقة</string>
+			<key>one</key>
+			<string>دقيقة واحدة</string>
+			<key>other</key>
+			<string>%1$d دقيقة</string>
+			<key>two</key>
+			<string>دقيقتين</string>
+			<key>zero</key>
+			<string>أقل من دقيقة</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%2$d دقائق</string>
+			<key>many</key>
+			<string>%2$d دقيقة</string>
+			<key>one</key>
+			<string>دقيقة واحدة</string>
+			<key>other</key>
+			<string>%2$d دقيقة</string>
+			<key>two</key>
+			<string>دقيقتين</string>
+			<key>zero</key>
+			<string>أقل من دقيقة</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingdeparturethenarrival_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>المغادرة التالية خلال %1$#@count@ والوصول خلال %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d دقائق</string>
+			<key>many</key>
+			<string>%1$d دقيقة</string>
+			<key>one</key>
+			<string>دقيقة واحدة</string>
+			<key>other</key>
+			<string>%1$d دقيقة</string>
+			<key>two</key>
+			<string>دقيقتين</string>
+			<key>zero</key>
+			<string>أقل من دقيقة</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%2$d دقائق</string>
+			<key>many</key>
+			<string>%2$d دقيقة</string>
+			<key>one</key>
+			<string>دقيقة واحدة</string>
+			<key>other</key>
+			<string>%2$d دقيقة</string>
+			<key>two</key>
+			<string>دقيقتين</string>
+			<key>zero</key>
+			<string>أقل من دقيقة</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingonearrival_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>الوصول التالي خلال %#@count@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%d دقائق</string>
+			<key>many</key>
+			<string>%d دقيقة</string>
+			<key>one</key>
+			<string>دقيقة واحدة</string>
+			<key>other</key>
+			<string>%d دقيقة</string>
+			<key>two</key>
+			<string>دقيقتين</string>
+			<key>zero</key>
+			<string>أقل من دقيقة</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingonedeparture_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>المغادرة التالية خلال %#@count@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%d دقائق</string>
+			<key>many</key>
+			<string>%d دقيقة</string>
+			<key>one</key>
+			<string>دقيقة واحدة</string>
+			<key>other</key>
+			<string>%d دقيقة</string>
+			<key>two</key>
+			<string>دقيقتين</string>
+			<key>zero</key>
+			<string>أقل من دقيقة</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingtwoarrivals_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>الوصولان التاليان خلال %1$#@count@ و%2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d دقائق</string>
+			<key>many</key>
+			<string>%1$d دقيقة</string>
+			<key>one</key>
+			<string>دقيقة واحدة</string>
+			<key>other</key>
+			<string>%1$d دقيقة</string>
+			<key>two</key>
+			<string>دقيقتين</string>
+			<key>zero</key>
+			<string>أقل من دقيقة</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%2$d دقائق</string>
+			<key>many</key>
+			<string>%2$d دقيقة</string>
+			<key>one</key>
+			<string>دقيقة واحدة</string>
+			<key>other</key>
+			<string>%2$d دقيقة</string>
+			<key>two</key>
+			<string>دقيقتين</string>
+			<key>zero</key>
+			<string>أقل من دقيقة</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingtwodepartures_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>المغادرتان التاليتان خلال %1$#@count@ و%2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d دقائق</string>
+			<key>many</key>
+			<string>%1$d دقيقة</string>
+			<key>one</key>
+			<string>دقيقة واحدة</string>
+			<key>other</key>
+			<string>%1$d دقيقة</string>
+			<key>two</key>
+			<string>دقيقتين</string>
+			<key>zero</key>
+			<string>أقل من دقيقة</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%2$d دقائق</string>
+			<key>many</key>
+			<string>%2$d دقيقة</string>
+			<key>one</key>
+			<string>دقيقة واحدة</string>
+			<key>other</key>
+			<string>%2$d دقيقة</string>
+			<key>two</key>
+			<string>دقيقتين</string>
+			<key>zero</key>
+			<string>أقل من دقيقة</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

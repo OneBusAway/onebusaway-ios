@@ -30,15 +30,25 @@ public struct SavedBookmarkDepartures: Sendable {
 extension BookmarkArrivalsLoader {
     /// Like `departuresByBookmark(for:using:)`, except that a stop the device
     /// couldn't reach shows what the loader's store saved for it.
+    ///
+    /// - Parameter timetableAllowance: How long to let timetable downloads run on
+    ///   once every stop has reported. The stream stays open for them, and a widget
+    ///   extension has little time to live: waiting for a slow one could lose the
+    ///   departures already in hand. One cut short starts over on the next load, so
+    ///   too short a limit would keep a slow server's timetable from ever being saved.
     public func departuresByBookmarkKeepingSaved(
         for bookmarks: [Bookmark],
-        using apiService: RESTAPIService
+        using apiService: RESTAPIService,
+        timetableAllowance: Duration = .seconds(10)
     ) async -> SavedBookmarkDepartures {
         let requests = bookmarks.map { ($0.id, BookmarkArrivalsRequest(bookmark: $0)) }
 
         var arrivalsByStop = [StopID: [ArrivalDeparture]]()
         var fallbacksByStop = [StopID: SavedArrivalsFallback]()
-        for await (stopID, result) in arrivals(for: requests.map(\.1), using: apiService) {
+        var unreported = Set(requests.map(\.1.stopID))
+        let stream = arrivals(for: requests.map(\.1), using: apiService)
+        for await (stopID, result) in stream {
+            unreported.remove(stopID)
             switch result {
             case .success(let arrivals):
                 arrivalsByStop[stopID] = arrivals
@@ -48,6 +58,15 @@ extension BookmarkArrivalsLoader {
             case .failure(let error):
                 Logger.error("BookmarkArrivalsLoader: arrivals failed for stop \(stopID): \(error.localizedDescription)")
             }
+            if unreported.isEmpty { break }
+        }
+
+        // Cancelling the read ends the stream, which cancels what's still downloading.
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { for await _ in stream {} }
+            group.addTask { try? await Task.sleep(for: timetableAllowance) }
+            await group.next()
+            group.cancelAll()
         }
 
         var departures = [UUID: [ArrivalDeparture]]()

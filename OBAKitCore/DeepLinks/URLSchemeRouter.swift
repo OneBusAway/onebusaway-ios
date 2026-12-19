@@ -259,12 +259,12 @@ public class URLSchemeRouter: NSObject {
         }
 
         // Try to create URL
-        guard let url = URL(string: urlString) else {
+        guard let url = URL(string: trimmed) else {
             return nil
         }
 
         // Validate the URL has either a scheme or is a path
-        if url.scheme != nil || urlString.hasPrefix("/") {
+        if url.scheme != nil || trimmed.hasPrefix("/") {
             return url
         }
 

@@ -49,8 +49,26 @@
 /* App Intents: parameter title for the Live Activity identifier. */
 "live_activity_intent.activity_id_parameter_title" = "Activity ID";
 
+/* App Intents: name of the Primary Bookmark control in the Control Center gallery. */
+"next_bus_control.display_name" = "Pangunahing Bookmark";
+
+/* App Intents: description of the Primary Bookmark control in the Control Center gallery. */
+"next_bus_control.description" = "Awtomatikong sundan at buksan ang iyong unang paboritong bookmark.";
+
+/* App Intents: name of the Track Trip toggle control in the Control Center gallery. */
+"track_trip_control.display_name" = "Subaybayan ang Biyahe";
+
+/* App Intents: description of the Track Trip toggle control in the Control Center gallery. */
+"track_trip_control.description" = "Simulan o ihinto ang Live Activity tracking para sa iyong pangunahing trip bookmark.";
+
+/* App Intents: title of the Control Center toggle action that starts or stops trip tracking. */
+"track_trip_control_intent.title" = "I-toggle ang Pagsubaybay sa Biyahe";
+
+/* App Intents: label of the boolean tracking parameter on Toggle Trip Tracking. */
+"track_trip_control_intent.value_parameter_title" = "Pagsubaybay";
+
 /* App Intents: title of the configurable Stop Board accessory widget bookmark selection intent. */
 "select_stop_board_bookmark_intent.title" = "Piliin ang Bookmark ng Board ng Hinto";
 
 /* App Intents: description of the configurable Stop Board accessory widget bookmark selection intent. */
-"select_stop_board_bookmark_intent.description" = "Piliin kung aling bookmark ang ipapakita ng Board ng mga Alis sa Lock Screen o StandBy.";
+"select_stop_board_bookmark_intent.description" = "Piliin kung aling bookmark ang ipapakita ng Board ng mga Alis sa Lock Screen.";

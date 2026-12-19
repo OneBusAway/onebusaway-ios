@@ -13,7 +13,7 @@ import SwiftUI
 import WidgetKit
 
 /// Configuration intent allowing riders to pin any bookmarked stop to a Lock Screen
-/// or StandBy Stop Board accessory widget instance (or follow their top favorite by default).
+/// Stop Board accessory widget instance (or follow their top favorite by default).
 struct SelectStopBoardBookmarkIntent: WidgetConfigurationIntent {
     static let title = LocalizedStringResource(
         "select_stop_board_bookmark_intent.title",
@@ -24,7 +24,7 @@ struct SelectStopBoardBookmarkIntent: WidgetConfigurationIntent {
     static let description = IntentDescription(
         LocalizedStringResource(
             "select_stop_board_bookmark_intent.description",
-            defaultValue: "Pick which bookmark the Stop Departures Board displays on your Lock Screen or in StandBy.",
+            defaultValue: "Pick which bookmark the Stop Departures Board displays on your Lock Screen.",
             table: "AppIntents",
             bundle: #bundle
         )
@@ -44,7 +44,7 @@ struct SelectStopBoardBookmarkIntent: WidgetConfigurationIntent {
     init() {}
 }
 
-/// Configurable Lock Screen and StandBy accessory widget displaying multi-route departures
+/// Configurable Lock Screen accessory widget displaying multi-route departures
 /// and offline timetable fallbacks for a rider-selected (or top favorited) bookmark.
 struct StopBoardWidget: Widget {
     let kind: String = WidgetKinds.stopBoardWidget

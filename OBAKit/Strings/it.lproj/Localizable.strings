@@ -25,11 +25,23 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "Apri il sito web";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "Linee";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "Enti";
 
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Avvisi";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "Questo ente non ha linee";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "Cerca linee";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "Impossibile caricare le linee";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d minuti";
@@ -329,7 +341,7 @@
 "edit_bookmark_controller.group_section.header_title" = "Gruppo di segnalibri";
 
 /* Title of the Bookmark Name header. */
-"edit_bookmark_controller.name_section.header_title" = "Nome del gruppo";
+"edit_bookmark_controller.name_section.header_title" = "Nome del segnalibro";
 
 /* Button on the Add Bookmark screen that clears the chosen destination stop. */
 "edit_bookmark_controller.remove_destination_button" = "Rimuovi destinazione";
@@ -977,6 +989,9 @@
 
 /* Title of the notification shown when the rider nears the stop they set a destination alert on. */
 "proximity_alert.notification.title" = "Ti stai avvicinando alla fermata";
+
+/* Shown when the rider taps a recent alarm that belongs to a transit region other than the currently selected one. */
+"recent_stops.alarm_in_other_region" = "Questa sveglia si trova in una regione diversa da quella che stai usando, quindi non può essere aperta.";
 
 /* A button below the list of recent stops that deletes all of them, after asking. */
 "recent_stops.clear_all" = "Cancella fermate recenti";

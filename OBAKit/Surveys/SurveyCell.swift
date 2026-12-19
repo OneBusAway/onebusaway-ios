@@ -90,7 +90,8 @@ class SurveyCell: OBAListViewCell {
     /// text alongside it already says what the card is.
     private let iconTile: UIView = {
         let view = UIView.autolayoutNew()
-        view.backgroundColor = ThemeColors.shared.brand
+        // White on `brand` is 2.8:1, under the 3:1 a glyph needs.
+        view.backgroundColor = ThemeColors.shared.brandAccent
         view.layer.cornerRadius = Metrics.tileRadius
         view.layer.cornerCurve = .continuous
         return view
@@ -390,12 +391,13 @@ class SurveyCell: OBAListViewCell {
         let iconName = isRadio ? "circle" : "square"
         let selectedIconName = isRadio ? "circle.fill" : "checkmark.square.fill"
 
-        let brand = ThemeColors.shared.brand
+        // `brand` is 2.8:1 on the background, under the 3:1 a glyph needs.
+        let tint = ThemeColors.shared.brandAccent
 
         var config = UIButton.Configuration.plain()
         config.title = title
         config.baseForegroundColor = .label
-        config.image = UIImage(systemName: iconName)?.withTintColor(brand, renderingMode: .alwaysOriginal)
+        config.image = UIImage(systemName: iconName)?.withTintColor(tint, renderingMode: .alwaysOriginal)
         config.imagePadding = ThemeMetrics.padding
         config.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)
         config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
@@ -408,7 +410,7 @@ class SurveyCell: OBAListViewCell {
         button.configurationUpdateHandler = { btn in
             var updatedConfig = btn.configuration
             let name = btn.isSelected ? selectedIconName : iconName
-            updatedConfig?.image = UIImage(systemName: name)?.withTintColor(brand, renderingMode: .alwaysOriginal)
+            updatedConfig?.image = UIImage(systemName: name)?.withTintColor(tint, renderingMode: .alwaysOriginal)
             btn.configuration = updatedConfig
         }
         button.contentHorizontalAlignment = .leading

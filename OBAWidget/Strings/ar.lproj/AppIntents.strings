@@ -49,8 +49,26 @@
 /* App Intents: parameter title for the Live Activity identifier. */
 "live_activity_intent.activity_id_parameter_title" = "معرّف النشاط";
 
+/* App Intents: name of the Primary Bookmark control in the Control Center gallery. */
+"next_bus_control.display_name" = "الإشارة المرجعية الأساسية";
+
+/* App Intents: description of the Primary Bookmark control in the Control Center gallery. */
+"next_bus_control.description" = "يتتبع تلقائيًا أول إشارة مرجعية مفضلة لديك ويفتح محطتها.";
+
+/* App Intents: name of the Track Trip toggle control in the Control Center gallery. */
+"track_trip_control.display_name" = "تتبع الرحلة";
+
+/* App Intents: description of the Track Trip toggle control in the Control Center gallery. */
+"track_trip_control.description" = "بدء أو إيقاف تتبع النشاط المباشر لإشارتك المرجعية الأساسية للرحلة.";
+
+/* App Intents: title of the Control Center toggle action that starts or stops trip tracking. */
+"track_trip_control_intent.title" = "تبديل تتبع الرحلة";
+
+/* App Intents: label of the boolean tracking parameter on Toggle Trip Tracking. */
+"track_trip_control_intent.value_parameter_title" = "التتبع";
+
 /* App Intents: title of the configurable Stop Board accessory widget bookmark selection intent. */
 "select_stop_board_bookmark_intent.title" = "اختر محطة لوحة المغادرات";
 
 /* App Intents: description of the configurable Stop Board accessory widget bookmark selection intent. */
-"select_stop_board_bookmark_intent.description" = "اختر المحطة المحفوظة التي تعرضها لوحة المغادرات على شاشة القفل أو وضع الاستعداد.";
+"select_stop_board_bookmark_intent.description" = "اختر المحطة المحفوظة التي تعرضها لوحة المغادرات على شاشة القفل.";

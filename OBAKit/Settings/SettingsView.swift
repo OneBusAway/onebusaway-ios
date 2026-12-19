@@ -144,7 +144,10 @@ struct SettingsView: View {
 
     private var experimentalSection: some View {
         Section {
-            Toggle(OBALoc("settings_controller.experimental_section.cluster_stops", value: "Group nearby stops on the map", comment: "Settings > Experimental section > Toggle that merges overlapping stop pins on the map into a single numbered pin"), isOn: $viewModel.clustersStops)
+            // Only the classic layout's map clusters stops; the panel's ignores this.
+            if viewModel.usesClassicTabBarLayout {
+                Toggle(OBALoc("settings_controller.experimental_section.cluster_stops", value: "Group nearby stops on the map", comment: "Settings > Experimental section > Toggle that merges overlapping stop pins on the map into a single numbered pin"), isOn: $viewModel.clustersStops)
+            }
             Toggle(OBALoc("settings_controller.experimental_section.estimate_vehicle_positions", value: "Estimate where vehicles are now", comment: "Settings > Experimental section > Toggle that moves a followed trip's vehicle along its route between real-time updates, instead of showing it where it last reported"), isOn: $viewModel.estimatesVehiclePositions)
         } header: {
             Text(OBALoc("settings_controller.experimental_section.title", value: "Experimental", comment: "Settings > Experimental section title"))

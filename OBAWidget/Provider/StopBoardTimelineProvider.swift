@@ -11,26 +11,32 @@ import Foundation
 import OBAKitCore
 import WidgetKit
 
-/// Timeline entry for the configurable Lock Screen / StandBy Stop Departures Board widget.
+/// Timeline entry for the configurable Lock Screen Stop Departures Board widget.
 struct StopBoardEntry: TimelineEntry {
     let date: Date
     let bookmark: Bookmark?
     let departures: [ArrivalDeparture]
     let scheduledDepartures: [ScheduledDeparture]
     let savedAt: Date?
+    let hasLoadedDepartures: Bool
+    let isMissingSelection: Bool
 
     init(
         date: Date,
         bookmark: Bookmark?,
         departures: [ArrivalDeparture] = [],
         scheduledDepartures: [ScheduledDeparture] = [],
-        savedAt: Date? = nil
+        savedAt: Date? = nil,
+        hasLoadedDepartures: Bool = false,
+        isMissingSelection: Bool = false
     ) {
         self.date = date
         self.bookmark = bookmark
         self.departures = departures
         self.scheduledDepartures = scheduledDepartures
         self.savedAt = savedAt
+        self.hasLoadedDepartures = hasLoadedDepartures
+        self.isMissingSelection = isMissingSelection
     }
 }
 
@@ -54,7 +60,9 @@ struct StopBoardTimelineProvider: AppIntentTimelineProvider {
             bookmark: content.bookmark,
             departures: content.departures,
             scheduledDepartures: content.scheduledDepartures,
-            savedAt: content.savedAt
+            savedAt: content.savedAt,
+            hasLoadedDepartures: content.hasLoadedDepartures,
+            isMissingSelection: content.isMissingSelection
         )
     }
 
@@ -74,7 +82,9 @@ struct StopBoardTimelineProvider: AppIntentTimelineProvider {
                 bookmark: content.bookmark,
                 departures: StopBoardTimelinePlanner.visibleDepartures(content.departures, at: date),
                 scheduledDepartures: StopBoardTimelinePlanner.visibleScheduledDepartures(content.scheduledDepartures, at: date),
-                savedAt: content.savedAt
+                savedAt: content.savedAt,
+                hasLoadedDepartures: content.hasLoadedDepartures,
+                isMissingSelection: content.isMissingSelection
             )
         }
 

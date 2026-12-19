@@ -42,10 +42,12 @@ final class BookmarkWidgetRefresher {
     /// reloads without invoking `WidgetCenter`.
     static var defaultReloadKind: (String) -> Void = { WidgetCenter.shared.reloadTimelines(ofKind: $0) }
 
-    /// The default action invoked to reload the Bookmark control. Overridden in tests
+    /// The default action invoked to reload all registered controls. Overridden in tests
     /// to spy on reloads without invoking `ControlCenter`.
     static var defaultReloadControls: () -> Void = {
-        ControlCenter.shared.reloadControls(ofKind: WidgetKinds.bookmarkControl)
+        for kind in WidgetKinds.controlKinds {
+            ControlCenter.shared.reloadControls(ofKind: kind)
+        }
     }
 
     private let reloadControls: () -> Void
@@ -70,6 +72,12 @@ final class BookmarkWidgetRefresher {
             name: .bookmarksDidChange,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(bookmarkGroupsDidChange),
+            name: .bookmarkGroupsDidChange,
+            object: nil
+        )
     }
 
     init(reloadKind: @escaping (String) -> Void, reloadControls: @escaping () -> Void = { BookmarkWidgetRefresher.defaultReloadControls() }) {
@@ -83,6 +91,12 @@ final class BookmarkWidgetRefresher {
             name: .bookmarksDidChange,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(bookmarkGroupsDidChange),
+            name: .bookmarkGroupsDidChange,
+            object: nil
+        )
     }
 
     /// `.bookmarksDidChange` may be posted off the main actor, so hop rather than
@@ -91,6 +105,13 @@ final class BookmarkWidgetRefresher {
     @objc private nonisolated func bookmarksDidChange() {
         Task { @MainActor in
             self.reloadTimelines()
+            self.reloadControls()
+        }
+    }
+
+    /// Group edits or reordering can change which bookmark appears first in display order.
+    @objc private nonisolated func bookmarkGroupsDidChange() {
+        Task { @MainActor in
             self.reloadControls()
         }
     }

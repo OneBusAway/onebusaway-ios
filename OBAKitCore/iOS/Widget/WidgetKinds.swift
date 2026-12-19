@@ -17,7 +17,7 @@ public enum WidgetKinds {
     /// Registered `kind` of the Home Screen bookmarks widget (`OBAWidget`).
     public static let bookmarksWidget = "OBAWidget"
 
-    /// Registered `kind` of the configurable StandBy / Lock Screen Stop Board widget (`OBAStopBoardWidget`).
+    /// Registered `kind` of the configurable Lock Screen Stop Board widget (`OBAStopBoardWidget`).
     public static let stopBoardWidget = "OBAStopBoardWidget"
 
     /// Every Home Screen and Lock Screen widget timeline kind registered by the widget extension.
@@ -26,6 +26,17 @@ public enum WidgetKinds {
     /// Registered `kind` of the Control Center / Lock Screen / Action button
     /// Bookmark control (`BookmarkControl`).
     public static let bookmarkControl = "OBABookmarkControl"
+
+    /// Registered `kind` of the Control Center / Lock Screen Primary Bookmark quick-action
+    /// control (`NextBusControlWidget`).
+    public static let primaryBookmarkControl = "OBAPrimaryBookmarkControl"
+
+    /// Registered `kind` of the Control Center / Lock Screen toggle control for Live Activity
+    /// trip tracking (`TrackTripControlToggle`).
+    public static let trackTripControl = "OBATrackTripControl"
+
+    /// Every Control Center / Lock Screen control kind registered by the widget extension.
+    public static let controlKinds = [bookmarkControl, primaryBookmarkControl, trackTripControl]
 }
 
 #endif // os(iOS)

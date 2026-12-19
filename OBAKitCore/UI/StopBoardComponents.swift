@@ -9,8 +9,8 @@
 
 import SwiftUI
 
-/// Portable complication family mirroring WidgetKit's Lock Screen and StandBy
-/// accessory families so `OBAKitCore` views can be rendered and tested directly.
+/// Portable complication family mirroring WidgetKit's Lock Screen accessory families
+/// so `OBAKitCore` views can be rendered and tested directly.
 public enum StopBoardFamily: Equatable, Hashable, CaseIterable, Sendable {
     case accessoryRectangular
     case accessoryCircular
@@ -18,7 +18,7 @@ public enum StopBoardFamily: Equatable, Hashable, CaseIterable, Sendable {
 }
 
 /// Portable rendering mode mirroring WidgetKit's `WidgetRenderingMode` for
-/// Lock Screen tinting and StandBy Night/Vibrant rendering adaptation.
+/// Lock Screen tinting and Always-On (`isLuminanceReduced`) rendering adaptation.
 public enum StopBoardRenderingMode: Equatable, Hashable, CaseIterable, Sendable {
     case fullColor
     case accented
@@ -26,7 +26,7 @@ public enum StopBoardRenderingMode: Equatable, Hashable, CaseIterable, Sendable 
 }
 
 /// A single upcoming departure formatted for the configurable multi-route & offline
-/// Lock Screen / StandBy stop board accessory widget.
+/// Lock Screen stop board accessory widget.
 public struct StopBoardDepartureItem: Identifiable, Equatable, Sendable {
     public let id: String
     public let routeName: String
@@ -141,7 +141,7 @@ public struct StopBoardDepartureItem: Identifiable, Equatable, Sendable {
 }
 
 /// Plans timeline entries for `StopBoardWidget` so lit screens tick continuously and
-/// dimmed Always-On / StandBy screens advance minute-by-minute plus 59s "NOW" boundaries
+/// dimmed Always-On screens advance minute-by-minute plus 59s "NOW" boundaries
 /// without exceeding WidgetKit's daily reload budget or 64-entry cap.
 public struct StopBoardTimelinePlanner: Sendable {
     public struct Plan: Equatable, Sendable {
@@ -152,15 +152,19 @@ public struct StopBoardTimelinePlanner: Sendable {
     static let reloadIntervalWithDepartures: TimeInterval = 30 * 60
     static let reloadIntervalWithoutDepartures: TimeInterval = 60 * 60
     static let preDepartureNowLeadTime: TimeInterval = 59
+    public static let defaultMaximumEntries = 64
 
     private let maximumEntries: Int
 
-    public init(maximumEntries: Int = 40) {
+    public init(maximumEntries: Int = defaultMaximumEntries) {
         self.maximumEntries = max(1, maximumEntries)
     }
 
     /// Builds strictly monotonic entry dates combining departure instants,
     /// 59-second pre-departure "NOW" instants, and 1-minute Always-On ticks inside the reload window.
+    ///
+    /// When more than `maximumEntries` entries are needed before the standard reload horizon,
+    /// `reloadDate` pulls in to the last emitted entry so busy stops do not go stale on departed buses.
     public func plan(liveDates: [Date], scheduledDates: [Date], now: Date) -> Plan {
         let allDepartures = Set((liveDates + scheduledDates).filter { $0 > now }).sorted()
         let interval = allDepartures.isEmpty ? Self.reloadIntervalWithoutDepartures : Self.reloadIntervalWithDepartures
@@ -178,7 +182,7 @@ public struct StopBoardTimelinePlanner: Sendable {
         }
 
         // Fill per-minute ticks across the active reload horizon so dimmed Always-On
-        // and StandBy Night Mode update countdown minutes smoothly between departures.
+        // screens update countdown minutes smoothly between departures.
         if !allDepartures.isEmpty {
             let minuteStep: TimeInterval = 60
             var tick = now.addingTimeInterval(minuteStep)
@@ -188,8 +192,15 @@ public struct StopBoardTimelinePlanner: Sendable {
             }
         }
 
-        let sorted = Array(candidates.sorted().prefix(maximumEntries))
-        return Plan(entryDates: sorted, reloadDate: reloadDate)
+        let sortedAll = candidates.sorted()
+        let sorted = Array(sortedAll.prefix(maximumEntries))
+        let effectiveReloadDate: Date
+        if sortedAll.count > maximumEntries, let lastEntry = sorted.last, lastEntry > now {
+            effectiveReloadDate = lastEntry
+        } else {
+            effectiveReloadDate = reloadDate
+        }
+        return Plan(entryDates: sorted, reloadDate: effectiveReloadDate)
     }
 
     public static func visibleDepartures(_ departures: [ArrivalDeparture], at date: Date) -> [ArrivalDeparture] {
@@ -201,14 +212,52 @@ public struct StopBoardTimelinePlanner: Sendable {
     }
 }
 
-/// Resolved presentation model for the StandBy / Lock Screen Stop Board widget across
-/// multi-route, single-route, empty, and offline saved timetable states.
+/// Resolution outcome for a Stop Board widget's configured bookmark.
+public enum StopBoardBookmarkResolution: Equatable, Sendable {
+    case resolved(Bookmark)
+    /// A specific bookmark ID was chosen, but it no longer exists in the active region.
+    case missingSelection
+    /// No bookmark was chosen and no favorited bookmark exists in the active region.
+    case unavailable
+
+    /// Resolves a configured `bookmarkID` (without falling back to the top favorite
+    /// when an explicit selection is deleted or belongs to a different region), or uses
+    /// the top favorite only when `bookmarkID == nil`.
+    public static func resolve(
+        bookmarkID: UUID?,
+        allBookmarks: [Bookmark],
+        favoriteBookmarks: [Bookmark],
+        regionIdentifier: Int?
+    ) -> StopBoardBookmarkResolution {
+        guard let regionIdentifier else { return .unavailable }
+        if let bookmarkID {
+            if let selected = BookmarkControlCatalog.bookmarks(
+                for: [bookmarkID],
+                from: allBookmarks,
+                regionIdentifier: regionIdentifier
+            ).first {
+                return .resolved(selected)
+            }
+            return .missingSelection
+        }
+
+        if let topFavorite = favoriteBookmarks.first {
+            return .resolved(topFavorite)
+        }
+        return .unavailable
+    }
+}
+
+/// Resolved presentation model for the Lock Screen Stop Board widget across
+/// multi-route, single-route, empty, missing-selection, and offline saved timetable states.
 public struct StopBoardPresentation: Equatable, Sendable {
     public let title: String
     public let departures: [StopBoardDepartureItem]
     public let fallbackMessage: String
     public let isEmptyState: Bool
     public let isStale: Bool
+    public let savedAt: Date?
+    public let offlineAccessibilityLabel: String?
 
     public var primaryDeparture: StopBoardDepartureItem? {
         departures.first
@@ -220,9 +269,63 @@ public struct StopBoardPresentation: Equatable, Sendable {
         Set(departures.prefix(2).map(\.routeName)).count > 1
     }
 
+    /// Upcoming departures matching `primaryDeparture`'s route, used by the single-route
+    /// rectangular layout so another route's departure time never appears under it.
+    public var sameRouteUpcomingDepartures: [StopBoardDepartureItem] {
+        guard let primary = primaryDeparture else { return [] }
+        return Array(departures.dropFirst().filter { $0.routeName == primary.routeName }.prefix(2))
+    }
+
     /// Additional queued departures beyond the primary arrival.
     public var additionalCount: Int {
         max(0, departures.count - 1)
+    }
+
+    /// Computes the fallback message when no departures are available to display.
+    ///
+    /// Matches `WidgetRowView` semantics: live empty responses report "No departures",
+    /// whereas failed fetches and expired offline caches read as "Tap for more information",
+    /// and a deleted/cross-region chosen bookmark prompts to choose a bookmark.
+    public static func fallbackMessage(
+        hasBookmark: Bool,
+        isMissingSelection: Bool,
+        hasLoadedDepartures: Bool,
+        savedAt: Date?,
+        noBookmarksMessage: String,
+        chooseBookmarkMessage: String,
+        noDataMessage: String,
+        noDeparturesMessage: String
+    ) -> String {
+        if isMissingSelection {
+            return chooseBookmarkMessage
+        }
+        guard hasBookmark else {
+            return noBookmarksMessage
+        }
+        if hasLoadedDepartures && savedAt == nil {
+            return noDeparturesMessage
+        }
+        return noDataMessage
+    }
+
+    /// Combined VoiceOver label for a complication family, including saved/offline context when stale.
+    public func accessibilityLabel(for family: StopBoardFamily) -> String {
+        let base: String
+        switch family {
+        case .accessoryRectangular:
+            if let primary = primaryDeparture {
+                base = "\(title), \(primary.accessibilityLabel)"
+            } else {
+                base = "\(title), \(fallbackMessage)"
+            }
+        case .accessoryCircular, .accessoryInline:
+            base = primaryDeparture?.accessibilityLabel ?? "\(title), \(fallbackMessage)"
+        }
+
+        if isStale, let offlineAccessibilityLabel {
+            return "\(base), \(offlineAccessibilityLabel)"
+        }
+        return base
     }
 
     /// Progress fraction (`0.0...1.0`) representing immediacy within a 30-minute wait horizon.
@@ -238,13 +341,17 @@ public struct StopBoardPresentation: Equatable, Sendable {
         departures: [StopBoardDepartureItem],
         fallbackMessage: String,
         isEmptyState: Bool = false,
-        isStale: Bool = false
+        isStale: Bool = false,
+        savedAt: Date? = nil,
+        offlineAccessibilityLabel: String? = nil
     ) {
         self.title = title
         self.departures = departures
         self.fallbackMessage = fallbackMessage
         self.isEmptyState = isEmptyState
         self.isStale = isStale
+        self.savedAt = savedAt
+        self.offlineAccessibilityLabel = offlineAccessibilityLabel ?? (isStale ? Strings.offlineTitle : nil)
     }
 
     public init(
@@ -255,15 +362,24 @@ public struct StopBoardPresentation: Equatable, Sendable {
         now: Date,
         emptyTitle: String,
         fallbackMessage: String,
-        isStale: Bool = false
+        isStale: Bool = false,
+        savedAt: Date? = nil
     ) {
+        let offlineLabel = Self.makeOfflineAccessibilityLabel(
+            isStale: isStale || (bookmark != nil && (departures ?? []).allSatisfy { $0.arrivalDepartureDate <= now } && !(scheduledDepartures ?? []).filter { $0.date > now }.isEmpty),
+            savedAt: savedAt,
+            formatters: formatters
+        )
+
         guard let bookmark else {
             self.init(
                 title: emptyTitle,
                 departures: [],
                 fallbackMessage: fallbackMessage,
                 isEmptyState: true,
-                isStale: isStale
+                isStale: isStale,
+                savedAt: savedAt,
+                offlineAccessibilityLabel: offlineLabel
             )
             return
         }
@@ -289,17 +405,43 @@ public struct StopBoardPresentation: Equatable, Sendable {
             resolvedStale = isStale || !resolvedItems.isEmpty
         }
 
+        let resolvedOfflineLabel = Self.makeOfflineAccessibilityLabel(
+            isStale: resolvedStale,
+            savedAt: savedAt,
+            formatters: formatters
+        )
+
         self.init(
             title: bookmark.name,
             departures: resolvedItems,
             fallbackMessage: fallbackMessage,
             isEmptyState: false,
-            isStale: resolvedStale
+            isStale: resolvedStale,
+            savedAt: savedAt,
+            offlineAccessibilityLabel: resolvedOfflineLabel
         )
+    }
+
+    private static func makeOfflineAccessibilityLabel(
+        isStale: Bool,
+        savedAt: Date?,
+        formatters: Formatters
+    ) -> String? {
+        guard isStale else { return nil }
+        if let savedAt {
+            let time = formatters.timeFormatter.string(from: savedAt)
+            let fmt = OBALoc(
+                "widget.offline_saved_fmt",
+                value: "Offline, saved %@",
+                comment: "Home screen widget header when the device is offline and the departures shown are the last ones the widget saved. The placeholder is the time they were saved, e.g. 'Offline, saved 8:42 AM'."
+            )
+            return String(format: fmt, time)
+        }
+        return Strings.offlineTitle
     }
 }
 
-/// Renders configurable Lock Screen and StandBy Stop Board accessory layouts for a
+/// Renders configurable Lock Screen Stop Board accessory layouts for a
 /// resolved `StopBoardPresentation`, adapting to live vs. dimmed (`isLuminanceReduced`),
 /// rendering mode, multi-route rows, and offline saved timetables.
 public struct StopBoardContentView: View {
@@ -412,6 +554,12 @@ public struct StopBoardContentView: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            presentation.isStale && presentation.offlineAccessibilityLabel != nil
+                ? "\(presentation.title), \(presentation.offlineAccessibilityLabel!)"
+                : presentation.title
+        )
     }
 
     private func singleRouteBody(_ primary: StopBoardDepartureItem) -> some View {
@@ -441,7 +589,7 @@ public struct StopBoardContentView: View {
             VStack(alignment: .trailing, spacing: 1) {
                 countdownBadge(for: primary)
 
-                let upcoming = presentation.departures.dropFirst().prefix(2).map(\.countdownText)
+                let upcoming = presentation.sameRouteUpcomingDepartures.map(\.countdownText)
                 if !upcoming.isEmpty {
                     Text(upcoming.joined(separator: ", "))
                         .font(.caption2)
@@ -534,11 +682,19 @@ public struct StopBoardContentView: View {
 
             if let primary {
                 VStack(spacing: 0) {
-                    Text(primary.routeName)
-                        .font(.system(.caption2, design: .rounded, weight: .bold))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+                    HStack(spacing: 2) {
+                        if presentation.isStale {
+                            Image(systemName: "wifi.slash")
+                                .font(.system(size: 8, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                        Text(primary.routeName)
+                            .font(.system(.caption2, design: .rounded, weight: .bold))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
 
                     countdownLabel(
                         for: primary,
@@ -566,7 +722,7 @@ public struct StopBoardContentView: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(primary?.accessibilityLabel ?? "\(presentation.title), \(presentation.fallbackMessage)")
+        .accessibilityLabel(presentation.accessibilityLabel(for: .accessoryCircular))
     }
 
     // MARK: - Accessory Inline
@@ -583,11 +739,13 @@ public struct StopBoardContentView: View {
                     Text(verbatim: "\(primary.routeName) · ")
                         + Text(.dateRange(endingAt: primary.departureDate), format: TickingCountdownText.visibleFormat(locale: locale))
                 }
+            } else if presentation.isEmptyState, presentation.title == presentation.fallbackMessage {
+                Text(verbatim: presentation.title)
             } else {
                 Text(verbatim: "\(presentation.title): --")
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(presentation.primaryDeparture?.accessibilityLabel ?? "\(presentation.title), \(presentation.fallbackMessage)")
+        .accessibilityLabel(presentation.accessibilityLabel(for: .accessoryInline))
     }
 }

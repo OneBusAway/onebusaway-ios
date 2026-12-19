@@ -15,5 +15,7 @@ struct CBWidgetBundle: WidgetBundle {
         StopBoardWidget()
         TripLiveActivity()
         BookmarkControl()
+        NextBusControlWidget()
+        TrackTripControlToggle()
     }
 }

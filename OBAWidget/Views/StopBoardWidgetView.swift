@@ -11,7 +11,7 @@ import OBAKitCore
 import SwiftUI
 import WidgetKit
 
-/// Renders Lock Screen and StandBy accessory Stop Board complications (`.accessoryRectangular`,
+/// Renders Lock Screen accessory Stop Board complications (`.accessoryRectangular`,
 /// `.accessoryCircular`, `.accessoryInline`) for the rider's selected or primary bookmark.
 struct StopBoardWidgetView: View {
     let entry: StopBoardEntry
@@ -47,14 +47,16 @@ struct StopBoardWidgetView: View {
     }
 
     private var fallbackMessage: String {
-        guard let bookmark = entry.bookmark else {
-            return WidgetStrings.emptyState
-        }
-        if entry.departures.isEmpty && entry.scheduledDepartures.isEmpty && entry.savedAt == nil {
-            return WidgetStrings.tapForMoreInformation
-        }
-        _ = bookmark
-        return WidgetStrings.noDepartures(inNextMinutes: 60)
+        StopBoardPresentation.fallbackMessage(
+            hasBookmark: entry.bookmark != nil,
+            isMissingSelection: entry.isMissingSelection,
+            hasLoadedDepartures: entry.hasLoadedDepartures,
+            savedAt: entry.savedAt,
+            noBookmarksMessage: WidgetStrings.emptyState,
+            chooseBookmarkMessage: WidgetStrings.controlChooseBookmark,
+            noDataMessage: WidgetStrings.tapForMoreInformation,
+            noDeparturesMessage: WidgetStrings.noDepartures(inNextMinutes: 60)
+        )
     }
 
     private var presentation: StopBoardPresentation {
@@ -64,9 +66,10 @@ struct StopBoardWidgetView: View {
             scheduledDepartures: entry.scheduledDepartures,
             formatters: formatters,
             now: entry.date,
-            emptyTitle: WidgetStrings.stopBoardDisplayName,
+            emptyTitle: entry.isMissingSelection ? WidgetStrings.controlChooseBookmark : WidgetStrings.stopBoardDisplayName,
             fallbackMessage: fallbackMessage,
-            isStale: entry.savedAt != nil
+            isStale: entry.savedAt != nil,
+            savedAt: entry.savedAt
         )
     }
 

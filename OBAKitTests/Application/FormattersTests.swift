@@ -385,6 +385,26 @@ final class FormattersTests: OBATestCase {
         #expect(result == "arriving in 5 minutes at \(timeStr).")
     }
 
+    /// VoiceOver said "arriving in 1 minutes" before these keys had stringsdict entries.
+    @Test func `Accessibility value uses the singular for one minute`() {
+        let formatters = Formatters(locale: usLocale, calendar: calendar, themeColors: ThemeColors())
+        formatters.timeFormatter.timeZone = TimeZone(secondsFromGMT: 0)!
+        let date = Date(timeIntervalSince1970: 1672531200)
+        let timeStr = formatters.timeFormatter.string(from: date)
+
+        func spoken(_ status: ArrivalDepartureStatus, _ temporalState: TemporalState, _ schedule: ScheduleStatus) -> String {
+            formatters.accessibilityValueForArrivalDeparture(
+                arrivalDepartureDate: date, arrivalDepartureMinutes: temporalState == .past ? -1 : 1,
+                arrivalDepartureStatus: status, temporalState: temporalState, scheduleStatus: schedule
+            )
+        }
+
+        #expect(spoken(.arriving, .future, .onTime) == "arriving in 1 minute at \(timeStr).")
+        #expect(spoken(.departing, .future, .onTime) == "departing in 1 minute at \(timeStr).")
+        #expect(spoken(.departing, .future, .unknown) == "scheduled to depart in 1 minute at \(timeStr).")
+        #expect(spoken(.arriving, .past, .onTime) == "arrived 1 minute ago at \(timeStr).")
+    }
+
     @Test func `Accessibility value for present departure`() {
         let formatters = Formatters(locale: usLocale, calendar: calendar, themeColors: ThemeColors())
         let date = Date()

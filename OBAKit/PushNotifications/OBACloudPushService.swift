@@ -162,7 +162,8 @@ public class OBACloudPushService: NSObject, PushServicePushIDErrorReporting {
         let token = tokenData.map { String(format: "%02.2hhx", $0) }.joined()
         self.deviceToken = token
 
-        Logger.info("APNs device token: \(token)")
+        // Not the token itself: Logger writes `.public`, and sysdiagnoses keep it.
+        Logger.info("Registered for remote notifications.")
 
         deviceTokenUpdatedHandler?(token)
 
