@@ -20,7 +20,7 @@ struct TripDelay {
     private let thresholds: TripDelayThresholds
 
     init?(status: TripStatus?, thresholds: TripDelayThresholds) {
-        guard let status, status.isRealTime,
+        guard let status, status.isRealTime, status.statusModifier != .canceled,
               let minutes = Int(exactly: (status.scheduleDeviation / 60).rounded(.towardZero)),
               minutes != Int.min else { return nil }
         self.deviationMinutes = minutes

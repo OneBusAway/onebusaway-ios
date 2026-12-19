@@ -109,11 +109,12 @@ class TripViewModel: ObservableObject {
     var shouldSkipProgrammaticRefresh: (() -> Bool)?
 
     func mapDelay(status: TripStatus?, refreshed: TripStatus?) -> TripDelay? {
-        let latest: TripStatus?
-        if let refreshed, (refreshed.lastUpdate ?? .distantPast) >= (status?.lastUpdate ?? .distantPast) {
+        // A vehicle may still be serving the previous trip in its block.
+        let tripID = tripConvertible.tripID
+        var latest = status?.id == tripID ? status : nil
+        if let refreshed, refreshed.id == tripID,
+           (refreshed.lastUpdate ?? .distantPast) >= (latest?.lastUpdate ?? .distantPast) {
             latest = refreshed
-        } else {
-            latest = status
         }
         return TripDelay(status: latest, thresholds: application.tripDelayThresholds)
     }
