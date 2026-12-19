@@ -57,10 +57,13 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
         let now = Date()
 
         let plan = WidgetTimelinePlanner().plan(
-            // Offline, timetable departures count too, so each one drops off
-            // the widget as it leaves.
-            departureDates: content.departures.values.flatMap { $0.map(\.arrivalDepartureDate) }
-                + content.scheduledDepartures.values.flatMap { $0.map(\.date) },
+            // Offline, timetable departures count too once a bookmark's saved arrivals pass,
+            // so each one drops off the widget as it leaves without hiding or boosting saved rows.
+            departureDates: WidgetTimelinePlanner.plannedDepartureDates(
+                departures: content.departures,
+                scheduledDepartures: content.scheduledDepartures,
+                after: now
+            ),
             now: now
         )
 
@@ -96,9 +99,11 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
         scheduledDepartures: [UUID: [ScheduledDeparture]],
         at entryDate: Date
     ) -> TimelineEntryRelevance {
-        let departureDates = departures.values.flatMap { $0.map(\.arrivalDepartureDate) }
-            + scheduledDepartures.values.flatMap { $0.map(\.date) }
-        let relevance = WidgetTimelinePlanner.relevance(departureDates: departureDates, at: entryDate)
+        let relevance = WidgetTimelinePlanner.relevance(
+            departures: departures,
+            scheduledDepartures: scheduledDepartures,
+            at: entryDate
+        )
         return TimelineEntryRelevance(score: relevance.score, duration: relevance.duration)
     }
 }

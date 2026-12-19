@@ -23,9 +23,10 @@ public struct WidgetTimelinePlanner: Sendable {
         /// When each timeline entry takes effect. Always starts with `now`.
         /// An entry dated `d` shows only departures strictly after `d` — see
         /// `departures(_:visibleAt:)`.
-        /// Entries are at least `minimumEntrySpacing` apart: a departure that
-        /// falls sooner than that after the previous entry is deferred to the
-        /// spacing, not dropped.
+        /// Entries are emitted at each departure boundary and where lead time
+        /// to the next departure crosses 15 and 5 minutes, all kept at least
+        /// `minimumEntrySpacing` apart (deferred when closer) and capped at
+        /// `maximumEntries` before `reloadDate`.
         public let entryDates: [Date]
 
         /// When to ask WidgetKit for a reload (`.after(reloadDate)`).
@@ -51,6 +52,11 @@ public struct WidgetTimelinePlanner: Sendable {
     static let highRelevanceWindow: TimeInterval = 15 * 60
     /// Lead-time threshold marking imminent Smart Stack relevance (5 minutes).
     static let imminentRelevanceWindow: TimeInterval = 5 * 60
+
+    private static let relevanceEntryLeadTimes: [TimeInterval] = [
+        highRelevanceWindow,
+        imminentRelevanceWindow
+    ]
 
     /// 30 min × 18 waking hours = 36 reloads a day, under the 40–70 budget
     /// with room left for reloads the app triggers itself.
@@ -78,11 +84,22 @@ public struct WidgetTimelinePlanner: Sendable {
         let interval = upcoming.isEmpty ? Self.reloadIntervalWithoutDepartures : Self.reloadIntervalWithDepartures
         let reloadDate = now.addingTimeInterval(interval)
 
+        var boundaries = Set(upcoming)
+        for (index, departure) in upcoming.enumerated() {
+            let previousDeparture = index > 0 ? upcoming[index - 1] : nil
+            for leadTime in Self.relevanceEntryLeadTimes {
+                let threshold = departure.addingTimeInterval(-leadTime)
+                guard threshold > now, threshold < reloadDate else { continue }
+                if let previousDeparture, previousDeparture > threshold { continue }
+                boundaries.insert(threshold)
+            }
+        }
+
         var entryDates = [now]
-        for boundary in upcoming {
+        for boundary in boundaries.sorted() {
             guard entryDates.count < maximumEntries, let last = entryDates.last else { break }
 
-            // An entry at or after this departure already drops it.
+            // An entry at or after this boundary already passes it.
             guard boundary > last else { continue }
 
             // Too soon after the last entry: defer to the spacing rather than
@@ -109,6 +126,72 @@ extension WidgetTimelinePlanner {
     /// expired for this timeline entry.
     public static func departures(_ departures: [ArrivalDeparture], visibleAt entryDate: Date) -> [ArrivalDeparture] {
         departures.filter { $0.arrivalDepartureDate > entryDate }
+    }
+
+    /// Returns the departure dates across bookmarks that contribute to timeline planning
+    /// after `now`.
+    ///
+    /// Per bookmark, `WidgetRowView` displays saved/live `departures` exclusively while
+    /// any remain upcoming, falling back to `scheduledDepartures` only once the last
+    /// saved arrival has passed.
+    public static func plannedDepartureDates(
+        departures: [UUID: [ArrivalDeparture]],
+        scheduledDepartures: [UUID: [ScheduledDeparture]],
+        after now: Date
+    ) -> [Date] {
+        let bookmarkIDs = Set(departures.keys).union(scheduledDepartures.keys)
+        var result: [Date] = []
+
+        for bookmarkID in bookmarkIDs {
+            let liveOrSaved = (departures[bookmarkID] ?? [])
+                .map(\.arrivalDepartureDate)
+                .filter { $0 > now }
+            let cutoff = liveOrSaved.max()
+
+            result.append(contentsOf: liveOrSaved)
+
+            let timetable = (scheduledDepartures[bookmarkID] ?? [])
+                .map(\.date)
+                .filter { date in
+                    guard date > now else { return false }
+                    if let cutoff {
+                        return date > cutoff
+                    }
+                    return true
+                }
+            result.append(contentsOf: timetable)
+        }
+
+        return result
+    }
+
+    /// Computes Smart Stack relevance for an entry at `entryDate` from the departures
+    /// actually visible across bookmarks.
+    ///
+    /// Per bookmark, `scheduledDepartures` are ignored while `departures` has at least
+    /// one arrival strictly after `entryDate` (matching `WidgetRowView`).
+    public static func relevance(
+        departures: [UUID: [ArrivalDeparture]],
+        scheduledDepartures: [UUID: [ScheduledDeparture]],
+        at entryDate: Date
+    ) -> Relevance {
+        let bookmarkIDs = Set(departures.keys).union(scheduledDepartures.keys)
+        var visibleDates: [Date] = []
+
+        for bookmarkID in bookmarkIDs {
+            let liveOrSaved = Self.departures(departures[bookmarkID] ?? [], visibleAt: entryDate)
+                .map(\.arrivalDepartureDate)
+            if !liveOrSaved.isEmpty {
+                visibleDates.append(contentsOf: liveOrSaved)
+            } else {
+                let timetable = (scheduledDepartures[bookmarkID] ?? [])
+                    .map(\.date)
+                    .filter { $0 > entryDate }
+                visibleDates.append(contentsOf: timetable)
+            }
+        }
+
+        return relevance(departureDates: visibleDates, at: entryDate)
     }
 
     /// Computes Smart Stack relevance for an entry at `entryDate` from the nearest upcoming departure.
