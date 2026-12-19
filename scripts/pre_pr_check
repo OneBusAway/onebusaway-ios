@@ -291,8 +291,8 @@ run_localization_checks() {
     fi
   done
 
-  if ! scripts/validate_app_localizations; then
-    log_error "App localization validation failed. Resolve missing keys, extra keys, or format specifier mismatches."
+  if ! scripts/validate_app_localizations --unused-keys; then
+    log_error "App localization validation failed. Resolve missing keys, extra keys, orphaned keys, or format specifier mismatches."
     exit 1
   fi
 
