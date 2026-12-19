@@ -21,7 +21,7 @@ public struct WatchRootView: View {
     @State private var tab = Tab.bookmarks
     @State private var bookmarksPath = NavigationPath()
     @State private var nearbyPath = NavigationPath()
-    @State private var searchPath = NavigationPath()
+    @State private var searchNavigation = WatchSearchNavigation()
     @State private var isRegionPickerPresented = false
 
     enum Tab: Hashable {
@@ -81,7 +81,7 @@ public struct WatchRootView: View {
             }
             .tag(Tab.nearby)
 
-            NavigationStack(path: $searchPath) {
+            NavigationStack(path: $searchNavigation.path) {
                 Group {
                     if let searchService {
                         WatchSearchView(service: searchService) {
@@ -109,7 +109,7 @@ public struct WatchRootView: View {
             .tag(Tab.search)
         }
         #if DEBUG
-        .modifier(ScreenshotHooks(tab: $tab, bookmarksPath: $bookmarksPath, nearbyPath: $nearbyPath, nearby: nearby))
+        .modifier(ScreenshotHooks(tab: $tab, bookmarksPath: $bookmarksPath, nearbyPath: $nearbyPath, searchPath: $searchNavigation.path, nearby: nearby))
         #endif
         .task {
             host.refreshRegionsList()
@@ -149,6 +149,7 @@ public struct WatchRootView: View {
         .onChange(of: host.currentRegion) { _, _ in
             bookmarksModel?.refresh()
             nearby?.clearForRegionChange()
+            searchNavigation.regionDidChange()
             searchService?.regionDidChange()
             if tab == .nearby {
                 nearby?.refresh()
