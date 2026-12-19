@@ -17,6 +17,11 @@ struct StopArrivalsScreen: View {
     let stop: Stop
     @Environment(WatchAppHost.self) private var host
     @State private var model: StopArrivalsModel?
+    /// The region when the model was made, for recent stops.
+    @State private var openedInRegion: Int?
+    /// The stop recent stops last took from this screen, so it records once
+    /// per stop rather than on every poll.
+    @State private var recordedStopID: StopID?
 
     var body: some View {
         Group {
@@ -28,7 +33,21 @@ struct StopArrivalsScreen: View {
         }
         .task(id: stop.id) {
             guard model?.stop.id != stop.id else { return }
+            openedInRegion = host.currentRegion?.regionIdentifier
             model = StopArrivalsModel(host: host, stop: stop)
+        }
+        .onChange(of: model?.phase) { _, phase in
+            // The model's own stop: the phase is that stop's answer.
+            guard let model, let phase, recordedStopID != model.stop.id else { return }
+            if host.recentStops.record(
+                model.stop,
+                after: phase,
+                openedInRegion: openedInRegion,
+                currentRegion: host.currentRegion?.regionIdentifier,
+                bookmarks: host.bookmarks
+            ) {
+                recordedStopID = model.stop.id
+            }
         }
     }
 }

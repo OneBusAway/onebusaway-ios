@@ -174,3 +174,9 @@
 
 /* VoiceOver value of a folded run of stops whose stops are hidden */
 "trip.a11y_collapsed" = "réduit";
+
+/* Section header for the stops recently opened on Apple Watch, shown on the search screen before a query is entered */
+"search.recent_stops" = "Arrêts récents";
+
+/* Button that clears the stops recently opened on Apple Watch */
+"search.clear_recent_stops" = "Effacer les arrêts récents";
