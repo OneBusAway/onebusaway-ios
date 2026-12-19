@@ -73,11 +73,11 @@ public final class WatchBookmarksModel {
     @ObservationIgnored private var autoRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var refreshSequence: UInt64 = 0
 
-    /// The default loader saves each stop's departures on the watch, and shows
-    /// them when the watch can't reach the server.
-    public init(host: WatchAppHost, loader: BookmarkArrivalsLoader = BookmarkArrivalsLoader(savedArrivals: .appDefault, agencyTimeZoneProvider: .shared)) {
+    /// The default loader shares the host's `SavedArrivalsStore` with background
+    /// refresh so arrivals prefetched in the background appear when offline.
+    public init(host: WatchAppHost, loader: BookmarkArrivalsLoader? = nil) {
         self.host = host
-        self.loader = loader
+        self.loader = loader ?? BookmarkArrivalsLoader(savedArrivals: host.savedArrivalsStore, agencyTimeZoneProvider: .shared)
         self.phase = .loading
     }
 
