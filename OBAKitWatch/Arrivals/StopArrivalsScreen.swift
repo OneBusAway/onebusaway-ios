@@ -26,8 +26,8 @@ struct StopArrivalsScreen: View {
                 ProgressView()
             }
         }
-        .task {
-            guard model == nil else { return }
+        .task(id: stop.id) {
+            guard model?.stop.id != stop.id else { return }
             model = StopArrivalsModel(host: host, stop: stop)
         }
     }

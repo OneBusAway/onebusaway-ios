@@ -44,6 +44,7 @@ public struct WatchRootView: View {
                 }
                 .navigationDestination(for: Stop.self) { stop in
                     StopArrivalsScreen(stop: stop)
+                        .id(stop.id)
                 }
                 .navigationDestination(for: ArrivalDeparture.self) { departure in
                     WatchTripScreen(departure: departure)
@@ -71,6 +72,7 @@ public struct WatchRootView: View {
                 }
                 .navigationDestination(for: Stop.self) { stop in
                     StopArrivalsScreen(stop: stop)
+                        .id(stop.id)
                 }
                 .navigationDestination(for: ArrivalDeparture.self) { departure in
                     WatchTripScreen(departure: departure)
@@ -98,6 +100,7 @@ public struct WatchRootView: View {
                 }
                 .navigationDestination(for: Stop.self) { stop in
                     StopArrivalsScreen(stop: stop)
+                        .id(stop.id)
                 }
                 .navigationDestination(for: ArrivalDeparture.self) { departure in
                     WatchTripScreen(departure: departure)
@@ -125,6 +128,9 @@ public struct WatchRootView: View {
                 nearby = nbModel
             }
 
+            host.resolvePendingDeepLinkIfReady()
+            applyPendingStopRoute()
+
             if searchService == nil {
                 searchService = WatchSearchService(
                     apiServiceProvider: { [weak host] in host?.apiService },
@@ -136,6 +142,8 @@ public struct WatchRootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 bookmarksModel?.refresh()
+                host.resolvePendingDeepLinkIfReady()
+                applyPendingStopRoute()
             }
         }
         .onChange(of: host.authorizationStatus) { _, _ in
@@ -145,6 +153,7 @@ public struct WatchRootView: View {
         }
         .onChange(of: host.bookmarkStore.payload?.revision) { _, _ in
             bookmarksModel?.refresh()
+            host.resolvePendingDeepLinkIfReady()
         }
         .onChange(of: host.currentRegion) { _, _ in
             bookmarksModel?.refresh()
@@ -153,10 +162,23 @@ public struct WatchRootView: View {
             if tab == .nearby {
                 nearby?.refresh()
             }
+            host.resolvePendingDeepLinkIfReady()
+        }
+        .onChange(of: host.pendingStopRoute) { _, _ in
+            applyPendingStopRoute()
         }
         .sheet(isPresented: $isRegionPickerPresented) {
             WatchRegionPickerView()
                 .environment(host)
         }
+    }
+
+    private func applyPendingStopRoute() {
+        guard let target = host.consumePendingStopRoute() else { return }
+        isRegionPickerPresented = false
+        tab = .bookmarks
+        var nextPath = NavigationPath()
+        nextPath.append(target.stop)
+        bookmarksPath = nextPath
     }
 }
