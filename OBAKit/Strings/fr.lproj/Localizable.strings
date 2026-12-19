@@ -981,6 +981,15 @@
 /* Title of the first onboarding screen; the argument is the app name */
 "onboarding.welcome.title_fmt" = "Bienvenue dans %@";
 
+/* Shown when the rider asks Siri or Shortcuts to plan a trip to a stop or place in a transit region other than the currently selected one. */
+"plan_trip.destination_in_other_region" = "Cette destination se trouve dans une autre région que celle que vous utilisez ; aucun trajet ne peut donc y être planifié.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but trip planning was turned off for the selected transit region. */
+"plan_trip.turned_off_in_region" = "La planification de trajet est désactivée pour cette région.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but the selected transit region has no trip planner. */
+"plan_trip.unavailable_in_region" = "La planification de trajet n'est pas disponible dans cette région.";
+
 /* Body of the destination alert notification. %@ is the name of the rider's destination stop. */
 "proximity_alert.notification.body_fmt" = "Vous approchez de %@.";
 

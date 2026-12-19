@@ -981,6 +981,15 @@
 /* Title of the first onboarding screen; the argument is the app name */
 "onboarding.welcome.title_fmt" = "Maligayang Pagdating sa %@";
 
+/* Shown when the rider asks Siri or Shortcuts to plan a trip to a stop or place in a transit region other than the currently selected one. */
+"plan_trip.destination_in_other_region" = "Nasa ibang rehiyon ang destinasyong ito kaysa sa ginagamit mo, kaya hindi makakapagplano ng biyahe papunta rito.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but trip planning was turned off for the selected transit region. */
+"plan_trip.turned_off_in_region" = "Naka-off ang pagpaplano ng biyahe para sa rehiyong ito.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but the selected transit region has no trip planner. */
+"plan_trip.unavailable_in_region" = "Hindi available ang pagpaplano ng biyahe sa rehiyong ito.";
+
 /* Body of the destination alert notification. %@ is the name of the rider's destination stop. */
 "proximity_alert.notification.body_fmt" = "Papalapit ka na sa %@.";
 

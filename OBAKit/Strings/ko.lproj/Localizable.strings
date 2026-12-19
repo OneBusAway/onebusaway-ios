@@ -981,6 +981,15 @@
 /* Title of the first onboarding screen; the argument is the app name */
 "onboarding.welcome.title_fmt" = "%@에 오신 것을 환영합니다";
 
+/* Shown when the rider asks Siri or Shortcuts to plan a trip to a stop or place in a transit region other than the currently selected one. */
+"plan_trip.destination_in_other_region" = "이 목적지는 현재 사용 중인 지역과 다른 지역에 있어 경로를 계획할 수 없습니다.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but trip planning was turned off for the selected transit region. */
+"plan_trip.turned_off_in_region" = "이 지역에서는 경로 계획이 꺼져 있습니다.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but the selected transit region has no trip planner. */
+"plan_trip.unavailable_in_region" = "이 지역에서는 경로 계획을 사용할 수 없습니다.";
+
 /* Body of the destination alert notification. %@ is the name of the rider's destination stop. */
 "proximity_alert.notification.body_fmt" = "%@에 가까워지고 있습니다.";
 

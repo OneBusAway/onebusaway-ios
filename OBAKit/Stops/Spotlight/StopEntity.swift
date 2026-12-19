@@ -47,10 +47,7 @@ nonisolated public struct StopEntity: IndexedEntity {
 
     /// The stop's name, or "Stop 1_75403" when the app has none.
     var title: String {
-        name ?? String(
-            format: OBALoc("stop_entity.fallback_title_fmt", value: "Stop %@", comment: "Title of a transit stop in Shortcuts and Siri when the app has no name for it. The parameter is the stop's ID, such as 1_75403."),
-            stopID
-        )
+        name ?? StopEntityMapping.fallbackTitle(stopID: stopID)
     }
 
     public var displayRepresentation: DisplayRepresentation {
@@ -209,6 +206,15 @@ nonisolated enum StopEntityMapping {
     /// how Spotlight ranks them. A stop that is bookmarked and recent is only
     /// in `bookmarked`.
     static func tiers(bookmarks: [Bookmark], recentStops: [Stop], regionID: Int) -> (bookmarked: [StopEntity], recent: [StopEntity]) {
+        let byTier = stopTiers(bookmarks: bookmarks, recentStops: recentStops, regionID: regionID)
+        return (
+            byTier.bookmarked.map { entity(for: $0, regionID: regionID) },
+            byTier.recent.map { entity(for: $0, regionID: regionID) }
+        )
+    }
+
+    /// The stops behind `tiers`. Plan Trip's destinations come from these too.
+    static func stopTiers(bookmarks: [Bookmark], recentStops: [Stop], regionID: Int) -> (bookmarked: [Stop], recent: [Stop]) {
         // One set across both tiers, so a stop lands only in the higher one. It
         // also covers stores written before `addRecentStop` deduplicated, which
         // can hold a recent stop twice.
@@ -219,9 +225,20 @@ nonisolated enum StopEntityMapping {
             .filter { seen.insert($0.id).inserted }
         let recent = recentStops
             .filter { $0.regionIdentifier == regionID && seen.insert($0.id).inserted }
-        return (
-            bookmarked.map { entity(for: $0, regionID: regionID) },
-            recent.map { entity(for: $0, regionID: regionID) }
+        return (bookmarked, recent)
+    }
+
+    /// The app's copy of a stop, from a bookmark or the recent stops, in any region.
+    static func storedStop(regionID: Int, stopID: StopID, bookmarks: [Bookmark], recentStops: [Stop]) -> Stop? {
+        bookmarks.first { $0.regionIdentifier == regionID && $0.stopID == stopID }?.stop
+            ?? recentStops.first { $0.regionIdentifier == regionID && $0.id == stopID }
+    }
+
+    /// "Stop 1_75403": the title of a stop the app has no name for.
+    static func fallbackTitle(stopID: StopID) -> String {
+        String(
+            format: OBALoc("stop_entity.fallback_title_fmt", value: "Stop %@", comment: "Title of a transit stop in Shortcuts and Siri when the app has no name for it. The parameter is the stop's ID, such as 1_75403."),
+            stopID
         )
     }
 
@@ -237,10 +254,7 @@ nonisolated enum StopEntityMapping {
                 return nil
             }
 
-            let stored = bookmarks.first { $0.regionIdentifier == regionID && $0.stopID == destination.stopID }?.stop
-                ?? recentStops.first { $0.regionIdentifier == regionID && $0.id == destination.stopID }
-
-            if let stored {
+            if let stored = storedStop(regionID: regionID, stopID: destination.stopID, bookmarks: bookmarks, recentStops: recentStops) {
                 return entity(for: stored, regionID: regionID)
             }
             return StopEntity(regionID: regionID, stopID: destination.stopID, name: nil, code: nil, subtitle: nil, latitude: nil, longitude: nil)

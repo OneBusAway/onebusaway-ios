@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import MapKit
 import UIKit
 import Testing
 @testable import OBAKit
@@ -131,6 +132,55 @@ final class StopTripPlannerActionTests: OBATestCase {
         #expect(!root.isTabBarHidden)
 
         window.isHidden = true
+    }
+
+    /// Plan Trip opens the planner through the router. The classic layout has
+    /// no planner route of its own, so the router hands it to `present`.
+    @Test func `navigate to the trip planner on the classic map opens the planner with the request's destination`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubStopsForLocation(dataLoader: dataLoader)
+        Fixtures.stubOnDemandViewportProbe(dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "pugetsound-weather.json")) { request in
+            request.url?.path.contains("/weather.json") ?? false
+        }
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        _ = try #require(await waitForRegion(application))
+
+        let root = ClassicApplicationRootController(application: application)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        root.view.layoutIfNeeded()
+        root.navigate(to: .more)
+
+        let map = root.mapController
+        let destination = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.609421, longitude: -122.34219)))
+        destination.name = "Pike Place Market"
+
+        let handled = application.viewRouter.navigate(to: .tripPlanner(TripPlannerRequest(destination: destination)), from: root, popToRootFirst: true)
+
+        let selectedPage = root.selectedIndex
+        let plannerOpen = map.tripPlannerHostingController != nil
+        #expect(handled)
+        #expect(selectedPage == ClassicApplicationRootController.Page.map.rawValue)
+        #expect(plannerOpen)
+    }
+
+    /// `present` now takes the request these build, so they must not change.
+    @Test func `Directions to and from a stop build the same requests as before`() throws {
+        let stop = try #require(Fixtures.loadSomeStops().first)
+
+        let toStop = StopTripPlannerAction.directionsToStop.request(stop: stop, mode: .walk)
+        let fromStop = StopTripPlannerAction.directionsFromStop.request(stop: stop, mode: nil)
+
+        #expect(toStop.origin == nil)
+        #expect(toStop.destination?.name == stop.title)
+        #expect(toStop.destination?.placemark.coordinate.latitude == stop.coordinate.latitude)
+        #expect(toStop.transportMode == .walk)
+        #expect(fromStop.origin?.name == stop.title)
+        #expect(fromStop.destination == nil)
+        #expect(fromStop.transportMode == nil)
     }
 
     private func stubStopsForLocation(dataLoader: MockDataLoader) {

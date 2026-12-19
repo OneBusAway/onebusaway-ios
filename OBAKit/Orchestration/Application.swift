@@ -424,6 +424,11 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// Lives here rather than on the map so it survives root reloads and sees every
     /// deep link, which arrive here before (or instead of) any map appearing.
     lazy var launchRouteGate = LaunchRouteGate(configValue: config.launchRouteID)
+    /// A destination Plan Trip asked for before the root UI, a region or its API
+    /// service existed. Drained once all of them do, like `pendingTripDeepLink`.
+    var pendingTripPlannerDestination: TripDestination?
+    /// The planner `planTrip(to:)` is opening. Internal so tests can await it.
+    var tripPlannerOpening: Task<Void, Never>?
     private var presentDonationUIOnActive = false
     private var presentAddRegionAlertOnActive = false
     private var donationPromptID: String?
@@ -680,6 +685,8 @@ public class Application: CoreApplication, PushServiceDelegate {
             showMapForPendingRentals()
         }
 
+        drainPendingTripPlanner()
+
         if presentDonationUIOnActive, let topViewController {
             presentDonationUI(topViewController, id: donationPromptID)
             presentDonationUIOnActive = false
@@ -761,6 +768,8 @@ public class Application: CoreApplication, PushServiceDelegate {
                 self.queueOrOpenStop(AppLinksRouter.StopDestination(stopID: stopID, regionID: regionID))
             }
         }
+
+        observePlanTripRequests()
     }
 
     @objc public func applicationWillResignActive(_ application: UIApplication) {

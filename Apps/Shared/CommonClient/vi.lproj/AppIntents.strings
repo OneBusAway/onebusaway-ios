@@ -84,3 +84,21 @@
 
 /* App Intents: label of the boolean tracking parameter on Toggle Trip Tracking. */
 "track_trip_control_intent.value_parameter_title" = "Theo dõi";
+
+/* App Intents: name of the Shortcuts action that opens the trip planner with a destination filled in. */
+"plan_trip_intent.title" = "Lên kế hoạch chuyến đi";
+
+/* App Intents: description of the Plan Trip action in Shortcuts. */
+"plan_trip_intent.description" = "Mở trình lập kế hoạch chuyến đi với điểm đến đã được điền sẵn.";
+
+/* App Shortcuts: short tile label for Plan Trip in Shortcuts and Spotlight. */
+"plan_trip_intent.short_title" = "Lên kế hoạch chuyến đi";
+
+/* App Intents: what Siri asks when the rider asks to plan a trip without saying where to. */
+"plan_trip_intent.destination_prompt" = "Bạn muốn đi đâu?";
+
+/* App Intents: type name of a trip destination, a stop or a place, in Shortcuts and Siri. Singular noun. */
+"trip_destination_entity.type_name" = "Điểm đến";
+
+/* App Intents: label of the destination parameter on the Plan Trip action. */
+"trip_destination_entity.parameter_title" = "Điểm đến";
