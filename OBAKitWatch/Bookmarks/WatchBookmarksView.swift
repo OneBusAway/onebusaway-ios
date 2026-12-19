@@ -56,7 +56,7 @@ public struct WatchBookmarksView: View {
             .onAppear { isVisible = true }
             .onDisappear { isVisible = false }
             .sheet(isPresented: $isAlertsSheetPresented) {
-                WatchAlertDetailView(alerts: host.alerts)
+                WatchAlertDetailView(alerts: visibleAlerts)
                     .environment(host)
             }
             .onChange(of: model.phase) { _, phase in
@@ -151,9 +151,9 @@ public struct WatchBookmarksView: View {
                             offlineRecoveryBanner
                         }
                     }
-                    if !host.alerts.isEmpty {
+                    if !visibleAlerts.isEmpty {
                         Section {
-                            WatchAlertBannerButton(alerts: host.alerts) {
+                            WatchAlertBannerButton(alerts: visibleAlerts) {
                                 isAlertsSheetPresented = true
                             }
                         }
@@ -197,6 +197,16 @@ public struct WatchBookmarksView: View {
                     }
                 )
             }
+        }
+    }
+
+    /// Active synced alerts matching the bookmarks currently displayed in the active watch region.
+    private var visibleAlerts: [WatchServiceAlert] {
+        guard case .loaded(let sections, _) = model.phase else { return [] }
+        let displayedBookmarks = sections.flatMap(\.bookmarks).map(\.bookmark)
+        guard !displayedBookmarks.isEmpty else { return [] }
+        return host.alerts.filter { alert in
+            displayedBookmarks.contains { alert.matches(bookmark: $0) }
         }
     }
 

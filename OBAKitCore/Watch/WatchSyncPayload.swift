@@ -107,6 +107,12 @@ public enum WatchServiceAlertSeverity: String, Codable, Sendable, Equatable, Has
     case warning
     case severe
 
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let rawValue = try container.decode(String.self)
+        self = Self(rawValue: rawValue) ?? .info
+    }
+
     private var rank: Int {
         switch self {
         case .info: return 0
@@ -133,6 +139,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
     public let title: String
     public let body: String?
     public let severity: WatchServiceAlertSeverity
+    public let agencyID: String?
     public let affectedRouteIDs: [RouteID]
     public let affectedStopIDs: [StopID]
     public let startDate: Date?
@@ -144,6 +151,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         title: String,
         body: String? = nil,
         severity: WatchServiceAlertSeverity = .info,
+        agencyID: String? = nil,
         affectedRouteIDs: [RouteID] = [],
         affectedStopIDs: [StopID] = [],
         startDate: Date? = nil,
@@ -155,6 +163,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         let sanitizedBody = body.map { Self.sanitize($0, maxLength: Self.maxBodyLength) }
         self.body = (sanitizedBody?.isEmpty == false) ? sanitizedBody : nil
         self.severity = severity
+        self.agencyID = agencyID.flatMap { $0.isEmpty ? nil : $0 }
         self.affectedRouteIDs = Array(affectedRouteIDs.prefix(Self.maxAffectedIDs))
         self.affectedStopIDs = Array(affectedStopIDs.prefix(Self.maxAffectedIDs))
         self.startDate = startDate
@@ -205,16 +214,20 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
             resolvedTitle = Strings.serviceAlert
         }
 
+        let resolvedAgencyID: String? = agencyAlert.agencyID.isEmpty ? nil : agencyAlert.agencyID
+        let normalizedEndDate = agencyAlert.endDate.flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil }
+
         self.init(
             id: agencyAlert.id,
             title: resolvedTitle,
             body: rawBody == resolvedTitle ? nil : rawBody,
             severity: agencyAlert.watchSeverity,
+            agencyID: resolvedAgencyID,
             affectedRouteIDs: matchedRoutes.isEmpty ? alertRouteIDs : matchedRoutes,
             affectedStopIDs: matchedStops.isEmpty ? alertStopIDs : matchedStops,
             startDate: agencyAlert.startDate,
-            endDate: agencyAlert.endDate,
-            isRegionWide: agencyAlert.isRegionWide || !hasSpecificTargets
+            endDate: normalizedEndDate,
+            isRegionWide: agencyAlert.isRegionWide
         )
     }
 
@@ -240,6 +253,8 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
             severity = .info
         }
 
+        let agencyIDs = Array(Set(serviceAlert.affectedEntities.compactMap(\.agencyID).filter { !$0.isEmpty })).sorted()
+        let resolvedAgencyID = agencyIDs.count == 1 ? agencyIDs.first : nil
         let routeIDs = Array(Set(serviceAlert.affectedEntities.compactMap(\.routeID))).sorted()
         let stopIDs = Array(Set(serviceAlert.affectedEntities.compactMap(\.stopID))).sorted()
         let window = serviceAlert.activeWindows.sorted().first
@@ -249,12 +264,26 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
             title: resolvedTitle,
             body: rawBody == resolvedTitle ? nil : rawBody,
             severity: severity,
+            agencyID: resolvedAgencyID,
             affectedRouteIDs: routeIDs,
             affectedStopIDs: stopIDs,
             startDate: window?.from,
             endDate: window?.to,
-            isRegionWide: routeIDs.isEmpty && stopIDs.isEmpty
+            isRegionWide: routeIDs.isEmpty && stopIDs.isEmpty && resolvedAgencyID == nil
         )
+    }
+
+    /// Follows GTFS-RT half-open `[startDate, endDate)` semantics so expired
+    /// or not-yet-started synced alerts stop showing on the watch even before
+    /// the companion iPhone sends a new payload.
+    public func isActive(at date: Date = Date()) -> Bool {
+        if let startDate, date < startDate {
+            return false
+        }
+        if let endDate, date >= endDate {
+            return false
+        }
+        return true
     }
 
     public func matches(bookmark: WatchBookmark) -> Bool {
@@ -267,7 +296,14 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
             }
             return false
         }
-        return isRegionWide
+        if isRegionWide {
+            return true
+        }
+        if let agencyID, !agencyID.isEmpty {
+            let prefix = "\(agencyID)_"
+            return bookmark.stopID.hasPrefix(prefix) || bookmark.routeID?.hasPrefix(prefix) == true
+        }
+        return false
     }
 
     public func matches(stop: Stop, arrivals: [ArrivalDeparture] = []) -> Bool {
@@ -278,7 +314,21 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
             let routeIDs = Set(stop.routeIDs + arrivals.map(\.routeID))
             return !routeIDs.isDisjoint(with: affectedRouteIDs)
         }
-        return isRegionWide
+        if isRegionWide {
+            return true
+        }
+        if let agencyID, !agencyID.isEmpty {
+            let prefix = "\(agencyID)_"
+            if stop.id.hasPrefix(prefix) {
+                return true
+            }
+            if let routes = stop.routes, routes.contains(where: { $0.agencyID == agencyID || $0.agency?.id == agencyID }) {
+                return true
+            }
+            let routeIDs = stop.routeIDs + arrivals.map(\.routeID)
+            return routeIDs.contains { $0.hasPrefix(prefix) }
+        }
+        return false
     }
 
     /// Selects, compacts, deduplicates, and byte-bounds alerts relevant to `bookmarks`.
@@ -321,6 +371,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
                     title: candidate.title,
                     body: nil,
                     severity: candidate.severity,
+                    agencyID: candidate.agencyID,
                     affectedRouteIDs: candidate.affectedRouteIDs,
                     affectedStopIDs: candidate.affectedStopIDs,
                     startDate: candidate.startDate,

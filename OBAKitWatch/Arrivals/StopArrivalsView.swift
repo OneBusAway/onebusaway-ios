@@ -26,10 +26,12 @@ struct StopArrivalsView: View {
             loadedArrivals = []
         }
 
+        let now = Date()
         let syncedAlerts = host.alerts(for: model.stop, arrivals: loadedArrivals)
         let arrivalAlerts = loadedArrivals
             .flatMap(\.serviceAlerts)
             .compactMap(WatchServiceAlert.init(serviceAlert:))
+            .filter { $0.isActive(at: now) }
 
         var seenIDs = Set<String>()
         return (syncedAlerts + arrivalAlerts)
@@ -176,8 +178,10 @@ struct StopArrivalsView: View {
                     }
                     Section {
                         ForEach(arrivals) { arrival in
-                            ArrivalRow(arrival: arrival, formatters: host.formatters)
-                                .watchCrownRow(id: arrival.id, scrollState: scrollState, allowsTapSelection: true)
+                            NavigationLink(value: arrival) {
+                                ArrivalRow(arrival: arrival, formatters: host.formatters)
+                            }
+                            .watchCrownRow(id: arrival.id, scrollState: scrollState)
                         }
                     } footer: {
                         updatedAtText(updatedAt)

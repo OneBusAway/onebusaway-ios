@@ -27,6 +27,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     public let regionsService: RegionsService
     public let formatters: Formatters
     public let bookmarkStore: WatchBookmarkStore
+    public let userDefaults: UserDefaults
 
     /// Follows `regionsService.currentRegion`; nil until a region is known.
     public var apiService: RESTAPIService? { apiServiceProvider.apiService }
@@ -58,17 +59,19 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     /// Cached bookmark groups received from the companion iPhone app.
     public var bookmarkGroups: [WatchBookmarkGroup] { bookmarkStore.groups }
 
-    /// Cached service alerts synced from the companion iPhone app.
-    public var alerts: [WatchServiceAlert] { bookmarkStore.alerts }
-
-    /// Returns synced service alerts matching the given bookmark.
-    public func alerts(for bookmark: WatchBookmark) -> [WatchServiceAlert] {
-        bookmarkStore.alerts(for: bookmark)
+    /// Cached active service alerts synced from the companion iPhone app for the active watch region.
+    public var alerts: [WatchServiceAlert] {
+        bookmarkStore.alerts(forRegionIdentifier: currentRegion?.regionIdentifier)
     }
 
-    /// Returns synced service alerts matching the given stop or its arrivals.
+    /// Returns active synced service alerts matching the given bookmark.
+    public func alerts(for bookmark: WatchBookmark) -> [WatchServiceAlert] {
+        bookmarkStore.alerts(for: bookmark, currentRegionIdentifier: currentRegion?.regionIdentifier)
+    }
+
+    /// Returns active synced service alerts matching the given stop or its arrivals.
     public func alerts(for stop: Stop, arrivals: [ArrivalDeparture] = []) -> [WatchServiceAlert] {
-        bookmarkStore.alerts(for: stop, arrivals: arrivals)
+        bookmarkStore.alerts(for: stop, arrivals: arrivals, currentRegionIdentifier: currentRegion?.regionIdentifier)
     }
 
     // `RegionsService` holds its delegates weakly; the host retains both.
@@ -91,6 +94,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         sessionBridge: WatchSessionBridge = .shared
     ) {
         self.locationService = locationService
+        self.userDefaults = userDefaults
         self.formatters = Formatters(locale: .current, calendar: .current, themeColors: .shared)
 
         // The watch has its own client identity, shared with its widget through

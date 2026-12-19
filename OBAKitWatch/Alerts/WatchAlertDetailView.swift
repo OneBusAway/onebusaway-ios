@@ -83,8 +83,8 @@ struct WatchAlertBannerButton: View {
         if alerts.count == 1 {
             return alerts.first?.title ?? Strings.serviceAlert
         }
-        return String(
-            format: OBALoc("alerts.banner_count_fmt", value: "%d Service Alerts", comment: "Banner title showing how many active service alerts affect a stop on Apple Watch"),
+        return String.localizedStringWithFormat(
+            OBALoc("alerts.banner_count_fmt", value: "%d Service Alerts", comment: "Banner title showing how many active service alerts affect a stop on Apple Watch"),
             alerts.count
         )
     }

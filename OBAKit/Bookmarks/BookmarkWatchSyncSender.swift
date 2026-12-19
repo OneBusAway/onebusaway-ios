@@ -259,9 +259,14 @@ public final class BookmarkWatchSyncSender: NSObject, RegionsServiceDelegate, Ag
         let ungrouped = userDataStore.bookmarksInGroup(nil)
         orderedBookmarks.append(contentsOf: ungrouped.map { WatchBookmark(bookmark: $0) })
 
+        let currentRegion = regionsService.currentRegion
+        let alertMatchingBookmarks = currentRegion.map { region in
+            orderedBookmarks.filter { Int($0.regionIdentifier) == region.regionIdentifier }
+        } ?? orderedBookmarks
+
         let alerts = WatchServiceAlert.compactSummaries(
             from: alertsStore?.agencyAlerts ?? [],
-            matching: orderedBookmarks
+            matching: alertMatchingBookmarks
         )
 
         return try? WatchSyncPayload(
@@ -269,7 +274,7 @@ public final class BookmarkWatchSyncSender: NSObject, RegionsServiceDelegate, Ag
             epoch: epoch,
             bookmarks: orderedBookmarks,
             groups: groups.map { WatchBookmarkGroup(group: $0) },
-            region: regionsService.currentRegion,
+            region: currentRegion,
             alerts: alerts
         )
     }
