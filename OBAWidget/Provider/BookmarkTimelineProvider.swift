@@ -48,14 +48,23 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
     func timeline(for configuration: ConfigurationAppIntent, in context: Context) async -> Timeline<BookmarkEntry> {
         let content = await dataProvider.load(for: context.family)
         let now = Date()
+        let isAccessory = BookmarkEntry.isAccessoryFamily(context.family)
 
-        let plan = WidgetTimelinePlanner().plan(
-            // Offline, timetable departures count too, so each one drops off
-            // the widget as it leaves.
-            departureDates: content.departures.values.flatMap { $0.map(\.arrivalDepartureDate) }
-                + content.scheduledDepartures.values.flatMap { $0.map(\.date) },
-            now: now
-        )
+        let planner = isAccessory
+            ? WidgetTimelinePlanner.singleBookmarkComplication()
+            : WidgetTimelinePlanner()
+
+        let departureDates: [Date] = if isAccessory {
+            content.departures.values
+                .flatMap { $0 }
+                .filter { $0.departureEnabled && $0.hasPlausibleDepartureDate }
+                .map(\.departureDate)
+        } else {
+            content.departures.values.flatMap { $0.map(\.arrivalDepartureDate) }
+                + content.scheduledDepartures.values.flatMap { $0.map(\.date) }
+        }
+
+        let plan = planner.plan(departureDates: departureDates, now: now)
 
         let entries = plan.entryDates.map { date in
             BookmarkEntry(
@@ -64,7 +73,9 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
                 // `mapValues` keeps a fetched-but-now-empty bookmark present
                 // (as `[]`), so it reads "no departures", not "no data".
                 departures: content.departures.mapValues { departures in
-                    WidgetTimelinePlanner.departures(departures, visibleAt: date)
+                    isAccessory
+                        ? WidgetTimelinePlanner.boardableDepartures(departures, visibleAt: date)
+                        : WidgetTimelinePlanner.departures(departures, visibleAt: date)
                 },
                 fetchedAt: content.fetchedAt,
                 scheduledDepartures: content.scheduledDepartures,

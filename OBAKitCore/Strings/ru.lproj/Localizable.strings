@@ -601,6 +601,24 @@
 /* Weather condition label for windy conditions. */
 "weather.condition.wind" = "Ветрено";
 
+/* Short fallback text on a Lock Screen accessory widget when no bookmarks are configured. */
+"widget.complication.no_bookmarks" = "Нет закладок";
+
+/* Hint shown in a rectangular Lock Screen accessory widget when no bookmarks are shown in the widget. */
+"widget.complication.no_bookmarks_hint" = "Включите закладку виджета в приложении.";
+
+/* Short fallback text on a Lock Screen accessory widget when a bookmark has no upcoming departures. */
+"widget.complication.no_departures" = "Нет отправлений";
+
+/* Short fallback text on a Lock Screen accessory widget when departure data could not be loaded. */
+"widget.complication.unavailable" = "Недоступно";
+
+/* Description of the next-departure Lock Screen accessory widget in the Add Widget gallery. */
+"widget.next_departure.gallery.description" = "Следующее отправление для вашей основной закладки.";
+
+/* Name of the next-departure Lock Screen accessory widget in the Add Widget gallery. */
+"widget.next_departure.gallery.display_name" = "Ближайшее отправление";
+
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "Выбрать закладку";
 
