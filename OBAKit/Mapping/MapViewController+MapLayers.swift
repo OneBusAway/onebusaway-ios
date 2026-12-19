@@ -211,24 +211,11 @@ extension MapViewController {
     /// - Parameter mapType: Passed explicitly by `bindMapType`, whose `@Published`
     ///   sink fires before `viewModel.mapType` takes the new value.
     func updateMapTypeButton(mapType: MapBaseType? = nil) {
-        let mapType = mapType ?? viewModel.mapType
-        toggleMapTypeButton.setImage(UIImage(systemName: MapTypeButtonPresentation.symbolName(for: mapType)), for: .normal)
-        toggleMapTypeButton.accessibilityValue = MapTypeButtonPresentation.accessibilityValue(
-            mapType: mapType,
-            layerCount: mapRegionManager.enabledMapLayerCount
-        )
-        verticalBarItems.updateMapLayers(
-            image: toggleMapTypeButton.image(for: .normal),
-            accessibilityValue: toggleMapTypeButton.accessibilityValue,
-            layerCount: mapRegionManager.enabledMapLayerCount
-        )
+        toolbarCoordinator.updateMapTypeButton(mapType: mapType)
     }
 
     func updateMapLayerBadge() {
-        let count = mapRegionManager.enabledMapLayerCount
-        mapLayerBadge.text = String(count)
-        mapLayerBadge.isHidden = count == 0
-        updateMapTypeButton()
+        toolbarCoordinator.updateMapLayerBadge()
     }
 
     // MARK: - Map Sheet
