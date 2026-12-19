@@ -40,6 +40,18 @@
 /* App Intents: label of the stop parameter on the Open Stop and Next Departures at Stop actions. */
 "stop_entity.parameter_title" = "Fermata";
 
+/* App Intents: name of the Shortcuts action that shows a transit route on the map in the app. */
+"open_route_intent.title" = "Apri linea";
+
+/* App Intents: description of the Open Route action in Shortcuts. */
+"open_route_intent.description" = "Apri una linea per vederla sulla mappa.";
+
+/* App Intents: type name of a transit route, such as bus 44, in Shortcuts and Siri. Singular noun. */
+"route_entity.type_name" = "Linea";
+
+/* App Intents: label of the route parameter on the Open Route action. */
+"route_entity.parameter_title" = "Linea";
+
 /* App Intents: name of the Next Departures card's Refresh button action. Not listed in Shortcuts; shown only where the system names the action. */
 "refresh_next_departures_intent.title" = "Aggiorna prossime partenze";
 
