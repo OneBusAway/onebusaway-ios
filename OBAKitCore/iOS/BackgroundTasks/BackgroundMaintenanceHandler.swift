@@ -35,7 +35,7 @@ public final class BackgroundMaintenanceHandler: Sendable {
     }
 
     /// Default minimum delay between periodic background database maintenance runs (24 hours).
-    public static let defaultEarliestBeginInterval: TimeInterval = 24 * 60 * 60
+    public static let defaultEarliestBeginInterval: TimeInterval = StopCacheMaintenancePolicy.maintenanceInterval
 
     /// The `BGTaskScheduler` identifier registered and scheduled by this handler.
     public let taskIdentifier: String
@@ -46,6 +46,8 @@ public final class BackgroundMaintenanceHandler: Sendable {
     }
 
     private let repository: StopCacheRepository
+    // `UserDefaults` is thread-safe per Apple documentation.
+    nonisolated(unsafe) private let userDefaults: UserDefaults
     private let expirationInterval: TimeInterval
     private let freelistPageThreshold: Int
     private let now: @Sendable () -> Date
@@ -57,6 +59,7 @@ public final class BackgroundMaintenanceHandler: Sendable {
     public convenience init(
         taskIdentifier: String,
         repository: StopCacheRepository,
+        userDefaults: UserDefaults = .standard,
         expirationInterval: TimeInterval = StopCacheFreshnessPolicy.expirationInterval,
         targetProvider: @escaping @Sendable () async -> MaintenanceTarget,
         onMaintenanceCompleted: (@Sendable (Result) async -> Void)? = nil
@@ -64,6 +67,7 @@ public final class BackgroundMaintenanceHandler: Sendable {
         self.init(
             taskIdentifier: taskIdentifier,
             repository: repository,
+            userDefaults: userDefaults,
             expirationInterval: expirationInterval,
             freelistPageThreshold: StopCacheDatabase.defaultFreelistThreshold,
             now: { Date() },
@@ -75,6 +79,7 @@ public final class BackgroundMaintenanceHandler: Sendable {
     init(
         taskIdentifier: String,
         repository: StopCacheRepository,
+        userDefaults: UserDefaults = .standard,
         expirationInterval: TimeInterval = StopCacheFreshnessPolicy.expirationInterval,
         freelistPageThreshold: Int = StopCacheDatabase.defaultFreelistThreshold,
         now: @escaping @Sendable () -> Date = { Date() },
@@ -83,6 +88,7 @@ public final class BackgroundMaintenanceHandler: Sendable {
     ) {
         self.taskIdentifier = taskIdentifier
         self.repository = repository
+        self.userDefaults = userDefaults
         self.expirationInterval = expirationInterval
         self.freelistPageThreshold = freelistPageThreshold
         self.now = now
@@ -107,14 +113,19 @@ public final class BackgroundMaintenanceHandler: Sendable {
     }
 
     /// Submits a `BGProcessingTaskRequest` for ``taskIdentifier`` to `scheduler`.
+    ///
+    /// When `earliestBeginDate` is `nil`, uses ``StopCacheMaintenancePolicy/nextEarliestBeginDate(in:now:)``
+    /// (`lastRun + 24 hours`, or a latched initial `now` when maintenance has never run)
+    /// so repeated background transitions do not push the earliest start date out.
     public func schedule(
         on scheduler: any BackgroundTaskScheduling,
-        earliestBeginDate: Date? = Date(timeIntervalSinceNow: defaultEarliestBeginInterval),
+        earliestBeginDate: Date? = nil,
         requiresNetworkConnectivity: Bool = false,
         requiresExternalPower: Bool = true
     ) throws {
         let request = BGProcessingTaskRequest(identifier: taskIdentifier)
         request.earliestBeginDate = earliestBeginDate
+            ?? StopCacheMaintenancePolicy.nextEarliestBeginDate(in: userDefaults, now: now())
         request.requiresNetworkConnectivity = requiresNetworkConnectivity
         request.requiresExternalPower = requiresExternalPower
         try scheduler.submit(request)
@@ -165,6 +176,9 @@ public final class BackgroundMaintenanceHandler: Sendable {
             )
 
             let cancelled = Task.isCancelled
+            if !cancelled {
+                StopCacheMaintenancePolicy.recordSuccessfulRun(at: self.now(), in: self.userDefaults)
+            }
             coordinator.complete(success: !cancelled)
             await self.onMaintenanceCompleted?(Result(didRunVacuum: didRunVacuum, cancelled: cancelled))
         }
@@ -213,6 +227,7 @@ extension CoreApplication {
         return BackgroundMaintenanceHandler(
             taskIdentifier: identifier,
             repository: repository,
+            userDefaults: userDefaults,
             targetProvider: { [weak self] in
                 await self?.backgroundMaintenanceTarget() ?? BackgroundMaintenanceHandler.MaintenanceTarget(
                     activeRegionID: nil,
@@ -225,7 +240,7 @@ extension CoreApplication {
     /// Submits a background database maintenance request to `scheduler`.
     public func scheduleBackgroundMaintenance(
         using scheduler: any BackgroundTaskScheduling,
-        earliestBeginDate: Date? = Date(timeIntervalSinceNow: BackgroundMaintenanceHandler.defaultEarliestBeginInterval),
+        earliestBeginDate: Date? = nil,
         bundle: Bundle = .main
     ) throws {
         guard let handler = makeBackgroundMaintenanceHandler(bundle: bundle) else {
@@ -238,7 +253,7 @@ extension CoreApplication {
     /// skipping unregistered apps and logging expected simulator/system unavailability without throwing.
     @available(iOSApplicationExtension, unavailable, message: "BGTaskScheduler.shared is unavailable in application extensions.")
     public func scheduleBackgroundMaintenanceIfPossible(
-        earliestBeginDate: Date? = Date(timeIntervalSinceNow: BackgroundMaintenanceHandler.defaultEarliestBeginInterval),
+        earliestBeginDate: Date? = nil,
         bundle: Bundle = .main
     ) {
         guard let handler = SystemBackgroundMaintenanceRegistry.handler(for: self) else {

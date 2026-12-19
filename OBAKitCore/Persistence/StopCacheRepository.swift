@@ -728,7 +728,7 @@ public final class StopCacheRepository: Sendable {
         if freelist >= freelistPageThreshold {
             do {
                 try database.incrementalVacuumInChunks(shouldContinue: shouldContinue)
-                return true
+                return shouldContinue()
             } catch {
                 Logger.error("Failed to run incremental vacuum: \(error)")
                 return false

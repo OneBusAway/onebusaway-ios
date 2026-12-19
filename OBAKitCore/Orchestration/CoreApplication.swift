@@ -116,6 +116,9 @@ open class CoreApplication: NSObject,
     /// Task running `regionsService.updateRegionsList()` from `init`.
     nonisolated(unsafe) private var regionsUpdateTask: Task<Void, Never>?
 
+    /// Tracks overdue launch-fallback stop-cache pruning so `deinit` can cancel pending work.
+    nonisolated(unsafe) private(set) var stopCacheFallbackPruneTask: Task<Void, Never>?
+
     public init(config: CoreAppConfig) {
         self.config = config
 
@@ -142,17 +145,46 @@ open class CoreApplication: NSObject,
 
     deinit {
         regionsUpdateTask?.cancel()
+        stopCacheFallbackPruneTask?.cancel()
     }
 
     /// This function reloads the REST API, Obaco Services, and Survey Services.
     ///
-    /// Stop-cache pruning and incremental vacuuming run out-of-band via
-    /// ``BackgroundMaintenanceHandler`` rather than during launch or region refresh.
+    /// Stop-cache pruning and incremental vacuuming normally run out-of-band via
+    /// ``BackgroundMaintenanceHandler``, with a launch-time fallback when overdue
+    /// (> ``StopCacheMaintenancePolicy/launchFallbackInterval``).
     public func refreshServices() {
         refreshRESTAPIService()
         refreshObacoService()
         refreshSurveysService()
+        purgeStaleStopCacheIfOverdue()
         apiServicesRefreshed()
+    }
+
+    /// Runs stop-cache pruning off the main actor only when background maintenance has
+    /// not completed within ``StopCacheMaintenancePolicy/launchFallbackInterval``.
+    private func purgeStaleStopCacheIfOverdue(now: Date = Date()) {
+        guard StopCacheMaintenancePolicy.shouldRunLaunchFallback(in: userDefaults, now: now),
+              let repository = stopCacheRepository else {
+            return
+        }
+
+        let currentRegionID = currentRegion?.regionIdentifier
+        let knownRegionIDs = regionsService.trustedKnownRegionIDs
+        nonisolated(unsafe) let defaults = userDefaults
+
+        stopCacheFallbackPruneTask?.cancel()
+        stopCacheFallbackPruneTask = Task.detached(priority: .utility) { [weak repository] in
+            guard !Task.isCancelled, let repository else { return }
+            _ = repository.pruneExpiredStops(
+                activeRegionID: currentRegionID,
+                knownRegionIDs: knownRegionIDs,
+                shouldContinue: { !Task.isCancelled }
+            )
+            if !Task.isCancelled {
+                StopCacheMaintenancePolicy.recordSuccessfulRun(at: Date(), in: defaults)
+            }
+        }
     }
 
     /// Called after the REST API and Obaco Services have been reloaded.
