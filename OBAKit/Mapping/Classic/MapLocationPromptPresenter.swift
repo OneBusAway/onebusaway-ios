@@ -29,17 +29,29 @@ final class MapLocationPromptPresenter: NSObject {
 
     let mapStatusView = MapStatusView.autolayoutNew()
 
-    /// Internal so `showPendingRentalsIfNeeded()` can latch it.
+    /// Internal so `showPendingRentalsIfNeeded()` can latch it: a deep-linked
+    /// camera must not be yanked to the device by the next GPS fix.
     var initialMapChangeMade = false
 
     private(set) var promptUserOnRegionMismatch = true
+
+    /// Whether `applyLaunchCamera` has had a usable fix. Only the first fix is a
+    /// launch: a rider who opened the map in the region and later walks out of
+    /// it isn't asked to change region mid-session, whether the next look comes
+    /// from a location update or from the map reappearing.
     private var hasAppliedLaunchFix = false
     private var regionMismatchBulletin: RegionMismatchBulletin?
 
     // MARK: - Feedback Prompt
 
     private lazy var feedbackPromptPresenter = FeedbackPromptPresenter(application: application)
+    /// The pending delayed presentation, held so it can be cancelled when the map fills
+    /// the space the dismissed sheet left behind. Readable for tests.
     private(set) var feedbackPromptWorkItem: DispatchWorkItem?
+
+    /// Set while a pushed stop page covers the map. Coming back from it is a
+    /// stopping point, as closing the stop sheet is, so it arms the feedback
+    /// prompt too.
     var armsFeedbackPromptOnReturn = false
 
     // MARK: - Surveys
@@ -152,6 +164,13 @@ final class MapLocationPromptPresenter: NSObject {
     }
 
     private func activateMapStatus() {
+        // The stops zoom target (~1 km tall) is inside the rental window too, so
+        // one zoom serves both hints.
+        //
+        // Branch on what the pill shows, not on the view model: while a stop sheet
+        // is up or in route mode the zoom hints stand down and a location warning
+        // can show in their place, and tapping that must open its alert rather
+        // than zoom the map behind it.
         switch mapStatusView.indicator {
         case .zoomInForStops, .zoomInForRentals:
             didTapZoomInForStops()
@@ -172,7 +191,7 @@ final class MapLocationPromptPresenter: NSObject {
 
     func didTapMapStatus() {
         guard let host, host.isLoadedAndOnScreen else { return }
-
+        // See `MapStatusTapAction` for the App Review rule this follows.
         switch MapStatusTapAction(mapStatusView.state(for: application.locationService)) {
         case .requestAuthorization:
             application.locationService.requestInUseAuthorization()
@@ -211,6 +230,10 @@ final class MapLocationPromptPresenter: NSObject {
         application.mapRegionManager.mapView.setRegion(region, animated: false)
     }
 
+    /// Frames GPS when it sits in the selected region; otherwise the region's
+    /// service rect (or last in-region viewport). The first location fix used
+    /// to call `programmaticallyUpdateVisibleMapRegion` unconditionally, which
+    /// is why a Taipei GPS with Puget Sound selected opened on Taipei (#615).
     private func applyLaunchCamera(userLocation: CLLocation?) {
         guard !hasAppliedLaunchFix,
               let currentRegion = application.regionsService.currentRegion else { return }
@@ -230,6 +253,9 @@ final class MapLocationPromptPresenter: NSObject {
         case .mapRect(let rect, let showMismatch):
             if !initialMapChangeMade {
                 application.mapRegionManager.mapView.visibleMapRect = rect
+                // Latch on mismatch so the next GPS callback cannot yank the
+                // camera to the device. No GPS yet: leave the latch open so a
+                // later in-region fix can still zoom in for stops.
                 if showMismatch {
                     initialMapChangeMade = true
                 }
@@ -247,6 +273,13 @@ final class MapLocationPromptPresenter: NSObject {
 
     // MARK: - Feedback Prompt
 
+    /// Arms the feedback prompt a beat after a stop sheet leaves the screen.
+    ///
+    /// The delay keeps the alert from racing the sheet's dismissal animation, per Apple's
+    /// sample guidance on delaying review asks. It also means the map can change out from
+    /// under the scheduled block — another sheet, a place card, a tab switch, a trip to the
+    /// background — so eligibility is re-checked when the timer fires rather than when it
+    /// is set.
     func scheduleFeedbackPrompt() {
         cancelScheduledFeedbackPrompt()
 

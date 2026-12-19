@@ -19,6 +19,11 @@ import OBAKitCore
 /// vehicle search) and classic `StopPageViewController` navigation pushes.
 /// Map-panel sheet presentations use native SwiftUI `TripPageSheetView` directly,
 /// sharing `TripViewModel`, `TripPageActionPresenter`, and `TripMapFocusDriver`.
+///
+/// The root is `TripPageRootView`, a thin wrapper that applies
+/// `.defaultAppStorage(application.userDefaults)` so the page's `@AppStorage`
+/// shares the app-group suite with Settings — without it, compact mode and
+/// reduced colors on the trip page read `UserDefaults.standard` and stay off.
 final class TripPageViewController: UIHostingController<TripPageRootView>,
     AppContext,
     AlarmBuilderDelegate,
@@ -132,15 +137,24 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     override func viewDidLoad() {
         super.viewDidLoad()
 
+        // Hidden here as well as in `viewWillAppear`, so the bar is already gone
+        // on the first layout pass.
         hideNavigationBar(animated: false)
 
         registerForVerticalBarChanges { [weak self] in
             guard let self else { return }
+            // Render even while covered: `viewWillAppear` puts the bar back to
+            // match `showsSystemNavigationBar` on the way back, and a stale back
+            // row would leave the page with two back controls, or none.
             render()
             guard navigationController?.topViewController === stackEntry else { return }
             hideNavigationBar(animated: true)
         }
 
+        // Re-render now that there is a `navigationController` to ask. `init`
+        // runs before this page is on anyone's stack, so the back row's glyph
+        // was built from an unanswerable question — and a modal would have come
+        // up wearing a chevron for the first frame.
         render()
 
         focusDriver.bind(to: viewModel, userDefaults: application.userDefaults) { [weak self] convertible, details in
@@ -166,7 +180,13 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        // Again on every appearance, not just the first: leaving for a page
+        // pushed on top gave that page the bar back. Animated with the pop, so
+        // the bar doesn't vanish from the page above at the start of a back swipe.
         hideNavigationBar(animated: animated)
+        // Embedded in `TripMapHostViewController`, the page can load and render
+        // before the host is on a stack, from a back row with nothing to ask.
+        // By now it is, so the row's glyph and the host's title can be right.
         if stackEntry !== self {
             render()
         }
@@ -197,6 +217,9 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         viewModel.deactivate()
         focusDriver.pause()
 
+        // Only on the way out of the stack. A modal presented over this page
+        // (the alarm bulletin, the bookmark editor) also fires this, and giving
+        // the map back then would drop the trip while the rider is still on it.
         if isMovingFromParent {
             onMapFocusChanged?(nil)
         }
@@ -206,19 +229,31 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
 
     // MARK: - NSUserActivity
 
+    /// The builder's `userInfo` for the published activity, which
+    /// `updateUserActivityState(_:)` puts back.
     private var activityUserInfo: [AnyHashable: Any]?
 
-    /// Publishes this trip's `NSUserActivity` for Handoff. Internal for tests.
+    /// Publishes this trip's `NSUserActivity` for Handoff. The builder leaves it
+    /// out of Siri predictions, because a trip ID is single-use, and builds none
+    /// for a trip with no `ArrivalDeparture`, such as one opened from a vehicle.
+    ///
+    /// Internal for tests, which can't let the page appear: that starts the trip's loads.
     func beginUserActivity() {
         guard let activity = actionPresenter.makeUserActivity(for: viewModel.tripConvertible) else {
             return
         }
 
+        // Stashed first: once the activity is assigned, UIKit may call the override at any save.
         activityUserInfo = activity.userInfo
         self.userActivity = activity
+        // Asks UIKit to call `updateUserActivityState(_:)` at its next save.
         activity.needsSave = true
     }
 
+    /// UIKit clears the `userInfo` of an activity a responder owns before calling
+    /// this. Without the trip and region, the activity can route only through
+    /// `webpageURL`, which a region without a sidecar doesn't have.
+    /// See: https://developer.apple.com/documentation/uikit/uiresponder/useractivity
     override func updateUserActivityState(_ activity: NSUserActivity) {
         super.updateUserActivityState(activity)
         if let activityUserInfo {
@@ -236,10 +271,23 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         return item
     }()
 
-    /// Internal for tests: stands in for `traitCollection.presentsBarsVertically`.
+    /// Internal for tests: stands in for `traitCollection.presentsBarsVertically`,
+    /// a system trait a test can't set.
     var presentsBarsVerticallyOverride: Bool?
+
+    /// Whether the bar was hidden before this page hid it, so it can be put back
+    /// the way it was. `nil` while the page isn't hiding it.
     private var navigationBarWasHidden: Bool?
 
+    /// The page draws its own back row, so a navigation bar here would be a
+    /// second one — and inside the sheet it would impose a top safe area that
+    /// eats the sheet's scarce height.
+    ///
+    /// Only where nothing else decides the bar. The stop sheet's presenter, the
+    /// stack's delegate, decides it on every push and pop, from
+    /// `providesOwnSheetChrome`; a second owner would fight it.
+    ///
+    /// Except where `showsSystemNavigationBar`, which shows it instead.
     private func hideNavigationBar(animated: Bool) {
         guard let navigationController, navigationController.delegate == nil else { return }
         if navigationBarWasHidden == nil {
@@ -248,6 +296,12 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         navigationController.setNavigationBarHidden(!showsSystemNavigationBar, animated: animated)
     }
 
+    /// `true` when the system puts navigation bars in a vertical column beside the
+    /// page (iPhone Duo) and the page was pushed onto an ordinary stack. There the
+    /// bar costs the page no height, and its back button belongs in the column with
+    /// the tabs — the page's own back row put a second back control, horizontally,
+    /// at the top of the page. A sheet's stack has a delegate deciding the bar, and
+    /// a modal root closes rather than goes back; both keep the row.
     private var showsSystemNavigationBar: Bool {
         guard presentsBarsVerticallyOverride ?? traitCollection.presentsBarsVertically,
               let navigationController,
@@ -255,6 +309,14 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         return backBehavior == .pop
     }
 
+    /// Hands the bar back when navigation takes this page off screen (#1570):
+    /// popped, it goes back the way the host had it; covered by a page pushed on
+    /// top, it shows, since that page needs it for its back button, and the host's
+    /// state waits for the pop. Not on a modal over the page or a tab switch,
+    /// which leave it on top of its stack.
+    ///
+    /// Popped is read from the stack rather than `isMovingFromParent`, which a
+    /// page covered by a push can report too.
     private func restoreNavigationBar(animated: Bool) {
         guard let wasHidden = navigationBarWasHidden, let navigationController else { return }
         if !navigationController.viewControllers.contains(stackEntry) {
@@ -265,6 +327,12 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         }
     }
 
+    /// The controller that sits on the stack for this page: the
+    /// `TripMapHostViewController` it is embedded in, or the page itself.
+    ///
+    /// Embedded, the page shares the host's `navigationController` but is not one
+    /// of its `viewControllers`. Asked about itself, it would read every push on
+    /// top of the host as the host being popped.
     private var stackEntry: UIViewController {
         var ancestor = parent
         while let candidate = ancestor {
