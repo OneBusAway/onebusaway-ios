@@ -25,11 +25,23 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "Открыть сайт";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "Маршруты";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "Агентства";
 
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Оповещения";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "У этого агентства нет маршрутов";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "Поиск маршрутов";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "Не удалось загрузить маршруты";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d мин.";
@@ -465,12 +477,6 @@
 
 /* Loading state text */
 "loading" = "Загрузка…";
-
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "Разрешите приложению доступ к вашей геопозиции, чтобы было проще находить остановки рядом с вами.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "Добро пожаловать!";
 
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "Включить в Настройках";

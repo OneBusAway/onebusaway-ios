@@ -92,7 +92,9 @@ struct StopArrivalsView: View {
                 if !arrivals.isEmpty {
                     return arrivals.map(\.id)
                 }
-                return model.scheduledDepartures.map { "\($0.tripID)-\($0.date.timeIntervalSince1970)" }
+                return model.scheduledDepartures
+                    .prefix(StopArrivalsModel.maxScheduledDepartures)
+                    .map { "\($0.tripID)-\($0.date.timeIntervalSince1970)" }
             }
             return []
         }()
@@ -160,7 +162,7 @@ struct StopArrivalsView: View {
         scrollState: Binding<WatchListScrollState<String>>
     ) -> some View {
         List {
-            if stale || model.isShowingOfflineFallback {
+            if model.showsOfflineBanner {
                 Section {
                     offlineFallbackBanner(arrivalsEmpty: arrivals.isEmpty, savedAt: model.offlineSavedAt ?? updatedAt)
                 }
@@ -168,25 +170,15 @@ struct StopArrivalsView: View {
             if !arrivals.isEmpty {
                 Section {
                     ForEach(arrivals) { arrival in
-                        ArrivalRow(arrival: arrival, formatters: host.formatters)
-                            .watchCrownRow(id: arrival.id, scrollState: scrollState, allowsTapSelection: true)
+                        NavigationLink(value: arrival) {
+                            ArrivalRow(arrival: arrival, formatters: host.formatters)
+                        }
+                        .watchCrownRow(id: arrival.id, scrollState: scrollState)
                     }
                 }
             }
-            if !model.scheduledDepartures.isEmpty {
-                Section {
-                    ForEach(model.scheduledDepartures, id: \.self) { departure in
-                        let rowID = "\(departure.tripID)-\(departure.date.timeIntervalSince1970)"
-                        WatchScheduledDepartureRow(departure: departure, formatters: host.formatters)
-                            .watchCrownRow(id: rowID, scrollState: scrollState, allowsTapSelection: true)
-                    }
-                } header: {
-                    Label(
-                        OBALoc("bookmarks.offline_timetable", value: "Offline, scheduled times", comment: "The saved departures have left; the time is from the saved timetable"),
-                        systemImage: "clock"
-                    )
-                    .font(.caption2)
-                }
+            if arrivals.isEmpty {
+                scheduledDeparturesSection(scrollState: scrollState)
             }
             Section {
                 EmptyView()
@@ -207,6 +199,26 @@ struct StopArrivalsView: View {
                 await model.refreshAndWait()
             }
         )
+    }
+
+    @ViewBuilder
+    private func scheduledDeparturesSection(scrollState: Binding<WatchListScrollState<String>>) -> some View {
+        let scheduledDepartures = Array(model.scheduledDepartures.prefix(StopArrivalsModel.maxScheduledDepartures))
+        if !scheduledDepartures.isEmpty {
+            Section {
+                ForEach(scheduledDepartures, id: \.self) { departure in
+                    let rowID = "\(departure.tripID)-\(departure.date.timeIntervalSince1970)"
+                    WatchScheduledDepartureRow(departure: departure, formatters: host.formatters)
+                        .watchCrownRow(id: rowID, scrollState: scrollState, allowsTapSelection: true)
+                }
+            } header: {
+                Label(
+                    OBALoc("bookmarks.offline_timetable", value: "Offline, scheduled times", comment: "The saved departures have left; the time is from the saved timetable"),
+                    systemImage: "clock"
+                )
+                .font(.caption2)
+            }
+        }
     }
 
     private func offlineFallbackBanner(arrivalsEmpty: Bool, savedAt: Date) -> some View {

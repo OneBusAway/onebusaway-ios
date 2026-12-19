@@ -70,3 +70,10 @@ Use OBAKitCore when you want to:
 - ``DepartureTimeBadge``
 - ``EmptyDataSetView``
 - ``ImageBadgeRenderer``
+
+### Apple Watch
+
+- ``WatchBookmarksModel``
+- ``WatchBookmarkSection``
+- ``WatchBookmarkArrival``
+- ``StopArrivalsModel``

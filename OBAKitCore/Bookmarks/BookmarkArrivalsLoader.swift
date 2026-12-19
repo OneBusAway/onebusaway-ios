@@ -265,9 +265,7 @@ public struct BookmarkArrivalsLoader: Sendable {
         }
 
         return SavedArrivalsFallback(
-            arrivals: (liveArrivals ?? []).filter {
-                Int(floor($0.arrivalDepartureDate.timeIntervalSince(referenceNow) / 60.0)) >= 0
-            },
+            arrivals: (liveArrivals ?? []).filter { $0.temporalState(at: referenceNow) != .past },
             savedAt: savedAt,
             scheduledDepartures: scheduledDepartures.filter {
                 $0.minutes(from: referenceNow) >= 0 && !savedTripIDs.contains($0.tripID)

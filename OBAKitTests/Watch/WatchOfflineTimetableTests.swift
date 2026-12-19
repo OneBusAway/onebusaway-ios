@@ -334,7 +334,7 @@ final class WatchOfflineTimetableTests: OBATestCase {
         await poll(until: { store.load(kind: .schedule, stopID: self.stopID, regionID: Fixtures.pugetSoundRegion.regionIdentifier) != nil })
         #expect(!model.isShowingOfflineFallback)
 
-        // 2. Drop offline after 5 minutes: saved arrivals & timetable preserved.
+        // 2. Drop offline after 5 minutes: saved arrivals preserved; timetable stays hidden until saved arrivals run out.
         clock.advance(by: .seconds(300))
         isOffline.withLock { $0 = true }
         await model.refreshAndWait()
@@ -345,8 +345,9 @@ final class WatchOfflineTimetableTests: OBATestCase {
         }
         #expect(offlineStale)
         #expect(model.isShowingOfflineFallback)
+        #expect(model.showsOfflineBanner)
         #expect(!offlineArrivals.isEmpty)
-        #expect(!model.scheduledDepartures.isEmpty)
+        #expect(model.scheduledDepartures.isEmpty)
 
         // 3. Advance TestClock past 4h arrivals TTL: saved arrivals expire, timetable at +300m remains!
         clock.advance(by: .seconds(4 * 3600))
@@ -357,6 +358,7 @@ final class WatchOfflineTimetableTests: OBATestCase {
             return
         }
         #expect(timetableStale)
+        #expect(model.showsOfflineBanner)
         #expect(expiredArrivals.isEmpty)
         #expect(!model.scheduledDepartures.isEmpty)
 
@@ -374,8 +376,117 @@ final class WatchOfflineTimetableTests: OBATestCase {
         }
         #expect(!recoveredStale)
         #expect(!model.isShowingOfflineFallback)
+        #expect(!model.showsOfflineBanner)
         #expect(!recoveredArrivals.isEmpty)
         #expect(model.scheduledDepartures.isEmpty)
+    }
+
+    @Test func `StopArrivalsModel caps scheduled fallback departures to maxScheduledDepartures`() throws {
+        let store = makeSavedArrivalsStore()
+        let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+        let scheduleBody = try makeScheduleBody(
+            departingInMinutes: [10, 20, 30, 40, 50, 60, 70, 80, 90],
+            baseDate: baseDate
+        )
+        store.save(scheduleBody, kind: .schedule, stopID: stopID, regionID: Fixtures.pugetSoundRegion.regionIdentifier, savedAt: baseDate)
+
+        let service = RESTAPIService.standalone(
+            region: Fixtures.pugetSoundRegion,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            uuid: "stop-cap-test"
+        )
+        let loader = BookmarkArrivalsLoader(savedArrivals: store, now: { baseDate })
+        let fallback = try #require(loader.savedArrivalsFallback(
+            stopID: stopID,
+            error: URLError(.notConnectedToInternet),
+            using: service
+        ))
+        #expect(fallback.arrivals.isEmpty)
+        #expect(fallback.scheduledDepartures.count == 9)
+
+        let model = StopArrivalsModel(stop: makeStop(), apiService: nil, now: { baseDate })
+        model.apply(.failure(fallback))
+
+        #expect(model.scheduledDepartures.count == StopArrivalsModel.maxScheduledDepartures)
+        #expect(model.scheduledDepartures.map(\.tripID) == Array(fallback.scheduledDepartures.prefix(StopArrivalsModel.maxScheduledDepartures)).map(\.tripID))
+    }
+
+    @Test func `StopArrivalsModel shows offline banner only for offline category or saved fallback`() throws {
+        let service = RESTAPIService.standalone(
+            region: Fixtures.pugetSoundRegion,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            uuid: "stop-banner-test"
+        )
+        let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+        let arrivals = try service.decodeKeptBody(
+            StopArrivals.self,
+            from: try makeArrivalsBody(departingInMinutes: [10], baseDate: baseDate)
+        ).entry.arrivalsAndDepartures
+
+        let model = StopArrivalsModel(stop: makeStop(), apiService: nil, now: { baseDate })
+        model.apply(.success(arrivals))
+        #expect(!model.showsOfflineBanner)
+
+        // Server error -> stale timestamp, but NOT offline banner.
+        model.apply(.failure(APIError.serverError(regionName: "Puget Sound")))
+        if case .loaded(_, _, let stale) = model.phase {
+            #expect(stale)
+        } else {
+            Issue.record("Expected loaded(stale: true) on server error")
+        }
+        #expect(model.lastErrorCategory == .server)
+        #expect(!model.showsOfflineBanner)
+
+        // Unknown URL error -> stale timestamp, NOT offline banner.
+        model.apply(.failure(URLError(.badServerResponse)))
+        #expect(model.lastErrorCategory == .unknown)
+        #expect(!model.showsOfflineBanner)
+
+        // Decoding error -> stale timestamp, NOT offline banner.
+        model.apply(.failure(DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "bad"))))
+        #expect(model.lastErrorCategory == .decoding)
+        #expect(!model.showsOfflineBanner)
+
+        // Timeout without saved fallback -> stale timestamp, NOT offline banner.
+        model.apply(.failure(URLError(.timedOut)))
+        #expect(model.lastErrorCategory == .timeout)
+        #expect(!model.showsOfflineBanner)
+
+        // Offline error -> shows offline banner.
+        model.apply(.failure(URLError(.notConnectedToInternet)))
+        #expect(model.lastErrorCategory == .offline)
+        #expect(model.showsOfflineBanner)
+
+        // Recovery clears offline banner and error category.
+        model.apply(.success(arrivals))
+        #expect(model.lastErrorCategory == nil)
+        #expect(!model.showsOfflineBanner)
+    }
+
+    @Test func `BookmarkArrivalsLoader fallback keeps present-minute departures matching temporalState`() throws {
+        let store = makeSavedArrivalsStore()
+        let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+        // -0.25m (-15s -> .past), +0.25m (+15s -> .present), +5m (-> .future)
+        let body = try makeArrivalsBody(departingInMinutes: [-0.25, 0.25, 5], baseDate: baseDate)
+        store.save(body, kind: .arrivals, stopID: stopID, regionID: Fixtures.pugetSoundRegion.regionIdentifier, savedAt: baseDate)
+
+        let service = RESTAPIService.standalone(
+            region: Fixtures.pugetSoundRegion,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            uuid: "temporal-test"
+        )
+        let loader = BookmarkArrivalsLoader(savedArrivals: store, now: { baseDate })
+        let fallback = try #require(loader.savedArrivalsFallback(
+            stopID: stopID,
+            error: URLError(.notConnectedToInternet),
+            using: service
+        ))
+
+        #expect(fallback.arrivals.map(\.tripID) == ["live_trip_1", "live_trip_2"])
+        #expect(fallback.arrivals.allSatisfy { $0.temporalState(at: baseDate) != .past })
     }
 }
 

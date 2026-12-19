@@ -9,7 +9,7 @@
 
 import Foundation
 import Testing
-import OBAKitCore
+@testable import OBAKitCore
 @testable import OBAKit
 
 /// The wiring of the map panel's trip sheet, driven through the representable's

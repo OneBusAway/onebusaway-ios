@@ -119,12 +119,10 @@ public class SearchManager: NSObject {
         searchGeneration &+= 1
         let generation = searchGeneration
 
-        if request.searchType == .vehicleID {
-            ProgressHUD.show()
-        }
+        let loadingToken = request.searchType == .vehicleID ? LoadingOverlayPresenter.show() : nil
         defer {
-            if request.searchType == .vehicleID {
-                ProgressHUD.dismiss()
+            if let loadingToken {
+                LoadingOverlayPresenter.dismiss(token: loadingToken)
             }
         }
 

@@ -146,8 +146,8 @@ public class Application: CoreApplication, PushServiceDelegate {
     @MainActor
     private func openTrip(_ deepLink: ArrivalDepartureDeepLink, apiService: RESTAPIService) {
         Task(priority: .userInitiated) { @MainActor in
-            ProgressHUD.show()
-            defer { ProgressHUD.dismiss() }
+            let loadingToken = LoadingOverlayPresenter.show()
+            defer { LoadingOverlayPresenter.dismiss(token: loadingToken) }
 
             do {
                 guard let trip = try await self.loadTrip(deepLink, apiService: apiService) else { return }

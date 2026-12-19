@@ -10,20 +10,22 @@
 import SwiftUI
 import OBAKitCore
 
-/// The watch app's root: a TabView with Bookmarks and Nearby tabs.
+/// The watch app's root: a TabView with Bookmarks, Nearby, and Search tabs.
 /// Owns the models and the scene-phase driver so the shell stays a `@main`.
 public struct WatchRootView: View {
     @Environment(WatchAppHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
     @State private var bookmarksModel: WatchBookmarksModel?
     @State private var nearby: NearbyRoutesModel?
+    @State private var searchService: WatchSearchService?
     @State private var tab = Tab.bookmarks
     @State private var bookmarksPath = NavigationPath()
     @State private var nearbyPath = NavigationPath()
+    @State private var searchPath = NavigationPath()
     @State private var isRegionPickerPresented = false
 
     enum Tab: Hashable {
-        case bookmarks, nearby
+        case bookmarks, nearby, search
     }
 
     public init() {}
@@ -42,6 +44,9 @@ public struct WatchRootView: View {
                 }
                 .navigationDestination(for: Stop.self) { stop in
                     StopArrivalsScreen(stop: stop)
+                }
+                .navigationDestination(for: ArrivalDeparture.self) { departure in
+                    WatchTripScreen(departure: departure)
                 }
             }
             .tabItem {
@@ -67,11 +72,41 @@ public struct WatchRootView: View {
                 .navigationDestination(for: Stop.self) { stop in
                     StopArrivalsScreen(stop: stop)
                 }
+                .navigationDestination(for: ArrivalDeparture.self) { departure in
+                    WatchTripScreen(departure: departure)
+                }
             }
             .tabItem {
                 Label(OBALoc("nearby.tab", value: "Nearby", comment: "Nearby tab title"), systemImage: "location.fill")
             }
             .tag(Tab.nearby)
+
+            NavigationStack(path: $searchPath) {
+                Group {
+                    if let searchService {
+                        WatchSearchView(service: searchService) {
+                            isRegionPickerPresented = true
+                        }
+                    } else {
+                        ProgressView()
+                    }
+                }
+                .navigationDestination(for: Route.self) { route in
+                    if let searchService {
+                        WatchRouteStopsView(route: route, service: searchService)
+                    }
+                }
+                .navigationDestination(for: Stop.self) { stop in
+                    StopArrivalsScreen(stop: stop)
+                }
+                .navigationDestination(for: ArrivalDeparture.self) { departure in
+                    WatchTripScreen(departure: departure)
+                }
+            }
+            .tabItem {
+                Label(OBALoc("search.tab", value: "Search", comment: "Search tab title"), systemImage: "magnifyingglass")
+            }
+            .tag(Tab.search)
         }
         #if DEBUG
         .modifier(ScreenshotHooks(tab: $tab, bookmarksPath: $bookmarksPath, nearbyPath: $nearbyPath, nearby: nearby))
@@ -88,6 +123,14 @@ public struct WatchRootView: View {
             if nearby == nil {
                 let nbModel = NearbyRoutesModel(host: host)
                 nearby = nbModel
+            }
+
+            if searchService == nil {
+                searchService = WatchSearchService(
+                    apiServiceProvider: { [weak host] in host?.apiService },
+                    regionProvider: { [weak host] in host?.currentRegion },
+                    userDefaults: host.userDefaults
+                )
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -106,6 +149,7 @@ public struct WatchRootView: View {
         .onChange(of: host.currentRegion) { _, _ in
             bookmarksModel?.refresh()
             nearby?.clearForRegionChange()
+            searchService?.regionDidChange()
             if tab == .nearby {
                 nearby?.refresh()
             }

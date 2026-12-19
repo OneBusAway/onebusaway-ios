@@ -40,7 +40,9 @@ struct RouteDirectionView: View {
             if let nearest = model.stops.first {
                 Section {
                     ForEach(nearest.departures.prefix(departureLimit)) { departure in
-                        DepartureRow(departure: departure, route: model.direction.route, headsign: model.direction.headsign, formatters: host.formatters)
+                        NavigationLink(value: departure) {
+                            DepartureRow(departure: departure, route: model.direction.route, headsign: model.direction.headsign, formatters: host.formatters)
+                        }
                     }
                 } header: {
                     stopHeader(nearest)

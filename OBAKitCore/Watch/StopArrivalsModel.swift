@@ -74,14 +74,24 @@ public final class StopArrivalsModel {
     public typealias APIServiceProvider = @MainActor () -> RESTAPIService?
     public typealias PowerStateProvider = @Sendable () -> Bool
 
+    public static let maxScheduledDepartures = 5
+
     public let stop: Stop
     public private(set) var phase: Phase
     public private(set) var scheduledDepartures: [ScheduledDeparture] = []
     public private(set) var offlineSavedAt: Date?
+    public private(set) var lastErrorCategory: ErrorClassifier.Category?
     public private(set) var lastRefreshOutcome: WatchRefreshOutcome?
 
     public var isShowingOfflineFallback: Bool {
         offlineSavedAt != nil
+    }
+
+    /// True when the list should display the offline "Connection unavailable"
+    /// banner: either showing saved offline fallback data, or a refresh failed
+    /// specifically due to `.offline` connectivity rather than server/decoding errors.
+    public var showsOfflineBanner: Bool {
+        isShowingOfflineFallback || lastErrorCategory == .offline
     }
 
     @ObservationIgnored private var refreshSequence: UInt64 = 0
@@ -169,6 +179,7 @@ public final class StopArrivalsModel {
     public func startPolling() {
         guard pollTask == nil else { return }
         guard let apiService = apiServiceProvider() else {
+            lastErrorCategory = nil
             phase = .failed(Strings.noTransitRegion)
             recordRefreshOutcome(succeeded: false)
             return
@@ -223,6 +234,7 @@ public final class StopArrivalsModel {
     }
 
     public func retry() {
+        lastErrorCategory = nil
         // Refresh in place when already polling instead of restarting the
         // poll: the refresh signal triggers an immediate fetch.
         if pollTask != nil {
@@ -292,49 +304,64 @@ public final class StopArrivalsModel {
         case .success(let arrivals):
             scheduledDepartures = []
             offlineSavedAt = nil
+            lastErrorCategory = nil
             phase = arrivals.isEmpty ? .empty(updatedAt: currentNow) : .loaded(arrivals, updatedAt: currentNow, stale: false)
             recordRefreshOutcome(succeeded: true)
         case .failure(let fallback as SavedArrivalsFallback):
+            let errorCategory = ErrorClassifier.category(for: fallback.underlyingError)
             if !fallback.arrivals.isEmpty || !fallback.scheduledDepartures.isEmpty {
-                scheduledDepartures = fallback.scheduledDepartures
+                scheduledDepartures = fallback.arrivals.isEmpty
+                    ? Array(fallback.scheduledDepartures.prefix(Self.maxScheduledDepartures))
+                    : []
                 offlineSavedAt = fallback.savedAt
+                lastErrorCategory = errorCategory
                 phase = .loaded(fallback.arrivals, updatedAt: fallback.savedAt, stale: true)
             } else if let maxCachedAge,
                       case .loaded(_, let updatedAt, _) = phase,
                       currentNow.timeIntervalSince(updatedAt) > maxCachedAge {
                 scheduledDepartures = []
                 offlineSavedAt = nil
+                lastErrorCategory = errorCategory
                 phase = .offline
             } else if case .loaded(let arrivals, let updatedAt, _) = phase {
+                scheduledDepartures = []
+                offlineSavedAt = nil
+                lastErrorCategory = errorCategory
                 phase = .loaded(arrivals, updatedAt: updatedAt, stale: true)
             } else {
                 scheduledDepartures = []
                 offlineSavedAt = nil
+                lastErrorCategory = errorCategory
                 phase = .offline
             }
             recordRefreshOutcome(succeeded: false)
         case .failure(let error):
+            let errorCategory = ErrorClassifier.category(for: error)
             switch phase {
             case .loaded(let arrivals, let updatedAt, _):
                 if let maxCachedAge,
-                   ErrorClassifier.category(for: error) == .offline,
+                   errorCategory == .offline,
                    currentNow.timeIntervalSince(updatedAt) > maxCachedAge {
                     scheduledDepartures = []
                     offlineSavedAt = nil
+                    lastErrorCategory = errorCategory
                     phase = .offline
                 } else {
+                    lastErrorCategory = errorCategory
                     phase = .loaded(arrivals, updatedAt: updatedAt, stale: true)
                 }
             case .empty:
-                if ErrorClassifier.category(for: error) == .offline {
+                if errorCategory == .offline {
                     scheduledDepartures = []
                     offlineSavedAt = nil
+                    lastErrorCategory = errorCategory
                     phase = .offline
                 }
             case .loading, .failed, .offline:
                 scheduledDepartures = []
                 offlineSavedAt = nil
-                if ErrorClassifier.category(for: error) == .offline {
+                lastErrorCategory = errorCategory
+                if errorCategory == .offline {
                     phase = .offline
                 } else {
                     phase = .failed(error.localizedDescription)
