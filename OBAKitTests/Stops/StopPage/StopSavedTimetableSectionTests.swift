@@ -147,7 +147,6 @@ final class StopSavedTimetableSectionTests: OBATestCase {
         let view = StopDeparturesSections(
             content: content,
             survey: nil,
-            stopID: "1_10020",
             serviceAlerts: [],
             onDemandServices: [],
             sortType: content.isGrouped ? .route : .time,
