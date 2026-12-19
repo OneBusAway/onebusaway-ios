@@ -175,6 +175,15 @@
 /* VoiceOver value of a folded run of stops whose stops are hidden */
 "trip.a11y_collapsed" = "مطوية";
 
+/* Trip screen: the button that opens the trip's map, and that screen's title */
+"trip.map" = "الخريطة";
+
+/* VoiceOver label of the trip's vehicle on the trip map */
+"trip.map.vehicle" = "المركبة";
+
+/* Trip map: the vehicle's position hasn't been updated for a while. %@ is a short time, e.g. 3:42 PM */
+"trip.map.last_reported_fmt" = "آخر موقع أبلغت عنه المركبة عند %@";
+
 /* Section header for the stops recently opened on Apple Watch, shown on the search screen before a query is entered */
 "search.recent_stops" = "المواقف الأخيرة";
 

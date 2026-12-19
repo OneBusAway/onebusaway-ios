@@ -67,6 +67,9 @@
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "此页面即将推出。";
 
+/* Shown when the rider opens a route from Shortcuts that belongs to a transit region other than the currently selected one. */
+"application.route_in_other_region" = "此线路位于与您当前使用的地区不同的地区，因此无法打开。";
+
 /* Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one. */
 "application.stop_in_other_region" = "此站点位于与您当前使用的地区不同的地区，因此无法打开。";
 
@@ -1071,6 +1074,9 @@
 /* A table header in the 'Report Problem' view controller. */
 "report_problem_controller.trip_problem.header" = "行程问题";
 
+/* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
+"route_entity.fallback_title_fmt" = "线路 %@";
+
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "无站点";
 
@@ -1182,23 +1188,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "线路";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "受此影响的公交公司";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "受此影响的公交线路";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "受此影响的公交车站";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "受此影响的公交车程";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "已生效";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "了解更多%@";
 
 /* 设置 > 辅助功能 > 缩小新车站和行程页面的间距 */
 "settings_controller.accessibility_section.compact_stop_trip" = "紧凑车站和行程页";

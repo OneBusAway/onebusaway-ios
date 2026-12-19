@@ -376,7 +376,7 @@ public final class StopCacheRepository: Sendable {
         return Array(byID.values)
     }
 
-    private func visibleRoutes(routeIDs: [RouteID], regionId: Int, in db: Database) throws -> [CachedRoute] {
+    func visibleRoutes(routeIDs: [RouteID], regionId: Int, in db: Database) throws -> [CachedRoute] {
         let publishedSyncID = try RegionStopSyncState.fetchOne(db, key: regionId)?.publishedSyncID
         var byID = Dictionary(uniqueKeysWithValues: try CachedRoute
             .filter(CachedRoute.Columns.regionId == regionId)
@@ -902,7 +902,7 @@ struct StagedCachedStop: Codable, FetchableRecord, PersistableRecord {
     }
 }
 
-private struct StagedCachedRoute: Codable, FetchableRecord, PersistableRecord {
+struct StagedCachedRoute: Codable, FetchableRecord, PersistableRecord {
     static let databaseTableName = "cachedRouteSync"
 
     let syncID: String

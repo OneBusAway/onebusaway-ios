@@ -67,6 +67,9 @@
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "Màn hình này sắp ra mắt.";
 
+/* Shown when the rider opens a route from Shortcuts that belongs to a transit region other than the currently selected one. */
+"application.route_in_other_region" = "Tuyến này thuộc một khu vực khác với khu vực bạn đang dùng nên không thể mở.";
+
 /* Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one. */
 "application.stop_in_other_region" = "Trạm dừng này thuộc một khu vực khác với khu vực bạn đang dùng nên không thể mở.";
 
@@ -1071,6 +1074,9 @@
 /* A table header in the 'Report Problem' view controller. */
 "report_problem_controller.trip_problem.header" = "Sự cố với chuyến đi";
 
+/* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
+"route_entity.fallback_title_fmt" = "Tuyến %@";
+
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "Không có điểm dừng";
 
@@ -1182,23 +1188,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "Tuyến";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "Đơn vị vận tải bị ảnh hưởng";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "Tuyến bị ảnh hưởng";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "Điểm dừng bị ảnh hưởng";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "Chuyến đi bị ảnh hưởng";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "Đang có hiệu lực";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "Tìm hiểu thêm: %@";
 
 /* Cài đặt > Trợ năng > Thu hẹp khoảng cách trên màn hình điểm dừng và chuyến mới */
 "settings_controller.accessibility_section.compact_stop_trip" = "Trang dừng và chuyến gọn";
