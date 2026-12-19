@@ -478,12 +478,6 @@
 /* Loading state text */
 "loading" = "جارٍ التحميل…";
 
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "يُرجى السماح للتطبيق بالوصول إلى موقعك لتسهيل العثور على مواقف النقل القريبة منك.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "مرحبًا!";
-
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "التفعيل من الإعدادات";
 

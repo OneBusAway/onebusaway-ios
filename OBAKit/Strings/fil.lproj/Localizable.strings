@@ -478,12 +478,6 @@
 /* Loading state text */
 "loading" = "Naglo-load…";
 
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "Pakipayagan ang app na ma-access ang iyong lokasyon para mas madaling mahanap ang mga hintuan ng transit.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "Maligayang Pagdating!";
-
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "I-on sa Mga Setting";
 

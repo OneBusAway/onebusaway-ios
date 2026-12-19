@@ -538,12 +538,6 @@
 /* Loading state text */
 "loading" = "Loading...";
 
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "Please allow the app to access your location to make it easier to find your transit stops.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "Welcome!";
-
 /* Button that opens iOS Settings so the user can enable location services for the app. */
 "locationservices_alert_gotosettings.button" = "Turn On in Settings";
 

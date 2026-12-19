@@ -478,12 +478,6 @@
 /* Loading state text */
 "loading" = "Chargement…";
 
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "Veuillez autoriser l'app à accéder à votre position pour faciliter la recherche de vos arrêts de transport.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "Bienvenue !";
-
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "Activer dans Réglages";
 

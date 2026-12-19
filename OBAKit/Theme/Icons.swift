@@ -234,11 +234,6 @@ nonisolated class Icons: NSObject {
 
     // MARK: - Miscellaneous
 
-    /// The arrow that points from a spotlight's caption down to the highlighted view.
-    class var spotlightArrowDown: UIImage {
-        imageNamed("arrowDownIcon")
-    }
-
     /// An image used to represent an error condition.
     public class var errorOutline: UIImage {
         systemImage(named: "exclamationmark.circle")

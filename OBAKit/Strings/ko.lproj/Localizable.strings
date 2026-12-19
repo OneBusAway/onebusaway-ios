@@ -478,12 +478,6 @@
 /* Loading state text */
 "loading" = "불러오는 중…";
 
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "대중교통 정류장을 더 쉽게 찾을 수 있도록 앱이 사용자의 위치에 접근하도록 허용해 주세요.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "환영합니다!";
-
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "설정에서 켜기";
 
