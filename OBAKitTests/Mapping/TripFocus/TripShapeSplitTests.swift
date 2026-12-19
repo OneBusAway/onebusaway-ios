@@ -10,7 +10,7 @@
 import Testing
 import CoreLocation
 import MapKit
-@testable import OBAKit
+@testable import OBAKitCore
 
 @Suite(.serialized)
 struct TripShapeSplitTests {
