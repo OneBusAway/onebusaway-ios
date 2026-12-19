@@ -1182,23 +1182,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "Tuyến";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "Đơn vị vận tải bị ảnh hưởng";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "Tuyến bị ảnh hưởng";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "Điểm dừng bị ảnh hưởng";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "Chuyến đi bị ảnh hưởng";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "Đang có hiệu lực";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "Tìm hiểu thêm: %@";
 
 /* Cài đặt > Trợ năng > Thu hẹp khoảng cách trên màn hình điểm dừng và chuyến mới */
 "settings_controller.accessibility_section.compact_stop_trip" = "Trang dừng và chuyến gọn";

@@ -1182,23 +1182,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "Маршруты";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "Затронутые агентства";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "Затронутые маршруты";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "Затронутые остановки";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "Затронутые рейсы";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "Действует";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "Подробнее: %@";
 
 /* Настройки > Универсальный доступ > Более плотная вёрстка новых экранов остановки и рейса */
 "settings_controller.accessibility_section.compact_stop_trip" = "Компактные страницы остановки и рейса";
