@@ -117,6 +117,28 @@ class LocalizationValidatorsCLITests(unittest.TestCase):
             )
             self.assertIn("[PASS]", res.stdout)
 
+    def _run_app_validator(self, repo_root: Path, *extra_args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, str(REPO_ROOT / "scripts" / "validate_app_localizations"), "--repo-root", str(repo_root), *extra_args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+
+    def _copy_localization_tree(self, dst: Path):
+        for rel in (
+            "OBAKit/Strings",
+            "OBAKitCore/Strings",
+            "OBAWidget/Strings",
+            "Apps/Shared/CommonClient",
+            "Apps/OneBusAway",
+        ):
+            src_dir = REPO_ROOT / rel
+            dst_dir = dst / rel
+            dst_dir.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(src_dir, dst_dir, dirs_exist_ok=True)
+
     def test_unused_keys_flag_passes_on_repository_tree(self):
         script_path = REPO_ROOT / "scripts" / "validate_app_localizations"
         res = subprocess.run(
@@ -132,22 +154,30 @@ class LocalizationValidatorsCLITests(unittest.TestCase):
     def test_unused_keys_flag_catches_orphaned_and_commented_keys(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
-            for rel in ("OBAKit/Strings", "OBAKitCore/Strings", "Apps/OneBusAway"):
-                dst = root / rel
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copytree(REPO_ROOT / rel, dst, dirs_exist_ok=True)
+            self._copy_localization_tree(root)
 
             # Minimal Swift sources referencing live keys plus one commented-out orphaned key
             swift_dir = root / "OBAKit" / "Sources"
             swift_dir.mkdir(parents=True, exist_ok=True)
             en_oba = parse_strings_file(root / "OBAKit" / "Strings" / "en.lproj" / "Localizable.strings")
             en_core = parse_strings_file(root / "OBAKitCore" / "Strings" / "en.lproj" / "Localizable.strings")
+            en_widget_intents = parse_strings_file(root / "OBAWidget" / "Strings" / "en.lproj" / "AppIntents.strings")
+            en_app_intents = parse_strings_file(root / "Apps" / "Shared" / "CommonClient" / "en.lproj" / "AppIntents.strings")
+            en_app_shortcuts = parse_strings_file(root / "Apps" / "Shared" / "CommonClient" / "en.lproj" / "AppShortcuts.strings")
             with open(root / "OBAKit" / "Strings" / "en.lproj" / "Localizable.stringsdict", "rb") as f:
                 dict_oba = plistlib.load(f)
             with open(root / "OBAKitCore" / "Strings" / "en.lproj" / "Localizable.stringsdict", "rb") as f:
                 dict_core = plistlib.load(f)
 
-            live_literals = sorted(set(en_oba) | set(en_core) | set(dict_oba) | set(dict_core))
+            live_literals = sorted(
+                set(en_oba)
+                | set(en_core)
+                | set(en_widget_intents)
+                | set(en_app_intents)
+                | set(en_app_shortcuts)
+                | set(dict_oba)
+                | set(dict_core)
+            )
             refs = "\n".join(f'let _ = "{k}"' for k in live_literals)
             (swift_dir / "LiveRefs.swift").write_text(
                 refs + '\n// OBALoc("orphaned.commented_key", value: "Dead", comment: "")\n',
@@ -160,23 +190,10 @@ class LocalizationValidatorsCLITests(unittest.TestCase):
                 with open(table, "a", encoding="utf-8") as f:
                     f.write(f'\n"orphaned.commented_key" = "{val}";\n')
 
-            script_path = REPO_ROOT / "scripts" / "validate_app_localizations"
-            without_flag = subprocess.run(
-                [sys.executable, str(script_path), "--repo-root", str(root)],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-            )
+            without_flag = self._run_app_validator(root)
             self.assertEqual(without_flag.returncode, 0, without_flag.stdout)
 
-            with_flag = subprocess.run(
-                [sys.executable, str(script_path), "--repo-root", str(root), "--unused-keys"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-            )
+            with_flag = self._run_app_validator(root, "--unused-keys")
             self.assertEqual(with_flag.returncode, 1)
             self.assertIn("orphaned.commented_key", with_flag.stdout)
 
@@ -218,6 +235,57 @@ class LocalizationValidatorsCLITests(unittest.TestCase):
             corpus = validator.collect_production_source_corpus(root)
             self.assertIn('"Track ${bookmark} with ${applicationName}"', corpus)
             self.assertIn('"When is the next bus at ${stop} in ${applicationName}"', corpus)
+
+    def test_catches_missing_app_intents_key(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._copy_localization_tree(root)
+            target = root / "OBAWidget" / "Strings" / "fr.lproj" / "AppIntents.strings"
+            text = target.read_text(encoding="utf-8")
+            filtered = "\n".join(line for line in text.splitlines() if "refresh_widget_intent.title" not in line) + "\n"
+            target.write_text(filtered, encoding="utf-8")
+
+            res = self._run_app_validator(root)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("OBAWidget/Strings/fr.lproj/AppIntents.strings", res.stdout)
+            self.assertIn("refresh_widget_intent.title", res.stdout)
+
+    def test_catches_missing_application_name_token_in_app_shortcuts(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._copy_localization_tree(root)
+            target = root / "Apps" / "Shared" / "CommonClient" / "fr.lproj" / "AppShortcuts.strings"
+            lines = target.read_text(encoding="utf-8").splitlines()
+            mutated = []
+            replaced = False
+            for line in lines:
+                if not replaced and "=" in line and "${applicationName}" in line:
+                    lhs, rhs = line.split("=", 1)
+                    mutated.append(lhs + "=" + rhs.replace("${applicationName}", "OneBusAway", 1))
+                    replaced = True
+                else:
+                    mutated.append(line)
+            self.assertTrue(replaced)
+            target.write_text("\n".join(mutated) + "\n", encoding="utf-8")
+
+            res = self._run_app_validator(root)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("Apps/Shared/CommonClient/fr.lproj/AppShortcuts.strings", res.stdout)
+            self.assertIn("${applicationName}", res.stdout)
+
+    def test_catches_missing_app_shortcuts_key(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._copy_localization_tree(root)
+            target = root / "Apps" / "Shared" / "CommonClient" / "es.lproj" / "AppShortcuts.strings"
+            text = target.read_text(encoding="utf-8")
+            filtered = "\n".join(line for line in text.splitlines() if "Start ${applicationName} Live Activity" not in line) + "\n"
+            target.write_text(filtered, encoding="utf-8")
+
+            res = self._run_app_validator(root)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("Apps/Shared/CommonClient/es.lproj/AppShortcuts.strings", res.stdout)
+            self.assertIn("Start ${applicationName} Live Activity", res.stdout)
 
 
 if __name__ == "__main__":

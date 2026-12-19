@@ -55,9 +55,19 @@ public struct TrackBookmarkIntent: AppIntent {
         guard let suite = Bundle.main.appGroup,
               let defaults = UserDefaults(suiteName: suite) else {
             Logger.error("Track Bookmark Shortcut: app group UserDefaults unavailable; cannot queue a Live Activity.")
-            return .result()
+            throw TrackTripControlError.noTripBookmarks
         }
-        LiveActivityShortcutRequest.store(bookmark.id, userDefaults: defaults)
+
+        let store = UserDefaultsStore(userDefaults: defaults)
+        let currentRegionID = defaults.object(forKey: BookmarkIntentMapping.regionIdentifierUserDefaultsKey) as? Int
+        guard let matched = store.findBookmark(id: bookmark.id),
+              matched.isTripBookmark,
+              matched.regionIdentifier == currentRegionID else {
+            Logger.warn("Track Bookmark Shortcut: bookmark \(bookmark.id) is unavailable or not a trip bookmark in region \(String(describing: currentRegionID)).")
+            throw TrackTripControlError.noTripBookmarks
+        }
+
+        LiveActivityShortcutRequest.store(matched.id, userDefaults: defaults)
         return .result()
     }
 }

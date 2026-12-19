@@ -27,6 +27,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     public let regionsService: RegionsService
     public let formatters: Formatters
     public let bookmarkStore: WatchBookmarkStore
+    public let userDefaults: UserDefaults
 
     /// Follows `regionsService.currentRegion`; nil until a region is known.
     public var apiService: RESTAPIService? { apiServiceProvider.apiService }
@@ -78,6 +79,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         sessionBridge: WatchSessionBridge = .shared
     ) {
         self.locationService = locationService
+        self.userDefaults = userDefaults
         self.formatters = Formatters(locale: .current, calendar: .current, themeColors: .shared)
 
         // The watch has its own client identity, shared with its widget through

@@ -292,12 +292,17 @@ run_localization_checks() {
   done
 
   if ! scripts/validate_app_localizations --unused-keys; then
-    log_error "App localization validation failed. Resolve missing keys, extra keys, or format specifier mismatches."
+    log_error "App localization validation failed. Resolve missing keys, extra keys, orphaned keys, or format specifier mismatches."
     exit 1
   fi
 
   if ! scripts/validate_watch_localizations; then
     log_error "Watch localization validation failed. Resolve missing keys, extra keys, or format specifier mismatches."
+    exit 1
+  fi
+
+  if [ -f "scripts/test_validate_localizations.py" ] && ! python3 -m unittest scripts/test_validate_localizations.py; then
+    log_error "Localization validator unit tests failed."
     exit 1
   fi
 
