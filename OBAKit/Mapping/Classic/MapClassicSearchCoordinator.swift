@@ -169,6 +169,9 @@ final class MapClassicSearchCoordinator: NSObject, UIContextMenuInteractionDeleg
 
         let previewController = { [weak self] () -> UIViewController in
             guard let self else { return UIViewController() }
+            // Built for the sheet, because that's where committing the peek lands it unless
+            // VoiceOver is on. The toolbar stays suppressed until `exitPreviewMode()`, so the
+            // glance itself is bare.
             let stopController = self.application.viewRouter.makeStopController(stop: stop, showToolbarOnBottom: true)
             (stopController as? Previewable)?.enterPreviewMode()
             return stopController
@@ -186,8 +189,16 @@ final class MapClassicSearchCoordinator: NSObject, UIContextMenuInteractionDeleg
 
         animator.addCompletion { [weak self] in
             guard let self, let host = self.host else { return }
+            // The preview controller was built by `makeStopController`, so it lands in the same
+            // sheet a tap would produce — peek-and-pop and tap shouldn't disagree about what
+            // opening a stop looks like. With VoiceOver on, a tap pushes the stop page
+            // instead, and the preview was built for the sheet, so `show(stop:)` builds the
+            // pushed one.
             let annotation = (interaction.view as? MKAnnotationView)?.annotation
             if UIAccessibility.isVoiceOverRunning, let stop = annotation as? Stop {
+                // The preview is discarded, so it stays in preview mode: leaving it
+                // would donate `OpenStopIntent` once its stop loads, on top of the
+                // pushed page's own donation.
                 host.show(stop: stop, deselecting: annotation)
                 return
             }

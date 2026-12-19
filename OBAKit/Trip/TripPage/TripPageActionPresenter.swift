@@ -336,6 +336,10 @@ final class TripPageActionPresenter: NSObject,
             context: context,
             defaultShareLocation: application.userDefaults.bool(forKey: shareLocationKey),
             submit: { [weak self] waitDurationMinutes, comment, shareLocation in
+                // `submit` is `async throws`, and `GhostBusReportView.performSubmit` reads a
+                // plain return as success and calls `onSubmitted`. A guard failure has to
+                // throw, not return, or the rider is told their report went out when it
+                // never did (here, or in `submitGhostBusReport`'s own guard).
                 guard let self else { throw GhostBusReportSubmissionError.serviceUnavailable }
                 try await submitGhostBusReport(
                     draft: draft,
@@ -363,6 +367,9 @@ final class TripPageActionPresenter: NSObject,
         shareLocation: Bool,
         shareLocationKey: String
     ) async throws {
+        // `obacoService` becomes nil if the rider switches to a region without a
+        // sidecar while this sheet is open. Throw rather than return; see the
+        // `submit` closure in `makeGhostBusReportView`.
         guard let obacoService = application.obacoService else {
             throw GhostBusReportSubmissionError.serviceUnavailable
         }
@@ -436,6 +443,12 @@ final class TripPageActionPresenter: NSObject,
         let contentState = BookmarkActions.contentState(from: [departure])
         #endif
 
+        // The same trip can be started from here, the stop page, and the
+        // bookmarks list. Without this guard one stop ends up with two Lock
+        // Screen cards and two OBACloud push registrations. Re-Track still has to
+        // promote, as the other two paths do: after tracking A then B the Island
+        // is on B with A demoted to `demotedScore`, so tapping Track on A again
+        // must bump A back rather than only re-rendering this screen.
         do {
             if let startProminentLiveActivity {
                 try startProminentLiveActivity(staticData, contentState)
@@ -491,11 +504,19 @@ final class TripPageActionPresenter: NSObject,
     }
 
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, alarmCreated alarm: Alarm) {
+        // `AlarmBuilder` doesn't persist what it creates. Without this the page
+        // can't find the alarm it just set, so the button kept saying "Add alarm".
         application.userDataStore.add(alarm: alarm)
         existingAlarm = alarm
         onStateChanged?()
 
         if alarmBuilder.trackOnLockScreen {
+            // Wait until the alarm bulletin finishes dismissing before starting the
+            // Live Activity, because a failed request presents an error alert on
+            // the presenting controller that UIKit drops if the bulletin is still
+            // presented. The activity starts after the bulletin goes away, not
+            // immediately; `self` is weak, so if it's released in that window no
+            // activity starts.
             let departure = alarmBuilderDeparture ?? currentDeparture?()
             Task { @MainActor [weak self] in
                 await alarmBuilder.waitForBulletinDismissal()
@@ -509,6 +530,9 @@ final class TripPageActionPresenter: NSObject,
 
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, error: Error) {
         LoadingOverlayPresenter.dismiss()
+        // Wait until the alarm bulletin finishes dismissing (`defer` runs after
+        // calling this delegate) so presenting the error alert on the host does
+        // not collide with the bulletin's modal dismissal.
         Task { @MainActor [weak self] in
             await alarmBuilder.waitForBulletinDismissal()
             guard let self, let host = presentationHost(for: "alarm error") else { return }

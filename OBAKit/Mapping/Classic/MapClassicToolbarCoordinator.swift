@@ -59,12 +59,29 @@ final class MapClassicToolbarCoordinator {
         config.contentInsets.leading = 0
         config.contentInsets.trailing = 0
         let button = UIButton(configuration: config)
+        // The title can't grow past what fits in 42pt, so it stops at the largest
+        // non-accessibility size; beyond that the large content viewer (set up
+        // with the toolbar) shows it full size. The font has to be built against
+        // the button's own traits — `preferredFont(forTextStyle:)` alone reads the
+        // app-wide size and ignores this cap.
         button.maximumContentSizeCategory = .extraExtraExtraLarge
         button.configuration?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { [weak button] incoming in
             var outgoing = incoming
             outgoing.font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: button?.traitCollection).bold
             return outgoing
         }
+        // No `adjustsFontSizeToFitWidth` here, deliberately. Autoshrink only acts
+        // on a label pinned to one line, and a `UIButton.Configuration` title is
+        // not — so setting it shrinks nothing while reading as though the width
+        // problem were handled. `7f2c1b8b` added it in 2019, #1318's Configuration
+        // switch dropped it, and #1357 restored it; it has been inert since.
+        //
+        // It was never what fixed #1344 either: `18°` wrapped because `.plain()`
+        // insets ate the 42pt, which the block above corrects.
+        //
+        // Making it real needs `titleLabel?.numberOfLines = 1` alongside it, which
+        // trades wrapping for truncation when the scale floor still doesn't fit.
+        // That is a visible change to a 42pt toolbar button and wants a device.
         button.addAction(UIAction { [weak self] _ in
             self?.showWeather()
         }, for: .touchUpInside)
@@ -154,7 +171,8 @@ final class MapClassicToolbarCoordinator {
 
     var loadingIndicatorTimer: Timer?
 
-    /// Map data loads that have started and not finished.
+    /// Map data loads that have started and not finished. Loads overlap, so the
+    /// spinner stays up until the last one finishes, not the first (#2353).
     private(set) var dataLoadsInFlight = 0
 
     // MARK: - Init / Deinit
@@ -238,11 +256,15 @@ final class MapClassicToolbarCoordinator {
 
     func dataLoadingStarted() {
         dataLoadsInFlight += 1
+        // A load that overlaps another rides on the timer the first one started.
         guard dataLoadsInFlight == 1 else { return }
 
+        // Never orphan a scheduled timer: one left running could show the
+        // spinner after every load has finished.
         loadingIndicatorTimer?.invalidate()
         loadingIndicatorTimer = nil
 
+        // If loading takes more than a second, show the activity indicator.
         loadingIndicatorTimer = Timer.scheduledMainActorTimer(withTimeInterval: 1, repeats: false) { [weak self] in
             guard let self, self.dataLoadsInFlight > 0 else { return }
             UIView.transition(with: self.toolbar.stackView, duration: 0.25, options: .allowAnimatedContent, animations: {
@@ -253,6 +275,8 @@ final class MapClassicToolbarCoordinator {
     }
 
     func dataLoadingFinished() {
+        // Never below zero: a load that started before this coordinator was
+        // listening finishes without a start.
         dataLoadsInFlight = max(dataLoadsInFlight - 1, 0)
         guard dataLoadsInFlight == 0 else { return }
 
