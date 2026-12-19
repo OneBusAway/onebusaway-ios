@@ -35,6 +35,7 @@ EXPECTED = {
         "RefreshWidgetIntent",
         "NextBookmarkPageIntent",
         "PreviousBookmarkPageIntent",
+        "SelectStopBoardBookmarkIntent",
         "SelectBookmarkControlIntent",
         "OpenBookmarkControlIntent",
         "TrackTripControlIntent",

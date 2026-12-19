@@ -17,8 +17,11 @@ public enum WidgetKinds {
     /// Registered `kind` of the Home Screen bookmarks widget (`OBAWidget`).
     public static let bookmarksWidget = "OBAWidget"
 
-    /// Every Home Screen widget timeline kind registered by the widget extension.
-    public static let timelineKinds = [bookmarksWidget]
+    /// Registered `kind` of the configurable Lock Screen Stop Board widget (`OBAStopBoardWidget`).
+    public static let stopBoardWidget = "OBAStopBoardWidget"
+
+    /// Every Home Screen and Lock Screen widget timeline kind registered by the widget extension.
+    public static let timelineKinds = [bookmarksWidget, stopBoardWidget]
 
     /// Registered `kind` of the Control Center / Lock Screen / Action button
     /// Bookmark control (`BookmarkControl`).
