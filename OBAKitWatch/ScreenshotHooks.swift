@@ -382,7 +382,11 @@ struct ScreenshotHooks: ViewModifier {
             let stop = try await apiService.getStop(id: stopID).entry
             guard !Task.isCancelled else { return }
             self.stopID = nil
-            bookmarksPath.append(stop)
+            if tab == .search {
+                searchPath.append(stop)
+            } else {
+                bookmarksPath.append(stop)
+            }
         } catch {
             // Cancelled: the restarted task opens it instead.
             guard !Task.isCancelled else { return }
