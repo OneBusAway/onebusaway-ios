@@ -59,6 +59,7 @@ final class VehicleEstimationDriver {
     private let reduceMotion: () -> Bool
     private let clock: any Clock<Duration>
     private let now: () -> Date
+    private let monotonicNow: () -> TimeInterval
     private let tunables: VehicleEstimationTunables
 
     private struct Vehicle {
@@ -86,6 +87,7 @@ final class VehicleEstimationDriver {
         reduceMotion: @escaping () -> Bool = { UIAccessibility.isReduceMotionEnabled },
         clock: any Clock<Duration> = ContinuousClock(),
         now: @escaping () -> Date = Date.init,
+        monotonicNow: @escaping () -> TimeInterval = { ServerClockSample.currentMonotonicTimestamp },
         tunables: VehicleEstimationTunables = .default,
         notificationCenter: NotificationCenter = .default
     ) {
@@ -93,6 +95,7 @@ final class VehicleEstimationDriver {
         self.reduceMotion = reduceMotion
         self.clock = clock
         self.now = now
+        self.monotonicNow = monotonicNow
         self.tunables = tunables
         self.notificationCenter = notificationCenter
 
@@ -135,8 +138,11 @@ final class VehicleEstimationDriver {
             return
         }
 
-        serverClocks.forEach { skew.record($0) }
-        let serverNow = skew.serverNow(deviceNow: now())
+        let deviceNow = now()
+        let monotonicNow = monotonicNow()
+        let orderedClocks = Self.orderedServerClocks(serverClocks, deviceNow: deviceNow, monotonicNow: monotonicNow)
+        orderedClocks.forEach { skew.record($0) }
+        let serverNow = skew.advancingServerNow(deviceNow: deviceNow, monotonicNow: monotonicNow)
 
         var next: [String: Vehicle] = [:]
         for input in inputs {
@@ -221,7 +227,7 @@ final class VehicleEstimationDriver {
             return
         }
 
-        let serverNow = skew.serverNow(deviceNow: deviceNow)
+        let serverNow = skew.advancingServerNow(deviceNow: deviceNow, monotonicNow: monotonicNow())
         var next: [String: VehicleEstimate] = [:]
         for key in vehicles.keys {
             next[key] = vehicles[key]?.track.estimate(at: serverNow)
@@ -252,6 +258,20 @@ final class VehicleEstimationDriver {
             return
         }
         withAnimation(.linear(duration: glideDuration(for: estimate)), move)
+    }
+
+    /// Orders a poll's clock samples by monotonic receipt time. Samples without a
+    /// monotonic timestamp are placed using an equivalent monotonic estimate from
+    /// their wall-clock receipt time, so both kinds share one time base.
+    static func orderedServerClocks(
+        _ samples: [ServerClockSample],
+        deviceNow: Date,
+        monotonicNow: TimeInterval
+    ) -> [ServerClockSample] {
+        func sortKey(_ sample: ServerClockSample) -> TimeInterval {
+            sample.monotonicTimestamp ?? monotonicNow - deviceNow.timeIntervalSince(sample.receivedAt)
+        }
+        return samples.sorted { sortKey($0) < sortKey($1) }
     }
 
     /// Two vehicle IDs refer to different vehicles only when both are non-blank

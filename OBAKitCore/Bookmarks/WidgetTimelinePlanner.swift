@@ -23,10 +23,12 @@ public struct WidgetTimelinePlanner: Sendable {
         /// When each timeline entry takes effect. Always starts with `now`.
         /// An entry dated `d` shows only departures strictly after `d` — see
         /// `departures(_:visibleAt:)`.
-        /// Entries are emitted at each departure boundary and where lead time
-        /// to the next departure crosses 15 and 5 minutes, all kept at least
-        /// `minimumEntrySpacing` apart (deferred when closer) and capped at
-        /// `maximumEntries` before `reloadDate`.
+        /// Departure boundaries are placed first (deferred to
+        /// `minimumEntrySpacing` when closer, so a departed bus clears promptly);
+        /// relevance threshold entries (15 and 5 minutes before a departure) are
+        /// then added only where they fit at least `minimumEntrySpacing` from
+        /// neighboring entries without delaying any departure boundary, all
+        /// capped at `maximumEntries` before `reloadDate`.
         public let entryDates: [Date]
 
         /// When to ask WidgetKit for a reload (`.after(reloadDate)`).
@@ -84,31 +86,54 @@ public struct WidgetTimelinePlanner: Sendable {
         let interval = upcoming.isEmpty ? Self.reloadIntervalWithoutDepartures : Self.reloadIntervalWithDepartures
         let reloadDate = now.addingTimeInterval(interval)
 
-        var boundaries = Set(upcoming)
+        // 1. Place departure boundaries first so relevance thresholds never delay
+        // removing a departed bus.
+        var entryDates = [now]
+        for departure in upcoming {
+            guard entryDates.count < maximumEntries, let last = entryDates.last else { break }
+
+            // An entry at or after this boundary already passes it.
+            guard departure > last else { continue }
+
+            // Too soon after the last entry: defer to the spacing rather than
+            // drop the boundary, so a bus that has left lingers for at most
+            // `minimumEntrySpacing` — not until some later departure happens
+            // to clear the threshold.
+            let entry = max(departure, last.addingTimeInterval(minimumEntrySpacing))
+            guard entry < reloadDate else { break }
+            entryDates.append(entry)
+        }
+
+        // 2. Insert relevance threshold entries only where they fit at least
+        // `minimumEntrySpacing` from neighboring entries without shifting any departure.
+        var thresholds = Set<Date>()
         for (index, departure) in upcoming.enumerated() {
             let previousDeparture = index > 0 ? upcoming[index - 1] : nil
             for leadTime in Self.relevanceEntryLeadTimes {
                 let threshold = departure.addingTimeInterval(-leadTime)
                 guard threshold > now, threshold < reloadDate else { continue }
                 if let previousDeparture, previousDeparture > threshold { continue }
-                boundaries.insert(threshold)
+                thresholds.insert(threshold)
             }
         }
 
-        var entryDates = [now]
-        for boundary in boundaries.sorted() {
-            guard entryDates.count < maximumEntries, let last = entryDates.last else { break }
+        for threshold in thresholds.sorted() {
+            guard entryDates.count < maximumEntries else { break }
+            if entryDates.contains(threshold) { continue }
 
-            // An entry at or after this boundary already passes it.
-            guard boundary > last else { continue }
+            guard let insertionIndex = entryDates.firstIndex(where: { $0 > threshold }) else {
+                guard let last = entryDates.last else { continue }
+                let entry = max(threshold, last.addingTimeInterval(minimumEntrySpacing))
+                guard entry < reloadDate else { continue }
+                entryDates.append(entry)
+                continue
+            }
 
-            // Too soon after the last entry: defer to the spacing rather than
-            // drop the boundary, so a bus that has left lingers for at most
-            // `minimumEntrySpacing` — not until some later departure happens
-            // to clear the threshold.
-            let entry = max(boundary, last.addingTimeInterval(minimumEntrySpacing))
-            guard entry < reloadDate else { break }
-            entryDates.append(entry)
+            let left = entryDates[insertionIndex - 1]
+            let right = entryDates[insertionIndex]
+            let entry = max(threshold, left.addingTimeInterval(minimumEntrySpacing))
+            guard entry < reloadDate, right.timeIntervalSince(entry) >= minimumEntrySpacing else { continue }
+            entryDates.insert(entry, at: insertionIndex)
         }
 
         return Plan(entryDates: entryDates, reloadDate: reloadDate)

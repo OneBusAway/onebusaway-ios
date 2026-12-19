@@ -28,8 +28,12 @@ public enum WidgetKinds {
     /// control (`NextBusControlWidget`).
     public static let primaryBookmarkControl = "OBAPrimaryBookmarkControl"
 
+    /// Registered `kind` of the Control Center / Lock Screen toggle control for Live Activity
+    /// trip tracking (`TrackTripControlToggle`).
+    public static let trackTripControl = "OBATrackTripControl"
+
     /// Every Control Center / Lock Screen control kind registered by the widget extension.
-    public static let controlKinds = [bookmarkControl, primaryBookmarkControl]
+    public static let controlKinds = [bookmarkControl, primaryBookmarkControl, trackTripControl]
 }
 
 #endif // os(iOS)

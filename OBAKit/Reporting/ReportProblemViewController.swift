@@ -69,12 +69,8 @@ class ReportProblemViewController: TaskController<StopArrivals>,
             throw UnstructuredError("")
         }
 
-        ProgressHUD.show()
-        defer {
-            Task { @MainActor in
-                ProgressHUD.dismiss()
-            }
-        }
+        let loadingToken = LoadingOverlayPresenter.show()
+        defer { LoadingOverlayPresenter.dismiss(token: loadingToken) }
 
         return try await apiService.getArrivalsAndDeparturesForStop(id: stop.id, minutesBefore: 30, minutesAfter: 30).entry
     }
@@ -191,7 +187,7 @@ class ReportProblemViewController: TaskController<StopArrivals>,
 
     /// A report went through: confirm it and close the whole report flow.
     private func finishReporting() {
-        ProgressHUD.showSuccessAndDismiss()
+        LoadingOverlayPresenter.showSuccessAndDismiss()
         dismiss(animated: true) { [weak self] in
             self?.onModalDismiss?()
         }

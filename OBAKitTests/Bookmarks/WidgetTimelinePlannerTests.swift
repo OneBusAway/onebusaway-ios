@@ -559,11 +559,26 @@ import Testing
         #expect(WidgetTimelinePlanner.relevance(departureDates: [upcoming(18)], at: upcoming(5)).score >= 40)
         #expect(WidgetTimelinePlanner.relevance(departureDates: [upcoming(18)], at: upcoming(13)).score >= 80)
 
-        // Capped planner never exceeds maximumEntries even with threshold entries.
+        // Capped planner prioritizes departure boundaries and never exceeds maximumEntries.
         let cappedPlan = WidgetTimelinePlanner(minimumEntrySpacing: 0, maximumEntries: 3)
             .plan(departureDates: [upcoming(20), upcoming(40)], now: upcomingNow)
-        #expect(cappedPlan.entryDates == [upcomingNow, upcoming(5), upcoming(15)])
+        #expect(cappedPlan.entryDates == [upcomingNow, upcoming(5), upcoming(20)])
         #expect(cappedPlan.entryDates.allSatisfy { $0 < cappedPlan.reloadDate })
+    }
+
+    @Test func `Relevance threshold entries never delay a departure boundary`() {
+        // A lone departure at +7 has a 5m mark at +2 (deferred to +5), which would push +7 to +10.
+        // The threshold is dropped so +7 fires on time and the departed bus is not left on screen.
+        let sevenPlan = WidgetTimelinePlanner().plan(departureDates: [upcoming(7)], now: upcomingNow)
+        #expect(sevenPlan.entryDates == [upcomingNow, upcoming(7)])
+
+        // [6, 12]: neither +1 (+5) nor +7 (+11) fits without delaying +6 or +12.
+        let sixTwelvePlan = WidgetTimelinePlanner().plan(departureDates: [upcoming(6), upcoming(12)], now: upcomingNow)
+        #expect(sixTwelvePlan.entryDates == [upcomingNow, upcoming(6), upcoming(12)])
+
+        // [12, 20]: +7 fits before +12, while +15 (+17) would delay +20 and is dropped.
+        let twelveTwentyPlan = WidgetTimelinePlanner().plan(departureDates: [upcoming(12), upcoming(20)], now: upcomingNow)
+        #expect(twelveTwentyPlan.entryDates == [upcomingNow, upcoming(7), upcoming(12), upcoming(20)])
     }
 
     @Test func `Offline timetable entries do not boost a bookmark still showing saved arrivals`() throws {

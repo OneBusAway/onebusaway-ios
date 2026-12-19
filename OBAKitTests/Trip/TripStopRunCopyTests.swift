@@ -10,7 +10,7 @@
 import Testing
 import CoreLocation
 import Foundation
-import OBAKitCore
+@testable import OBAKitCore
 @testable import OBAKit
 
 /// What a collapsed run of stops on the trip page says, on screen and to VoiceOver (#1576).
