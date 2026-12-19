@@ -75,6 +75,7 @@ struct ScreenshotHooks: ViewModifier {
     @Binding var tab: WatchRootView.Tab
     @Binding var bookmarksPath: NavigationPath
     @Binding var nearbyPath: NavigationPath
+    @Binding var searchPath: NavigationPath
     let nearby: NearbyRoutesModel?
 
     // Each is cleared once applied, so it happens once. A run cancelled by a
