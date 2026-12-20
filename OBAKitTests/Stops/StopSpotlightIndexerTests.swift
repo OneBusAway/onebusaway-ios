@@ -617,7 +617,7 @@ final class StopSpotlightIndexerTests: OBATestCase {
         let index = FakeStopIndex()
         let cache = try makeCache([makeStop("1_a", in: puget)], region: puget)
         let indexer = makeIndexer(index, store: makeStore(region: puget), cache: cache, region: puget, now: start)
-        try cache.database.dbQueue.write { db in
+        try await cache.database.dbQueue.write { db in
             try db.drop(table: "cachedStop")
         }
 
@@ -716,7 +716,7 @@ private nonisolated struct BreakingStopIndex: StopEntityIndexing {
     func index(_ entities: [StopEntity], priority: Int) async throws {
         try await wrapped.index(entities, priority: priority)
         guard await wrapped.indexed.count == 1 else { return }
-        try cache.database.dbQueue.write { db in
+        try await cache.database.dbQueue.write { db in
             try db.drop(table: "cachedStop")
         }
     }

@@ -701,7 +701,7 @@ private nonisolated struct BreakingRouteIndex: RouteEntityIndexing {
     func index(_ entities: [RouteEntity], priority: Int) async throws {
         try await wrapped.index(entities, priority: priority)
         guard await wrapped.indexed.count == 1 else { return }
-        try cache.database.dbQueue.write { db in
+        try await cache.database.dbQueue.write { db in
             try db.drop(table: "cachedRoute")
         }
     }
