@@ -387,9 +387,8 @@ private struct TripPageBackRow: View {
             Spacer(minLength: 0)
         }
         // One element for the back button and its title, so VoiceOver says "Back to
-        // <title>" once instead of the button and then the title again. The title is
-        // a UIKit label in a representable, which `.accessibilityHidden` doesn't
-        // reach. The update time is left out of it: refresh speaks it as its value.
+        // <title>" once instead of the button and then the title again. The update
+        // time is left out of it: refresh speaks it as its value.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(behavior.accessibilityLabel(originTitle: title))
         .accessibilityAddTraits(.isButton)
