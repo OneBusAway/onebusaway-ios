@@ -981,6 +981,15 @@
 /* Title of the first onboarding screen; the argument is the app name */
 "onboarding.welcome.title_fmt" = "Chào mừng đến với %@";
 
+/* Shown when the rider asks Siri or Shortcuts to plan a trip to a stop or place in a transit region other than the currently selected one. */
+"plan_trip.destination_in_other_region" = "Điểm đến này thuộc một khu vực khác với khu vực bạn đang dùng nên không thể lên kế hoạch chuyến đi đến đó.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but trip planning was turned off for the selected transit region. */
+"plan_trip.turned_off_in_region" = "Tính năng lên kế hoạch chuyến đi đã bị tắt cho khu vực này.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but the selected transit region has no trip planner. */
+"plan_trip.unavailable_in_region" = "Tính năng lên kế hoạch chuyến đi không có ở khu vực này.";
+
 /* Body of the destination alert notification. %@ is the name of the rider's destination stop. */
 "proximity_alert.notification.body_fmt" = "Bạn đang đến gần %@.";
 

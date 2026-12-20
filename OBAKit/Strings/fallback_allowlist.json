@@ -106,6 +106,8 @@
         "settings_controller.walking_directions.google",
         "stop_schedule_view.date",
         "survey_vc.questions_section_title",
+        "trip_destination_entity.parameter_title",
+        "trip_destination_entity.type_name",
         "trip_suggestion.bus_number_fmt"
       ],
       "it": [

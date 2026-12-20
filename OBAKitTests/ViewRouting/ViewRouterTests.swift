@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import MapKit
 import SafariServices
 import Testing
 import UIKit
@@ -333,6 +334,24 @@ final class ViewRouterTests: OBATestCase {
         let handledHome = application.viewRouter.navigate(to: .home)
         #expect(handledHome)
         #expect(classicRoot.selectedIndex == ClassicApplicationRootController.Page.map.rawValue)
+    }
+
+    // MARK: - Open the trip planner from outside
+
+    /// Plan Trip opens the planner from wherever the rider was. On the map
+    /// panel the sheets open at the time close first, so the planner sits
+    /// right over the map.
+    @Test func `navigate to the trip planner on the map panel closes the open sheets and opens the planner`() throws {
+        let application = buildApplication(queue: OperationQueue(), dataLoader: MockDataLoader(testName: "ViewRouterTests"))
+        let panel = MapPanelRootController(application: application)
+        application.viewRouter.rootNavigateTo(page: .more, from: panel)
+        let request = TripPlannerRequest(destination: MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.609421, longitude: -122.34219))))
+
+        let handled = application.viewRouter.navigate(to: .tripPlanner(request), from: panel, popToRootFirst: true)
+
+        let stack = panel.coordinator.stackedRoutes
+        #expect(handled)
+        #expect(stack == [.tripPlanner(request)])
     }
 
     // MARK: - Show a route on the map
