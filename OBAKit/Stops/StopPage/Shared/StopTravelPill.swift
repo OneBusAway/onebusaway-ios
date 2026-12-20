@@ -35,6 +35,8 @@ struct StopTravelPill: View {
     var body: some View {
         let text = pill.text(for: info)
         let visibleText = showsShortText ? pill.shortText(for: info) : text
+        let isInteractive = pill.behavior(tripPlannerAvailable: directions.tripPlannerAvailable) != nil
+
         HStack(spacing: 4) {
             Image(systemName: pill.systemImage)
             // One unwrappable line, so the pill's width is a function of its content.
@@ -49,12 +51,19 @@ struct StopTravelPill: View {
         .padding(.horizontal, horizontalPadding)
         .padding(.vertical, verticalPadding)
         .background(fill, in: Capsule())
-        .contentShape(Capsule())
+        .frame(
+            minWidth: isInteractive ? StopDirectionsPill.minimumHitTargetDimension : nil,
+            minHeight: isInteractive ? StopDirectionsPill.minimumHitTargetDimension : nil
+        )
+        .contentShape(Rectangle())
         // Naming the element is what collapses the subtree. Hiding the glyph alone
         // still let it surface as a second VoiceOver stop whose whole content was the
         // symbol's stock name, "Walk".
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text)
+        .accessibilityShowsLargeContentViewer {
+            Label(text, systemImage: pill.systemImage)
+        }
         .directionsAction(pill, directions)
     }
 }
