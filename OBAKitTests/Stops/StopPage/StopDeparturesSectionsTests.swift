@@ -18,8 +18,6 @@ import UIKit
 private struct HostedList {
     /// Row count of each section, top to bottom.
     var rowsPerSection: [Int] = []
-    /// Sections holding a row whose view tree contains a `SurveyCell`.
-    var surveySections: [Int] = []
     /// Sections holding a row whose view tree contains a `DonationCell`.
     var donationSections: [Int] = []
     /// Spinners anywhere in the list. The loading row's `ProgressView` is one.
@@ -29,8 +27,8 @@ private struct HostedList {
 /// Tests for `StopDeparturesSections`, the sections both stop page
 /// presentations put in their `List`. The view is hosted in a real window, and
 /// the assertions read the `UICollectionView` that backs the `List`: how many
-/// sections and rows it has, and where the survey and donation cards (UIKit
-/// cells) landed. The on-demand card is covered in
+/// sections and rows it has, and where the donation card (a UIKit cell)
+/// landed. The on-demand card is covered in
 /// `StopDeparturesSectionsOnDemandTests`.
 @MainActor
 @Suite(.serialized)
@@ -126,7 +124,6 @@ final class StopDeparturesSectionsTests: OBATestCase {
         StopDeparturesSections(
             content: content,
             survey: survey,
-            stopID: "1_10020",
             serviceAlerts: serviceAlerts,
             onDemandServices: [],
             sortType: content.isGrouped ? .route : .time,
@@ -188,7 +185,6 @@ final class StopDeparturesSectionsTests: OBATestCase {
         for cell in collectionView.visibleCells {
             guard let section = collectionView.indexPath(for: cell)?.section else { continue }
             let cellViews = descendants(of: cell)
-            if cellViews.contains(where: { $0 is SurveyCell }) { list.surveySections.append(section) }
             if cellViews.contains(where: { $0 is DonationCell }) { list.donationSections.append(section) }
         }
         return list
@@ -196,20 +192,25 @@ final class StopDeparturesSectionsTests: OBATestCase {
 
     // MARK: - Cards
 
-    @Test func `Survey card shows only when there is a survey, at the top`() throws {
-        #expect(try host(sections(content())).surveySections.isEmpty)
+    /// The survey card is SwiftUI, so there's no UIKit view to find: it's the
+    /// one-row section a survey adds. The donation test below pins that
+    /// section to the top.
+    @Test func `A survey adds a one-row section for its card`() throws {
+        let departures = try upcomingDepartures()
+        #expect(try host(sections(content(departures: departures))).rowsPerSection == [1, 4, 1])
 
-        let list = try host(sections(content(), survey: survey()))
+        let list = try host(sections(content(departures: departures), survey: survey()))
 
-        #expect(list.surveySections == [0])
+        #expect(list.rowsPerSection == [1, 1, 4, 1])
     }
 
     @Test func `Donation card shows only when asked for, below the survey`() throws {
         #expect(try host(sections(content(), survey: survey())).donationSections.isEmpty)
+        #expect(try host(sections(content(), showsDonation: true)).donationSections == [0])
 
         let list = try host(sections(content(), survey: survey(), showsDonation: true))
 
-        #expect(list.surveySections == [0])
+        #expect(list.rowsPerSection.first == 1)
         #expect(list.donationSections == [1])
     }
 

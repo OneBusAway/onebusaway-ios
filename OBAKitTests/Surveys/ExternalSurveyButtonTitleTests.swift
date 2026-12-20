@@ -8,7 +8,6 @@
 //
 
 import Testing
-import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
 
@@ -28,41 +27,26 @@ struct ExternalSurveyButtonTitleTests {
         #expect(label.localizedTitle == title)
     }
 
-    private func makeCell(buttonLabel: String?) -> SurveyCell {
+    /// The stop card's state for an external survey hero with `buttonLabel`.
+    private func makeCard(buttonLabel: String?) -> SurveyCardState {
         let hero = SurveysTestHelpers.makeSurveyQuestion(
             position: 1,
             type: .externalSurvey,
             url: "https://example.com/survey",
             buttonLabel: buttonLabel
         )
-        let item = SurveyStopListItem(
-            survey: SurveysTestHelpers.makeSurvey(questions: [hero]),
-            stopID: "1_11370",
-            onNext: { _ in },
-            onDismiss: {},
-            onSelectionChanged: { _ in }
-        )
-        let cell = SurveyCell(frame: .zero)
-        cell.apply(SurveyContentConfiguration(item))
-        return cell
+        return SurveyCardState(survey: SurveysTestHelpers.makeSurvey(questions: [hero]))
     }
 
     @Test func `Stop card uses the question's button label`() {
-        let cell = makeCell(buttonLabel: "learn_more")
-
-        #expect(!cell.externalSurveyButton.isHidden)
-        #expect(cell.externalSurveyButton.configuration?.title == "Learn More")
+        #expect(makeCard(buttonLabel: "learn_more").kind == .external(buttonTitle: "Learn More"))
     }
 
     @Test func `Stop card shows Open Survey without a button label`() {
-        let cell = makeCell(buttonLabel: nil)
-
-        #expect(cell.externalSurveyButton.configuration?.title == "Open Survey")
+        #expect(makeCard(buttonLabel: nil).kind == .external(buttonTitle: "Open Survey"))
     }
 
     @Test func `Stop card shows Open Survey for an unknown button label`() {
-        let cell = makeCell(buttonLabel: "book_a_ride")
-
-        #expect(cell.externalSurveyButton.configuration?.title == "Open Survey")
+        #expect(makeCard(buttonLabel: "book_a_ride").kind == .external(buttonTitle: "Open Survey"))
     }
 }
