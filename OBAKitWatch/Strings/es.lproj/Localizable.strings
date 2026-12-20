@@ -141,3 +141,51 @@
 
 /* Empty state when a route has no listed stops on Apple Watch */
 "search.route_stops.empty" = "No se encontraron paradas para esta línea.";
+
+/* Trip screen: the server has no stop list for this trip */
+"trip.unavailable" = "Las paradas de este viaje no están disponibles.";
+
+/* Trip screen status: the vehicle is live on this trip and has gone beyond the rider's stop */
+"trip.passed_your_stop" = "Ya pasó su parada";
+
+/* Trip screen status: the vehicle has moved on to its next trip */
+"trip.ended" = "Este viaje ha terminado.";
+
+/* Trip screen: marks the rider's own stop, on screen and to VoiceOver */
+"trip.your_stop" = "Su parada";
+
+/* A folded run of stops the vehicle has passed. %d is how many */
+"trip.run_passed_fmt" = "Paradas pasadas: %d";
+
+/* A folded run of stops between the vehicle and the rider's stop. %d is how many */
+"trip.run_approaching_fmt" = "Paradas antes de la suya: %d";
+
+/* VoiceOver clause on the stop the vehicle is currently at */
+"trip.a11y_vehicle_here" = "el vehículo está aquí";
+
+/* VoiceOver clause on a stop the vehicle has already served */
+"trip.a11y_passed" = "ya pasó";
+
+/* VoiceOver clause on the final stop of the trip */
+"trip.a11y_last_stop" = "última parada";
+
+/* VoiceOver value of a folded run of stops whose stops are showing */
+"trip.a11y_expanded" = "expandido";
+
+/* VoiceOver value of a folded run of stops whose stops are hidden */
+"trip.a11y_collapsed" = "contraído";
+
+/* Trip screen: the button that opens the trip's map, and that screen's title */
+"trip.map" = "Mapa";
+
+/* VoiceOver label of the trip's vehicle on the trip map */
+"trip.map.vehicle" = "Vehículo";
+
+/* Trip map: the vehicle's position hasn't been updated for a while. %@ is a short time, e.g. 3:42 PM */
+"trip.map.last_reported_fmt" = "Última posición del vehículo a las %@";
+
+/* Section header for the stops recently opened on Apple Watch, shown on the search screen before a query is entered */
+"search.recent_stops" = "Paradas Recientes";
+
+/* Button that clears the stops recently opened on Apple Watch */
+"search.clear_recent_stops" = "Borrar Paradas Recientes";

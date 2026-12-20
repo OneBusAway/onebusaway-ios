@@ -101,7 +101,9 @@ public struct WatchBookmarksView: View {
 
         WatchCrownScrollContainer(
             itemIDs: loadedBookmarkIDs,
-            isLoaded: isLoaded
+            isLoaded: isLoaded,
+            scrollTargetID: host.selectedBookmarkID,
+            scrollTargetRevision: host.selectedBookmarkScrollRevision
         ) { isListFocused, scrollState in
             switch model.phase {
             case .loading:
@@ -219,6 +221,11 @@ public struct WatchBookmarksView: View {
             WatchBookmarkRow(bookmarkArrival: bookmarkArrival, formatters: host.formatters)
         }
         .watchCrownRow(id: bookmarkArrival.id, scrollState: scrollState)
+        .listRowBackground(
+            host.selectedBookmarkID == bookmarkArrival.id
+                ? Color.accentColor.opacity(0.18)
+                : nil
+        )
     }
 }
 

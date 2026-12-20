@@ -494,6 +494,8 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
             }
             application.pushStopFromOutside(stopID, transferContext: transferContext)
             return true
+        case .tripPlanner(let request):
+            return StopTripPlannerAction.present(request, application: application, from: context)
         case .tripDetails(let convertible, let destinationStopID):
             let tripVC = makeTripController(tripConvertible: convertible, destinationStopID: destinationStopID)
             if let target = pushTarget(from: context) {

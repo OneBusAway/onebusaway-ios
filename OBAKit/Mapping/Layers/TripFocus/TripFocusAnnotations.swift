@@ -30,13 +30,16 @@ final class TripShapeOverlay: MKPolyline {
     /// the basemap; see `RouteLinePart`.
     var part: RouteLinePart = .core
 
+    private(set) var color: UIColor?
+
     var isCasing: Bool { part == .casing }
 
-    static func make(coordinates: [CLLocationCoordinate2D], isSpent: Bool, part: RouteLinePart) -> TripShapeOverlay {
+    static func make(coordinates: [CLLocationCoordinate2D], isSpent: Bool, part: RouteLinePart, color: UIColor?) -> TripShapeOverlay {
         var coordinates = coordinates
         let overlay = TripShapeOverlay(coordinates: &coordinates, count: coordinates.count)
         overlay.isSpent = isSpent
         overlay.part = part
+        overlay.color = color
         return overlay
     }
 }

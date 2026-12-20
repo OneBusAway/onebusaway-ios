@@ -19,7 +19,14 @@ struct WatchSearchView: View {
     let service: WatchSearchService
     var onSelectRegion: () -> Void = {}
 
+    @Environment(WatchAppHost.self) private var host
     @State private var queryText = ""
+
+    private var regionID: Int? { host.currentRegion?.regionIdentifier }
+
+    private var recentStops: [WatchRecentStop] {
+        host.recentStops.stops(in: regionID, hiding: host.bookmarks)
+    }
 
     var body: some View {
         List {
@@ -53,6 +60,7 @@ struct WatchSearchView: View {
                 Section {
                     offlineBanner
                 }
+                recentStopsSection
                 recentSearchesSection
             case .failed(let message):
                 Section {
@@ -114,7 +122,7 @@ struct WatchSearchView: View {
 
     @ViewBuilder
     private var idleSections: some View {
-        if service.recentSearches.isEmpty {
+        if service.recentSearches.isEmpty && recentStops.isEmpty {
             Section {
                 MessageView(
                     text: OBALoc("search.idle_hint", value: "Search by stop number or route name.", comment: "Hint shown on the watch search screen before any query is entered"),
@@ -122,7 +130,35 @@ struct WatchSearchView: View {
                 )
             }
         } else {
+            recentStopsSection
             recentSearchesSection
+        }
+    }
+
+    @ViewBuilder
+    private var recentStopsSection: some View {
+        let stops = recentStops
+        if !stops.isEmpty {
+            Section(OBALoc("search.recent_stops", value: "Recent Stops", comment: "Section header for the stops recently opened on Apple Watch, shown on the search screen before a query is entered")) {
+                ForEach(stops) { recent in
+                    let stop = recent.stop
+                    NavigationLink(value: stop) {
+                        WatchSearchStopRow(stop: stop, isExactMatch: false)
+                    }
+                }
+                .onDelete { offsets in
+                    for index in offsets {
+                        host.recentStops.remove(stopID: stops[index].stopID, regionID: regionID)
+                    }
+                }
+
+                Button(role: .destructive) {
+                    host.recentStops.clear(regionID: regionID)
+                } label: {
+                    Text(OBALoc("search.clear_recent_stops", value: "Clear Recent Stops", comment: "Button that clears the stops recently opened on Apple Watch"))
+                        .font(.caption)
+                }
+            }
         }
     }
 
