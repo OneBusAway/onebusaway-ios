@@ -155,5 +155,7 @@ struct OnDemandPickerView: View {
             Image(systemName: "chevron.forward").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
         }
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(row.match.isInside ? Strings.onDemandDetailLocationInside : Strings.onDemandDetailLocationOutside)
     }
 }

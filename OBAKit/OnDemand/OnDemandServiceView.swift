@@ -79,6 +79,14 @@ struct OnDemandServiceView: View {
 
     var showsMap: Bool { !polygons.isEmpty }
 
+    /// Evaluates upcoming active service dates for advance-reservation previewing.
+    func upcomingServiceWindows(now: Date = Date(), limit: Int = 5) -> [(date: ServiceDate, evaluation: BookingEvaluation)] {
+        guard let rule = service.rules.first else { return [] }
+        let timeZone = service.timeZone ?? .current
+        let evaluator = BookingDeadlineEvaluator(timeZone: timeZone, calendars: service.calendars)
+        return evaluator.upcomingServiceWindows(rule: rule, bookingRule: service.contactBookingRule, from: now, limit: limit)
+    }
+
     var bookingLineText: String? { Self.bookingLineText(for: summary.bookingLine) }
 
     var tags: [OnDemandAvailability.Tag] { availability.tags }
