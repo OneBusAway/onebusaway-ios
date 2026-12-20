@@ -781,6 +781,10 @@ jobs:
         build OBAKitWatch generic/platform=watchOS APPLICATION_EXTENSION_API_ONLY=YES
         build OBAKit generic/platform=iOS
 
+    - name: Verify external SwiftPM consumer build
+      timeout-minutes: 25
+      run: scripts/verify_spm_consumer --platform all --derived-data DerivedData-Package
+
     - name: Validate watch localization completeness
       run: scripts/validate_watch_localizations
 

@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""
+scripts/verify_spm_consumer
+
+Verifies that an external downstream Swift Package depending on `OBAKitCore`,
+`OBAKit`, and `OBAKitWatch` via local path builds cleanly under Swift 6
+strict concurrency without XcodeGen YAML files.
+
+Usage:
+  scripts/verify_spm_consumer [--platform ios|watchos|all] [--derived-data PATH] [--spm-cache PATH]
+  scripts/verify_spm_consumer --self-test
+"""
+
+import argparse
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+PACKAGE_SWIFT_TEMPLATE = """// swift-tools-version: 6.2
+import PackageDescription
+
+let package = Package(
+    name: "OBAExternalConsumerCheck",
+    platforms: [
+        .iOS(.v18),
+        .watchOS(.v11),
+    ],
+    products: [
+        .library(name: "ConsumeriOS", targets: ["ConsumeriOS"]),
+        .library(name: "ConsumerWatchOS", targets: ["ConsumerWatchOS"]),
+    ],
+    dependencies: [
+        .package(path: "{repo_path}"),
+    ],
+    targets: [
+        .target(
+            name: "ConsumeriOS",
+            dependencies: [
+                .product(name: "OBAKitCore", package: "onebusaway-ios"),
+                .product(name: "OBAKit", package: "onebusaway-ios"),
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+        .target(
+            name: "ConsumerWatchOS",
+            dependencies: [
+                .product(name: "OBAKitCore", package: "onebusaway-ios"),
+                .product(name: "OBAKitWatch", package: "onebusaway-ios"),
+            ],
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+            ]
+        ),
+    ]
+)
+"""
+
+CONSUMER_IOS_SWIFT = """import Foundation
+import OBAKitCore
+import OBAKit
+
+@MainActor
+public func verifyOBAKitConsumerSymbols() -> (ThemeColors, MapLayerZoomWindow.Type) {
+    (ThemeColors.shared, MapLayerZoomWindow.self)
+}
+"""
+
+CONSUMER_WATCH_SWIFT = """import Foundation
+import OBAKitCore
+import OBAKitWatch
+
+@MainActor
+public func verifyOBAKitWatchConsumerSymbols() -> (ThemeColors, WatchHapticTrigger.Type) {
+    (ThemeColors.shared, WatchHapticTrigger.self)
+}
+"""
+
+
+def write_consumer_package(target_dir: Path, repo_root: Path) -> None:
+    package_name = repo_root.name
+    manifest = PACKAGE_SWIFT_TEMPLATE.replace('package: "onebusaway-ios"', f'package: "{package_name}"').format(
+        repo_path=repo_root.as_posix().replace('"', '\\"')
+    )
+    (target_dir / "Package.swift").write_text(manifest, encoding="utf-8")
+
+    ios_dir = target_dir / "Sources" / "ConsumeriOS"
+    watch_dir = target_dir / "Sources" / "ConsumerWatchOS"
+    ios_dir.mkdir(parents=True, exist_ok=True)
+    watch_dir.mkdir(parents=True, exist_ok=True)
+
+    (ios_dir / "ConsumeriOS.swift").write_text(CONSUMER_IOS_SWIFT, encoding="utf-8")
+    (watch_dir / "ConsumerWatchOS.swift").write_text(CONSUMER_WATCH_SWIFT, encoding="utf-8")
+
+    resolved = repo_root / "Apps" / "OneBusAway" / "Package.resolved"
+    if resolved.is_file():
+        shutil.copy2(resolved, target_dir / "Package.resolved")
+
+
+def run_build(
+    consumer_dir: Path,
+    scheme: str,
+    destination: str,
+    derived_data: str | None,
+    spm_cache: str | None,
+) -> None:
+    cmd = [
+        "xcodebuild",
+        "build",
+        "-scheme",
+        scheme,
+        "-destination",
+        destination,
+        "CODE_SIGNING_ALLOWED=NO",
+        "-quiet",
+    ]
+    if derived_data:
+        cmd.extend(["-derivedDataPath", str(Path(derived_data).resolve())])
+    if spm_cache:
+        cmd.extend(["-clonedSourcePackagesDirPath", str(Path(spm_cache).resolve()), "-onlyUsePackageVersionsFromResolvedFile"])
+
+    print(f"==> Building external SwiftPM consumer scheme '{scheme}' ({destination})...")
+    subprocess.run(cmd, cwd=consumer_dir, check=True)
+
+
+def run_self_test() -> bool:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        repo_root = Path(__file__).resolve().parent.parent
+        write_consumer_package(tmp, repo_root)
+        manifest = (tmp / "Package.swift").read_text(encoding="utf-8")
+        assert "ConsumeriOS" in manifest
+        assert "ConsumerWatchOS" in manifest
+        assert (tmp / "Sources" / "ConsumeriOS" / "ConsumeriOS.swift").is_file()
+        assert (tmp / "Sources" / "ConsumerWatchOS" / "ConsumerWatchOS.swift").is_file()
+    print("✔ External SwiftPM consumer verifier self-test passed.")
+    return True
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Verify external SwiftPM consumer compilation of OBAKitCore, OBAKit, and OBAKitWatch.")
+    parser.add_argument("--platform", choices=("ios", "watchos", "all"), default="all")
+    parser.add_argument("--derived-data", default=None, help="Optional DerivedData path")
+    parser.add_argument("--spm-cache", default=None, help="Optional clonedSourcePackagesDirPath")
+    parser.add_argument("--self-test", action="store_true", help="Verify generated package layout without running xcodebuild")
+    args = parser.parse_args()
+
+    if args.self_test:
+        sys.exit(0 if run_self_test() else 1)
+
+    repo_root = Path(__file__).resolve().parent.parent
+    with tempfile.TemporaryDirectory(prefix="oba-spm-consumer-") as tmpdir:
+        consumer_dir = Path(tmpdir)
+        write_consumer_package(consumer_dir, repo_root)
+
+        if args.platform in ("ios", "all"):
+            run_build(consumer_dir, "ConsumeriOS", "generic/platform=iOS", args.derived_data, args.spm_cache)
+        if args.platform in ("watchos", "all"):
+            run_build(consumer_dir, "ConsumerWatchOS", "generic/platform=watchOS", args.derived_data, args.spm_cache)
+
+    print("✔ External SwiftPM consumer build verified.")
+
+
+if __name__ == "__main__":
+    main()
