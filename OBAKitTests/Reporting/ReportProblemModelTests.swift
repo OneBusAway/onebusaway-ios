@@ -181,6 +181,28 @@ final class ReportProblemModelTests: OBATestCase {
         #expect(!overlay.isPresented, "The loading indicator goes after a failure too")
     }
 
+    /// A request can fail with `URLError.cancelled` though the load's task
+    /// wasn't cancelled. That is a failure like any other: without it the
+    /// screen stayed blank, with no stop to report.
+    @Test @MainActor
+    func `A request cancelled below the model fails the load and still offers the stop`() async throws {
+        let dataLoader = makeDataLoader()
+        let app = createApplication(dataLoader: dataLoader)
+        let stop = try makeStop()
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.cancelled)) {
+            Self.isArrivalsRequest($0)
+        })
+        let overlay = makeOverlay()
+
+        let model = ReportProblemModel(application: app, stop: stop, loadingOverlay: overlay)
+        model.load()
+        await model.loadTask?.value
+
+        #expect(isFailed(model))
+        #expect(model.sections == [.stopProblem])
+        #expect(!overlay.isPresented)
+    }
+
     @Test @MainActor
     func `The stop row names the stop`() throws {
         let app = createApplication(dataLoader: makeDataLoader())

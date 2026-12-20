@@ -85,8 +85,10 @@ final class AgencyRoutesModel {
             state = .loaded(try await loader(agencyID))
         } catch {
             // Leaving the screen cancels the load. That isn't a failure to report,
-            // and `loadIfNeeded` tries again if the screen comes back.
-            if Task.isCancelled || error.isCancellation { return }
+            // and `loadIfNeeded` tries again if the screen comes back. The task's
+            // flag decides, not the error: a `URLError.cancelled` this task didn't
+            // ask for is an ordinary failure, with Retry, not an endless spinner.
+            if Task.isCancelled { return }
             Logger.error("AgencyRoutesModel: failed to load routes for agency \(agencyID): \(error)")
             state = .failed(error)
         }

@@ -180,6 +180,27 @@ final class AddBookmarkViewControllerTests: OBATestCase {
         #expect(model.showsTripUnavailable)
     }
 
+    /// A request can fail with `URLError.cancelled` though the load's task
+    /// wasn't cancelled. That is a failure like any other: the stop can still
+    /// be bookmarked, rather than the screen staying blank.
+    @Test @MainActor
+    func `A request cancelled below the model fails the load and still offers the stop`() async throws {
+        let dataLoader = makeDataLoader()
+        let app = createApplication(dataLoader: dataLoader)
+        let stop = try makeStop()
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.cancelled)) {
+            Self.isArrivalsRequest($0)
+        })
+
+        let model = AddBookmarkModel(application: app, stop: stop, preloadedArrivals: nil)
+        model.load()
+        await model.loadTask?.value
+
+        #expect(isFailed(model))
+        #expect(model.tripChoices?.isEmpty == true)
+        #expect(model.showsTripUnavailable)
+    }
+
     // MARK: - Trip choices
 
     @Test @MainActor

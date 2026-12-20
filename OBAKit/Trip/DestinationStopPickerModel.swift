@@ -139,11 +139,10 @@ final class DestinationStopPickerModel {
                     tripID: tripID
                 )
             } catch {
-                // `isCancellation` also matches URLError.cancelled, which is how
-                // URLSession reports a cancelled request — a plain
-                // `is CancellationError` check misses it. Same shape as
-                // TripViewModel.loadData().
-                if Task.isCancelled || error.isCancellation { return }
+                // The task's flag, not the error: a `URLError.cancelled` this
+                // task didn't ask for is an ordinary failure that must still
+                // offer Try Again, not a spinner that never ends.
+                if Task.isCancelled { return }
                 guard let self else { return }
                 Logger.error("Failed to load trip \(tripID) stop times: \(error)")
                 self.state = .error(
