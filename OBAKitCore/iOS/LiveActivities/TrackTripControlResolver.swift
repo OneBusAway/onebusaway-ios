@@ -113,6 +113,15 @@ public enum TrackTripControlResolver {
         }
     }
 
+    /// Returns persisted activity IDs that are no longer present in `runningActivities`.
+    public static func orphanedActivityIDs(
+        persistedIDs: some Sequence<String>,
+        runningActivities: [RunningActivity]
+    ) -> [String] {
+        let liveIDs = Set(runningActivities.map(\.id))
+        return persistedIDs.filter { !liveIDs.contains($0) }.sorted()
+    }
+
     /// Resolves toggle display state from cached bookmarks and live activities.
     public static func resolve(
         bookmarks: [Bookmark],
