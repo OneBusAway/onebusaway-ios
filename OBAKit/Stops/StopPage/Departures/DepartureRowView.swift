@@ -34,6 +34,10 @@ struct DepartureRowView: View {
     /// True when this row is the rider's inbound transfer trip and should
     /// read as visually selected (background tint is applied by the list).
     var isTransferHighlight: Bool = false
+    /// Whether the headsign stops at two lines. Report a Problem turns this
+    /// off: there a tap opens a report form, not the trip, so the row is the
+    /// only place the rider can read the full destination.
+    var clampsHeadsign: Bool = true
     let onTap: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -170,11 +174,12 @@ struct DepartureRowView: View {
 
     /// Clamped to two lines at every size (the guide's committed "clamp + tap"
     /// choice): capping row height keeps more departures visible, and tapping
-    /// the row opens the trip panel with the full name.
+    /// the row opens the trip panel with the full name. `clampsHeadsign`
+    /// turns this off where a tap leads somewhere else.
     private var headsignText: some View {
         Text(departure.tripHeadsign ?? departure.routeDisplayName)
             .font(.stopRowTitle)
-            .lineLimit(2)
+            .lineLimit(clampsHeadsign ? 2 : nil)
     }
 
     /// "8:26 AM · 2 min late" on one line, exactly as wide as its text.
