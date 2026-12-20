@@ -122,6 +122,44 @@ public final class StopCacheRepository: Sendable {
         }
     }
 
+    /// Fetches cached stops matching `query` using acronym, intersection,
+    /// diacritic folding, and bounded typo tolerance via ``StopSearchMatcher``.
+    public func searchStopsMatching(
+        _ query: String,
+        regionId: Int,
+        around coordinate: CLLocationCoordinate2D? = nil,
+        limit: Int = 50
+    ) -> [Stop] {
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, limit > 0 else { return [] }
+        do {
+            let regionStops = try database.dbQueue.read { db in
+                let publishedSyncID = try RegionStopSyncState.fetchOne(db, key: regionId)?.publishedSyncID
+                var main = CachedStop.filter(CachedStop.Columns.regionId == regionId)
+                if let publishedSyncID {
+                    main = main.filter(
+                        sql: "NOT EXISTS (SELECT 1 FROM cachedStopSync WHERE syncID = ? AND regionId = cachedStop.regionId AND id = cachedStop.id AND lastUpdated >= cachedStop.lastUpdated)",
+                        arguments: [publishedSyncID]
+                    )
+                }
+                let mainRows = try main.fetchAll(db)
+                var byID = Dictionary(uniqueKeysWithValues: mainRows.map { ($0.id, $0) })
+                if let publishedSyncID {
+                    let staged = try StagedCachedStop
+                        .filter(StagedCachedStop.Columns.syncID == publishedSyncID)
+                        .filter(StagedCachedStop.Columns.regionId == regionId)
+                        .filter(sql: "NOT EXISTS (SELECT 1 FROM cachedStop WHERE regionId = cachedStopSync.regionId AND id = cachedStopSync.id AND lastUpdated > cachedStopSync.lastUpdated)")
+                        .fetchAll(db)
+                    merge(staged, into: &byID)
+                }
+                return try stops(from: Array(byID.values), regionId: regionId, in: db)
+            }
+            return StopSearchMatcher.rank(stops: regionStops, query: query, around: coordinate, limit: limit)
+        } catch {
+            Logger.error("Failed fuzzy search for query in region \(regionId): \(error)")
+            return []
+        }
+    }
+
     /// Fetches cached stops within the given coordinate bounds for a specific region.
     /// Uses a bounding-box query on lat/lon columns as described in the issue requirements.
     ///
