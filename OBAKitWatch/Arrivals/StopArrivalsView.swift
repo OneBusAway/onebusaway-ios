@@ -109,17 +109,30 @@ struct StopArrivalsView: View {
             case .loading:
                 ProgressView(OBALoc("arrivals.loading", value: "Loading departures…", comment: "Progress text"))
             case .empty(let updatedAt):
-                VStack(spacing: 8) {
-                    MessageView(
-                        text: OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"),
-                        systemImage: "bus",
-                        actionTitle: Strings.retry,
-                        action: { model.retry() }
-                    )
-                    updatedAtText(updatedAt)
-                    if model.tripKey != nil {
-                        // Other routes may still run here.
-                        allArrivalsLink
+                // Scrolls, so a large text size on the smallest watch can still
+                // reach Retry and the link.
+                ScrollView {
+                    VStack(spacing: 8) {
+                        // A trip bookmark's screen names its route, as the list's
+                        // header does, or this reads as the whole stop having no
+                        // service.
+                        if let tripTitle {
+                            Text(tripTitle)
+                                .font(.headline)
+                                .multilineTextAlignment(.center)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        MessageView(
+                            text: OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"),
+                            systemImage: "bus",
+                            actionTitle: Strings.retry,
+                            action: { model.retry() }
+                        )
+                        updatedAtText(updatedAt)
+                        if model.tripKey != nil {
+                            // Other routes may still run here.
+                            allArrivalsLink
+                        }
                     }
                 }
             case .offline:
