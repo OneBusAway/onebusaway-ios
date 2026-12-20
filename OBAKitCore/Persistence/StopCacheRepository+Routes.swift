@@ -57,6 +57,30 @@ extension StopCacheRepository {
         }
     }
 
+    /// The cached routes among `routeIDs` in `regionId`, in the order asked,
+    /// each once. An id with no readable copy is left out.
+    public func routes(routeIDs: [RouteID], regionId: Int) -> [Route] {
+        guard !routeIDs.isEmpty else { return [] }
+        do {
+            let rows = try database.dbQueue.read { db in
+                try visibleRoutes(routeIDs: routeIDs, regionId: regionId, in: db)
+            }
+            let routes = rows.compactMap { $0.toRoute() }
+            if routes.count < rows.count {
+                Logger.warn("Failed to decode \(rows.count - routes.count) of \(rows.count) cached routes in region \(regionId)")
+            }
+            let byID = Dictionary(routes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            var seen = Set<RouteID>()
+            return routeIDs.compactMap { id in
+                guard seen.insert(id).inserted else { return nil }
+                return byID[id]
+            }
+        } catch {
+            Logger.error("Failed to fetch \(routeIDs.count) cached routes in region \(regionId): \(error)")
+            return []
+        }
+    }
+
     /// Each route once: the published sync's row where it is at least as new
     /// as the main table's, which is the rule `visibleRoutes(routeIDs:regionId:in:)`
     /// applies. Both sides are cut to `limit` before merging, so the merged
