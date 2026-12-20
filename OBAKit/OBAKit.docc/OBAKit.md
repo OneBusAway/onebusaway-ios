@@ -12,6 +12,7 @@ OBAKit is a higher-level framework that contains the OneBusAway application UI. 
 
 - <doc:WhiteLabel>
 - <doc:ContextMenus>
+- <doc:NavigationAndSheets>
 
 ### Orchestration
 
