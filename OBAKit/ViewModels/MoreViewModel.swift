@@ -71,10 +71,15 @@ final class MoreViewModel: NSObject, RegionsServiceDelegate {
     func refreshRegion() {
         currentRegionName = application.currentRegion?.name
         supportsMobileFarePayment = application.currentRegion?.supportsMobileFarePayment ?? false
+        donationsEnabled = application.donationsManager.donationsEnabled
         onDidUpdate?()
     }
 
     func regionsService(_ service: RegionsService, updatedRegion region: Region) {
+        refreshRegion()
+    }
+
+    func regionsService(_ service: RegionsService, updatedCustomRegions regions: [Region]) {
         refreshRegion()
     }
 

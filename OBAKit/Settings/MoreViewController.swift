@@ -132,7 +132,7 @@ public class MoreViewController: UIViewController,
     }
 
     private func showDonationUI() {
-        guard viewModel.donationsEnabled else { return }
+        guard application.donationsManager.donationsEnabled else { return }
 
         let view = application.donationsManager.buildLearnMoreView(presentingController: self)
         presentDonationModal(view, coordinator: application.promptCoordinator)

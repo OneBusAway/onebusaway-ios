@@ -405,17 +405,13 @@ struct MoreSheetView: View {
                 onSelectRoute: onSelectRoute
             )
         case .onDemandServices(let agency):
-            OnDemandServicesListView(
-                model: OnDemandServicesListModel(
-                    agencyID: agency.id,
-                    apiService: application.apiService,
-                    regionName: application.currentRegionName
-                )
+            MoreOnDemandServicesView(
+                agencyID: agency.id,
+                apiService: application.apiService,
+                regionName: application.currentRegionName
             ) { service in
                 onSelectOnDemandService?(service)
             }
-            .navigationTitle(Text(Strings.onDemandListTitle))
-            .navigationBarTitleDisplayMode(.inline)
         case .credits:
             MoreCreditsView(application: application)
         case .creditDetail(let entry):

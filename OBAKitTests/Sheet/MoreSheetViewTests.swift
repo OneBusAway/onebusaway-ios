@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import os
 import SwiftUI
 import Testing
 import UIKit
@@ -46,14 +47,82 @@ final class MoreSheetViewTests: OBATestCase {
     }
 
     @Test @MainActor
-    func `MoreViewModel updates donationsEnabled when eligibility notification posts`() {
-        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+    func `MoreViewModel updates donationsEnabled when eligibility notification posts`() async throws {
+        userDefaults.set(true, forKey: "donationsStorefrontAllowsDonationsKey")
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        let bundle = try TestDonationsBundle.create(donationsEnabled: true)
+        let config = makeAppConfig(
+            regionsBaseURL: regionsURL,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            userDefaults: userDefaults,
+            analytics: AnalyticsMock(),
+            queue: queue,
+            locationService: LocationService(userDefaults: userDefaults, locationManager: LocationManagerMock()),
+            bundledRegionsFilePath: bundledRegionsPath,
+            regionsAPIPath: regionsAPIPath,
+            dataLoader: dataLoader,
+            fixedRegionName: Fixtures.pugetSoundRegion.name
+        )
+        let application = TestBundleApplication(config: config, configBundle: bundle)
         let viewModel = MoreViewModel(application: application)
-        let initial = viewModel.donationsEnabled
+        #expect(viewModel.donationsEnabled == true)
 
+        application.userDefaults.set(false, forKey: "donationsStorefrontAllowsDonationsKey")
         application.notificationCenter.post(name: .donationsEligibilityDidChange, object: nil)
-        #expect(viewModel.donationsEnabled == application.donationsManager.donationsEnabled)
-        #expect(initial == application.donationsManager.donationsEnabled)
+        await poll(until: { !viewModel.donationsEnabled }, "donationsEnabled did not flip false")
+        #expect(viewModel.donationManagementPortalURL == nil)
+
+        application.userDefaults.set(true, forKey: "donationsStorefrontAllowsDonationsKey")
+        application.notificationCenter.post(name: .donationsEligibilityDidChange, object: nil)
+        await poll(until: { viewModel.donationsEnabled }, "donationsEnabled did not restore true")
+    }
+
+    @Test @MainActor
+    func `MoreViewModel updates donationsEnabled when switching to a region without a sidecar`() throws {
+        userDefaults.set(true, forKey: "donationsStorefrontAllowsDonationsKey")
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.customMinneapolisRegion.OBABaseURL)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        let bundle = try TestDonationsBundle.create(donationsEnabled: true)
+        let config = makeAppConfig(
+            regionsBaseURL: regionsURL,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            userDefaults: userDefaults,
+            analytics: AnalyticsMock(),
+            queue: queue,
+            locationService: LocationService(userDefaults: userDefaults, locationManager: LocationManagerMock()),
+            bundledRegionsFilePath: bundledRegionsPath,
+            regionsAPIPath: regionsAPIPath,
+            dataLoader: dataLoader,
+            fixedRegionName: Fixtures.pugetSoundRegion.name
+        )
+        let application = TestBundleApplication(config: config, configBundle: bundle)
+        let viewModel = MoreViewModel(application: application)
+
+        #expect(application.currentRegion?.sidecarBaseURL != nil)
+        #expect(application.donationsManager.donationsEnabled == true)
+        #expect(viewModel.donationsEnabled == true)
+
+        // Switching to a custom region without an Obaco sidecar clears obacoService in
+        // Application.apiServicesRefreshed() before RegionsService notifies delegates.
+        application.regionsService.currentRegion = Fixtures.customMinneapolisRegion
+        #expect(application.currentRegion?.sidecarBaseURL == nil)
+        #expect(application.donationsManager.obacoService == nil)
+        #expect(application.donationsManager.donationsEnabled == false)
+        #expect(viewModel.donationsEnabled == false)
+        #expect(viewModel.donationManagementPortalURL == nil)
+
+        // Switching back to a sidecar region restores donations visibility.
+        application.regionsService.currentRegion = Fixtures.pugetSoundRegion
+        #expect(application.donationsManager.donationsEnabled == true)
+        #expect(viewModel.donationsEnabled == true)
     }
 
     @Test @MainActor
@@ -209,5 +278,109 @@ final class MoreSheetViewTests: OBATestCase {
         }
         #expect(stopsForRoute.routeID == "1_44")
         #expect(!coordinator.stackedRoutes.contains(.more))
+    }
+
+    @Test @MainActor
+    func `MoreOnDemandServicesView keeps loaded services across parent sheet rebuilds`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let servicesData = Fixtures.loadData(file: "ondemand_services_for_agency_charlevoix.json")
+        let requestCount = OSAllocatedUnfairLock(initialState: 0)
+        dataLoader.mock(data: servicesData) { request in
+            guard request.url?.path.contains("/api/ondemand/services-for-agency/") == true else { return false }
+            requestCount.withLock { $0 += 1 }
+            return true
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let rebuildTrigger = ParentRebuildTrigger()
+        let host = UIHostingController(
+            rootView: NavigationStack {
+                OnDemandRebuildHostView(trigger: rebuildTrigger, application: application)
+            }
+        )
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+
+        host.view.layoutIfNeeded()
+        await poll(until: { requestCount.withLock { $0 >= 1 } }, "on-demand list did not load")
+        await poll(until: { Self.findActivityIndicators(in: host.view).isEmpty }, "initial spinner did not clear")
+
+        // Simulate sheet-stack churn (e.g. pushing a service sheet and navigating back)
+        // rebuilding MoreSheetView / destinationView(for:).
+        rebuildTrigger.revision += 1
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(Self.findActivityIndicators(in: host.view).isEmpty, "list reverted to spinner after rebuild")
+        #expect(requestCount.withLock { $0 } == 1, "expected @StateObject model to stay alive without reloading")
+    }
+
+    private static func findActivityIndicators(in view: UIView) -> [UIActivityIndicatorView] {
+        var found: [UIActivityIndicatorView] = []
+        if let indicator = view as? UIActivityIndicatorView {
+            found.append(indicator)
+        }
+        for subview in view.subviews {
+            found.append(contentsOf: findActivityIndicators(in: subview))
+        }
+        return found
+    }
+}
+
+@MainActor
+@Observable
+private final class ParentRebuildTrigger {
+    var revision = 0
+}
+
+private struct OnDemandRebuildHostView: View {
+    let trigger: ParentRebuildTrigger
+    let application: Application
+
+    var body: some View {
+        let _ = trigger.revision
+        MoreOnDemandServicesView(
+            agencyID: "CC",
+            apiService: application.apiService,
+            regionName: application.currentRegionName
+        ) { _ in }
+    }
+}
+
+private nonisolated final class TestDonationsBundle: Bundle, @unchecked Sendable {
+    var donationsEnabledValue = false
+
+    override func object(forInfoDictionaryKey key: String) -> Any? {
+        if key == "OBAKitConfig" {
+            return ["Donations": ["Enabled": donationsEnabledValue]]
+        }
+        return super.object(forInfoDictionaryKey: key)
+    }
+
+    static func create(donationsEnabled: Bool) throws -> TestDonationsBundle {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let bundle = try #require(TestDonationsBundle(path: dir.path))
+        bundle.donationsEnabledValue = donationsEnabled
+        return bundle
+    }
+}
+
+@MainActor
+private final class TestBundleApplication: Application {
+    private let configBundle: Bundle
+    override var applicationBundle: Bundle { configBundle }
+
+    init(config: AppConfig, configBundle: Bundle) {
+        self.configBundle = configBundle
+        super.init(config: config)
     }
 }
