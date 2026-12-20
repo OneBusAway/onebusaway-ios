@@ -68,8 +68,9 @@ final class DestinationStopPickerControllerTests: OBATestCase {
     }
 
     /// Returns a minimal `RESTAPIResponse<TripDetails>` JSON payload.
-    /// `stopIDs` maps directly to `schedule.stopTimes`; all stops are included in `references`.
-    private func makeTripDetailsData(stopIDs: [String], tripID: String = "1_40984902") throws -> Data {
+    /// `stopIDs` maps directly to `schedule.stopTimes`; every stop except those in
+    /// `unreferencedStopIDs` is included in `references`.
+    private func makeTripDetailsData(stopIDs: [String], unreferencedStopIDs: Set<String> = [], tripID: String = "1_40984902") throws -> Data {
         let stopTimes: [[String: Any]] = stopIDs.enumerated().map { idx, id in
             ["stopId": id,
              "arrivalTime": 58862 + idx * 120,
@@ -77,7 +78,7 @@ final class DestinationStopPickerControllerTests: OBATestCase {
              "distanceAlongTrip": Double(idx) * 300.0,
              "stopHeadsign": ""]
         }
-        let stops: [[String: Any]] = stopIDs.map { id in
+        let stops: [[String: Any]] = stopIDs.filter { !unreferencedStopIDs.contains($0) }.map { id in
             ["id": id, "lat": 47.656, "lon": -122.312, "name": "Stop \(id)",
              "code": id, "locationType": 0, "routeIds": [] as [String], "direction": "N"]
         }
@@ -153,58 +154,66 @@ final class DestinationStopPickerControllerTests: OBATestCase {
         return Application(config: config)
     }
 
-    /// Unwraps the `.standard` empty data view model the controller currently vends, if any.
-    private func standardEmptyData(
-        _ controller: DestinationStopPickerController,
-        _ listView: OBAListView
-    ) -> OBAListView.StandardEmptyDataViewModel? {
-        guard case .standard(let viewModel)? = controller.emptyData(for: listView) else { return nil }
-        return viewModel
+    private func makeModel(app: Application, arrivalDeparture: ArrivalDeparture, allowsSkippingDestination: Bool = true) -> DestinationStopPickerModel {
+        DestinationStopPickerModel(application: app, arrivalDeparture: arrivalDeparture, allowsSkippingDestination: allowsSkippingDestination)
     }
 
-    // MARK: - Tests
+    private func mockTripDetails(_ data: Data, on dataLoader: MockDataLoader) {
+        dataLoader.mock(data: data) { $0.url?.path.contains("/api/where/trip-details") ?? false }
+    }
 
-    /// When the trip has stops after the boarding stop, the controller should
-    /// load into `.data` state and return one section containing only the forward stops.
-    @Test @MainActor
-    func `Successful load shows one section containing only the forward stops`() async throws {
-        let arrivalDeparture = try makeArrivalDeparture()  // stopID = "1_10914"
-        let forwardStopIDs = ["1_10915", "1_10916"]
-
-        let dataLoader = MockDataLoader(testName: name)
-        dataLoader.mock(data: try makeTripDetailsData(stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: forwardStopIDs))) {
+    private func mockOffline(on dataLoader: MockDataLoader) {
+        let networkError = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet,
+                                   userInfo: [NSLocalizedDescriptionKey: "The Internet connection appears to be offline."])
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: networkError) {
             $0.url?.path.contains("/api/where/trip-details") ?? false
-        }
-        let app = createApplication(dataLoader: dataLoader)
-
-        let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture)
-        controller.loadViewIfNeeded()
-
-        let listView = OBAListView()
-        await poll(
-            until: { !controller.items(for: listView).isEmpty },
-            "picker never entered the data state"
-        )
-
-        let sections = controller.items(for: listView)
-        #expect(sections.count == 1, "Expected exactly one section of forward stops")
-        #expect(
-            sections.first?.contents.count == forwardStopIDs.count,
-            "Section should contain only the \(forwardStopIDs.count) stops after the boarding stop"
-        )
-        #expect(standardEmptyData(controller, listView) == nil, "emptyData should be nil when stops are loaded")
+        })
     }
 
-    /// Tapping a stop row must notify the delegate with that row's stop time —
-    /// the feature's primary selection path.
+    /// The stop IDs on offer, or `nil` outside `.data`.
+    private func offeredStopIDs(_ model: DestinationStopPickerModel) -> [StopID]? {
+        guard case .data(let stopTimes) = model.state else { return nil }
+        return stopTimes.map(\.stopID)
+    }
+
+    private func isEmptyState(_ model: DestinationStopPickerModel) -> Bool {
+        if case .empty = model.state { return true }
+        return false
+    }
+
+    /// The error's message, or `nil` outside `.error`.
+    private func errorMessage(_ model: DestinationStopPickerModel) -> String? {
+        guard case .error(let error) = model.state else { return nil }
+        return error.localizedDescription
+    }
+
+    // MARK: - Loading
+
+    /// When the trip has stops after the boarding stop, the picker offers
+    /// exactly those, in trip order.
     @Test @MainActor
-    func `Selecting a stop row notifies the delegate with that stop time`() async throws {
+    func `Successful load offers only the stops after the boarding stop`() async throws {
         let arrivalDeparture = try makeArrivalDeparture()  // stopID = "1_10914"
 
         let dataLoader = MockDataLoader(testName: name)
-        dataLoader.mock(data: try makeTripDetailsData(stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: ["1_10915", "1_10916"]))) {
-            $0.url?.path.contains("/api/where/trip-details") ?? false
-        }
+        mockTripDetails(try makeTripDetailsData(stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: ["1_10915", "1_10916"])), on: dataLoader)
+        let model = makeModel(app: createApplication(dataLoader: dataLoader), arrivalDeparture: arrivalDeparture)
+
+        model.load()
+        await poll(until: { self.offeredStopIDs(model) != nil }, "picker never entered the data state")
+
+        #expect(offeredStopIDs(model) == ["1_10915", "1_10916"])
+    }
+
+    /// Picking a stop must reach the delegate with that stop time: the
+    /// feature's primary selection path, through the controller that owns the
+    /// model.
+    @Test @MainActor
+    func `Selecting a stop notifies the delegate with that stop time`() async throws {
+        let arrivalDeparture = try makeArrivalDeparture()  // stopID = "1_10914"
+
+        let dataLoader = MockDataLoader(testName: name)
+        mockTripDetails(try makeTripDetailsData(stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: ["1_10915", "1_10916"])), on: dataLoader)
         let app = createApplication(dataLoader: dataLoader)
 
         let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture)
@@ -212,61 +221,40 @@ final class DestinationStopPickerControllerTests: OBATestCase {
         controller.delegate = recorder
         controller.loadViewIfNeeded()
 
-        let listView = OBAListView()
-        await poll(
-            until: { !controller.items(for: listView).isEmpty },
-            "picker never entered the data state"
-        )
+        await poll(until: { self.offeredStopIDs(controller.model) != nil }, "picker never entered the data state")
+        guard case .data(let stopTimes) = controller.model.state else { return }
+        controller.model.select(try #require(stopTimes.first))
 
-        let firstRow = try #require(controller.items(for: listView).first?.contents.first)
-        firstRow.onSelectAction?(firstRow)
-
-        #expect(recorder.selectedStopTime?.stopID == "1_10915", "Delegate must receive the tapped row's stop time")
+        #expect(recorder.selectedStopTime?.stopID == "1_10915", "Delegate must receive the picked stop time")
         #expect(!recorder.didSkipDestination)
         #expect(!recorder.didCancel)
     }
 
-    /// When the boarding stop is the last stop on the trip, there are no forward stops
-    /// and the controller should enter `.empty` state — with a share button, so the
-    /// empty state isn't a dead end.
+    /// When the boarding stop is the last stop on the trip there is nothing to
+    /// offer, and the empty state offers a destination-less share instead, so
+    /// it isn't a dead end.
     @Test @MainActor
-    func `Boarding at the last stop shows the empty state with a destination-less share button`() async throws {
+    func `Boarding at the last stop gives the empty state, which offers a destination-less share`() async throws {
         let arrivalDeparture = try makeArrivalDeparture()
 
         let dataLoader = MockDataLoader(testName: name)
-        dataLoader.mock(data: try makeTripDetailsData(stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: []))) {
-            $0.url?.path.contains("/api/where/trip-details") ?? false
-        }
-        let app = createApplication(dataLoader: dataLoader)
+        mockTripDetails(try makeTripDetailsData(stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: [])), on: dataLoader)
+        let model = makeModel(app: createApplication(dataLoader: dataLoader), arrivalDeparture: arrivalDeparture)
 
-        let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture)
-        controller.loadViewIfNeeded()
+        model.load()
+        await poll(until: { self.isEmptyState(model) }, "picker never entered the empty state")
 
-        let listView = OBAListView()
-        await poll(
-            until: { self.standardEmptyData(controller, listView)?.title == "No Stops Available" },
-            "picker never entered the empty state"
-        )
-
-        #expect(controller.items(for: listView).isEmpty)
-        let viewModel = try #require(standardEmptyData(controller, listView))
-        #expect(viewModel.body == "There are no remaining stops on this trip.")
-        #expect(
-            viewModel.buttonConfig?.text == "Share Without Destination",
-            "Empty state must offer a destination-less share instead of dead-ending"
-        )
+        #expect(model.offersShareFromEmptyState, "Empty state must offer a destination-less share instead of dead-ending")
     }
 
-    /// Tapping the empty state's share button must notify the delegate through the
-    /// destination-less path — not the stop-selection or cancel paths.
+    /// The empty state's share button must notify the delegate through the
+    /// destination-less path, not the stop-selection or cancel paths.
     @Test @MainActor
-    func `Empty state share button notifies the delegate to share without a destination`() async throws {
+    func `Empty state share notifies the delegate to share without a destination`() async throws {
         let arrivalDeparture = try makeArrivalDeparture()
 
         let dataLoader = MockDataLoader(testName: name)
-        dataLoader.mock(data: try makeTripDetailsData(stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: []))) {
-            $0.url?.path.contains("/api/where/trip-details") ?? false
-        }
+        mockTripDetails(try makeTripDetailsData(stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: [])), on: dataLoader)
         let app = createApplication(dataLoader: dataLoader)
 
         let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture)
@@ -274,14 +262,8 @@ final class DestinationStopPickerControllerTests: OBATestCase {
         controller.delegate = recorder
         controller.loadViewIfNeeded()
 
-        let listView = OBAListView()
-        await poll(
-            until: { self.standardEmptyData(controller, listView)?.buttonConfig != nil },
-            "picker never entered the empty state"
-        )
-
-        let buttonConfig = try #require(standardEmptyData(controller, listView)?.buttonConfig)
-        buttonConfig.action()
+        await poll(until: { self.isEmptyState(controller.model) }, "picker never entered the empty state")
+        controller.model.skipDestination()
 
         #expect(recorder.didSkipDestination)
         #expect(recorder.selectedStopTime == nil)
@@ -289,7 +271,7 @@ final class DestinationStopPickerControllerTests: OBATestCase {
     }
 
     /// When the stop at the arrival's `stopSequence` isn't the boarding stop, the
-    /// controller must fail to an error — not silently show all stops, which would
+    /// picker must fail to an error — not silently show all stops, which would
     /// let a user generate a link with a behind-them destination.
     @Test @MainActor
     func `Missing boarding stop fails to an error instead of showing all stops`() async throws {
@@ -297,23 +279,13 @@ final class DestinationStopPickerControllerTests: OBATestCase {
 
         let dataLoader = MockDataLoader(testName: name)
         // Index 3 exists but holds a different stop — the in-bounds mismatch case.
-        dataLoader.mock(data: try makeTripDetailsData(stopIDs: ["1_other_a", "1_other_b", "1_other_c", "1_other_d", "1_other_e"])) {
-            $0.url?.path.contains("/api/where/trip-details") ?? false
-        }
-        let app = createApplication(dataLoader: dataLoader)
+        mockTripDetails(try makeTripDetailsData(stopIDs: ["1_other_a", "1_other_b", "1_other_c", "1_other_d", "1_other_e"]), on: dataLoader)
+        let model = makeModel(app: createApplication(dataLoader: dataLoader), arrivalDeparture: arrivalDeparture)
 
-        let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture)
-        controller.loadViewIfNeeded()
+        model.load()
+        await poll(until: { self.errorMessage(model) != nil }, "picker never entered the error state")
 
-        let listView = OBAListView()
-        await poll(
-            until: { self.standardEmptyData(controller, listView)?.body == "Couldn't determine your boarding point on this trip." },
-            "picker never entered the error state"
-        )
-
-        #expect(controller.items(for: listView).isEmpty, "No stop list may be shown when the boarding stop is unknown")
-        let viewModel = try #require(standardEmptyData(controller, listView))
-        #expect(viewModel.buttonConfig?.text == "Try Again", "Retry button should be offered on error")
+        #expect(errorMessage(model) == "Couldn't determine your boarding point on this trip.")
     }
 
     /// A stop list shorter than the arrival's `stopSequence` must fail closed to
@@ -325,24 +297,17 @@ final class DestinationStopPickerControllerTests: OBATestCase {
         let arrivalDeparture = try makeArrivalDeparture()  // stopID = "1_10914", stopSequence = 3
 
         let dataLoader = MockDataLoader(testName: name)
-        dataLoader.mock(data: try makeTripDetailsData(stopIDs: ["1_x", arrivalDeparture.stopID])) {
-            $0.url?.path.contains("/api/where/trip-details") ?? false
-        }
-        let app = createApplication(dataLoader: dataLoader)
+        mockTripDetails(try makeTripDetailsData(stopIDs: ["1_x", arrivalDeparture.stopID]), on: dataLoader)
+        let model = makeModel(app: createApplication(dataLoader: dataLoader), arrivalDeparture: arrivalDeparture)
 
-        let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture)
-        controller.loadViewIfNeeded()
+        model.load()
+        await poll(until: { self.errorMessage(model) != nil }, "picker never entered the error state")
 
-        let listView = OBAListView()
-        await poll(
-            until: { self.standardEmptyData(controller, listView)?.body == "Couldn't determine your boarding point on this trip." },
-            "picker never entered the error state"
-        )
-        #expect(controller.items(for: listView).isEmpty, "No stop list may be shown when the sequence is out of bounds")
+        #expect(errorMessage(model) == "Couldn't determine your boarding point on this trip.")
     }
 
     /// On a loop trip the boarding stop's ID appears more than once in the stop
-    /// list. The controller must anchor on `stopSequence` — matching the first
+    /// list. The picker must anchor on `stopSequence` — matching the first
     /// ID occurrence would offer stops the rider has already passed.
     @Test @MainActor
     func `Loop trip anchors on stopSequence, not the first matching stop ID`() async throws {
@@ -351,125 +316,140 @@ final class DestinationStopPickerControllerTests: OBATestCase {
 
         let dataLoader = MockDataLoader(testName: name)
         // The boarding stop ID also appears at index 1; the real boarding point is index 3.
-        dataLoader.mock(data: try makeTripDetailsData(stopIDs: ["1_x", boarding, "1_y", boarding, "1_z"])) {
-            $0.url?.path.contains("/api/where/trip-details") ?? false
-        }
-        let app = createApplication(dataLoader: dataLoader)
+        mockTripDetails(try makeTripDetailsData(stopIDs: ["1_x", boarding, "1_y", boarding, "1_z"]), on: dataLoader)
+        let model = makeModel(app: createApplication(dataLoader: dataLoader), arrivalDeparture: arrivalDeparture)
 
-        let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture)
-        let recorder = PickerDelegateRecorder()
-        controller.delegate = recorder
-        controller.loadViewIfNeeded()
+        model.load()
+        await poll(until: { self.offeredStopIDs(model) != nil }, "picker never entered the data state")
 
-        let listView = OBAListView()
-        await poll(
-            until: { !controller.items(for: listView).isEmpty },
-            "picker never entered the data state"
-        )
-
-        let rows = try #require(controller.items(for: listView).first?.contents)
-        #expect(rows.count == 1, "Only the one stop after the sequence-3 boarding point may be offered")
-
-        let firstRow = try #require(rows.first)
-        firstRow.onSelectAction?(firstRow)
-        #expect(recorder.selectedStopTime?.stopID == "1_z", "The offered stop must be the one after the rider's actual boarding point")
+        #expect(offeredStopIDs(model) == ["1_z"], "Only the stop after the rider's actual boarding point may be offered")
     }
 
-    /// A network error should transition to `.error` state and surface a retry button.
+    /// A stop time whose stop isn't in the response's references has no name to
+    /// show, so it is left out; a trip whose remaining stops are all like that
+    /// is the empty state, not a list of blank rows.
     @Test @MainActor
-    func `Network error shows the error state with a retry button`() async throws {
+    func `Stops without a resolved reference are left out`() async throws {
+        let arrivalDeparture = try makeArrivalDeparture()  // stopID = "1_10914"
+
+        let dataLoader = MockDataLoader(testName: name)
+        mockTripDetails(try makeTripDetailsData(
+            stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: ["1_10915", "1_gone", "1_10916"]),
+            unreferencedStopIDs: ["1_gone"]
+        ), on: dataLoader)
+        let model = makeModel(app: createApplication(dataLoader: dataLoader), arrivalDeparture: arrivalDeparture)
+
+        model.load()
+        await poll(until: { self.offeredStopIDs(model) != nil }, "picker never entered the data state")
+
+        #expect(offeredStopIDs(model) == ["1_10915", "1_10916"])
+
+        let onlyUnresolved = MockDataLoader(testName: name)
+        mockTripDetails(try makeTripDetailsData(
+            stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: ["1_gone"]),
+            unreferencedStopIDs: ["1_gone"]
+        ), on: onlyUnresolved)
+        let emptyModel = makeModel(app: createApplication(dataLoader: onlyUnresolved), arrivalDeparture: arrivalDeparture)
+
+        emptyModel.load()
+        await poll(until: { self.isEmptyState(emptyModel) }, "picker never entered the empty state")
+
+        #expect(isEmptyState(emptyModel))
+    }
+
+    /// A network error moves to `.error`, whose view offers Try Again.
+    @Test @MainActor
+    func `Network error gives the error state with the classified message`() async throws {
         let arrivalDeparture = try makeArrivalDeparture()
 
         let dataLoader = MockDataLoader(testName: name)
-        let networkError = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet,
-                                   userInfo: [NSLocalizedDescriptionKey: "The Internet connection appears to be offline."])
-        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: networkError) {
-            $0.url?.path.contains("/api/where/trip-details") ?? false
-        })
-        let app = createApplication(dataLoader: dataLoader, retryPolicy: .disabled)
+        mockOffline(on: dataLoader)
+        let model = makeModel(app: createApplication(dataLoader: dataLoader, retryPolicy: .disabled), arrivalDeparture: arrivalDeparture)
 
-        let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture)
-        controller.loadViewIfNeeded()
+        model.load()
+        await poll(until: { self.errorMessage(model) != nil }, "picker never entered the error state")
 
-        let listView = OBAListView()
-        await poll(
-            until: { self.standardEmptyData(controller, listView)?.buttonConfig != nil },
-            "picker never entered the error state"
-        )
-
-        #expect(controller.items(for: listView).isEmpty)
-        let viewModel = try #require(standardEmptyData(controller, listView))
         // `ErrorClassifier` maps NSURLErrorNotConnectedToInternet to
         // `APIError.networkFailure`, whose message is the underlying error's
         // localizedDescription when no failing URL is attached.
-        #expect(viewModel.body == "The Internet connection appears to be offline.")
-        #expect(viewModel.buttonConfig?.text == "Try Again", "Retry button should be offered on network error")
+        #expect(errorMessage(model) == "The Internet connection appears to be offline.")
     }
 
-    /// The error state's Try Again button must actually reload: after swapping the
-    /// failing mock for a good payload, tapping it should land the picker in `.data`.
+    /// Try Again must actually reload: after swapping the failing mock for a
+    /// good payload, a retry lands the picker in `.data`.
     @Test @MainActor
-    func `Retry button reloads and recovers once the network succeeds`() async throws {
+    func `Retry reloads and recovers once the network succeeds`() async throws {
         let arrivalDeparture = try makeArrivalDeparture()  // stopID = "1_10914"
-        let forwardStopIDs = ["1_10915"]
 
         let dataLoader = MockDataLoader(testName: name)
-        let networkError = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet,
-                                   userInfo: [NSLocalizedDescriptionKey: "The Internet connection appears to be offline."])
-        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: networkError) {
-            $0.url?.path.contains("/api/where/trip-details") ?? false
-        })
-        let app = createApplication(dataLoader: dataLoader, retryPolicy: .disabled)
+        mockOffline(on: dataLoader)
+        let model = makeModel(app: createApplication(dataLoader: dataLoader, retryPolicy: .disabled), arrivalDeparture: arrivalDeparture)
 
-        let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture)
-        controller.loadViewIfNeeded()
+        model.load()
+        await poll(until: { self.errorMessage(model) != nil }, "picker never entered the error state")
 
-        let listView = OBAListView()
-        await poll(
-            until: { self.standardEmptyData(controller, listView)?.buttonConfig != nil },
-            "picker never entered the error state"
-        )
-        let retryConfig = try #require(standardEmptyData(controller, listView)?.buttonConfig)
-
-        let successData = try makeTripDetailsData(stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: forwardStopIDs))
+        let successData = try makeTripDetailsData(stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: ["1_10915"]))
         dataLoader.replaceMappedResponses { loader in
             self.registerBaseStubs(on: loader)
             loader.mock(data: successData) { $0.url?.path.contains("/api/where/trip-details") ?? false }
         }
-        retryConfig.action()
+        model.retry()
 
+        await poll(until: { self.offeredStopIDs(model) != nil }, "retry never reloaded the stop list")
+        #expect(offeredStopIDs(model) == ["1_10915"], "Retry should reload and show the forward stops")
+    }
+
+    /// A retry cancels the load before it. That load's cancellation must not
+    /// land as an error over the newer load's list.
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func `A load replaced by a retry never reports its cancellation`() async throws {
+        let arrivalDeparture = try makeArrivalDeparture()
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(hangs: { $0.url?.path.contains("/api/where/trip-details") ?? false })
+        let model = makeModel(app: createApplication(dataLoader: dataLoader, retryPolicy: .disabled), arrivalDeparture: arrivalDeparture)
+        var errors: [String] = []
+        model.onStateChange = { [weak model] in
+            if let model, let message = self.errorMessage(model) { errors.append(message) }
+        }
+
+        model.load()
         await poll(
-            until: { !controller.items(for: listView).isEmpty },
-            "retry never reloaded the stop list"
+            until: { dataLoader.recordedRequests.contains { $0.url?.path.contains("/api/where/trip-details") ?? false } },
+            "the first load never asked for the trip"
         )
-        #expect(
-            controller.items(for: listView).first?.contents.count == forwardStopIDs.count,
-            "Retry should reload and show the forward stops"
-        )
+
+        let successData = try makeTripDetailsData(stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: ["1_10915"]))
+        dataLoader.replaceMappedResponses { loader in
+            self.registerBaseStubs(on: loader)
+            loader.mock(data: successData) { $0.url?.path.contains("/api/where/trip-details") ?? false }
+        }
+        model.retry()
+
+        await poll(until: { self.offeredStopIDs(model) != nil }, "retry never loaded the stop list")
+        // The cancelled load finishes on its own schedule; give it time to land.
+        try await Task.sleep(for: .milliseconds(300))
+
+        #expect(errors.isEmpty, "The cancelled load reported: \(errors)")
+        #expect(offeredStopIDs(model) == ["1_10915"])
     }
 
     // MARK: - Error State Share Escape
 
     /// A failed fetch used to leave only Try Again and Cancel. The destination is
-    /// optional, so the error state now offers the same destination-less share the
-    /// empty state does — from the navigation bar, because
-    /// `StandardEmptyDataViewModel` holds exactly one `buttonConfig` and `.error`
-    /// must keep its retry.
+    /// optional, so the error state also offers the destination-less share the
+    /// empty state does, from the navigation bar, beside the view's Try Again.
     ///
     /// The bar carries the short title while the empty state's body button keeps
-    /// the long one (asserted separately) — the bar shares its width with the
-    /// title and Cancel, where the full phrase does not fit. The accessibility
-    /// label still speaks the full phrase, which is why shortening it is safe.
+    /// the long one. The bar shares its width with the title and Cancel, where
+    /// the full phrase does not fit. The accessibility label still speaks the
+    /// full phrase, which is why shortening it is safe.
     @Test @MainActor
-    func `Error state offers a share escape without giving up the retry button`() async throws {
+    func `Error state offers a share escape without giving up retry`() async throws {
         let arrivalDeparture = try makeArrivalDeparture()
 
         let dataLoader = MockDataLoader(testName: name)
-        let networkError = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet,
-                                   userInfo: [NSLocalizedDescriptionKey: "The Internet connection appears to be offline."])
-        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: networkError) {
-            $0.url?.path.contains("/api/where/trip-details") ?? false
-        })
+        mockOffline(on: dataLoader)
         let app = createApplication(dataLoader: dataLoader, retryPolicy: .disabled)
 
         let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture)
@@ -477,12 +457,12 @@ final class DestinationStopPickerControllerTests: OBATestCase {
         controller.delegate = recorder
         controller.loadViewIfNeeded()
 
-        let listView = OBAListView()
         await poll(
             until: { controller.navigationItem.rightBarButtonItem != nil },
             "picker never offered the error state's share escape"
         )
 
+        #expect(errorMessage(controller.model) != nil, "The escape belongs to the error state, whose view keeps Try Again")
         let shareItem = try #require(controller.navigationItem.rightBarButtonItem)
         #expect(shareItem.title == "Share Anyway")
         #expect(shareItem.accessibilityLabel == "Share trip without a destination stop")
@@ -493,10 +473,6 @@ final class DestinationStopPickerControllerTests: OBATestCase {
             "Share Anyway",
             "Share Without Destination"
         ])
-        #expect(
-            standardEmptyData(controller, listView)?.buttonConfig?.text == "Try Again",
-            "The escape must not cost the error state its retry button"
-        )
 
         let target = try #require(shareItem.target as? NSObject)
         let action = try #require(shareItem.action)
@@ -513,12 +489,9 @@ final class DestinationStopPickerControllerTests: OBATestCase {
     @Test @MainActor
     func `Share escape is absent while loading and once stops are on screen`() async throws {
         let arrivalDeparture = try makeArrivalDeparture()
-        let forwardStopIDs = ["1_10915", "1_10916"]
 
         let dataLoader = MockDataLoader(testName: name)
-        dataLoader.mock(data: try makeTripDetailsData(stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: forwardStopIDs))) {
-            $0.url?.path.contains("/api/where/trip-details") ?? false
-        }
+        mockTripDetails(try makeTripDetailsData(stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: ["1_10915", "1_10916"])), on: dataLoader)
         let app = createApplication(dataLoader: dataLoader)
 
         let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture)
@@ -526,11 +499,7 @@ final class DestinationStopPickerControllerTests: OBATestCase {
 
         #expect(controller.navigationItem.rightBarButtonItem == nil, "Nothing to escape from while the list is still loading")
 
-        let listView = OBAListView()
-        await poll(
-            until: { !controller.items(for: listView).isEmpty },
-            "picker never entered the data state"
-        )
+        await poll(until: { self.offeredStopIDs(controller.model) != nil }, "picker never entered the data state")
 
         #expect(
             controller.navigationItem.rightBarButtonItem == nil,
@@ -546,21 +515,15 @@ final class DestinationStopPickerControllerTests: OBATestCase {
         let arrivalDeparture = try makeArrivalDeparture()
 
         let dataLoader = MockDataLoader(testName: name)
-        dataLoader.mock(data: try makeTripDetailsData(stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: []))) {
-            $0.url?.path.contains("/api/where/trip-details") ?? false
-        }
+        mockTripDetails(try makeTripDetailsData(stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: [])), on: dataLoader)
         let app = createApplication(dataLoader: dataLoader)
 
         let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture)
         controller.loadViewIfNeeded()
 
-        let listView = OBAListView()
-        await poll(
-            until: { self.standardEmptyData(controller, listView)?.buttonConfig != nil },
-            "picker never entered the empty state"
-        )
+        await poll(until: { self.isEmptyState(controller.model) }, "picker never entered the empty state")
 
-        #expect(standardEmptyData(controller, listView)?.buttonConfig?.text == "Share Without Destination")
+        #expect(controller.model.offersShareFromEmptyState)
         #expect(
             controller.navigationItem.rightBarButtonItem == nil,
             "The empty state's body button is the only share escape it needs"
@@ -577,21 +540,15 @@ final class DestinationStopPickerControllerTests: OBATestCase {
         let arrivalDeparture = try makeArrivalDeparture()
 
         let dataLoader = MockDataLoader(testName: name)
-        dataLoader.mock(data: try makeTripDetailsData(stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: []))) {
-            $0.url?.path.contains("/api/where/trip-details") ?? false
-        }
+        mockTripDetails(try makeTripDetailsData(stopIDs: stopIDsWithBoarding(arrivalDeparture.stopID, forward: [])), on: dataLoader)
         let app = createApplication(dataLoader: dataLoader)
 
         let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture, allowsSkippingDestination: false)
         controller.loadViewIfNeeded()
 
-        let listView = OBAListView()
-        await poll(
-            until: { self.standardEmptyData(controller, listView)?.title == "No Stops Available" },
-            "picker never entered the empty state"
-        )
+        await poll(until: { self.isEmptyState(controller.model) }, "picker never entered the empty state")
 
-        #expect(standardEmptyData(controller, listView)?.buttonConfig == nil)
+        #expect(!controller.model.offersShareFromEmptyState)
         #expect(controller.navigationItem.rightBarButtonItem == nil)
         #expect(controller.navigationItem.leftBarButtonItem != nil, "Cancel stays available")
     }
@@ -601,23 +558,14 @@ final class DestinationStopPickerControllerTests: OBATestCase {
         let arrivalDeparture = try makeArrivalDeparture()
 
         let dataLoader = MockDataLoader(testName: name)
-        let networkError = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet,
-                                   userInfo: [NSLocalizedDescriptionKey: "The Internet connection appears to be offline."])
-        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: networkError) {
-            $0.url?.path.contains("/api/where/trip-details") ?? false
-        })
+        mockOffline(on: dataLoader)
         let app = createApplication(dataLoader: dataLoader, retryPolicy: .disabled)
 
         let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture, allowsSkippingDestination: false)
         controller.loadViewIfNeeded()
 
-        let listView = OBAListView()
-        await poll(
-            until: { self.standardEmptyData(controller, listView)?.buttonConfig != nil },
-            "picker never entered the error state"
-        )
+        await poll(until: { self.errorMessage(controller.model) != nil }, "picker never entered the error state")
 
-        #expect(standardEmptyData(controller, listView)?.buttonConfig?.text == "Try Again")
         #expect(controller.navigationItem.rightBarButtonItem == nil)
     }
 }
