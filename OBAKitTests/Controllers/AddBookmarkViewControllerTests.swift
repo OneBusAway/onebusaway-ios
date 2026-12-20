@@ -13,9 +13,21 @@ import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
 
-/// Locks down the `preloadedArrivals` short-circuit on `AddBookmarkViewController.loadData()`:
-/// when the parent screen already has arrivals in hand, the controller must reuse them and
-/// skip the `arrivals-and-departures-for-stop` REST call.
+/// Records the delegate calls `AddBookmarkViewController` makes.
+private final class RecordingBookmarkEditorDelegate: NSObject, BookmarkEditorDelegate {
+    private(set) var cancelledControllers: [UIViewController] = []
+
+    func bookmarkEditorCancelled(_ viewController: UIViewController) {
+        cancelledControllers.append(viewController)
+    }
+
+    func bookmarkEditor(_ viewController: UIViewController, editedBookmark bookmark: Bookmark, isNewBookmark: Bool) {}
+}
+
+/// Covers `AddBookmarkModel` and the `AddBookmarkViewController` that hosts it:
+/// the `preloadedArrivals` short-circuit, the trips on offer, and what a pick
+/// pushes. Keeps #2160's fixes pinned: no force unwrap of a trip's departure,
+/// and no closure that keeps the controller alive.
 @Suite(.serialized)
 final class AddBookmarkViewControllerTests: OBATestCase {
     var queue: OperationQueue!
@@ -61,16 +73,26 @@ final class AddBookmarkViewControllerTests: OBATestCase {
         return Application(config: config)
     }
 
+    /// An unexpected request fails the load instead of crashing the test
+    /// process, so a broken short-circuit shows up as a failed expectation.
+    private func makeDataLoader() -> MockDataLoader {
+        MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+    }
+
     private func makeStop() throws -> Stop {
         try Fixtures.loadSomeStops().first!
     }
 
     private func makeArrivalDeparture() throws -> ArrivalDeparture {
-        let stopArrivals = try Fixtures.loadRESTAPIPayload(
-            type: StopArrivals.self,
-            fileName: "arrivals-and-departures-for-stop-1_10914.json"
-        )
-        return try #require(stopArrivals.arrivalsAndDepartures.first)
+        try #require(makeArrivals(fileName: "arrivals-and-departures-for-stop-1_10914.json").first)
+    }
+
+    private func makeArrivals(fileName: String) throws -> [ArrivalDeparture] {
+        try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: fileName).arrivalsAndDepartures
+    }
+
+    private nonisolated static func isArrivalsRequest(_ request: URLRequest) -> Bool {
+        request.url?.path.contains("arrivals-and-departures-for-stop") ?? false
     }
 
     /// Returns the count of recorded requests whose path identifies the
@@ -81,32 +103,38 @@ final class AddBookmarkViewControllerTests: OBATestCase {
             .count
     }
 
+    private func isFailed(_ model: AddBookmarkModel) -> Bool {
+        if case .failed = model.state { return true }
+        return false
+    }
+
     // MARK: - Preloaded short-circuit
 
     @Test @MainActor
-    func `Load data with preloaded arrivals returns them without network fetch`() async throws {
-        let dataLoader = MockDataLoader(testName: name)
+    func `Load with preloaded arrivals offers them without network fetch`() async throws {
+        let dataLoader = makeDataLoader()
         let app = createApplication(dataLoader: dataLoader)
         let stop = try makeStop()
         let preloaded = [try makeArrivalDeparture()]
 
-        // Intentionally do NOT stub the arrivals endpoint. If the controller bypasses
-        // the preloaded short-circuit and hits the network, MockDataLoader fatalErrors.
-        let vc = AddBookmarkViewController(application: app, stop: stop, preloadedArrivals: preloaded, delegate: nil)
+        // Intentionally do NOT stub the arrivals endpoint: a request the
+        // short-circuit should have skipped fails the load.
+        let model = AddBookmarkModel(application: app, stop: stop, preloadedArrivals: preloaded)
 
         dataLoader.resetRecordedRequestURLs()
-        let result = try await vc.loadData()
+        model.load()
+        await model.loadTask?.value
 
-        #expect(result.count == preloaded.count)
-        #expect(result.first?.tripID == preloaded.first?.tripID)
+        let choices = try #require(model.tripChoices)
+        #expect(choices.map(\.arrivalDeparture.tripID) == preloaded.map(\.tripID))
         #expect(self.arrivalsRequestCount(dataLoader) == 0)
     }
 
     // MARK: - Fallback to API
 
     @Test @MainActor
-    func `Load data without preloaded arrivals fetches from API`() async throws {
-        let dataLoader = MockDataLoader(testName: name)
+    func `Load without preloaded arrivals fetches from API`() async throws {
+        let dataLoader = makeDataLoader()
         let app = createApplication(dataLoader: dataLoader)
         let stop = try makeStop()
 
@@ -116,20 +144,47 @@ final class AddBookmarkViewControllerTests: OBATestCase {
             with: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_10914.json")
         )
 
-        let vc = AddBookmarkViewController(application: app, stop: stop, preloadedArrivals: nil, delegate: nil)
+        let model = AddBookmarkModel(application: app, stop: stop, preloadedArrivals: nil)
 
         dataLoader.resetRecordedRequestURLs()
-        let result = try await vc.loadData()
+        model.load()
+        await model.loadTask?.value
 
-        #expect(!result.isEmpty)
+        let choices = try #require(model.tripChoices)
+        #expect(!choices.isEmpty)
         #expect(self.arrivalsRequestCount(dataLoader) == 1)
     }
 
-    // MARK: - Trip bookmark section
+    /// The fetch failing still leaves the stop to bookmark: the trip section
+    /// explains why there are no trips, as an empty fetch does, rather than
+    /// the screen turning into an error.
+    @Test @MainActor
+    func `A failed fetch shows the trips unavailable row`() async throws {
+        let dataLoader = makeDataLoader()
+        let app = createApplication(dataLoader: dataLoader)
+        let stop = try makeStop()
+
+        let networkError = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: networkError) {
+            Self.isArrivalsRequest($0)
+        })
+
+        let model = AddBookmarkModel(application: app, stop: stop, preloadedArrivals: nil)
+        #expect(model.tripChoices?.count == nil, "Nothing shows until the load finishes")
+
+        model.load()
+        await model.loadTask?.value
+
+        #expect(isFailed(model))
+        #expect(model.tripChoices?.isEmpty == true)
+        #expect(model.showsTripUnavailable)
+    }
+
+    // MARK: - Trip choices
 
     @Test @MainActor
-    func `Trip bookmark rows skip missing or empty grouped arrivals without crashing`() throws {
-        let dataLoader = MockDataLoader(testName: name)
+    func `Trip choices skip missing or empty grouped arrivals without crashing`() throws {
+        let dataLoader = makeDataLoader()
         let app = createApplication(dataLoader: dataLoader)
         let stop = try makeStop()
         let arrDep = try makeArrivalDeparture()
@@ -137,26 +192,49 @@ final class AddBookmarkViewControllerTests: OBATestCase {
         let missingKey = TripBookmarkKey(stopID: stop.id, routeShortName: "99", routeID: "1_99", tripHeadsign: "Missing")
         let emptyKey = TripBookmarkKey(stopID: stop.id, routeShortName: "88", routeID: "1_88", tripHeadsign: "Empty")
 
-        let vc = AddBookmarkViewController(application: app, stop: stop, preloadedArrivals: [arrDep], delegate: nil)
-        let nav = UINavigationController(rootViewController: vc)
-
         let grouped: [TripBookmarkKey: [ArrivalDeparture]] = [
             emptyKey: [],
             validKey: [arrDep]
         ]
-        let rows = vc.tripBookmarkRows(for: [missingKey, emptyKey, validKey], groupedElements: grouped)
+        let choices = AddBookmarkModel.tripChoices(for: [missingKey, emptyKey, validKey], groupedElements: grouped)
 
-        #expect(rows.count == 1)
-        let row = try #require(rows.first)
-        #expect(row.title == .string(validKey.routeAndHeadsign))
-        row.onSelectAction?(row)
+        #expect(choices.count == 1)
+        let choice = try #require(choices.first)
+        #expect(choice.title == validKey.routeAndHeadsign)
+
+        // Only the unusable keys: nothing to offer, so the unavailable row shows.
+        #expect(AddBookmarkModel.tripChoices(for: [missingKey, emptyKey], groupedElements: grouped).isEmpty)
+
+        let vc = AddBookmarkViewController(application: app, stop: stop, preloadedArrivals: [arrDep], delegate: nil)
+        let nav = UINavigationController(rootViewController: vc)
+        vc.model.select(choice)
 
         #expect(nav.topViewController is EditBookmarkViewController)
     }
 
+    /// One row per route and headsign, each opening the editor on that trip's
+    /// earliest departure. The arrivals go in latest first, so taking the
+    /// group's first element unsorted would pick the wrong one.
     @Test @MainActor
-    func `Trip bookmark section builds selectable row from arrivals data`() async throws {
-        let dataLoader = MockDataLoader(testName: name)
+    func `Trip choices group departures by route and headsign and keep the earliest`() throws {
+        let arrivals = try makeArrivals(fileName: "arrivals-and-departures_1_29270.json")
+        let grouped = arrivals.tripKeyGroupedElements
+        try #require(grouped.values.contains { $0.count > 1 }, "The fixture must have a route with several departures")
+
+        let choices = AddBookmarkModel.tripChoices(for: Array(arrivals.reversed()))
+
+        #expect(Set(choices.map(\.key)) == Set(grouped.keys))
+        #expect(choices.count == grouped.count)
+        for choice in choices {
+            let earliest = try #require(grouped[choice.key]?.map(\.arrivalDepartureDate).min())
+            #expect(choice.arrivalDeparture.arrivalDepartureDate == earliest, "\(choice.title)")
+            #expect(TripBookmarkKey(arrivalDeparture: choice.arrivalDeparture) == choice.key)
+        }
+    }
+
+    @Test @MainActor
+    func `Trip section offers a selectable choice from arrivals data`() async throws {
+        let dataLoader = makeDataLoader()
         let app = createApplication(dataLoader: dataLoader)
         let stop = try makeStop()
         let arrDep = try makeArrivalDeparture()
@@ -164,68 +242,121 @@ final class AddBookmarkViewControllerTests: OBATestCase {
         let vc = AddBookmarkViewController(application: app, stop: stop, preloadedArrivals: [arrDep], delegate: nil)
         let nav = UINavigationController(rootViewController: vc)
         vc.loadViewIfNeeded()
+        await vc.model.loadTask?.value
 
-        for _ in 0..<40 where vc.data == nil {
-            try await Task.sleep(for: .milliseconds(25))
-        }
-        try #require(vc.data != nil)
+        let choices = try #require(vc.model.tripChoices)
+        #expect(choices.count == 1)
+        #expect(!vc.model.showsTripUnavailable)
 
-        let section = vc.tripBookmarkSection
-        #expect(section.contents.count == 1)
-        let row = try #require(section.contents.first?.as(OBAListRowView.DefaultViewModel.self))
-        #expect(row.accessoryType == .disclosureIndicator)
-
-        row.onSelectAction?(row)
+        vc.model.select(try #require(choices.first))
 
         #expect(nav.topViewController is EditBookmarkViewController)
     }
 
     @Test @MainActor
-    func `Trip bookmark section shows unavailable row when arrivals are nil or empty`() async throws {
-        let dataLoader = MockDataLoader(testName: name)
+    func `Trip section shows the unavailable row when arrivals are empty`() async throws {
+        let dataLoader = makeDataLoader()
         let app = createApplication(dataLoader: dataLoader)
         let stop = try makeStop()
         let vc = AddBookmarkViewController(application: app, stop: stop, preloadedArrivals: [], delegate: nil)
 
-        func expectUnavailable(_ section: OBAListViewSection) throws {
-            #expect(section.contents.count == 1)
-            let row = try #require(section.contents.first?.as(OBAListRowView.DefaultViewModel.self))
-            #expect(row.accessoryType == .none)
-            #expect(row.onSelectAction == nil)
-        }
+        #expect(vc.model.tripChoices?.count == nil, "Nothing shows before the view loads")
+        #expect(!vc.model.showsTripUnavailable)
 
-        try expectUnavailable(vc.tripBookmarkSection)
-
+        dataLoader.resetRecordedRequestURLs()
         vc.loadViewIfNeeded()
-        for _ in 0..<40 where vc.data == nil {
-            try await Task.sleep(for: .milliseconds(25))
-        }
-        try #require(vc.data?.isEmpty == true)
+        await vc.model.loadTask?.value
 
-        try expectUnavailable(vc.tripBookmarkSection)
+        #expect(vc.model.tripChoices?.isEmpty == true)
+        #expect(vc.model.showsTripUnavailable)
+        #expect(self.arrivalsRequestCount(dataLoader) == 0, "An empty preloaded list still skips the fetch")
+    }
+
+    // MARK: - Stop row and Cancel
+
+    @Test @MainActor
+    func `Picking the stop pushes the stop bookmark editor`() throws {
+        let dataLoader = makeDataLoader()
+        let app = createApplication(dataLoader: dataLoader)
+        let stop = try makeStop()
+
+        let vc = AddBookmarkViewController(application: app, stop: stop, preloadedArrivals: [], delegate: nil)
+        let nav = UINavigationController(rootViewController: vc)
+
+        #expect(vc.title == Strings.addBookmark)
+        #expect(vc.model.stopTitle == Formatters.formattedTitle(stop: stop))
+
+        vc.model.selectStop()
+
+        #expect(nav.topViewController is EditBookmarkViewController)
+        #expect(nav.viewControllers.count == 2)
     }
 
     @Test @MainActor
-    func `Bookmark row selection closures capture self weakly`() throws {
-        let dataLoader = MockDataLoader(testName: name)
+    func `Cancel tells the delegate`() throws {
+        let dataLoader = makeDataLoader()
+        let app = createApplication(dataLoader: dataLoader)
+        let stop = try makeStop()
+        let delegate = RecordingBookmarkEditorDelegate()
+
+        let vc = AddBookmarkViewController(application: app, stop: stop, preloadedArrivals: [], delegate: delegate)
+        let cancel = try #require(vc.navigationItem.leftBarButtonItem)
+        let action = try #require(cancel.action)
+        #expect(UIApplication.shared.sendAction(action, to: cancel.target, from: cancel, for: nil))
+
+        #expect(delegate.cancelledControllers.count == 1)
+        #expect(delegate.cancelledControllers.first === vc)
+    }
+
+    // MARK: - Lifetimes (#2160)
+
+    @Test @MainActor
+    func `Selection closures capture the controller weakly`() throws {
+        let dataLoader = makeDataLoader()
         let app = createApplication(dataLoader: dataLoader)
         let stop = try makeStop()
         let arrDep = try makeArrivalDeparture()
-        let key = TripBookmarkKey(arrivalDeparture: arrDep)
 
         weak var weakVC: AddBookmarkViewController?
-        let capturedRows: ([OBAListRowView.DefaultViewModel], OBAListRowView.DefaultViewModel?) = autoreleasepool {
+        let model: AddBookmarkModel = autoreleasepool {
             let vc = AddBookmarkViewController(application: app, stop: stop, preloadedArrivals: [arrDep], delegate: nil)
             weakVC = vc
-            let tripRows = vc.tripBookmarkRows(for: [key], groupedElements: [key: [arrDep]])
-            let stopRow = vc.wholeStopBookmarkSection.contents.first?.as(OBAListRowView.DefaultViewModel.self)
-            return (tripRows, stopRow)
+            return vc.model
         }
 
-        withExtendedLifetime(capturedRows) {
-            #expect(!capturedRows.0.isEmpty)
-            #expect(capturedRows.1 != nil)
+        withExtendedLifetime(model) {
+            #expect(model.onSelectStop != nil)
+            #expect(model.onSelectTrip != nil)
             #expect(weakVC == nil)
         }
+
+        // With the controller gone, a late pick does nothing rather than crash.
+        model.selectStop()
+        model.onSelectTrip?(arrDep)
+    }
+
+    /// A rider who cancels while the departures are still loading frees the
+    /// screen, and the request is cancelled with it.
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func `An in-flight fetch does not keep the model alive`() async throws {
+        let dataLoader = makeDataLoader()
+        let app = createApplication(dataLoader: dataLoader)
+        let stop = try makeStop()
+        dataLoader.mock(hangs: { Self.isArrivalsRequest($0) })
+
+        weak var weakModel: AddBookmarkModel?
+        var loadTask: Task<Void, Never>?
+        do {
+            let model = AddBookmarkModel(application: app, stop: stop, preloadedArrivals: nil)
+            weakModel = model
+            model.load()
+            loadTask = model.loadTask
+            await poll(until: { self.arrivalsRequestCount(dataLoader) == 1 }, "the fetch never started")
+            withExtendedLifetime(model) {}
+        }
+
+        #expect(weakModel === nil)
+        // Returns only because the model's deinit cancelled the hung request.
+        await loadTask?.value
     }
 }
