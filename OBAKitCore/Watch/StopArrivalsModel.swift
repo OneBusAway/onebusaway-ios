@@ -75,6 +75,9 @@ public final class StopArrivalsModel {
     public typealias PowerStateProvider = @Sendable () -> Bool
 
     public let stop: Stop
+    /// Set when the screen is a trip bookmark's: only that trip's departures
+    /// are shown. `nil` shows every departure at the stop.
+    public let tripKey: TripBookmarkKey?
     public private(set) var phase: Phase
     public private(set) var lastRefreshOutcome: WatchRefreshOutcome?
 
@@ -104,6 +107,7 @@ public final class StopArrivalsModel {
 
     public init(
         stop: Stop,
+        tripKey: TripBookmarkKey? = nil,
         apiServiceProvider: @escaping APIServiceProvider,
         interval: Duration = .seconds(30),
         cadencePolicy: StopPollingCadencePolicy? = nil,
@@ -113,6 +117,7 @@ public final class StopArrivalsModel {
         notificationCenter: NotificationCenter = .default
     ) {
         self.stop = stop
+        self.tripKey = tripKey
         self.apiServiceProvider = apiServiceProvider
         if let cadencePolicy {
             self.cadencePolicy = cadencePolicy
@@ -130,6 +135,7 @@ public final class StopArrivalsModel {
 
     public convenience init(
         stop: Stop,
+        tripKey: TripBookmarkKey? = nil,
         apiService: RESTAPIService?,
         interval: Duration = .seconds(30),
         cadencePolicy: StopPollingCadencePolicy? = nil,
@@ -140,6 +146,7 @@ public final class StopArrivalsModel {
     ) {
         self.init(
             stop: stop,
+            tripKey: tripKey,
             apiServiceProvider: { apiService },
             interval: interval,
             cadencePolicy: cadencePolicy,
@@ -274,7 +281,8 @@ public final class StopArrivalsModel {
         let now = Date()
         switch result {
         case .success(let arrivals):
-            phase = arrivals.isEmpty ? .empty(updatedAt: now) : .loaded(arrivals, updatedAt: now, stale: false)
+            let shown = shownArrivals(arrivals)
+            phase = shown.isEmpty ? .empty(updatedAt: now) : .loaded(shown, updatedAt: now, stale: false)
             recordRefreshOutcome(succeeded: true)
         case .failure(let error):
             switch phase {
@@ -293,6 +301,14 @@ public final class StopArrivalsModel {
             }
             recordRefreshOutcome(succeeded: false)
         }
+    }
+
+    /// A trip bookmark's screen keeps that trip's departures, matched the way
+    /// its bookmark row matches them, so the two can't disagree. A stop's
+    /// screen shows the answer as it came.
+    private func shownArrivals(_ arrivals: [ArrivalDeparture]) -> [ArrivalDeparture] {
+        guard let tripKey else { return arrivals }
+        return BookmarkArrivalsRequest(stopID: stop.id, tripKey: tripKey).matching(arrivals)
     }
 
     private func recordRefreshOutcome(succeeded: Bool) {

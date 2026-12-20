@@ -255,6 +255,89 @@ struct StopArrivalsModelTests {
             Issue.record("Expected failed after retry with nil apiService")
         }
     }
+
+    // MARK: - Trip bookmark screen
+
+    /// The 44 to Ballard trip bookmark at `makeStop()`.
+    private let ballardKey = TripBookmarkKey(stopID: "1_100", routeShortName: "44", routeID: "1_44", tripHeadsign: "Ballard")
+
+    /// A departure from `makeStop()`, `minutes` from now (negative: gone).
+    private func makeDeparture(route: String, headsign: String, tripID: String, minutes: Double) -> ArrivalDeparture {
+        let date = Date().addingTimeInterval(minutes * 60)
+        return ArrivalDeparture(
+            routeID: "1_\(route)",
+            routeShortName: route,
+            scheduledArrival: date,
+            scheduledDeparture: date,
+            serviceDate: date,
+            stopID: "1_100",
+            tripHeadsign: headsign,
+            tripID: tripID
+        )
+    }
+
+    /// Three routes at the stop, one of them both ways, in no order.
+    private func makeMixedDepartures() -> [ArrivalDeparture] {
+        [
+            makeDeparture(route: "44", headsign: "Ballard", tripID: "44_ballard_later", minutes: 20),
+            makeDeparture(route: "31", headsign: "Fremont", tripID: "31_fremont", minutes: 3),
+            makeDeparture(route: "44", headsign: "UW", tripID: "44_uw", minutes: 4),
+            makeDeparture(route: "44", headsign: "Ballard", tripID: "44_ballard_next", minutes: 6),
+            makeDeparture(route: "40", headsign: "Northgate", tripID: "40_northgate", minutes: 9)
+        ]
+    }
+
+    /// The trip IDs a loaded phase shows, and whether they're stale. `nil`
+    /// unless loaded. Strings only, so a failing expectation never has to
+    /// describe an `ArrivalDeparture`.
+    private func loadedTripIDs(_ model: StopArrivalsModel) -> (tripIDs: [String], stale: Bool)? {
+        guard case .loaded(let arrivals, _, let stale) = model.phase else { return nil }
+        return (arrivals.map(\.tripID), stale)
+    }
+
+    @Test @MainActor func `A trip key keeps only that trip's departures, soonest first`() throws {
+        let model = StopArrivalsModel(stop: makeStop(), tripKey: ballardKey, apiService: nil)
+
+        model.apply(.success(makeMixedDepartures()))
+
+        let loaded = try #require(loadedTripIDs(model))
+        #expect(loaded.tripIDs == ["44_ballard_next", "44_ballard_later"])
+        #expect(loaded.stale == false)
+    }
+
+    @Test @MainActor func `A trip key whose trip has no departures is empty, not an empty list`() {
+        let model = StopArrivalsModel(stop: makeStop(), tripKey: ballardKey, apiService: nil)
+        let otherRoutes = makeMixedDepartures().filter { $0.routeShortName != "44" }
+
+        model.apply(.success(otherRoutes))
+
+        let isEmpty = if case .empty = model.phase { true } else { false }
+        #expect(isEmpty)
+    }
+
+    /// Stop bookmarks and the plain stop screen: the answer as it came, in
+    /// its order, gone departures included.
+    @Test @MainActor func `Without a trip key every departure is shown as it came`() throws {
+        let model = StopArrivalsModel(stop: makeStop(), apiService: nil)
+        let departures = makeMixedDepartures() + [makeDeparture(route: "31", headsign: "Fremont", tripID: "31_gone", minutes: -3)]
+        let expected = departures.map(\.tripID)
+
+        model.apply(.success(departures))
+
+        let loaded = try #require(loadedTripIDs(model))
+        #expect(loaded.tripIDs == expected)
+    }
+
+    @Test @MainActor func `A failure after a trip key's load keeps its departures, marked stale`() throws {
+        let model = StopArrivalsModel(stop: makeStop(), tripKey: ballardKey, apiService: nil)
+
+        model.apply(.success(makeMixedDepartures()))
+        model.apply(.failure(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)))
+
+        let loaded = try #require(loadedTripIDs(model))
+        #expect(loaded.tripIDs == ["44_ballard_next", "44_ballard_later"])
+        #expect(loaded.stale == true)
+    }
 }
 
 // MARK: - End-to-end wiring tests (issue #1917)
