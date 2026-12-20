@@ -95,10 +95,11 @@ class ContactUsHelper: NSObject {
     /// Creates an alert from which the user can copy the same information as exists in the body of the mail composer created in `buildMailComposer()`
     /// - Parameter target: The target of the message—app developers or transit agency.
     func buildCantSendEmailAlert(target: EmailTarget) -> UIAlertController {
+        let email = emailAddress(for: target)
         let alert = UIAlertController(title: Self.cantSendEmailTitle, message: cantSendEmailBody(for: target), preferredStyle: .alert)
 
-        alert.addAction(title: Self.copyEmailButtonTitle) { [weak self] _ in
-            self?.copyEmailToClipboard(for: target)
+        alert.addAction(title: Self.copyEmailButtonTitle) { _ in
+            UIPasteboard.general.string = email
         }
 
         alert.addAction(title: Self.copyMessageButtonTitle) { [weak self] _ in

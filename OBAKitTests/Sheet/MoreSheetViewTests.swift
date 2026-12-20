@@ -46,49 +46,16 @@ final class MoreSheetViewTests: OBATestCase {
         #expect(viewModel.currentRegionName == application.currentRegion?.name)
     }
 
-    @Test @MainActor
-    func `MoreViewModel updates donationsEnabled when eligibility notification posts`() async throws {
-        userDefaults.set(true, forKey: "donationsStorefrontAllowsDonationsKey")
-        let dataLoader = MockDataLoader(testName: name)
-        stubRegions(dataLoader: dataLoader)
-        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
-        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
-        let bundle = try TestDonationsBundle.create(donationsEnabled: true)
-        let config = makeAppConfig(
-            regionsBaseURL: regionsURL,
-            apiKey: apiKey,
-            appVersion: appVersion,
-            userDefaults: userDefaults,
-            analytics: AnalyticsMock(),
-            queue: queue,
-            locationService: LocationService(userDefaults: userDefaults, locationManager: LocationManagerMock()),
-            bundledRegionsFilePath: bundledRegionsPath,
-            regionsAPIPath: regionsAPIPath,
-            dataLoader: dataLoader,
-            fixedRegionName: Fixtures.pugetSoundRegion.name
-        )
-        let application = TestBundleApplication(config: config, configBundle: bundle)
-        let viewModel = MoreViewModel(application: application)
-        #expect(viewModel.donationsEnabled == true)
-
-        application.userDefaults.set(false, forKey: "donationsStorefrontAllowsDonationsKey")
-        application.notificationCenter.post(name: .donationsEligibilityDidChange, object: nil)
-        await poll(until: { !viewModel.donationsEnabled }, "donationsEnabled did not flip false")
-        #expect(viewModel.donationManagementPortalURL == nil)
-
-        application.userDefaults.set(true, forKey: "donationsStorefrontAllowsDonationsKey")
-        application.notificationCenter.post(name: .donationsEligibilityDidChange, object: nil)
-        await poll(until: { viewModel.donationsEnabled }, "donationsEnabled did not restore true")
-    }
-
-    @Test @MainActor
-    func `MoreViewModel updates donationsEnabled when switching to a region without a sidecar`() throws {
-        userDefaults.set(true, forKey: "donationsStorefrontAllowsDonationsKey")
+    @MainActor
+    private func buildControlledDonationsApplication(
+        storefrontCountryCode: @escaping @Sendable () async -> String?
+    ) async throws -> (TestBundleApplication, DonationsManager) {
         let dataLoader = MockDataLoader(testName: name)
         stubRegions(dataLoader: dataLoader)
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.customMinneapolisRegion.OBABaseURL)
         Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+
         let bundle = try TestDonationsBundle.create(donationsEnabled: true)
         let config = makeAppConfig(
             regionsBaseURL: regionsURL,
@@ -104,6 +71,44 @@ final class MoreSheetViewTests: OBATestCase {
             fixedRegionName: Fixtures.pugetSoundRegion.name
         )
         let application = TestBundleApplication(config: config, configBundle: bundle)
+        let manager = DonationsManager(
+            bundle: bundle,
+            userDefaults: userDefaults,
+            obacoService: application.obacoService,
+            analytics: application.analytics,
+            appLaunchCount: { application.userDataStore.appLaunchCount },
+            notificationCenter: application.notificationCenter,
+            storefrontCountryCode: storefrontCountryCode
+        )
+        application.donationsManager = manager
+        await manager.refreshStorefront()
+        return (application, manager)
+    }
+
+    @Test @MainActor
+    func `MoreViewModel updates donationsEnabled when eligibility notification posts`() async throws {
+        let storefront = OSAllocatedUnfairLock<String?>(initialState: "USA")
+        let (application, manager) = try await buildControlledDonationsApplication(
+            storefrontCountryCode: { storefront.withLock { $0 } }
+        )
+        let viewModel = MoreViewModel(application: application)
+        #expect(viewModel.donationsEnabled == true)
+
+        storefront.withLock { $0 = "CAN" }
+        await manager.refreshStorefront()
+        await poll(until: { !viewModel.donationsEnabled }, "donationsEnabled did not flip false")
+        #expect(viewModel.donationManagementPortalURL == nil)
+
+        storefront.withLock { $0 = "USA" }
+        await manager.refreshStorefront()
+        await poll(until: { viewModel.donationsEnabled }, "donationsEnabled did not restore true")
+    }
+
+    @Test @MainActor
+    func `MoreViewModel updates donationsEnabled when switching to a region without a sidecar`() async throws {
+        let (application, _) = try await buildControlledDonationsApplication(
+            storefrontCountryCode: { "USA" }
+        )
         let viewModel = MoreViewModel(application: application)
 
         #expect(application.currentRegion?.sidecarBaseURL != nil)
