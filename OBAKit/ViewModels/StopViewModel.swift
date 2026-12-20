@@ -63,6 +63,7 @@ final class StopViewModel {
 
     @ObservationIgnored private let environment: any StopViewModelEnvironment
     @ObservationIgnored private let surveyOrchestrator: SurveyOrchestrator
+    @ObservationIgnored let announcementPolicy = AccessibleAnnouncementPolicy()
     @ObservationIgnored private var heroSubmitInFlight = false
     @ObservationIgnored private var transientToastDismissTask: Task<Void, Never>?
     @ObservationIgnored private let fullSurveyBroadcaster = AsyncEventBroadcaster<FullSurveyPresentation>()
@@ -109,8 +110,12 @@ final class StopViewModel {
             filterController?.isRouteVisible(routeID) ?? true
         }
         arrivalsStore.onFetchApplied = { [weak self] in
-            self?.alarmsCoordinator.rebuildAlarmIndex()
-            self?.recomputeCurrentSurvey()
+            guard let self else { return }
+            self.alarmsCoordinator.rebuildAlarmIndex()
+            self.recomputeCurrentSurvey()
+            if let arrivals = self.arrivalsStore.stopArrivals?.arrivalsAndDepartures {
+                self.announcementPolicy.postIfNeeded(for: arrivals, userInitiated: false)
+            }
         }
         arrivalsStore.onInitialStopSetup = { [weak self] loadedStop in
             self?.filterController.disableFilterIfAllRoutesHidden(for: loadedStop)
