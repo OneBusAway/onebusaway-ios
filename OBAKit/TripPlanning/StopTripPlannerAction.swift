@@ -55,11 +55,16 @@ enum StopTripPlannerAction {
     /// Plan Trip also opens. Anything presented over the tabs, such as
     /// Settings, closes first, or it would cover the planner. No-ops (with a
     /// log) when `canPresent` is false.
+    ///
+    /// - Parameter isStillWanted: Asked just before the planner opens, which is
+    ///   after that modal has closed. Plan Trip's request may have been
+    ///   replaced, or the region switched, by then.
     @discardableResult
     static func present(
         _ request: TripPlannerRequest,
         application: Application,
-        from fromController: UIViewController? = nil
+        from fromController: UIViewController? = nil,
+        isStillWanted: @escaping @MainActor () -> Bool = { true }
     ) -> Bool {
         guard canPresent(application: application, from: fromController),
               let rootController = application.viewRouter.rootController(from: fromController) else {
@@ -70,6 +75,10 @@ enum StopTripPlannerAction {
         }
 
         application.withUncoveredRoot {
+            guard isStillWanted() else {
+                Logger.info("StopTripPlannerAction: present dropped, no longer wanted once the modal over the tabs closed")
+                return
+            }
             rootController.navigate(to: .map)
 
             let mapController = rootController.mapController

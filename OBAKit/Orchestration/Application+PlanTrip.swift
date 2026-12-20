@@ -89,7 +89,19 @@ extension Application {
             guard let self, let request = await self.tripPlannerRequest(for: destination) else { return }
             // The rider may have switched regions, or asked for another trip, meanwhile.
             guard !Task.isCancelled, self.currentRegion?.regionIdentifier == destination.regionID else { return }
-            self.viewRouter.navigate(to: .tripPlanner(request), from: self.topViewController, popToRootFirst: true)
+            let from = self.topViewController
+            guard self.viewRouter.mapPanelRootController(from: from) == nil else {
+                self.viewRouter.navigate(to: .tripPlanner(request), from: from, popToRootFirst: true)
+                return
+            }
+            // `navigate(to:)`'s classic path, which opens the planner only once a
+            // modal over the tabs has closed, so the request is checked again then.
+            StopTripPlannerAction.present(
+                request,
+                application: self,
+                from: from,
+                isStillWanted: self.isStillWanted(self.tripPlannerOpening, regionID: destination.regionID)
+            )
         }
     }
 

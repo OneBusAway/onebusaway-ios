@@ -62,6 +62,21 @@ extension Application {
         return withTopViewController(where: { Self.basePresenter(of: $0) == nil }, { _ in show() })
     }
 
+    /// For `withUncoveredRoot`'s callers: whether the page `request` asked for
+    /// is still wanted once the modal over the root UI has closed, which can be
+    /// after `request` has ended. It is, unless a newer request cancelled
+    /// `request` or the region is no longer `regionID`.
+    ///
+    /// - Parameter request: the task asking, read inside its own body, where it
+    ///   is still the current request: each newer one cancels it first.
+    @MainActor
+    func isStillWanted(_ request: Task<Void, Never>?, regionID: Int) -> @MainActor () -> Bool {
+        { [weak self] in
+            guard let self, let request, !request.isCancelled else { return false }
+            return self.currentRegion?.regionIdentifier == regionID
+        }
+    }
+
     /// Calls `body` with the top controller once `isReady` accepts it, closing
     /// the whole presentation stack first when it doesn't. The dismissal is
     /// `withPushableTopViewController`'s, described there.
