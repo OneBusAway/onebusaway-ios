@@ -1146,17 +1146,11 @@
 /* Quick search prefix for Vehicle. */
 "search_interactor.quick_search.vehicle_prefix" = "Phương tiện:";
 
-/* Title shown when a search query returns no results. %@ is the search query. */
-"search_results_controller.empty_set.title_fmt" = "Không tìm thấy kết quả cho '%@'";
-
 /* Error shown when vehicle search is attempted with no API service configured (e.g. no region selected). */
 "search_results_controller.no_api_service_error" = "Không có dịch vụ dữ liệu vận tải nào khả dụng. Vui lòng chọn khu vực trong Cài đặt.";
 
 /* Error message shown when a vehicle has no trips available. */
 "search_results_controller.no_trips_available" = "Phương tiện này hiện không chạy chuyến nào.";
-
-/* Title shown when a search found results but none of them can be displayed in the list. */
-"search_results_controller.results_unavailable.title" = "Không thể hiển thị kết quả";
 
 /* A format string for address searches. In English, this is just the address itself without any adornment. */
 "search_results_controller.subtitle.address_fmt" = "%@";

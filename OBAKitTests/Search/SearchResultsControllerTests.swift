@@ -16,8 +16,9 @@ import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
 
-/// The UIKit search results list: which rows it builds, and where each one goes
-/// when tapped. `SearchViewModelTests` covers the view model underneath it.
+/// The classic layout's search results list: that it hosts the shared SwiftUI
+/// list, and where each row goes when tapped. `SearchResultRowTests` covers the
+/// rows themselves and `SearchViewModelTests` the view model underneath.
 @MainActor
 @Suite(.serialized)
 final class SearchResultsControllerTests: OBATestCase {
@@ -70,24 +71,18 @@ final class SearchResultsControllerTests: OBATestCase {
         return controller
     }
 
-    private func rows(_ controller: SearchResultsController) -> [AnyOBAListViewItem] {
-        controller.items(for: OBAListView()).flatMap(\.contents)
+    /// The rows the hosted list draws, with the controller's tap handling.
+    private func rows(_ controller: SearchResultsController) -> [SearchListRow] {
+        controller.hostingController.rootView.rows
     }
 
-    private func string(_ text: OBAListRowConfiguration.LabelText?) -> String? {
-        if case .string(let value) = text { return value }
-        return nil
+    private func errorRow(_ controller: SearchResultsController) -> SearchListRow? {
+        controller.hostingController.rootView.errorRow
     }
 
-    /// The row's title and subtitle, whichever row style it uses.
-    private func texts(_ row: AnyOBAListViewItem) -> (title: String?, subtitle: String?) {
-        if let row = row.as(OBAListRowView.SubtitleViewModel.self) {
-            return (string(row.title), string(row.subtitle))
-        }
-        if let row = row.as(OBAListRowView.DefaultViewModel.self) {
-            return (string(row.title), nil)
-        }
-        return (nil, nil)
+    private func isLoading(_ row: SearchListRow) -> Bool {
+        if case .loading = row.kind { return true }
+        return false
     }
 
     private func place(named name: String) -> MKMapItem {
@@ -108,41 +103,54 @@ final class SearchResultsControllerTests: OBATestCase {
         }
     }
 
-    // MARK: - Rows
+    // MARK: - Hosting
 
-    @Test func `Each result becomes one row with its name, and its agency where it has one`() throws {
+    @Test func `The list is the shared SwiftUI list, under a Search Results title and a Close button`() throws {
+        let application = application(MockDataLoader(testName: name))
+        let controller = controller(results: [place(named: "Pike Place Market"), place(named: "Seattle Art Museum")], application: application, delegate: nil)
+
+        #expect(controller.children.contains(controller.hostingController))
+        #expect(controller.hostingController.view.superview === controller.view)
+        #expect(controller.title == "Search Results")
+        #expect(controller.navigationItem.leftBarButtonItem != nil)
+    }
+
+    @Test func `Each result becomes one row`() throws {
         let application = application(MockDataLoader(testName: name))
         let stop = try #require(try Fixtures.loadSomeStops().first)
+        let stopName = stop.name
         let results: [Any] = [place(named: "Pike Place Market"), try Fixtures.createRoute(id: "1_44"), stop, try vehicle(id: "1_4351")]
 
-        let rows = rows(controller(results: results, application: application, delegate: nil))
+        let titles = rows(controller(results: results, application: application, delegate: nil)).map(\.title)
 
-        #expect(rows.count == 4)
-        #expect(texts(rows[0]) == ("Pike Place Market", nil))
-        #expect(texts(rows[1]) == ("1", "Test Agency"))
-        #expect(texts(rows[2]) == (stop.name, nil))
-        #expect(texts(rows[3]) == ("1_4351", "King County Metro"))
+        #expect(titles == ["Pike Place Market", "1", stopName, "1_4351"])
     }
 
     @Test func `A vehicle with no ID gets no row`() throws {
         let application = application(MockDataLoader(testName: name))
         let results: [Any] = [try vehicle(id: nil), try vehicle(id: "1_4351")]
 
-        let rows = rows(controller(results: results, application: application, delegate: nil))
+        let titles = rows(controller(results: results, application: application, delegate: nil)).map(\.title)
 
-        #expect(rows.count == 1)
-        #expect(texts(rows[0]).title == "1_4351")
+        #expect(titles == ["1_4351"])
     }
 
-    /// A vehicle row fetches the vehicle when tapped, so it can't work without a server.
-    @Test func `Vehicles get no row when there is no transit data service`() throws {
+    /// The UIKit list left the vehicle out instead. The shared row stays, and says
+    /// why on the list when tapped.
+    @Test(.timeLimit(.minutes(1)))
+    func `Without a transit data service, tapping a vehicle explains why and keeps the list open`() async throws {
         let application = try applicationWithoutAPIService()
-        let results: [Any] = [try vehicle(id: "1_4351"), place(named: "Pike Place Market")]
+        let delegate = RecordingModalDelegate()
+        let controller = controller(results: [try vehicle(id: "1_4351"), place(named: "Pike Place Market")], application: application, delegate: delegate)
 
-        let rows = rows(controller(results: results, application: application, delegate: nil))
+        let row = try #require(rows(controller).first)
+        row.action?()
+        await controller.activeVehicleTask?.value
 
-        #expect(rows.count == 1)
-        #expect(texts(rows[0]).title == "Pike Place Market")
+        let error = try #require(errorRow(controller))
+        #expect(error.title?.contains("No transit data service") == true)
+        #expect(delegate.dismissed.isEmpty)
+        #expect(application.mapRegionManager.searchResponse == nil)
     }
 
     // MARK: - Taps
@@ -153,8 +161,7 @@ final class SearchResultsControllerTests: OBATestCase {
         let delegate = RecordingModalDelegate()
         let controller = controller(results: [stops[0], stops[1]], application: application, delegate: delegate)
 
-        let row = rows(controller)[1]
-        row.onSelectAction?(row)
+        rows(controller)[1].action?()
 
         let shown = try #require(application.mapRegionManager.searchResponse)
         #expect(shown.results.count == 1)
@@ -172,8 +179,7 @@ final class SearchResultsControllerTests: OBATestCase {
         let delegate = RecordingModalDelegate()
         let controller = controller(results: [first, second], application: application, delegate: delegate)
 
-        let row = rows(controller)[1]
-        row.onSelectAction?(row)
+        rows(controller)[1].action?()
 
         let shown = try #require(application.mapRegionManager.searchResponse)
         #expect(shown.results.count == 1)
@@ -187,8 +193,7 @@ final class SearchResultsControllerTests: OBATestCase {
         let delegate = RecordingModalDelegate()
         let controller = controller(results: [place(named: "Pike Place Market"), museum], application: application, delegate: delegate)
 
-        let row = rows(controller)[1]
-        row.onSelectAction?(row)
+        rows(controller)[1].action?()
 
         // Read before the next run loop pass: the map clears a place result then,
         // so panning goes back to loading stops.
@@ -212,62 +217,13 @@ final class SearchResultsControllerTests: OBATestCase {
         // The fetch runs in its own task; the list closes once the vehicle is on the map.
         await withCheckedContinuation { continuation in
             delegate.onDismiss = { continuation.resume() }
-            row.onSelectAction?(row)
+            row.action?()
         }
 
         let shown = try #require(application.mapRegionManager.searchResponse)
         #expect(shown.results.count == 1)
         #expect((shown.results.first as? VehicleStatus)?.vehicleID == "1_4351")
         #expect(delegate.dismissed == [controller])
-    }
-
-    // MARK: - Empty State
-
-    @Test func `Empty search results show formatted empty view for the query`() throws {
-        let application = application(MockDataLoader(testName: name))
-        let controller = controller(query: "44", results: [], application: application, delegate: nil)
-        controller.beginAppearanceTransition(true, animated: false)
-        controller.endAppearanceTransition()
-
-        #expect(controller.items(for: OBAListView()).isEmpty)
-
-        guard case .standard(let viewModel) = controller.emptyData(for: OBAListView()) else {
-            Issue.record("Expected standard empty data view model")
-            return
-        }
-
-        #expect(viewModel.title == "No results found for '44'")
-        #expect(viewModel.body == nil)
-        #expect(viewModel.image != nil)
-
-        let collectionView = try #require(controller.scrollView as? UICollectionView)
-        let emptyView = try #require(collectionView.backgroundView as? EmptyDataSetView)
-        #expect(emptyView.titleLabel.text == "No results found for '44'")
-    }
-
-    @Test func `Empty search results with blank query fall back to generic no results title`() throws {
-        let application = application(MockDataLoader(testName: name))
-        let controller = controller(query: "   ", results: [], application: application, delegate: nil)
-
-        guard case .standard(let viewModel) = controller.emptyData(for: OBAListView()) else {
-            Issue.record("Expected standard empty data view model")
-            return
-        }
-
-        #expect(viewModel.title == "No results found")
-    }
-
-    @Test func `Results that cannot be shown get their own empty message`() throws {
-        let application = try applicationWithoutAPIService()
-        let controller = controller(results: [try vehicle(id: "1_4351")], application: application, delegate: nil)
-
-        #expect(rows(controller).isEmpty)
-        guard case .standard(let viewModel) = controller.emptyData(for: OBAListView()) else {
-            Issue.record("Expected a standard empty view")
-            return
-        }
-
-        #expect(viewModel.title == "Results can't be shown")
     }
 
     // MARK: - Inline Vehicle Retry
@@ -294,21 +250,18 @@ final class SearchResultsControllerTests: OBATestCase {
         let delegate = RecordingModalDelegate()
         let controller = controller(results: [try vehicle(id: "1_4351")], application: application, delegate: delegate)
 
-        // First tap fails: controller remains open and marks the failed row for inline retry.
-        let initialRow = try #require(rows(controller).first)
-        initialRow.onSelectAction?(initialRow)
+        // First tap fails: controller remains open and adds an inline retry row.
+        try #require(rows(controller).first).action?()
         await controller.activeVehicleTask?.value
 
         #expect(requestCount.withLock { $0 } == 1)
         #expect(delegate.dismissed.isEmpty)
         #expect(application.mapRegionManager.searchResponse == nil)
 
-        let failedRow = try #require(rows(controller).first)
-        let failedSubtitle = try #require(texts(failedRow).subtitle)
-        #expect(texts(failedRow).title == "1_4351")
-        #expect(failedSubtitle.contains("Vehicle lookup failed"))
-        #expect(failedSubtitle.contains("Tap to retry"))
-        #expect(failedRow.as(OBAListRowView.SubtitleViewModel.self)?.image != nil)
+        let failedRow = try #require(errorRow(controller))
+        #expect(failedRow.title == "Vehicle lookup failed")
+        #expect(failedRow.subtitle == Strings.retry)
+        #expect(rows(controller).map(\.title) == ["1_4351"])
 
         // Swap the mock to succeed on retry and tap the failed row.
         innerLoader.removeMappedResponses()
@@ -319,12 +272,11 @@ final class SearchResultsControllerTests: OBATestCase {
             return true
         }
 
-        failedRow.onSelectAction?(failedRow)
+        failedRow.action?()
         await gatedLoader.waitForRequest()
 
         #expect(delegate.dismissed.isEmpty)
-        let loadingRow = try #require(rows(controller).first)
-        #expect(texts(loadingRow).subtitle == Strings.loading)
+        #expect(isLoading(try #require(rows(controller).first)))
 
         gatedLoader.releaseRequest()
         await controller.activeVehicleTask?.value
@@ -338,7 +290,7 @@ final class SearchResultsControllerTests: OBATestCase {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func `Failing one vehicle only marks that row for retry`() async throws {
+    func `Failing one vehicle leaves every row in place and adds one retry row`() async throws {
         let loader = MockDataLoader(testName: name)
         let failureError = NSError(domain: "SearchResultsControllerTests", code: 500, userInfo: [NSLocalizedDescriptionKey: "Network error"])
         loader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: failureError) { request in
@@ -352,16 +304,13 @@ final class SearchResultsControllerTests: OBATestCase {
             delegate: delegate
         )
 
-        let firstRow = try #require(rows(controller).first)
-        firstRow.onSelectAction?(firstRow)
+        try #require(rows(controller).first).action?()
         await controller.activeVehicleTask?.value
 
         let updatedRows = rows(controller)
-        #expect(updatedRows.count == 2)
-        #expect(texts(updatedRows[0]).subtitle?.contains("Tap to retry") == true)
-        #expect(updatedRows[0].as(OBAListRowView.SubtitleViewModel.self)?.image != nil)
-        #expect(texts(updatedRows[1]) == ("40_1001", "King County Metro"))
-        #expect(updatedRows[1].as(OBAListRowView.SubtitleViewModel.self)?.image == nil)
+        #expect(updatedRows.map(\.title) == ["1_4351", "40_1001"])
+        #expect(updatedRows.map(\.subtitle) == ["King County Metro", "King County Metro"])
+        #expect(errorRow(controller)?.title == "Network error")
     }
 
     /// The failure shows on the row. A second error toast for the same failure would
@@ -376,15 +325,14 @@ final class SearchResultsControllerTests: OBATestCase {
         let application = application(loader)
         let controller = controller(results: [try vehicle(id: "1_4351")], application: application, delegate: nil)
 
-        let row = try #require(rows(controller).first)
-        row.onSelectAction?(row)
+        try #require(rows(controller).first).action?()
         await controller.activeVehicleTask?.value
         // `displayError` was reached through a `Task`, so give it the chance to run.
         try await Task.sleep(for: .milliseconds(200))
 
         let analytics = try #require(application.analytics as? AnalyticsMock)
         #expect(analytics.reportedErrors.isEmpty)
-        #expect(texts(try #require(rows(controller).first)).subtitle?.contains("Tap to retry") == true)
+        #expect(errorRow(controller)?.subtitle == Strings.retry)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -399,9 +347,7 @@ final class SearchResultsControllerTests: OBATestCase {
         let delegate = RecordingModalDelegate()
         let controller = controller(results: [try vehicle(id: "1_4351")], application: application, delegate: delegate)
 
-        let row = try #require(rows(controller).first)
-        let initialSubtitle = texts(row).subtitle
-        row.onSelectAction?(row)
+        try #require(rows(controller).first).action?()
         await loader.gate.waitUntilEntered()
 
         let task = try #require(controller.activeVehicleTask)
@@ -416,7 +362,8 @@ final class SearchResultsControllerTests: OBATestCase {
         try await Task.sleep(for: .milliseconds(50))
 
         #expect(application.mapRegionManager.searchResponse == nil)
-        #expect(texts(try #require(rows(controller).first)).subtitle == initialSubtitle)
+        #expect(!isLoading(try #require(rows(controller).first)))
+        #expect(errorRow(controller) == nil)
         #expect(analytics.reportedErrors.isEmpty)
         #expect(delegate.dismissed == [controller])
     }
@@ -435,14 +382,11 @@ final class SearchResultsControllerTests: OBATestCase {
         let route = try Fixtures.createRoute(id: "40_100236")
         let controller = controller(results: [try vehicle(id: "1_4351"), route], application: application, delegate: delegate)
 
-        let vehicleRow = try #require(rows(controller).first)
-        let initialVehicleSubtitle = texts(vehicleRow).subtitle
-        vehicleRow.onSelectAction?(vehicleRow)
+        try #require(rows(controller).first).action?()
         await loader.gate.waitUntilEntered()
 
         let task = try #require(controller.activeVehicleTask)
-        let routeRow = try #require(rows(controller).last)
-        routeRow.onSelectAction?(routeRow)
+        try #require(rows(controller).last).action?()
 
         #expect(task.isCancelled)
         #expect(controller.activeVehicleTask == nil)
@@ -455,7 +399,7 @@ final class SearchResultsControllerTests: OBATestCase {
 
         let finalResult = try #require(application.mapRegionManager.searchResponse?.results.first)
         #expect(!(finalResult is VehicleStatus))
-        #expect(texts(try #require(rows(controller).first)).subtitle == initialVehicleSubtitle)
+        #expect(!isLoading(try #require(rows(controller).first)))
         #expect(analytics.reportedErrors.isEmpty)
         #expect(delegate.dismissed == [controller])
     }
