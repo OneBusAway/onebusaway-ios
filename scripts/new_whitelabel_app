@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""
+scripts/new_whitelabel_app
+
+Scaffolds a new white-label app directory under Apps/<BrandName>/ that passes
+scripts/validate_whitelabel_config and scripts/generate_project <BrandName>
+out of the box.
+
+Usage:
+  scripts/new_whitelabel_app <BrandName> --bundle-id <prefix> --regions-url <url> [OPTIONS]
+"""
+
+import argparse
+import re
+import shutil
+import sys
+from pathlib import Path
+from urllib.parse import urlparse
+
+
+APP_DELEGATE_SWIFT = """//
+//  AppDelegate.swift
+//  App
+//
+//  Copyright © Open Transit Software Foundation
+//  This source code is licensed under the Apache 2.0 license found in the
+//  LICENSE file in the root directory of this source tree.
+//
+
+import UIKit
+
+final class AppDelegate: BaseAppDelegate {
+
+    @objc init() {
+        super.init(userDefaults: BaseAppDelegate.prepareForLaunch(), analytics: nil)
+    }
+}
+"""
+
+INFOPLIST_STRINGS = """/* Localized display name for {brand_name} */
+"CFBundleDisplayName" = "{brand_name}";
+"""
+
+LOCAL_YML_EXAMPLE = """# Optional local signing overrides (copy to local.yml; never commit local.yml).
+# settings:
+#   base:
+#     DEVELOPMENT_TEAM: YOUR_TEAM_ID
+"""
+
+PRIVACY_INFO_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+\t<key>NSPrivacyAccessedAPITypes</key>
+\t<array>
+\t\t<dict>
+\t\t\t<key>NSPrivacyAccessedAPIType</key>
+\t\t\t<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+\t\t\t<key>NSPrivacyAccessedAPITypeReasons</key>
+\t\t\t<array>
+\t\t\t\t<string>CA92.1</string>
+\t\t\t</array>
+\t\t</dict>
+\t</array>
+\t<key>NSPrivacyCollectedDataTypes</key>
+\t<array/>
+\t<key>NSPrivacyTracking</key>
+\t<false/>
+\t<key>NSPrivacyTrackingDomains</key>
+\t<array/>
+</dict>
+</plist>
+"""
+
+
+def build_project_yml(
+    brand_name: str,
+    bundle_prefix: str,
+    regions_url: str,
+    regions_path: str,
+    scheme: str,
+    email: str,
+    privacy_url: str,
+    team: str,
+    with_watch: bool,
+) -> str:
+    app_group = f"group.{bundle_prefix}.iphone"
+    watch_include = ""
+    if with_watch:
+        watch_include = f"""  - path: Apps/{brand_name}/watch.yml
+    relativePaths: false
+    enable: ${{OBA_WATCH}}
+"""
+
+    return f"""############
+# {brand_name}
+############
+
+options:
+  bundleIdPrefix: {bundle_prefix}
+
+targets:
+  App:
+    sources:
+      - path: Apps/{brand_name}
+        name: App
+        group: {brand_name}
+        excludes: ["project.yml", "watch.yml", "Package.resolved", "local.yml.example"]
+      - path: Apps/Shared/CommonClient
+        name: Common
+        group: {brand_name}
+    entitlements:
+      path: Apps/{brand_name}/{brand_name}.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - {app_group}
+    info:
+      path: Apps/{brand_name}/Info.plist
+      properties:
+        CFBundleDisplayName: {brand_name}
+        CFBundleURLTypes: [{{CFBundleTypeRole: "Editor", CFBundleURLIconFile: "", CFBundleURLName: "{scheme}", CFBundleURLSchemes: ["{scheme}"]}}]
+        NSHumanReadableCopyright: "© {brand_name}"
+        NSLocationAlwaysAndWhenInUseUsageDescription: "Show your location on the map and alert you when approaching a selected stop."
+        NSLocationWhenInUseUsageDescription: "Show your location on the map."
+        NSUserActivityTypes:
+          - {bundle_prefix}.iphone.user_activity.stop
+          - {bundle_prefix}.iphone.user_activity.trip
+        BGTaskSchedulerPermittedIdentifiers:
+          - {bundle_prefix}.iphone.background.stopSync
+          - {bundle_prefix}.iphone.background.maintenance
+        OBAKitConfig:
+          AppDevelopersEmailAddress: {email}
+          AppGroup: {app_group}
+          BundledRegionsFileName: regions.json
+          ExtensionURLScheme: {scheme}
+          PrivacyPolicyURL: {privacy_url}
+          RESTServerAPIKey: {bundle_prefix}.iphone
+          RegionsServerBaseAddress: {regions_url}
+          RegionsServerAPIPath: {regions_path}
+    settings:
+      base:
+        DEVELOPMENT_TEAM: {team}
+        PRODUCT_BUNDLE_IDENTIFIER: {bundle_prefix}.iphone
+  OBAWidget:
+    sources: ["Apps/{brand_name}/Assets.xcassets"]
+    entitlements:
+      properties:
+        com.apple.security.application-groups:
+          - {app_group}
+    info:
+      properties:
+        CFBundleDisplayName: {brand_name}
+        OBAKitConfig:
+          AppGroup: {app_group}
+          BundledRegionsFileName: regions.json
+          ExtensionURLScheme: {scheme}
+          RESTServerAPIKey: {bundle_prefix}.iphone
+          RegionsServerBaseAddress: {regions_url}
+          RegionsServerAPIPath: {regions_path}
+    settings:
+      base:
+        DEVELOPMENT_TEAM: {team}
+        PRODUCT_BUNDLE_IDENTIFIER: {bundle_prefix}.iphone.OBAWidget
+include:
+  - path: Apps/Shared/app_shared.yml
+  - path: Apps/Shared/info_plist.yml
+  - path: OBAKitTests/project.yml
+  - path: OBAWidget/project.yml
+  - path: Apps/Shared/healthkit.yml
+    relativePaths: false
+    enable: ${{OBA_HEALTHKIT}}
+{watch_include}"""
+
+
+def build_watch_yml(
+    brand_name: str,
+    bundle_prefix: str,
+    regions_url: str,
+    regions_path: str,
+    scheme: str,
+    team: str,
+) -> str:
+    app_group = f"group.{bundle_prefix}.iphone"
+    return f"""############
+# {brand_name} watch app
+############
+
+include:
+  - path: WatchApp/project.yml
+
+targets:
+  App:
+    dependencies:
+      - target: WatchApp
+  WatchApp:
+    sources:
+      - path: Apps/{brand_name}/Resources/regions.json
+        group: {brand_name}
+      - path: Apps/{brand_name}/Assets.xcassets
+    entitlements:
+      path: Apps/{brand_name}/WatchApp.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - {app_group}
+    info:
+      properties:
+        CFBundleDisplayName: {brand_name}
+        CFBundleURLTypes: [{{CFBundleTypeRole: "Editor", CFBundleURLIconFile: "", CFBundleURLName: "{scheme}", CFBundleURLSchemes: ["{scheme}"]}}]
+        WKCompanionAppBundleIdentifier: {bundle_prefix}.iphone
+        OBAKitConfig:
+          AppGroup: {app_group}
+          BundledRegionsFileName: regions.json
+          ExtensionURLScheme: {scheme}
+          RESTServerAPIKey: {bundle_prefix}.iphone
+          RegionsServerBaseAddress: {regions_url}
+          RegionsServerAPIPath: {regions_path}
+    settings:
+      base:
+        DEVELOPMENT_TEAM: {team}
+        PRODUCT_BUNDLE_IDENTIFIER: {bundle_prefix}.iphone.watchkitapp
+"""
+
+
+def scaffold_app(
+    repo_root: Path,
+    brand_name: str,
+    bundle_prefix: str,
+    regions_url: str,
+    regions_path: str = "/regions-v3.json",
+    scheme: str | None = None,
+    email: str = "support@example.org",
+    privacy_url: str = "https://example.org/privacy",
+    team: str = "0000000000",
+    with_watch: bool = False,
+    apps_dir: Path | None = None,
+    force: bool = False,
+) -> Path:
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", brand_name):
+        raise ValueError(f"Invalid brand name '{brand_name}': must start with a letter and contain only A-Za-z0-9_-")
+    if brand_name == "Shared":
+        raise ValueError("'Shared' is reserved for Apps/Shared")
+    parsed = urlparse(regions_url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError(f"Invalid --regions-url '{regions_url}': must be an http(s) URL")
+    if not regions_path.startswith("/"):
+        regions_path = "/" + regions_path
+
+    resolved_scheme = scheme or re.sub(r"[^a-z0-9]", "", brand_name.lower())
+    target_apps_dir = apps_dir or (repo_root / "Apps")
+    app_dir = target_apps_dir / brand_name
+
+    if app_dir.exists() and not force:
+        raise FileExistsError(f"Target directory already exists: {app_dir} (pass --force to overwrite)")
+
+    template_dir = repo_root / "Apps" / "KiedyBus"
+    if not template_dir.is_dir():
+        raise FileNotFoundError(f"Template directory missing: {template_dir}")
+
+    app_dir.mkdir(parents=True, exist_ok=True)
+    (app_dir / "Resources").mkdir(exist_ok=True)
+    (app_dir / "Base.lproj").mkdir(exist_ok=True)
+    (app_dir / "en.lproj").mkdir(exist_ok=True)
+
+    shutil.copytree(template_dir / "Assets.xcassets", app_dir / "Assets.xcassets", dirs_exist_ok=True)
+    shutil.copy2(template_dir / "Base.lproj" / "LaunchScreen.storyboard", app_dir / "Base.lproj" / "LaunchScreen.storyboard")
+    shutil.copy2(template_dir / "Package.resolved", app_dir / "Package.resolved")
+    shutil.copy2(template_dir / "Resources" / "regions.json", app_dir / "Resources" / "regions.json")
+
+    (app_dir / "AppDelegate.swift").write_text(APP_DELEGATE_SWIFT, encoding="utf-8")
+    (app_dir / "PrivacyInfo.xcprivacy").write_text(PRIVACY_INFO_XML, encoding="utf-8")
+    (app_dir / "local.yml.example").write_text(LOCAL_YML_EXAMPLE, encoding="utf-8")
+    (app_dir / "en.lproj" / "InfoPlist.strings").write_text(
+        INFOPLIST_STRINGS.format(brand_name=brand_name),
+        encoding="utf-8",
+    )
+    (app_dir / "project.yml").write_text(
+        build_project_yml(
+            brand_name=brand_name,
+            bundle_prefix=bundle_prefix,
+            regions_url=regions_url,
+            regions_path=regions_path,
+            scheme=resolved_scheme,
+            email=email,
+            privacy_url=privacy_url,
+            team=team,
+            with_watch=with_watch,
+        ),
+        encoding="utf-8",
+    )
+
+    if with_watch:
+        (app_dir / "watch.yml").write_text(
+            build_watch_yml(
+                brand_name=brand_name,
+                bundle_prefix=bundle_prefix,
+                regions_url=regions_url,
+                regions_path=regions_path,
+                scheme=resolved_scheme,
+                team=team,
+            ),
+            encoding="utf-8",
+        )
+
+    return app_dir
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Scaffold a new white-label OBAKit application under Apps/<BrandName>/.")
+    parser.add_argument("brand_name", help="App directory and display name (e.g. MetroTransit)")
+    parser.add_argument("--bundle-id", required=True, help="Bundle ID prefix (e.g. org.metrotransit)")
+    parser.add_argument("--regions-url", required=True, help="Base URL hosting regions JSON (e.g. https://regions.example.org)")
+    parser.add_argument("--regions-path", default="/regions-v3.json", help="Path on regions server (default: /regions-v3.json)")
+    parser.add_argument("--scheme", default=None, help="URL scheme (defaults to lowercased brand name)")
+    parser.add_argument("--email", default="support@example.org", help="Developer contact email")
+    parser.add_argument("--privacy-url", default="https://example.org/privacy", help="Privacy policy URL")
+    parser.add_argument("--team", default="0000000000", help="Apple Development Team ID")
+    parser.add_argument("--with-watch", action="store_true", help="Include watchOS companion watch.yml target wiring")
+    parser.add_argument("--apps-dir", type=Path, default=None, help="Override Apps/ directory")
+    parser.add_argument("--force", action="store_true", help="Overwrite existing app directory")
+    args = parser.parse_args()
+
+    repo_root = Path(__file__).resolve().parent.parent
+    try:
+        app_dir = scaffold_app(
+            repo_root=repo_root,
+            brand_name=args.brand_name,
+            bundle_prefix=args.bundle_id,
+            regions_url=args.regions_url,
+            regions_path=args.regions_path,
+            scheme=args.scheme,
+            email=args.email,
+            privacy_url=args.privacy_url,
+            team=args.team,
+            with_watch=args.with_watch,
+            apps_dir=args.apps_dir,
+            force=args.force,
+        )
+    except Exception as exc:
+        print(f"✗ Failed to scaffold white-label app: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    print(f"✔ Created white-label app skeleton at {app_dir}")
+    print(f"Next steps:")
+    print(f"  1. scripts/validate_whitelabel_config")
+    print(f"  2. scripts/generate_project {args.brand_name}")
+
+
+if __name__ == "__main__":
+    main()
