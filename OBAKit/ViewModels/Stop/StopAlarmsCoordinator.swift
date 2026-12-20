@@ -36,11 +36,8 @@ final class StopAlarmsCoordinator {
     /// Alarms owned by this stop's departures, keyed by `ArrivalDeparture.id`.
     private(set) var alarmsByDepartureID: [String: Alarm] = [:]
 
-    /// Non-nil after an alarm create/cancel fails; consumer shows a toast/alert.
+    /// Non-nil after the latest alarm create/cancel failure; cleared on the next success.
     private(set) var alarmError: Error?
-
-    /// Monotonic counter incremented whenever `alarmError` is set non-nil.
-    private(set) var alarmErrorCount: UInt = 0
 
     /// Set `true` when notification permission is already `.denied`.
     private(set) var alarmPermissionDenied = false
@@ -63,6 +60,7 @@ final class StopAlarmsCoordinator {
     @ObservationIgnored private var alarmFiredTask: Task<Void, Never>?
     @ObservationIgnored private var proximityAlertsTask: Task<Void, Never>?
     @ObservationIgnored private var alarmRemovedObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private let alarmErrorBroadcaster = AsyncEventBroadcaster<Error>()
 
     // MARK: - Init & Deinit
 
@@ -112,6 +110,13 @@ final class StopAlarmsCoordinator {
         if let alarmRemovedObserver {
             environment.notificationCenter.removeObserver(alarmRemovedObserver)
         }
+        alarmErrorBroadcaster.finish()
+    }
+
+    /// Streams each alarm create/cancel error directly with the event so a
+    /// subsequent success cannot clear it before an alert presents.
+    func alarmErrors() -> AsyncStream<Error> {
+        alarmErrorBroadcaster.stream()
     }
 
     // MARK: - Alarm Queries & Registration
@@ -186,7 +191,7 @@ final class StopAlarmsCoordinator {
         } catch {
             Logger.error("Alarm create failed for \(arrivalDeparture.id): \(error)")
             alarmError = error
-            alarmErrorCount &+= 1
+            alarmErrorBroadcaster.send(error)
         }
     }
 
@@ -204,7 +209,7 @@ final class StopAlarmsCoordinator {
             Logger.error("Alarm cancel failed for \(arrivalDeparture.id): \(error)")
             alarmsByDepartureID[arrivalDeparture.id] = alarm
             alarmError = error
-            alarmErrorCount &+= 1
+            alarmErrorBroadcaster.send(error)
             return false
         }
     }

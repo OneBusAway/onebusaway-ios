@@ -20,6 +20,9 @@ struct WatchTripView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isVisible = false
+    /// The map is this screen too, as far as polling goes: it shares the model.
+    @State private var isMapVisible = false
+    @State private var isShowingMap = false
     @State private var haptics = WatchHapticController()
     /// Runs the rider has opened. Every run starts collapsed, as on the phone.
     @State private var expandedGroups: Set<TripStopListModel.CollapsedGroup.ID> = []
@@ -43,8 +46,18 @@ struct WatchTripView: View {
         departure.route?.textColor.map { Color(uiColor: $0) }
     }
 
-    private var staleText: String {
-        OBALoc("nearby.stale", value: "This data may be out of date.", comment: "Shown when nearby routes could not be refreshed")
+    static let staleText = OBALoc("nearby.stale", value: "This data may be out of date.", comment: "Shown when nearby routes could not be refreshed")
+
+    static let unavailableText = OBALoc("trip.unavailable", value: "Stops for this trip aren't available.", comment: "Trip screen: the server has no stop list for this trip")
+
+    private var staleText: String { Self.staleText }
+
+    /// Something to place on the map: a vehicle fix or the rider's stop.
+    private var mapStops: WatchTripStops? {
+        guard case .loaded(let stops, _, _) = model.phase,
+              WatchTripMap(stops: stops, shape: nil).hasContent
+        else { return nil }
+        return stops
     }
 
     var body: some View {
@@ -59,14 +72,29 @@ struct WatchTripView: View {
                         Label(Strings.refresh, systemImage: "arrow.clockwise")
                     }
                 }
+                if mapStops != nil {
+                    ToolbarItem(placement: .bottomBar) {
+                        Button {
+                            isShowingMap = true
+                        } label: {
+                            Label(WatchTripMapView.title, systemImage: "map")
+                        }
+                    }
+                }
+            }
+            .navigationDestination(isPresented: $isShowingMap) {
+                WatchTripMapView(model: model, routeColor: routeColor, routeTextColor: routeTextColor, isVisible: $isMapVisible)
             }
             .onAppear {
                 isVisible = true
-                model.startPolling()
+                updatePolling(scenePhase)
             }
             .onDisappear {
                 isVisible = false
-                model.stopPolling()
+                updatePolling(scenePhase)
+            }
+            .onChange(of: isMapVisible) { _, _ in
+                updatePolling(scenePhase)
             }
             .onChange(of: model.lastRefreshOutcome) { _, outcome in
                 // Only a refresh the rider asked for is felt; polls are silent.
@@ -77,16 +105,12 @@ struct WatchTripView: View {
             .onChange(of: scenePhase) { _, phase in
                 // As on the route screen: a wrist raise makes every view in the
                 // stack active again, and only the one on screen should poll.
-                if phase == .active {
-                    if isVisible { model.startPolling() }
-                } else {
-                    model.stopPolling()
-                }
+                updatePolling(phase)
             }
             .onChange(of: host.currentRegion) { _, _ in
                 // The restarted poll's first fetch sees the new region: the
                 // rows stay, marked out of date, and fetching stops.
-                if isVisible && scenePhase == .active {
+                if isOnScreen(scenePhase) {
                     model.stopPolling()
                     model.startPolling()
                 }
@@ -126,10 +150,7 @@ struct WatchTripView: View {
                     action: { refresh() }
                 )
             case .unavailable:
-                MessageView(
-                    text: OBALoc("trip.unavailable", value: "Stops for this trip aren't available.", comment: "Trip screen: the server has no stop list for this trip"),
-                    systemImage: "bus"
-                )
+                MessageView(text: Self.unavailableText, systemImage: "bus")
             case .loaded(let stops, let updatedAt, let stale):
                 List {
                     Section {
@@ -178,7 +199,7 @@ struct WatchTripView: View {
             dynamicTypeSize: dynamicTypeSize,
             cardBadge: true
         )
-        let status = statusLine(for: progress)
+        let status = Self.statusLine(for: progress)
         return VStack(alignment: .leading, spacing: metrics.verticalSpacing) {
             if metrics.usesStackedLayout {
                 badge(metrics: metrics)
@@ -226,7 +247,7 @@ struct WatchTripView: View {
 
     /// Nothing while the vehicle is live and still on its way to the rider's
     /// stop: the rows say where it is.
-    private func statusLine(for progress: WatchTripStops.Progress) -> String? {
+    static func statusLine(for progress: WatchTripStops.Progress) -> String? {
         switch progress {
         case .live:
             nil
@@ -255,6 +276,21 @@ struct WatchTripView: View {
         }
         .foregroundStyle(stale ? .orange : .secondary)
         .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Polling
+
+    /// This screen or its map is showing, and the watch is in use.
+    private func isOnScreen(_ phase: ScenePhase) -> Bool {
+        (isVisible || isMapVisible) && phase == .active
+    }
+
+    private func updatePolling(_ phase: ScenePhase) {
+        if isOnScreen(phase) {
+            model.startPolling()
+        } else {
+            model.stopPolling()
+        }
     }
 
     // MARK: - Actions

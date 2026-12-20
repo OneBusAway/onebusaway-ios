@@ -221,7 +221,7 @@ final class StopViewModel {
 
     var alarmsByDepartureID: [String: Alarm] { alarmsCoordinator.alarmsByDepartureID }
     var alarmError: Error? { alarmsCoordinator.alarmError }
-    var alarmErrorCount: UInt { alarmsCoordinator.alarmErrorCount }
+    func alarmErrors() -> AsyncStream<Error> { alarmsCoordinator.alarmErrors() }
     var alarmPermissionDenied: Bool { alarmsCoordinator.alarmPermissionDenied }
     var proximityAlert: ProximityAlert? { alarmsCoordinator.proximityAlert }
     var defaultAlarmLeadTime: Int { alarmsCoordinator.defaultAlarmLeadTime }

@@ -174,3 +174,18 @@
 
 /* VoiceOver value of a folded run of stops whose stops are hidden */
 "trip.a11y_collapsed" = "compresso";
+
+/* Trip screen: the button that opens the trip's map, and that screen's title */
+"trip.map" = "Mappa";
+
+/* VoiceOver label of the trip's vehicle on the trip map */
+"trip.map.vehicle" = "Veicolo";
+
+/* Trip map: the vehicle's position hasn't been updated for a while. %@ is a short time, e.g. 3:42 PM */
+"trip.map.last_reported_fmt" = "Ultima posizione del veicolo alle %@";
+
+/* Section header for the stops recently opened on Apple Watch, shown on the search screen before a query is entered */
+"search.recent_stops" = "Fermate recenti";
+
+/* Button that clears the stops recently opened on Apple Watch */
+"search.clear_recent_stops" = "Cancella fermate recenti";

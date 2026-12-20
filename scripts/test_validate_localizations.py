@@ -117,9 +117,9 @@ class LocalizationValidatorsCLITests(unittest.TestCase):
             )
             self.assertIn("[PASS]", res.stdout)
 
-    def _run_app_validator(self, repo_root: Path) -> subprocess.CompletedProcess:
+    def _run_app_validator(self, repo_root: Path, *extra_args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, str(REPO_ROOT / "scripts" / "validate_app_localizations"), "--repo-root", str(repo_root)],
+            [sys.executable, str(REPO_ROOT / "scripts" / "validate_app_localizations"), "--repo-root", str(repo_root), *extra_args],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -138,6 +138,103 @@ class LocalizationValidatorsCLITests(unittest.TestCase):
             dst_dir = dst / rel
             dst_dir.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(src_dir, dst_dir, dirs_exist_ok=True)
+
+    def test_unused_keys_flag_passes_on_repository_tree(self):
+        script_path = REPO_ROOT / "scripts" / "validate_app_localizations"
+        res = subprocess.run(
+            [sys.executable, str(script_path), "--unused-keys"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self.assertEqual(res.returncode, 0, f"STDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
+        self.assertIn("[PASS]", res.stdout)
+
+    def test_unused_keys_flag_catches_orphaned_and_commented_keys(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._copy_localization_tree(root)
+
+            # Minimal Swift sources referencing live keys plus one commented-out orphaned key
+            swift_dir = root / "OBAKit" / "Sources"
+            swift_dir.mkdir(parents=True, exist_ok=True)
+            en_oba = parse_strings_file(root / "OBAKit" / "Strings" / "en.lproj" / "Localizable.strings")
+            en_core = parse_strings_file(root / "OBAKitCore" / "Strings" / "en.lproj" / "Localizable.strings")
+            en_widget_intents = parse_strings_file(root / "OBAWidget" / "Strings" / "en.lproj" / "AppIntents.strings")
+            en_app_intents = parse_strings_file(root / "Apps" / "Shared" / "CommonClient" / "en.lproj" / "AppIntents.strings")
+            en_app_shortcuts = parse_strings_file(root / "Apps" / "Shared" / "CommonClient" / "en.lproj" / "AppShortcuts.strings")
+            with open(root / "OBAKit" / "Strings" / "en.lproj" / "Localizable.stringsdict", "rb") as f:
+                dict_oba = plistlib.load(f)
+            with open(root / "OBAKitCore" / "Strings" / "en.lproj" / "Localizable.stringsdict", "rb") as f:
+                dict_core = plistlib.load(f)
+
+            live_literals = sorted(
+                set(en_oba)
+                | set(en_core)
+                | set(en_widget_intents)
+                | set(en_app_intents)
+                | set(en_app_shortcuts)
+                | set(dict_oba)
+                | set(dict_core)
+            )
+            refs = "\n".join(f'let _ = "{k}"' for k in live_literals)
+            (swift_dir / "LiveRefs.swift").write_text(
+                refs + '\n// OBALoc("orphaned.commented_key", value: "Dead", comment: "")\n',
+                encoding="utf-8",
+            )
+
+            for loc_dir in (root / "OBAKit" / "Strings").glob("*.lproj"):
+                table = loc_dir / "Localizable.strings"
+                val = "Dead" if loc_dir.name == "en.lproj" else f"Mort {loc_dir.name}"
+                with open(table, "a", encoding="utf-8") as f:
+                    f.write(f'\n"orphaned.commented_key" = "{val}";\n')
+
+            without_flag = self._run_app_validator(root)
+            self.assertEqual(without_flag.returncode, 0, without_flag.stdout)
+
+            with_flag = self._run_app_validator(root, "--unused-keys")
+            self.assertEqual(with_flag.returncode, 1)
+            self.assertIn("orphaned.commented_key", with_flag.stdout)
+
+    def test_unused_keys_normalizes_app_shortcuts_interpolations(self):
+        import importlib.machinery
+        import importlib.util
+
+        loader = importlib.machinery.SourceFileLoader(
+            "validate_app_localizations",
+            str(REPO_ROOT / "scripts" / "validate_app_localizations"),
+        )
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        validator = importlib.util.module_from_spec(spec)
+        loader.exec_module(validator)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            common_dir = root / "Apps" / "Shared" / "CommonClient"
+            en_dir = common_dir / "en.lproj"
+            en_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(
+                REPO_ROOT / "Apps" / "Shared" / "CommonClient" / "OBAAppShortcuts.swift",
+                common_dir / "OBAAppShortcuts.swift",
+            )
+            shutil.copy2(
+                REPO_ROOT / "Apps" / "Shared" / "CommonClient" / "en.lproj" / "AppShortcuts.strings",
+                en_dir / "AppShortcuts.strings",
+            )
+
+            shortcuts = parse_strings_file(en_dir / "AppShortcuts.strings")
+            failures = []
+            checked = validator.validate_unused_keys(
+                root,
+                {("Apps/Shared/CommonClient", "AppShortcuts"): shortcuts},
+                failures,
+            )
+            self.assertEqual(checked, len(shortcuts))
+            self.assertEqual(failures, [])
+            corpus = validator.collect_production_source_corpus(root)
+            self.assertIn('"Track ${bookmark} with ${applicationName}"', corpus)
+            self.assertIn('"When is the next bus at ${stop} in ${applicationName}"', corpus)
 
     def test_catches_missing_app_intents_key(self):
         with tempfile.TemporaryDirectory() as tmpdir:

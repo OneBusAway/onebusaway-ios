@@ -1188,6 +1188,59 @@ final class StopViewModelTests: OBATestCase {
         #expect(posted.value == [alarm.url])
     }
 
+    @Test @MainActor
+    func `Alarm error event preserves error when a subsequent cancel succeeds`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(
+            dataLoader: dataLoader,
+            analytics: AnalyticsMock(),
+            arrivalsFixture: "arrivals_and_departures_for_stop_1_10020.json"
+        )
+        try #require(app.obacoService != nil)
+
+        let viewModel = StopViewModel(application: app, stopID: testStopID)
+        await viewModel.refresh()
+
+        let departures = try #require(viewModel.stopArrivals?.arrivalsAndDepartures)
+        try #require(departures.count >= 2)
+        let failingDeparture = departures[0]
+        let succeedingDeparture = departures[1]
+        let region = try #require(app.currentRegion)
+
+        let failingID = "alarm-fail-\(UUID().uuidString)"
+        let failingAlarm = try Fixtures.loadAlarm(id: failingID)
+        failingAlarm.deepLink = ArrivalDepartureDeepLink(arrivalDeparture: failingDeparture, regionID: region.regionIdentifier)
+        failingAlarm.set(tripDate: Date(timeIntervalSinceNow: 900), alarmOffset: 5)
+
+        let succeedingID = "alarm-ok-\(UUID().uuidString)"
+        let succeedingAlarm = try Fixtures.loadAlarm(id: succeedingID)
+        succeedingAlarm.deepLink = ArrivalDepartureDeepLink(arrivalDeparture: succeedingDeparture, regionID: region.regionIdentifier)
+        succeedingAlarm.set(tripDate: Date(timeIntervalSinceNow: 900), alarmOffset: 5)
+
+        app.userDataStore.add(alarm: failingAlarm)
+        app.userDataStore.add(alarm: succeedingAlarm)
+        await viewModel.refresh()
+
+        dataLoader.mock(response: MockDataResponse(
+            data: nil,
+            urlResponse: nil,
+            error: URLError(.badServerResponse)
+        ) { $0.url?.path.contains(failingID) ?? false })
+        dataLoader.mock(data: Data()) { $0.url?.path.contains(succeedingID) ?? false }
+
+        let errors = viewModel.alarmErrors()
+        var iterator = errors.makeAsyncIterator()
+
+        #expect(await viewModel.cancelAlarm(for: failingDeparture) == false)
+        #expect(viewModel.alarmError != nil)
+
+        #expect(await viewModel.cancelAlarm(for: succeedingDeparture) == true)
+        #expect(viewModel.alarmError == nil)
+
+        let deliveredError = await iterator.next()
+        #expect(deliveredError != nil)
+    }
+
     // MARK: - Transient Toast
 
     /// The toast's own contract: the text goes up on demand, and a second signal

@@ -314,9 +314,6 @@ struct StopDetailsSheetView: View {
             .onChange(of: viewModel.operationErrorCount) { _, _ in
                 if viewModel.operationError != nil { feedback.dataLoad(.failed) }
             }
-            .onChange(of: viewModel.alarmErrorCount) { _, _ in
-                if let error = viewModel.alarmError { presenter.showError(error) }
-            }
             .onChange(of: viewModel.alarmPermissionDenied) { _, denied in
                 if denied { showAlarmPermissionDenied(viewModel: viewModel) }
             }
@@ -452,6 +449,7 @@ struct StopDetailsSheetView: View {
         }
         let presentations = viewModel.fullSurveyPresentations()
         let errors = viewModel.surveySubmissionErrors()
+        let alarmErrors = viewModel.alarmErrors()
         let presentationTask = Task {
             for await payload in presentations {
                 guard !Task.isCancelled else { break }
@@ -464,14 +462,22 @@ struct StopDetailsSheetView: View {
                 presenter.showError(error)
             }
         }
+        let alarmErrorTask = Task {
+            for await error in alarmErrors {
+                guard !Task.isCancelled else { break }
+                presenter.showError(error)
+            }
+        }
         await withTaskCancellationHandler {
             await mapTask.value
             await presentationTask.value
             await errorTask.value
+            await alarmErrorTask.value
         } onCancel: {
             mapTask.cancel()
             presentationTask.cancel()
             errorTask.cancel()
+            alarmErrorTask.cancel()
         }
     }
 

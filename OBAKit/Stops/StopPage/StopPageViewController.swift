@@ -420,15 +420,10 @@ class StopPageViewController: UIHostingController<StopPageRootView>,
     /// standard error alert for a failed create/cancel, and a Settings-guidance
     /// alert when notification permission is already denied.
     private func bindAlarmFeedback() {
-        var lastErrorCount: UInt = 0
-        observationTasks.append(observeTracking { [weak self] in
-            guard let self else { return }
-            let count = self.viewModel.alarmErrorCount
-            guard count != lastErrorCount else { return }
-            lastErrorCount = count
-            guard let error = self.viewModel.alarmError else { return }
-            Task { @MainActor [weak self] in
-                guard let self else { return }
+        let alarmErrors = viewModel.alarmErrors()
+        observationTasks.append(Task { [weak self] in
+            for await error in alarmErrors {
+                guard let self, !Task.isCancelled else { break }
                 await AlertPresenter.show(error: error, presentingController: self)
             }
         })
