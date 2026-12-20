@@ -63,4 +63,32 @@ public struct TransferContext: Equatable, Hashable {
         guard let arrivalDeparture, let arrivalDate, stopID != arrivalDeparture.stopID else { return nil }
         return .from(arrivalDeparture: arrivalDeparture, arrivalDate: arrivalDate)
     }
+
+    /// Evaluates connection slack between inbound `arrivalTime` and an outbound departure.
+    public enum Feasibility: Equatable, Sendable {
+        /// Connecting departure leaves before the inbound trip arrives.
+        case missed(minutesLate: Int)
+        /// Fewer than `tightThresholdMinutes` to transfer.
+        case tight(minutes: Int)
+        /// Comfortable layover window of at least `tightThresholdMinutes`.
+        case comfortable(minutes: Int)
+    }
+
+    /// Classifies connection feasibility between `arrivalTime` and `connectingDeparture`.
+    /// Both `Date`s are absolute instants, making the comparison invariant to timezone boundaries.
+    public func feasibility(
+        for connectingDeparture: Date,
+        tightThresholdMinutes: Int = 3
+    ) -> Feasibility {
+        let deltaSeconds = connectingDeparture.timeIntervalSince(arrivalTime)
+        if deltaSeconds < 0 {
+            let lateMinutes = max(1, Int(ceil((-deltaSeconds) / 60.0)))
+            return .missed(minutesLate: lateMinutes)
+        }
+        let slackMinutes = Int(floor(deltaSeconds / 60.0))
+        if slackMinutes < tightThresholdMinutes {
+            return .tight(minutes: slackMinutes)
+        }
+        return .comfortable(minutes: slackMinutes)
+    }
 }

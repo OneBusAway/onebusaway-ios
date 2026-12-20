@@ -35,6 +35,25 @@ struct TripStopListView: View {
     /// Runs the rider has opened. Every run starts collapsed (#1576).
     @State private var expandedGroups: Set<TripStopListModel.CollapsedGroup.ID> = []
 
+    static func transferWindowBadgeTitle(for feasibility: TransferContext.Feasibility) -> String {
+        switch feasibility {
+        case .comfortable(let minutes):
+            return String(format: OBALoc("trip.transfer.comfortable_fmt", value: "%d min transfer", comment: "Transfer window label when connection has comfortable slack."), minutes)
+        case .tight(let minutes):
+            return String(format: OBALoc("trip.transfer.tight_fmt", value: "%d min tight transfer", comment: "Transfer window label when connection has tight slack."), minutes)
+        case .missed:
+            return OBALoc("trip.transfer.missed", value: "Missed connection", comment: "Transfer window label when connecting bus departs before arrival.")
+        }
+    }
+
+    static func transferWindowSymbolName(for feasibility: TransferContext.Feasibility) -> String {
+        switch feasibility {
+        case .comfortable: "checkmark.circle.fill"
+        case .tight: "exclamationmark.triangle.fill"
+        case .missed: "xmark.octagon.fill"
+        }
+    }
+
     var body: some View {
         let items = model.items(expanded: expandedGroups)
         // The line from the trip before into the first stop is behind the vehicle
