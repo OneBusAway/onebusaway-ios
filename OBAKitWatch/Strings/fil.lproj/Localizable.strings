@@ -102,3 +102,90 @@
 
 /* Toggle to reveal experimental transit regions in the watch region picker */
 "region.picker.show_experimental" = "Ipakita ang Eksperimental";
+
+/* Search tab bar item title */
+"search.tab" = "Maghanap";
+
+/* Watch search screen title */
+"search.title" = "Maghanap";
+
+/* Search field placeholder for stop number or route name on Apple Watch */
+"search.prompt" = "Numero ng hintuan o ruta";
+
+/* Progress text while searching stops and routes on Apple Watch */
+"search.searching" = "Naghahanap…";
+
+/* Hint shown on the watch search screen before any query is entered */
+"search.idle_hint" = "Maghanap gamit ang numero ng hintuan o pangalan ng ruta.";
+
+/* Empty state when a watch search returns no stops or routes. %@ is the search query. */
+"search.empty_fmt" = "Walang nahanap na hintuan o ruta para sa “%@”.";
+
+/* Section header for an exact stop-number search match on Apple Watch */
+"search.exact_stop_section" = "Eksaktong Tugma sa Hintuan";
+
+/* Section header for matching bus/rail stops in watch search */
+"search.stops_section" = "Mga Hintuan";
+
+/* Section header for matching transit routes in watch search */
+"search.routes_section" = "Mga Ruta";
+
+/* Subtitle displaying a transit stop's rider-facing stop code. %@ is the stop code. */
+"search.stop_code_fmt" = "Hintuan #%@";
+
+/* Button to clear the watch search query */
+"search.clear" = "I-clear";
+
+/* Progress text while loading stops for a selected route on Apple Watch */
+"search.route_stops.loading" = "Nilo-load ang mga hintuan ng ruta…";
+
+/* Empty state when a route has no listed stops on Apple Watch */
+"search.route_stops.empty" = "Walang nahanap na hintuan para sa rutang ito.";
+
+/* Trip screen: the server has no stop list for this trip */
+"trip.unavailable" = "Hindi available ang mga hintuan ng biyaheng ito.";
+
+/* Trip screen status: the vehicle is live on this trip and has gone beyond the rider's stop */
+"trip.passed_your_stop" = "Nalampasan na ang hintuan mo";
+
+/* Trip screen status: the vehicle has moved on to its next trip */
+"trip.ended" = "Tapos na ang biyaheng ito.";
+
+/* Trip screen: marks the rider's own stop, on screen and to VoiceOver */
+"trip.your_stop" = "Ang hintuan mo";
+
+/* A folded run of stops the vehicle has passed. %d is how many */
+"trip.run_passed_fmt" = "Mga nadaanang hintuan: %d";
+
+/* A folded run of stops between the vehicle and the rider's stop. %d is how many */
+"trip.run_approaching_fmt" = "Mga hintuan bago ang sa iyo: %d";
+
+/* VoiceOver clause on the stop the vehicle is currently at */
+"trip.a11y_vehicle_here" = "nandito ang sasakyan";
+
+/* VoiceOver clause on a stop the vehicle has already served */
+"trip.a11y_passed" = "nadaanan na";
+
+/* VoiceOver clause on the final stop of the trip */
+"trip.a11y_last_stop" = "huling hintuan";
+
+/* VoiceOver value of a folded run of stops whose stops are showing */
+"trip.a11y_expanded" = "naka-expand";
+
+/* VoiceOver value of a folded run of stops whose stops are hidden */
+"trip.a11y_collapsed" = "naka-collapse";
+
+/* Trip screen: the button that opens the trip's map, and that screen's title */
+"trip.map" = "Mapa";
+
+/* VoiceOver label of the trip's vehicle on the trip map */
+"trip.map.vehicle" = "Sasakyan";
+
+/* Trip map: the vehicle's position hasn't been updated for a while. %@ is a short time, e.g. 3:42 PM */
+"trip.map.last_reported_fmt" = "Huling naiulat ang sasakyan nang %@";
+
+/* Section header for the stops recently opened on Apple Watch, shown on the search screen before a query is entered */
+"search.recent_stops" = "Mga Kamakailang Hintuan";
+
+/* Button that clears the stops recently opened on Apple Watch */
+"search.clear_recent_stops" = "I-clear ang Mga Kamakailang Hintuan";

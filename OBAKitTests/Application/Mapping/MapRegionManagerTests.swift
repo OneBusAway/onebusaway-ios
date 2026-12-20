@@ -301,7 +301,9 @@ final class MapRegionManagerTests: OBATestCase {
 
     /// Builds an application whose `currentRegion` is Puget Sound (regionId 1),
     /// with the Seattle stops fixture mocked for any stops-for-location request.
-    private func makeSeattleApplication(dataLoader: MockDataLoader) -> Application {
+    /// `retryPolicy` as `DestinationStopPickerControllerTests` uses it: a test about
+    /// a failure, not about retrying it, passes `.disabled`.
+    private func makeSeattleApplication(dataLoader: MockDataLoader, retryPolicy: RetryPolicy = .standard) -> Application {
         stubRegions(dataLoader: dataLoader)
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
         Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
@@ -328,7 +330,8 @@ final class MapRegionManagerTests: OBATestCase {
             regionsAPIPath: regionsPath,
             dataLoader: dataLoader,
             fixedRegionName: Fixtures.pugetSoundRegion.name,
-            stopCacheDatabase: makeStopCacheDatabase()
+            stopCacheDatabase: makeStopCacheDatabase(),
+            retryPolicy: retryPolicy
         )
         return Application(config: config)
     }
@@ -416,7 +419,7 @@ final class MapRegionManagerTests: OBATestCase {
     /// normal search is still published, so the previous view's stops don't stay.
     @Test func `A failed widened search still publishes the empty result`() async throws {
         let dataLoader = MockDataLoader(testName: name)
-        let application = makeSeattleApplication(dataLoader: dataLoader)
+        let application = makeSeattleApplication(dataLoader: dataLoader, retryPolicy: .disabled)
         let mgr = MapRegionManager(application: application)
 
         await mgr.requestStops(in: MKCoordinateRegion(

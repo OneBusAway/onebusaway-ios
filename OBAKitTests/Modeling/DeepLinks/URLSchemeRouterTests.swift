@@ -985,6 +985,23 @@ final class URLSchemeRouterTests {
         #expect(data.regionID == 1)
     }
 
+    @Test func `Decode incoming stop URL supports scheme and universal links while rejecting foreign schemes`() throws {
+        let schemeURL = try #require(URL(string: "onebusaway://stop?stop_id=1_1121&region_id=1"))
+        #expect(router.decodeIncomingStopURL(from: schemeURL) == StopURLData(stopID: "1_1121", regionID: 1))
+
+        let universalPathURL = try #require(URL(string: "https://onebusaway.co/regions/3/stops/1_29261"))
+        #expect(router.decodeIncomingStopURL(from: universalPathURL) == StopURLData(stopID: "1_29261", regionID: 3))
+
+        let universalQueryURL = try #require(URL(string: "https://onebusaway.co/stop?stop_id=1_1121"))
+        #expect(router.decodeIncomingStopURL(from: universalQueryURL) == StopURLData(stopID: "1_1121", regionID: nil))
+
+        let foreignSchemeURL = try #require(URL(string: "otherapp://stop?stop_id=1_1121&region_id=1"))
+        #expect(router.decodeIncomingStopURL(from: foreignSchemeURL) == nil)
+
+        let invalidUniversalURL = try #require(URL(string: "https://onebusaway.co/regions/notanint/stops/1_1121"))
+        #expect(router.decodeIncomingStopURL(from: invalidUniversalURL) == nil)
+    }
+
     @Test func `Decode URL type add region trims padded required and optional URLs`() throws {
         var components = URLComponents()
         components.scheme = "onebusaway"

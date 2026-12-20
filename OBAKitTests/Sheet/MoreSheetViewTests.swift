@@ -118,4 +118,96 @@ final class MoreSheetViewTests: OBATestCase {
             #expect(logsRender.width > 0 && logsRender.height > 0)
         }
     }
+
+    // MARK: - Agency Options & Routes
+
+    @Test @MainActor
+    func `AgenciesViewModel options include Routes and match AgenciesViewController`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let viewModel = AgenciesViewModel(application: application)
+        let controller = AgenciesViewController(application: application)
+
+        let decoded = try JSONDecoder.RESTDecoder().decode(
+            RESTAPIResponse<[AgencyWithCoverage]>.self,
+            from: Fixtures.loadData(file: "agencies_with_coverage.json")
+        ).list
+        let agency = try #require(decoded.first)
+
+        let options = viewModel.options(for: agency)
+        let alertTitles = controller.agencyOptionsAlert(agency).actions.dropLast().compactMap(\.title)
+
+        #expect(options.first == AgenciesViewModel.AgencyOption(action: .routes, title: Strings.agenciesRoutes))
+        #expect(options.map(\.title) == alertTitles)
+
+        if let baseURL = application.apiService?.baseURL {
+            application.apiService?.onDemandSupport.recordAbsent(baseURL: baseURL)
+        }
+        let withoutOnDemand = viewModel.options(for: agency)
+        #expect(!withoutOnDemand.contains { $0.action == .onDemandServices })
+        #expect(withoutOnDemand.contains { $0.action == .routes })
+    }
+
+    @Test @MainActor
+    func `MoreAgencyRoutesView renders loaded routes across AX1 to AX3`() async throws {
+        let routes = [
+            try Fixtures.createRoute(id: "1_44"),
+            try Fixtures.createRoute(id: "1_100224"),
+        ]
+        let model = AgencyRoutesModel(agencyID: "1", agencyName: "Metro Transit") { _ in routes }
+        await model.load()
+
+        for size: DynamicTypeSize in [.accessibility1, .accessibility2, .accessibility3] {
+            let render = try HostedRender(
+                NavigationStack {
+                    MoreAgencyRoutesView(model: model, regionName: "Puget Sound", onSelectRoute: nil)
+                }
+                .environment(\.dynamicTypeSize, size),
+                size: CGSize(width: 402, height: 874)
+            )
+            #expect(render.width > 0 && render.height > 0)
+        }
+    }
+
+    @Test @MainActor
+    func `MoreSheetView route selection closes More and opens route on map`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let stopsData = Fixtures.loadData(file: "stops_for_route_1_44.json")
+        dataLoader.mock(data: stopsData) { request in
+            request.url?.path.contains("/api/where/stops-for-route/") ?? false
+        }
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        let factory = AppSheetViewFactory(
+            application: application,
+            mapViewModel: MapViewModel(application: application),
+            layersModel: MapPanelLayersModel(application: application),
+            onPresentTrip: { _ in },
+            onPresentVehicleTrip: { _ in },
+            presentingController: { nil },
+            coordinator: coordinator,
+            searchDisplayModel: MapSearchDisplayModel(),
+            stopsObserver: MapStopsObserver(application: application),
+            tripPlannerMapDisplayModel: TripPlannerMapDisplayModel(),
+            tripFocusMapDisplayModel: TripFocusMapDisplayModel(userLocation: { nil }),
+            stopFocusMapDisplayModel: StopFocusMapDisplayModel(shapeCache: ShapeCache { _ in "" }, formatters: application.formatters),
+            onDemandProbeController: OnDemandProbeController.make(application: application),
+            tripSuggestions: TripSuggestionController(locationService: application.locationService, userDefaults: application.userDefaults, dataSource: { nil })
+        )
+
+        coordinator.push(.more)
+        #expect(coordinator.stackedRoutes == [.more])
+
+        let moreView = factory.moreView()
+        let route = try Fixtures.createRoute(id: "1_44")
+        await moreView.onSelectRoute?(route)
+
+        guard case .routeStops(let stopsForRoute) = coordinator.stackedRoutes.last else {
+            Issue.record("Expected routeStops sheet after selecting route from More, got \(coordinator.stackedRoutes)")
+            return
+        }
+        #expect(stopsForRoute.routeID == "1_44")
+        #expect(!coordinator.stackedRoutes.contains(.more))
+    }
 }

@@ -84,7 +84,11 @@ final class TripViewModelTests: OBATestCase {
             request.url?.path.contains("/api/where/arrival-and-departure-for-stop") ?? false
         }
         // Empty shape — VM only checks for non-nil; an empty payload is fine.
-        let emptyShape = #"{"data":{"entry":{"length":0,"points":"","levels":""}},"code":200,"version":2,"text":"OK","currentTime":1700000000000}"#.data(using: .utf8)!
+        // Its `currentTime` is a second before the trip details' (1343587067230).
+        // One tracker stamps both and they can land in either order; a later clock
+        // landing first would make it drop the details' sample as out of order.
+        // Not the same time: an equal one is dropped too when its request started first.
+        let emptyShape = #"{"data":{"entry":{"length":0,"points":"","levels":""}},"code":200,"version":2,"text":"OK","currentTime":1343587066230}"#.data(using: .utf8)!
         dataLoader.mock(data: emptyShape) { request in
             request.url?.path.contains("/api/where/shape") ?? false
         }
@@ -122,6 +126,34 @@ final class TripViewModelTests: OBATestCase {
     }
 
     // MARK: - Tests
+
+    @Test @MainActor
+    func `Map delay uses the latest status and saved cutoffs`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        app.tripDelayThresholds = TripDelayThresholds(yellow: 3, red: 4)
+        let trip = try makeTripConvertible()
+        let viewModel = TripViewModel(application: app, tripConvertible: trip)
+        let earlier = TripStatus(activeTripID: trip.tripID, lastUpdate: .distantPast, isRealTime: true)
+        let later = earlier.updating(scheduleDeviation: 240, lastUpdate: .now)
+
+        #expect(viewModel.mapDelay(status: earlier, refreshed: later)?.color == .systemRed)
+        #expect(viewModel.mapDelay(status: later, refreshed: earlier)?.color == .systemRed)
+        #expect(viewModel.mapDelay(status: earlier, refreshed: later.updating(statusModifier: .canceled)) == nil)
+    }
+
+    @Test @MainActor
+    func `Map delay ignores a vehicle still serving another trip`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: "arrivals-and-departures_1_29270.json")
+        let arrival = try #require(arrivals.arrivalsAndDepartures.first { $0.tripID == "1_47378446" })
+        let viewModel = TripViewModel(application: app, tripConvertible: TripConvertible(arrivalDeparture: arrival))
+        let previous = try #require(arrival.tripStatus)
+        let matching = TripStatus(activeTripID: arrival.tripID, isRealTime: true)
+
+        #expect(viewModel.mapDelay(status: previous, refreshed: nil) == nil)
+        #expect(viewModel.mapDelay(status: previous, refreshed: matching)?.color == .systemGreen)
+        #expect(viewModel.mapDelay(status: matching, refreshed: previous)?.color == .systemGreen)
+    }
 
     /// A cancelled `loadData()` task must not surface a user-facing error: its
     /// fetches fail with cancellation, which is not something the rider did.
@@ -521,6 +553,26 @@ final class TripViewModelTests: OBATestCase {
         await viewModel.loadDataTask?.value
 
         // `currentTime` in trip_details_1_18196913.json.
+        let serverTimes = viewModel.serverClocks.map(\.serverTime.timeIntervalSince1970)
+        #expect(serverTimes.contains { abs($0 - 1343587067.230) < 0.001 })
+    }
+
+    /// The details and the shape load at the same time through one clock tracker,
+    /// so either can land first. Held back until the shape's clock is in, the
+    /// details still publish theirs.
+    @Test @MainActor
+    func `A load publishes the details' server clock when the shape lands first`() async throws {
+        let dataLoader = PathGatedMockDataLoader(testName: name, gating: "/api/where/trip-details", gateInitially: true)
+        let app = createApplication(dataLoader: dataLoader)
+        let tracker = try #require(app.apiService).serverClockTracker
+        let viewModel = TripViewModel(application: app, tripConvertible: try makeTripConvertible())
+
+        viewModel.loadData()
+        await dataLoader.gate.waitUntilEntered()
+        await poll(until: { tracker.lastAcceptedSample != nil }, "the shape's server clock never arrived")
+        dataLoader.gate.release()
+        await viewModel.loadDataTask?.value
+
         let serverTimes = viewModel.serverClocks.map(\.serverTime.timeIntervalSince1970)
         #expect(serverTimes.contains { abs($0 - 1343587067.230) < 0.001 })
     }

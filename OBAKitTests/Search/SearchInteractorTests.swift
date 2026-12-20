@@ -7,8 +7,10 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import CoreLocation
 import Foundation
 import MapKit
+import Synchronization
 import Testing
 @testable import OBAKit
 @testable import OBAKitCore
@@ -377,10 +379,16 @@ final class SearchInteractorTests: OBATestCase {
         let gate = LookupGate(holding: prefix)
         // Frees the held lookup if the test exits before releasing it below.
         defer { gate.release() }
-        interactor.cachedStopLookup = { repository, codePrefix, regionID, limit in
-            gate.record(codePrefix)
-            gate.waitIfHeld(codePrefix)
-            return repository.stops(codePrefix: codePrefix, regionId: regionID, limit: limit)
+        interactor.cachedStopLookup = { repository, query, regionID, referenceLocation, limit in
+            gate.record(query)
+            gate.waitIfHeld(query)
+            return SearchInteractor.searchCachedStops(
+                in: repository,
+                query: query,
+                regionID: regionID,
+                near: referenceLocation,
+                limit: limit
+            )
         }
 
         interactor.searchModeObjects(text: prefix, scope: .stops)
@@ -446,6 +454,126 @@ final class SearchInteractorTests: OBATestCase {
 
         let cachedRowIDs = { interactor.sections.first { $0.id == .cachedStops }?.content.map(\.kind.stableIdentifier) }
         await poll(until: { cachedRowIDs() == longPrefixRows })
+    }
+
+    @Test @MainActor
+    func `Typing a stop name surfaces diacritic-folded cached stop suggestions off the main actor`() async throws {
+        let (interactor, application) = makeInteractor()
+        let region = try #require(application.currentRegion)
+        let stopCache = try #require(application.stopCacheRepository)
+
+        let cafeStop = Stop(
+            id: "1_cafe_stop",
+            name: "Cafe\u{0301} Plaza",
+            code: "88001",
+            location: CLLocation(latitude: 47.610, longitude: -122.330),
+            regionIdentifier: region.regionIdentifier
+        )
+        let otherStop = Stop(
+            id: "1_other_stop",
+            name: "Broadway Station",
+            code: "88002",
+            location: CLLocation(latitude: 47.620, longitude: -122.320),
+            regionIdentifier: region.regionIdentifier
+        )
+        stopCache.saveStops([cafeStop, otherStop], regionId: region.regionIdentifier)
+
+        let ranOffMain = Mutex<[Bool]>([])
+        interactor.cachedStopLookup = { repository, query, regionID, referenceLocation, limit in
+            ranOffMain.withLock { $0.append(!Thread.isMainThread) }
+            return SearchInteractor.searchCachedStops(
+                in: repository,
+                query: query,
+                regionID: regionID,
+                near: referenceLocation,
+                limit: limit
+            )
+        }
+
+        interactor.searchModeObjects(text: "cafe", scope: .stops)
+        let cachedSection = try #require(await waitForCachedStopsSection(in: interactor))
+        #expect(ranOffMain.withLock { $0 } == [true])
+        #expect(cachedSection.content.map(\.kind.stableIdentifier) == ["searchResult-\(cafeStop.id)"])
+
+        cachedSection.content.first?.action?()
+        #expect(delegate.shownStops.map(\.id) == [cafeStop.id])
+    }
+
+    @Test @MainActor
+    func `Rapid typing debounces cached stop lookup so intermediate keystrokes do not query`() async throws {
+        let (interactor, application) = makeInteractor()
+        let region = try #require(application.currentRegion)
+        let stopCache = try #require(application.stopCacheRepository)
+
+        let targetStop = Stop(
+            id: "1_montlake",
+            name: "Montlake Station",
+            code: "77001",
+            location: CLLocation(latitude: 47.649, longitude: -122.304),
+            regionIdentifier: region.regionIdentifier
+        )
+        stopCache.saveStops([targetStop], regionId: region.regionIdentifier)
+
+        let queries = Mutex<[String]>([])
+        interactor.cachedStopLookup = { repository, query, regionID, referenceLocation, limit in
+            queries.withLock { $0.append(query) }
+            return SearchInteractor.searchCachedStops(
+                in: repository,
+                query: query,
+                regionID: regionID,
+                near: referenceLocation,
+                limit: limit
+            )
+        }
+
+        interactor.searchModeObjects(text: "mo", scope: .stops)
+        interactor.searchModeObjects(text: "mon", scope: .stops)
+        interactor.searchModeObjects(text: "montlake", scope: .stops)
+
+        let cachedSection = try #require(await waitForCachedStopsSection(in: interactor))
+        #expect(cachedSection.content.map(\.kind.stableIdentifier) == ["searchResult-\(targetStop.id)"])
+        #expect(queries.withLock { $0 } == ["montlake"])
+    }
+
+    @Test @MainActor
+    func `searchCachedStops merges code prefix and name matches without duplicates and respects limit`() throws {
+        let (_, application) = makeInteractor()
+        let region = try #require(application.currentRegion)
+        let stopCache = try #require(application.stopCacheRepository)
+
+        let codeAndNameStop = Stop(
+            id: "1_both",
+            name: "Pine St & 3rd Ave",
+            code: "pine1",
+            location: CLLocation(latitude: 47.611, longitude: -122.337),
+            regionIdentifier: region.regionIdentifier
+        )
+        let nameOnlyStop = Stop(
+            id: "1_name",
+            name: "Pinehurst Way",
+            code: "99001",
+            location: CLLocation(latitude: 47.712, longitude: -122.318),
+            regionIdentifier: region.regionIdentifier
+        )
+        stopCache.saveStops([codeAndNameStop, nameOnlyStop], regionId: region.regionIdentifier)
+
+        let merged = SearchInteractor.searchCachedStops(
+            in: stopCache,
+            query: "pine",
+            regionID: region.regionIdentifier,
+            near: nil,
+            limit: 10
+        )
+        #expect(merged.map(\.id) == [codeAndNameStop.id, nameOnlyStop.id])
+
+        let capped = SearchInteractor.searchCachedStops(
+            in: stopCache,
+            query: "pine",
+            regionID: region.regionIdentifier,
+            near: nil,
+            limit: 1
+        )
+        #expect(capped.map(\.id) == [codeAndNameStop.id])
     }
 
     // MARK: - Empty region bounds fallback

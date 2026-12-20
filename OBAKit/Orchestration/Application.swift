@@ -146,8 +146,8 @@ public class Application: CoreApplication, PushServiceDelegate {
     @MainActor
     private func openTrip(_ deepLink: ArrivalDepartureDeepLink, apiService: RESTAPIService) {
         Task(priority: .userInitiated) { @MainActor in
-            ProgressHUD.show()
-            defer { ProgressHUD.dismiss() }
+            let loadingToken = LoadingOverlayPresenter.show()
+            defer { LoadingOverlayPresenter.dismiss(token: loadingToken) }
 
             do {
                 guard let trip = try await self.loadTrip(deepLink, apiService: apiService) else { return }
@@ -246,6 +246,7 @@ public class Application: CoreApplication, PushServiceDelegate {
 
         configureAppearanceProxies()
         observeShortcutLifecycle()
+        observeOpenRouteRequests()
         liveActivityTracker.onActivitiesChanged = { [bookmarkWidgetRefresher] in
             bookmarkWidgetRefresher.reloadBookmarkControls()
         }
@@ -409,6 +410,11 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// `.rentalsDeepLinkPending`, so a link that arrives on a cold launch or during
     /// onboarding is applied once the map exists and the region has loaded.
     var pendingRentalsCoordinate: CLLocationCoordinate2D?
+    /// A route Open Route asked for before the root UI, a region or its API
+    /// service existed. Drained once all of them do, like `pendingTripDeepLink`.
+    var pendingRouteDestination: RouteDestination?
+    /// The route `openRoute(_:)` is loading and showing. Internal so tests can await it.
+    var routeOpening: Task<Void, Never>?
     #if DEBUG
     /// App Store screenshot hooks, read from the launch environment and claimed
     /// once the map or region is ready. See `Application+ScreenshotSupport.swift`.
@@ -418,6 +424,11 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// Lives here rather than on the map so it survives root reloads and sees every
     /// deep link, which arrive here before (or instead of) any map appearing.
     lazy var launchRouteGate = LaunchRouteGate(configValue: config.launchRouteID)
+    /// A destination Plan Trip asked for before the root UI, a region or its API
+    /// service existed. Drained once all of them do, like `pendingTripDeepLink`.
+    var pendingTripPlannerDestination: TripDestination?
+    /// The planner `planTrip(to:)` is opening. Internal so tests can await it.
+    var tripPlannerOpening: Task<Void, Never>?
     private var presentDonationUIOnActive = false
     private var presentAddRegionAlertOnActive = false
     private var donationPromptID: String?
@@ -519,6 +530,8 @@ public class Application: CoreApplication, PushServiceDelegate {
         startRegionStopSync()
 
         startStopSpotlightIndexing()
+        // Lets Open Route's picker offer every cached route, not only bookmarked ones.
+        RouteEntityQuery.routeCache = stopCacheRepository
 
         retireSyncedSpeedsIfUnsupported()
 
@@ -622,7 +635,7 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// True while the onboarding flow is installed as the window's root — deferred
     /// presentations should not navigate out from under it.
     @MainActor
-    private var isOnboardingRoot: Bool {
+    var isOnboardingRoot: Bool {
         delegate?.uiApplication?.keyWindowFromScene?.rootViewController is OnboardingFlowController
     }
 
@@ -666,9 +679,13 @@ public class Application: CoreApplication, PushServiceDelegate {
             }
         }
 
+        drainPendingRoute()
+
         if pendingRentalsCoordinate != nil, topViewController != nil {
             showMapForPendingRentals()
         }
+
+        drainPendingTripPlanner()
 
         if presentDonationUIOnActive, let topViewController {
             presentDonationUI(topViewController, id: donationPromptID)
@@ -751,6 +768,8 @@ public class Application: CoreApplication, PushServiceDelegate {
                 self.queueOrOpenStop(AppLinksRouter.StopDestination(stopID: stopID, regionID: regionID))
             }
         }
+
+        observePlanTripRequests()
     }
 
     @objc public func applicationWillResignActive(_ application: UIApplication) {

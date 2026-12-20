@@ -87,6 +87,7 @@ final class SettingsViewModel {
         arrivalDepartureFilter = application.effectiveArrivalDepartureFilter
         highlightsTransferTrip = store.highlightTransferTrip
         showsRegionTimeZone = store.showRegionTimeZone
+        delayThresholds = application.tripDelayThresholds
 
         usesMapPanelExperience = MapPanelAvailability.isEnabled(userDefaults: defaults)
         clustersStops = defaults.bool(forKey: FeatureFlags.clustersStopsKey)
@@ -175,6 +176,20 @@ final class SettingsViewModel {
 
     var highlightsTransferTrip: Bool {
         didSet { application.userDataStore.highlightTransferTrip = highlightsTransferTrip }
+    }
+
+    private var delayThresholds: TripDelayThresholds {
+        didSet { application.tripDelayThresholds = delayThresholds }
+    }
+
+    var yellowDelayMinutes: Int {
+        get { delayThresholds.yellow }
+        set { delayThresholds = TripDelayThresholds(yellow: newValue, red: delayThresholds.red) }
+    }
+
+    var redDelayMinutes: Int {
+        get { delayThresholds.red }
+        set { delayThresholds = TripDelayThresholds(yellow: delayThresholds.yellow, red: newValue) }
     }
 
     var showsRegionTimeZone: Bool {

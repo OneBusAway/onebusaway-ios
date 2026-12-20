@@ -25,11 +25,23 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "開啟網站";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "路線";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "營運機構";
 
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "警示";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "此營運機構沒有路線";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "搜尋路線";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "無法載入路線";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d 分鐘";
@@ -54,6 +66,9 @@
 
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "此畫面即將推出。";
+
+/* Shown when the rider opens a route from Shortcuts that belongs to a transit region other than the currently selected one. */
+"application.route_in_other_region" = "此路線位於與您目前使用的地區不同的地區，因此無法開啟。";
 
 /* Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one. */
 "application.stop_in_other_region" = "此站牌位於與您目前使用的地區不同的地區，因此無法開啟。";
@@ -465,12 +480,6 @@
 
 /* Loading state text */
 "loading" = "載入中…";
-
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "請允許 App 取用您的位置，以便更輕鬆地找到附近的大眾運輸站牌。";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "歡迎！";
 
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "前往「設定」開啟";
@@ -972,6 +981,15 @@
 /* Title of the first onboarding screen; the argument is the app name */
 "onboarding.welcome.title_fmt" = "歡迎使用%@";
 
+/* Shown when the rider asks Siri or Shortcuts to plan a trip to a stop or place in a transit region other than the currently selected one. */
+"plan_trip.destination_in_other_region" = "此目的地位於與您目前使用的地區不同的地區，因此無法規劃前往該處的行程。";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but trip planning was turned off for the selected transit region. */
+"plan_trip.turned_off_in_region" = "此地區的行程規劃已關閉。";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but the selected transit region has no trip planner. */
+"plan_trip.unavailable_in_region" = "此地區不提供行程規劃。";
+
 /* Body of the destination alert notification. %@ is the name of the rider's destination stop. */
 "proximity_alert.notification.body_fmt" = "您即將抵達%@。";
 
@@ -1064,6 +1082,9 @@
 
 /* A table header in the 'Report Problem' view controller. */
 "report_problem_controller.trip_problem.header" = "行程問題";
+
+/* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
+"route_entity.fallback_title_fmt" = "路線 %@";
 
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "無站點";
@@ -1176,23 +1197,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "路線";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "受影響的營運機構";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "受影響的路線";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "受影響的站牌";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "受影響的班次";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "生效期間";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "進一步瞭解：%@";
 
 /* 設定 > 輔助使用 > 縮小新車站和行程頁面的間距 */
 "settings_controller.accessibility_section.compact_stop_trip" = "緊湊車站和行程頁";
@@ -1304,6 +1313,12 @@
 
 /* Settings > Surveys section title */
 "settings_controller.survey_section.title" = "問卷";
+
+/* Minimum delay for a red trip line */
+"settings_controller.trip_delay.red" = "誤點 %d 分鐘以上時在地圖上顯示為紅色";
+
+/* Minimum delay for a yellow trip line */
+"settings_controller.trip_delay.yellow" = "誤點 %d 分鐘以上時在地圖上顯示為黃色";
 
 /* Apple Maps walking directions provider option */
 "settings_controller.walking_directions.apple" = "Apple 地圖";
@@ -2080,7 +2095,7 @@
 /* VoiceOver clause on a stop the vehicle has already served. */
 "trip_page.stop_list.a11y_passed" = "已通過";
 /* VoiceOver label for a collapsed run of stops between the vehicle and the rider's stop, e.g. '5 stops before your stop'. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
-"trip_page.stop_list.a11y_run_approaching_fmt" = "距您的站牌還有 %d 站";
+"trip_page.stop_list.a11y_run_approaching_fmt" = "您的站牌前有 %d 站";
 /* VoiceOver label for a collapsed run of stops the vehicle has passed, e.g. '12 passed stops'. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
 "trip_page.stop_list.a11y_run_passed_fmt" = "已通過 %d 站";
 /* VoiceOver time range of a collapsed run of stops. %1$@ is the first stop's time, %2$@ the last's, e.g. '9:52 AM to 10:22 AM'. */

@@ -1,0 +1,208 @@
+{
+  "code": 200,
+  "currentTime": 1797581045186,
+  "data": {
+    "entry": {
+      "actualTrack": "",
+      "arrivalEnabled": true,
+      "blockTripSequence": 5,
+      "departureEnabled": false,
+      "distanceFromStop": 1444.7286352070514,
+      "frequency": null,
+      "historicalOccupancy": "",
+      "lastUpdateTime": 1797581001000,
+      "numberOfStopsAway": 5,
+      "occupancyStatus": "EMPTY",
+      "predicted": true,
+      "predictedArrivalInterval": null,
+      "predictedArrivalTime": 1797581501000,
+      "predictedDepartureInterval": null,
+      "predictedDepartureTime": 1797581501000,
+      "predictedOccupancy": "",
+      "routeId": "1_100447",
+      "routeLongName": "",
+      "routeShortName": "49",
+      "scheduledArrivalInterval": null,
+      "scheduledArrivalTime": 1797581220000,
+      "scheduledDepartureInterval": null,
+      "scheduledDepartureTime": 1797581220000,
+      "scheduledTrack": "",
+      "serviceDate": 1797494400000,
+      "situationIds": [],
+      "status": "default",
+      "stopId": "1_1120",
+      "stopSequence": 22,
+      "totalStopsInTrip": 23,
+      "tripHeadsign": "Downtown Seattle Broadway",
+      "tripId": "1_801199401",
+      "tripStatus": {
+        "activeTripId": "1_801199401",
+        "blockTripSequence": 5,
+        "closestStop": "1_11080",
+        "closestStopTimeOffset": 20,
+        "distanceAlongTrip": 5907.920912734822,
+        "frequency": null,
+        "lastKnownDistanceAlongTrip": 0,
+        "lastKnownLocation": {
+          "lat": 47.61555099487305,
+          "lon": -122.32080078125
+        },
+        "lastKnownOrientation": 0,
+        "lastLocationUpdateTime": 1797581001000,
+        "lastUpdateTime": 1797581001000,
+        "nextStop": "1_11080",
+        "nextStopTimeOffset": 20,
+        "occupancyCapacity": -1,
+        "occupancyCount": 0,
+        "occupancyStatus": "EMPTY",
+        "orientation": 270.89704224322406,
+        "phase": "in_progress",
+        "position": {
+          "lat": 47.61546407849872,
+          "lon": -122.32080453985124
+        },
+        "predicted": true,
+        "scheduleDeviation": 281,
+        "scheduledDistanceAlongTrip": 5907.920912734822,
+        "serviceDate": 1797494400000,
+        "situationIds": [],
+        "status": "SCHEDULED",
+        "totalDistanceAlongTrip": 7352.6495479418745,
+        "vehicleFeatures": [],
+        "vehicleId": "1_4388"
+      },
+      "vehicleId": "1_4388"
+    },
+    "references": {
+      "agencies": [
+        {
+          "disclaimer": "",
+          "email": "",
+          "fareUrl": "https://kingcounty.gov/en/dept/metro/fares-and-payment/prices",
+          "id": "1",
+          "lang": "EN",
+          "name": "Metro Transit",
+          "phone": "206-553-3000",
+          "privateService": false,
+          "timezone": "America/Los_Angeles",
+          "url": "https://kingcounty.gov/en/dept/metro"
+        }
+      ],
+      "routes": [
+        {
+          "agencyId": "1",
+          "color": "FDB71A",
+          "description": "Univ District - Broadway - Downtown Seattle",
+          "id": "1_100447",
+          "longName": "",
+          "nullSafeShortName": "49",
+          "shortName": "49",
+          "textColor": "000000",
+          "type": 3,
+          "url": "https://kingcounty.gov/en/dept/metro/routes-and-service/schedules-and-maps/schedule?route=049"
+        },
+        {
+          "agencyId": "1",
+          "color": "FDB71A",
+          "description": "Capitol Hill - Downtown Seattle",
+          "id": "1_100002",
+          "longName": "",
+          "nullSafeShortName": "10",
+          "shortName": "10",
+          "textColor": "000000",
+          "type": 3,
+          "url": "https://kingcounty.gov/en/dept/metro/routes-and-service/schedules-and-maps/schedule?route=010"
+        },
+        {
+          "agencyId": "1",
+          "color": "FDB71A",
+          "description": "Madison Park - Capitol Hill - Downtown Seattle",
+          "id": "1_100009",
+          "longName": "",
+          "nullSafeShortName": "11",
+          "shortName": "11",
+          "textColor": "000000",
+          "type": 3,
+          "url": "https://kingcounty.gov/en/dept/metro/routes-and-service/schedules-and-maps/schedule?route=011"
+        },
+        {
+          "agencyId": "1",
+          "color": "FDB71A",
+          "description": "Interlaken Park - Capitol Hill - Downtown Seattle",
+          "id": "1_100018",
+          "longName": "",
+          "nullSafeShortName": "12",
+          "shortName": "12",
+          "textColor": "000000",
+          "type": 3,
+          "url": "https://kingcounty.gov/en/dept/metro/routes-and-service/schedules-and-maps/schedule?route=012"
+        }
+      ],
+      "situations": [],
+      "stopTimes": [],
+      "stops": [
+        {
+          "code": "1120",
+          "direction": "W",
+          "id": "1_1120",
+          "lat": 47.611103,
+          "locationType": 0,
+          "lon": -122.338028,
+          "name": "Pine St & 4th Ave",
+          "parent": "",
+          "routeIds": [
+            "1_100002",
+            "1_100009",
+            "1_100018",
+            "1_100447"
+          ],
+          "staticRouteIds": [
+            "1_100002",
+            "1_100009",
+            "1_100018",
+            "1_100447"
+          ],
+          "wheelchairBoarding": "ACCESSIBLE"
+        },
+        {
+          "code": "11080",
+          "direction": "W",
+          "id": "1_11080",
+          "lat": 47.615303,
+          "locationType": 0,
+          "lon": -122.321495,
+          "name": "E Pine St & Broadway",
+          "parent": "",
+          "routeIds": [
+            "1_100002",
+            "1_100018",
+            "1_100447"
+          ],
+          "staticRouteIds": [
+            "1_100002",
+            "1_100018",
+            "1_100447"
+          ],
+          "wheelchairBoarding": "ACCESSIBLE"
+        }
+      ],
+      "trips": [
+        {
+          "blockId": "1_8323844",
+          "directionId": "1",
+          "id": "1_801199401",
+          "peakOffpeak": 0,
+          "routeId": "1_100447",
+          "routeShortName": "",
+          "serviceId": "1_91737",
+          "shapeId": "1_20049008",
+          "timeZone": "",
+          "tripHeadsign": "Downtown Seattle Broadway",
+          "tripShortName": ""
+        }
+      ]
+    }
+  },
+  "text": "OK",
+  "version": 2
+}

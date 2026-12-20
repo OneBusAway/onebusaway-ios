@@ -21,6 +21,14 @@ struct WatchApp: App {
         WindowGroup {
             WatchRootView()
                 .environment(host)
+                .onOpenURL { url in
+                    host.handleIncomingURL(url)
+                }
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { userActivity in
+                    if let url = userActivity.webpageURL {
+                        host.handleIncomingURL(url)
+                    }
+                }
         }
     }
 }

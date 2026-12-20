@@ -25,11 +25,23 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "Apri il sito web";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "Linee";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "Enti";
 
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Avvisi";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "Questo ente non ha linee";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "Cerca linee";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "Impossibile caricare le linee";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d minuti";
@@ -54,6 +66,9 @@
 
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "Questa schermata sarà presto disponibile.";
+
+/* Shown when the rider opens a route from Shortcuts that belongs to a transit region other than the currently selected one. */
+"application.route_in_other_region" = "Questa linea si trova in una regione diversa da quella che stai usando, quindi non può essere aperta.";
 
 /* Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one. */
 "application.stop_in_other_region" = "Questa fermata si trova in una regione diversa da quella che stai usando, quindi non può essere aperta.";
@@ -465,12 +480,6 @@
 
 /* Loading state text */
 "loading" = "Caricamento...";
-
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "Consenti all'applicazione di accedere alla tua posizione per facilitare l'individuazione di fermate nei tuoi dintorni. ";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "Ti diamo il benvenuto!";
 
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "Attiva nelle impostazioni";
@@ -972,6 +981,15 @@
 /* Title of the first onboarding screen; the argument is the app name */
 "onboarding.welcome.title_fmt" = "Benvenuto in %@";
 
+/* Shown when the rider asks Siri or Shortcuts to plan a trip to a stop or place in a transit region other than the currently selected one. */
+"plan_trip.destination_in_other_region" = "Questa destinazione si trova in una regione diversa da quella che stai usando, quindi non è possibile pianificare un viaggio fin lì.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but trip planning was turned off for the selected transit region. */
+"plan_trip.turned_off_in_region" = "La pianificazione dei viaggi è disattivata per questa regione.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but the selected transit region has no trip planner. */
+"plan_trip.unavailable_in_region" = "La pianificazione dei viaggi non è disponibile in questa regione.";
+
 /* Body of the destination alert notification. %@ is the name of the rider's destination stop. */
 "proximity_alert.notification.body_fmt" = "Ti stai avvicinando a %@.";
 
@@ -1064,6 +1082,9 @@
 
 /* A table header in the 'Report Problem' view controller. */
 "report_problem_controller.trip_problem.header" = "Problema con una corsa";
+
+/* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
+"route_entity.fallback_title_fmt" = "Linea %@";
 
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "Nessuna fermata";
@@ -1176,23 +1197,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "Linee";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "Enti interessati";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "Linee interessate";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "Fermate interessate";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "Itinerari interessati";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "In vigore";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "Scopri di più: %@";
 
 /* Impostazioni > Accessibilità > Riduce lo spazio nelle nuove schermate di fermata e corsa */
 "settings_controller.accessibility_section.compact_stop_trip" = "Pagine fermata e corsa compatte";
@@ -1304,6 +1313,12 @@
 
 /* Settings > Surveys section title */
 "settings_controller.survey_section.title" = "Sondaggi";
+
+/* Minimum delay for a red trip line */
+"settings_controller.trip_delay.red" = "Rosso sulla mappa da %d min di ritardo";
+
+/* Minimum delay for a yellow trip line */
+"settings_controller.trip_delay.yellow" = "Giallo sulla mappa da %d min di ritardo";
 
 /* Apple Maps walking directions provider option */
 "settings_controller.walking_directions.apple" = "Apple Maps";

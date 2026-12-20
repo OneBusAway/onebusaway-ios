@@ -16,6 +16,7 @@ enum MoreDestination: Hashable {
     case alerts
     case alertDetail(AgencyAlert)
     case agencies
+    case routes(AgencyWithCoverage)
     case onDemandServices(Agency)
     case credits
     case creditDetail(CreditEntry)
@@ -37,6 +38,7 @@ struct MoreSheetView: View {
     let application: Application
     var presentingController: (() -> UIViewController?)?
     var onOpenSettings: (() -> Void)?
+    var onSelectRoute: (@MainActor (Route) async -> Void)?
     var onSelectOnDemandService: ((OnDemandService) -> Void)?
     var onClose: (() -> Void)?
 
@@ -54,12 +56,14 @@ struct MoreSheetView: View {
         application: Application,
         presentingController: (() -> UIViewController?)? = nil,
         onOpenSettings: (() -> Void)? = nil,
+        onSelectRoute: (@MainActor (Route) async -> Void)? = nil,
         onSelectOnDemandService: ((OnDemandService) -> Void)? = nil,
         onClose: (() -> Void)? = nil
     ) {
         self.application = application
         self.presentingController = presentingController
         self.onOpenSettings = onOpenSettings
+        self.onSelectRoute = onSelectRoute
         self.onSelectOnDemandService = onSelectOnDemandService
         self.onClose = onClose
         _viewModel = State(initialValue: MoreViewModel(application: application))
@@ -385,9 +389,21 @@ struct MoreSheetView: View {
         case .alertDetail(let alert):
             MoreAlertDetailView(alert: alert)
         case .agencies:
-            MoreAgenciesView(application: application) { agency in
-                navigationPath.append(.onDemandServices(agency))
-            }
+            MoreAgenciesView(
+                application: application,
+                onSelectRoutes: { agency in
+                    navigationPath.append(.routes(agency))
+                },
+                onSelectOnDemandAgency: { agency in
+                    navigationPath.append(.onDemandServices(agency))
+                }
+            )
+        case .routes(let agency):
+            MoreAgencyRoutesView(
+                model: AgencyRoutesModel(agency: agency, application: application),
+                regionName: application.currentRegionName,
+                onSelectRoute: onSelectRoute
+            )
         case .onDemandServices(let agency):
             OnDemandServicesListView(
                 model: OnDemandServicesListModel(

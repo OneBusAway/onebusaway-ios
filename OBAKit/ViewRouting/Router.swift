@@ -418,6 +418,33 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
         rootController.navigate(to: page)
     }
 
+    /// Shows only `route` on the map, from a screen outside the map, such as an
+    /// agency's route list.
+    ///
+    /// - On the map panel, this takes the Routes on Map path: the route loads, then
+    ///   the sheets close and the route's sheet opens.
+    /// - On the classic tabs, this switches to the Map tab, pops anything pushed on
+    ///   it, and publishes the route the way Routes on Map does there.
+    ///
+    /// - Parameters:
+    ///   - route: The route to show.
+    ///   - context: The calling controller, for finding the root in its window.
+    func showRouteOnMap(_ route: Route, from context: UIViewController? = nil) async {
+        if let mapPanel = mapPanelRootController(from: context) {
+            await mapPanel.showRouteOnMap(route)
+            return
+        }
+
+        guard let rootController = self.rootController(from: context) else {
+            Logger.error("showRouteOnMap(\(route.id)) dropped: no root controller found")
+            return
+        }
+        rootController.navigate(to: .map)
+        let mapController = rootController.mapController
+        mapController.navigationController?.popToViewController(mapController, animated: false)
+        mapController.showRouteOnMap(route)
+    }
+
     private func pushTarget(from context: UIViewController?) -> UIViewController? {
         if let target = context, target.navigationController != nil {
             return target
@@ -467,6 +494,8 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
             }
             application.pushStopFromOutside(stopID, transferContext: transferContext)
             return true
+        case .tripPlanner(let request):
+            return StopTripPlannerAction.present(request, application: application, from: context)
         case .tripDetails(let convertible, let destinationStopID):
             let tripVC = makeTripController(tripConvertible: convertible, destinationStopID: destinationStopID)
             if let target = pushTarget(from: context) {

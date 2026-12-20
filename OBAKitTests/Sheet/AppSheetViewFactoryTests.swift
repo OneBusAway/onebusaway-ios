@@ -195,17 +195,12 @@ final class AppSheetViewFactoryTests: OBATestCase {
         coordinator.push(trip)
         let arrival = Date(timeIntervalSince1970: 1_700_000_600)
 
-        let host = makeFactory(application: application, coordinator: coordinator)
+        let sheet = makeFactory(application: application, coordinator: coordinator)
             .tripDetailsView(tripConvertible: TripConvertible(arrivalDeparture: departure))
-        let page = TripPageSheetHost.makeTripPage(
-            application: application,
-            tripConvertible: host.tripConvertible,
-            onMapFocusChanged: host.onMapFocusChanged,
-            onSelectStop: host.onSelectStop,
-            onSelectTrip: host.onSelectTrip,
-            onClose: host.onClose
-        )
-        page.rootView.actions.onSelectStop(TripStopListModel.Row(
+        let viewModel = sheet.makeViewModel()
+        let presenter = sheet.makePresenter()
+        let actions = sheet.makeActions(viewModel: viewModel, presenter: presenter)
+        actions.onSelectStop(TripStopListModel.Row(
             id: "9-1_75403",
             stopID: "1_75403",
             name: "Stop 9",
@@ -435,7 +430,8 @@ final class AppSheetViewFactoryTests: OBATestCase {
         let host = makeFactory(application: application, coordinator: coordinator)
             .tripDetailsView(tripConvertible: convertible)
 
-        #expect(host.application === application)
+        #expect(host.userDefaults === application.userDefaults)
+        #expect(host.formatters === application.formatters)
         #expect(host.tripConvertible === convertible)
 
         // A tapped stop opens the panel's stop sheet above the trip.

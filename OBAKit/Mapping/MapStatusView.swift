@@ -282,7 +282,7 @@ class MapStatusView: UIView {
 
     /// The alert shown for `.locationServicesOff`, where iOS won't prompt again:
     /// it offers Settings. Where iOS can still prompt, the map raises the system
-    /// prompt directly instead (see `MapViewController.didTapMapStatus`).
+    /// prompt directly instead (see `MapLocationPromptPresenter.didTapMapStatus`).
     static func locationServicesOffAlert(onOpenSettings: @escaping () -> Void) -> UIAlertController {
         let title = String(
             format: OBALoc("locationservices_alert_off.title", value: "%@ works best with your location.", comment: "Title of the alert prompting the user to turn on location services. %@ is the app name."),

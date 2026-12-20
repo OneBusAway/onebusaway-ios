@@ -129,6 +129,18 @@ struct SettingsView: View {
                 OBALoc("settings_controller.arrival_display_section.region_time_zone", value: "Show times in region time zone", comment: "Settings > Arrival & Departure Display > Opt-in toggle for displaying arrival clocks in the transit region's time zone"),
                 isOn: $viewModel.showsRegionTimeZone
             )
+            Stepper(value: $viewModel.yellowDelayMinutes, in: 1...(viewModel.redDelayMinutes - 1)) {
+                Text(String.localizedStringWithFormat(
+                    OBALoc("settings_controller.trip_delay.yellow", value: "Yellow on map from %d min late", comment: "Minimum delay for a yellow trip line"),
+                    viewModel.yellowDelayMinutes
+                ))
+            }
+            Stepper(value: $viewModel.redDelayMinutes, in: (viewModel.yellowDelayMinutes + 1)...60) {
+                Text(String.localizedStringWithFormat(
+                    OBALoc("settings_controller.trip_delay.red", value: "Red on map from %d min late", comment: "Minimum delay for a red trip line"),
+                    viewModel.redDelayMinutes
+                ))
+            }
         } header: {
             Text(OBALoc("settings_controller.arrival_display_section.title", value: "Arrival & Departure Display", comment: "Settings section title for controlling which arrivals/departures are shown"))
         } footer: {

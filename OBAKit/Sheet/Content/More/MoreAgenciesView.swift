@@ -13,6 +13,7 @@ import OBAKitCore
 /// Displays agencies in the current region inside `MoreSheetView`'s `NavigationStack`.
 struct MoreAgenciesView: View {
     let application: Application
+    let onSelectRoutes: (AgencyWithCoverage) -> Void
     let onSelectOnDemandAgency: (Agency) -> Void
 
     @StateObject private var viewModel: AgenciesViewModel
@@ -24,16 +25,15 @@ struct MoreAgenciesView: View {
     @State private var isShowingInvalidPhoneAlert = false
     @State private var safariLink: MoreSafariLink?
 
-    init(application: Application, onSelectOnDemandAgency: @escaping (Agency) -> Void) {
+    init(
+        application: Application,
+        onSelectRoutes: @escaping (AgencyWithCoverage) -> Void = { _ in },
+        onSelectOnDemandAgency: @escaping (Agency) -> Void
+    ) {
         self.application = application
+        self.onSelectRoutes = onSelectRoutes
         self.onSelectOnDemandAgency = onSelectOnDemandAgency
         _viewModel = StateObject(wrappedValue: AgenciesViewModel(application: application))
-    }
-
-    /// Hidden once the current server has proven it lacks `/api/ondemand`.
-    private var showsOnDemandAction: Bool {
-        guard let apiService = application.apiService else { return false }
-        return !apiService.onDemandSupport.isKnownUnsupported(baseURL: apiService.baseURL)
     }
 
     var body: some View {
@@ -88,27 +88,9 @@ struct MoreAgenciesView: View {
             titleVisibility: .visible
         ) {
             if let agency = selectedAgency {
-                Button(OBALoc(
-                    "agencies_controller.open_website",
-                    value: "Open Website",
-                    comment: "Action to open agency website"
-                )) {
-                    openAgencyWebsite(agency)
-                }
-
-                if let resolvedAgency = agency.agency, !resolvedAgency.phone.isEmpty {
-                    Button(OBALoc(
-                        "agencies_controller.call_agency",
-                        value: "Call Agency",
-                        comment: "Action to call agency"
-                    )) {
-                        callAgency(resolvedAgency)
-                    }
-                }
-
-                if showsOnDemandAction, let resolvedAgency = agency.agency {
-                    Button(Strings.agenciesOnDemandServices) {
-                        onSelectOnDemandAgency(resolvedAgency)
+                ForEach(viewModel.options(for: agency)) { option in
+                    Button(option.title) {
+                        perform(option.action, for: agency)
                     }
                 }
             }
@@ -157,11 +139,66 @@ struct MoreAgenciesView: View {
         }
     }
 
+    private func perform(_ action: AgenciesViewModel.AgencyAction, for agency: AgencyWithCoverage) {
+        switch action {
+        case .routes:
+            onSelectRoutes(agency)
+        case .openWebsite:
+            openAgencyWebsite(agency)
+        case .callAgency:
+            if let resolvedAgency = agency.agency {
+                callAgency(resolvedAgency)
+            }
+        case .onDemandServices:
+            if let resolvedAgency = agency.agency {
+                onSelectOnDemandAgency(resolvedAgency)
+            }
+        }
+    }
+
     private func callAgency(_ agency: Agency) {
         guard let phoneURL = agency.callURL else {
             isShowingInvalidPhoneAlert = true
             return
         }
         application.open(phoneURL, options: [:], completionHandler: nil)
+    }
+}
+
+/// Hosts `AgencyRoutesView` inside `MoreSheetView`'s `NavigationStack`.
+struct MoreAgencyRoutesView: View {
+    @State private var model: AgencyRoutesModel
+    let regionName: String?
+    let onSelectRoute: (@MainActor (Route) async -> Void)?
+
+    @State private var pickTask: Task<Void, Never>?
+
+    init(
+        model: AgencyRoutesModel,
+        regionName: String?,
+        onSelectRoute: (@MainActor (Route) async -> Void)?
+    ) {
+        _model = State(initialValue: model)
+        self.regionName = regionName
+        self.onSelectRoute = onSelectRoute
+    }
+
+    var body: some View {
+        AgencyRoutesView(model: model, regionName: regionName) { route in
+            pickTask?.cancel()
+            pickTask = Task {
+                await onSelectRoute?(route)
+            }
+        }
+        .navigationTitle(model.agencyName)
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(
+            text: $model.query,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: Strings.agencyRoutesSearchPrompt
+        )
+        .onDisappear {
+            pickTask?.cancel()
+        }
     }
 }

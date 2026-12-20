@@ -173,6 +173,7 @@ private struct InMemoryRegionsFileStorage: RegionsFileStorageProtocol {
 struct BackgroundTaskSchedulerTests {
 
     private static let stopSyncID = "org.onebusaway.iphone.background.stopSync"
+    private static let maintenanceID = "org.onebusaway.iphone.background.maintenance"
 
     private func makeStop(_ id: StopID, regionID: Int = 1) -> Stop {
         Stop(
@@ -197,6 +198,7 @@ struct BackgroundTaskSchedulerTests {
         #expect(
             OBABackgroundTaskIdentifiers.allIdentifiers(bundleIdentifier: kiedyBundleID) == [
                 "pl.kiedybus.iphone.background.stopSync",
+                "pl.kiedybus.iphone.background.maintenance",
             ]
         )
     }
@@ -221,7 +223,7 @@ struct BackgroundTaskSchedulerTests {
 
         // OBAKitTests is hosted inside App.app (OneBusAway), whose Info.plist lists BGTaskSchedulerPermittedIdentifiers.
         let expectedIDs = OBABackgroundTaskIdentifiers.allIdentifiers(bundle: .main)
-        #expect(expectedIDs == [Self.stopSyncID])
+        #expect(expectedIDs == [Self.stopSyncID, Self.maintenanceID])
         for identifier in expectedIDs {
             #expect(OBABackgroundTaskIdentifiers.isPermitted(identifier, in: .main))
         }
@@ -577,8 +579,9 @@ struct BackgroundTaskSchedulerTests {
         let scheduler = MockBackgroundTaskScheduler()
 
         let expectedID = try #require(OBABackgroundTaskIdentifiers.identifier(for: .stopSync, bundle: .main))
+        let expectedMaintenanceID = try #require(OBABackgroundTaskIdentifiers.identifier(for: .maintenance, bundle: .main))
         #expect(app.registerBackgroundTasks(using: scheduler, bundle: .main))
-        #expect(scheduler.registeredIdentifiers == [expectedID])
+        #expect(scheduler.registeredIdentifiers == [expectedMaintenanceID, expectedID].sorted())
 
         let earliest = Date(timeIntervalSinceNow: 1_800)
         try app.scheduleBackgroundStopSync(using: scheduler, earliestBeginDate: earliest, bundle: .main)
