@@ -133,6 +133,9 @@
 /* Shown when notification permission is denied for watch get-off alerts */
 "alighting.permission.notifications_denied" = "通知已关闭；仅在打开应用时触发触感提醒。";
 
+/* Shown when Precise Location is disabled for watch get-off alerts */
+"alighting.permission.precise_location_off" = "请在“设置”中开启“精确位置”以接收下车提醒。";
+
 /* Search tab bar item title */
 "search.tab" = "搜索";
 

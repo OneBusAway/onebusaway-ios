@@ -133,6 +133,9 @@
 /* Shown when notification permission is denied for watch get-off alerts */
 "alighting.permission.notifications_denied" = "Уведомления отключены; тактильные сигналы работают только при открытом приложении.";
 
+/* Shown when Precise Location is disabled for watch get-off alerts */
+"alighting.permission.precise_location_off" = "Включите Точную геопозицию в Настройках для напоминаний о выходе.";
+
 /* Search tab bar item title */
 "search.tab" = "Поиск";
 

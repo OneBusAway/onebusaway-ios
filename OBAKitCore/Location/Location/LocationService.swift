@@ -95,8 +95,8 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     }
 
     deinit {
-        for continuation in locationStreamContinuations.values {
-            continuation.finish()
+        for subscriber in locationStreamContinuations.values {
+            subscriber.continuation.finish()
         }
     }
 
@@ -397,6 +397,12 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
         set { locationManager.allowsBackgroundLocationUpdates = newValue }
     }
 
+    /// The accuracy the location manager attempts to achieve during continuous or single-fix updates.
+    public var desiredAccuracy: CLLocationAccuracy {
+        get { locationManager.desiredAccuracy }
+        set { locationManager.desiredAccuracy = newValue }
+    }
+
     /// Whether continuous location updates were initiated by an active stream subscriber.
     private var streamStartedLocationUpdates: Bool = false
 
@@ -445,17 +451,29 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
 
     // MARK: - Async Location Stream
 
+    private struct LocationStreamSubscriber {
+        let continuation: AsyncStream<CLLocation>.Continuation
+        let bypassesAccuracyPruning: Bool
+    }
+
     /// Active continuation entries for location streams, keyed by unique subscription ID.
-    private var locationStreamContinuations: [UUID: AsyncStream<CLLocation>.Continuation] = [:]
+    private var locationStreamContinuations: [UUID: LocationStreamSubscriber] = [:]
 
     /// Count of active location stream subscriptions.
     var locationStreamSubscriberCount: Int {
         locationStreamContinuations.count
     }
 
-    func addLocationStreamSubscriber(id: UUID, continuation: AsyncStream<CLLocation>.Continuation) {
+    func addLocationStreamSubscriber(
+        id: UUID,
+        continuation: AsyncStream<CLLocation>.Continuation,
+        bypassesAccuracyPruning: Bool = false
+    ) {
         let wasEmpty = locationStreamContinuations.isEmpty
-        locationStreamContinuations[id] = continuation
+        locationStreamContinuations[id] = LocationStreamSubscriber(
+            continuation: continuation,
+            bypassesAccuracyPruning: bypassesAccuracyPruning
+        )
         if wasEmpty {
             if !isUpdatingLocation {
                 streamStartedLocationUpdates = true
@@ -470,16 +488,22 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     }
 
     private func notifyStreamSubscribers(_ location: CLLocation) {
-        for continuation in locationStreamContinuations.values {
-            continuation.yield(location)
+        for subscriber in locationStreamContinuations.values {
+            subscriber.continuation.yield(location)
+        }
+    }
+
+    private func notifyAccuracyPruningBypassSubscribers(_ location: CLLocation) {
+        for subscriber in locationStreamContinuations.values where subscriber.bypassesAccuracyPruning {
+            subscriber.continuation.yield(location)
         }
     }
 
     private func finishLocationStreamSubscribers() {
-        let continuations = Array(locationStreamContinuations.values)
+        let subscribers = Array(locationStreamContinuations.values)
         locationStreamContinuations.removeAll()
-        for continuation in continuations {
-            continuation.finish()
+        for subscriber in subscribers {
+            subscriber.continuation.finish()
         }
         stopStreamUpdatesIfNoSubscribers()
     }
@@ -765,6 +789,7 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
            currentLocation.horizontalAccuracy >= 0,
            currentLocation.horizontalAccuracy < newLocation.horizontalAccuracy {
             Logger.info("Pruning location reading with low accuracy.")
+            notifyAccuracyPruningBypassSubscribers(newLocation)
             return
         }
 

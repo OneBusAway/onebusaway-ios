@@ -133,6 +133,9 @@
 /* Shown when notification permission is denied for watch get-off alerts */
 "alighting.permission.notifications_denied" = "Las notificaciones están desactivadas; las vibraciones solo funcionarán con la app abierta.";
 
+/* Shown when Precise Location is disabled for watch get-off alerts */
+"alighting.permission.precise_location_off" = "Activa la ubicación precisa en Ajustes para recibir avisos de bajada.";
+
 /* Search tab bar item title */
 "search.tab" = "Buscar";
 

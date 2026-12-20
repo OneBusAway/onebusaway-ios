@@ -133,6 +133,9 @@
 /* Shown when notification permission is denied for watch get-off alerts */
 "alighting.permission.notifications_denied" = "Notificações desativadas; o retorno tátil só funcionará com o app aberto.";
 
+/* Shown when Precise Location is disabled for watch get-off alerts */
+"alighting.permission.precise_location_off" = "Ative a Localização Precisa nos Ajustes para receber alertas de descida.";
+
 /* Search tab bar item title */
 "search.tab" = "Buscar";
 

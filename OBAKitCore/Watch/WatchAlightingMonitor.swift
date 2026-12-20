@@ -111,6 +111,19 @@ private final class AlightingAuthorizationWaiter: NSObject, LocationServiceDeleg
     }
 }
 
+@MainActor
+private final class AlightingAccuracyObserver: NSObject, LocationServiceDelegate {
+    private let onAccuracyChange: (CLAccuracyAuthorization) -> Void
+
+    init(onAccuracyChange: @escaping (CLAccuracyAuthorization) -> Void) {
+        self.onAccuracyChange = onAccuracyChange
+    }
+
+    func locationService(_ service: LocationService, accuracyAuthorizationChanged accuracyAuthorization: CLAccuracyAuthorization) {
+        onAccuracyChange(accuracyAuthorization)
+    }
+}
+
 /// Monitors the rider's location on Apple Watch against a destination stop and delivers
 /// escalating wrist haptics and local notifications when approaching or arriving.
 @MainActor
@@ -119,6 +132,14 @@ public final class WatchAlightingMonitor {
     public enum PermissionIssue: Equatable, Sendable {
         case locationDenied
         case notificationsDenied
+        case preciseLocationOff
+    }
+
+    public struct ReminderDisplayState: Equatable, Sendable {
+        public let isMonitoring: Bool
+        public let stage: WatchAlightingStage
+        public let showsArrivedConfirmation: Bool
+        public let permissionIssue: PermissionIssue?
     }
 
     public private(set) var activeTarget: WatchAlightingTarget?
@@ -132,7 +153,10 @@ public final class WatchAlightingMonitor {
     @ObservationIgnored private let configuration: WatchAlightingConfiguration
     @ObservationIgnored private let notificationCopy: WatchAlightingNotificationCopy
     @ObservationIgnored private var monitorTask: Task<Void, Never>?
+    @ObservationIgnored private var timeoutTask: Task<Void, Never>?
     @ObservationIgnored private var authorizationWaiter: AlightingAuthorizationWaiter?
+    @ObservationIgnored private var accuracyObserver: AlightingAccuracyObserver?
+    @ObservationIgnored private var savedDesiredAccuracy: CLLocationAccuracy?
     @ObservationIgnored private var monitoringGeneration: UInt64 = 0
     @ObservationIgnored private var hapticGeneration: UInt64 = 0
     @ObservationIgnored private var pendingNotificationIdentifiers: [String] = []
@@ -151,12 +175,40 @@ public final class WatchAlightingMonitor {
 
     isolated deinit {
         monitorTask?.cancel()
+        timeoutTask?.cancel()
         cancelAuthorizationWait()
+        removeAccuracyObserver()
         locationService.allowsBackgroundLocationUpdates = false
+        if let savedDesiredAccuracy {
+            locationService.desiredAccuracy = savedDesiredAccuracy
+        }
     }
 
     public func isMonitoring(stopID: StopID) -> Bool {
         activeTarget?.stopID == stopID
+    }
+
+    /// Computes what the stop arrivals UI should render for the alighting reminder row.
+    /// Keeps `.notificationsDenied` visible while monitoring and shows arrival confirmation
+    /// ahead of non-blocking permission warnings once finished.
+    public func displayState(for stop: Stop) -> ReminderDisplayState {
+        let monitoring = isMonitoring(stopID: stop.id)
+        let showsArrived = !monitoring && lastArrivedStopName == stop.nameWithLocalizedDirectionAbbreviation
+        let visibleIssue: PermissionIssue?
+        if monitoring {
+            visibleIssue = permissionIssue
+        } else if showsArrived {
+            visibleIssue = nil
+        } else {
+            visibleIssue = permissionIssue
+        }
+
+        return ReminderDisplayState(
+            isMonitoring: monitoring,
+            stage: monitoring ? stage : .idle,
+            showsArrivedConfirmation: showsArrived,
+            permissionIssue: visibleIssue
+        )
     }
 
     /// Starts proximity monitoring for `stop`, prompting for Location and Notification
@@ -167,90 +219,165 @@ public final class WatchAlightingMonitor {
         lastArrivedStopName = nil
         permissionIssue = nil
 
+        guard let notificationsAllowed = await prepareMonitoringPermissions(generation: generation) else {
+            return
+        }
+
+        monitorTask?.cancel()
+        monitorTask = nil
+        timeoutTask?.cancel()
+        timeoutTask = nil
+
+        let target = WatchAlightingTarget(stop: stop)
+        var policy = WatchAlightingPolicy(target: target, configuration: configuration)
+        activateLocationSession(for: target, generation: generation)
+
+        if await evaluateInitialLocation(&policy, target: target, generation: generation, notificationsAllowed: notificationsAllowed) {
+            return
+        }
+
+        startMonitoringStream(target: target, policy: policy, generation: generation, notificationsAllowed: notificationsAllowed)
+        startTimeoutTask(generation: generation)
+    }
+
+    private func prepareMonitoringPermissions(generation: UInt64) async -> Bool? {
         let status = await resolveLocationAuthorization()
-        guard generation == monitoringGeneration, !Task.isCancelled else { return }
+        guard generation == monitoringGeneration, !Task.isCancelled else { return nil }
 
         guard status == .authorizedWhenInUse || status == .authorizedAlways else {
             if status == .denied || status == .restricted {
                 permissionIssue = .locationDenied
             }
-            return
+            return nil
+        }
+
+        guard locationService.accuracyAuthorization == .fullAccuracy else {
+            permissionIssue = .preciseLocationOff
+            return nil
         }
 
         let notificationsAllowed = await resolveNotificationAuthorization()
-        guard generation == monitoringGeneration, !Task.isCancelled else { return }
+        guard generation == monitoringGeneration, !Task.isCancelled else { return nil }
+
+        guard locationService.accuracyAuthorization == .fullAccuracy else {
+            permissionIssue = .preciseLocationOff
+            return nil
+        }
 
         if !notificationsAllowed {
             permissionIssue = .notificationsDenied
         }
+        return notificationsAllowed
+    }
 
-        monitorTask?.cancel()
-        monitorTask = nil
-
-        let target = WatchAlightingTarget(stop: stop)
-        var policy = WatchAlightingPolicy(target: target, configuration: configuration)
+    private func activateLocationSession(for target: WatchAlightingTarget, generation: UInt64) {
+        installAccuracyObserver(generation: generation)
+        if savedDesiredAccuracy == nil {
+            savedDesiredAccuracy = locationService.desiredAccuracy
+        }
+        locationService.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
         locationService.allowsBackgroundLocationUpdates = true
         activeTarget = target
         stage = .monitoring(
             distanceMeters: locationService.currentLocation?.distance(from: target.location) ?? .greatestFiniteMagnitude
         )
+    }
 
-        if let current = locationService.currentLocation {
-            if let initialAction = policy.evaluate(location: current) {
+    private func evaluateInitialLocation(
+        _ policy: inout WatchAlightingPolicy,
+        target: WatchAlightingTarget,
+        generation: UInt64,
+        notificationsAllowed: Bool
+    ) async -> Bool {
+        guard let current = locationService.currentLocation else { return false }
+
+        guard let initialAction = policy.evaluate(location: current) else {
+            if policy.stage != .idle {
+                stage = policy.stage
+            }
+            return false
+        }
+
+        stage = policy.stage
+        await handleAction(
+            initialAction,
+            target: target,
+            generation: generation,
+            notificationsAllowed: notificationsAllowed
+        )
+        guard generation == monitoringGeneration, !Task.isCancelled else { return true }
+        if case .arrivedAlert = initialAction {
+            return true
+        }
+        return false
+    }
+
+    private func startMonitoringStream(
+        target: WatchAlightingTarget,
+        policy initialPolicy: WatchAlightingPolicy,
+        generation: UInt64,
+        notificationsAllowed: Bool
+    ) {
+        let stream = locationService.locationStream(
+            bufferingPolicy: .bufferingNewest(16),
+            bypassesAccuracyPruning: true
+        )
+        var policy = initialPolicy
+        monitorTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let didArrive = await self.consumeLocationStream(
+                stream,
+                policy: &policy,
+                target: target,
+                generation: generation,
+                notificationsAllowed: notificationsAllowed
+            )
+            guard !didArrive, generation == self.monitoringGeneration, !Task.isCancelled else { return }
+            self.finishAfterUnexpectedStreamEnd()
+        }
+    }
+
+    private func consumeLocationStream(
+        _ stream: AsyncStream<CLLocation>,
+        policy: inout WatchAlightingPolicy,
+        target: WatchAlightingTarget,
+        generation: UInt64,
+        notificationsAllowed: Bool
+    ) async -> Bool {
+        for await location in stream {
+            guard generation == monitoringGeneration, !Task.isCancelled else { return false }
+            if let action = policy.evaluate(location: location) {
                 stage = policy.stage
                 await handleAction(
-                    initialAction,
+                    action,
                     target: target,
                     generation: generation,
                     notificationsAllowed: notificationsAllowed
                 )
-                guard generation == monitoringGeneration, !Task.isCancelled else { return }
-                if case .arrivedAlert = initialAction {
-                    return
+                if case .arrivedAlert = action {
+                    return true
                 }
             } else if policy.stage != .idle {
                 stage = policy.stage
             }
         }
+        return false
+    }
 
-        let stream = locationService.locationStream(bufferingPolicy: .bufferingNewest(1))
-        monitorTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            var didArrive = false
-            for await location in stream {
-                guard generation == self.monitoringGeneration, !Task.isCancelled else { break }
-                if let action = policy.evaluate(location: location) {
-                    self.stage = policy.stage
-                    await self.handleAction(
-                        action,
-                        target: target,
-                        generation: generation,
-                        notificationsAllowed: notificationsAllowed
-                    )
-                    if case .arrivedAlert = action {
-                        didArrive = true
-                        break
-                    }
-                } else if policy.stage != .idle {
-                    self.stage = policy.stage
-                }
-            }
-            guard !didArrive, generation == self.monitoringGeneration, !Task.isCancelled else { return }
-            self.finishAfterUnexpectedStreamEnd()
+    private func startTimeoutTask(generation: UInt64) {
+        let maxDuration = configuration.maxMonitoringDuration
+        timeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: maxDuration)
+            guard let self, !Task.isCancelled, generation == self.monitoringGeneration else { return }
+            self.finishAfterTimeout()
         }
     }
 
     /// Cancels active alighting monitoring and clears any pending notifications.
     public func stopMonitoring() {
         monitoringGeneration &+= 1
-        monitorTask?.cancel()
-        monitorTask = nil
-        cancelAuthorizationWait()
-        locationService.allowsBackgroundLocationUpdates = false
-        if !pendingNotificationIdentifiers.isEmpty {
-            notificationClient.removePendingNotificationRequests(withIdentifiers: pendingNotificationIdentifiers)
-            pendingNotificationIdentifiers.removeAll()
-        }
+        teardownActiveSession()
+        clearPendingNotifications()
         activeTarget = nil
         stage = .idle
         permissionIssue = nil
@@ -261,13 +388,69 @@ public final class WatchAlightingMonitor {
     }
 
     private func finishAfterUnexpectedStreamEnd() {
-        monitorTask = nil
-        locationService.allowsBackgroundLocationUpdates = false
+        teardownActiveSession()
         activeTarget = nil
         stage = .idle
         if !locationService.isLocationUseAuthorized {
             permissionIssue = .locationDenied
+        } else if locationService.accuracyAuthorization != .fullAccuracy {
+            permissionIssue = .preciseLocationOff
         }
+    }
+
+    private func finishAfterTimeout() {
+        monitoringGeneration &+= 1
+        teardownActiveSession()
+        clearPendingNotifications()
+        activeTarget = nil
+        stage = .idle
+        permissionIssue = nil
+    }
+
+    private func handleReducedAccuracyAuthorization(generation: UInt64) {
+        guard generation == monitoringGeneration, activeTarget != nil else { return }
+        monitoringGeneration &+= 1
+        teardownActiveSession()
+        clearPendingNotifications()
+        activeTarget = nil
+        stage = .idle
+        permissionIssue = .preciseLocationOff
+    }
+
+    private func teardownActiveSession() {
+        monitorTask?.cancel()
+        monitorTask = nil
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        cancelAuthorizationWait()
+        removeAccuracyObserver()
+        locationService.allowsBackgroundLocationUpdates = false
+        if let savedDesiredAccuracy {
+            locationService.desiredAccuracy = savedDesiredAccuracy
+            self.savedDesiredAccuracy = nil
+        }
+    }
+
+    private func clearPendingNotifications() {
+        guard !pendingNotificationIdentifiers.isEmpty else { return }
+        notificationClient.removePendingNotificationRequests(withIdentifiers: pendingNotificationIdentifiers)
+        pendingNotificationIdentifiers.removeAll()
+    }
+
+    private func installAccuracyObserver(generation: UInt64) {
+        removeAccuracyObserver()
+        let observer = AlightingAccuracyObserver { [weak self] accuracy in
+            guard accuracy != .fullAccuracy else { return }
+            self?.handleReducedAccuracyAuthorization(generation: generation)
+        }
+        accuracyObserver = observer
+        locationService.addDelegate(observer)
+    }
+
+    private func removeAccuracyObserver() {
+        guard let observer = accuracyObserver else { return }
+        accuracyObserver = nil
+        locationService.removeDelegate(observer)
     }
 
     private func handleAction(
@@ -298,9 +481,7 @@ public final class WatchAlightingMonitor {
                 )
             }
             guard generation == monitoringGeneration else { return }
-            monitorTask?.cancel()
-            monitorTask = nil
-            locationService.allowsBackgroundLocationUpdates = false
+            teardownActiveSession()
             activeTarget = nil
             stage = .idle
             lastArrivedStopName = stopName

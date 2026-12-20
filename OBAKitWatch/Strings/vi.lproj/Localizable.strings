@@ -133,6 +133,9 @@
 /* Shown when notification permission is denied for watch get-off alerts */
 "alighting.permission.notifications_denied" = "Thông báo đang tắt; rung cảnh báo chỉ hoạt động khi mở ứng dụng.";
 
+/* Shown when Precise Location is disabled for watch get-off alerts */
+"alighting.permission.precise_location_off" = "Hãy bật Vị trí chính xác trong Cài đặt để nhận nhắc xuống trạm.";
+
 /* Search tab bar item title */
 "search.tab" = "Tìm kiếm";
 

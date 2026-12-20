@@ -45,6 +45,7 @@ public struct WatchAlightingConfiguration: Equatable, Sendable {
     public var arrivalThresholdMeters: CLLocationDistance
     public var maxHorizontalAccuracyMeters: CLLocationDistance
     public var requiredConsecutiveFixes: Int
+    public var maxMonitoringDuration: Duration
 
     public static let standard = WatchAlightingConfiguration()
 
@@ -53,13 +54,15 @@ public struct WatchAlightingConfiguration: Equatable, Sendable {
         approachingHysteresisMeters: CLLocationDistance = 100,
         arrivalThresholdMeters: CLLocationDistance = 150,
         maxHorizontalAccuracyMeters: CLLocationDistance = 120,
-        requiredConsecutiveFixes: Int = 2
+        requiredConsecutiveFixes: Int = 2,
+        maxMonitoringDuration: Duration = .seconds(3 * 60 * 60)
     ) {
         self.approachingThresholdMeters = max(1, approachingThresholdMeters)
         self.approachingHysteresisMeters = max(0, approachingHysteresisMeters)
         self.arrivalThresholdMeters = min(self.approachingThresholdMeters, max(1, arrivalThresholdMeters))
         self.maxHorizontalAccuracyMeters = max(1, maxHorizontalAccuracyMeters)
         self.requiredConsecutiveFixes = max(1, requiredConsecutiveFixes)
+        self.maxMonitoringDuration = maxMonitoringDuration > .zero ? maxMonitoringDuration : .seconds(1)
     }
 }
 

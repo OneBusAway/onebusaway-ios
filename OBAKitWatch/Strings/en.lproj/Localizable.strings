@@ -133,6 +133,9 @@
 /* Shown when notification permission is denied for watch get-off alerts */
 "alighting.permission.notifications_denied" = "Notifications are disabled; haptics will only fire while the app is open.";
 
+/* Shown when Precise Location is disabled for watch get-off alerts */
+"alighting.permission.precise_location_off" = "Turn on Precise Location in Settings to get alighting reminders.";
+
 /* Search tab bar item title */
 "search.tab" = "Search";
 

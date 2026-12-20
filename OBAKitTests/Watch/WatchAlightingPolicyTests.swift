@@ -307,6 +307,165 @@ final class WatchAlightingPolicyTests: OBATestCase {
         #expect(service.locationStreamSubscriberCount == 1)
     }
 
+    @Test func `Precise fix followed by coarser valid fixes within pruning window still triggers approaching and arrived alerts`() async {
+        let manager = AuthorizableLocationManagerMock(
+            updateLocation: TestData.mockSeattleLocation,
+            updateHeading: TestData.mockHeading
+        )
+        manager._authorizationStatus = .authorizedWhenInUse
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        let service = LocationService(
+            userDefaults: userDefaults,
+            locationManager: manager,
+            startsUpdatesOnAuthorization: false
+        )
+        let notificationClient = FakeWatchAlightingNotificationClient()
+        let monitor = WatchAlightingMonitor(locationService: service, notificationClient: notificationClient)
+        let stop = makeStop()
+
+        await monitor.startMonitoring(stop: stop)
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyNearestTenMeters)
+
+        // First precise 5 m fix establishes the LocationService accuracy baseline.
+        let initialFix = location(northMeters: 1000, offsetSeconds: 10, accuracy: 5)
+        deliver(initialFix, to: service)
+        await poll(until: {
+            if case .monitoring(let distance) = monitor.stage { return distance < 1500 }
+            return false
+        })
+
+        // Subsequent 15 m fixes inside the 60s window are coarser than 5 m, so LocationService
+        // prunes them from currentLocation, yet WatchAlightingMonitor still evaluates them.
+        deliver(location(northMeters: 400, offsetSeconds: 15, accuracy: 15), to: service)
+        await poll(until: {
+            if case .monitoring(let distance) = monitor.stage { return distance < 450 }
+            return false
+        })
+        deliver(location(northMeters: 380, offsetSeconds: 20, accuracy: 15), to: service)
+        await poll(until: { monitor.lastHapticTrigger?.cue == .alightingApproaching })
+        await poll(until: { notificationClient.addedIdentifiers.contains("alighting.approaching.\(stop.id)") })
+        #expect(service.currentLocation?.horizontalAccuracy == 5)
+
+        // Coarser 20 m arrival fixes within the same window trigger arrival and restore accuracy.
+        deliver(location(northMeters: 100, offsetSeconds: 25, accuracy: 20), to: service)
+        await poll(until: {
+            if case .approaching(let distance) = monitor.stage { return distance < 150 }
+            return false
+        })
+        deliver(location(northMeters: 80, offsetSeconds: 30, accuracy: 20), to: service)
+        await poll(until: { monitor.lastArrivedStopName != nil })
+
+        #expect(monitor.lastHapticTrigger?.cue == .alightingArrived)
+        #expect(notificationClient.addedIdentifiers.contains("alighting.arrived.\(stop.id)"))
+        #expect(!manager.allowsBackgroundLocationUpdates)
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyHundredMeters)
+    }
+
+    @Test func `Notifications denied surfaces warning during monitoring and shows arrived confirmation first afterwards`() async {
+        let manager = AuthorizableLocationManagerMock(
+            updateLocation: TestData.mockSeattleLocation,
+            updateHeading: TestData.mockHeading
+        )
+        manager._authorizationStatus = .authorizedWhenInUse
+        let service = LocationService(
+            userDefaults: userDefaults,
+            locationManager: manager,
+            startsUpdatesOnAuthorization: false
+        )
+        let notificationClient = FakeWatchAlightingNotificationClient(authStatus: .denied)
+        let monitor = WatchAlightingMonitor(locationService: service, notificationClient: notificationClient)
+        let stop = makeStop()
+
+        await monitor.startMonitoring(stop: stop)
+
+        let activeDisplay = monitor.displayState(for: stop)
+        #expect(activeDisplay.isMonitoring)
+        #expect(activeDisplay.permissionIssue == .notificationsDenied)
+        #expect(!activeDisplay.showsArrivedConfirmation)
+
+        deliver(location(northMeters: 100, offsetSeconds: 10, accuracy: 5), to: service)
+        await poll(until: {
+            if case .monitoring(let distance) = monitor.stage { return distance < 150 }
+            return false
+        })
+        deliver(location(northMeters: 80, offsetSeconds: 20, accuracy: 5), to: service)
+        await poll(until: { monitor.lastArrivedStopName != nil })
+
+        #expect(monitor.lastHapticTrigger?.cue == .alightingArrived)
+        #expect(notificationClient.addedIdentifiers.isEmpty)
+
+        let arrivedDisplay = monitor.displayState(for: stop)
+        #expect(!arrivedDisplay.isMonitoring)
+        #expect(arrivedDisplay.showsArrivedConfirmation)
+        #expect(arrivedDisplay.permissionIssue == nil)
+    }
+
+    @Test func `Reduced accuracy blocks start and mid-ride transition stops monitoring`() async {
+        let manager = MutableAccuracyLocationManagerMock()
+        manager._authorizationStatus = .authorizedWhenInUse
+        manager._accuracyAuthorization = .reducedAccuracy
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        let service = LocationService(
+            userDefaults: userDefaults,
+            locationManager: manager,
+            startsUpdatesOnAuthorization: false
+        )
+        let monitor = WatchAlightingMonitor(
+            locationService: service,
+            notificationClient: FakeWatchAlightingNotificationClient()
+        )
+        let stop = makeStop()
+
+        await monitor.startMonitoring(stop: stop)
+        #expect(!monitor.isMonitoring(stopID: stop.id))
+        #expect(monitor.permissionIssue == .preciseLocationOff)
+        #expect(!manager.allowsBackgroundLocationUpdates)
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyHundredMeters)
+
+        // Enabling full accuracy allows monitoring, and revoking it mid-ride stops GPS cleanly.
+        manager._accuracyAuthorization = .fullAccuracy
+        await monitor.startMonitoring(stop: stop)
+        #expect(monitor.isMonitoring(stopID: stop.id))
+        #expect(manager.allowsBackgroundLocationUpdates)
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyNearestTenMeters)
+
+        manager._accuracyAuthorization = .reducedAccuracy
+        await poll(until: { !monitor.isMonitoring(stopID: stop.id) })
+
+        #expect(monitor.stage == .idle)
+        #expect(monitor.permissionIssue == .preciseLocationOff)
+        #expect(!manager.allowsBackgroundLocationUpdates)
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyHundredMeters)
+    }
+
+    @Test func `Monitoring stops automatically when maxMonitoringDuration elapses`() async {
+        let manager = AuthorizableLocationManagerMock(
+            updateLocation: TestData.mockSeattleLocation,
+            updateHeading: TestData.mockHeading
+        )
+        manager._authorizationStatus = .authorizedWhenInUse
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        let service = LocationService(
+            userDefaults: userDefaults,
+            locationManager: manager,
+            startsUpdatesOnAuthorization: false
+        )
+        let monitor = WatchAlightingMonitor(
+            locationService: service,
+            notificationClient: FakeWatchAlightingNotificationClient(),
+            configuration: WatchAlightingConfiguration(maxMonitoringDuration: .milliseconds(50))
+        )
+
+        await monitor.startMonitoring(stop: makeStop())
+        #expect(manager.allowsBackgroundLocationUpdates)
+
+        await poll(until: { monitor.activeTarget == nil })
+
+        #expect(monitor.stage == .idle)
+        #expect(!manager.allowsBackgroundLocationUpdates)
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyHundredMeters)
+    }
+
     @Test func `WatchAlightingNotificationDelegate handles foreground presentation`() {
         let delegate = WatchAlightingNotificationDelegate()
         #expect(delegate.responds(to: #selector(UNUserNotificationCenterDelegate.userNotificationCenter(_:willPresent:withCompletionHandler:))))
@@ -323,12 +482,16 @@ final class WatchAlightingPolicyTests: OBATestCase {
         )
     }
 
-    private func location(northMeters: CLLocationDistance, offsetSeconds: TimeInterval) -> CLLocation {
+    private func location(
+        northMeters: CLLocationDistance,
+        offsetSeconds: TimeInterval,
+        accuracy: CLLocationAccuracy = 5
+    ) -> CLLocation {
         let latOffset = northMeters / 111_111.0
         return CLLocation(
             coordinate: CLLocationCoordinate2D(latitude: targetLat + latOffset, longitude: targetLon),
             altitude: 0,
-            horizontalAccuracy: 5,
+            horizontalAccuracy: accuracy,
             verticalAccuracy: 10,
             timestamp: Date().addingTimeInterval(offsetSeconds)
         )
@@ -371,5 +534,21 @@ private final class DeferredAuthorizationLocationManagerMock: AuthorizableLocati
 
     override func requestWhenInUseAuthorization() {
         promptCount += 1
+    }
+}
+
+private final class MutableAccuracyLocationManagerMock: AuthorizableLocationManagerMock {
+    var _accuracyAuthorization: CLAccuracyAuthorization = .fullAccuracy {
+        didSet {
+            delegate?.locationManagerDidChangeAuthorization?(CLLocationManager())
+        }
+    }
+
+    override var accuracyAuthorization: CLAccuracyAuthorization {
+        _accuracyAuthorization
+    }
+
+    init() {
+        super.init(updateLocation: TestData.mockSeattleLocation, updateHeading: TestData.mockHeading)
     }
 }

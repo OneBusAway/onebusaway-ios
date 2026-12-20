@@ -103,45 +103,59 @@ struct StopArrivalsView: View {
             itemIDs: loadedArrivals.map(\.id),
             isLoaded: isLoaded
         ) { isListFocused, scrollState in
-            switch model.phase {
-            case .loading:
-                ProgressView(OBALoc("arrivals.loading", value: "Loading departures…", comment: "Progress text"))
-            case .empty(let updatedAt):
-                VStack(spacing: 8) {
-                    MessageView(
-                        text: OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"),
-                        systemImage: "bus",
-                        actionTitle: Strings.retry,
-                        action: { model.retry() }
-                    )
-                    updatedAtText(updatedAt)
+            List {
+                Section {
+                    alightingReminderRow
                 }
-            case .offline:
-                MessageView(
-                    text: Strings.offlineTitle,
-                    secondaryText: Strings.offlineSummary,
-                    systemImage: "wifi.slash",
-                    actionTitle: Strings.retry,
-                    action: {
-                        haptics.beginManualRefresh()
-                        model.retry()
-                    }
-                )
-            case .failed(let message):
-                MessageView(
-                    text: message,
-                    systemImage: "exclamationmark.triangle",
-                    actionTitle: Strings.retry,
-                    action: {
-                        haptics.beginManualRefresh()
-                        model.retry()
-                    }
-                )
-            case .loaded(let arrivals, let updatedAt, let stale):
-                List {
+
+                switch model.phase {
+                case .loading:
                     Section {
-                        alightingReminderRow
+                        ProgressView(OBALoc("arrivals.loading", value: "Loading departures…", comment: "Progress text"))
+                            .frame(maxWidth: .infinity)
                     }
+                    .listRowBackground(Color.clear)
+                case .empty(let updatedAt):
+                    Section {
+                        VStack(spacing: 8) {
+                            MessageView(
+                                text: OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"),
+                                systemImage: "bus",
+                                actionTitle: Strings.retry,
+                                action: { model.retry() }
+                            )
+                            updatedAtText(updatedAt)
+                        }
+                    }
+                    .listRowBackground(Color.clear)
+                case .offline:
+                    Section {
+                        MessageView(
+                            text: Strings.offlineTitle,
+                            secondaryText: Strings.offlineSummary,
+                            systemImage: "wifi.slash",
+                            actionTitle: Strings.retry,
+                            action: {
+                                haptics.beginManualRefresh()
+                                model.retry()
+                            }
+                        )
+                    }
+                    .listRowBackground(Color.clear)
+                case .failed(let message):
+                    Section {
+                        MessageView(
+                            text: message,
+                            systemImage: "exclamationmark.triangle",
+                            actionTitle: Strings.retry,
+                            action: {
+                                haptics.beginManualRefresh()
+                                model.retry()
+                            }
+                        )
+                    }
+                    .listRowBackground(Color.clear)
+                case .loaded(let arrivals, let updatedAt, let stale):
                     Section {
                         ForEach(arrivals) { arrival in
                             NavigationLink(value: arrival) {
@@ -154,27 +168,27 @@ struct StopArrivalsView: View {
                             .foregroundStyle(stale ? .orange : .secondary)
                     }
                 }
-                .watchCrownList(
-                    isFocused: isListFocused,
-                    scrollState: scrollState,
-                    isLoaded: {
-                        if case .loaded = model.phase { return true }
-                        return false
-                    },
-                    onRefresh: {
-                        haptics.beginManualRefresh()
-                        await model.refreshAndWait()
-                    }
-                )
             }
+            .watchCrownList(
+                isFocused: isListFocused,
+                scrollState: scrollState,
+                isLoaded: {
+                    if case .loaded = model.phase { return true }
+                    return false
+                },
+                onRefresh: {
+                    haptics.beginManualRefresh()
+                    await model.refreshAndWait()
+                }
+            )
         }
     }
 
     private var alightingReminderRow: some View {
-        let isMonitoring = host.alightingMonitor.isMonitoring(stopID: model.stop.id)
+        let display = host.alightingMonitor.displayState(for: model.stop)
         return VStack(alignment: .leading, spacing: 4) {
             Button {
-                if isMonitoring {
+                if display.isMonitoring {
                     host.alightingMonitor.stopMonitoring()
                 } else {
                     Task {
@@ -183,41 +197,38 @@ struct StopArrivalsView: View {
                 }
             } label: {
                 Label(
-                    isMonitoring
+                    display.isMonitoring
                         ? OBALoc("alighting.action.cancel", value: "Cancel Get-Off Alert", comment: "Button title to cancel the active get-off proximity alert on Apple Watch")
                         : OBALoc("alighting.action.start", value: "Alert Me to Get Off", comment: "Button title to start a proximity alert reminding the rider to get off at this stop on Apple Watch"),
-                    systemImage: isMonitoring ? "bell.slash.fill" : "bell.badge"
+                    systemImage: display.isMonitoring ? "bell.slash.fill" : "bell.badge"
                 )
                 .font(.footnote.weight(.medium))
-                .foregroundStyle(isMonitoring ? Color.orange : Color.accentColor)
+                .foregroundStyle(display.isMonitoring ? Color.orange : Color.accentColor)
             }
 
-            if isMonitoring {
-                alightingStatusView
-            } else if let issue = host.alightingMonitor.permissionIssue {
-                Text(
-                    issue == .locationDenied
-                        ? OBALoc("alighting.permission.location_denied", value: "Enable Location access in Settings to get alighting reminders.", comment: "Shown when location access is denied for watch get-off alerts")
-                        : OBALoc("alighting.permission.notifications_denied", value: "Notifications are disabled; haptics will only fire while the app is open.", comment: "Shown when notification permission is denied for watch get-off alerts")
-                )
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-            } else if let arrivedName = host.alightingMonitor.lastArrivedStopName,
-                      arrivedName == model.stop.nameWithLocalizedDirectionAbbreviation {
+            if display.isMonitoring {
+                alightingStatusView(for: display.stage)
+            }
+
+            if display.showsArrivedConfirmation {
                 Text(String(
                     format: OBALoc("alighting.notification.arrived.body_fmt", value: "You have arrived at %@.", comment: "Local notification body when arriving at the alighting stop. %@ is the stop name."),
-                    arrivedName
+                    model.stop.nameWithLocalizedDirectionAbbreviation
                 ))
                 .font(.caption2)
                 .foregroundStyle(.green)
+            }
+
+            if let issue = display.permissionIssue {
+                permissionIssueText(issue)
             }
         }
         .padding(.vertical, 2)
     }
 
     @ViewBuilder
-    private var alightingStatusView: some View {
-        switch host.alightingMonitor.stage {
+    private func alightingStatusView(for stage: WatchAlightingStage) -> some View {
+        switch stage {
         case .approaching(let distance):
             Text(String(
                 format: OBALoc("alighting.status.approaching_fmt", value: "Approaching stop (%@)", comment: "Status shown on Apple Watch when approaching the target stop. %@ is formatted distance."),
@@ -230,6 +241,21 @@ struct StopArrivalsView: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private func permissionIssueText(_ issue: WatchAlightingMonitor.PermissionIssue) -> some View {
+        let message: String
+        switch issue {
+        case .locationDenied:
+            message = OBALoc("alighting.permission.location_denied", value: "Enable Location access in Settings to get alighting reminders.", comment: "Shown when location access is denied for watch get-off alerts")
+        case .notificationsDenied:
+            message = OBALoc("alighting.permission.notifications_denied", value: "Notifications are disabled; haptics will only fire while the app is open.", comment: "Shown when notification permission is denied for watch get-off alerts")
+        case .preciseLocationOff:
+            message = OBALoc("alighting.permission.precise_location_off", value: "Turn on Precise Location in Settings to get alighting reminders.", comment: "Shown when Precise Location is disabled for watch get-off alerts")
+        }
+        return Text(message)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
     }
 
     private func updatedAtText(_ date: Date) -> Text {

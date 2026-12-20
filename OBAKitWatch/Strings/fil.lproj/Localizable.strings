@@ -133,6 +133,9 @@
 /* Shown when notification permission is denied for watch get-off alerts */
 "alighting.permission.notifications_denied" = "Naka-off ang mga notification; gagana lang ang haptics habang nakabukas ang app.";
 
+/* Shown when Precise Location is disabled for watch get-off alerts */
+"alighting.permission.precise_location_off" = "I-on ang Tiyak na Lokasyon sa Settings para makatanggap ng mga paalala sa pagbaba.";
+
 /* Search tab bar item title */
 "search.tab" = "Maghanap";
 

@@ -133,6 +133,9 @@
 /* Shown when notification permission is denied for watch get-off alerts */
 "alighting.permission.notifications_denied" = "الإشعارات معطّلة؛ ستعمل الاهتزازات فقط أثناء فتح التطبيق.";
 
+/* Shown when Precise Location is disabled for watch get-off alerts */
+"alighting.permission.precise_location_off" = "فعّل الموقع الدقيق في الإعدادات لتلقي تذكيرات النزول.";
+
 /* Search tab bar item title */
 "search.tab" = "بحث";
 
