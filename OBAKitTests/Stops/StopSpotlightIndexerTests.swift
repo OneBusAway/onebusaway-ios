@@ -311,9 +311,9 @@ final class StopSpotlightIndexerTests: OBATestCase {
 
         let log = await launch(in: puget, store: store, cache: try makeCache([stopA, stopB, stopC], region: puget), at: start.addingTimeInterval(day))
 
+        // Unchanged bookmarked (1_a) and recent (1_b) stops are skipped via hash-diffing;
+        // only the newly cached stop (1_c) is indexed.
         #expect(log == [
-            .index([entityID("1_a", in: puget)], priority: 3),
-            .index([entityID("1_b", in: puget)], priority: 2),
             .index([entityID("1_c", in: puget)], priority: 1)
         ])
     }
@@ -387,7 +387,7 @@ final class StopSpotlightIndexerTests: OBATestCase {
 
         await finishReplace(of: puget, store: store, at: start)
         let justUnderAWeek = await launch(in: puget, store: store, at: start.addingTimeInterval(7 * day - 1))
-        #expect(justUnderAWeek == [.index([entityID("1_a", in: puget)], priority: 3)])
+        #expect(justUnderAWeek == [])
 
         await finishReplace(of: puget, store: store, at: start)
         let aWeek = await launch(in: puget, store: store, at: start.addingTimeInterval(7 * day))
@@ -412,7 +412,7 @@ final class StopSpotlightIndexerTests: OBATestCase {
         await finishReplace(of: puget, store: store, at: start)
 
         let midweek = await launch(in: puget, store: store, at: start.addingTimeInterval(3 * day))
-        #expect(midweek == [.index([entityID("1_a", in: puget)], priority: 3)])
+        #expect(midweek == [])
 
         let log = await launch(in: puget, store: store, at: start.addingTimeInterval(7 * day))
 
@@ -707,6 +707,62 @@ final class StopSpotlightIndexerTests: OBATestCase {
             }
         }
     }
+
+    // MARK: - Hash-Diff Incremental Indexing
+
+    @Test func `Unchanged second pass issues zero index or delete calls`() async throws {
+        let stopA = makeStop("1_a", in: puget)
+        let stopB = makeStop("1_b", in: puget)
+        let store = makeStore(bookmarked: [stopA], region: puget)
+        let cache = try makeCache([stopA, stopB], region: puget)
+
+        let firstIndex = FakeStopIndex()
+        let firstIndexer = makeIndexer(firstIndex, store: store, cache: cache, region: puget, now: start)
+        firstIndexer.replaceAll()
+        _ = await firstIndexer.currentRun?.result
+        withExtendedLifetime(firstIndexer) {}
+
+        let secondLog = await launch(in: puget, store: store, cache: cache, at: start.addingTimeInterval(3_600))
+        #expect(secondLog.isEmpty)
+    }
+
+    @Test func `Single bookmark rename updates only that entity and removed stop deletes only that ID`() async throws {
+        let stopA = makeStop("1_a", in: puget)
+        let stopB = makeStop("1_b", in: puget)
+        let store = makeStore(bookmarked: [stopA, stopB], region: puget)
+
+        await finishReplace(of: puget, store: store, at: start)
+
+        // Update stopA's stop metadata and remove stopB's bookmark (with no recent/cache fallback).
+        if let bmA = store.bookmarks.first(where: { $0.stopID == "1_a" }) {
+            store.delete(bookmark: bmA)
+            let renamedStopA = Stop(id: "1_a", name: "Renamed Stop A", code: "1_a", location: CLLocation(latitude: 47.6, longitude: -122.3), regionIdentifier: puget.regionIdentifier)
+            store.add(Bookmark(name: renamedStopA.name, regionIdentifier: puget.regionIdentifier, stop: renamedStopA))
+        }
+        if let bmB = store.bookmarks.first(where: { $0.stopID == "1_b" }) {
+            store.delete(bookmark: bmB)
+        }
+
+        let log = await launch(in: puget, store: store, at: start.addingTimeInterval(3_600))
+        #expect(log == [
+            .index([entityID("1_a", in: puget)], priority: 3),
+            .delete([entityID("1_b", in: puget)])
+        ])
+    }
+
+    @Test func `Switching regions purges old region hashes cleanly`() async throws {
+        let stopA = makeStop("1_a", in: puget)
+        let store = makeStore(bookmarked: [stopA], region: puget)
+        await finishReplace(of: puget, store: store, at: start)
+        #expect(userDefaults.dictionary(forKey: "StopSpotlightIndexer.indexedHashes.\(puget.regionIdentifier)") != nil)
+
+        let tampaStop = makeStop("2_t", in: tampa)
+        store.add(Bookmark(name: tampaStop.name, regionIdentifier: tampa.regionIdentifier, stop: tampaStop))
+        await finishReplace(of: tampa, store: store, at: start.addingTimeInterval(60))
+
+        #expect(userDefaults.dictionary(forKey: "StopSpotlightIndexer.indexedHashes.\(puget.regionIdentifier)") == nil)
+        #expect(userDefaults.dictionary(forKey: "StopSpotlightIndexer.indexedHashes.\(tampa.regionIdentifier)") != nil)
+    }
 }
 
 /// Passes every call to `index`, and once the first batch is indexed breaks
@@ -723,6 +779,10 @@ private nonisolated struct BreakingStopIndex: StopEntityIndexing {
 
     func deleteAll() async throws {
         try await wrapped.deleteAll()
+    }
+
+    func delete(identifiers: [String]) async throws {
+        try await wrapped.delete(identifiers: identifiers)
     }
 
     func index(_ entities: [StopEntity], priority: Int) async throws {

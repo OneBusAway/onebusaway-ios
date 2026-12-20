@@ -15,6 +15,7 @@ import OBAKitCore
 /// that records each call.
 nonisolated protocol StopEntityIndexing: Sendable {
     func deleteAll() async throws
+    func delete(identifiers: [String]) async throws
     func index(_ entities: [StopEntity], priority: Int) async throws
 }
 
@@ -25,6 +26,11 @@ nonisolated struct SpotlightStopIndex: StopEntityIndexing {
 
     func deleteAll() async throws {
         try await CSSearchableIndex(name: name).deleteAppEntities(ofType: StopEntity.self)
+    }
+
+    func delete(identifiers: [String]) async throws {
+        guard !identifiers.isEmpty else { return }
+        try await CSSearchableIndex(name: name).deleteAppEntities(identifiedBy: identifiers, ofType: StopEntity.self)
     }
 
     func index(_ entities: [StopEntity], priority: Int) async throws {
@@ -72,6 +78,8 @@ final class StopSpotlightIndexer {
 
     private static let lastReplaceRegionKey = "StopSpotlightIndexer.lastReplaceRegionID"
     private static let lastReplaceDateKey = "StopSpotlightIndexer.lastReplaceDate"
+    private static let indexedHashesPrefix = "StopSpotlightIndexer.indexedHashes."
+    private static let indexedRegionIDsKey = "StopSpotlightIndexer.indexedRegionIDs"
 
     /// The run in flight, if any. Each run waits for the one before it, and
     /// throws if it failed or was cancelled. Internal so tests can await it
@@ -147,10 +155,18 @@ final class StopSpotlightIndexer {
         let index = index
         let stopCache = stopCache
         let batchSize = batchSize
+        let previousHashes = loadHashes(for: snapshot.regionID)
         indexedBookmarks = snapshot.bookmarked
 
-        enqueue(cancellingPrevious: false) {
-            try await Self.fill(index, from: snapshot, stopCache: stopCache, batchSize: batchSize)
+        enqueue(cancellingPrevious: false) { [weak self] in
+            let nextHashes = try await Self.fillIncremental(
+                index,
+                from: snapshot,
+                stopCache: stopCache,
+                batchSize: batchSize,
+                previousHashes: previousHashes
+            )
+            await self?.saveHashesIfActive(nextHashes, for: snapshot.regionID)
         }
     }
 
@@ -192,11 +208,25 @@ final class StopSpotlightIndexer {
         let nowRecent = snapshot.recent.filter { unbookmarkedIDs.contains($0.stopID) }
         let nowCached = unbookmarked.filter { !recentIDs.contains($0.stopID) }
         indexedBookmarks = snapshot.bookmarked
+        let existingHashes = loadHashes(for: snapshot.regionID)
 
-        enqueue(cancellingPrevious: false) {
+        enqueue(cancellingPrevious: false) { [weak self] in
             try await Self.submit(snapshot.bookmarked, priority: 3, to: index)
             try await Self.submit(nowRecent, priority: 2, to: index)
             try await Self.submit(nowCached, priority: 1, to: index)
+
+            if var updatedHashes = existingHashes {
+                for entity in snapshot.bookmarked {
+                    updatedHashes[entity.id] = Self.signature(for: entity, priority: 3)
+                }
+                for entity in nowRecent {
+                    updatedHashes[entity.id] = Self.signature(for: entity, priority: 2)
+                }
+                for entity in nowCached {
+                    updatedHashes[entity.id] = Self.signature(for: entity, priority: 1)
+                }
+                await self?.saveHashesIfActive(updatedHashes, for: snapshot.regionID)
+            }
         }
     }
 
@@ -310,12 +340,13 @@ final class StopSpotlightIndexer {
         let batchSize = batchSize
         indexedBookmarks = snapshot.bookmarked
         forgetLastReplace()
+        clearAllStoredHashes()
 
         let run = enqueue(cancellingPrevious: true) { [weak self] in
             // If this fails, indexing on top of the old entries would mix regions.
             try await index.deleteAll()
-            try await Self.fill(index, from: snapshot, stopCache: stopCache, batchSize: batchSize)
-            await self?.rememberReplace(of: snapshot.regionID)
+            let hashes = try await Self.fill(index, from: snapshot, stopCache: stopCache, batchSize: batchSize)
+            await self?.rememberReplace(of: snapshot.regionID, hashes: hashes)
         }
         latestReplace = run
         return run
@@ -341,10 +372,45 @@ final class StopSpotlightIndexer {
     /// Called by the run itself once it has filled the index. The cancellation
     /// check is on the main actor, where `replace(with:)` cancels, so a run that
     /// a newer replace cancelled can't record itself after that replace forgot it.
-    private func rememberReplace(of regionID: Int) {
+    private func rememberReplace(of regionID: Int, hashes: [String: String]) {
         guard !Task.isCancelled else { return }
         userDefaults.set(regionID, forKey: Self.lastReplaceRegionKey)
         userDefaults.set(now(), forKey: Self.lastReplaceDateKey)
+        saveHashes(hashes, for: regionID)
+    }
+
+    private func saveHashesIfActive(_ hashes: [String: String], for regionID: Int) {
+        guard !Task.isCancelled else { return }
+        saveHashes(hashes, for: regionID)
+    }
+
+    private func loadHashes(for regionID: Int) -> [String: String]? {
+        userDefaults.dictionary(forKey: Self.hashesKey(for: regionID)) as? [String: String]
+    }
+
+    private func saveHashes(_ hashes: [String: String], for regionID: Int) {
+        // Purge stale hashes for any other region when persisting the active region.
+        let tracked = userDefaults.array(forKey: Self.indexedRegionIDsKey) as? [Int] ?? []
+        for oldRegionID in tracked where oldRegionID != regionID {
+            userDefaults.removeObject(forKey: Self.hashesKey(for: oldRegionID))
+        }
+        userDefaults.set([regionID], forKey: Self.indexedRegionIDsKey)
+        userDefaults.set(hashes, forKey: Self.hashesKey(for: regionID))
+    }
+
+    private func clearAllStoredHashes() {
+        let tracked = userDefaults.array(forKey: Self.indexedRegionIDsKey) as? [Int] ?? []
+        for regionID in tracked {
+            userDefaults.removeObject(forKey: Self.hashesKey(for: regionID))
+        }
+        if let lastRegion = userDefaults.object(forKey: Self.lastReplaceRegionKey) as? Int {
+            userDefaults.removeObject(forKey: Self.hashesKey(for: lastRegion))
+        }
+        userDefaults.removeObject(forKey: Self.indexedRegionIDsKey)
+    }
+
+    private static func hashesKey(for regionID: Int) -> String {
+        "\(indexedHashesPrefix)\(regionID)"
     }
 
     /// Runs `work` after the run in flight ends, however it ended. `replaceAll()`
@@ -384,18 +450,127 @@ final class StopSpotlightIndexer {
         return run
     }
 
-    /// Indexes the snapshot's bookmarked and recent stops, then the cached ones.
+    /// Indexes the snapshot's bookmarked and recent stops, then the cached ones,
+    /// returning deterministic content signatures keyed by entity ID.
     nonisolated private static func fill(
         _ index: any StopEntityIndexing,
         from snapshot: Snapshot,
         stopCache: StopCacheRepository?,
         batchSize: Int
-    ) async throws {
+    ) async throws -> [String: String] {
+        var signatures: [String: String] = [:]
         try await submit(snapshot.bookmarked, priority: 3, to: index)
+        recordSignatures(snapshot.bookmarked, priority: 3, into: &signatures)
+
         try await submit(snapshot.recent, priority: 2, to: index)
+        recordSignatures(snapshot.recent, priority: 2, into: &signatures)
+
         if let stopCache {
-            try await indexCachedStops(of: snapshot, from: stopCache, into: index, batchSize: batchSize)
+            try await indexCachedStops(of: snapshot, from: stopCache, into: index, batchSize: batchSize, onPage: { entities in
+                recordSignatures(entities, priority: 1, into: &signatures)
+            })
         }
+        return signatures
+    }
+
+    /// Incrementally updates only changed/added items and deletes removed IDs
+    /// when prior content signatures exist for the current region.
+    nonisolated private static func fillIncremental(
+        _ index: any StopEntityIndexing,
+        from snapshot: Snapshot,
+        stopCache: StopCacheRepository?,
+        batchSize: Int,
+        previousHashes: [String: String]?
+    ) async throws -> [String: String] {
+        guard let previousHashes else {
+            return try await fill(index, from: snapshot, stopCache: stopCache, batchSize: batchSize)
+        }
+
+        var nextHashes: [String: String] = [:]
+        let changedBookmarks = changedEntities(snapshot.bookmarked, priority: 3, previousHashes: previousHashes, into: &nextHashes)
+        try await submit(changedBookmarks, priority: 3, to: index)
+
+        let changedRecents = changedEntities(snapshot.recent, priority: 2, previousHashes: previousHashes, into: &nextHashes)
+        try await submit(changedRecents, priority: 2, to: index)
+
+        if let stopCache {
+            try await indexCachedStops(
+                of: snapshot,
+                from: stopCache,
+                into: index,
+                batchSize: batchSize,
+                filter: { entities in
+                    changedEntities(entities, priority: 1, previousHashes: previousHashes, into: &nextHashes)
+                }
+            )
+        }
+
+        let removedIDs = previousHashes.keys.filter { nextHashes[$0] == nil }.sorted()
+        if !removedIDs.isEmpty {
+            try Task.checkCancellation()
+            try await index.delete(identifiers: removedIDs)
+        }
+
+        return nextHashes
+    }
+
+    nonisolated private static func changedEntities(
+        _ entities: [StopEntity],
+        priority: Int,
+        previousHashes: [String: String],
+        into nextHashes: inout [String: String]
+    ) -> [StopEntity] {
+        var changed: [StopEntity] = []
+        for entity in entities {
+            let sig = signature(for: entity, priority: priority)
+            nextHashes[entity.id] = sig
+            if previousHashes[entity.id] != sig {
+                changed.append(entity)
+            }
+        }
+        return changed
+    }
+
+    nonisolated private static func recordSignatures(
+        _ entities: [StopEntity],
+        priority: Int,
+        into signatures: inout [String: String]
+    ) {
+        for entity in entities {
+            signatures[entity.id] = signature(for: entity, priority: priority)
+        }
+    }
+
+    /// Deterministic FNV-1a 64-bit hash so signatures remain stable across app launches.
+    nonisolated private static func signature(for entity: StopEntity, priority: Int) -> String {
+        var hash: UInt64 = 14_695_981_039_346_656_037
+        let prime: UInt64 = 1_099_511_628_211
+
+        func mixBytes(_ bytes: some Sequence<UInt8>) {
+            for byte in bytes {
+                hash ^= UInt64(byte)
+                hash &*= prime
+            }
+            hash ^= 0xFF
+            hash &*= prime
+        }
+
+        func mixString(_ value: String?) {
+            if let value {
+                mixBytes(value.utf8)
+            } else {
+                mixBytes([0])
+            }
+        }
+
+        mixString(entity.id)
+        mixString(entity.name)
+        mixString(entity.code)
+        mixString(entity.subtitle)
+        mixString(entity.latitude.map { String($0.bitPattern) })
+        mixString(entity.longitude.map { String($0.bitPattern) })
+
+        return "\(priority):\(String(hash, radix: 16))"
     }
 
     nonisolated private static func submit(_ entities: [StopEntity], priority: Int, to index: any StopEntityIndexing) async throws {
@@ -413,7 +588,9 @@ final class StopSpotlightIndexer {
         from stopCache: StopCacheRepository,
         into index: any StopEntityIndexing,
         batchSize: Int,
-        only wanted: Set<StopID>? = nil
+        only wanted: Set<StopID>? = nil,
+        filter: (([StopEntity]) -> [StopEntity])? = nil,
+        onPage: (([StopEntity]) -> Void)? = nil
     ) async throws {
         let indexedIDs = Set((snapshot.bookmarked + snapshot.recent).map(\.stopID))
         if let wanted {
@@ -433,7 +610,9 @@ final class StopSpotlightIndexer {
             let entities = page.stops
                 .filter { !indexedIDs.contains($0.id) }
                 .map { StopEntityMapping.entity(for: $0, regionID: snapshot.regionID) }
-            try await Self.submit(entities, priority: 1, to: index)
+            onPage?(entities)
+            let toSubmit = filter?(entities) ?? entities
+            try await Self.submit(toSubmit, priority: 1, to: index)
             cursor = page.cursor
         } while cursor != nil
     }
