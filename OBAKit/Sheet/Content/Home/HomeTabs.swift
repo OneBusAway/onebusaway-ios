@@ -118,6 +118,11 @@ enum HomeTabs {
     /// bar, and Home's content, which lines up with the two.
     static let horizontalMargin: CGFloat = 12
 
+    /// Divider stroke width for tab chrome; thickens under Increase Contrast.
+    static func surfaceHairlineWidth(increaseContrast: Bool) -> CGFloat {
+        increaseContrast ? 1.5 : 0.5
+    }
+
     /// The header the collapsed detent is fitted to: the search field with its
     /// padding, the tab bar (`tabBarHeight`, its padding included; zero without
     /// tabs), and `accessoryHeight` for a row under the tabs. Nothing fills that

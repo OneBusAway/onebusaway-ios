@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import OBAKitCore
 import SwiftUI
 
 // MARK: - FloatingSheetContainer
@@ -184,13 +185,25 @@ extension View {
 
 private struct SheetBackgroundModifier: ViewModifier {
     let background: SheetBackground
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     /// A route's background never changes while its sheet is up, so branching
     /// here doesn't reset the sheet's state.
     @ViewBuilder
     func body(content: Content) -> some View {
         if let opaque = background.opaqueColor {
-            content.sheetGlassBackground(opaque: opaque)
+            if reduceTransparency || colorSchemeContrast == .increased {
+                let adaptive = ThemeColors.shared.adaptiveSurfaceFill(
+                    isDark: colorScheme == .dark,
+                    increaseContrast: colorSchemeContrast == .increased,
+                    reduceTransparency: reduceTransparency
+                )
+                content.sheetGlassBackground(opaque: Color(uiColor: adaptive))
+            } else {
+                content.sheetGlassBackground(opaque: opaque)
+            }
         } else {
             content
         }

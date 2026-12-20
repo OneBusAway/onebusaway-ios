@@ -404,4 +404,37 @@ public final class ThemeColors: NSObject, @unchecked Sendable {
         )
         #endif
     }
+
+    // MARK: - Adaptive Sheet & Overlay Surface Tokens
+
+    /// Returns a high-legibility background surface color honoring Reduce Transparency
+    /// and Increase Contrast across light and dark appearances.
+    public func adaptiveSurfaceFill(
+        isDark: Bool,
+        increaseContrast: Bool,
+        reduceTransparency: Bool
+    ) -> UIColor {
+        if reduceTransparency || increaseContrast {
+            return isDark ? .black : .white
+        }
+        return isDark ? groupedTableBackground : systemBackground
+    }
+
+    /// Returns a crisp hairline separator/border color ensuring card/sheet boundaries
+    /// stay distinguishable against satellite or dense map tiles under Increase Contrast.
+    public func adaptiveSurfaceBorderColor(
+        isDark: Bool,
+        increaseContrast: Bool,
+        reduceTransparency: Bool
+    ) -> UIColor {
+        if increaseContrast {
+            return isDark
+                ? UIColor.white.withAlphaComponent(0.65)
+                : UIColor.black.withAlphaComponent(0.45)
+        }
+        let alpha: CGFloat = reduceTransparency ? 0.30 : 0.14
+        return isDark
+            ? UIColor.white.withAlphaComponent(alpha)
+            : UIColor.black.withAlphaComponent(alpha)
+    }
 }
