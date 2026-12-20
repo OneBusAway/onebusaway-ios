@@ -119,6 +119,23 @@ struct HomeTabsTests {
         #expect(HomeTabs.bottomClearance(sheetBottom: 874, screen: ScreenBottom()) == 0)
     }
 
+    /// The tab bar keeps its place on the screen: at the edge it's lifted by the
+    /// floating sheet's gap, not by the whole inset.
+    @Test func `The tab bar stays put as the sheet reaches the screen's edge`() {
+        let screen = ScreenBottom(edge: 874, inset: 34)
+        let gap = HomeTabs.floatingGap(sheetBottom: 863, screen: screen)
+        #expect(gap == 11)
+        #expect(HomeTabs.tabBarClearance(sheetBottom: 863, screen: screen, floatingGap: gap) == 0)
+        #expect(HomeTabs.tabBarClearance(sheetBottom: 874, screen: screen, floatingGap: gap) == 11)
+        // No floating sheet seen yet: the inset.
+        #expect(HomeTabs.tabBarClearance(sheetBottom: 874, screen: screen, floatingGap: nil) == 34)
+        // At the edge, or dragged past it, is no floating gap.
+        #expect(HomeTabs.floatingGap(sheetBottom: 874, screen: screen) == nil)
+        #expect(HomeTabs.floatingGap(sheetBottom: 900, screen: screen) == nil)
+        // Farther up than the inset is a drag, not a floating sheet.
+        #expect(HomeTabs.floatingGap(sheetBottom: 700, screen: screen) == nil)
+    }
+
     /// The system draws the sheet taller than its detent: a floating sheet runs
     /// into the home indicator's area, and a little more. Learned from the sheet
     /// as drawn, so the collapsed sheet is the search row and the bar, exactly.

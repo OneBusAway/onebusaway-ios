@@ -11,7 +11,7 @@ import SwiftUI
 import Synchronization
 import OBAKitCore
 
-/// A tab of the home sheet on iPhone, in the tab bar under the search field
+/// A tab of the home sheet on iPhone, in the tab bar at the sheet's bottom
 /// (`HomeTabBar`), which shows at every detent, collapsed included (#1750).
 ///
 /// Home is the mixed view: bookmarks, what leaves nearby, recent stops and
@@ -111,7 +111,7 @@ enum HomeTabs {
     /// Above the search field, at every detent.
     nonisolated static let searchRowTopPadding: CGFloat = 16
 
-    /// Under the tab bar, before the page's own top margin.
+    /// Under the tab bar, over the sheet's bottom edge.
     static let tabBarBottomPadding: CGFloat = 4
 
     /// Between the sheet's sides and everything on it: the search field, the tab
@@ -135,7 +135,8 @@ enum HomeTabs {
         currentDetent == AppSheetRoute.homeCollapsedDetent ? .medium : nil
     }
 
-    /// Room a tab's page leaves at its bottom for the home indicator.
+    /// Room the tab bar, or without tabs the page, leaves at its bottom for the
+    /// home indicator.
     ///
     /// Sheet content ignores the safe area, so it can't read this itself. A
     /// floating sheet, collapsed or at `.medium` on iOS 26, stops short of the
@@ -144,6 +145,25 @@ enum HomeTabs {
     static func bottomClearance(sheetBottom: CGFloat, screen: ScreenBottom) -> CGFloat {
         guard let edge = screen.edge, sheetBottom >= edge - 1 else { return 0 }
         return screen.inset
+    }
+
+    /// Room the tab bar leaves under it, so it stays where it is on the screen
+    /// at every detent: none on a floating sheet, and on one reaching the
+    /// screen's edge, the floating sheet's gap to that edge (`floatingGap`).
+    /// The whole inset, as a page gets, lifted the bar as the sheet reached
+    /// the edge. Until a floating sheet is seen, the inset.
+    static func tabBarClearance(sheetBottom: CGFloat, screen: ScreenBottom, floatingGap: CGFloat?) -> CGFloat {
+        guard bottomClearance(sheetBottom: sheetBottom, screen: screen) > 0 else { return 0 }
+        return floatingGap ?? screen.inset
+    }
+
+    /// How far a floating sheet's bottom sits above the screen's edge, or `nil`
+    /// for a sheet at the edge, or below it while dragged. Within the
+    /// home-indicator inset: a floating sheet overlaps the indicator.
+    nonisolated static func floatingGap(sheetBottom: CGFloat, screen: ScreenBottom) -> CGFloat? {
+        guard let edge = screen.edge else { return nil }
+        let gap = edge - sheetBottom
+        return gap > 1 && gap <= screen.inset ? gap : nil
     }
 }
 
@@ -285,8 +305,8 @@ final class HomeSheetMetrics {
 }
 
 /// The home sheet's tab bar: Home, Recent and Bookmarks, each an icon above
-/// its title, under the search field at every detent (#1750). Its own view,
-/// apart from the search field, so a row can go between it and the pages.
+/// its title, at the sheet's bottom edge at every detent (#1750), and under
+/// the search field on the collapsed sheet, which has room for nothing between.
 ///
 /// The selected tab is drawn in the brand accent on a light brand tint, and
 /// in a heavier weight, so it doesn't rely on colour alone. The tabs share the

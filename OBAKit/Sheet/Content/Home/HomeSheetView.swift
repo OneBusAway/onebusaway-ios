@@ -30,6 +30,13 @@ struct HomeSheetView: View {
     @Environment(\.screenBottom) private var screenBottom
     /// Room the pages leave at their bottom for the home indicator.
     @State private var bottomClearance: CGFloat = 0
+    /// Room the tab bar leaves under it; see `HomeTabs.tabBarClearance`.
+    @State private var tabBarClearance: CGFloat = 0
+    /// See `HomeTabs.floatingGap`; learned by `learnFloatingGap(sheetBottom:)`.
+    /// Forgotten with the screen edge it was learned on.
+    @State private var floatingGap: CGFloat?
+    /// Waits out the sheet's movement before `floatingGap` is learned.
+    @State private var floatingGapTask: Task<Void, Never>?
 
     @State private var selectedTab: HomeTab = .home
     /// Whether the tabs' pages show under the tab bar; see `HomeTabs.showsTabPages`.
@@ -95,12 +102,15 @@ struct HomeSheetView: View {
     }
 
     var body: some View {
-        // The search row and tab bar over the pages rather than in a
-        // `safeAreaInset`: `TabView` lays its pages out beneath an inset.
+        // The search row over the pages and the tab bar under them, at the
+        // sheet's bottom edge, rather than in `safeAreaInset`s: `TabView` lays
+        // its pages out beneath an inset. Collapsed, the pages have no height,
+        // which leaves the tab bar right under the search row.
         VStack(spacing: 0) {
             header
-                // The header keeps its height on the collapsed sheet, which is
-                // fitted to it; the pages take what's left, down to nothing.
+                // The header and the tab bar keep their heights on the collapsed
+                // sheet, which is fitted to them; the pages take what's left,
+                // down to nothing.
                 .layoutPriority(1)
             tabs
                 // Clipped: a page hidden on the collapsed sheet may still be
@@ -111,9 +121,20 @@ struct HomeSheetView: View {
                 .onGeometryChange(for: Bool.self) { [showsTabs] proxy in
                     HomeTabs.showsTabPages(showsTabs: showsTabs, pageHeight: proxy.size.height)
                 } action: { showsPages = $0 }
-                // The pages reach the sheet's bottom edge, and sheet content
-                // can't read the safe area there; see `HomeTabs.bottomClearance`.
-                .contentMargins(.bottom, bottomClearance, for: .scrollContent)
+                // Without tabs the page reaches the sheet's bottom edge, and
+                // sheet content can't read the safe area there; see
+                // `HomeTabs.bottomClearance`. With them, the tab bar takes it.
+                .contentMargins(.bottom, showsTabs ? 0 : bottomClearance, for: .scrollContent)
+            if showsTabs {
+                tabBar
+                    .padding(.bottom, tabBarClearance)
+                    .background(pageBackground)
+                    // The pages scroll up to it; a hairline marks where.
+                    .overlay(alignment: .top) {
+                        if showsPages { Divider() }
+                    }
+                    .layoutPriority(1)
+            }
         }
             // From the top, at whatever height the sheet offers. The collapsed
             // sheet offers less than the header, which it draws past its detent
@@ -121,12 +142,16 @@ struct HomeSheetView: View {
             // to the header and be centred, lifting the search field over the
             // grabber.
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
-            // Reduced to the clearance in the transform, so a drag, which moves
-            // the sheet every frame, redraws this view only when the clearance
-            // changes.
-            .onGeometryChange(for: CGFloat.self) { [screenBottom] proxy in
-                HomeTabs.bottomClearance(sheetBottom: proxy.frame(in: .global).maxY, screen: screenBottom)
-            } action: { bottomClearance = $0 }
+            // A drag moves the sheet every frame; the states below change, and
+            // redraw this view, only when a clearance does.
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.frame(in: .global).maxY.rounded()
+            } action: { sheetBottom in
+                learnFloatingGap(sheetBottom: sheetBottom)
+                bottomClearance = HomeTabs.bottomClearance(sheetBottom: sheetBottom, screen: screenBottom)
+                tabBarClearance = HomeTabs.tabBarClearance(sheetBottom: sheetBottom, screen: screenBottom, floatingGap: floatingGap)
+            }
+            .onChange(of: screenBottom.edge) { floatingGap = nil }
             .ignoresSafeArea(.container, edges: showsTabs ? [] : .bottom)
             .onReceive(application.notificationCenter.publisher(for: .donationsEligibilityDidChange)) { _ in
                 offersDonations = application.donationsManager.donationsEnabled
@@ -160,11 +185,12 @@ struct HomeSheetView: View {
             }
     }
 
-    /// The search row and the tab bar, which the collapsed detent is fitted to,
-    /// laid out at their standard padding from the top at every detent.
+    /// The search row, at its standard padding from the top at every detent.
+    /// With the tab bar, which sits under it only on the collapsed sheet, it's
+    /// what the collapsed detent is fitted to.
     ///
     /// A row for the collapsed sheet (the next departure at a top bookmark, say)
-    /// would go between the tab bar and the pages, with its height added to
+    /// would go between the search row and the pages, with its height added to
     /// `HomeTabs.headerHeight`'s `accessoryHeight`.
     private var header: some View {
         VStack(spacing: 0) {
@@ -179,16 +205,15 @@ struct HomeSheetView: View {
                 }
                 .padding(.top, HomeTabs.searchRowTopPadding)
                 .padding(.bottom, HomeTabs.searchRowBottomPadding)
-            if showsTabs {
-                tabBar
-            }
         }
         .frame(maxWidth: .infinity)
         .background(pageBackground)
     }
 
-    /// The tabs, under the search row at every detent: tapping one on the
+    /// The tabs, at the sheet's bottom edge at every detent: tapping one on the
     /// collapsed sheet raises it to `.medium` (`HomeTabs.detent(afterSelectingFrom:)`).
+    /// Measured without the clearance under it, which the collapsed sheet,
+    /// short of the screen's edge, doesn't have.
     private var tabBar: some View {
         HomeTabBar(selection: selectedTab, onSelect: select(_:))
             .fixedSize(horizontal: false, vertical: true)
@@ -196,6 +221,23 @@ struct HomeSheetView: View {
                 tabBarHeight = height
                 publishHeaderHeight()
             }
+    }
+
+    /// Learns the floating sheet's gap to the screen's edge from the sheet at
+    /// `.medium`, the detent the tab bar matches at the edge, once it has stopped
+    /// moving. Every frame on the way there passes through other gaps: rising
+    /// from collapsed, which floats higher, the detent is `.medium` before the
+    /// sheet is; dragged toward the edge, it stays `.medium` until released.
+    private func learnFloatingGap(sheetBottom: CGFloat) {
+        floatingGapTask?.cancel()
+        guard coordinator.currentDetent == .medium,
+              let gap = HomeTabs.floatingGap(sheetBottom: sheetBottom, screen: screenBottom)
+        else { return }
+        floatingGapTask = Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled, coordinator.currentDetent == .medium else { return }
+            floatingGap = gap
+        }
     }
 
     /// The map's copy of the header height, and the detent's, which can't read
