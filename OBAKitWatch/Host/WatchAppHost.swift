@@ -27,6 +27,8 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     public let regionsService: RegionsService
     public let formatters: Formatters
     public let bookmarkStore: WatchBookmarkStore
+    /// The stops opened on this watch, for the Search tab.
+    public let recentStops: WatchRecentStopsStore
     public let userDefaults: UserDefaults
 
     /// Follows `regionsService.currentRegion`; nil until a region is known.
@@ -144,6 +146,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
 
         let bookmarkStore = WatchBookmarkStore(userDefaults: userDefaults)
         self.bookmarkStore = bookmarkStore
+        self.recentStops = WatchRecentStopsStore(userDefaults: userDefaults)
         self.sessionBridge = sessionBridge
         self.urlSchemeRouter = URLSchemeRouter(scheme: extensionURLScheme ?? "")
 
