@@ -200,4 +200,19 @@ final class DocumentWebViewTests {
             #expect(!html.contains("actionButtonClicked"))
         }
     }
+
+    /// Verifies ephemeral non-persistent configuration and navigation policy allow/deny rules.
+    @Test func testDocumentWebViewHardenedConfigurationAndNavigationPolicy() {
+        let webView = DocumentWebView()
+        #expect(!webView.configuration.websiteDataStore.isPersistent)
+        #expect(!webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically)
+
+        #expect(DocumentWebViewNavigationPolicy.navigationActionPolicy(for: URL(string: "about:blank")) == .allow)
+        #expect(DocumentWebViewNavigationPolicy.navigationActionPolicy(for: URL(string: "https://onebusaway.org/faq")) == .allow)
+        #expect(DocumentWebViewNavigationPolicy.navigationActionPolicy(for: URL(string: "javascript:alert(1)")) == .cancel)
+        #expect(DocumentWebViewNavigationPolicy.navigationActionPolicy(for: URL(string: "file:///etc/passwd")) == .cancel)
+        #expect(DocumentWebViewNavigationPolicy.navigationActionPolicy(for: URL(string: "data:text/html,<script>alert(1)</script>")) == .cancel)
+        #expect(DocumentWebViewNavigationPolicy.navigationActionPolicy(for: URL(string: "https://onebusaway.org"), isMainFrame: false) == .cancel)
+        #expect(DocumentWebViewNavigationPolicy.navigationActionPolicy(for: nil) == .cancel)
+    }
 }
