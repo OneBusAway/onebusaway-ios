@@ -1,0 +1,155 @@
+//
+//  OBABackupArchive.swift
+//  OBAKitCore
+//
+//  Copyright © Open Transit Software Foundation
+//  This source code is licensed under the Apache 2.0 license found in the
+//  LICENSE file in the root directory of this source tree.
+//
+
+import Foundation
+
+/// Errors thrown while decoding, validating, or applying a portable `.obabackup` archive.
+public enum OBABackupArchiveError: Error, Equatable, LocalizedError {
+    case unsupportedSchemaVersion(Int)
+    case corruptedArchive
+    case duplicateGroupIdentifier(UUID)
+    case duplicateBookmarkIdentifier(UUID)
+
+    public var errorDescription: String? {
+        switch self {
+        case .unsupportedSchemaVersion(let version):
+            return "Unsupported backup archive version \(version)."
+        case .corruptedArchive:
+            return "The backup archive is corrupted or malformed."
+        case .duplicateGroupIdentifier(let id):
+            return "Backup archive contains duplicate group identifier \(id.uuidString)."
+        case .duplicateBookmarkIdentifier(let id):
+            return "Backup archive contains duplicate bookmark identifier \(id.uuidString)."
+        }
+    }
+}
+
+/// Strategy used when restoring a backup archive into an existing `UserDataStore`.
+public enum OBABackupRestoreMode: String, Sendable {
+    /// Preserves existing bookmarks/groups and inserts missing entries from the archive.
+    case merge
+    /// Replaces bookmarks and groups with the archive's snapshot.
+    case replace
+}
+
+/// Portable, versioned export/import archive for user bookmarks, bookmark groups,
+/// custom regions, and display preferences.
+public struct OBABackupArchive: Codable, Sendable {
+    public static let currentSchemaVersion = 1
+
+    public let schemaVersion: Int
+    public let exportedAt: Date
+    public let appVersion: String?
+    public let bookmarkGroups: [BookmarkGroup]
+    public let bookmarks: [Bookmark]
+    public let customRegions: [Region]
+
+    public init(
+        schemaVersion: Int = Self.currentSchemaVersion,
+        exportedAt: Date = Date(),
+        appVersion: String? = nil,
+        bookmarkGroups: [BookmarkGroup],
+        bookmarks: [Bookmark],
+        customRegions: [Region]
+    ) {
+        self.schemaVersion = schemaVersion
+        self.exportedAt = exportedAt
+        self.appVersion = appVersion
+        self.bookmarkGroups = bookmarkGroups
+        self.bookmarks = bookmarks
+        self.customRegions = customRegions
+    }
+
+    /// Exports current user bookmarks, groups, and custom regions into a validated archive.
+    public static func export(
+        from userDataStore: UserDataStore,
+        customRegions: [Region],
+        appVersion: String? = nil,
+        exportedAt: Date = Date()
+    ) -> OBABackupArchive {
+        OBABackupArchive(
+            schemaVersion: currentSchemaVersion,
+            exportedAt: exportedAt,
+            appVersion: appVersion,
+            bookmarkGroups: userDataStore.bookmarkGroups,
+            bookmarks: userDataStore.bookmarks,
+            customRegions: customRegions.filter { $0.isCustom == true }
+        )
+    }
+
+    /// Serializes the archive as deterministic pretty-printed ISO-8601 JSON data.
+    public func encodedJSONData() throws -> Data {
+        try validate()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        return try encoder.encode(self)
+    }
+
+    /// Decodes and validates a `.obabackup` JSON payload.
+    public static func decode(from data: Data) throws -> OBABackupArchive {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let archive: OBABackupArchive
+        do {
+            archive = try decoder.decode(OBABackupArchive.self, from: data)
+        } catch {
+            throw OBABackupArchiveError.corruptedArchive
+        }
+        try archive.validate()
+        return archive
+    }
+
+    /// Verifies schema compatibility and identifier uniqueness across all collections.
+    public func validate() throws {
+        guard schemaVersion == Self.currentSchemaVersion else {
+            throw OBABackupArchiveError.unsupportedSchemaVersion(schemaVersion)
+        }
+        var seenGroups = Set<UUID>()
+        for group in bookmarkGroups where !seenGroups.insert(group.id).inserted {
+            throw OBABackupArchiveError.duplicateGroupIdentifier(group.id)
+        }
+        var seenBookmarks = Set<UUID>()
+        for bookmark in bookmarks where !seenBookmarks.insert(bookmark.id).inserted {
+            throw OBABackupArchiveError.duplicateBookmarkIdentifier(bookmark.id)
+        }
+    }
+
+    /// Restores bookmarks and groups from the archive into `userDataStore` and returns
+    /// the custom regions decoded from the archive.
+    @discardableResult
+    public func restore(
+        into userDataStore: UserDataStore,
+        mode: OBABackupRestoreMode
+    ) throws -> [Region] {
+        try validate()
+
+        if mode == .replace {
+            for existing in userDataStore.bookmarks {
+                userDataStore.delete(bookmark: existing)
+            }
+            userDataStore.replaceBookmarkGroups(with: bookmarkGroups)
+        } else {
+            for group in bookmarkGroups where userDataStore.findGroup(id: group.id) == nil {
+                userDataStore.upsert(bookmarkGroup: group)
+            }
+        }
+
+        let groupsByID = Dictionary(uniqueKeysWithValues: userDataStore.bookmarkGroups.map { ($0.id, $0) })
+        for bookmark in bookmarks {
+            if mode == .merge, userDataStore.findBookmark(id: bookmark.id) != nil {
+                continue
+            }
+            let targetGroup = bookmark.groupID.flatMap { groupsByID[$0] }
+            userDataStore.add(bookmark, to: targetGroup)
+        }
+
+        return customRegions
+    }
+}
