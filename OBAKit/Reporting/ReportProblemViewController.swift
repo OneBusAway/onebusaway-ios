@@ -17,11 +17,16 @@ import OBAKitCore
 /// trip's service. These reports are sent to the transit agency to improve data and
 /// service — they are not app bug reports.
 ///
+/// The list is `ReportProblemView`, fed by `ReportProblemModel`. Cancel stays a
+/// UIKit bar button, and a pick pushes the stop or trip report form.
+///
 /// - Note: This view controller expects to be presented modally.
-class ReportProblemViewController: TaskController<StopArrivals>,
-    OBAListViewDataSource {
+@MainActor
+class ReportProblemViewController: UIHostingController<ReportProblemView>, AppContext {
 
-    private let stop: Stop
+    let application: Application
+
+    let model: ReportProblemModel
 
     /// Invoked after the report flow dismisses programmatically.
     var onModalDismiss: (() -> Void)?
@@ -34,9 +39,24 @@ class ReportProblemViewController: TaskController<StopArrivals>,
     ///
     /// Initialize the view controller, wrap it with a navigation controller, and then modally present it to use.
     public init(application: Application, stop: Stop) {
-        self.stop = stop
+        let model = ReportProblemModel(application: application, stop: stop)
+        self.application = application
+        self.model = model
 
-        super.init(application: application)
+        super.init(rootView: ReportProblemView(
+            model: model,
+            userDefaults: application.userDefaults,
+            formatters: application.formatters
+        ))
+
+        // Weak: the model outlives a pick in the hosted view, and a strong
+        // capture would keep this controller alive through its own rows.
+        model.onSelectStop = { [weak self] in
+            self?.showStopProblemForm()
+        }
+        model.onSelectDeparture = { [weak self] arrivalDeparture in
+            self?.showVehicleProblemForm(for: arrivalDeparture)
+        }
 
         navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(cancel))
 
@@ -47,73 +67,9 @@ class ReportProblemViewController: TaskController<StopArrivals>,
 
     // MARK: - UIViewController
 
-    public override func viewDidLoad() {
+    override func viewDidLoad() {
         super.viewDidLoad()
-
-        view.backgroundColor = ThemeColors.shared.groupedTableBackground
-
-        listView.obaDataSource = self
-        listView.formatters = application.formatters
-        listView.register(listViewItem: ArrivalDepartureItem.self)
-
-        view.addSubview(listView)
-        listView.pinToSuperview(.edges)
-    }
-
-    // MARK: - Collection Controller
-    let listView = OBAListView()
-
-    // MARK: - OperationController
-    override func loadData() async throws -> StopArrivals {
-        guard let apiService = application.apiService else {
-            throw UnstructuredError("")
-        }
-
-        let loadingToken = LoadingOverlayPresenter.show()
-        defer { LoadingOverlayPresenter.dismiss(token: loadingToken) }
-
-        return try await apiService.getArrivalsAndDeparturesForStop(id: stop.id, minutesBefore: 30, minutesAfter: 30).entry
-    }
-
-    @MainActor
-    override func updateUI() {
-        listView.applyData()
-    }
-
-    // MARK: - IGListKit
-    func items(for listView: OBAListView) -> [OBAListViewSection] {
-        return [stopProblemSection, vehicleProblemSection].compactMap { $0 }
-    }
-
-    // MARK: - Data Sections
-
-    private var stopProblemSection: OBAListViewSection {
-        let fmt = OBALoc(
-            "report_problem_controller.report_stop_problem_fmt",
-            value: "Report a problem with the stop at %@",
-            comment: "Report a problem with the stop at {Stop Name}"
-        )
-
-        let row = OBAListRowView.DefaultViewModel(title: String(format: fmt, stop.name), accessoryType: .disclosureIndicator) { [weak self] _ in
-            self?.showStopProblemForm()
-        }
-
-        return OBAListViewSection(id: "stop_problem_section", title: ReportProblemCopy.stopProblemHeader, contents: [row])
-    }
-
-    private var vehicleProblemSection: OBAListViewSection? {
-        guard let arrivalsAndDepartures = data?.arrivalsAndDepartures, arrivalsAndDepartures.count > 0 else {
-            return nil
-        }
-
-        let rows = arrivalsAndDepartures.map { ArrivalDepartureItem(arrivalDeparture: $0, onSelectAction: onSelectArrivalDeparture) }
-
-        return OBAListViewSection(id: "vehicle_problem_section", title: ReportProblemCopy.vehicleProblemHeader, contents: rows)
-    }
-
-    func onSelectArrivalDeparture(_ arrivalDepartureItem: ArrivalDepartureItem) {
-        guard let arrDep = data?.arrivalsAndDepartures.first(where: { $0.id == arrivalDepartureItem.arrivalDepartureID }) else { return }
-        showVehicleProblemForm(for: arrDep)
+        model.load()
     }
 
     // MARK: - Problem Forms
@@ -122,7 +78,7 @@ class ReportProblemViewController: TaskController<StopArrivals>,
         let pageURL = "app://localhost/stop-problem"
         application.analytics?.reportEvent(pageURL: pageURL, label: AnalyticsLabels.reportProblem, value: "feedback_stop_problem")
 
-        let stopID = stop.id
+        let stopID = model.stop.id
         let form = StopProblemView(
             send: { [weak self] code, comment, shareLocation in
                 guard let self, let apiService = self.application.apiService else {
