@@ -52,15 +52,16 @@ final class WatchRecentStopsTests: OBATestCase {
         #expect(store.recentStops.isEmpty)
     }
 
-    @Test func `each region keeps at most five stops`() {
+    @Test func `Search lists a region's five newest stops, and the store keeps ten`() {
         let store = makeStore()
         record(store, makeStop("0_9"), region: tampa)
-        for number in 1...6 {
+        for number in 1...12 {
             record(store, makeStop("1_\(number)"))
         }
 
         #expect(WatchRecentStopsStore.maxStopsPerRegion == 5)
-        #expect(ids(store.stops(in: puget, hiding: [])) == ["1_6", "1_5", "1_4", "1_3", "1_2"])
+        #expect(ids(store.stops(in: puget, hiding: [])) == ["1_12", "1_11", "1_10", "1_9", "1_8"])
+        #expect(store.recentStops.filter { $0.regionIdentifier == puget }.count == 10)
         #expect(ids(store.stops(in: tampa, hiding: [])) == ["0_9"])
     }
 
@@ -87,6 +88,26 @@ final class WatchRecentStopsTests: OBATestCase {
         #expect(ids(store.stops(in: puget, hiding: [])) == ["1_1120"])
         #expect(ids(store.stops(in: tampa, hiding: [])) == ["0_5"])
         #expect(store.stops(in: nil, hiding: []).isEmpty)
+    }
+
+    /// A screen opened in Puget Sound got its only list from Tampa's server
+    /// while the rider was in Tampa. Back in Puget Sound, the first poll
+    /// fails and the list stays, marked stale: it is still Tampa's answer.
+    @Test func `a list kept from another region's answer records nothing once it goes stale`() throws {
+        let store = makeStore()
+        let stop = makeStop("1_1120")
+        let model = StopArrivalsModel(stop: stop, apiService: nil)
+
+        model.apply(.success([try makeArrival()]))
+        #expect(!store.record(stop, after: model.phase, openedInRegion: puget, currentRegion: tampa, bookmarks: []))
+
+        model.apply(.failure(NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)))
+        #expect(!store.record(stop, after: model.phase, openedInRegion: puget, currentRegion: puget, bookmarks: []))
+        #expect(store.recentStops.isEmpty)
+
+        model.apply(.success([try makeArrival()]))
+        #expect(store.record(stop, after: model.phase, openedInRegion: puget, currentRegion: puget, bookmarks: []))
+        #expect(ids(store.stops(in: puget, hiding: [])) == ["1_1120"])
     }
 
     @Test func `remove and clear change only their region`() {
@@ -121,6 +142,18 @@ final class WatchRecentStopsTests: OBATestCase {
         let later = [makeBookmark("1_1121", region: puget)]
         #expect(store.stops(in: puget, hiding: later).isEmpty)
         #expect(ids(store.stops(in: puget, hiding: [])) == ["1_1121"])
+    }
+
+    /// Bookmarked stops are left out before the list is cut to five, so a
+    /// stop bookmarked after it was recorded doesn't leave Search a place short.
+    @Test func `a stop bookmarked after it was recorded doesn't take a listed place`() {
+        let store = makeStore()
+        for number in 1...6 {
+            record(store, makeStop("1_\(number)"))
+        }
+        let bookmarks = [makeBookmark("1_6", region: puget)]
+
+        #expect(ids(store.stops(in: puget, hiding: bookmarks)) == ["1_5", "1_4", "1_3", "1_2", "1_1"])
     }
 
     @Test func `trip bookmarks and other regions' bookmarks don't hide a stop`() {
@@ -186,6 +219,10 @@ final class WatchRecentStopsTests: OBATestCase {
 
     private func makeStop(_ id: StopID, name: String = "Stop", code: String = "1", direction: String? = "N") -> Stop {
         Stop(id: id, name: name, code: code, direction: direction, location: CLLocation(latitude: 47.61, longitude: -122.34))
+    }
+
+    private func makeArrival() throws -> ArrivalDeparture {
+        try Fixtures.loadRESTAPIPayload(type: ArrivalDeparture.self, fileName: "arrival-and-departure-for-stop-1_11420.json")
     }
 
     private func makeBookmark(_ stopID: StopID, region: Int, routeID: RouteID? = nil) -> WatchBookmark {

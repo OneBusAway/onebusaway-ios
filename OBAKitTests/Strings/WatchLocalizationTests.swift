@@ -238,6 +238,17 @@ struct WatchLocalizationTests {
         }
     }
 
+    /// Search's Recent Stops header is Core's `Strings.recentStops`, the
+    /// phone's own string, so the watch table carries no copy of it.
+    @Test func `The Recent Stops header comes from Core in every watch locale`() throws {
+        for locale in Self.locales {
+            let watch = try #require(Self.strings(locale: locale), "OBAKitWatch/Strings/\(locale): missing table")
+            #expect(watch["search.recent_stops"] == nil, "OBAKitWatch/Strings/\(locale): search.recent_stops copies Core's common.recent_stops")
+            let core = Self.strings(locale: locale, table: "OBAKitCore/Strings|Localizable")
+            #expect(core?["common.recent_stops"]?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false, "OBAKitCore/Strings/\(locale): missing common.recent_stops")
+        }
+    }
+
     @Test func `The watch app's location purpose string is translated in every locale`() {
         for locale in Self.locales where locale != "en" {
             let relativePath = "WatchApp/\(locale).lproj/InfoPlist.strings"
