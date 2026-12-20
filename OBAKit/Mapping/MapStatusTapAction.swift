@@ -10,7 +10,7 @@
 import Foundation
 
 /// What tapping the map's location status pill does, on the UIKit map
-/// (`MapViewController.didTapMapStatus`) and the panel
+/// (`MapLocationPromptPresenter.didTapMapStatus`) and the panel
 /// (`MapPanelRootView.handlePermissionTap`) alike.
 ///
 /// Where iOS can still prompt, the tap raises the system prompt directly. A

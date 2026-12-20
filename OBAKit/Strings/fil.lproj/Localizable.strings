@@ -67,6 +67,9 @@
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "Paparating na ang screen na ito.";
 
+/* Shown when the rider opens a route from Shortcuts that belongs to a transit region other than the currently selected one. */
+"application.route_in_other_region" = "Nasa ibang rehiyon ang rutang ito kaysa sa ginagamit mo, kaya hindi ito mabubuksan.";
+
 /* Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one. */
 "application.stop_in_other_region" = "Nasa ibang rehiyon ang hintuang ito kaysa sa ginagamit mo, kaya hindi ito mabubuksan.";
 
@@ -978,6 +981,15 @@
 /* Title of the first onboarding screen; the argument is the app name */
 "onboarding.welcome.title_fmt" = "Maligayang Pagdating sa %@";
 
+/* Shown when the rider asks Siri or Shortcuts to plan a trip to a stop or place in a transit region other than the currently selected one. */
+"plan_trip.destination_in_other_region" = "Nasa ibang rehiyon ang destinasyong ito kaysa sa ginagamit mo, kaya hindi makakapagplano ng biyahe papunta rito.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but trip planning was turned off for the selected transit region. */
+"plan_trip.turned_off_in_region" = "Naka-off ang pagpaplano ng biyahe para sa rehiyong ito.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but the selected transit region has no trip planner. */
+"plan_trip.unavailable_in_region" = "Hindi available ang pagpaplano ng biyahe sa rehiyong ito.";
+
 /* Body of the destination alert notification. %@ is the name of the rider's destination stop. */
 "proximity_alert.notification.body_fmt" = "Papalapit ka na sa %@.";
 
@@ -1070,6 +1082,9 @@
 
 /* A table header in the 'Report Problem' view controller. */
 "report_problem_controller.trip_problem.header" = "Problema sa Biyahe";
+
+/* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
+"route_entity.fallback_title_fmt" = "Ruta %@";
 
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "Walang mga hintuan";
@@ -1182,23 +1197,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "Mga Ruta";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "Mga Apektadong Ahensya";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "Mga Apektadong Ruta";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "Mga Apektadong Hintuan";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "Mga Apektadong Biyahe";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "May Bisa";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "Alamin pa: %@";
 
 /* Settings > Accessibility > Masikip na spacing sa bagong stop at trip screens */
 "settings_controller.accessibility_section.compact_stop_trip" = "Siksik na stop at trip pages";
@@ -1310,6 +1313,12 @@
 
 /* Settings > Surveys section title */
 "settings_controller.survey_section.title" = "Mga Survey";
+
+/* Minimum delay for a red trip line */
+"settings_controller.trip_delay.red" = "Pula sa mapa kapag huli nang %d min o higit pa";
+
+/* Minimum delay for a yellow trip line */
+"settings_controller.trip_delay.yellow" = "Dilaw sa mapa kapag huli nang %d min o higit pa";
 
 /* Apple Maps walking directions provider option */
 "settings_controller.walking_directions.apple" = "Apple Maps";

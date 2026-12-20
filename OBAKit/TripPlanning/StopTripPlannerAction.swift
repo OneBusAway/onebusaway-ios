@@ -47,12 +47,24 @@ enum StopTripPlannerAction {
         application: Application,
         from fromController: UIViewController? = nil
     ) {
+        present(action.request(stop: stop, mode: mode), application: application, from: fromController)
+    }
+
+    /// Pops to the map tab and opens the existing trip planner with `request`:
+    /// the classic counterpart of the map panel's `.tripPlanner` route, which
+    /// Plan Trip also opens. No-ops (with a log) when `canPresent` is false.
+    @discardableResult
+    static func present(
+        _ request: TripPlannerRequest,
+        application: Application,
+        from fromController: UIViewController? = nil
+    ) -> Bool {
         guard canPresent(application: application, from: fromController),
               let rootController = application.viewRouter.rootController(from: fromController) else {
             if isAvailable(application: application) {
                 Logger.error("StopTripPlannerAction: present dropped — no classic root controller, and the host has no planner of its own")
             }
-            return
+            return false
         }
 
         application.viewRouter.rootNavigateTo(page: .map, from: fromController)
@@ -63,12 +75,13 @@ enum StopTripPlannerAction {
         // as opening a map item or another panel (#883).
         mapController.dismissStopSheetForReplacement()
 
-        let request = action.request(stop: stop, mode: mode)
-        if let origin = request.origin {
-            mapController.showTripPlanner(origin: origin, destination: nil, preselectedMode: mode)
-        } else if let destination = request.destination {
-            mapController.showTripPlanner(destination: destination, preselectedMode: mode)
-        }
+        mapController.showTripPlanner(
+            origin: request.origin,
+            destination: request.destination,
+            viaPoint: request.viaPoint,
+            preselectedMode: request.transportMode
+        )
+        return true
     }
 
     /// The planner's request: the stop as destination or origin, and `mode`.

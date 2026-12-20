@@ -239,7 +239,7 @@ public struct StopArrivalsPoller: Sendable {
 
                 for await (_, result) in loader.arrivals(for: [request], using: apiService) {
                     guard !Task.isCancelled else { break }
-                    let mapped = result.map { request.matching($0) }
+                    let mapped = result.map { request.matching($0, at: now()) }
                     switch mapped {
                     case .success:
                         stability.recordSuccess()

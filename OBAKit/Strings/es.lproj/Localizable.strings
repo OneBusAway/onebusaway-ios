@@ -67,6 +67,9 @@
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "Esta pantalla estará disponible pronto.";
 
+/* Shown when the rider opens a route from Shortcuts that belongs to a transit region other than the currently selected one. */
+"application.route_in_other_region" = "Esta ruta está en una región distinta de la que está usando, por lo que no se puede abrir.";
+
 /* Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one. */
 "application.stop_in_other_region" = "Esta parada está en una región distinta de la que está usando, por lo que no se puede abrir.";
 
@@ -978,6 +981,15 @@
 /* Title of the first onboarding screen; the argument is the app name */
 "onboarding.welcome.title_fmt" = "Bienvenido a %@";
 
+/* Shown when the rider asks Siri or Shortcuts to plan a trip to a stop or place in a transit region other than the currently selected one. */
+"plan_trip.destination_in_other_region" = "Este destino está en una región distinta de la que está usando, por lo que no se puede planificar un viaje hasta él.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but trip planning was turned off for the selected transit region. */
+"plan_trip.turned_off_in_region" = "La planificación de viajes está desactivada para esta región.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but the selected transit region has no trip planner. */
+"plan_trip.unavailable_in_region" = "La planificación de viajes no está disponible en esta región.";
+
 /* Body of the destination alert notification. %@ is the name of the rider's destination stop. */
 "proximity_alert.notification.body_fmt" = "Te estás acercando a %@.";
 
@@ -1070,6 +1082,9 @@
 
 /* A table header in the 'Report Problem' view controller. */
 "report_problem_controller.trip_problem.header" = "Problema con un viaje";
+
+/* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
+"route_entity.fallback_title_fmt" = "Ruta %@";
 
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "Sin paradas";
@@ -1182,23 +1197,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "Rutas";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "Agencias Afectadas";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "Rutas Afectadas";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "Paradas Afectadas";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "Viajes Afectados";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "En Effecto";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "Aprender más: %@";
 
 /* Ajustes > Accesibilidad > Reduce el espacio en las nuevas pantallas de parada y viaje */
 "settings_controller.accessibility_section.compact_stop_trip" = "Páginas de parada y viaje compactas";
@@ -1310,6 +1313,12 @@
 
 /* Settings > Surveys section title */
 "settings_controller.survey_section.title" = "Encuestas";
+
+/* Minimum delay for a red trip line */
+"settings_controller.trip_delay.red" = "Rojo en el mapa a partir de %d min de retraso";
+
+/* Minimum delay for a yellow trip line */
+"settings_controller.trip_delay.yellow" = "Amarillo en el mapa a partir de %d min de retraso";
 
 /* Apple Maps walking directions provider option */
 "settings_controller.walking_directions.apple" = "Apple Maps";

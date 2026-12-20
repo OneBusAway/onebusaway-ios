@@ -17,7 +17,7 @@ import SwiftUI
 @Suite(.serialized)
 struct StopSheetHeaderStyleTests {
 
-    private func makeStop(code: String, direction: String?) throws -> Stop {
+    private func makeStop(code: String, direction: String?, wheelchairBoarding: String? = nil) throws -> Stop {
         var dict: [String: Any] = [
             "id": "1_\(code)",
             "code": code,
@@ -28,7 +28,42 @@ struct StopSheetHeaderStyleTests {
             "routeIds": ["1_100"]
         ]
         if let direction { dict["direction"] = direction }
+        if let wheelchairBoarding { dict["wheelchairBoarding"] = wheelchairBoarding }
         return try Fixtures.dictionaryToModel(type: Stop.self, dictionary: dict)
+    }
+
+    // MARK: - Wheelchair boarding
+
+    /// An accessible stop gets the symbol after its subtitle; one that isn't gets a
+    /// line of words; one whose agency doesn't say gets nothing.
+    @Test func `The header marks wheelchair boarding only when the agency says`() {
+        #expect(StopWheelchairBoardingMark(.accessible) == .symbol)
+        #expect(StopWheelchairBoardingMark(.notAccessible) == .line("Not wheelchair accessible"))
+        #expect(StopWheelchairBoardingMark(.unknown) == nil)
+        #expect(StopWheelchairBoardingMark.line(for: .notAccessible) != nil)
+        #expect(StopWheelchairBoardingMark.line(for: .accessible) == nil)
+        #expect(StopWheelchairBoardingMark.line(for: .unknown) == nil)
+    }
+
+    /// In the order they are drawn: the subtitle, then the wheelchair line, then the routes.
+    @Test func `The spoken header says whether a wheelchair can board`() throws {
+        let notAccessible = try makeStop(code: "68348", direction: "S", wheelchairBoarding: "NOT_ACCESSIBLE")
+        #expect(StopSheetHeaderText.accessibilityLabel(for: notAccessible, isCollapsed: false, routeList: "Routes: 249")
+            == "Broadway E & E Harrison St, Stop 68348 · Southbound, Not wheelchair accessible, Routes: 249")
+
+        let accessible = try makeStop(code: "75403", direction: "SW", wheelchairBoarding: "ACCESSIBLE")
+        #expect(StopSheetHeaderText.accessibilityLabel(for: accessible, isCollapsed: false, routeList: nil)
+            == "Broadway E & E Harrison St, Stop 75403 · SW bound, Wheelchair accessible")
+    }
+
+    @Test func `The spoken header says nothing about a wheelchair when the agency doesn't, or when collapsed`() throws {
+        let unknown = try makeStop(code: "11190", direction: "N", wheelchairBoarding: "UNKNOWN")
+        #expect(StopSheetHeaderText.accessibilityLabel(for: unknown, isCollapsed: false, routeList: "Routes: 100")
+            == "Broadway E & E Harrison St, Stop 11190 · Northbound, Routes: 100")
+
+        let notAccessible = try makeStop(code: "68348", direction: "S", wheelchairBoarding: "NOT_ACCESSIBLE")
+        #expect(StopSheetHeaderText.accessibilityLabel(for: notAccessible, isCollapsed: true, routeList: "Routes: 249")
+            == "Broadway E & E Harrison St")
     }
 
     // MARK: - Subtitle

@@ -266,7 +266,7 @@ struct StopArrivalsView: View {
     }
 }
 
-private struct WatchScheduledDepartureRow: View {
+struct WatchScheduledDepartureRow: View {
     let departure: ScheduledDeparture
     let formatters: Formatters
 
@@ -276,8 +276,18 @@ private struct WatchScheduledDepartureRow: View {
         WatchRowLayoutMetrics(screenWidth: WatchScreenMetrics.width, dynamicTypeSize: dynamicTypeSize)
     }
 
-    private var routeName: String {
-        departure.route?.shortName ?? departure.routeID
+    var routeName: String {
+        let shortName = departure.route?.shortName ?? ""
+        return shortName.isEmpty ? departure.routeID : shortName
+    }
+
+    var accessibilityLabel: String {
+        String(
+            format: OBALoc("arrivals.row.a11y_fmt", value: "%1$@ to %2$@, %3$@", comment: "VoiceOver: route, headsign, time until departure"),
+            routeName,
+            departure.tripHeadsign,
+            formatters.timeFormatter.string(from: departure.date)
+        )
     }
 
     private var routeColor: Color {
@@ -310,6 +320,9 @@ private struct WatchScheduledDepartureRow: View {
             CountdownView(departure: departure.date, isRealTime: false, color: .secondary, emphasized: false)
         }
         .padding(.vertical, metrics.rowVerticalPadding)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityValue(Strings.scheduledNotRealTime)
     }
 }
 

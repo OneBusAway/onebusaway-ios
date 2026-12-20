@@ -30,13 +30,13 @@ public struct BookmarkArrivalsRequest: Hashable, Sendable {
     /// The part of a stop's arrivals this request is about: one trip's
     /// departures for a trip request, every upcoming departure (soonest first)
     /// for a stop request.
-    public func matching(_ arrivals: [ArrivalDeparture]) -> [ArrivalDeparture] {
+    public func matching(_ arrivals: [ArrivalDeparture], at date: Date = Date()) -> [ArrivalDeparture] {
         if let tripKey {
             return arrivals.tripKeyGroupedElements[tripKey] ?? []
         }
 
         return arrivals
-            .filter { $0.temporalState != .past }
+            .filter { $0.temporalState(at: date) != .past }
             .sorted { $0.arrivalDepartureDate < $1.arrivalDepartureDate }
     }
 }
@@ -53,7 +53,7 @@ public struct BookmarkArrivalsLoader: Sendable {
     private let cachePolicy: URLRequest.CachePolicy
     private let maxSavedArrivalsAge: TimeInterval?
     private let maxSavedScheduleAge: TimeInterval?
-    private let now: @Sendable () -> Date
+    let now: @Sendable () -> Date
 
     /// Days are judged in the effective zone: a timetable saved for a service
     /// day belongs to that day in the agency zone, not in the device zone.
@@ -339,10 +339,11 @@ public struct BookmarkArrivalsLoader: Sendable {
             }
         }
 
+        let referenceNow = now()
         var result = [UUID: [ArrivalDeparture]]()
         for (bookmarkID, request) in requests {
             if let arrivals = arrivalsByStop[request.stopID] {
-                result[bookmarkID] = request.matching(arrivals)
+                result[bookmarkID] = request.matching(arrivals, at: referenceNow)
             }
         }
         return result

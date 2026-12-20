@@ -42,11 +42,19 @@ final class WatchOfflineTimetableTests: OBATestCase {
     }
 
     private func makeArrivalsBody(departingInMinutes minutesFromNow: [Double], baseDate: Date) throws -> Data {
-        var root = try #require(
-            JSONSerialization.jsonObject(
-                with: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_75414.json")
-            ) as? [String: Any]
+        try Self.buildArrivalsBody(
+            from: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_75414.json"),
+            departingInMinutes: minutesFromNow,
+            baseDate: baseDate
         )
+    }
+
+    private nonisolated static func buildArrivalsBody(
+        from fixtureData: Data,
+        departingInMinutes minutesFromNow: [Double],
+        baseDate: Date
+    ) throws -> Data {
+        var root = try #require(JSONSerialization.jsonObject(with: fixtureData) as? [String: Any])
         var data = try #require(root["data"] as? [String: Any])
         var entry = try #require(data["entry"] as? [String: Any])
         let arrivals = try #require(entry["arrivalsAndDepartures"] as? [[String: Any]])
@@ -135,17 +143,9 @@ final class WatchOfflineTimetableTests: OBATestCase {
 
         let isOffline = Mutex(false)
         let loader = MockDataLoader(testName: name)
-        let liveBody = try makeArrivalsBody(departingInMinutes: [10], baseDate: baseDate)
+        let arrivalsTemplate = Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_75414.json")
         let scheduleBody = try makeScheduleBody(departingInMinutes: [30, 300], baseDate: baseDate)
-        let recoveredBody = try makeArrivalsBody(departingInMinutes: [320], baseDate: baseDate)
 
-        let arrivalsCount = Mutex(0)
-        loader.mock(response: MockDataResponse(
-            data: nil,
-            urlResponse: nil,
-            error: nil,
-            matcher: { request in request.url?.path.contains("arrivals-and-departures-for-stop") == true }
-        ))
         // Replace dynamic response handling via custom URLDataLoader wrapper.
         let switchableLoader = SwitchableDataLoader(
             inner: loader,
@@ -153,11 +153,11 @@ final class WatchOfflineTimetableTests: OBATestCase {
                 if isOffline.withLock({ $0 }) {
                     throw URLError(.notConnectedToInternet)
                 }
-                let call = arrivalsCount.withLock { count -> Int in
-                    count += 1
-                    return count
-                }
-                let body = call == 1 ? liveBody : recoveredBody
+                let body = try Self.buildArrivalsBody(
+                    from: arrivalsTemplate,
+                    departingInMinutes: [10],
+                    baseDate: virtualNow()
+                )
                 let url = URL(string: "https://api.pugetsound.onebusaway.org/api/where/arrivals-and-departures-for-stop/\(self.stopID).json")!
                 let resp = HTTPURLResponse(
                     url: url,
@@ -270,7 +270,7 @@ final class WatchOfflineTimetableTests: OBATestCase {
         }
 
         let isOffline = Mutex(false)
-        let liveBody = try makeArrivalsBody(departingInMinutes: [10], baseDate: baseDate)
+        let arrivalsTemplate = Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_75414.json")
         let scheduleBody = try makeScheduleBody(departingInMinutes: [30, 300], baseDate: baseDate)
 
         let switchableLoader = SwitchableDataLoader(
@@ -279,6 +279,11 @@ final class WatchOfflineTimetableTests: OBATestCase {
                 if isOffline.withLock({ $0 }) {
                     throw URLError(.notConnectedToInternet)
                 }
+                let body = try Self.buildArrivalsBody(
+                    from: arrivalsTemplate,
+                    departingInMinutes: [10],
+                    baseDate: virtualNow()
+                )
                 let url = URL(string: "https://api.pugetsound.onebusaway.org/api/where/arrivals-and-departures-for-stop/\(self.stopID).json")!
                 let resp = HTTPURLResponse(
                     url: url,
@@ -286,7 +291,7 @@ final class WatchOfflineTimetableTests: OBATestCase {
                     httpVersion: "HTTP/1.1",
                     headerFields: ["Content-Type": "application/json"]
                 )!
-                return (liveBody, resp)
+                return (body, resp)
             },
             scheduleHandler: { _ in
                 let url = URL(string: "https://api.pugetsound.onebusaway.org/api/where/schedule-for-stop/\(self.stopID).json")!
@@ -487,6 +492,96 @@ final class WatchOfflineTimetableTests: OBATestCase {
 
         #expect(fallback.arrivals.map(\.tripID) == ["live_trip_1", "live_trip_2"])
         #expect(fallback.arrivals.allSatisfy { $0.temporalState(at: baseDate) != .past })
+    }
+
+    @Test func `BookmarkArrivalsRequest matching filters using injected date instead of real wall clock`() throws {
+        let historicalBase = Date(timeIntervalSince1970: 1_500_000_000) // 2017-07-14
+        let service = RESTAPIService.standalone(
+            region: Fixtures.pugetSoundRegion,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            uuid: "clock-test"
+        )
+        let arrivals = try service.decodeKeptBody(
+            StopArrivals.self,
+            from: try makeArrivalsBody(departingInMinutes: [-5, 10], baseDate: historicalBase)
+        ).entry.arrivalsAndDepartures
+
+        let request = BookmarkArrivalsRequest(stopID: stopID)
+        let matched = request.matching(arrivals, at: historicalBase)
+        #expect(matched.map(\.tripID) == ["live_trip_1"])
+    }
+
+    @Test func `StopArrivalsModel clears stale phase when SavedArrivalsFallback has no departures left`() throws {
+        let service = RESTAPIService.standalone(
+            region: Fixtures.pugetSoundRegion,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            uuid: "empty-fallback-test"
+        )
+        let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+        let arrivals = try service.decodeKeptBody(
+            StopArrivals.self,
+            from: try makeArrivalsBody(departingInMinutes: [10], baseDate: baseDate)
+        ).entry.arrivalsAndDepartures
+
+        let currentNow = Mutex(baseDate)
+        let model = StopArrivalsModel(
+            stop: makeStop(),
+            apiService: nil,
+            maxCachedAge: 4 * 3600,
+            now: { currentNow.withLock { $0 } }
+        )
+
+        model.apply(.success(arrivals))
+        // 30 minutes later (< 4h maxCachedAge), all saved arrivals & timetable trips have left.
+        currentNow.withLock { $0 = baseDate.addingTimeInterval(30 * 60) }
+        let emptyFallback = SavedArrivalsFallback(
+            arrivals: [],
+            savedAt: baseDate,
+            scheduledDepartures: [],
+            timetableHeadsigns: [:],
+            scheduleDate: nil,
+            underlyingError: URLError(.notConnectedToInternet)
+        )
+        model.apply(.failure(emptyFallback))
+
+        #expect(model.phase == .offline)
+        #expect(model.scheduledDepartures.isEmpty)
+        #expect(model.offlineSavedAt == nil)
+    }
+
+    @Test func `StopArrivalsModel clears offlineSavedAt when server error follows offline fallback`() throws {
+        let service = RESTAPIService.standalone(
+            region: Fixtures.pugetSoundRegion,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            uuid: "server-after-fallback-test"
+        )
+        let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+        let arrivals = try service.decodeKeptBody(
+            StopArrivals.self,
+            from: try makeArrivalsBody(departingInMinutes: [10], baseDate: baseDate)
+        ).entry.arrivalsAndDepartures
+
+        let model = StopArrivalsModel(stop: makeStop(), apiService: nil, now: { baseDate })
+        let fallback = SavedArrivalsFallback(
+            arrivals: arrivals,
+            savedAt: baseDate,
+            scheduledDepartures: [],
+            timetableHeadsigns: [:],
+            scheduleDate: nil,
+            underlyingError: URLError(.notConnectedToInternet)
+        )
+        model.apply(.failure(fallback))
+        #expect(model.offlineSavedAt == baseDate)
+        #expect(model.showsOfflineBanner)
+
+        // Subsequent plain server error (after saved cache expired or cleared) must clear offline banner.
+        model.apply(.failure(APIError.serverError(regionName: "Puget Sound")))
+        #expect(model.offlineSavedAt == nil)
+        #expect(model.lastErrorCategory == .server)
+        #expect(!model.showsOfflineBanner)
     }
 }
 

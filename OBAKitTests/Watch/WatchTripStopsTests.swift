@@ -50,7 +50,7 @@ struct WatchTripStopsTests {
         let detailsHasStatus = details.status != nil
         try #require(!detailsHasStatus)
 
-        let stops = try #require(WatchTripStops(details: details, departure: departure))
+        let stops = try #require(WatchTripStops(details: details, departure: departure, serverTime: nil))
 
         let vehicleIndex = stops.stopList.vehicleIndex
         #expect(vehicleIndex == nil)
@@ -60,7 +60,7 @@ struct WatchTripStopsTests {
     // MARK: - The vehicle gate
 
     @Test func `live status on this trip places the vehicle at its closest stop`() throws {
-        let stops = try #require(WatchTripStops(details: try capturedDetails(), departure: try capturedDeparture()))
+        let stops = try #require(WatchTripStops(details: try capturedDetails(), departure: try capturedDeparture(), serverTime: nil))
 
         let vehicleIndex = stops.stopList.vehicleIndex
         #expect(vehicleIndex == 17)
@@ -69,6 +69,40 @@ struct WatchTripStopsTests {
         let isVehicleHere = stops.stopList.rows[17].isVehicleHere
         #expect(isVehicleHere)
         #expect(stops.progress == .live)
+    }
+
+    @Test func `live status on this trip gives the map its fix, progress, shape and server time`() throws {
+        let serverTime = Date(timeIntervalSince1970: 1_797_581_044.177)
+        let stops = try #require(WatchTripStops(details: try capturedDetails(), departure: try capturedDeparture(), serverTime: serverTime))
+
+        let fix = try #require(stops.vehicleFix)
+        #expect(fix.coordinate.latitude == 47.61555099487305)
+        #expect(fix.coordinate.longitude == -122.32080078125)
+        #expect(fix.fixTime == Date(timeIntervalSince1970: 1_797_581_001))
+        let lineProgress = try #require(stops.lineProgress)
+        #expect(abs(lineProgress - 5907.920912734822 / 7352.6495479418745) < 1e-9)
+        #expect(stops.shapeID == "1_20049008")
+        #expect(stops.serverTime == serverTime)
+    }
+
+    @Test func `status for an earlier trip of the block gives the map no fix or progress`() throws {
+        // Its distances are along the earlier trip's shape, not this one's.
+        let details = try capturedDetails()
+        let stops = try #require(WatchTripStops(
+            stopTimes: details.stopTimes,
+            status: try capturedStatus(),
+            tripID: "1_next_trip_of_block",
+            blockTripSequence: 6,
+            userStopID: "1_1120",
+            userStopSequence: 22,
+            shapeID: "1_20049008",
+            serverTime: nil
+        ))
+
+        let hasFix = stops.vehicleFix != nil
+        #expect(!hasFix)
+        let hasLineProgress = stops.lineProgress != nil
+        #expect(!hasLineProgress)
     }
 
     @Test func `status for an earlier trip of the block shows no vehicle yet`() throws {
@@ -89,7 +123,9 @@ struct WatchTripStopsTests {
             tripID: "1_next_trip_of_block",
             blockTripSequence: 6,
             userStopID: "1_1120",
-            userStopSequence: 22
+            userStopSequence: 22,
+            shapeID: nil,
+            serverTime: nil
         ))
         let vehicleIndex = stops.stopList.vehicleIndex
         #expect(vehicleIndex == nil)
@@ -113,7 +149,9 @@ struct WatchTripStopsTests {
             tripID: "1_previous_trip_of_block",
             blockTripSequence: 4,
             userStopID: "1_1120",
-            userStopSequence: 22
+            userStopSequence: 22,
+            shapeID: nil,
+            serverTime: nil
         ))
         let vehicleIndex = stops.stopList.vehicleIndex
         #expect(vehicleIndex == nil)
@@ -137,7 +175,9 @@ struct WatchTripStopsTests {
             tripID: details.tripID,
             blockTripSequence: 5,
             userStopID: "1_1120",
-            userStopSequence: 22
+            userStopSequence: 22,
+            shapeID: nil,
+            serverTime: nil
         ))
         let vehicleIndex = stops.stopList.vehicleIndex
         #expect(vehicleIndex == nil)
@@ -157,7 +197,9 @@ struct WatchTripStopsTests {
             tripID: details.tripID,
             blockTripSequence: 5,
             userStopID: "1_1120",
-            userStopSequence: 22
+            userStopSequence: 22,
+            shapeID: nil,
+            serverTime: nil
         ))
         let vehicleIndex = stops.stopList.vehicleIndex
         #expect(vehicleIndex == nil)
@@ -166,7 +208,7 @@ struct WatchTripStopsTests {
     // MARK: - The list and the status line
 
     @Test func `captured trip folds the passed stops and the stops before the rider's`() throws {
-        let stops = try #require(WatchTripStops(details: try capturedDetails(), departure: try capturedDeparture()))
+        let stops = try #require(WatchTripStops(details: try capturedDetails(), departure: try capturedDeparture(), serverTime: nil))
 
         let items = stops.stopList.items(expanded: [])
         let ids = items.map(\.id)
@@ -193,7 +235,9 @@ struct WatchTripStopsTests {
             tripID: details.tripID,
             blockTripSequence: 5,
             userStopID: riderStop.stopID,
-            userStopSequence: 10
+            userStopSequence: 10,
+            shapeID: nil,
+            serverTime: nil
         ))
 
         #expect(stops.progress == .pastYourStop)
@@ -209,7 +253,9 @@ struct WatchTripStopsTests {
             tripID: "1_801199401",
             blockTripSequence: 5,
             userStopID: "1_1120",
-            userStopSequence: 22
+            userStopSequence: 22,
+            shapeID: nil,
+            serverTime: nil
         )
         let isUnavailable = stops == nil
         #expect(isUnavailable)

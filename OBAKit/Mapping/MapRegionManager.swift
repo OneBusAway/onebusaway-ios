@@ -356,6 +356,18 @@ public class MapRegionManager: NSObject,
 
     // MARK: - Map Layers
 
+    /// The viewport the layer pipeline last saw.
+    ///
+    /// Seeded from the map view so the UIKit path is unchanged, then written by
+    /// whichever host is driving. The panel must write it: the `MKMapView` this
+    /// manager owns is never added to a view hierarchy in panel mode, so its
+    /// `visibleMapRect` is not the viewport the rider is actually looking at.
+    ///
+    /// The one place that moves the unhosted map view behind the panel's back is
+    /// `regionsService(_:updatedRegion:)`, which frames the new region on it.
+    /// That does not clobber this value: `regionDidChangeAnimated` does not fire
+    /// for a map view with no window, so the whole-region rect is never
+    /// republished to the layers. `MapLayerViewportForwardingTests` pins that.
     public var currentVisibleMapRect: MKMapRect {
         cameraCoordinator.currentVisibleMapRect
     }

@@ -69,13 +69,14 @@ extension BookmarkArrivalsLoader {
             group.cancelAll()
         }
 
+        let referenceNow = now()
         var departures = [UUID: [ArrivalDeparture]]()
         var scheduledDepartures = [UUID: [ScheduledDeparture]]()
         for (bookmarkID, request) in requests {
             if let arrivals = arrivalsByStop[request.stopID] {
-                departures[bookmarkID] = request.matching(arrivals)
+                departures[bookmarkID] = request.matching(arrivals, at: referenceNow)
             } else if let fallback = fallbacksByStop[request.stopID] {
-                departures[bookmarkID] = request.matching(fallback.arrivals)
+                departures[bookmarkID] = request.matching(fallback.arrivals, at: referenceNow)
                 scheduledDepartures[bookmarkID] = request.tripKey.map { key in
                     fallback.scheduledDepartures.filter { $0.matches(key, timetableHeadsigns: fallback.timetableHeadsigns[key] ?? []) }
                 } ?? fallback.scheduledDepartures
