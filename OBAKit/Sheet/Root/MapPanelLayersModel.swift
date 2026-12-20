@@ -116,6 +116,28 @@ import OTPKit
         registrar.stopObserving()
     }
 
+    /// Persists the current enabled toggle for `layerID` under `regionID` without losing
+    /// other regions' saved capabilities when the user switches transit systems.
+    static func saveLayerPreset(
+        enabled: Bool,
+        layerID: String,
+        regionID: Int,
+        userDefaults: UserDefaults
+    ) {
+        userDefaults.set(enabled, forKey: MapLayerVisibilityState.scopedPresetKey(layerID: layerID, regionID: regionID))
+    }
+
+    /// Reads the saved preset for `layerID` in `regionID`, returning `nil` if never customized.
+    static func savedLayerPreset(
+        layerID: String,
+        regionID: Int,
+        userDefaults: UserDefaults
+    ) -> Bool? {
+        let key = MapLayerVisibilityState.scopedPresetKey(layerID: layerID, regionID: regionID)
+        guard userDefaults.object(forKey: key) != nil else { return nil }
+        return userDefaults.bool(forKey: key)
+    }
+
     private var mapRegionManager: MapRegionManager { application.mapRegionManager }
 
     func refresh() {
