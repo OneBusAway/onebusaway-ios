@@ -11,6 +11,7 @@ import Combine
 import CoreLocation
 import Foundation
 import Testing
+import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
 
@@ -293,5 +294,65 @@ final class NearbyStopsViewModelTests: OBATestCase {
         await capturedTask.value
 
         #expect(analytics.reportedErrors.isEmpty)
+    }
+
+    // MARK: - Classic screen
+
+    /// Rows per section of the `List` that `controller` hosts, read from the
+    /// `UICollectionView` behind it. Empty until the list is on screen.
+    @MainActor
+    private func listRows(in controller: UIViewController) -> [Int] {
+        func descendants(of view: UIView) -> [UIView] {
+            view.subviews + view.subviews.flatMap(descendants(of:))
+        }
+        guard let collectionView = descendants(of: controller.view).lazy.compactMap({ $0 as? UICollectionView }).first else {
+            return []
+        }
+        collectionView.layoutIfNeeded()
+        return (0..<collectionView.numberOfSections).map { collectionView.numberOfItems(inSection: $0) }
+    }
+
+    @Test @MainActor
+    func `NearbyStopsViewController search field narrows the list and clearing it restores every stop`() async throws {
+        let mockLoader = makeDataLoader()
+        mockLoader.mock(
+            URLString: "https://api.pugetsound.onebusaway.org/api/where/stops-for-location.json",
+            with: Fixtures.loadData(file: "stops_for_location_seattle.json")
+        )
+        Fixtures.stubAllAgencyAlerts(dataLoader: mockLoader)
+        let queue = OperationQueue()
+        defer { queue.cancelAllOperations() }
+        let application = buildApplication(queue: queue, dataLoader: mockLoader)
+
+        // The same stops, loaded on their own, say what each filter should leave.
+        let reference = NearbyStopsViewModel(coordinate: coordinate, application: application)
+        await reference.loadStops()
+        let query = "Montlake"
+        let everyStop = NearbyStopsIndexSection.sections(stops: reference.stops, filter: nil).map(\.stops.count)
+        let matching = NearbyStopsIndexSection.sections(stops: reference.stops, filter: query).map(\.stops.count)
+        try #require(matching.reduce(0, +) > 0 && matching.reduce(0, +) < everyStop.reduce(0, +))
+
+        let controller = NearbyStopsViewController(coordinate: coordinate, application: application)
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        window.rootViewController = UINavigationController(rootViewController: controller)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        await controller.loadTask?.value
+        await poll(until: { self.listRows(in: controller) == everyStop }, "The list never showed every nearby stop")
+
+        let searchController = try #require(controller.navigationItem.searchController)
+        searchController.searchBar.text = query
+        controller.updateSearchResults(for: searchController)
+        await poll(until: { self.listRows(in: controller) == matching }, "The search field didn't narrow the list")
+        #expect(listRows(in: controller) == matching)
+
+        searchController.searchBar.text = ""
+        controller.updateSearchResults(for: searchController)
+        await poll(until: { self.listRows(in: controller) == everyStop }, "Clearing the search field didn't restore the list")
+        #expect(listRows(in: controller) == everyStop)
     }
 }

@@ -19,6 +19,14 @@ struct HomeStopRow: View {
     let stop: Stop
     let onSelect: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// Two lines at most, except at accessibility sizes, where two lines hold
+    /// only a word or two of a stop name.
+    private var lineLimit: Int? {
+        dynamicTypeSize.isAccessibilitySize ? nil : 2
+    }
+
     /// Name, direction, routes, and stop ID — the same label the map pins use.
     ///
     /// Not `stop.name` joined with `stop.subtitle`: `subtitle` comes from `Stop`'s
@@ -40,12 +48,12 @@ struct HomeStopRow: View {
                     Text(stop.name)
                         .font(.stopRowTitle)
                         .foregroundStyle(.primary)
-                        .lineLimit(2)
+                        .lineLimit(lineLimit)
 
                     Text(stop.subtitle(separator: " · "))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(lineLimit)
                 }
 
                 Spacer()
