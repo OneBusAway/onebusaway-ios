@@ -51,6 +51,12 @@ extension OBAListView {
 extension EmptyDataSetView {
     /// A symbol describing `error`, or `nil` when there isn't a relevant one.
     nonisolated static func icon(for error: Error) -> UIImage? {
+        symbolName(for: error).flatMap { UIImage(systemName: $0) }
+    }
+
+    /// The SF Symbol name behind `icon(for:)`, for SwiftUI empty states that
+    /// show the same error.
+    nonisolated static func symbolName(for error: Error) -> String? {
         guard let apiError = error as? APIError else { return nil }
 
         let symbolName: String
@@ -74,7 +80,7 @@ extension EmptyDataSetView {
         case .tlsError:
             symbolName = "lock.shield"
         }
-        return UIImage(systemName: symbolName)
+        return symbolName
     }
 
     func apply(_ viewModel: OBAListView.StandardEmptyDataViewModel) {
