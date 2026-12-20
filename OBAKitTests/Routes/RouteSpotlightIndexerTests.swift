@@ -10,6 +10,7 @@
 import CoreLocation
 import CoreSpotlight
 import Foundation
+import GRDB
 import Testing
 @testable import OBAKit
 @testable import OBAKitCore
@@ -73,7 +74,7 @@ final class RouteSpotlightIndexerTests: OBATestCase {
 
     /// Every indexer in a test shares the suite's `userDefaults`, so a new one
     /// sees what an earlier one remembered, as the next launch would.
-    private func makeIndexer(_ index: FakeRouteIndex, store: UserDataStore, cache: StopCacheRepository? = nil, region: Region, now: Date, batchSize: Int = 1_000) -> RouteSpotlightIndexer {
+    private func makeIndexer(_ index: any RouteEntityIndexing, store: UserDataStore, cache: StopCacheRepository? = nil, region: Region, now: Date, batchSize: Int = 1_000) -> RouteSpotlightIndexer {
         RouteSpotlightIndexer(index: index, userDataStore: store, routeCache: cache, userDefaults: userDefaults, currentRegion: { region }, isIndexingAvailable: { true }, now: { now }, batchSize: batchSize)
     }
 
@@ -492,6 +493,70 @@ final class RouteSpotlightIndexerTests: OBATestCase {
         #expect(await index.log == [.indexFailed([entityID("1_8", in: puget)], priority: 1)])
     }
 
+    // MARK: - Failed cache reads
+
+    /// Breaks every later read of the cache's routes, as a failing database would.
+    private func breakRouteReads(of cache: StopCacheRepository) throws {
+        try cache.database.dbQueue.write { db in
+            try db.drop(table: "cachedRoute")
+        }
+    }
+
+    /// The first page is indexed, then the read of the second fails. Read as the
+    /// end of the cache, that would leave a cleared index holding one page and
+    /// record the replace as finished.
+    @Test func `A cache read that fails partway through a replace fails the run and isn't recorded`() async throws {
+        let ids = ["1_c1", "1_c2", "1_c3", "1_c4", "1_c5"]
+        let cache = try makeCache(try ids.map { try route($0, $0) }, region: puget)
+        let store = makeStore()
+        let index = FakeRouteIndex()
+        let breaking = BreakingRouteIndex(index, breaking: cache)
+        let indexer = makeIndexer(breaking, store: store, cache: cache, region: puget, now: start, batchSize: 2)
+
+        indexer.replaceAll()
+        let result = await indexer.currentRun?.result
+        withExtendedLifetime(indexer) {}
+
+        guard case .failure = result else {
+            Issue.record("The run finished although a cache read failed.")
+            return
+        }
+        #expect(await index.log == [
+            .deleteAll,
+            .index([entityID("1_c1", in: puget), entityID("1_c2", in: puget)], priority: 1)
+        ])
+
+        // The replace wasn't recorded, so the next launch clears again.
+        let log = await launch(in: puget, store: store, at: start.addingTimeInterval(3_600))
+
+        #expect(log == [.deleteAll])
+    }
+
+    /// Spotlight is asking for the index to be rebuilt, so it has to hear that it wasn't.
+    @Test func `Re-indexing every route throws when a cache read fails partway through`() async throws {
+        let ids = ["1_c1", "1_c2", "1_c3", "1_c4", "1_c5"]
+        let cache = try makeCache(try ids.map { try route($0, $0) }, region: puget)
+        let index = FakeRouteIndex()
+        let breaking = BreakingRouteIndex(index, breaking: cache)
+        let indexer = makeIndexer(breaking, store: makeStore(), cache: cache, region: puget, now: start, batchSize: 2)
+
+        await #expect(throws: (any Error).self) { try await indexer.reindex(.all) }
+        #expect(await index.log == [
+            .deleteAll,
+            .index([entityID("1_c1", in: puget), entityID("1_c2", in: puget)], priority: 1)
+        ])
+    }
+
+    @Test func `Re-indexing some routes throws when the cache read fails`() async throws {
+        let index = FakeRouteIndex()
+        let cache = try makeCache([try route("1_8", "8")], region: puget)
+        let indexer = makeIndexer(index, store: makeStore(), cache: cache, region: puget, now: start)
+        try breakRouteReads(of: cache)
+
+        await #expect(throws: (any Error).self) { try await indexer.reindex(.routes([entityID("1_8", in: puget)])) }
+        #expect(await index.log == [])
+    }
+
     /// Installs `indexer` as the one Spotlight's requests reach, for `body` only.
     private func withCurrentIndexer(_ indexer: RouteSpotlightIndexer?, _ body: () async throws -> Void) async rethrows {
         let previous = RouteSpotlightIndexer.current
@@ -614,5 +679,30 @@ final class RouteSpotlightIndexerTests: OBATestCase {
 
         let bare = RouteEntity(regionID: 1, routeID: "1_44", name: nil, shortName: nil, summary: nil, agencyName: nil)
         #expect(bare.attributeSet.keywords?.isEmpty ?? true)
+    }
+}
+
+/// Passes every call to `index`, and once the first batch is indexed breaks
+/// `cache`'s route reads, so the read for the next page throws: a read that
+/// fails partway through a replace.
+private nonisolated struct BreakingRouteIndex: RouteEntityIndexing {
+    let wrapped: FakeRouteIndex
+    let cache: StopCacheRepository
+
+    init(_ index: FakeRouteIndex, breaking cache: StopCacheRepository) {
+        self.wrapped = index
+        self.cache = cache
+    }
+
+    func deleteAll() async throws {
+        try await wrapped.deleteAll()
+    }
+
+    func index(_ entities: [RouteEntity], priority: Int) async throws {
+        try await wrapped.index(entities, priority: priority)
+        guard await wrapped.indexed.count == 1 else { return }
+        try cache.database.dbQueue.write { db in
+            try db.drop(table: "cachedRoute")
+        }
     }
 }
