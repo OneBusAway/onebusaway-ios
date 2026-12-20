@@ -394,7 +394,7 @@ struct HomeSheetView: View {
                     }
                 }
             }
-            .homeRowInsets()
+            .homeRowStyle()
         } header: {
             HomeSectionHeader(title: Strings.nearbyStops) {
                 showAll(.nearbyAll)
@@ -412,7 +412,7 @@ struct HomeSheetView: View {
                     coordinator.push(.stopDetails(stopID: stop.id))
                 }
             }
-            .homeRowInsets()
+            .homeRowStyle()
         } header: {
             HomeSectionHeader(title: Strings.recentStops) {
                 showAll(.recentStopsAll)
@@ -426,7 +426,7 @@ struct HomeSheetView: View {
         Section {
             HomeExploreRow(items: viewModel.exploreItems, onSelect: open(_:))
                 .padding(.vertical, 4)
-                .homeRowInsets()
+                .homeRowStyle()
         } header: {
             HomeSectionTitle(title: Strings.explore)
                 .homeHeaderInsets()
@@ -458,7 +458,7 @@ struct HomeSheetView: View {
                     offersDonations: offersDonations ?? application.donationsManager.donationsEnabled
                 ) { open(item) }
             }
-            .homeRowInsets()
+            .homeRowStyle()
         } header: {
             HomeSectionTitle(title: Strings.settingsAndMore)
                 .homeHeaderInsets()
@@ -499,7 +499,7 @@ struct HomeSheetView: View {
                     }
                 }
             }
-            .homeRowInsets()
+            .homeRowStyle()
         } header: {
             HomeSectionTitle(title: HomeAlarmsSectionModel.title)
                 .homeHeaderInsets()
@@ -533,7 +533,7 @@ struct HomeSheetView: View {
                     }
                 }
             }
-            .homeRowInsets()
+            .homeRowStyle()
         } header: {
             HomeSectionTitle(title: Strings.serviceAlerts)
                 .homeHeaderInsets()

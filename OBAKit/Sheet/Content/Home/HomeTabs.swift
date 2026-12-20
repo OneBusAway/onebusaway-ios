@@ -621,18 +621,23 @@ extension View {
     /// A row: on the cards' edges where the cards don't show, on the sheet's
     /// glass, where their usual inset would leave the text indented past the
     /// search field. Where they show, the text keeps its inset inside them.
-    func homeRowInsets() -> some View {
-        modifier(HomeRowInsets())
+    ///
+    /// On glass the cards are cleared, not left to match the sheet: the list's own
+    /// fill is white on the full-height sheet but grey on a shorter one.
+    func homeRowStyle() -> some View {
+        modifier(HomeRowStyle())
     }
 }
 
-private struct HomeRowInsets: ViewModifier {
+private struct HomeRowStyle: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            // `nil` is the list's own inset.
-            content.listRowInsets(.horizontal, colorScheme.showsSheetGlass ? 0 : nil)
+            // `nil` is the list's own inset, and its own background.
+            content
+                .listRowInsets(.horizontal, colorScheme.showsSheetGlass ? 0 : nil)
+                .listRowBackground(colorScheme.showsSheetGlass ? Color.clear : nil)
         } else {
             content
         }
