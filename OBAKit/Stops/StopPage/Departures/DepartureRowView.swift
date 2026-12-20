@@ -361,8 +361,7 @@ extension View {
     /// `.accessibilityAction` touches only the accessibility layer, so it avoids
     /// the nested-Button gesture conflict called out on `alarmCircleButton`.
     ///
-    /// `.updatesFrequently` so a focused row re-speaks its changing countdown,
-    /// matching the legacy `StopArrivalView`'s `[.button, .updatesFrequently]`.
+    /// `.updatesFrequently` so a focused row re-speaks its changing countdown.
     /// VoiceOver re-reads only the focused element, so this isn't chatty.
     func tapRowAccessibility(label: String, action: @escaping () -> Void) -> some View {
         accessibilityElement(children: .ignore)
