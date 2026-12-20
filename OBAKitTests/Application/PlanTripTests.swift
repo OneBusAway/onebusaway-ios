@@ -157,6 +157,25 @@ final class PlanTripTests: OBATestCase {
         await opening.value
     }
 
+    /// The rider asked for something else, so the older planner must not open
+    /// once its stop loads. Cancel it only after the newer request passes its
+    /// checks and a refused one leaves it running.
+    @Test(.timeLimit(.minutes(1)))
+    func `A newer request refused for another region stops an older one still looking its stop up`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(hangs: { $0.url?.path.contains("/api/where/stop/1_1121") ?? false })
+        let application = makeApplication(dataLoader)
+        application.queueOrPlanTrip(Self.unknownStop, isUIReady: true)
+        let older = try #require(application.tripPlannerOpening)
+        await poll(until: { dataLoader.recordedRequestURLs.contains { $0.path.contains("/api/where/stop/1_1121") } }, "The older stop lookup never started")
+
+        application.queueOrPlanTrip(.place(regionID: 999, name: "Elsewhere", coordinate: .init(latitude: 40.0, longitude: -74.0)), isUIReady: true)
+
+        let cancelled = older.isCancelled
+        try #require(cancelled, "The older lookup is still running, so its planner can still open")
+        await older.value
+    }
+
     // MARK: - Regions that can't plan trips
 
     @Test func `In a region without a trip planner, the rider is told so and nothing opens`() async throws {

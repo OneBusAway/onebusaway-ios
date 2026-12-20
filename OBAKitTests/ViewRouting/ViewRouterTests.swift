@@ -440,6 +440,61 @@ final class ViewRouterTests: OBATestCase {
         #expect(shownRouteIDs == ["1_44"])
     }
 
+    /// The route's sheet is a panel on the Map tab, so a modal over the tabs,
+    /// such as Settings, covers it and the rider sees nothing happen. Open Route
+    /// closes the modal first, as stop and trip links do. Skip that and the
+    /// route opens under Settings.
+    @Test func `showRouteOnMap on the classic tabs closes a modal over the tabs first`() async throws {
+        let dataLoader = MockDataLoader(testName: "ViewRouterTests")
+        stubStopsForRoute(dataLoader)
+        // The map loads these once it is in a window.
+        dataLoader.mock(
+            url: URL(string: "https://api.pugetsound.onebusaway.org/api/where/stops-for-location.json")!,
+            with: Fixtures.loadData(file: "stops_for_location_seattle.json")
+        )
+        Fixtures.stubOnDemandViewportProbe(dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "pugetsound-weather.json")) { request in
+            request.url?.path.contains("/weather.json") ?? false
+        }
+        let application = buildApplication(queue: OperationQueue(), dataLoader: dataLoader)
+        await poll(until: { application.regionsService.currentRegion != nil }, "The region never loaded")
+        // `topViewController` reads the key window through the delegate.
+        let delegate = ViewRouterURLDelegate()
+        delegate.uiApplication = UIApplication.shared
+        application.delegate = delegate
+
+        let classicRoot = ClassicApplicationRootController(application: application)
+        let window = UIWindow(windowScene: try testWindowScene())
+        let previousKeyWindow = UIApplication.shared.keyWindowFromScene
+        window.rootViewController = classicRoot
+        window.makeKeyAndVisible()
+        defer {
+            // The router looks for a classic root in every window of the scene,
+            // hidden or not, so a later test would find this one.
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+        classicRoot.view.layoutIfNeeded()
+        classicRoot.selectedIndex = ClassicApplicationRootController.Page.more.rawValue
+
+        let settings = UINavigationController(rootViewController: UIViewController())
+        classicRoot.present(settings, animated: false)
+        await poll(until: { settings.viewIfLoaded?.window != nil }, "Settings never appeared")
+        let top = try #require(application.topViewController)
+        #expect(top.navigationController === settings)
+
+        await application.viewRouter.showRouteOnMap(try Fixtures.createRoute(id: "1_44"), from: top)
+
+        await poll(until: { classicRoot.presentedViewController == nil }, "Settings was left over the route")
+        await poll(until: { application.mapRegionManager.searchResponse != nil }, "The route never opened")
+        let selectedPage = classicRoot.selectedIndex
+        let shownRouteIDs = application.mapRegionManager.searchResponse?.results.compactMap { ($0 as? Route)?.id }
+        #expect(selectedPage == ClassicApplicationRootController.Page.map.rawValue)
+        #expect(shownRouteIDs == ["1_44"])
+        withExtendedLifetime(delegate) {}
+    }
+
     /// Verifies `navigate(to: .stopDetails)` uses the supplied navigation controller context
     /// in classic mode to push the stop controller.
     @Test func `navigate to stopDetails pushes onto supplied navigation controller in classic mode`() throws {

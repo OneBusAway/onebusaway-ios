@@ -36,9 +36,13 @@ extension Application {
     /// against another region's API: a route from another region is dropped,
     /// and the rider told why, here or when the held route is drained.
     ///
+    /// An older route still loading stops either way, so it can't open after
+    /// this one is refused.
+    ///
     /// - Parameter isUIReady: Whether the root UI can show a route now. Nil
     ///   asks the window; tests, which have none, pass it.
     func queueOrOpenRoute(_ destination: RouteDestination, isUIReady: Bool? = nil) {
+        routeOpening?.cancel()
         if let current = currentRegion?.regionIdentifier, current != destination.regionID {
             Logger.warn("Route \(destination.routeID) belongs to region \(destination.regionID) but region \(current) is selected; dropping it.")
             showRouteInOtherRegion()
@@ -91,9 +95,9 @@ extension Application {
     }
 
     /// Finds the route, then shows only it on the map, as picking it in an
-    /// agency's route list does. A newer open replaces one still loading.
+    /// agency's route list does. Any older route still loading was stopped by
+    /// `queueOrOpenRoute(_:isUIReady:)`.
     func openRoute(_ destination: RouteDestination) {
-        routeOpening?.cancel()
         routeOpening = Task { [weak self] in
             guard let self, let route = await self.resolveRoute(destination) else { return }
             // The rider may have switched regions, or opened another route, meanwhile.

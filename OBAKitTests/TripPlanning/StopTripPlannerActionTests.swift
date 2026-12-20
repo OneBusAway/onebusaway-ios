@@ -167,6 +167,57 @@ final class StopTripPlannerActionTests: OBATestCase {
         #expect(plannerOpen)
     }
 
+    /// The classic planner is a panel on the Map tab, so a modal over the tabs,
+    /// such as Settings, covers it and the rider sees nothing happen. Plan Trip
+    /// closes the modal first, as stop and trip links do. Skip that and the
+    /// planner opens under Settings.
+    @Test func `navigate to the trip planner on the classic map closes a modal over the tabs first`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubStopsForLocation(dataLoader: dataLoader)
+        Fixtures.stubOnDemandViewportProbe(dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "pugetsound-weather.json")) { request in
+            request.url?.path.contains("/weather.json") ?? false
+        }
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        _ = try #require(await waitForRegion(application))
+        // `topViewController` reads the key window through the delegate.
+        let delegate = TestAppDelegate()
+        delegate.uiApplication = UIApplication.shared
+        application.delegate = delegate
+
+        let root = ClassicApplicationRootController(application: application)
+        let window = UIWindow(windowScene: try testWindowScene())
+        let previousKeyWindow = UIApplication.shared.keyWindowFromScene
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer {
+            // The router looks for a classic root in every window of the scene,
+            // hidden or not, so a later test would find this one.
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+        root.view.layoutIfNeeded()
+        root.navigate(to: .more)
+
+        let settings = UINavigationController(rootViewController: UIViewController())
+        root.present(settings, animated: false)
+        await poll(until: { settings.viewIfLoaded?.window != nil }, "Settings never appeared")
+        let top = try #require(application.topViewController)
+        #expect(top.navigationController === settings)
+
+        let map = root.mapController
+        let destination = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.609421, longitude: -122.34219)))
+        let handled = application.viewRouter.navigate(to: .tripPlanner(TripPlannerRequest(destination: destination)), from: top, popToRootFirst: true)
+
+        #expect(handled)
+        await poll(until: { root.presentedViewController == nil }, "Settings was left over the planner")
+        await poll(until: { map.tripPlannerHostingController != nil }, "The planner never opened")
+        let selectedPage = root.selectedIndex
+        #expect(selectedPage == ClassicApplicationRootController.Page.map.rawValue)
+        withExtendedLifetime(delegate) {}
+    }
+
     /// `present` now takes the request these build, so they must not change.
     @Test func `Directions to and from a stop build the same requests as before`() throws {
         let stop = try #require(Fixtures.loadSomeStops().first)
