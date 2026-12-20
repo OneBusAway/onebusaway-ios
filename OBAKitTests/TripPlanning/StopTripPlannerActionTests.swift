@@ -367,7 +367,10 @@ final class StopTripPlannerActionTests: OBATestCase {
 
         let selectedPage = root.selectedIndex
         let plannerOpen = map.tripPlannerHostingController != nil
-        let shownRouteIDs = application.mapRegionManager.searchResponse?.results.compactMap { ($0 as? Route)?.id }
+        // The map swaps the route for its stops once they load.
+        let shownRouteIDs = application.mapRegionManager.searchResponse?.results.compactMap {
+            ($0 as? Route)?.id ?? ($0 as? StopsForRoute)?.route?.id
+        }
         #expect(selectedPage == ClassicApplicationRootController.Page.map.rawValue)
         #expect(plannerOpen == (order == .routeThenPlanner), "Only the newest request opens")
         #expect(shownRouteIDs == (order == .plannerThenRoute ? ["1_44"] : nil), "Only the newest request opens")
