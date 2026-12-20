@@ -232,7 +232,7 @@ final class RouteSpotlightIndexer {
             try await Self.submit(bookmarked, priority: 2, to: index)
             guard let routeCache, !cachedIDs.isEmpty else { return }
             try Task.checkCancellation()
-            let routes = routeCache.routes(routeIDs: cachedIDs, regionId: snapshot.regionID)
+            let routes = try routeCache.readRoutes(routeIDs: cachedIDs, regionId: snapshot.regionID)
             try await Self.submit(routes.map { RouteEntityMapping.entity(for: $0, regionID: snapshot.regionID) }, priority: 1, to: index)
         }
     }
@@ -357,7 +357,8 @@ final class RouteSpotlightIndexer {
     }
 
     /// Pages through the region's cached routes, skipping any already indexed
-    /// at priority 2, and checks for cancellation before each read.
+    /// at priority 2, and checks for cancellation before each read. A read that
+    /// fails throws, so the run fails rather than ending early.
     nonisolated private static func indexCachedRoutes(
         of snapshot: Snapshot,
         from routeCache: StopCacheRepository,
@@ -368,7 +369,7 @@ final class RouteSpotlightIndexer {
         var cursor: RouteID?
         repeat {
             try Task.checkCancellation()
-            let page = routeCache.routes(regionId: snapshot.regionID, after: cursor, limit: batchSize)
+            let page = try routeCache.readRoutes(regionId: snapshot.regionID, after: cursor, limit: batchSize)
             let entities = page.routes
                 .filter { !bookmarkedIDs.contains($0.id) }
                 .map { RouteEntityMapping.entity(for: $0, regionID: snapshot.regionID) }

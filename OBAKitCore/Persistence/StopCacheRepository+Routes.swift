@@ -30,18 +30,26 @@ extension StopCacheRepository {
     /// as `stops(regionId:after:limit:)` does.
     public func routes(regionId: Int, after cursor: RouteID?, limit: Int) -> RoutePage {
         do {
-            let rows = try database.dbQueue.read { db in
-                try visibleRoutes(regionId: regionId, after: cursor, limit: limit, in: db)
-            }
-            let routes = rows.compactMap { $0.toRoute() }
-            if routes.count < rows.count {
-                Logger.warn("Failed to decode \(rows.count - routes.count) of \(rows.count) cached routes in region \(regionId)")
-            }
-            return RoutePage(routes: routes, cursor: rows.count == limit ? rows.last?.id : nil)
+            return try readRoutes(regionId: regionId, after: cursor, limit: limit)
         } catch {
             Logger.error("Failed to fetch a page of cached routes in region \(regionId): \(error)")
             return RoutePage(routes: [], cursor: nil)
         }
+    }
+
+    /// `routes(regionId:after:limit:)`, but a failed database read throws
+    /// instead of returning an empty page with no cursor, which reads as the end
+    /// of the cache. For a caller that pages through the whole region and must
+    /// not mistake a failed read for the end, as the Spotlight indexer must.
+    public func readRoutes(regionId: Int, after cursor: RouteID?, limit: Int) throws -> RoutePage {
+        let rows = try database.dbQueue.read { db in
+            try visibleRoutes(regionId: regionId, after: cursor, limit: limit, in: db)
+        }
+        let routes = rows.compactMap { $0.toRoute() }
+        if routes.count < rows.count {
+            Logger.warn("Failed to decode \(rows.count - routes.count) of \(rows.count) cached routes in region \(regionId)")
+        }
+        return RoutePage(routes: routes, cursor: rows.count == limit ? rows.last?.id : nil)
     }
 
     /// The cached route `id` in `regionId`, or nil if the cache has no readable copy.
@@ -60,24 +68,31 @@ extension StopCacheRepository {
     /// The cached routes among `routeIDs` in `regionId`, in the order asked,
     /// each once. An id with no readable copy is left out.
     public func routes(routeIDs: [RouteID], regionId: Int) -> [Route] {
-        guard !routeIDs.isEmpty else { return [] }
         do {
-            let rows = try database.dbQueue.read { db in
-                try visibleRoutes(routeIDs: routeIDs, regionId: regionId, in: db)
-            }
-            let routes = rows.compactMap { $0.toRoute() }
-            if routes.count < rows.count {
-                Logger.warn("Failed to decode \(rows.count - routes.count) of \(rows.count) cached routes in region \(regionId)")
-            }
-            let byID = Dictionary(routes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            var seen = Set<RouteID>()
-            return routeIDs.compactMap { id in
-                guard seen.insert(id).inserted else { return nil }
-                return byID[id]
-            }
+            return try readRoutes(routeIDs: routeIDs, regionId: regionId)
         } catch {
             Logger.error("Failed to fetch \(routeIDs.count) cached routes in region \(regionId): \(error)")
             return []
+        }
+    }
+
+    /// `routes(routeIDs:regionId:)`, but a failed database read throws instead
+    /// of reading as no routes. For a caller that must tell a failed read from
+    /// a cache that doesn't hold the routes, as the Spotlight indexer must.
+    public func readRoutes(routeIDs: [RouteID], regionId: Int) throws -> [Route] {
+        guard !routeIDs.isEmpty else { return [] }
+        let rows = try database.dbQueue.read { db in
+            try visibleRoutes(routeIDs: routeIDs, regionId: regionId, in: db)
+        }
+        let routes = rows.compactMap { $0.toRoute() }
+        if routes.count < rows.count {
+            Logger.warn("Failed to decode \(rows.count - routes.count) of \(rows.count) cached routes in region \(regionId)")
+        }
+        let byID = Dictionary(routes.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var seen = Set<RouteID>()
+        return routeIDs.compactMap { id in
+            guard seen.insert(id).inserted else { return nil }
+            return byID[id]
         }
     }
 
