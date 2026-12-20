@@ -17,6 +17,7 @@ struct RouteDirectionView: View {
     let model: RouteDirectionModel
     @Environment(WatchAppHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isVisible = false
 
@@ -84,6 +85,7 @@ struct RouteDirectionView: View {
                 .foregroundStyle(model.stale ? .orange : .secondary)
             }
         }
+        .obaWristDownAdapted()
         .toolbar {
             if model.opposite != nil {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -107,14 +109,21 @@ struct RouteDirectionView: View {
             // A wrist raise makes every view in the stack active again, including
             // this one when a pushed screen is covering it. Only the one on
             // screen should poll.
-            if phase == .active {
-                if isVisible { model.startPolling() }
+            if WatchAmbientStyle.shouldRunLiveUpdates(isVisible: isVisible, isActiveScene: phase == .active, isLuminanceReduced: isLuminanceReduced) {
+                model.startPolling()
+            } else {
+                model.stopPolling()
+            }
+        }
+        .onChange(of: isLuminanceReduced) { _, reduced in
+            if WatchAmbientStyle.shouldRunLiveUpdates(isVisible: isVisible, isActiveScene: scenePhase == .active, isLuminanceReduced: reduced) {
+                model.startPolling()
             } else {
                 model.stopPolling()
             }
         }
         .onChange(of: host.currentRegion) { _, _ in
-            if isVisible && scenePhase == .active {
+            if WatchAmbientStyle.shouldRunLiveUpdates(isVisible: isVisible, isActiveScene: scenePhase == .active, isLuminanceReduced: isLuminanceReduced) {
                 model.stopPolling()
                 model.startPolling()
             }
@@ -142,8 +151,10 @@ struct RouteDirectionView: View {
     }
 
     private func badgeView(metrics: WatchRowLayoutMetrics) -> some View {
-        RouteDirectionBadge(
-            route: model.direction.route,
+        WatchAmbientRouteBadge(
+            routeShortName: model.direction.route.shortName,
+            routeColor: Color(uiColor: model.direction.route.color ?? ThemeColors.shared.brand),
+            routeTextColor: model.direction.route.textColor.map { Color(uiColor: $0) },
             size: metrics.routeBadgeSize,
             maxScale: metrics.badgeMaxScale
         )
