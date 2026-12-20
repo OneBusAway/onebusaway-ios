@@ -156,24 +156,50 @@ struct HomeBookmarkCard: View {
         }
     }
 
+    /// Returns live occupancy to show on a home bookmark card when real-time data is present.
+    static func visibleOccupancy(
+        for arrivalDeparture: ArrivalDeparture?,
+        status: DepartureStatus,
+        isSavedOffline: Bool
+    ) -> ArrivalDeparture.OccupancyStatus? {
+        guard !isSavedOffline,
+              status.showsOccupancy,
+              let occupancy = arrivalDeparture?.occupancyStatus,
+              occupancy != .unknown,
+              occupancy != .noDataAvailable else {
+            return nil
+        }
+        return occupancy
+    }
+
     @ViewBuilder
     private var footer: some View {
         if let primary {
             let status = DepartureStatus(arrivalDeparture: primary)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                CountdownView(
-                    minutes: max(0, primary.arrivalDepartureMinutes),
-                    isRealTime: status.isRealTime && row.savedArrivalsDate == nil,
-                    color: Color(uiColor: status.color),
-                    // Saved arrivals aren't live, so they get no adherence glyph.
-                    status: row.savedArrivalsDate == nil ? status : nil
-                )
-                if let laterMinutes {
-                    Text(laterMinutes)
-                        .font(.footnote)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            let occupancy = Self.visibleOccupancy(
+                for: primary,
+                status: status,
+                isSavedOffline: row.savedArrivalsDate != nil
+            )
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    CountdownView(
+                        minutes: max(0, primary.arrivalDepartureMinutes),
+                        isRealTime: status.isRealTime && row.savedArrivalsDate == nil,
+                        color: Color(uiColor: status.color),
+                        // Saved arrivals aren't live, so they get no adherence glyph.
+                        status: row.savedArrivalsDate == nil ? status : nil
+                    )
+                    if let laterMinutes {
+                        Text(laterMinutes)
+                            .font(.footnote)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                if let occupancy {
+                    OccupancyBadge(occupancy: occupancy)
                 }
             }
         } else if let scheduledPrimary {
