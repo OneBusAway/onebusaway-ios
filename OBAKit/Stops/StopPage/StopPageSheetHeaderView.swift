@@ -145,10 +145,16 @@ struct StopPageSheetHeaderView: View {
                             .fixedSize(horizontal: false, vertical: true)
 
                         if !isCollapsed {
-                            Text(subtitle)
+                            StopWheelchairBoardingMark.subtitle(subtitle, boarding: stop.wheelchairBoarding)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
+                            if let wheelchairLine = StopWheelchairBoardingMark.line(for: stop.wheelchairBoarding) {
+                                wheelchairLine
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -333,14 +339,11 @@ struct StopPageSheetHeaderView: View {
     /// to `.accessibilityElement(children: .combine)`'s default combination because
     /// `.accessibilityLabel` below replaces that default outright.
     private var headerAccessibilityLabel: String {
-        var parts = [stop.name]
-        if !isCollapsed {
-            parts.append(subtitle)
-            if !chips.isEmpty {
-                parts.append(routeListAccessibilityLabel)
-            }
-        }
-        return parts.joined(separator: ", ")
+        StopSheetHeaderText.accessibilityLabel(
+            for: stop,
+            isCollapsed: isCollapsed,
+            routeList: chips.isEmpty ? nil : routeListAccessibilityLabel
+        )
     }
 }
 
@@ -358,6 +361,22 @@ nonisolated enum StopSheetHeaderText {
             : Formatters.formattedStopCode(stop: stop)
         guard let direction = Formatters.adjectiveFormOfCardinalDirection(stop.direction) else { return code }
         return "\(code) · \(direction)"
+    }
+
+    /// The header's spoken label: the name, then, unless collapsed, the subtitle,
+    /// whether a wheelchair can board (in the order they are drawn), and the routes.
+    static func accessibilityLabel(for stop: Stop, isCollapsed: Bool, routeList: String?) -> String {
+        var parts = [stop.name]
+        if !isCollapsed {
+            parts.append(subtitle(for: stop))
+            if let wheelchairBoarding = Formatters.wheelchairBoardingText(stop.wheelchairBoarding) {
+                parts.append(wheelchairBoarding)
+            }
+            if let routeList {
+                parts.append(routeList)
+            }
+        }
+        return parts.joined(separator: ", ")
     }
 }
 

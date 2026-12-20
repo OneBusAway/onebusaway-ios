@@ -40,6 +40,9 @@ struct BookmarkEntry: TimelineEntry {
     /// Total number of bookmark pages available for the widget family.
     let totalPages: Int
 
+    /// Smart Stack relevance score/duration derived from proximity to the soonest departure.
+    let relevance: TimelineEntryRelevance?
+
     init(
         date: Date,
         bookmarks: [Bookmark],
@@ -48,7 +51,8 @@ struct BookmarkEntry: TimelineEntry {
         scheduledDepartures: [UUID: [ScheduledDeparture]] = [:],
         savedAt: Date? = nil,
         currentPage: Int = 0,
-        totalPages: Int? = nil
+        totalPages: Int? = nil,
+        relevance: TimelineEntryRelevance? = nil
     ) {
         self.date = date
         self.bookmarks = bookmarks
@@ -58,6 +62,7 @@ struct BookmarkEntry: TimelineEntry {
         self.savedAt = savedAt
         self.currentPage = currentPage
         self.totalPages = totalPages ?? (bookmarks.isEmpty ? 0 : 1)
+        self.relevance = relevance
     }
 
     /// How many bookmarks a widget of `family` can show. The one source of

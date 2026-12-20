@@ -80,16 +80,21 @@ final class MapAnnotationAdapter {
 
     // MARK: - Stop & Bookmark Sync
 
+    /// UIKit publish: stores stops and diffs the manager's own `mapView`.
     func setStops(_ newStops: [Stop]) {
         stops = newStops
         displayUniqueStopAnnotations()
     }
 
+    /// SwiftUI publish: stores stops and notifies delegates, skipping the
+    /// offscreen `mapView` diff SwiftUI hosts don't need.
     func publishStopsToDelegates(_ newStops: [Stop]) {
         stops = newStops
         onStopsUpdated(newStops)
     }
 
+    /// Stop IDs the rider is actively looking at — from either a `Stop` or `Bookmark`
+    /// annotation selection. Used to preserve callouts when annotations reload.
     private var selectedStopIDs: Set<StopID> {
         guard let mapView else { return [] }
         return Set(mapView.selectedAnnotations.compactMap { annotation -> StopID? in
@@ -103,6 +108,10 @@ final class MapAnnotationAdapter {
         })
     }
 
+    /// Removes every unselected `Stop` annotation for the layer toggle. A stop
+    /// that is selected stays, whether its selection came from a `Stop` or a
+    /// `Bookmark` pin; route-search pins are not exempt unless selected.
+    /// `Bookmark` annotations are never removed here.
     func removeStopAnnotationsPreservingSelection() {
         guard let mapView else { return }
         let selected = selectedStopIDs
@@ -113,6 +122,7 @@ final class MapAnnotationAdapter {
 
     func displayUniqueStopAnnotations() {
         guard let mapView else { return }
+        // When multiple bookmarks exist for the same stop, the last one in the bookmarks array takes precedence
         let bookmarksHash = bookmarks.dedupedByStopID()
 
         let existingAnnotations = mapView.annotations
@@ -137,15 +147,26 @@ final class MapAnnotationAdapter {
             .filter { changes.bookmarkIDsToRemove.contains($0.id) }
         let annotationsToRemove: [MKAnnotation] = stopsToRemove + bookmarksToRemove
 
+        // Deselect before removing: selected annotations that leave are still
+        // removed, so drop their selection first instead of handing MapKit an
+        // annotation that disappears while selected.
         for annotation in annotationsToRemove {
             guard mapView.selectedAnnotations.contains(where: { $0 === annotation }) else { continue }
             mapView.deselectAnnotation(annotation, animated: false)
         }
         mapView.removeAnnotations(annotationsToRemove)
 
+        // Add bookmarks before stops: a bookmark shadows the Stop annotation
+        // for the same stop ID, so it goes on first and the stop batch skips
+        // that ID.
         mapView.addAnnotations(bookmarksHash.values.filter { changes.bookmarkIDsToAdd.contains($0.id) })
         mapView.addAnnotations(stops.filter { changes.stopIDsToAdd.contains($0.id) })
 
+        // A bookmark↔stop identity change still needs the surviving view rebound.
+        // Only the identity-diff stop IDs — not viewport removals (those annotations
+        // are already gone, so scanning for them is wasted main-thread work on every
+        // pan). No selected bookmark is among them: one that left was deselected above,
+        // and each stop has one bookmark, so none that stayed shares its stop (#1266).
         let affectedStopIDs = Set(bookmarksToRemove.map(\.stopID))
         refreshAnnotationViews(for: Array(affectedStopIDs))
         onStopsUpdated(stops)
@@ -170,10 +191,16 @@ final class MapAnnotationAdapter {
                 continue
             }
 
+            // Rebinding a selected annotation dismisses its callout; skip it.
             guard !mapView.selectedAnnotations.contains(where: { $0 === annotation }) else {
                 continue
             }
 
+            // Re-apply presentation after identity rebinding. MapKit recycles
+            // views on unnecessary re-adds and shows its default icon until
+            // presentation is applied again; `prepareForReuse` only resets the
+            // clustering identifier, alert flag, title, and accessibility
+            // state and hides the label stack.
             view.annotation = annotation
             view.delegate = stopAnnotationDelegate()
             view.applyPresentation()

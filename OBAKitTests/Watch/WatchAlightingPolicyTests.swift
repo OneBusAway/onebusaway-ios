@@ -9,7 +9,9 @@
 
 import CoreLocation
 import Foundation
+import Synchronization
 import Testing
+import UserNotifications
 @testable import OBAKitCore
 
 @MainActor
@@ -135,7 +137,7 @@ final class WatchAlightingPolicyTests: OBATestCase {
         #expect(policy.evaluate(location: location(northMeters: 50)) == nil)
     }
 
-    @Test func `Denied location authorization is reflected cleanly by LocationService`() {
+    @Test func `Denied location authorization surfaces locationDenied on WatchAlightingMonitor`() async {
         let deniedManager = AuthorizableLocationManagerMock(
             updateLocation: TestData.mockSeattleLocation,
             updateHeading: TestData.mockHeading
@@ -146,6 +148,228 @@ final class WatchAlightingPolicyTests: OBATestCase {
             locationManager: deniedManager,
             startsUpdatesOnAuthorization: false
         )
-        #expect(service.authorizationStatus == .denied)
+        let notificationClient = FakeWatchAlightingNotificationClient()
+        let monitor = WatchAlightingMonitor(locationService: service, notificationClient: notificationClient)
+
+        await monitor.startMonitoring(stop: makeStop())
+
+        #expect(monitor.permissionIssue == .locationDenied)
+        #expect(monitor.activeTarget == nil)
+        #expect(monitor.stage == .idle)
+        #expect(!deniedManager.allowsBackgroundLocationUpdates)
+    }
+
+    @Test func `Monitor enables background location updates, fires approaching and arrived alerts, and cleans up`() async {
+        let manager = AuthorizableLocationManagerMock(
+            updateLocation: TestData.mockSeattleLocation,
+            updateHeading: TestData.mockHeading
+        )
+        manager._authorizationStatus = .authorizedWhenInUse
+        let service = LocationService(
+            userDefaults: userDefaults,
+            locationManager: manager,
+            startsUpdatesOnAuthorization: false
+        )
+        let notificationClient = FakeWatchAlightingNotificationClient()
+        let monitor = WatchAlightingMonitor(locationService: service, notificationClient: notificationClient)
+        let stop = makeStop()
+
+        await monitor.startMonitoring(stop: stop)
+        #expect(monitor.isMonitoring(stopID: stop.id))
+        #expect(manager.allowsBackgroundLocationUpdates)
+
+        // Far fix keeps monitoring active.
+        deliver(location(northMeters: 1000, offsetSeconds: 10), to: service)
+        await poll(until: {
+            if case .monitoring(let distance) = monitor.stage { return distance < 1500 }
+            return false
+        })
+        #expect(monitor.lastHapticTrigger == nil)
+
+        // Two approaching fixes trigger approaching haptic and notification.
+        deliver(location(northMeters: 400, offsetSeconds: 20), to: service)
+        await poll(until: {
+            if case .monitoring(let distance) = monitor.stage { return distance < 450 }
+            return false
+        })
+        deliver(location(northMeters: 380, offsetSeconds: 30), to: service)
+        await poll(until: { monitor.lastHapticTrigger?.cue == .alightingApproaching })
+        await poll(until: { notificationClient.addedIdentifiers.contains("alighting.approaching.\(stop.id)") })
+        #expect(manager.allowsBackgroundLocationUpdates)
+
+        // Two arrival fixes trigger arrived haptic, notification, and turn off background updates.
+        deliver(location(northMeters: 100, offsetSeconds: 40), to: service)
+        await poll(until: {
+            if case .approaching(let distance) = monitor.stage { return distance < 150 }
+            return false
+        })
+        deliver(location(northMeters: 80, offsetSeconds: 50), to: service)
+        await poll(until: { monitor.lastArrivedStopName != nil })
+
+        #expect(monitor.lastHapticTrigger?.cue == .alightingArrived)
+        #expect(notificationClient.addedIdentifiers.contains("alighting.arrived.\(stop.id)"))
+        #expect(monitor.activeTarget == nil)
+        #expect(monitor.stage == .idle)
+        #expect(!manager.allowsBackgroundLocationUpdates)
+    }
+
+    @Test func `stopMonitoring disables background updates and removes pending notifications`() async {
+        let manager = AuthorizableLocationManagerMock(
+            updateLocation: TestData.mockSeattleLocation,
+            updateHeading: TestData.mockHeading
+        )
+        manager._authorizationStatus = .authorizedWhenInUse
+        let service = LocationService(
+            userDefaults: userDefaults,
+            locationManager: manager,
+            startsUpdatesOnAuthorization: false
+        )
+        let notificationClient = FakeWatchAlightingNotificationClient()
+        let monitor = WatchAlightingMonitor(locationService: service, notificationClient: notificationClient)
+
+        await monitor.startMonitoring(stop: makeStop())
+        deliver(location(northMeters: 400, offsetSeconds: 10), to: service)
+        await poll(until: {
+            if case .monitoring(let distance) = monitor.stage { return distance < 450 }
+            return false
+        })
+        deliver(location(northMeters: 380, offsetSeconds: 20), to: service)
+        await poll(until: { notificationClient.addedIdentifiers.count == 1 })
+
+        monitor.stopMonitoring()
+        #expect(!manager.allowsBackgroundLocationUpdates)
+        #expect(monitor.activeTarget == nil)
+        #expect(monitor.stage == .idle)
+        #expect(notificationClient.removedIdentifiers == ["alighting.approaching.1_100"])
+    }
+
+    @Test func `Unexpected stream termination resets activeTarget, stage, and background updates`() async {
+        let manager = AuthorizableLocationManagerMock(
+            updateLocation: TestData.mockSeattleLocation,
+            updateHeading: TestData.mockHeading
+        )
+        manager._authorizationStatus = .authorizedWhenInUse
+        let service = LocationService(
+            userDefaults: userDefaults,
+            locationManager: manager,
+            startsUpdatesOnAuthorization: false
+        )
+        let monitor = WatchAlightingMonitor(
+            locationService: service,
+            notificationClient: FakeWatchAlightingNotificationClient()
+        )
+
+        await monitor.startMonitoring(stop: makeStop())
+        #expect(monitor.isMonitoring(stopID: "1_100"))
+        #expect(manager.allowsBackgroundLocationUpdates)
+
+        // Simulate permission revocation ending the location stream.
+        manager._authorizationStatus = .denied
+        await poll(until: { monitor.activeTarget == nil })
+
+        #expect(monitor.stage == .idle)
+        #expect(!manager.allowsBackgroundLocationUpdates)
+        #expect(monitor.permissionIssue == .locationDenied)
+    }
+
+    @Test func `Deferred authorization waits via delegate and overlapping startMonitoring supersedes older call`() async {
+        let manager = DeferredAuthorizationLocationManagerMock()
+        let service = LocationService(
+            userDefaults: userDefaults,
+            locationManager: manager,
+            startsUpdatesOnAuthorization: false
+        )
+        let monitor = WatchAlightingMonitor(
+            locationService: service,
+            notificationClient: FakeWatchAlightingNotificationClient()
+        )
+
+        let stopA = Stop(id: "1_100", name: "First Stop", direction: "S", location: CLLocation(latitude: targetLat, longitude: targetLon))
+        let stopB = Stop(id: "1_200", name: "Second Stop", direction: "N", location: CLLocation(latitude: targetLat + 0.02, longitude: targetLon))
+
+        let firstStart = Task { await monitor.startMonitoring(stop: stopA) }
+        await poll(until: { manager.promptCount == 1 })
+
+        // Second startMonitoring arrives while first is suspended waiting for permission.
+        let secondStart = Task { await monitor.startMonitoring(stop: stopB) }
+        await poll(until: { manager.promptCount == 2 })
+
+        // Grant permission: only stopB should become active, and stopA must not overwrite it.
+        manager._authorizationStatus = .authorizedWhenInUse
+        await firstStart.value
+        await secondStart.value
+
+        #expect(monitor.activeTarget?.stopID == "1_200")
+        #expect(!monitor.isMonitoring(stopID: "1_100"))
+        #expect(manager.allowsBackgroundLocationUpdates)
+
+        // Only one active stream subscriber exists (firstStart never leaked a second task).
+        #expect(service.locationStreamSubscriberCount == 1)
+    }
+
+    @Test func `WatchAlightingNotificationDelegate handles foreground presentation`() {
+        let delegate = WatchAlightingNotificationDelegate()
+        #expect(delegate.responds(to: #selector(UNUserNotificationCenterDelegate.userNotificationCenter(_:willPresent:withCompletionHandler:))))
+    }
+
+    // MARK: - Helpers
+
+    private func makeStop() -> Stop {
+        Stop(
+            id: "1_100",
+            name: "3rd Ave & Pike St",
+            direction: "S",
+            location: CLLocation(latitude: targetLat, longitude: targetLon)
+        )
+    }
+
+    private func location(northMeters: CLLocationDistance, offsetSeconds: TimeInterval) -> CLLocation {
+        let latOffset = northMeters / 111_111.0
+        return CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: targetLat + latOffset, longitude: targetLon),
+            altitude: 0,
+            horizontalAccuracy: 5,
+            verticalAccuracy: 10,
+            timestamp: Date().addingTimeInterval(offsetSeconds)
+        )
+    }
+
+    private func deliver(_ loc: CLLocation, to service: LocationService) {
+        service.locationManager(CLLocationManager(), didUpdateLocations: [loc])
+    }
+}
+
+private final class FakeWatchAlightingNotificationClient: WatchAlightingNotificationClient {
+    private let state = Mutex<(added: [String], removed: [String])>(([], []))
+    private let authStatus: UNAuthorizationStatus
+
+    init(authStatus: UNAuthorizationStatus = .authorized) {
+        self.authStatus = authStatus
+    }
+
+    var addedIdentifiers: [String] { state.withLock { $0.added } }
+    var removedIdentifiers: [String] { state.withLock { $0.removed } }
+
+    func authorizationStatus() async -> UNAuthorizationStatus { authStatus }
+    func requestAuthorization() async -> Bool { authStatus == .authorized }
+
+    func add(_ request: UNNotificationRequest) async throws {
+        state.withLock { $0.added.append(request.identifier) }
+    }
+
+    func removePendingNotificationRequests(withIdentifiers identifiers: [String]) {
+        state.withLock { $0.removed.append(contentsOf: identifiers) }
+    }
+}
+
+private final class DeferredAuthorizationLocationManagerMock: AuthorizableLocationManagerMock {
+    var promptCount = 0
+
+    init() {
+        super.init(updateLocation: TestData.mockSeattleLocation, updateHeading: TestData.mockHeading)
+    }
+
+    override func requestWhenInUseAuthorization() {
+        promptCount += 1
     }
 }

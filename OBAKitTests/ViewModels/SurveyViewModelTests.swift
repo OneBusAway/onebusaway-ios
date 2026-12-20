@@ -223,7 +223,7 @@ final class SurveyViewModelTests: OBATestCase {
     }
 
     /// Options declared out of alphabetical order keep their declared order, which is
-    /// how `SurveyCell` encodes the same question on the launcher card.
+    /// how the stop page's `SurveyCard` encodes the same question.
     @Test @MainActor
     func `Toggle checkbox follows declared order, not alphabetical`() throws {
         let q = Self.makeQuestion(id: 9, type: .checkbox, options: ["c", "a", "b"])

@@ -11,13 +11,6 @@ import Observation
 import SwiftUI
 import OBAKitCore
 
-/// Equatable trigger passed to SwiftUI's `.sensoryFeedback` modifier so consecutive
-/// cues of the same kind still fire cleanly.
-public struct WatchHapticTrigger: Equatable, Sendable {
-    public let generation: UInt64
-    public let cue: WatchHapticCue
-}
-
 /// Bridges `WatchHapticPolicy` onto SwiftUI views using `.sensoryFeedback`.
 @MainActor
 @Observable

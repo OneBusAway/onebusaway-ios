@@ -16,7 +16,20 @@ import Testing
 /// Row mapping for the route-stops sheet, asserted without a view host.
 @MainActor
 @Suite(.serialized)
-final class RouteStopsSheetViewTests {
+final class RouteStopsSheetViewTests: OBATestCase {
+
+    private let queue = OperationQueue()
+
+    isolated deinit {
+        queue.cancelAllOperations()
+    }
+
+    /// Puget Sound, whose server has schedule-for-route.
+    private func makeApplication() -> Application {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.onUnmatchedRequest = MockDataLoader.throwOnUnmatchedRequest
+        return buildApplication(queue: queue, dataLoader: dataLoader)
+    }
 
     private func loadStopsForRoute() throws -> StopsForRoute {
         try Fixtures.loadRESTAPIPayload(type: StopsForRoute.self, fileName: "stops_for_route_1_44.json")
@@ -59,5 +72,21 @@ final class RouteStopsSheetViewTests {
         )
 
         #expect(RouteStopsRow.rows(from: stopsForRoute).isEmpty)
+    }
+
+    // MARK: - Schedule
+
+    @Test func `Schedule opens the route's own schedule`() throws {
+        let routeID = RouteStopsSheetView.scheduleRouteID(for: try loadStopsForRoute(), application: makeApplication())
+        #expect(routeID == "1_44")
+    }
+
+    /// OBA 2.0.x has no schedule-for-route, and a route sheet has no stop to fall
+    /// back to. San Diego's fixture server reports 2.0.
+    @Test func `Schedule is left out on a server without route schedules`() throws {
+        let application = makeApplication()
+        application.regionsService.currentRegion = try #require(application.regionsService.find(id: 11))
+
+        #expect(RouteStopsSheetView.scheduleRouteID(for: try loadStopsForRoute(), application: application) == nil)
     }
 }

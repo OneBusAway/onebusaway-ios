@@ -391,6 +391,12 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     /// Whether continuous location updates are actively running on the underlying manager.
     private(set) var isUpdatingLocation: Bool = false
 
+    /// Controls whether Core Location continues delivering updates when the app is in the background.
+    public var allowsBackgroundLocationUpdates: Bool {
+        get { locationManager.allowsBackgroundLocationUpdates }
+        set { locationManager.allowsBackgroundLocationUpdates = newValue }
+    }
+
     /// Whether continuous location updates were initiated by an active stream subscriber.
     private var streamStartedLocationUpdates: Bool = false
 

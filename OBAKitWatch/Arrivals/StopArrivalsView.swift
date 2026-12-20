@@ -144,8 +144,10 @@ struct StopArrivalsView: View {
                     }
                     Section {
                         ForEach(arrivals) { arrival in
-                            ArrivalRow(arrival: arrival, formatters: host.formatters)
-                                .watchCrownRow(id: arrival.id, scrollState: scrollState, allowsTapSelection: true)
+                            NavigationLink(value: arrival) {
+                                ArrivalRow(arrival: arrival, formatters: host.formatters)
+                            }
+                            .watchCrownRow(id: arrival.id, scrollState: scrollState)
                         }
                     } footer: {
                         updatedAtText(updatedAt)

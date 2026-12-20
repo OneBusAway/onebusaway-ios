@@ -78,6 +78,23 @@ class Fixtures {
         return apiResponse.list
     }
 
+    /// Loads a REST fixture after `rewrite` has changed its `data.entry`: a real
+    /// response that differs from the captured one in a field or two.
+    class func loadRESTAPIPayload<T>(
+        type: T.Type,
+        fileName: String,
+        rewritingEntry rewrite: (inout [String: Any]) -> Void
+    ) throws -> T where T: Decodable & Sendable {
+        var json = try JSONSerialization.jsonObject(with: loadData(file: fileName)) as? [String: Any] ?? [:]
+        var data = json["data"] as? [String: Any] ?? [:]
+        var entry = data["entry"] as? [String: Any] ?? [:]
+        rewrite(&entry)
+        data["entry"] = entry
+        json["data"] = data
+        let rewritten = try JSONSerialization.data(withJSONObject: json)
+        return try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<T>.self, from: rewritten).list
+    }
+
     /// Builds an `ArrivalDeparture` from timestamps, defaulting the ~15 keys of
     /// decoder boilerplate that no test cares about. Pass the predicted times as
     /// `nil` to model a schedule-only trip.

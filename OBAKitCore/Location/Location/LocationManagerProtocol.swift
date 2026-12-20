@@ -62,6 +62,10 @@ public protocol LocationManager {
     /// The accuracy the next fix should aim for. `CLLocationManager` implements it.
     var desiredAccuracy: CLLocationAccuracy { get set }
 
+    /// Whether Core Location continues delivering updates while the app is
+    /// suspended in the background (requires the `location` background mode).
+    var allowsBackgroundLocationUpdates: Bool { get set }
+
     // MARK: - Heading
     var isHeadingAvailable: Bool { get }
     func startUpdatingHeading()
