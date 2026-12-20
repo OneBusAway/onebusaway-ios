@@ -11,7 +11,7 @@ import Testing
 import CoreLocation
 import MapKit
 import UIKit
-import OBAKitCore
+@testable import OBAKitCore
 @testable import OBAKit
 
 @MainActor
@@ -78,6 +78,19 @@ final class TripFocusMapLayerTests {
     }
 
     // MARK: - The shape
+
+    @Test func `Only the remaining line follows live trip delay`() throws {
+        let status = try vehicle().updating(isRealTime: true, scheduleDeviation: 120)
+        let trip = focus(content(shape: shape(), progress: 0.5, vehicle: status))
+        #expect(try lineRenderer(isSpent: false).strokeColor == UIColor.systemYellow)
+        #expect(try lineRenderer(isSpent: true).strokeColor == UIColor.systemGray3)
+
+        trip.apply(content(shape: shape(), progress: 0.5, vehicle: status.updating(scheduleDeviation: 0)))
+        #expect(try lineRenderer(isSpent: false).strokeColor == UIColor.systemGreen)
+
+        trip.apply(content(shape: shape(), progress: 0.5, vehicle: status.updating(isRealTime: false)))
+        #expect(try lineRenderer(isSpent: false).strokeColor == UIColor.systemBlue)
+    }
 
     /// Each half draws as a casing under a core, and the half ahead adds its
     /// chevrons on top, so a split trip is five overlays, not two.

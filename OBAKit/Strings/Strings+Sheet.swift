@@ -48,6 +48,12 @@ public extension Strings {
 
     // MARK: - Shared Section Titles
 
+    internal static let followedTrip = OBALoc(
+        "map_layers.trip_focus",
+        value: "Followed trip",
+        comment: "Title for the followed trip map layer and its delay badge."
+    )
+
     // nonisolated: OBAKit defaults to @MainActor isolation. These constants are accessed from nonisolated
     // contexts (e.g., `NearbyStopsListViewController.Section`, which is `nonisolated`), so they must be
     // explicitly marked to remain reachable.

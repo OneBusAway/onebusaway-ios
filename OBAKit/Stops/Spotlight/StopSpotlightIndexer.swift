@@ -159,10 +159,9 @@ final class StopSpotlightIndexer {
     /// when `indexOrReplace()` finds no recent replace, which is how the stops a
     /// region sync dropped leave.
     ///
-    /// The 30-day cache purge (`CoreApplication.purgeStaleStopCache()`) runs at
-    /// launch and on region change too, so this can index a stop the purge
-    /// removes a moment later. That stop opens normally and is gone after the
-    /// next replace, at most `replaceInterval` later.
+    /// Periodic cache pruning runs out-of-band via `BackgroundMaintenanceHandler`,
+    /// so Spotlight may keep a recently expired stop until the next full replace
+    /// (at most `replaceInterval` later), where that stop still opens normally.
     @discardableResult
     func replaceAll() -> Task<Void, any Error>? {
         guard let snapshot = makeSnapshot() else { return nil }

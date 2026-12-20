@@ -108,6 +108,17 @@ class TripViewModel: ObservableObject {
     /// e.g. `viewModel.shouldSkipProgrammaticRefresh = { UIAccessibility.isVoiceOverRunning }`
     var shouldSkipProgrammaticRefresh: (() -> Bool)?
 
+    func mapDelay(status: TripStatus?, refreshed: TripStatus?) -> TripDelay? {
+        // A vehicle may still be serving the previous trip in its block.
+        let tripID = tripConvertible.tripID
+        var latest = status?.id == tripID ? status : nil
+        if let refreshed, refreshed.id == tripID,
+           (refreshed.lastUpdate ?? .distantPast) >= (latest?.lastUpdate ?? .distantPast) {
+            latest = refreshed
+        }
+        return TripDelay(status: latest, thresholds: application.tripDelayThresholds)
+    }
+
     // MARK: - Private
 
     private let application: Application
