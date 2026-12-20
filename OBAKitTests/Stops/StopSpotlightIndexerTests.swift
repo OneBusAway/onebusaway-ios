@@ -568,6 +568,12 @@ final class StopSpotlightIndexerTests: OBATestCase {
 
     // MARK: - Failed cache reads
 
+    private func hasStopTable(in cache: StopCacheRepository) async throws -> Bool {
+        try await cache.database.dbQueue.read { db in
+            try db.tableExists("cachedStop")
+        }
+    }
+
     /// The first page is indexed, then the read of the second fails. Read as the
     /// end of the cache, that would leave a cleared index holding one page and
     /// record the replace as finished.
@@ -587,6 +593,9 @@ final class StopSpotlightIndexerTests: OBATestCase {
             Issue.record("The run finished although a cache read failed.")
             return
         }
+        // The failure came from the read of the second page, not from the break itself.
+        let hasTable = try await hasStopTable(in: cache)
+        #expect(!hasTable)
         #expect(await index.log == [
             .deleteAll,
             .index([entityID("1_c1", in: puget), entityID("1_c2", in: puget)], priority: 1)
@@ -607,6 +616,9 @@ final class StopSpotlightIndexerTests: OBATestCase {
         let indexer = makeIndexer(breaking, store: makeStore(region: puget), cache: cache, region: puget, now: start, batchSize: 2)
 
         await #expect(throws: (any Error).self) { try await indexer.reindex(.all) }
+        // The break took effect, so the error came from the read of the second page.
+        let hasTable = try await hasStopTable(in: cache)
+        #expect(!hasTable)
         #expect(await index.log == [
             .deleteAll,
             .index([entityID("1_c1", in: puget), entityID("1_c2", in: puget)], priority: 1)
