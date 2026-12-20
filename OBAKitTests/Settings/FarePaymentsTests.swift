@@ -300,4 +300,53 @@ final class FarePaymentsTests: OBATestCase {
         #expect(!localizedFramework.isEmpty, "\(key) resolved to an empty string in the framework catalog")
         #expect(localizedFramework != key, "\(key) fell back to the key name in the framework catalog")
     }
+
+    // MARK: - Typed Action Resolution Without UIApplication
+
+    private final class StubURLHandler: FarePaymentsURLHandling {
+        var canOpen = false
+        var openedURLs: [URL] = []
+
+        func canOpenURL(_ url: URL) -> Bool { canOpen }
+
+        func open(_ url: URL, options: [UIApplication.OpenExternalURLOptionsKey: Any], completionHandler completion: ((Bool) -> Void)?) {
+            openedURLs.append(url)
+            completion?(true)
+        }
+    }
+
+    @Test func `resolveInitialAction and resolveLaunchAction choose warning, app, App Store, or none`() throws {
+        let handler = StubURLHandler()
+        let farePayments = FarePayments(
+            userDefaults: userDefaults,
+            urlHandler: handler,
+            analytics: nil,
+            currentRegion: { Fixtures.pugetSoundRegion },
+            delegate: delegate
+        )
+
+        #expect(
+            farePayments.resolveInitialAction(for: Fixtures.pugetSoundRegion)
+                == .presentWarning(
+                    regionID: Fixtures.pugetSoundRegion.regionIdentifier,
+                    title: Fixtures.pugetSoundRegion.paymentWarningTitle,
+                    message: Fixtures.pugetSoundRegion.paymentWarningBody
+                )
+        )
+
+        handler.canOpen = true
+        #expect(
+            farePayments.resolveLaunchAction(for: Fixtures.pugetSoundRegion)
+                == .openApp(Fixtures.pugetSoundRegion.paymentAppDeepLinkURL!)
+        )
+
+        handler.canOpen = false
+        #expect(
+            farePayments.resolveLaunchAction(for: Fixtures.pugetSoundRegion)
+                == .presentAppStore(appIdentifier: Fixtures.pugetSoundRegion.paymentiOSAppStoreIdentifier!)
+        )
+
+        let noPaymentRegion = try #require(application.regionsService.find(id: 2))
+        #expect(farePayments.resolveInitialAction(for: noPaymentRegion) == .none)
+    }
 }
