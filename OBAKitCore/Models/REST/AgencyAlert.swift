@@ -160,6 +160,14 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
         self.agency = agency
     }
 
+    /// Serializes the underlying GTFS-RT `FeedEntity` to protobuf bytes for local caching.
+    func serializedFeedEntityData() throws -> Data {
+        var entity = TransitRealtime_FeedEntity()
+        entity.id = id
+        entity.alert = alert
+        return try entity.serializedData()
+    }
+
     // MARK: - Equality and Hashing
 
     public override func isEqual(_ object: Any?) -> Bool {

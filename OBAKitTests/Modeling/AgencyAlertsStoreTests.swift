@@ -773,4 +773,104 @@ final class AgencyAlertsStoreTests: OBATestCase {
 
         #expect(store.agencyAlerts.map(\.id) == ["region-c-alert"])
     }
+
+    // MARK: - Persistence & TTL Hydration
+
+    @Test @MainActor
+    func `Persisted alerts and read state hydrate immediately on relaunch within TTL`() async throws {
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+        try stubAlertFeeds()
+        regionsService.currentRegion = Fixtures.pugetSoundRegion
+
+        let baseTime = Date(timeIntervalSince1970: 1_800_000_000)
+        let firstStore = AgencyAlertsStore(
+            userDefaults: userDefaults,
+            regionsService: regionsService,
+            cacheTTL: 3600,
+            now: { baseTime }
+        )
+        firstStore.apiService = buildRESTService(dataLoader: dataLoader)
+        firstStore.obacoService = buildObacoService(dataLoader: dataLoader)
+
+        try await firstStore.update()
+        #expect(Set(firstStore.agencyAlerts.map(\.id)) == ["regional-alert", "obaco-alert"])
+
+        let regional = try #require(firstStore.agencyAlerts.first { $0.id == "regional-alert" })
+        firstStore.markAlertRead(regional)
+        #expect(!firstStore.isAlertUnread(regional))
+
+        // Simulate cold relaunch 10 minutes later before any network request runs.
+        let relaunchedStore = AgencyAlertsStore(
+            userDefaults: userDefaults,
+            regionsService: regionsService,
+            cacheTTL: 3600,
+            now: { baseTime.addingTimeInterval(600) }
+        )
+        #expect(Set(relaunchedStore.agencyAlerts.map(\.id)) == ["regional-alert", "obaco-alert"])
+        let restoredRegional = try #require(relaunchedStore.agencyAlerts.first { $0.id == "regional-alert" })
+        #expect(restoredRegional.agency?.agency.name != nil)
+        #expect(!relaunchedStore.isAlertUnread(restoredRegional))
+    }
+
+    @Test @MainActor
+    func `Expired alert cache is purged on relaunch`() async throws {
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+        try stubAlertFeeds()
+
+        let baseTime = Date(timeIntervalSince1970: 1_800_000_000)
+        let firstStore = AgencyAlertsStore(
+            userDefaults: userDefaults,
+            regionsService: regionsService,
+            cacheTTL: 3600,
+            now: { baseTime }
+        )
+        firstStore.apiService = buildRESTService(dataLoader: dataLoader)
+        firstStore.obacoService = buildObacoService(dataLoader: dataLoader)
+        try await firstStore.update()
+        #expect(!firstStore.agencyAlerts.isEmpty)
+
+        // Relaunch past TTL -> cache should be ignored and cleared.
+        let expiredStore = AgencyAlertsStore(
+            userDefaults: userDefaults,
+            regionsService: regionsService,
+            cacheTTL: 3600,
+            now: { baseTime.addingTimeInterval(3601) }
+        )
+        #expect(expiredStore.agencyAlerts.isEmpty)
+        #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) == nil)
+    }
+
+    @Test @MainActor
+    func `Empty update clears persisted cache and pruneCachedRegions drops retired regions`() async throws {
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+        try stubAlertFeeds()
+
+        try await store.update()
+        #expect(!store.agencyAlerts.isEmpty)
+        #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) != nil)
+
+        // Pruning to an unrelated region removes Puget Sound's cached alerts.
+        store.pruneCachedRegions(retaining: [Fixtures.tampaRegion.regionIdentifier])
+        #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) == nil)
+
+        // Refill, then verify an empty response removes the cached entry.
+        try await store.update()
+        #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) != nil)
+
+        dataLoader.removeMappedResponses()
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.hasSuffix("/alerts.pb") ?? false }
+
+        try await store.update()
+        #expect(store.agencyAlerts.isEmpty)
+        #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) == nil)
+    }
+
+    @Test @MainActor
+    func `Corrupted cached alerts payload in UserDefaults degrades gracefully`() {
+        userDefaults.set(Data("not-valid-json".utf8), forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts)
+        let resilientStore = AgencyAlertsStore(userDefaults: userDefaults, regionsService: regionsService)
+        #expect(resilientStore.agencyAlerts.isEmpty)
+    }
 }
