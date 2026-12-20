@@ -189,3 +189,18 @@
 
 /* Empty state when viewing service alerts on Apple Watch */
 "alerts.detail.empty" = "Không có cảnh báo dịch vụ nào đang hoạt động.";
+
+/* Trip screen: the button that opens the trip's map, and that screen's title */
+"trip.map" = "Bản đồ";
+
+/* VoiceOver label of the trip's vehicle on the trip map */
+"trip.map.vehicle" = "Phương tiện";
+
+/* Trip map: the vehicle's position hasn't been updated for a while. %@ is a short time, e.g. 3:42 PM */
+"trip.map.last_reported_fmt" = "Vị trí xe được báo lần cuối lúc %@";
+
+/* Section header for the stops recently opened on Apple Watch, shown on the search screen before a query is entered */
+"search.recent_stops" = "Điểm dừng gần đây";
+
+/* Button that clears the stops recently opened on Apple Watch */
+"search.clear_recent_stops" = "Xóa điểm dừng gần đây";

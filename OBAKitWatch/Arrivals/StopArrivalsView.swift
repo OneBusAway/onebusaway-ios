@@ -30,7 +30,7 @@ struct StopArrivalsView: View {
         let syncedAlerts = host.alerts(for: model.stop, arrivals: loadedArrivals)
         let arrivalAlerts = loadedArrivals
             .flatMap(\.serviceAlerts)
-            .compactMap(WatchServiceAlert.init(serviceAlert:))
+            .compactMap { WatchServiceAlert(serviceAlert: $0, now: now) }
             .filter { $0.isActive(at: now) }
 
         var seenIDs = Set<String>()

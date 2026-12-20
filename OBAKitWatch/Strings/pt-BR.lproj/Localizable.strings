@@ -189,3 +189,18 @@
 
 /* Empty state when viewing service alerts on Apple Watch */
 "alerts.detail.empty" = "Nenhum alerta de serviço ativo.";
+
+/* Trip screen: the button that opens the trip's map, and that screen's title */
+"trip.map" = "Mapa";
+
+/* VoiceOver label of the trip's vehicle on the trip map */
+"trip.map.vehicle" = "Veículo";
+
+/* Trip map: the vehicle's position hasn't been updated for a while. %@ is a short time, e.g. 3:42 PM */
+"trip.map.last_reported_fmt" = "Última posição do veículo às %@";
+
+/* Section header for the stops recently opened on Apple Watch, shown on the search screen before a query is entered */
+"search.recent_stops" = "Paradas Recentes";
+
+/* Button that clears the stops recently opened on Apple Watch */
+"search.clear_recent_stops" = "Limpar Paradas Recentes";

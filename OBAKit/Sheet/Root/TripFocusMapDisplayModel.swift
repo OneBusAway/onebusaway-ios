@@ -25,6 +25,7 @@ final class TripFocusMapDisplayModel: ObservableObject {
     /// `body`, which re-runs on every sheet-height change while a sheet is dragged.
     /// Same reason as `MapSearchDisplayModel.RouteDisplay`.
     struct Display {
+        let aheadColor: Color
         let routeColor: Color
         /// Under the line ahead; see `RouteArrowStyle.casingColor(for:)`.
         let casingColor: Color
@@ -243,10 +244,12 @@ final class TripFocusMapDisplayModel: ObservableObject {
         reportedPositions = content.reportedPositions(isEstimating: estimate != nil)
 
         let split = content.shapeSplit(estimatedProgress: estimatedSplitProgress)
+        let aheadColor = content.aheadColor
         let display = Display(
+            aheadColor: Color(uiColor: aheadColor),
             routeColor: Color(uiColor: content.routeColor),
-            casingColor: Color(uiColor: RouteArrowStyle.casingColor(for: content.routeColor)),
-            arrowColor: Color(uiColor: RouteArrowStyle.chevronColor(on: content.routeColor)),
+            casingColor: Color(uiColor: RouteArrowStyle.casingColor(for: aheadColor)),
+            arrowColor: Color(uiColor: RouteArrowStyle.chevronColor(on: aheadColor)),
             spent: Self.shapeLine(split.spent),
             ahead: Self.shapeLine(split.ahead),
             arrows: PolylineDirectionArrows.placements(along: split.ahead),

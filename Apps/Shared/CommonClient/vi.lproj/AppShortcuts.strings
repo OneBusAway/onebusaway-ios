@@ -1,7 +1,8 @@
 /*
  * App Shortcuts phrases (Siri). Keys are the English phrases from OBAAppShortcuts in
- * OBAAppShortcuts.swift, with ${applicationName}, ${bookmark} and ${stop} tokens. Every
- * value must keep ${applicationName}, or Siri drops the phrase. Hand-maintained.
+ * OBAAppShortcuts.swift, with ${applicationName}, ${bookmark}, ${stop} and ${destination}
+ * tokens. Every value must keep ${applicationName}, or Siri drops the phrase.
+ * Hand-maintained.
  */
 
 "Track ${bookmark} with ${applicationName}" = "Theo dõi ${bookmark} bằng ${applicationName}";
@@ -21,3 +22,9 @@
 "When is the next bus at ${stop} in ${applicationName}" = "Khi nào có xe buýt tiếp theo tại ${stop} trong ${applicationName}";
 
 "Next departures at ${stop} in ${applicationName}" = "Các chuyến khởi hành tiếp theo tại ${stop} trong ${applicationName}";
+
+"Plan a trip to ${destination} with ${applicationName}" = "Lên kế hoạch chuyến đi đến ${destination} bằng ${applicationName}";
+
+"Get directions to ${destination} with ${applicationName}" = "Chỉ đường đến ${destination} bằng ${applicationName}";
+
+"Plan a trip with ${applicationName}" = "Lên kế hoạch chuyến đi bằng ${applicationName}";

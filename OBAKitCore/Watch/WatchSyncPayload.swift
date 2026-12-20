@@ -126,12 +126,35 @@ public enum WatchServiceAlertSeverity: String, Codable, Sendable, Equatable, Has
     }
 }
 
+/// One active time window (`[startDate, endDate)`) for a `WatchServiceAlert`.
+public struct WatchServiceAlertPeriod: Codable, Sendable, Equatable, Hashable {
+    public let startDate: Date?
+    public let endDate: Date?
+
+    public init(startDate: Date? = nil, endDate: Date? = nil) {
+        self.startDate = startDate
+        self.endDate = endDate
+    }
+
+    /// Half-open `[startDate, endDate)` check matching GTFS-RT semantics.
+    public func contains(_ date: Date) -> Bool {
+        if let startDate, date < startDate {
+            return false
+        }
+        if let endDate, date >= endDate {
+            return false
+        }
+        return true
+    }
+}
+
 /// Compact, size-bounded service alert summary synced to Apple Watch and presented
 /// on bookmark rows, stop arrivals, and `WatchAlertDetailView`.
 public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Hashable {
     public nonisolated static let maxTitleLength = 140
     public nonisolated static let maxBodyLength = 500
     public nonisolated static let maxAffectedIDs = 16
+    public nonisolated static let maxActivePeriods = 32
     public nonisolated static let maxAlertsPerPayload = 12
     public nonisolated static let maxAlertPayloadBytes = 16_384
 
@@ -144,7 +167,13 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
     public let affectedStopIDs: [StopID]
     public let startDate: Date?
     public let endDate: Date?
+    public let activePeriods: [WatchServiceAlertPeriod]
     public let isRegionWide: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, body, severity, agencyID, affectedRouteIDs, affectedStopIDs
+        case startDate, endDate, activePeriods, isRegionWide
+    }
 
     public init(
         id: String,
@@ -156,6 +185,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         affectedStopIDs: [StopID] = [],
         startDate: Date? = nil,
         endDate: Date? = nil,
+        activePeriods: [WatchServiceAlertPeriod] = [],
         isRegionWide: Bool = false
     ) {
         self.id = id
@@ -166,9 +196,26 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         self.agencyID = agencyID.flatMap { $0.isEmpty ? nil : $0 }
         self.affectedRouteIDs = Array(affectedRouteIDs.prefix(Self.maxAffectedIDs))
         self.affectedStopIDs = Array(affectedStopIDs.prefix(Self.maxAffectedIDs))
-        self.startDate = startDate
-        self.endDate = endDate
+        let boundedPeriods = Array(activePeriods.prefix(Self.maxActivePeriods))
+        self.activePeriods = boundedPeriods
+        self.startDate = startDate ?? boundedPeriods.first?.startDate
+        self.endDate = endDate ?? boundedPeriods.first?.endDate
         self.isRegionWide = isRegionWide
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        body = try container.decodeIfPresent(String.self, forKey: .body)
+        severity = try container.decode(WatchServiceAlertSeverity.self, forKey: .severity)
+        agencyID = try container.decodeIfPresent(String.self, forKey: .agencyID)
+        affectedRouteIDs = try container.decode([RouteID].self, forKey: .affectedRouteIDs)
+        affectedStopIDs = try container.decode([StopID].self, forKey: .affectedStopIDs)
+        startDate = try container.decodeIfPresent(Date.self, forKey: .startDate)
+        endDate = try container.decodeIfPresent(Date.self, forKey: .endDate)
+        activePeriods = try container.decodeIfPresent([WatchServiceAlertPeriod].self, forKey: .activePeriods) ?? []
+        isRegionWide = try container.decode(Bool.self, forKey: .isRegionWide)
     }
 
     public init?(
@@ -215,7 +262,10 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         }
 
         let resolvedAgencyID: String? = agencyAlert.agencyID.isEmpty ? nil : agencyAlert.agencyID
-        let normalizedEndDate = agencyAlert.endDate.flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil }
+        let periods = agencyAlert.normalizedActivePeriods.map {
+            WatchServiceAlertPeriod(startDate: $0.start, endDate: $0.end)
+        }
+        let primary = Self.primaryPeriod(from: periods, at: now)
 
         self.init(
             id: agencyAlert.id,
@@ -225,13 +275,14 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
             agencyID: resolvedAgencyID,
             affectedRouteIDs: matchedRoutes.isEmpty ? alertRouteIDs : matchedRoutes,
             affectedStopIDs: matchedStops.isEmpty ? alertStopIDs : matchedStops,
-            startDate: agencyAlert.startDate,
-            endDate: normalizedEndDate,
+            startDate: primary?.startDate,
+            endDate: primary?.endDate,
+            activePeriods: periods,
             isRegionWide: agencyAlert.isRegionWide
         )
     }
 
-    public init?(serviceAlert: ServiceAlert) {
+    public init?(serviceAlert: ServiceAlert, now: Date = Date()) {
         let rawTitle = serviceAlert.summary?.value.trimmingCharacters(in: .whitespacesAndNewlines)
         let rawBody = serviceAlert.situationDescription?.value.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedTitle: String
@@ -257,7 +308,17 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         let resolvedAgencyID = agencyIDs.count == 1 ? agencyIDs.first : nil
         let routeIDs = Array(Set(serviceAlert.affectedEntities.compactMap(\.routeID))).sorted()
         let stopIDs = Array(Set(serviceAlert.affectedEntities.compactMap(\.stopID))).sorted()
-        let window = serviceAlert.activeWindows.sorted().first
+        let periods: [WatchServiceAlertPeriod] = serviceAlert.activeWindows
+            .sorted()
+            .compactMap { window in
+                let start: Date? = window.from.timeIntervalSince1970 > 0 ? window.from : nil
+                let end: Date? = (window.to.timeIntervalSince1970 > 0 && window.to != .distantFuture) ? window.to : nil
+                if let start, let end, start > end {
+                    return nil
+                }
+                return WatchServiceAlertPeriod(startDate: start, endDate: end)
+            }
+        let primary = Self.primaryPeriod(from: periods, at: now)
 
         self.init(
             id: serviceAlert.id,
@@ -267,23 +328,43 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
             agencyID: resolvedAgencyID,
             affectedRouteIDs: routeIDs,
             affectedStopIDs: stopIDs,
-            startDate: window?.from,
-            endDate: window?.to,
+            startDate: primary?.startDate,
+            endDate: primary?.endDate,
+            activePeriods: periods,
             isRegionWide: routeIDs.isEmpty && stopIDs.isEmpty && resolvedAgencyID == nil
         )
     }
 
-    /// Follows GTFS-RT half-open `[startDate, endDate)` semantics so expired
-    /// or not-yet-started synced alerts stop showing on the watch even before
-    /// the companion iPhone sends a new payload.
+    /// Follows GTFS-RT half-open `[startDate, endDate)` semantics across all
+    /// synced active periods so multi-period alerts stay visible on the watch
+    /// during later periods and expired alerts stop showing without a phone sync.
     public func isActive(at date: Date = Date()) -> Bool {
-        if let startDate, date < startDate {
-            return false
+        if !activePeriods.isEmpty {
+            return activePeriods.contains { $0.contains(date) }
         }
-        if let endDate, date >= endDate {
-            return false
+        return WatchServiceAlertPeriod(startDate: startDate, endDate: endDate).contains(date)
+    }
+
+    /// Returns the period covering `date`, falling back to the next upcoming
+    /// period or the stored `startDate`/`endDate` summary.
+    public func activePeriod(at date: Date = Date()) -> WatchServiceAlertPeriod? {
+        if !activePeriods.isEmpty {
+            return Self.primaryPeriod(from: activePeriods, at: date)
         }
-        return true
+        guard startDate != nil || endDate != nil else { return nil }
+        return WatchServiceAlertPeriod(startDate: startDate, endDate: endDate)
+    }
+
+    private static func primaryPeriod(from periods: [WatchServiceAlertPeriod], at date: Date) -> WatchServiceAlertPeriod? {
+        if let active = periods.first(where: { $0.contains(date) }) {
+            return active
+        }
+        if let upcoming = periods
+            .filter({ ($0.startDate ?? .distantPast) >= date })
+            .min(by: { ($0.startDate ?? .distantPast) < ($1.startDate ?? .distantPast) }) {
+            return upcoming
+        }
+        return periods.first
     }
 
     public func matches(bookmark: WatchBookmark) -> Bool {
@@ -376,6 +457,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
                     affectedStopIDs: candidate.affectedStopIDs,
                     startDate: candidate.startDate,
                     endDate: candidate.endDate,
+                    activePeriods: candidate.activePeriods,
                     isRegionWide: candidate.isRegionWide
                 )
                 let fallbackTrial = selected + [bodyless]
@@ -389,13 +471,73 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
 
     private nonisolated static func sanitize(_ raw: String, maxLength: Int) -> String {
         let stripped = raw.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
-        let collapsed = stripped
+        let decoded = decodeHTMLEntities(stripped)
+        let collapsed = decoded
             .components(separatedBy: .whitespacesAndNewlines)
             .filter { !$0.isEmpty }
             .joined(separator: " ")
         guard collapsed.count > maxLength else { return collapsed }
         let endIndex = collapsed.index(collapsed.startIndex, offsetBy: max(1, maxLength - 1))
         return String(collapsed[..<endIndex]).trimmingCharacters(in: .whitespaces) + "…"
+    }
+
+    private nonisolated static func decodeHTMLEntities(_ text: String) -> String {
+        guard text.contains("&") else { return text }
+
+        let namedEntities: [Substring: String] = [
+            "amp": "&",
+            "lt": "<",
+            "gt": ">",
+            "quot": "\"",
+            "apos": "'",
+            "nbsp": " ",
+            "ndash": "–",
+            "mdash": "—",
+            "hellip": "…",
+            "bull": "•",
+            "lsquo": "‘",
+            "rsquo": "’",
+            "ldquo": "“",
+            "rdquo": "”"
+        ]
+
+        var result = ""
+        result.reserveCapacity(text.count)
+        var cursor = text.startIndex
+
+        while let ampIndex = text[cursor...].firstIndex(of: "&") {
+            result.append(contentsOf: text[cursor..<ampIndex])
+
+            let searchStart = text.index(after: ampIndex)
+            let searchEnd = text.index(ampIndex, offsetBy: 12, limitedBy: text.endIndex) ?? text.endIndex
+            if let semiIndex = text[searchStart..<searchEnd].firstIndex(of: ";") {
+                let entity = text[searchStart..<semiIndex]
+                if let replacement = namedEntities[entity] {
+                    result.append(replacement)
+                    cursor = text.index(after: semiIndex)
+                    continue
+                }
+                if entity.hasPrefix("#") {
+                    let digits = entity.dropFirst()
+                    let scalarValue: UInt32? = if digits.hasPrefix("x") || digits.hasPrefix("X") {
+                        UInt32(digits.dropFirst(), radix: 16)
+                    } else {
+                        UInt32(digits, radix: 10)
+                    }
+                    if let scalarValue, scalarValue > 0, let scalar = UnicodeScalar(scalarValue) {
+                        result.append(Character(scalar))
+                        cursor = text.index(after: semiIndex)
+                        continue
+                    }
+                }
+            }
+
+            result.append("&")
+            cursor = searchStart
+        }
+
+        result.append(contentsOf: text[cursor...])
+        return result
     }
 }
 

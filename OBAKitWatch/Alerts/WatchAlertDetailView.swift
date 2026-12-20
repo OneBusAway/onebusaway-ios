@@ -189,8 +189,9 @@ struct WatchAlertDetailView: View {
     }
 
     private func formattedTimeframe(for alert: WatchServiceAlert) -> String? {
+        guard let period = alert.activePeriod() else { return nil }
         let formatter = host.formatters.shortDateTimeFormatter
-        switch (alert.startDate, alert.endDate) {
+        switch (period.startDate, period.endDate) {
         case (let start?, let end?):
             return "\(formatter.string(from: start)) – \(formatter.string(from: end))"
         case (let start?, nil):

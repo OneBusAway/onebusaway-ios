@@ -122,7 +122,10 @@ final class DestinationStopPickerControllerTests: OBATestCase {
         dataLoader.mock(data: emptySurveys) { $0.url?.path.contains("/surveys.json") ?? false }
     }
 
-    private func createApplication(dataLoader: MockDataLoader) -> Application {
+    /// The network-error tests pass `.disabled`: they are about the error state, and
+    /// `.standard` retries the failed request with up to a second of backoff first,
+    /// which a slow runner can stretch past `poll`'s 2 second timeout.
+    private func createApplication(dataLoader: MockDataLoader, retryPolicy: RetryPolicy = .standard) -> Application {
         registerBaseStubs(on: dataLoader)
 
         let locManager = MockAuthorizedLocationManager(
@@ -143,7 +146,8 @@ final class DestinationStopPickerControllerTests: OBATestCase {
             bundledRegionsFilePath: bundledRegionsPath,
             regionsAPIPath: regionsAPIPath,
             dataLoader: dataLoader,
-            fixedRegionName: Fixtures.pugetSoundRegion.name
+            fixedRegionName: Fixtures.pugetSoundRegion.name,
+            retryPolicy: retryPolicy
         )
 
         return Application(config: config)
@@ -382,7 +386,7 @@ final class DestinationStopPickerControllerTests: OBATestCase {
         dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: networkError) {
             $0.url?.path.contains("/api/where/trip-details") ?? false
         })
-        let app = createApplication(dataLoader: dataLoader)
+        let app = createApplication(dataLoader: dataLoader, retryPolicy: .disabled)
 
         let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture)
         controller.loadViewIfNeeded()
@@ -415,7 +419,7 @@ final class DestinationStopPickerControllerTests: OBATestCase {
         dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: networkError) {
             $0.url?.path.contains("/api/where/trip-details") ?? false
         })
-        let app = createApplication(dataLoader: dataLoader)
+        let app = createApplication(dataLoader: dataLoader, retryPolicy: .disabled)
 
         let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture)
         controller.loadViewIfNeeded()
@@ -466,7 +470,7 @@ final class DestinationStopPickerControllerTests: OBATestCase {
         dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: networkError) {
             $0.url?.path.contains("/api/where/trip-details") ?? false
         })
-        let app = createApplication(dataLoader: dataLoader)
+        let app = createApplication(dataLoader: dataLoader, retryPolicy: .disabled)
 
         let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture)
         let recorder = PickerDelegateRecorder()
@@ -602,7 +606,7 @@ final class DestinationStopPickerControllerTests: OBATestCase {
         dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: networkError) {
             $0.url?.path.contains("/api/where/trip-details") ?? false
         })
-        let app = createApplication(dataLoader: dataLoader)
+        let app = createApplication(dataLoader: dataLoader, retryPolicy: .disabled)
 
         let controller = DestinationStopPickerController(application: app, arrivalDeparture: arrivalDeparture, allowsSkippingDestination: false)
         controller.loadViewIfNeeded()

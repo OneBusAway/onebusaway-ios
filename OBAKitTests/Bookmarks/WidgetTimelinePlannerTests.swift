@@ -33,11 +33,12 @@ import Testing
         #expect(plan.reloadDate == minutes(30))
     }
 
-    @Test func `Unspaced, every departure before the reload is an entry boundary`() {
+    @Test func `Unspaced, every departure and unshadowed relevance threshold before the reload is an entry boundary`() {
         let planner = WidgetTimelinePlanner(minimumEntrySpacing: 0)
         let plan = planner.plan(departureDates: [minutes(12), minutes(3), minutes(10)], now: now)
 
-        #expect(plan.entryDates == [now, minutes(3), minutes(10), minutes(12)])
+        // +10 emits its 5m relevance mark at +5; +12's 5m mark (+7) is shadowed by +10.
+        #expect(plan.entryDates == [now, minutes(3), minutes(5), minutes(10), minutes(12)])
     }
 
     @Test func `Boundaries closer than the minimum spacing are deferred to it, not dropped`() {
@@ -53,22 +54,27 @@ import Testing
     @Test func `A burst followed by a long gap still clears the departed buses`() {
         let plan = WidgetTimelinePlanner().plan(departureDates: [minutes(3), minutes(4), minutes(25)], now: now)
 
-        // One deferred entry at +5 covers both +3 and +4.
-        #expect(plan.entryDates == [now, minutes(5), minutes(25)])
+        // One deferred entry at +5 covers both +3 and +4, then +10 and +20 ramp relevance for +25.
+        #expect(plan.entryDates == [now, minutes(5), minutes(10), minutes(20), minutes(25)])
     }
 
     @Test func `A deferred entry that would land at or after the reload is left to the reload`() {
         let plan = WidgetTimelinePlanner().plan(departureDates: [minutes(27), minutes(28)], now: now)
 
-        // +28 would defer to +32, past the +30 reload.
-        #expect(plan.entryDates == [now, minutes(27)])
+        // +27 ramps at +12 and +22; +28 would defer to +32, past the +30 reload.
+        #expect(plan.entryDates == [now, minutes(12), minutes(22), minutes(27)])
         #expect(plan.reloadDate == minutes(30))
     }
 
-    @Test func `Departures at or after the reload date add no entries`() {
+    @Test func `Departures at or after the reload date add no departure entries`() {
         let plan = WidgetTimelinePlanner().plan(departureDates: [minutes(30), minutes(45)], now: now)
-        #expect(plan.entryDates == [now])
+        // +30 still ramps at +15 and +25 before reload; +45 adds nothing before +30.
+        #expect(plan.entryDates == [now, minutes(15), minutes(25)])
         #expect(plan.reloadDate == minutes(30))
+
+        let distantPlan = WidgetTimelinePlanner().plan(departureDates: [minutes(45), minutes(60)], now: now)
+        #expect(distantPlan.entryDates == [now])
+        #expect(distantPlan.reloadDate == minutes(30))
     }
 
     @Test func `Past departures are ignored, including for the reload interval`() {
@@ -81,7 +87,7 @@ import Testing
     @Test func `Duplicate departure dates produce one boundary`() {
         let planner = WidgetTimelinePlanner(minimumEntrySpacing: 0)
         let plan = planner.plan(departureDates: [minutes(8), minutes(8)], now: now)
-        #expect(plan.entryDates == [now, minutes(8)])
+        #expect(plan.entryDates == [now, minutes(3), minutes(8)])
     }
 
     @Test func `Entries are capped`() {
@@ -95,7 +101,7 @@ import Testing
         let planner = WidgetTimelinePlanner(minimumEntrySpacing: -60)
         let plan = planner.plan(departureDates: [minutes(3), minutes(10), minutes(12)], now: now)
 
-        #expect(plan.entryDates == [now, minutes(3), minutes(10), minutes(12)])
+        #expect(plan.entryDates == [now, minutes(3), minutes(5), minutes(10), minutes(12)])
     }
 
     @Test func `Non-positive maximum entries is clamped to one`() {
@@ -177,7 +183,8 @@ import Testing
         let expectedEntry1 = try #require(calendar.date(from: DateComponents(year: 2026, month: 10, day: 16, hour: 0, minute: 0, second: 0)))
         let expectedEntry2 = try #require(calendar.date(from: DateComponents(year: 2026, month: 10, day: 16, hour: 0, minute: 5, second: 0)))
         let expectedEntry3 = dep3
-        let expectedEntry4 = dep4
+        let expectedEntry4 = try #require(calendar.date(from: DateComponents(year: 2026, month: 10, day: 16, hour: 0, minute: 15, second: 0)))
+        let expectedEntry5 = dep4
         let expectedReload = try #require(calendar.date(from: DateComponents(year: 2026, month: 10, day: 16, hour: 0, minute: 25, second: 0)))
 
         let departuresList = [
@@ -189,7 +196,7 @@ import Testing
 
         let plan = WidgetTimelinePlanner().plan(departureDates: departuresList.map(\.arrivalDepartureDate), now: testNow)
 
-        #expect(plan.entryDates == [expectedEntry0, expectedEntry1, expectedEntry2, expectedEntry3, expectedEntry4])
+        #expect(plan.entryDates == [expectedEntry0, expectedEntry1, expectedEntry2, expectedEntry3, expectedEntry4, expectedEntry5])
         #expect(plan.reloadDate == expectedReload)
         #expect(calendar.component(.day, from: plan.reloadDate) == 16)
 
@@ -207,7 +214,10 @@ import Testing
         let visibleAt0010 = WidgetTimelinePlanner.departures(departuresList, visibleAt: plan.entryDates[3])
         #expect(visibleAt0010.map(\.tripID) == ["day2_0020"])
 
-        let visibleAt0020 = WidgetTimelinePlanner.departures(departuresList, visibleAt: plan.entryDates[4])
+        let visibleAt0015 = WidgetTimelinePlanner.departures(departuresList, visibleAt: plan.entryDates[4])
+        #expect(visibleAt0015.map(\.tripID) == ["day2_0020"])
+
+        let visibleAt0020 = WidgetTimelinePlanner.departures(departuresList, visibleAt: plan.entryDates[5])
         #expect(visibleAt0020.isEmpty)
     }
 
@@ -233,15 +243,17 @@ import Testing
 
         let plan = WidgetTimelinePlanner().plan(departureDates: departuresList.map(\.arrivalDepartureDate), now: testNow)
 
+        let rampBeforeDep2 = try #require(calendar.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 3, minute: 0, second: 0)))
+        let rampBeforeDep3 = try #require(calendar.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 3, minute: 10, second: 0)))
         #expect(zip(plan.entryDates, plan.entryDates.dropFirst()).allSatisfy { $0 < $1 })
-        #expect(plan.entryDates == [testNow, dep1, dep2, dep3])
+        #expect(plan.entryDates == [testNow, dep1, rampBeforeDep2, dep2, rampBeforeDep3, dep3])
 
         let expectedReload = try #require(calendar.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 3, minute: 20, second: 0)))
         #expect(plan.reloadDate == expectedReload)
         #expect(plan.reloadDate.timeIntervalSince(testNow) == 30 * 60)
 
         #expect(calendar.component(.hour, from: plan.entryDates[1]) == 1)
-        #expect(calendar.component(.hour, from: plan.entryDates[2]) == 3)
+        #expect(calendar.component(.hour, from: plan.entryDates[3]) == 3)
         #expect(calendar.component(.hour, from: plan.reloadDate) == 3)
         #expect(calendar.component(.minute, from: plan.reloadDate) == 20)
     }
@@ -277,8 +289,10 @@ import Testing
 
         let plan = WidgetTimelinePlanner().plan(departureDates: departuresList.map(\.arrivalDepartureDate), now: testNow)
 
+        let rampBeforeDep1 = testNow.addingTimeInterval(5 * 60)
+        let rampBeforeDep2 = testNow.addingTimeInterval(20 * 60)
         #expect(zip(plan.entryDates, plan.entryDates.dropFirst()).allSatisfy { $0 < $1 })
-        #expect(plan.entryDates == [testNow, dep1, dep2])
+        #expect(plan.entryDates == [testNow, rampBeforeDep1, dep1, rampBeforeDep2, dep2])
 
         #expect(plan.reloadDate == testNow.addingTimeInterval(1800))
         #expect(calendar.component(.hour, from: plan.reloadDate) == 1)
@@ -341,10 +355,11 @@ import Testing
         ]
 
         let plan = WidgetTimelinePlanner().plan(departureDates: departures.map(\.arrivalDepartureDate), now: upcomingNow)
-        #expect(plan.entryDates == [upcomingNow, upcoming(10), upcoming(25)])
+        #expect(plan.entryDates == [upcomingNow, upcoming(5), upcoming(10), upcoming(20), upcoming(25)])
 
+        let indexAt10 = try #require(plan.entryDates.firstIndex(of: upcoming(10)))
         #expect(WidgetTimelinePlanner.departures(departures, visibleAt: plan.entryDates[0]).map(\.tripID) == ["trip_10", "trip_25"])
-        #expect(WidgetTimelinePlanner.departures(departures, visibleAt: plan.entryDates[1]).map(\.tripID) == ["trip_25"])
+        #expect(WidgetTimelinePlanner.departures(departures, visibleAt: plan.entryDates[indexAt10]).map(\.tripID) == ["trip_25"])
     }
 
     @Test func `Departures departing within sixty seconds are included in now entry and pruned in next entry`() throws {
@@ -446,7 +461,7 @@ import Testing
         #expect(formatters.shortFormattedTime(until: busImminent, now: entry0) == "10m")
 
         // Entry 1 (T0 + 10m): busA drops off; busB counts down to 15m and busImminent becomes NOW.
-        let entry1 = plan.entryDates[1]
+        let entry1 = try #require(plan.entryDates.first { $0 == upcoming(10) })
         #expect(entry1 == upcoming(10))
         #expect(WidgetTimelinePlanner.departures(departures, visibleAt: entry1).map(\.tripID) == ["trip_10_30s", "trip_25_late"])
         #expect(formatters.shortFormattedTime(until: busB, now: entry1) == "15m")
@@ -464,5 +479,145 @@ import Testing
         #expect(scheduledB.minutes(from: entry0) == 25)
         #expect(scheduledB.minutes(from: entry1) == 15)
         #expect(scheduledImminent.minutes(from: entry1) == 0)
+    }
+
+    // MARK: - Smart Stack Relevance Scoring
+
+    @Test func `Relevance curve increases monotonically as departure approaches and scores imminent arrivals highest`() {
+        let leadTimesMinutes: [Double] = [29, 20, 15, 10, 5, 3, 1]
+        let scores = leadTimesMinutes.map { WidgetTimelinePlanner.relevance(leadTime: $0 * 60).score }
+
+        for index in 0..<(scores.count - 1) {
+            #expect(scores[index] < scores[index + 1], "Expected relevance to increase monotonically as departure gets closer")
+        }
+
+        let fifteenMin = WidgetTimelinePlanner.relevance(leadTime: 15 * 60)
+        #expect(fifteenMin.score >= 40)
+        #expect(fifteenMin.duration == 15 * 60)
+
+        let fourMin = WidgetTimelinePlanner.relevance(leadTime: 4 * 60)
+        #expect(fourMin.score > 80)
+        #expect(fourMin.score <= 100)
+        #expect(fourMin.duration == 4 * 60)
+
+        let thirtySeconds = WidgetTimelinePlanner.relevance(leadTime: 30)
+        #expect(thirtySeconds.score > 95)
+        #expect(thirtySeconds.duration == 30)
+    }
+
+    @Test func `Distant, past, exact-now, and empty departures yield zero relevance`() {
+        #expect(WidgetTimelinePlanner.relevance(departureDates: [], at: upcomingNow) == .init(score: 0, duration: 0))
+        #expect(WidgetTimelinePlanner.relevance(departureDates: [upcomingNow], at: upcomingNow) == .init(score: 0, duration: 0))
+        #expect(WidgetTimelinePlanner.relevance(departureDates: [upcoming(-5)], at: upcomingNow) == .init(score: 0, duration: 0))
+        #expect(WidgetTimelinePlanner.relevance(departureDates: [upcoming(31)], at: upcomingNow) == .init(score: 0, duration: 0))
+        #expect(WidgetTimelinePlanner.relevance(departureDates: [upcoming(60)], at: upcomingNow) == .init(score: 0, duration: 0))
+    }
+
+    @Test func `Relevance follows the soonest upcoming departure and decays after it passes`() {
+        let soon = upcoming(3)
+        let later = upcoming(22)
+
+        // Entry 0 (T0): imminent 3-minute arrival sets high score even with distant departure in list.
+        let atT0 = WidgetTimelinePlanner.relevance(departureDates: [later, soon, upcoming(-2)], at: upcomingNow)
+        #expect(atT0.score > 85)
+        #expect(atT0.duration == 3 * 60)
+
+        // Entry 1 (T0 + 5m): 3-minute bus has passed, relevance decays to the 17-minute-away bus.
+        let atT5 = WidgetTimelinePlanner.relevance(departureDates: [later, soon], at: upcoming(5))
+        #expect(atT5.score > 0)
+        #expect(atT5.score < atT0.score)
+        #expect(atT5.score < 40)
+        #expect(atT5.duration == 17 * 60)
+
+        // Entry 2 (T0 + 25m): after all departures pass, relevance drops to 0.
+        let atT25 = WidgetTimelinePlanner.relevance(departureDates: [later, soon], at: upcoming(25))
+        #expect(atT25 == .init(score: 0, duration: 0))
+    }
+
+    @Test func `Single 20-minute-headway bookmark reaches 40 and 80 relevance tiers before departure`() {
+        let departureDates = [upcoming(20), upcoming(40)]
+        let plan = WidgetTimelinePlanner().plan(departureDates: departureDates, now: upcomingNow)
+
+        #expect(plan.reloadDate == upcoming(30))
+        #expect(plan.entryDates == [upcomingNow, upcoming(5), upcoming(15), upcoming(20), upcoming(25)])
+
+        let preDepartureScores = plan.entryDates
+            .filter { $0 < upcoming(20) }
+            .map { WidgetTimelinePlanner.relevance(departureDates: departureDates, at: $0).score }
+
+        #expect(preDepartureScores.count == 3)
+        #expect(preDepartureScores[0] > 0 && preDepartureScores[0] < 40)
+        #expect(preDepartureScores.contains { $0 >= 40 })
+        #expect(preDepartureScores.contains { $0 >= 80 })
+        #expect(zip(preDepartureScores, preDepartureScores.dropFirst()).allSatisfy { $0 < $1 })
+    }
+
+    @Test func `Relevance threshold entries honor minimum spacing, maximum entries, and reload boundary`() {
+        // 18-minute departure puts its 15m mark at +3m, which defers to +5m (score >= 40) without delaying +13m or +18m.
+        let eighteenPlan = WidgetTimelinePlanner().plan(departureDates: [upcoming(18)], now: upcomingNow)
+        #expect(eighteenPlan.entryDates == [upcomingNow, upcoming(5), upcoming(13), upcoming(18)])
+        #expect(WidgetTimelinePlanner.relevance(departureDates: [upcoming(18)], at: upcoming(5)).score >= 40)
+        #expect(WidgetTimelinePlanner.relevance(departureDates: [upcoming(18)], at: upcoming(13)).score >= 80)
+
+        // Capped planner prioritizes departure boundaries and never exceeds maximumEntries.
+        let cappedPlan = WidgetTimelinePlanner(minimumEntrySpacing: 0, maximumEntries: 3)
+            .plan(departureDates: [upcoming(20), upcoming(40)], now: upcomingNow)
+        #expect(cappedPlan.entryDates == [upcomingNow, upcoming(5), upcoming(20)])
+        #expect(cappedPlan.entryDates.allSatisfy { $0 < cappedPlan.reloadDate })
+    }
+
+    @Test func `Relevance threshold entries never delay a departure boundary`() {
+        // A lone departure at +7 has a 5m mark at +2 (deferred to +5), which would push +7 to +10.
+        // The threshold is dropped so +7 fires on time and the departed bus is not left on screen.
+        let sevenPlan = WidgetTimelinePlanner().plan(departureDates: [upcoming(7)], now: upcomingNow)
+        #expect(sevenPlan.entryDates == [upcomingNow, upcoming(7)])
+
+        // [6, 12]: neither +1 (+5) nor +7 (+11) fits without delaying +6 or +12.
+        let sixTwelvePlan = WidgetTimelinePlanner().plan(departureDates: [upcoming(6), upcoming(12)], now: upcomingNow)
+        #expect(sixTwelvePlan.entryDates == [upcomingNow, upcoming(6), upcoming(12)])
+
+        // [12, 20]: +7 fits before +12, while +15 (+17) would delay +20 and is dropped.
+        let twelveTwentyPlan = WidgetTimelinePlanner().plan(departureDates: [upcoming(12), upcoming(20)], now: upcomingNow)
+        #expect(twelveTwentyPlan.entryDates == [upcomingNow, upcoming(7), upcoming(12), upcoming(20)])
+    }
+
+    @Test func `Offline timetable entries do not boost a bookmark still showing saved arrivals`() throws {
+        let bookmarkA = UUID()
+        let bookmarkB = UUID()
+
+        let savedDepartureA = try departure(at: upcoming(20), tripID: "saved_a_20")
+        let hiddenTimetableA = ScheduledDeparture(tripID: "sched_a_3", routeID: "r1", tripHeadsign: "Downtown", route: nil, date: upcoming(3))
+        let laterTimetableA = ScheduledDeparture(tripID: "sched_a_25", routeID: "r1", tripHeadsign: "Downtown", route: nil, date: upcoming(25))
+
+        let departures: [UUID: [ArrivalDeparture]] = [bookmarkA: [savedDepartureA]]
+        let scheduled: [UUID: [ScheduledDeparture]] = [bookmarkA: [hiddenTimetableA, laterTimetableA]]
+
+        // Planning ignores hidden timetable times earlier than the last saved arrival, keeping the post-saved fallback.
+        let plannedDates = WidgetTimelinePlanner.plannedDepartureDates(
+            departures: departures,
+            scheduledDepartures: scheduled,
+            after: upcomingNow
+        )
+        #expect(Set(plannedDates) == Set([upcoming(20), upcoming(25)]))
+
+        // While savedDepartureA is still upcoming, hiddenTimetableA (+3m) does not inflate relevance.
+        let atT0 = WidgetTimelinePlanner.relevance(departures: departures, scheduledDepartures: scheduled, at: upcomingNow)
+        #expect(atT0.score < 40)
+        #expect(atT0.duration == 20 * 60)
+
+        // Once savedDepartureA leaves at +20m, relevance falls back to laterTimetableA (+25m).
+        let atT20 = WidgetTimelinePlanner.relevance(departures: departures, scheduledDepartures: scheduled, at: upcoming(20))
+        #expect(atT20.score == 80)
+        #expect(atT20.duration == 5 * 60)
+
+        // A second bookmark with no saved arrivals still contributes its own timetable departures.
+        let timetableB = ScheduledDeparture(tripID: "sched_b_4", routeID: "r2", tripHeadsign: "Uptown", route: nil, date: upcoming(4))
+        let mixedScheduled: [UUID: [ScheduledDeparture]] = [
+            bookmarkA: [hiddenTimetableA, laterTimetableA],
+            bookmarkB: [timetableB]
+        ]
+        let mixedAtT0 = WidgetTimelinePlanner.relevance(departures: departures, scheduledDepartures: mixedScheduled, at: upcomingNow)
+        #expect(mixedAtT0.score > 80)
+        #expect(mixedAtT0.duration == 4 * 60)
     }
 }

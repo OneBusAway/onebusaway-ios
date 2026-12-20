@@ -57,7 +57,8 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
         title: String,
         body: String? = nil,
         start: Date? = nil,
-        end: Date? = nil
+        end: Date? = nil,
+        periods: [(start: Date?, end: Date?)] = []
     ) throws -> AgencyAlert {
         var entitySelectors: [TransitRealtime_EntitySelector] = []
         if routeIDs.isEmpty && stopIDs.isEmpty {
@@ -95,15 +96,25 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
             alert.descriptionText.translation = [desc]
         }
 
-        if start != nil || end != nil {
-            var period = TransitRealtime_TimeRange()
-            if let start {
-                period.start = UInt64(max(0, start.timeIntervalSince1970))
+        let resolvedPeriods: [(start: Date?, end: Date?)] = if !periods.isEmpty {
+            periods
+        } else if start != nil || end != nil {
+            [(start, end)]
+        } else {
+            []
+        }
+
+        if !resolvedPeriods.isEmpty {
+            alert.activePeriod = resolvedPeriods.map { entry in
+                var period = TransitRealtime_TimeRange()
+                if let entryStart = entry.start {
+                    period.start = UInt64(max(0, entryStart.timeIntervalSince1970))
+                }
+                if let entryEnd = entry.end {
+                    period.end = UInt64(max(0, entryEnd.timeIntervalSince1970))
+                }
+                return period
             }
-            if let end {
-                period.end = UInt64(max(0, end.timeIntervalSince1970))
-            }
-            alert.activePeriod = [period]
         }
 
         var feedEntity = TransitRealtime_FeedEntity()
@@ -452,5 +463,107 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
         #expect(decoded.bookmarks == [bookmark])
         #expect(decoded.alerts.count == 1)
         #expect(decoded.alerts.first?.severity == .info)
+    }
+
+    @Test func `Multi-period AgencyAlert remains active during its second period`() throws {
+        let day1Start = Date(timeIntervalSince1970: 1_700_000_000)
+        let day1End = day1Start.addingTimeInterval(8 * 3_600)
+        let between = day1End.addingTimeInterval(3_600)
+        let day2Start = day1Start.addingTimeInterval(24 * 3_600)
+        let day2Now = day2Start.addingTimeInterval(3_600)
+        let day2End = day2Start.addingTimeInterval(8 * 3_600)
+
+        let bookmark = makeBookmark(stopID: "1_100", routeID: "1_40")
+        let multiPeriodAlert = try makeAgencyAlert(
+            id: "recurring-closure",
+            routeIDs: ["1_40"],
+            severity: .warning,
+            title: "Daytime detour",
+            periods: [(day1Start, day1End), (day2Start, day2End)]
+        )
+
+        // Synced during the second period: active immediately and exposes second window.
+        let syncedDuringDay2 = try #require(
+            WatchServiceAlert.compactSummaries(from: [multiPeriodAlert], matching: [bookmark], now: day2Now).first
+        )
+        #expect(syncedDuringDay2.isActive(at: day2Now))
+        #expect(syncedDuringDay2.startDate == day2Start)
+        #expect(syncedDuringDay2.endDate == day2End)
+        #expect(!syncedDuringDay2.isActive(at: between))
+
+        // Synced during the first period and read later during the second period on the watch.
+        let syncedDuringDay1 = try #require(
+            WatchServiceAlert.compactSummaries(from: [multiPeriodAlert], matching: [bookmark], now: day1Start.addingTimeInterval(600)).first
+        )
+        let store = WatchBookmarkStore(userDefaults: userDefaults)
+        #expect(try store.update(payload: WatchSyncPayload(
+            bookmarks: [bookmark],
+            groups: [],
+            region: Fixtures.pugetSoundRegion,
+            alerts: [syncedDuringDay1]
+        )))
+        #expect(store.alerts(at: day2Now).map(\.id) == ["recurring-closure"])
+        #expect(store.alerts(at: between).isEmpty)
+        #expect(syncedDuringDay1.activePeriod(at: day2Now) == WatchServiceAlertPeriod(startDate: day2Start, endDate: day2End))
+    }
+
+    @Test func `Multi-window ServiceAlert remains active during its second window and normalizes zero to`() throws {
+        let day1Start = Int64(1_700_000_000)
+        let day1End = day1Start + 8 * 3_600
+        let day2Start = day1Start + 24 * 3_600
+        let day2End = day2Start + 8 * 3_600
+        let day2Now = Date(timeIntervalSince1970: TimeInterval(day2Start + 3_600))
+        let between = Date(timeIntervalSince1970: TimeInterval(day1End + 3_600))
+
+        let multiWindowJSON: [String: Any] = [
+            "id": "situation-multi",
+            "creationTime": day1Start * 1_000,
+            "activeWindows": [
+                ["from": day1Start * 1_000, "to": day1End * 1_000],
+                ["from": day2Start * 1_000, "to": day2End * 1_000]
+            ],
+            "publicationWindows": [],
+            "allAffects": [["agencyId": "1", "routeId": "1_40"]],
+            "consequences": [],
+            "reason": "CONSTRUCTION",
+            "severity": "WARNING",
+            "summary": ["lang": "en", "value": "Recurring detour"]
+        ]
+        let multiData = try JSONSerialization.data(withJSONObject: multiWindowJSON)
+        let multiServiceAlert = try JSONDecoder.RESTDecoder().decode(ServiceAlert.self, from: multiData)
+        let watchMulti = try #require(WatchServiceAlert(serviceAlert: multiServiceAlert, now: day2Now))
+        #expect(watchMulti.isActive(at: day2Now))
+        #expect(!watchMulti.isActive(at: between))
+        #expect(watchMulti.startDate == Date(timeIntervalSince1970: TimeInterval(day2Start)))
+        #expect(watchMulti.endDate == Date(timeIntervalSince1970: TimeInterval(day2End)))
+
+        let openEndedJSON: [String: Any] = [
+            "id": "situation-open-ended",
+            "creationTime": day1Start * 1_000,
+            "activeWindows": [
+                ["from": day1Start * 1_000, "to": 0]
+            ],
+            "publicationWindows": [],
+            "allAffects": [["agencyId": "1", "stopId": "1_100"]],
+            "consequences": [],
+            "reason": "MAINTENANCE",
+            "severity": "INFO",
+            "summary": ["lang": "en", "value": "Open-ended alert"]
+        ]
+        let openData = try JSONSerialization.data(withJSONObject: openEndedJSON)
+        let openServiceAlert = try JSONDecoder.RESTDecoder().decode(ServiceAlert.self, from: openData)
+        let watchOpen = try #require(WatchServiceAlert(serviceAlert: openServiceAlert, now: day2Now))
+        #expect(watchOpen.endDate == nil)
+        #expect(watchOpen.isActive(at: day2Now))
+    }
+
+    @Test func `Sanitization decodes HTML entities after stripping tags`() {
+        let alert = WatchServiceAlert(
+            id: "entities",
+            title: "<p>Route 40 &amp; 44&nbsp;&#8212;&nbsp;Detour</p>",
+            body: "Stop &quot;A&quot; &amp; B&#39;s bay &lt;East&gt; &#x2014; closed&hellip;"
+        )
+        #expect(alert.title == "Route 40 & 44 — Detour")
+        #expect(alert.body == "Stop \"A\" & B's bay <East> — closed…")
     }
 }

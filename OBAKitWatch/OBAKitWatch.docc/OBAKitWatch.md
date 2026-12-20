@@ -15,6 +15,7 @@ Logic, networking, caching, and unit-tested state machines remain in `OBAKitCore
 - <doc:Arrivals>
 - <doc:Trip>
 - <doc:Nearby>
+- <doc:Search>
 - <doc:Connectivity>
 
 ### Host and Navigation

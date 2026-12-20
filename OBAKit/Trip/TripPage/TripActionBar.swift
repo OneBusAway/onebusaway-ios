@@ -25,6 +25,7 @@ struct TripActionBar: View {
     let canAlarm: Bool
     let hasAlarm: Bool
     let canReportGhostBus: Bool
+    var canShare: Bool = false
 
     /// Ceiling on the bar's height at accessibility sizes, past which it scrolls. Supplied by the
     /// page, because the page is the only thing that knows how much room there actually is.
@@ -46,6 +47,7 @@ struct TripActionBar: View {
     let onSchedule: () -> Void
     let onAlarm: () -> Void
     let onReportGhostBus: () -> Void
+    var onShare: () -> Void = {}
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -197,7 +199,7 @@ struct TripActionBar: View {
             .accessibilityIdentifier("trip_alarm_button")
         }
 
-        if canReportGhostBus {
+        if canShare || canReportGhostBus {
             moreMenu
         }
     }
@@ -207,11 +209,20 @@ struct TripActionBar: View {
     private var moreMenu: some View {
         Menu {
             Section {
-                Button(action: onReportGhostBus) {
-                    Label(
-                        OBALoc("trip_page.report_ghost_bus", value: "Report Ghost Bus", comment: "Trip page menu item for reporting a scheduled vehicle that never arrived."),
-                        systemImage: "clock.badge.questionmark"
-                    )
+                if canShare {
+                    Button(action: onShare) {
+                        Label(Strings.shareTrip, systemImage: "square.and.arrow.up")
+                    }
+                    .accessibilityIdentifier("trip_share_button")
+                }
+                if canReportGhostBus {
+                    Button(action: onReportGhostBus) {
+                        Label(
+                            OBALoc("trip_page.report_ghost_bus", value: "Report Ghost Bus", comment: "Trip page menu item for reporting a scheduled vehicle that never arrived."),
+                            systemImage: "clock.badge.questionmark"
+                        )
+                    }
+                    .accessibilityIdentifier("trip_report_ghost_bus_button")
                 }
             }
         } label: {

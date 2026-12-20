@@ -278,6 +278,23 @@ extension AgencyAlert {
         latestStartDate { Self.isDate(date, within: $0) }
     }
 
+    /// All valid normalized active periods in GTFS-RT order, treating `start <= 0`
+    /// and `end <= 0` as unbounded and dropping inverted intervals.
+    var normalizedActivePeriods: [(start: Date?, end: Date?)] {
+        alert.activePeriod.compactMap { period in
+            let start: Date? = (period.hasStart && period.start > 0)
+                ? Date(timeIntervalSince1970: TimeInterval(period.start))
+                : nil
+            let end: Date? = (period.hasEnd && period.end > 0)
+                ? Date(timeIntervalSince1970: TimeInterval(period.end))
+                : nil
+            if let start, let end, start > end {
+                return nil
+            }
+            return (start, end)
+        }
+    }
+
     /// Returns the start date used to order this alert chronologically.
     ///
     /// Prefers the latest start date among periods currently active at `date`,
