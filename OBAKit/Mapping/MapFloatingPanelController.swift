@@ -356,14 +356,15 @@ class MapFloatingPanelController: VisualEffectViewController,
     func contextMenu(_ listView: OBAListView, for item: AnyOBAListViewItem) -> OBAListViewMenuActions? {
         guard let stopViewModel = item.as(StopRowItem.self) else { return nil }
 
-        let previewProvider: OBAListViewMenuActions.PreviewProvider = { [unowned self] () -> UIViewController? in
+        let previewProvider: OBAListViewMenuActions.PreviewProvider = { [weak self] () -> UIViewController? in
+            guard let self else { return nil }
             let stopVC = self.application.viewRouter.makeStopController(stopID: stopViewModel.stopID)
             self.currentPreviewingViewController = stopVC
             return stopVC
         }
 
-        let commitPreviewAction: VoidBlock = { [unowned self] in
-            guard let vc = self.currentPreviewingViewController else { return }
+        let commitPreviewAction: VoidBlock = { [weak self] in
+            guard let self, let vc = self.currentPreviewingViewController else { return }
             (vc as? Previewable)?.exitPreviewMode()
             self.application.viewRouter.navigate(to: vc, from: self)
         }

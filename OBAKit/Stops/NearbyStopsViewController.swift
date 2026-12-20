@@ -141,7 +141,8 @@ class NearbyStopsViewController: UIViewController,
             directions[stop.direction] = list
         }
 
-        let tapHandler = { [unowned self] (vm: StopRowItem) in
+        let tapHandler = { [weak self] (vm: StopRowItem) in
+            guard let self else { return }
             self.application.viewRouter.navigateTo(stopID: vm.stopID, from: self)
         }
 
