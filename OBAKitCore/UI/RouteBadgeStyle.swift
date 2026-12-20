@@ -31,4 +31,22 @@ public enum RouteBadgeStyle {
     public static func backgroundStyle(routeColor: Color, contrast: ColorSchemeContrast) -> AnyShapeStyle {
         contrast == .increased ? AnyShapeStyle(routeColor) : AnyShapeStyle(routeColor.gradient)
     }
+
+    /// Adaptive border color for light/white/pale agency fills or Increase Contrast mode
+    /// so pale badges remain crisply delineated against white or dark surfaces.
+    public static func borderColor(routeColor: Color, contrast: ColorSchemeContrast) -> Color? {
+        let luminance = UIColor(routeColor).wcagRelativeLuminance
+        if contrast == .increased {
+            return luminance > 0.5 ? Color.black.opacity(0.65) : Color.white.opacity(0.45)
+        }
+        if luminance > 0.60 {
+            return Color.black.opacity(0.20)
+        }
+        return nil
+    }
+
+    /// Border thickness corresponding to ``borderColor(routeColor:contrast:)``.
+    public static func borderWidth(for contrast: ColorSchemeContrast) -> CGFloat {
+        contrast == .increased ? 1.5 : 1.0
+    }
 }
