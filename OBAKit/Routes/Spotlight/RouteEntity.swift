@@ -8,6 +8,7 @@
 //
 
 import AppIntents
+import CoreSpotlight
 import OBAKitCore
 
 /// A route the app is asked to open: its region, and its id there.
@@ -16,8 +17,8 @@ nonisolated struct RouteDestination: Equatable, Sendable {
     let routeID: RouteID
 }
 
-/// A transit route, as Shortcuts and Siri see it. The route counterpart of
-/// `StopEntity`.
+/// A transit route, as Shortcuts, Siri and Spotlight see it. The route
+/// counterpart of `StopEntity`.
 ///
 /// Everything stored is a plain value, so the entity is `Sendable`. A route the
 /// app has no copy of (see `RouteEntityMapping.entities(forIdentifiers:bookmarks:cachedRoute:)`)
@@ -25,7 +26,7 @@ nonisolated struct RouteDestination: Equatable, Sendable {
 ///
 /// App Entity types are extracted off the main actor; OBAKit defaults to `@MainActor`.
 /// Strings come from `AppIntents.strings`; see `TrackBookmarkIntent` for why.
-nonisolated public struct RouteEntity: AppEntity {
+nonisolated public struct RouteEntity: IndexedEntity {
     public static let typeDisplayRepresentation = TypeDisplayRepresentation(
         name: LocalizedStringResource("route_entity.type_name", defaultValue: "Route", table: "AppIntents")
     )
@@ -65,6 +66,17 @@ nonisolated public struct RouteEntity: AppEntity {
 
     public var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(title: "\(title)", subtitle: subtitle.map { "\($0)" })
+    }
+
+    /// Lets Spotlight match the route's number and where it goes as keywords,
+    /// not only through the title and subtitle it shows.
+    public var attributeSet: CSSearchableItemAttributeSet {
+        let attributes = defaultAttributeSet
+        let keywords = [shortName, summary].compactMap { $0 }
+        if !keywords.isEmpty {
+            attributes.keywords = keywords
+        }
+        return attributes
     }
 }
 
@@ -131,6 +143,22 @@ nonisolated public struct RouteEntityQuery: EntityStringQuery {
             return nil
         }
         return defaults
+    }
+}
+
+/// Lets Spotlight ask for routes again from iOS 27, as `StopEntityQuery` does
+/// for stops. Each method returns once the app's `RouteSpotlightIndexer` has
+/// indexed the routes, because the system keeps the process alive only until
+/// then, and throws if that failed. The app keeps its routes in one index, so
+/// `indexDescription` isn't read.
+@available(iOS 27.0, *)
+nonisolated extension RouteEntityQuery: IndexedEntityQuery {
+    public func reindexEntities(for identifiers: [RouteEntity.ID], indexDescription: CSSearchableIndexDescription) async throws {
+        try await RouteSpotlightIndexer.reindexCurrent(.routes(identifiers))
+    }
+
+    public func reindexAllEntities(indexDescription: CSSearchableIndexDescription) async throws {
+        try await RouteSpotlightIndexer.reindexCurrent(.all)
     }
 }
 
@@ -205,15 +233,21 @@ nonisolated enum RouteEntityMapping {
         return Array(routes.prefix(cachedRouteLimit))
     }
 
+    /// The routes of `regionID`'s trip bookmarks in store order, each once.
+    static func bookmarkedRoutes(_ bookmarks: [Bookmark], regionID: Int) -> [RouteEntity] {
+        var seen = Set<RouteID>()
+        return bookmarks
+            .filter { $0.regionIdentifier == regionID }
+            .compactMap { entity(for: $0) }
+            .filter { seen.insert($0.routeID).inserted }
+    }
+
     /// The routes of `regionID`'s trip bookmarks in store order, then its
     /// cached routes by name ("2" before "10"), each route once.
     static func suggested(bookmarks: [Bookmark], cachedRoutes: [Route], regionID: Int?) -> [RouteEntity] {
         guard let regionID else { return [] }
-        var seen = Set<RouteID>()
-        let bookmarked = bookmarks
-            .filter { $0.regionIdentifier == regionID }
-            .compactMap { entity(for: $0) }
-            .filter { seen.insert($0.routeID).inserted }
+        let bookmarked = bookmarkedRoutes(bookmarks, regionID: regionID)
+        var seen = Set(bookmarked.map(\.routeID))
         let cached = cachedRoutes
             .filter { seen.insert($0.id).inserted }
             .map { entity(for: $0, regionID: regionID) }
