@@ -309,7 +309,7 @@ final class MapAnnotationAdapter {
         let alerts = application.alertsStore.recentHighSeverityAlerts
         recentHighSeverityAlertsCache = RecentHighSeverityAlertsCache(revision: revision, alerts: alerts)
         if wasEmpty {
-            DispatchQueue.main.async { [weak self] in
+            Task { @MainActor [weak self] in
                 self?.recentHighSeverityAlertsCache = nil
             }
         }

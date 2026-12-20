@@ -358,7 +358,8 @@ final class StopSheetPresenter: NSObject {
             // SwiftUI can defer building the list's scroll view past the first layout pass, so
             // give it one more runloop turn before settling for grabber-only dragging.
             guard allowingRetry else { return }
-            DispatchQueue.main.async { [weak self, weak viewController] in
+            Task { @MainActor [weak self, weak viewController] in
+                await Task.yield()
                 guard let self, let viewController,
                       viewController === self.navigation?.topViewController else { return }
                 self.trackScrollView(in: viewController, allowingRetry: false)

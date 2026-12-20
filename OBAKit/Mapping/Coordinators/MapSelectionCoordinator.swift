@@ -194,7 +194,7 @@ final class MapSelectionCoordinator {
             }
         }
 
-        DispatchQueue.main.async { [weak self] in
+        Task { @MainActor [weak self] in
             self?.searchResponse = nil
         }
     }
@@ -226,7 +226,7 @@ final class MapSelectionCoordinator {
             mapView.selectAnnotation(stop, animated: false)
         }
 
-        DispatchQueue.main.async { [weak self] in
+        Task { @MainActor [weak self] in
             self?.searchResponse = nil
         }
     }
@@ -468,7 +468,7 @@ final class MapSelectionCoordinator {
         let response = SearchResponse(request: request, results: [mapItem], boundingRegion: nil, error: nil)
         searchResponse = response
 
-        DispatchQueue.main.async { [weak self] in
+        Task { @MainActor [weak self] in
             self?.searchResponse = nil
         }
     }
