@@ -218,6 +218,73 @@ final class StopTripPlannerActionTests: OBATestCase {
         withExtendedLifetime(delegate) {}
     }
 
+    /// The planner waits for the modal over the tabs to close, and the rider
+    /// can move on meanwhile. Then the older planner must not open. Skip the
+    /// check made once the modal has closed, and it does.
+    @Test(.timeLimit(.minutes(1)), arguments: ViewRouterTests.ModalCloseInterruption.allCases)
+    func `A planner waiting on a modal to close opens only if the rider hasn't moved on`(_ interruption: ViewRouterTests.ModalCloseInterruption) async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubStopsForLocation(dataLoader: dataLoader)
+        Fixtures.stubOnDemandViewportProbe(dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "pugetsound-weather.json")) { request in
+            request.url?.path.contains("/weather.json") ?? false
+        }
+        ViewRouterTests.ModalCloseInterruption.answerTampa(on: dataLoader)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        _ = try #require(await waitForRegion(application))
+        // `topViewController` reads the key window through the delegate.
+        let delegate = TestAppDelegate()
+        delegate.uiApplication = UIApplication.shared
+        application.delegate = delegate
+
+        let root = ClassicApplicationRootController(application: application)
+        let window = UIWindow(windowScene: try testWindowScene())
+        let previousKeyWindow = UIApplication.shared.keyWindowFromScene
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer {
+            // The router looks for a classic root in every window of the scene,
+            // hidden or not, so a later test would find this one.
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+        root.view.layoutIfNeeded()
+        root.navigate(to: .more)
+
+        let settings = UINavigationController(rootViewController: UIViewController())
+        root.present(settings, animated: false)
+        await poll(until: { settings.viewIfLoaded?.window != nil }, "Settings never appeared")
+
+        let map = root.mapController
+        application.queueOrPlanTrip(.place(regionID: 1, name: "Pike Place", coordinate: .init(latitude: 47.609421, longitude: -122.34219)), isUIReady: true)
+        await application.tripPlannerOpening?.value
+        // The request has resolved and waits for Settings to close.
+        let isWaiting = root.presentedViewController === settings && map.tripPlannerHostingController == nil
+        try #require(isWaiting, "The planner isn't waiting on the modal, so there is no window to move on in")
+
+        switch interruption {
+        case .nothing:
+            break
+        case .newerRequestRefused:
+            application.queueOrPlanTrip(.place(regionID: 999, name: "Elsewhere", coordinate: .init(latitude: 40.0, longitude: -74.0)), isUIReady: true)
+        case .regionSwitched:
+            application.regionsService.currentRegion = Fixtures.tampaRegion
+        }
+
+        await poll(until: { root.presentedViewController == nil }, "Settings never closed")
+        if interruption == .nothing {
+            await poll(until: { map.tripPlannerHostingController != nil }, "The planner never opened")
+        } else {
+            // The planner would open from the dismissal's completion, just after.
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        let opened = root.selectedIndex == ClassicApplicationRootController.Page.map.rawValue
+            && map.tripPlannerHostingController != nil
+        #expect(opened == (interruption == .nothing))
+        withExtendedLifetime(delegate) {}
+    }
+
     /// `present` now takes the request these build, so they must not change.
     @Test func `Directions to and from a stop build the same requests as before`() throws {
         let stop = try #require(Fixtures.loadSomeStops().first)

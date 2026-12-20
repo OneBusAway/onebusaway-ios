@@ -430,7 +430,15 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
     /// - Parameters:
     ///   - route: The route to show.
     ///   - context: The calling controller, for finding the root in its window.
-    func showRouteOnMap(_ route: Route, from context: UIViewController? = nil) async {
+    ///   - isStillWanted: Asked just before the route opens on the classic tabs.
+    ///     A modal over them closes first, and the caller may have moved on by
+    ///     the time it has: the rider asked for something else, or switched
+    ///     regions. The map panel opens the route before this returns.
+    func showRouteOnMap(
+        _ route: Route,
+        from context: UIViewController? = nil,
+        isStillWanted: @escaping @MainActor () -> Bool = { true }
+    ) async {
         if let mapPanel = mapPanelRootController(from: context) {
             await mapPanel.showRouteOnMap(route)
             return
@@ -443,6 +451,10 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
         // The route's sheet is a panel on the Map tab, so anything presented
         // over the tabs would cover it.
         application.withUncoveredRoot {
+            guard isStillWanted() else {
+                Logger.info("showRouteOnMap(\(route.id)) dropped: no longer wanted once the modal over the tabs closed")
+                return
+            }
             rootController.navigate(to: .map)
             let mapController = rootController.mapController
             mapController.navigationController?.popToViewController(mapController, animated: false)

@@ -102,7 +102,11 @@ extension Application {
             guard let self, let route = await self.resolveRoute(destination) else { return }
             // The rider may have switched regions, or opened another route, meanwhile.
             guard !Task.isCancelled, self.currentRegion?.regionIdentifier == destination.regionID else { return }
-            await self.viewRouter.showRouteOnMap(route, from: self.topViewController)
+            await self.viewRouter.showRouteOnMap(
+                route,
+                from: self.topViewController,
+                isStillWanted: self.isStillWanted(self.routeOpening, regionID: destination.regionID)
+            )
         }
     }
 
