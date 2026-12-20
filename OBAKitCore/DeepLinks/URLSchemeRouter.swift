@@ -26,6 +26,35 @@ public struct StopURLData: Equatable, Sendable {
     }
 }
 
+/// Decoded payload for navigating straight into a trip view via custom scheme or Universal Link.
+public struct TripURLData: Equatable, Sendable {
+    public let stopID: StopID
+    public let regionID: Int
+    public let tripID: String
+    public let serviceDate: Date
+    public let stopSequence: Int
+    public let vehicleID: String?
+    public let destinationStopID: StopID?
+
+    public init(
+        stopID: StopID,
+        regionID: Int,
+        tripID: String,
+        serviceDate: Date,
+        stopSequence: Int,
+        vehicleID: String? = nil,
+        destinationStopID: StopID? = nil
+    ) {
+        self.stopID = stopID
+        self.regionID = regionID
+        self.tripID = tripID
+        self.serviceDate = serviceDate
+        self.stopSequence = stopSequence
+        self.vehicleID = vehicleID
+        self.destinationStopID = destinationStopID
+    }
+}
+
 /// `AddRegionURLData` is a data structure that encapsulates the information needed to add a new region
 /// through a deep link. All URL values must be percent-encoded inside the deep link; an unencoded `&`
 /// inside a nested URL ends that value.
@@ -93,6 +122,7 @@ public class URLSchemeRouter: NSObject {
     private let scheme: String
 
     private let viewStopHost = "view-stop"
+    private let viewTripHost = "view-trip"
     private let addRegionHost = "add-region"
     private let viewRentalsHost = "rentals"
 
@@ -118,6 +148,98 @@ public class URLSchemeRouter: NSObject {
         default:
             return nil
         }
+    }
+
+    /// Encodes a custom-scheme URL targeting a specific trip (`<scheme>://view-trip?...`).
+    public func encodeViewTrip(_ trip: TripURLData) -> URL {
+        var components = URLComponents()
+        components.scheme = scheme
+        components.host = viewTripHost
+        var items = [
+            URLQueryItem(name: "stop_id", value: trip.stopID),
+            URLQueryItem(name: "region_id", value: String(trip.regionID)),
+            URLQueryItem(name: "trip_id", value: trip.tripID),
+            URLQueryItem(name: "service_date", value: String(trip.serviceDate.timeIntervalSince1970)),
+            URLQueryItem(name: "stop_sequence", value: String(trip.stopSequence)),
+        ]
+        if let vehicleID = trip.vehicleID, !vehicleID.isEmpty {
+            items.append(URLQueryItem(name: "vehicle_id", value: vehicleID))
+        }
+        if let destinationStopID = trip.destinationStopID, !destinationStopID.isEmpty {
+            items.append(URLQueryItem(name: "destination_stop_id", value: destinationStopID))
+        }
+        components.queryItems = items
+        return components.url!
+    }
+
+    /// Decodes a trip destination from either `<scheme>://view-trip?...` or an
+    /// `https` universal link (`/regions/<regionID>/stops/<stopID>/trips?...`).
+    public func decodeIncomingTripURL(from url: URL) -> TripURLData? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let urlScheme = components.scheme?.lowercased() else {
+            return nil
+        }
+
+        if urlScheme == scheme.lowercased(), components.host == viewTripHost {
+            guard let stopID = components.queryItem(named: "stop_id")?.value?.strip(), !stopID.isEmpty,
+                  let regionStr = components.queryItem(named: "region_id")?.value?.strip(),
+                  let regionID = Int(regionStr) else {
+                return nil
+            }
+            return Self.decodeTripQueryParameters(from: components, stopID: stopID, regionID: regionID)
+        }
+
+        if urlScheme == "https" || urlScheme == "http" {
+            return Self.decodeUniversalTripLink(from: components)
+        }
+
+        return nil
+    }
+
+    public static func decodeUniversalTripLink(from url: URL) -> TripURLData? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              let urlScheme = components.scheme?.lowercased(),
+              urlScheme == "https" || urlScheme == "http" else {
+            return nil
+        }
+        return decodeUniversalTripLink(from: components)
+    }
+
+    private static func decodeUniversalTripLink(from components: URLComponents) -> TripURLData? {
+        let segments = components.path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        guard segments.count == 5,
+              segments[0].caseInsensitiveCompare("regions") == .orderedSame,
+              segments[2].caseInsensitiveCompare("stops") == .orderedSame,
+              segments[4].caseInsensitiveCompare("trips") == .orderedSame,
+              let regionID = Int(segments[1].strip()) else {
+            return nil
+        }
+        let stopID = segments[3].strip()
+        guard !stopID.isEmpty else { return nil }
+        return decodeTripQueryParameters(from: components, stopID: stopID, regionID: regionID)
+    }
+
+    private static func decodeTripQueryParameters(
+        from components: URLComponents,
+        stopID: StopID,
+        regionID: Int
+    ) -> TripURLData? {
+        guard let tripID = components.queryItem(named: "trip_id")?.value?.strip(), !tripID.isEmpty,
+              let dateStr = components.queryItem(named: "service_date")?.value?.strip(),
+              let dateSeconds = TimeInterval(dateStr), dateSeconds.isFinite,
+              let seqStr = components.queryItem(named: "stop_sequence")?.value?.strip(),
+              let stopSequence = Int(seqStr) else {
+            return nil
+        }
+        return TripURLData(
+            stopID: stopID,
+            regionID: regionID,
+            tripID: tripID,
+            serviceDate: Date(timeIntervalSince1970: dateSeconds),
+            stopSequence: stopSequence,
+            vehicleID: components.queryItem(named: "vehicle_id")?.value?.strip(),
+            destinationStopID: components.queryItem(named: "destination_stop_id")?.value?.strip()
+        )
     }
 
     /// Decodes a stop destination from either a matching custom-scheme URL
