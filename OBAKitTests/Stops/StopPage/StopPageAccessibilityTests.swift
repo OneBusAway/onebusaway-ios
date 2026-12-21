@@ -120,6 +120,39 @@ final class StopPageAccessibilityTests: OBATestCase {
         ])
     }
 
+    @Test func `Refreshing arrivals with unchanged alerts preserves navigation bar button and custom action instances`() async throws {
+        nonisolated(unsafe) var useAlertsFixture = false
+        let app = makeApplication { useAlertsFixture }
+
+        let page = StopPageViewController(application: app, stop: try makeStop())
+        mountInWindow(page)
+        await page.viewModel.refresh()
+        for _ in 0..<3 { await Task.yield() }
+
+        let initialBarItems = try #require(page.navigationItem.rightBarButtonItems)
+        let initialActions = try #require(page.view.accessibilityCustomActions)
+        #expect(initialBarItems.count == 3)
+
+        // Second refresh with unchanged alerts must not rebuild UIKit bar items or custom actions.
+        await page.viewModel.refresh()
+        for _ in 0..<3 { await Task.yield() }
+
+        let afterUnchangedRefreshBarItems = try #require(page.navigationItem.rightBarButtonItems)
+        let afterUnchangedRefreshActions = try #require(page.view.accessibilityCustomActions)
+        #expect(afterUnchangedRefreshBarItems.count == initialBarItems.count)
+        #expect(zip(initialBarItems, afterUnchangedRefreshBarItems).allSatisfy { $0 === $1 })
+        #expect(afterUnchangedRefreshActions.count == initialActions.count)
+        #expect(zip(initialActions, afterUnchangedRefreshActions).allSatisfy { $0 === $1 })
+
+        // Flipping alert presence must rebuild the chrome so the Service Alerts action appears.
+        useAlertsFixture = true
+        await page.viewModel.refresh()
+        let rebuilt = await waitUntil {
+            (page.view.accessibilityCustomActions ?? []).contains { $0.name == Strings.serviceAlerts }
+        }
+        #expect(rebuilt)
+    }
+
     @Test func `Custom actions include Service Alerts only when alerts are present`() async throws {
         nonisolated(unsafe) var useAlertsFixture = false
         let app = makeApplication { useAlertsFixture }

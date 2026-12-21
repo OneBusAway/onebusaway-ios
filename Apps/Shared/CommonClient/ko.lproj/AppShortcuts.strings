@@ -1,7 +1,8 @@
 /*
  * App Shortcuts phrases (Siri). Keys are the English phrases from OBAAppShortcuts in
- * OBAAppShortcuts.swift, with ${applicationName}, ${bookmark} and ${stop} tokens. Every
- * value must keep ${applicationName}, or Siri drops the phrase. Hand-maintained.
+ * OBAAppShortcuts.swift, with ${applicationName}, ${bookmark}, ${stop} and ${destination}
+ * tokens. Every value must keep ${applicationName}, or Siri drops the phrase.
+ * Hand-maintained.
  */
 
 "Track ${bookmark} with ${applicationName}" = "${applicationName}에서 ${bookmark} 추적해 줘";
@@ -21,3 +22,9 @@
 "When is the next bus at ${stop} in ${applicationName}" = "${applicationName}에서 ${stop} 다음 버스 언제 와";
 
 "Next departures at ${stop} in ${applicationName}" = "${applicationName}에서 ${stop} 다음 출발 시간 알려 줘";
+
+"Plan a trip to ${destination} with ${applicationName}" = "${applicationName}에서 ${destination}까지 경로 계획해 줘";
+
+"Get directions to ${destination} with ${applicationName}" = "${applicationName}에서 ${destination} 가는 길 알려 줘";
+
+"Plan a trip with ${applicationName}" = "${applicationName}에서 경로 계획해 줘";

@@ -176,10 +176,13 @@ public final class StopCacheDatabase: Sendable {
     /// Truncates unused pages back to the operating system in bounded chunks,
     /// releasing the database queue between chunks so other writers (e.g. the
     /// map's cache save) can interleave instead of waiting behind one long
-    /// vacuum. Drains the freelist fully; each chunk frees at most
-    /// `incrementalVacuumChunkPages` pages.
-    func incrementalVacuumInChunks(pagesPerChunk: Int = incrementalVacuumChunkPages) throws {
-        while freelistCount > 0 {
+    /// vacuum. Drains the freelist fully unless `shouldContinue()` returns `false`;
+    /// each chunk frees at most `pagesPerChunk` pages.
+    func incrementalVacuumInChunks(
+        pagesPerChunk: Int = incrementalVacuumChunkPages,
+        shouldContinue: () -> Bool = { true }
+    ) throws {
+        while shouldContinue(), freelistCount > 0 {
             let before = freelistCount
             try incrementalVacuum(pages: pagesPerChunk)
             // Stop if a chunk made no progress, so a freelist that can't

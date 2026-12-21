@@ -13,7 +13,8 @@ import CryptoKit
 
 // MARK: - WatchBookmark
 
-public struct WatchBookmark: Codable, Sendable, Identifiable, Equatable {
+/// `Hashable` so a trip bookmark can be a `NavigationLink` value.
+public struct WatchBookmark: Codable, Sendable, Identifiable, Hashable {
     public let id: UUID
     public let groupID: UUID?
     public let name: String

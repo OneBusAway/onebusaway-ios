@@ -381,6 +381,28 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         }
     }
 
+    /// A request can fail with `URLError.cancelled` though the fetch's task
+    /// wasn't cancelled. That is a failure with Retry: returning on it showed
+    /// "no schedule", with no Retry and no date picker.
+    @Test @MainActor
+    func `A request cancelled below the model sets error`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.cancelled)) {
+            $0.url?.path.contains("/schedule-for-route/") ?? false
+        })
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed after a stray cancellation, got \(viewModel.contentState)")
+            return
+        }
+    }
+
     @Test @MainActor
     func `Cancelling an in-flight fetch clears isLoading`() async {
         let dataLoader = MockDataLoader(testName: name)

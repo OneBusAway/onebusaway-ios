@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import OBAKitCore
 import OBAKitWatch
 import WidgetKit
 
@@ -16,15 +17,33 @@ import WidgetKit
 /// `Apps/<App>/watch.yml`.
 @main
 struct WatchApp: App {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var host = WatchAppHost.fromMainBundle {
         WidgetCenter.shared.reloadAllTimelines()
         WidgetCenter.shared.invalidateConfigurationRecommendations()
     }
 
     var body: some Scene {
+        let host = self.host
         WindowGroup {
             WatchRootView()
                 .environment(host)
+                .onOpenURL { url in
+                    host.handleIncomingURL(url)
+                }
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { userActivity in
+                    if let url = userActivity.webpageURL {
+                        host.handleIncomingURL(url)
+                    }
+                }
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .background {
+                host.scheduleBackgroundRefresh()
+            }
+        }
+        .backgroundTask(.appRefresh(WatchBackgroundRefreshCoordinator.taskIdentifier(for: .main))) {
+            _ = await host.handleBackgroundRefresh()
         }
     }
 }

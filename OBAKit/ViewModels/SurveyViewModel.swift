@@ -137,7 +137,7 @@ final class SurveyViewModel {
         }
 
         // In declared-option order, so identical selections always encode the same
-        // JSON (#1169), and the same JSON `SurveyCell` encodes on the launcher card.
+        // JSON (#1169), and the same JSON the stop page's `SurveyCard` sends.
         let options = question.content.options ?? []
         let selections = checkboxSelections[question.id, default: []].sorted {
             (options.firstIndex(of: $0) ?? .max, $0) < (options.firstIndex(of: $1) ?? .max, $1)

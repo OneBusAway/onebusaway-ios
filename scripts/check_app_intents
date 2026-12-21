@@ -25,6 +25,8 @@ EXPECTED = {
         "NextDeparturesIntent",
         "NextDeparturesAtStopIntent",
         "OpenStopIntent",
+        "OpenRouteIntent",
+        "PlanTripIntent",
         "TrackBookmarkIntent",
         # The Next Departures card (#1554); not discoverable in Shortcuts.
         "NextDeparturesCardIntent",
@@ -41,9 +43,9 @@ EXPECTED = {
         "EndLiveActivityIntent",
         "RefreshLiveActivityIntent",
     },
-    "entities": {"BookmarkEntity", "StopEntity", "ControlBookmarkEntity"},
-    "queries": {"BookmarkEntityQuery", "StopEntityQuery", "ControlBookmarkEntityQuery"},
-    "autoShortcuts": {"NextDeparturesIntent", "NextDeparturesAtStopIntent", "TrackBookmarkIntent"},
+    "entities": {"BookmarkEntity", "StopEntity", "RouteEntity", "TripDestinationEntity", "ControlBookmarkEntity"},
+    "queries": {"BookmarkEntityQuery", "StopEntityQuery", "RouteEntityQuery", "TripDestinationEntityQuery", "ControlBookmarkEntityQuery"},
+    "autoShortcuts": {"NextDeparturesIntent", "NextDeparturesAtStopIntent", "PlanTripIntent", "TrackBookmarkIntent"},
 }
 
 

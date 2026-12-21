@@ -98,7 +98,7 @@ final class BookmarkActionsTests: OBATestCase {
         let application = buildApplication(queue: queue, dataLoader: dataLoader)
         let bookmark = try makeStopBookmark(application: application)
 
-        let keys = BookmarkActions.liveActivityKeys(for: bookmark)
+        let keys = TripAttributes.StaticData.bookmarkKeys(for: bookmark)
 
         #expect(keys.routeShortName == bookmark.routeShortName ?? bookmark.name)
         #expect(keys.routeHeadsign == (bookmark.tripHeadsign ?? ""))

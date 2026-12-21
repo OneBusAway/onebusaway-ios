@@ -153,7 +153,10 @@ final class LocalizationTests {
 
     nonisolated private static let appTables = [
         "OBAKit/Strings|Localizable",
-        "OBAKitCore/Strings|Localizable"
+        "OBAKitCore/Strings|Localizable",
+        "OBAWidget/Strings|AppIntents",
+        "Apps/Shared/CommonClient|AppIntents",
+        "Apps/Shared/CommonClient|AppShortcuts"
     ]
 
     private static let locales = ["ar", "en", "es", "fil", "fr", "it", "ko", "pl", "pt-BR", "ru", "vi", "zh-Hans", "zh-Hant"]
@@ -857,13 +860,14 @@ final class LocalizationTests {
     }
 
     /// Siri drops an App Shortcut phrase that lacks `${applicationName}`, and a
-    /// phrase that loses `${bookmark}` or `${stop}` can no longer pick one by name.
+    /// phrase that loses `${bookmark}`, `${stop}` or `${destination}` can no
+    /// longer pick one by name.
     /// Keys are the English phrases, so a renamed English phrase orphans every
     /// translation; the key check catches that.
     @Test func `Every locale has every App Shortcut phrase with its tokens`() throws {
         let bundle = Bundle.main
         let english = try #require(table("AppShortcuts", in: bundle, localization: "en"))
-        #expect(english.count == 9)
+        #expect(english.count == 12)
 
         for localization in bundle.localizations where localization != "Base" {
             let phrases = try #require(table("AppShortcuts", in: bundle, localization: localization), "\(localization) has no AppShortcuts.strings")
@@ -871,7 +875,7 @@ final class LocalizationTests {
             for (key, phrase) in phrases {
                 #expect(phrase.components(separatedBy: "${applicationName}").count == 2,
                         "\(localization): \"\(phrase)\" must name ${applicationName} exactly once")
-                for token in ["${bookmark}", "${stop}"] {
+                for token in ["${bookmark}", "${stop}", "${destination}"] {
                     #expect(phrase.contains(token) == key.contains(token),
                             "\(localization): \"\(phrase)\" must keep \(token) only where English has it")
                 }

@@ -36,7 +36,12 @@
       ],
       "fil": [
         "agencies_controller.error_title",
+        "bookmark_control.display_name",
+        "bookmark_entity.parameter_title",
+        "bookmark_entity.type_name",
         "common.error",
+        "control_bookmark_entity.parameter_title",
+        "control_bookmark_entity.type_name",
         "custom_region_builder_controller.analytics_section.header_title",
         "custom_region_builder_controller.analytics_section.website_id_placeholder",
         "custom_region_builder_controller.base_url_section.header_title",
@@ -45,6 +50,7 @@
         "edit_bookmark_controller.stop_id_section.header_title",
         "formatters.stop_id_fmt",
         "home_sheet.tab.home",
+        "live_activity_intent.activity_id_parameter_title",
         "map_controller.map_type.hybrid.accessibility_value",
         "map_controller.map_type.satellite.accessibility_value",
         "map_controller.map_type.standard.accessibility_value",
@@ -53,6 +59,7 @@
         "map_sheet.basemap_satellite",
         "map_sheet.basemap_standard",
         "more_controller.debug_section.push_id.title",
+        "open_bookmark_control_intent.parameter_title",
         "problem_details.row.error",
         "rental_detail.dropoff",
         "rental_detail.pickup",
@@ -99,6 +106,8 @@
         "settings_controller.walking_directions.google",
         "stop_schedule_view.date",
         "survey_vc.questions_section_title",
+        "trip_destination_entity.parameter_title",
+        "trip_destination_entity.type_name",
         "trip_suggestion.bus_number_fmt"
       ],
       "it": [

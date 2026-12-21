@@ -135,15 +135,22 @@ final class WatchComplicationDataProviderTests: OBATestCase {
         #expect(snapshot.region?.regionIdentifier == region.regionIdentifier)
         #expect(snapshot.bookmark?.id == firstFavorite.id)
         #expect(snapshot.reloadDate == fixedNow.addingTimeInterval(30 * 60))
-        #expect(snapshot.entries.count == 3)
+        #expect(snapshot.entries.count == 4)
+
         #expect(snapshot.entries[0].date == fixedNow)
         #expect(snapshot.entries[0].minutesUntilDeparture() == 6)
         #expect(snapshot.entries[0].routeShortName == "75")
         #expect(snapshot.entries[0].isRealTime)
         #expect(snapshot.entries[1].date == fixedNow.addingTimeInterval(6 * 60))
         #expect(snapshot.entries[1].minutesUntilDeparture() == 12)
-        #expect(snapshot.entries[2].date == fixedNow.addingTimeInterval(18 * 60))
-        #expect(snapshot.entries[2].nextDepartureDate == nil)
+
+        let relevanceThreshold = fixedNow.addingTimeInterval(13 * 60)
+        #expect(snapshot.entries[2].date == relevanceThreshold)
+        #expect(snapshot.entries[2].minutesUntilDeparture() == 5)
+
+        let secondBoundary = fixedNow.addingTimeInterval(18 * 60)
+        #expect(snapshot.entries[3].date == secondBoundary)
+        #expect(snapshot.entries[3].nextDepartureDate == nil)
     }
 
     @Test func `loadTimeline uses saved arrivals fallback when network is offline`() async throws {
@@ -181,10 +188,15 @@ final class WatchComplicationDataProviderTests: OBATestCase {
         )
 
         let snapshot = await provider.loadTimeline()
-        #expect(snapshot.entries.count == 2)
-        #expect(snapshot.entries.first?.minutesUntilDeparture() == 10)
-        #expect(snapshot.entries.first?.isSavedFallback == true)
-        #expect(snapshot.entries.first?.isRealTime == false)
+        #expect(snapshot.entries.count == 3)
+        #expect(snapshot.entries[0].minutesUntilDeparture() == 10)
+        #expect(snapshot.entries[0].isSavedFallback == true)
+        #expect(snapshot.entries[0].isRealTime == false)
+        #expect(snapshot.entries[1].date == fixedNow.addingTimeInterval(5 * 60))
+        #expect(snapshot.entries[1].minutesUntilDeparture() == 5)
+        #expect(snapshot.entries[1].isSavedFallback == true)
+        #expect(snapshot.entries[2].date == fixedNow.addingTimeInterval(10 * 60))
+        #expect(snapshot.entries[2].nextDepartureDate == nil)
     }
 
     @Test func `Missing region produces empty complication snapshot cleanly`() async {

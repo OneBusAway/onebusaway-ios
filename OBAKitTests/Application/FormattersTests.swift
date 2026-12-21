@@ -99,6 +99,49 @@ final class FormattersTests: OBATestCase {
         #expect(label == Formatters.formattedAccessibilityLabel(stop: stop))
     }
 
+    // MARK: - Wheelchair boarding
+
+    /// A Seattle fixture stop, with its routes, carrying `wheelchairBoarding` as the
+    /// server spells it.
+    private func seattleStop(wheelchairBoarding: String) throws -> Stop {
+        let stop = try #require(Fixtures.loadSomeStops().first)
+        var dictionary = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(stop)) as? [String: Any])
+        dictionary["wheelchairBoarding"] = wheelchairBoarding
+        return try Fixtures.dictionaryToModel(type: Stop.self, dictionary: dictionary)
+    }
+
+    @Test func `Wheelchair boarding is said in words, and unknown is not said`() {
+        #expect(Formatters.wheelchairBoardingText(.accessible) == "Wheelchair accessible")
+        #expect(Formatters.wheelchairBoardingText(.notAccessible) == "Not wheelchair accessible")
+        #expect(Formatters.wheelchairBoardingText(.unknown) == nil)
+    }
+
+    /// After the routes, so the stop's identity comes first, and before the stop ID,
+    /// which ends every stop's label.
+    @Test func `The stop label says whether a wheelchair can board, after the routes`() throws {
+        let accessible = try seattleStop(wheelchairBoarding: "ACCESSIBLE")
+        let routes = try #require(Formatters.formattedRoutes(accessible.routes))
+        #expect(Formatters.formattedAccessibilityLabel(stop: accessible).hasSuffix("; \(routes); Wheelchair accessible; Stop ID: \(accessible.code)"))
+
+        let notAccessible = try seattleStop(wheelchairBoarding: "NOT_ACCESSIBLE")
+        #expect(Formatters.formattedAccessibilityLabel(stop: notAccessible).hasSuffix("; \(routes); Not wheelchair accessible; Stop ID: \(notAccessible.code)"))
+    }
+
+    @Test func `The stop label says nothing about a wheelchair when the agency doesn't`() throws {
+        let unknown = try seattleStop(wheelchairBoarding: "UNKNOWN")
+        let label = Formatters.formattedAccessibilityLabel(stop: unknown)
+        #expect(!label.localizedCaseInsensitiveContains("wheelchair"))
+        let routes = try #require(Formatters.formattedRoutes(unknown.routes))
+        #expect(label.hasSuffix("; \(routes); Stop ID: \(unknown.code)"))
+    }
+
+    @Test func `A bookmark's name still leads a label that mentions a wheelchair`() throws {
+        let stop = try seattleStop(wheelchairBoarding: "NOT_ACCESSIBLE")
+        let label = Formatters.formattedAccessibilityLabel(stop: stop, bookmarkName: "Home")
+        #expect(label.hasPrefix("Home; \(stop.name)"))
+        #expect(label.contains("Not wheelchair accessible"))
+    }
+
     // MARK: - Deviation Label
 
     /// With a real-time prediction, the label is the plain deviation phrase.
@@ -145,8 +188,8 @@ final class FormattersTests: OBATestCase {
     }
 
     /// The component overload exists for callers holding a view model rather than
-    /// the `ArrivalDeparture` it came from — `ArrivalDepartureItem` carries the
-    /// four values and not the model. Same gate, so `.unknown` must produce the
+    /// the `ArrivalDeparture` it came from — `DepartureTimeBadge.Configuration`
+    /// carries the four values and not the model. Same gate, so `.unknown` must produce the
     /// same string the model form does.
     @Test func `Deviation label component form says scheduled for unknown status`() {
         let formatters = Formatters(locale: usLocale, calendar: calendar, themeColors: ThemeColors())

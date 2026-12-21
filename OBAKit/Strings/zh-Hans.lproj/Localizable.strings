@@ -25,11 +25,23 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "打开网站";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "线路";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "交通局网站";
 
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "通知";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "该交通机构没有线路";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "搜索线路";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "无法加载线路";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d分钟";
@@ -54,6 +66,9 @@
 
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "此页面即将推出。";
+
+/* Shown when the rider opens a route from Shortcuts that belongs to a transit region other than the currently selected one. */
+"application.route_in_other_region" = "此线路位于与您当前使用的地区不同的地区，因此无法打开。";
 
 /* Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one. */
 "application.stop_in_other_region" = "此站点位于与您当前使用的地区不同的地区，因此无法打开。";
@@ -466,12 +481,6 @@
 /* Loading state text */
 "loading" = "加载中……";
 
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "请允许本App使用您的定位信息，以便更好地帮您找到附近的公交车站。";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "您好！";
-
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "前往“设置”页面打开定位分享";
 
@@ -806,12 +815,6 @@
 /* Vehicle occupancy is full */
 "occupancy_status.full" = "车辆已满";
 
-/* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
-"occupancy_status.historical_fmt" = "历史数据：%@";
-/* VoiceOver label for historical vehicle occupancy status */
-"occupancy_status.accessibility_historical_fmt" = "拥挤程度：%@，历史数据";
-/* VoiceOver label for real-time vehicle occupancy status */
-"occupancy_status.accessibility_realtime_fmt" = "拥挤程度：%@，实时";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "剩余座位充足";
@@ -972,6 +975,15 @@
 /* Title of the first onboarding screen; the argument is the app name */
 "onboarding.welcome.title_fmt" = "欢迎使用%@";
 
+/* Shown when the rider asks Siri or Shortcuts to plan a trip to a stop or place in a transit region other than the currently selected one. */
+"plan_trip.destination_in_other_region" = "此目的地位于与您当前使用的地区不同的地区，因此无法规划前往该处的行程。";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but trip planning was turned off for the selected transit region. */
+"plan_trip.turned_off_in_region" = "此地区的行程规划已关闭。";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but the selected transit region has no trip planner. */
+"plan_trip.unavailable_in_region" = "此地区不提供行程规划。";
+
 /* Body of the destination alert notification. %@ is the name of the rider's destination stop. */
 "proximity_alert.notification.body_fmt" = "您即将到达%@。";
 
@@ -1065,6 +1077,9 @@
 /* A table header in the 'Report Problem' view controller. */
 "report_problem_controller.trip_problem.header" = "行程问题";
 
+/* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
+"route_entity.fallback_title_fmt" = "线路 %@";
+
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "无站点";
 
@@ -1131,17 +1146,11 @@
 /* Quick search prefix for Vehicle. */
 "search_interactor.quick_search.vehicle_prefix" = "服务车辆：";
 
-/* Title shown when a search query returns no results. %@ is the search query. */
-"search_results_controller.empty_set.title_fmt" = "未找到“%@”的结果";
-
 /* Error shown when vehicle search is attempted with no API service configured (e.g. no region selected). */
 "search_results_controller.no_api_service_error" = "没有可用的公交数据服务。请在“设置”中选择一个地区。";
 
 /* Error message shown when a vehicle has no trips available. */
 "search_results_controller.no_trips_available" = "该车辆当前没有行程。";
-
-/* Title shown when a search found results but none of them can be displayed in the list. */
-"search_results_controller.results_unavailable.title" = "无法显示结果";
 
 /* A format string for address searches. In English, this is just the address itself without any adornment. */
 "search_results_controller.subtitle.address_fmt" = "%@";
@@ -1176,23 +1185,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "线路";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "受此影响的公交公司";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "受此影响的公交线路";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "受此影响的公交车站";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "受此影响的公交车程";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "已生效";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "了解更多%@";
 
 /* 设置 > 辅助功能 > 缩小新车站和行程页面的间距 */
 "settings_controller.accessibility_section.compact_stop_trip" = "紧凑车站和行程页";
@@ -1304,6 +1301,12 @@
 
 /* Settings > Surveys section title */
 "settings_controller.survey_section.title" = "问卷";
+
+/* Minimum delay for a red trip line */
+"settings_controller.trip_delay.red" = "晚点 %d 分钟及以上时在地图上显示为红色";
+
+/* Minimum delay for a yellow trip line */
+"settings_controller.trip_delay.yellow" = "晚点 %d 分钟及以上时在地图上显示为黄色";
 
 /* Apple Maps walking directions provider option */
 "settings_controller.walking_directions.apple" = "苹果地图";
@@ -2080,7 +2083,7 @@
 /* VoiceOver clause on a stop the vehicle has already served. */
 "trip_page.stop_list.a11y_passed" = "已过站";
 /* VoiceOver label for a collapsed run of stops between the vehicle and the rider's stop, e.g. '5 stops before your stop'. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
-"trip_page.stop_list.a11y_run_approaching_fmt" = "距您的车站还有%d站";
+"trip_page.stop_list.a11y_run_approaching_fmt" = "您的车站前有%d站";
 /* VoiceOver label for a collapsed run of stops the vehicle has passed, e.g. '12 passed stops'. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
 "trip_page.stop_list.a11y_run_passed_fmt" = "已过%d站";
 /* VoiceOver time range of a collapsed run of stops. %1$@ is the first stop's time, %2$@ the last's, e.g. '9:52 AM to 10:22 AM'. */

@@ -40,6 +40,12 @@ open class CoreApplication: NSObject,
         return userDefaultsStore
     }
 
+    /// Swift-only preference backed by the same store as the Objective-C user data API.
+    public var tripDelayThresholds: TripDelayThresholds {
+        get { userDefaultsStore.tripDelayThresholds }
+        set { userDefaultsStore.tripDelayThresholds = newValue }
+    }
+
     /// The data store for `StopPreference` data.
     public var stopPreferencesDataStore: StopPreferencesStore {
         return userDefaultsStore
@@ -116,8 +122,8 @@ open class CoreApplication: NSObject,
     /// Task running `regionsService.updateRegionsList()` from `init`.
     nonisolated(unsafe) private var regionsUpdateTask: Task<Void, Never>?
 
-    /// Tracks background stop-cache pruning so `deinit` can cancel pending work.
-    nonisolated(unsafe) private var stopCachePruneTask: Task<Void, Never>?
+    /// Tracks overdue launch-fallback stop-cache pruning so `deinit` can cancel pending work.
+    nonisolated(unsafe) private(set) var stopCacheFallbackPruneTask: Task<Void, Never>?
 
     public init(config: CoreAppConfig) {
         self.config = config
@@ -145,16 +151,46 @@ open class CoreApplication: NSObject,
 
     deinit {
         regionsUpdateTask?.cancel()
-        stopCachePruneTask?.cancel()
+        stopCacheFallbackPruneTask?.cancel()
     }
 
     /// This function reloads the REST API, Obaco Services, and Survey Services.
+    ///
+    /// Stop-cache pruning and incremental vacuuming normally run out-of-band via
+    /// ``BackgroundMaintenanceHandler``, with a launch-time fallback when overdue
+    /// (> ``StopCacheMaintenancePolicy/launchFallbackInterval``).
     public func refreshServices() {
         refreshRESTAPIService()
         refreshObacoService()
         refreshSurveysService()
-        purgeStaleStopCache()
+        purgeStaleStopCacheIfOverdue()
         apiServicesRefreshed()
+    }
+
+    /// Runs stop-cache pruning off the main actor only when background maintenance has
+    /// not completed within ``StopCacheMaintenancePolicy/launchFallbackInterval``.
+    private func purgeStaleStopCacheIfOverdue(now: Date = Date()) {
+        guard StopCacheMaintenancePolicy.shouldRunLaunchFallback(in: userDefaults, now: now),
+              let repository = stopCacheRepository else {
+            return
+        }
+
+        let currentRegionID = currentRegion?.regionIdentifier
+        let knownRegionIDs = regionsService.trustedKnownRegionIDs
+        nonisolated(unsafe) let defaults = userDefaults
+
+        stopCacheFallbackPruneTask?.cancel()
+        stopCacheFallbackPruneTask = Task.detached(priority: .utility) { [weak repository] in
+            guard !Task.isCancelled, let repository else { return }
+            _ = repository.pruneExpiredStops(
+                activeRegionID: currentRegionID,
+                knownRegionIDs: knownRegionIDs,
+                shouldContinue: { !Task.isCancelled }
+            )
+            if !Task.isCancelled {
+                StopCacheMaintenancePolicy.recordSuccessfulRun(at: Date(), in: defaults)
+            }
+        }
     }
 
     /// Called after the REST API and Obaco Services have been reloaded.
@@ -227,28 +263,6 @@ open class CoreApplication: NSObject,
               let regionID = currentRegion?.regionIdentifier,
               let apiService else { return }
         scheduler.schedule(regionID: regionID, using: apiService)
-    }
-
-    /// Prunes expired stops across all cached regions, clears retired regions,
-    /// and vacuums the freelist.
-    /// Called during `refreshServices()` (app launch and region change).
-    private func purgeStaleStopCache() {
-        guard let repository = stopCacheRepository else {
-            return
-        }
-        let currentRegionID = currentRegion?.regionIdentifier
-        // Nil when the regions list can't be trusted (or the custom-region
-        // file failed to load), so the prune never retires a region on the
-        // basis of a failed read.
-        let knownRegionIDs = regionsService.trustedKnownRegionIDs
-        stopCachePruneTask?.cancel()
-        stopCachePruneTask = Task.detached(priority: .utility) { [weak repository] in
-            guard !Task.isCancelled, let repository else { return }
-            repository.pruneExpiredStops(
-                activeRegionID: currentRegionID,
-                knownRegionIDs: knownRegionIDs
-            )
-        }
     }
 
     // MARK: - LocationServiceDelegate
