@@ -119,6 +119,11 @@ public final class AgencyAlertsStore: NSObject, Sendable {
         var apiService: RESTAPIService?
         var obacoService: ObacoAPIService?
         var agencies = [AgencyWithCoverage]()
+        /// True only after `getAgenciesWithCoverage()` succeeds in this session
+        /// for the current region. Hydrating cached agencies populates `agencies`
+        /// so alerts render with agency metadata immediately, while still forcing
+        /// the first live update after launch to refresh the agencies list.
+        var hasLiveAgencies = false
         /// Monotonically identifies the refresh whose result may update `alerts`.
         /// A cancelled transport may still deliver a late response, so cancellation
         /// alone cannot establish ownership.
@@ -170,12 +175,13 @@ public final class AgencyAlertsStore: NSObject, Sendable {
         // Touch `agencies` only under the mutex (never across the network `await`), then
         // hand the concurrent task group an immutable snapshot rather than letting its
         // child tasks read `agencies` while another context mutates it.
-        if state.withLock({ $0.agencies.isEmpty }) {
+        if state.withLock({ $0.agencies.isEmpty || !$0.hasLiveAgencies }) {
             let fetched = try await apiService.getAgenciesWithCoverage().list
             try Task.checkCancellation()
             state.withLock { state in
                 guard state.updateGeneration == generation else { return }
                 state.agencies = fetched
+                state.hasLiveAgencies = true
             }
         }
         let agenciesSnapshot = state.withLock { $0.agencies }
@@ -529,12 +535,18 @@ public final class AgencyAlertsStore: NSObject, Sendable {
 // Conformance lives in an extension so the @MainActor protocol's isolation applies
 // to this witness only, not (via inference) to the whole class.
 extension AgencyAlertsStore: RegionsServiceDelegate {
+    public func regionsService(_ service: RegionsService, updatedRegionsList regions: [Region]) {
+        guard !regions.isEmpty else { return }
+        pruneCachedRegions(retaining: Set(regions.map(\.regionIdentifier)))
+    }
+
     public func regionsService(_ service: RegionsService, updatedRegion region: Region) {
         let (hadAlerts, taskToCancel) = state.withLock { state -> (Bool, Task<Void, Never>?) in
             let task = state.invalidateInFlightUpdate()
 
             let hadAlerts = !state.alerts.isEmpty
             state.agencies.removeAll()
+            state.hasLiveAgencies = false
             state.readAlertIDs.removeAll()
             state.alerts.removeAll()
             state.alertsRevision &+= 1

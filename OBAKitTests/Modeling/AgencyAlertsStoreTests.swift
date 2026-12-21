@@ -873,4 +873,94 @@ final class AgencyAlertsStoreTests: OBATestCase {
         let resilientStore = AgencyAlertsStore(userDefaults: userDefaults, regionsService: regionsService)
         #expect(resilientStore.agencyAlerts.isEmpty)
     }
+
+    @Test @MainActor
+    func `Hydrating from cache still fetches agencies with coverage on first update after launch`() async throws {
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+        try stubAlertFeeds()
+        regionsService.currentRegion = Fixtures.pugetSoundRegion
+
+        let baseTime = Date(timeIntervalSince1970: 1_800_000_000)
+        let firstStore = AgencyAlertsStore(
+            userDefaults: userDefaults,
+            regionsService: regionsService,
+            cacheTTL: 86_400,
+            now: { baseTime }
+        )
+        firstStore.apiService = buildRESTService(dataLoader: dataLoader)
+        firstStore.obacoService = buildObacoService(dataLoader: dataLoader)
+        try await firstStore.update()
+        #expect(!firstStore.agencyAlerts.isEmpty)
+
+        let recordedPaths = RecordingDataLoader(dataLoader)
+        // Simulate relaunch 10 minutes later (well inside 24h TTL).
+        let relaunchedStore = AgencyAlertsStore(
+            userDefaults: userDefaults,
+            regionsService: regionsService,
+            cacheTTL: 86_400,
+            now: { baseTime.addingTimeInterval(600) }
+        )
+        // Cached alerts + agency metadata are available immediately before any fetch.
+        #expect(Set(relaunchedStore.agencyAlerts.map(\.id)) == ["regional-alert", "obaco-alert"])
+        #expect(relaunchedStore.agencyAlerts.first { $0.id == "regional-alert" }?.agency?.agency.name != nil)
+
+        let config = APIServiceConfiguration(
+            baseURL: baseURL,
+            apiKey: apiKey,
+            uuid: uuid,
+            appVersion: appVersion,
+            regionIdentifier: pugetSoundRegionIdentifier,
+            surveyBaseURL: surveyBaseURL
+        )
+        let obacoConfig = APIServiceConfiguration(
+            baseURL: obacoURL,
+            apiKey: apiKey,
+            uuid: uuid,
+            appVersion: appVersion,
+            regionIdentifier: obacoRegionID
+        )
+        relaunchedStore.apiService = RESTAPIService(config, dataLoader: recordedPaths)
+        relaunchedStore.obacoService = ObacoAPIService(regionID: obacoRegionID, delegate: nil, configuration: obacoConfig, dataLoader: recordedPaths)
+        try await relaunchedStore.update()
+
+        let agenciesRequests = recordedPaths.paths.filter { $0.contains("agencies-with-coverage") }
+        #expect(agenciesRequests.count == 1)
+    }
+
+    private final class RecordingDataLoader: NSObject, URLDataLoader, @unchecked Sendable {
+        private let inner: URLDataLoader
+        private let lock = NSLock()
+        private var recordedPaths: [String] = []
+
+        var paths: [String] { lock.withLock { recordedPaths } }
+
+        init(_ inner: URLDataLoader) {
+            self.inner = inner
+        }
+
+        func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+            if let path = request.url?.path {
+                lock.withLock { recordedPaths.append(path) }
+            }
+            return try await inner.data(for: request)
+        }
+    }
+
+    @Test @MainActor
+    func `updatedRegionsList prunes cached alerts for retired regions and ignores empty list`() async throws {
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+        try stubAlertFeeds()
+        regionsService.currentRegion = Fixtures.pugetSoundRegion
+
+        try await store.update()
+        #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) != nil)
+
+        // Empty list must not wipe persisted caches.
+        store.regionsService(regionsService, updatedRegionsList: [])
+        #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) != nil)
+
+        // Updated list excluding Puget Sound prunes its cache.
+        store.regionsService(regionsService, updatedRegionsList: [Fixtures.tampaRegion])
+        #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) == nil)
+    }
 }
