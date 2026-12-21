@@ -18,6 +18,7 @@ import WidgetKit
 struct WatchApp: App {
     @State private var host = WatchAppHost.fromMainBundle {
         WidgetCenter.shared.reloadAllTimelines()
+        WidgetCenter.shared.invalidateConfigurationRecommendations()
     }
 
     var body: some Scene {

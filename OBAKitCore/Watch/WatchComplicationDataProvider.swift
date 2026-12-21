@@ -207,22 +207,6 @@ public final class WatchComplicationDataProvider {
                 comment: "Placeholder stop name shown in watchOS complication gallery previews."
             )
         }
-
-        public static var intentTitle: String {
-            OBALoc(
-                "watch_complication.intent.title",
-                value: "Select Bookmark",
-                comment: "Configuration intent title for choosing a bookmark on an Apple Watch complication."
-            )
-        }
-
-        public static var bookmarkParameterTitle: String {
-            OBALoc(
-                "watch_complication.intent.bookmark_parameter",
-                value: "Bookmark",
-                comment: "Configuration parameter label for selecting a bookmark on an Apple Watch complication."
-            )
-        }
     }
 
     private let userDefaults: UserDefaults
@@ -441,25 +425,27 @@ public final class WatchComplicationDataProvider {
             return cached
         }
 
-        let snapshot = await fetchAndBuildSnapshot(region: region, bookmark: bookmark, now: currentDate)
-        slotCache.store(
-            snapshot,
-            regionIdentifier: region.regionIdentifier,
-            bookmarkID: bookmark.id,
-            payloadRevision: payloadRevision,
-            at: currentDate
-        )
-        return snapshot
+        let outcome = await fetchAndBuildSnapshot(region: region, bookmark: bookmark, now: currentDate)
+        if outcome.shouldCache {
+            slotCache.store(
+                outcome.snapshot,
+                regionIdentifier: region.regionIdentifier,
+                bookmarkID: bookmark.id,
+                payloadRevision: payloadRevision,
+                at: currentDate
+            )
+        }
+        return outcome.snapshot
     }
 
     private func fetchAndBuildSnapshot(
         region: Region,
         bookmark: WatchBookmark,
         now currentDate: Date
-    ) async -> WatchComplicationSnapshot {
+    ) async -> (snapshot: WatchComplicationSnapshot, shouldCache: Bool) {
         guard let restServerAPIKey else {
             Logger.error("WatchComplicationDataProvider: missing REST API key.")
-            return localSnapshot(bookmarkID: bookmark.id)
+            return (localSnapshot(bookmarkID: bookmark.id), false)
         }
 
         let apiService = RESTAPIService.standalone(
@@ -483,13 +469,15 @@ public final class WatchComplicationDataProvider {
             fetchResult = result
         }
 
-        return buildSnapshot(
+        let shouldCache: Bool = if case .success = fetchResult { true } else { false }
+        let snapshot = buildSnapshot(
             region: region,
             bookmark: bookmark,
             request: request,
             result: fetchResult,
             now: currentDate
         )
+        return (snapshot, shouldCache)
     }
 
     private func resolvedRegion(bookmarkStore: WatchBookmarkStore) -> Region? {

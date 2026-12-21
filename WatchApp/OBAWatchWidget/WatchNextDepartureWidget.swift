@@ -81,7 +81,9 @@ struct WatchNextDepartureTimelineProvider: AppIntentTimelineProvider {
 
     func recommendations() -> [AppIntentRecommendation<SelectWatchBookmarkIntent>] {
         let bookmarks = dataProvider?.availableBookmarks() ?? []
-        return bookmarks.prefix(4).map { bookmark in
+        // Match WatchComplicationSlotCache.maxSlots so riders can pin up to 16
+        // bookmarks without unbounded complication gallery growth.
+        return bookmarks.prefix(WatchComplicationSlotCache.maxSlots).map { bookmark in
             AppIntentRecommendation(
                 intent: SelectWatchBookmarkIntent(bookmark: WatchBookmarkEntity(bookmark)),
                 description: bookmark.name

@@ -346,14 +346,46 @@ final class WatchComplicationDataProviderTests: OBATestCase {
         #expect(await provider.loadTimeline(bookmarkID: retired.id).bookmark?.id == home.id)
     }
 
+    @Test func `Transient network failure is not cached so next load retries immediately`() async throws {
+        let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
+        let region = Fixtures.pugetSoundRegion
+        let store = WatchBookmarkStore(userDefaults: userDefaults)
+        let home = makeBookmark(name: "Home", stopID: "1_75414", regionIdentifier: Int32(region.regionIdentifier), isFavorite: true)
+        #expect(try store.update(payload: WatchSyncPayload(sequenceNumber: 1, bookmarks: [home], groups: [], region: region)))
+
+        let shouldFail = Mutex(true)
+        let dataLoader = MockDataLoader(testName: name)
+        let body = try arrivalsBody(departingInMinutes: [6], referenceNow: fixedNow)
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.timedOut)) { [arrivalsPath] request in
+            shouldFail.withLock { $0 } && (request.url?.path.contains(arrivalsPath) ?? false)
+        })
+        dataLoader.mock(data: body) { [arrivalsPath] request in
+            !shouldFail.withLock { $0 } && (request.url?.path.contains(arrivalsPath) ?? false)
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: scheduleFixture)) { [schedulePath] in $0.url?.path.contains(schedulePath) ?? false }
+
+        let provider = WatchComplicationDataProvider(
+            userDefaults: userDefaults, bundledRegionsFilePath: nil, restServerAPIKey: "TEST",
+            appVersion: "26.5.0", dataLoader: dataLoader, savedArrivals: nil, slotCacheTTL: 45,
+            now: { fixedNow }
+        )
+
+        let failed = await provider.loadTimeline(bookmarkID: home.id)
+        #expect(failed.entries.first?.nextDepartureDate == nil)
+        #expect(provider.cachedSlotCount == 0)
+
+        shouldFail.withLock { $0 = false }
+        let recovered = await provider.loadTimeline(bookmarkID: home.id)
+        #expect(recovered.entries.first?.minutesUntilDeparture() == 6)
+        #expect(provider.cachedSlotCount == 1)
+    }
+
     @Test func `Watch complication configuration strings exist across all 13 locales`() throws {
         let locales = ["ar", "en", "es", "fil", "fr", "it", "ko", "pl", "pt-BR", "ru", "vi", "zh-Hans", "zh-Hant"]
         let coreKeys = [
             "watch_complication.display_name",
             "watch_complication.description",
-            "watch_complication.placeholder.stop_name",
-            "watch_complication.intent.title",
-            "watch_complication.intent.bookmark_parameter"
+            "watch_complication.placeholder.stop_name"
         ]
         let appIntentKeys = [
             "watch_complication.intent.title",
