@@ -8,12 +8,14 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 import OBAKitCore
 
 /// The Settings form. Every switch writes through `SettingsViewModel` as it
 /// changes; the Done button, toasts and the share sheet belong to `SettingsViewController`.
 struct SettingsView: View {
     @Bindable var viewModel: SettingsViewModel
+    @State private var isImportingBackup = false
 
     var body: some View {
         Form {
@@ -41,7 +43,31 @@ struct SettingsView: View {
                 }
             }
             Section {
+                Button(
+                    OBALoc("settings_controller.backup_section.export", value: "Export Backup Archive", comment: "Settings button to export bookmarks, groups, and custom regions as a JSON backup archive"),
+                    action: viewModel.exportBackupArchive
+                )
+                Button(
+                    OBALoc("settings_controller.backup_section.import", value: "Import Backup Archive", comment: "Settings button to restore bookmarks, groups, and custom regions from a JSON backup archive")
+                ) {
+                    isImportingBackup = true
+                }
                 Button(Strings.exportData, action: viewModel.exportData)
+            }
+        }
+        .fileImporter(isPresented: $isImportingBackup, allowedContentTypes: [.json, .data]) { result in
+            switch result {
+            case .success(let url):
+                Task {
+                    do {
+                        try await viewModel.importBackupArchive(from: url, mode: .merge)
+                        viewModel.notifyBackupImported()
+                    } catch {
+                        viewModel.showErrorToast(error.localizedDescription)
+                    }
+                }
+            case .failure(let error):
+                viewModel.showErrorToast(error.localizedDescription)
             }
         }
         .tint(Color(ThemeColors.shared.brandTint))

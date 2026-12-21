@@ -19,13 +19,38 @@ public enum OBABackupArchiveError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unsupportedSchemaVersion(let version):
-            return "Unsupported backup archive version \(version)."
+            return String.localizedStringWithFormat(
+                OBALoc(
+                    "backup_archive.error.unsupported_schema_version",
+                    value: "Unsupported backup archive version %d.",
+                    comment: "Error shown when importing a backup archive with an unsupported schema version."
+                ),
+                version
+            )
         case .corruptedArchive:
-            return "The backup archive is corrupted or malformed."
+            return OBALoc(
+                "backup_archive.error.corrupted",
+                value: "The backup archive is corrupted or malformed.",
+                comment: "Error shown when a backup archive cannot be decoded."
+            )
         case .duplicateGroupIdentifier(let id):
-            return "Backup archive contains duplicate group identifier \(id.uuidString)."
+            return String.localizedStringWithFormat(
+                OBALoc(
+                    "backup_archive.error.duplicate_group_id",
+                    value: "Backup archive contains duplicate group identifier %@.",
+                    comment: "Error shown when a backup archive contains duplicate bookmark group UUIDs."
+                ),
+                id.uuidString
+            )
         case .duplicateBookmarkIdentifier(let id):
-            return "Backup archive contains duplicate bookmark identifier \(id.uuidString)."
+            return String.localizedStringWithFormat(
+                OBALoc(
+                    "backup_archive.error.duplicate_bookmark_id",
+                    value: "Backup archive contains duplicate bookmark identifier %@.",
+                    comment: "Error shown when a backup archive contains duplicate bookmark UUIDs."
+                ),
+                id.uuidString
+            )
         }
     }
 }
@@ -92,8 +117,25 @@ public struct OBABackupArchive: Codable, Sendable {
         return try encoder.encode(self)
     }
 
+    private struct SchemaEnvelope: Decodable {
+        let schemaVersion: Int
+    }
+
     /// Decodes and validates a `.obabackup` JSON payload.
+    /// Reads `schemaVersion` from a minimal envelope first so future versions
+    /// with incompatible shapes report `.unsupportedSchemaVersion` instead of `.corruptedArchive`.
     public static func decode(from data: Data) throws -> OBABackupArchive {
+        let envelopeDecoder = JSONDecoder()
+        let envelope: SchemaEnvelope
+        do {
+            envelope = try envelopeDecoder.decode(SchemaEnvelope.self, from: data)
+        } catch {
+            throw OBABackupArchiveError.corruptedArchive
+        }
+        guard envelope.schemaVersion == Self.currentSchemaVersion else {
+            throw OBABackupArchiveError.unsupportedSchemaVersion(envelope.schemaVersion)
+        }
+
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let archive: OBABackupArchive
@@ -143,7 +185,9 @@ public struct OBABackupArchive: Codable, Sendable {
 
         let groupsByID = Dictionary(uniqueKeysWithValues: userDataStore.bookmarkGroups.map { ($0.id, $0) })
         for bookmark in bookmarks {
-            if mode == .merge, userDataStore.findBookmark(id: bookmark.id) != nil {
+            let isDuplicate = userDataStore.findBookmark(id: bookmark.id) != nil
+                || userDataStore.checkForDuplicates(bookmark: bookmark)
+            if mode == .merge, isDuplicate {
                 continue
             }
             let targetGroup = bookmark.groupID.flatMap { groupsByID[$0] }

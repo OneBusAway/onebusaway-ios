@@ -823,3 +823,8 @@
 
 /* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
 "widget.control.track_trip.no_bookmarks_error" = "Ajoutez un trajet favori dans l'app pour démarrer le suivi en direct.";
+
+"backup_archive.error.unsupported_schema_version" = "Version d’archive de sauvegarde non prise en charge : %d.";
+"backup_archive.error.corrupted" = "L’archive de sauvegarde est corrompue ou mal formée.";
+"backup_archive.error.duplicate_group_id" = "L’archive de sauvegarde contient un identifiant de groupe en double : %@.";
+"backup_archive.error.duplicate_bookmark_id" = "L’archive de sauvegarde contient un identifiant de favori en double : %@.";

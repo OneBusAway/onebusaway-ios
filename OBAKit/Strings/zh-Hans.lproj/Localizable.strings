@@ -2586,3 +2586,7 @@
 
 /* Temperature unit option that always shows Fahrenheit */
 "settings_controller.weather_section.temperature_unit.fahrenheit" = "华氏度（°F）";
+
+"settings_controller.backup_section.export" = "导出备份存档";
+"settings_controller.backup_section.import" = "导入备份存档";
+"settings_controller.backup_section.import_success" = "备份已恢复。";

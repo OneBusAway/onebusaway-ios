@@ -823,3 +823,8 @@
 
 /* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
 "widget.control.track_trip.no_bookmarks_error" = "請先在 App 中新增行程書籤，再開始即時動態追蹤。";
+
+"backup_archive.error.unsupported_schema_version" = "不支援的備份封存版本 %d。";
+"backup_archive.error.corrupted" = "備份封存檔已損毀或格式不正確。";
+"backup_archive.error.duplicate_group_id" = "備份封存檔包含重複的群組識別碼 %@。";
+"backup_archive.error.duplicate_bookmark_id" = "備份封存檔包含重複的書籤識別碼 %@。";

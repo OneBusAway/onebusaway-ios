@@ -11,10 +11,12 @@ import CoreLocation
 import Foundation
 import MapKit
 import Testing
+@testable import OBAKit
 @testable import OBAKitCore
 
+@MainActor
 @Suite(.serialized)
-struct OBABackupArchiveTests {
+final class OBABackupArchiveTests: OBATestCase {
 
     private func makeDefaults() -> (UserDefaults, String) {
         let suite = "org.onebusaway.tests.backup.\(UUID().uuidString)"
@@ -80,25 +82,56 @@ struct OBABackupArchiveTests {
         #expect(targetStore.bookmarks.count == 2)
         #expect(targetStore.bookmarkGroups.count == 1)
 
+        // Merge also dedupes bookmarks with a different UUID but identical stop/route identity (`checkForDuplicates`).
+        let sameStopDifferentUUID = Bookmark(name: "Home Stop", regionIdentifier: 1, stop: sampleStop())
+        let dupArchive = OBABackupArchive(bookmarkGroups: [], bookmarks: [sameStopDifferentUUID], customRegions: [])
+        _ = try dupArchive.restore(into: targetStore, mode: .merge)
+        #expect(targetStore.bookmarks.count == 2)
+
         // Replace overwrites store with archive contents cleanly.
         _ = try decoded.restore(into: targetStore, mode: .replace)
         #expect(targetStore.bookmarks.count == 1)
         #expect(targetStore.bookmarks.first?.name == "Home Stop")
     }
 
-    @Test func `Corrupted payload and unsupported future schema versions fail cleanly`() throws {
+    @Test func `Corrupted payload and unsupported future schema versions fail cleanly in decode`() throws {
         #expect(throws: OBABackupArchiveError.corruptedArchive) {
             _ = try OBABackupArchive.decode(from: Data("not json".utf8))
         }
 
-        let unsupported = OBABackupArchive(
-            schemaVersion: 99,
-            bookmarkGroups: [],
-            bookmarks: [],
-            customRegions: []
-        )
-        #expect(throws: OBABackupArchiveError.unsupportedSchemaVersion(99)) {
-            _ = try unsupported.validate()
+        // Future v2 archive with an incompatible body shape must fail on schemaVersion first.
+        let futurePayload = Data(#"{"schemaVersion": 2, "unexpectedBody": {"v2Field": true}}"#.utf8)
+        #expect(throws: OBABackupArchiveError.unsupportedSchemaVersion(2)) {
+            _ = try OBABackupArchive.decode(from: futurePayload)
         }
+    }
+
+    @Test func `SettingsViewModel exports and imports backup archives`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        let application = buildApplication(queue: OperationQueue(), dataLoader: dataLoader)
+        let viewModel = SettingsViewModel(application: application)
+
+        let bookmark = Bookmark(name: "Campus Stop", regionIdentifier: 1, stop: sampleStop())
+        application.userDataStore.add(bookmark, to: nil)
+
+        var exportedURL: URL?
+        viewModel.share = { result in
+            if case .success(let url) = result {
+                exportedURL = url
+            }
+        }
+        viewModel.exportBackupArchive()
+        let url = try #require(exportedURL)
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        // Clear existing bookmark, then restore from the exported archive via SettingsViewModel.
+        application.userDataStore.delete(bookmark: bookmark)
+        #expect(application.userDataStore.bookmarks.isEmpty)
+
+        let importedCount = try await viewModel.importBackupArchive(from: url, mode: .merge)
+        #expect(importedCount == 1)
+        #expect(application.userDataStore.bookmarks.count == 1)
+        #expect(application.userDataStore.bookmarks.first?.name == "Campus Stop")
     }
 }

@@ -410,4 +410,47 @@ final class SettingsViewModel {
             return url
         })
     }
+
+    /// Exports bookmarks, bookmark groups, and custom regions as a versioned `.obabackup` JSON archive.
+    func exportBackupArchive() {
+        share(Result {
+            let archive = OBABackupArchive.export(
+                from: application.userDataStore,
+                customRegions: application.regionsService.regions,
+                appVersion: Bundle.main.appVersion
+            )
+            let data = try archive.encodedJSONData()
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("backup.obabackup")
+            try data.write(to: url, options: .atomic)
+            return url
+        })
+    }
+
+    /// Restores bookmarks, bookmark groups, and custom regions from a `.obabackup` JSON file.
+    @discardableResult
+    func importBackupArchive(from url: URL, mode: OBABackupRestoreMode = .merge) async throws -> Int {
+        let accessed = url.startAccessingSecurityScopedResource()
+        defer {
+            if accessed {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
+        let data = try Data(contentsOf: url)
+        let archive = try OBABackupArchive.decode(from: data)
+        let customRegions = try archive.restore(into: application.userDataStore, mode: mode)
+
+        let existingIDs = Set(application.regionsService.regions.map(\.regionIdentifier))
+        for region in customRegions where !existingIDs.contains(region.regionIdentifier) {
+            try await application.regionsService.add(customRegion: region)
+        }
+        return archive.bookmarks.count
+    }
+
+    func notifyBackupImported() {
+        showErrorToast(OBALoc(
+            "settings_controller.backup_section.import_success",
+            value: "Backup restored.",
+            comment: "Notice shown after successfully restoring a backup archive in Settings."
+        ))
+    }
 }

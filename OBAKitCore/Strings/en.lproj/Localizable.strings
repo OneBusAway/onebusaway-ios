@@ -832,3 +832,8 @@
 
 /* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
 "widget.control.track_trip.no_bookmarks_error" = "Add a trip bookmark in the app to start Live Activity tracking.";
+
+"backup_archive.error.unsupported_schema_version" = "Unsupported backup archive version %d.";
+"backup_archive.error.corrupted" = "The backup archive is corrupted or malformed.";
+"backup_archive.error.duplicate_group_id" = "Backup archive contains duplicate group identifier %@.";
+"backup_archive.error.duplicate_bookmark_id" = "Backup archive contains duplicate bookmark identifier %@.";
