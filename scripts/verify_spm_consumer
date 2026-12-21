@@ -7,16 +7,16 @@ Verifies that an external downstream Swift Package depending on `OBAKitCore`,
 strict concurrency without XcodeGen YAML files.
 
 Usage:
-  scripts/verify_spm_consumer [--platform ios|watchos|all] [--derived-data PATH] [--spm-cache PATH]
+  scripts/verify_spm_consumer [--platform ios|watchos|all] [--derived-data PATH] [--spm-cache PATH] [--cas-path PATH]
   scripts/verify_spm_consumer --self-test
 """
 
 import argparse
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import List, Optional
 
 
 PACKAGE_SWIFT_TEMPLATE = """// swift-tools-version: 6.2
@@ -96,18 +96,14 @@ def write_consumer_package(target_dir: Path, repo_root: Path) -> None:
     (ios_dir / "ConsumeriOS.swift").write_text(CONSUMER_IOS_SWIFT, encoding="utf-8")
     (watch_dir / "ConsumerWatchOS.swift").write_text(CONSUMER_WATCH_SWIFT, encoding="utf-8")
 
-    resolved = repo_root / "Apps" / "OneBusAway" / "Package.resolved"
-    if resolved.is_file():
-        shutil.copy2(resolved, target_dir / "Package.resolved")
 
-
-def run_build(
-    consumer_dir: Path,
+def build_command(
     scheme: str,
     destination: str,
-    derived_data: str | None,
-    spm_cache: str | None,
-) -> None:
+    derived_data: Optional[str],
+    spm_cache: Optional[str],
+    cas_path: Optional[str],
+) -> List[str]:
     cmd = [
         "xcodebuild",
         "build",
@@ -121,8 +117,24 @@ def run_build(
     if derived_data:
         cmd.extend(["-derivedDataPath", str(Path(derived_data).resolve())])
     if spm_cache:
-        cmd.extend(["-clonedSourcePackagesDirPath", str(Path(spm_cache).resolve()), "-onlyUsePackageVersionsFromResolvedFile"])
+        cmd.extend(["-clonedSourcePackagesDirPath", str(Path(spm_cache).resolve())])
+    if cas_path:
+        cmd.extend([
+            "COMPILATION_CACHE_ENABLE_CACHING=YES",
+            f"COMPILATION_CACHE_CAS_PATH={Path(cas_path).resolve()}",
+        ])
+    return cmd
 
+
+def run_build(
+    consumer_dir: Path,
+    scheme: str,
+    destination: str,
+    derived_data: Optional[str],
+    spm_cache: Optional[str],
+    cas_path: Optional[str],
+) -> None:
+    cmd = build_command(scheme, destination, derived_data, spm_cache, cas_path)
     print(f"==> Building external SwiftPM consumer scheme '{scheme}' ({destination})...")
     subprocess.run(cmd, cwd=consumer_dir, check=True)
 
@@ -137,6 +149,10 @@ def run_self_test() -> bool:
         assert "ConsumerWatchOS" in manifest
         assert (tmp / "Sources" / "ConsumeriOS" / "ConsumeriOS.swift").is_file()
         assert (tmp / "Sources" / "ConsumerWatchOS" / "ConsumerWatchOS.swift").is_file()
+        assert not (tmp / "Package.resolved").exists()
+        cmd = build_command("ConsumeriOS", "generic/platform=iOS", None, None, "/tmp/cas")
+        assert "COMPILATION_CACHE_ENABLE_CACHING=YES" in cmd
+        assert "-onlyUsePackageVersionsFromResolvedFile" not in cmd
     print("✔ External SwiftPM consumer verifier self-test passed.")
     return True
 
@@ -146,6 +162,7 @@ def main() -> None:
     parser.add_argument("--platform", choices=("ios", "watchos", "all"), default="all")
     parser.add_argument("--derived-data", default=None, help="Optional DerivedData path")
     parser.add_argument("--spm-cache", default=None, help="Optional clonedSourcePackagesDirPath")
+    parser.add_argument("--cas-path", default=None, help="Optional COMPILATION_CACHE_CAS_PATH directory")
     parser.add_argument("--self-test", action="store_true", help="Verify generated package layout without running xcodebuild")
     args = parser.parse_args()
 
@@ -158,9 +175,9 @@ def main() -> None:
         write_consumer_package(consumer_dir, repo_root)
 
         if args.platform in ("ios", "all"):
-            run_build(consumer_dir, "ConsumeriOS", "generic/platform=iOS", args.derived_data, args.spm_cache)
+            run_build(consumer_dir, "ConsumeriOS", "generic/platform=iOS", args.derived_data, args.spm_cache, args.cas_path)
         if args.platform in ("watchos", "all"):
-            run_build(consumer_dir, "ConsumerWatchOS", "generic/platform=watchOS", args.derived_data, args.spm_cache)
+            run_build(consumer_dir, "ConsumerWatchOS", "generic/platform=watchOS", args.derived_data, args.spm_cache, args.cas_path)
 
     print("✔ External SwiftPM consumer build verified.")
 

@@ -781,9 +781,13 @@ jobs:
         build OBAKitWatch generic/platform=watchOS APPLICATION_EXTENSION_API_ONLY=YES
         build OBAKit generic/platform=iOS
 
+    # Unlike the step above (which builds the bare checkout directly), this
+    # builds a separate downstream Swift package with no Package.resolved so
+    # dependencies resolve fresh from Package.swift's version ranges under
+    # Swift 6 mode. It shares CAS_PATH to keep build time low.
     - name: Verify external SwiftPM consumer build
       timeout-minutes: 25
-      run: scripts/verify_spm_consumer --platform all --derived-data DerivedData-Package
+      run: scripts/verify_spm_consumer --platform all --derived-data DerivedData-Consumer --cas-path "$CAS_PATH"
 
     - name: Validate watch localization completeness
       run: scripts/validate_watch_localizations

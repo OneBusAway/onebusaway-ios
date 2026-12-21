@@ -32,6 +32,13 @@ class VerifySPMConsumerTests(unittest.TestCase):
             self.assertIn('.product(name: "OBAKit"', manifest)
             self.assertIn('.product(name: "OBAKitWatch"', manifest)
             self.assertIn('.swiftLanguageMode(.v6)', manifest)
+            self.assertFalse((tmp / "Package.resolved").exists())
+
+    def test_build_command_enables_cas_and_omits_resolved_pinning(self):
+        cmd = verifier.build_command("ConsumeriOS", "generic/platform=iOS", "DerivedData-Consumer", "/tmp/spm", "/tmp/cas")
+        self.assertIn("COMPILATION_CACHE_ENABLE_CACHING=YES", cmd)
+        self.assertTrue(any(arg.startswith("COMPILATION_CACHE_CAS_PATH=") for arg in cmd))
+        self.assertNotIn("-onlyUsePackageVersionsFromResolvedFile", cmd)
 
 
 if __name__ == "__main__":
