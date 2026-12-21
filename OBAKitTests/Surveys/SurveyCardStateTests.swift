@@ -34,8 +34,9 @@ final class SurveyCardStateTests: OBATestCase {
     // MARK: - Kinds
 
     @Test func `Each kind of hero question gets its own answer area`() {
-        #expect(card(.radio, options: ["Good", "Bad"]).kind == .choices(options: ["Good", "Bad"], allowsMultiple: false))
-        #expect(card(.checkbox, options: ["Good", "Bad"]).kind == .choices(options: ["Good", "Bad"], allowsMultiple: true))
+        #expect(card(.radio, options: ["Good", "Bad"]).kind == .choices(options: ["Good", "Bad"], allowsMultiple: false, isRequired: true))
+        #expect(card(.checkbox, options: ["Good", "Bad"]).kind == .choices(options: ["Good", "Bad"], allowsMultiple: true, isRequired: true))
+        #expect(card(.checkbox, required: false, options: ["Good", "Bad"]).kind == .choices(options: ["Good", "Bad"], allowsMultiple: true, isRequired: false))
         #expect(card(.text, required: true).kind == .text(isRequired: true))
         #expect(card(.text, required: false).kind == .text(isRequired: false))
         #expect(card(.label).kind == .label)
@@ -72,6 +73,16 @@ final class SurveyCardStateTests: OBATestCase {
         #expect(state.pendingAnswer == "Good")
     }
 
+    /// A radio answer is an option's title, so there is no answer meaning
+    /// none, even when the question is optional.
+    @Test func `An optional radio question still needs a pick`() {
+        var state = card(.radio, required: false, options: ["Good", "Bad"])
+        #expect(!state.isNextEnabled)
+
+        state.choose(1)
+        #expect(state.pendingAnswer == "Bad")
+    }
+
     @Test func `A tap outside the options changes nothing`() {
         var state = card(.radio, options: ["Good", "Bad"])
 
@@ -83,10 +94,16 @@ final class SurveyCardStateTests: OBATestCase {
 
     // MARK: - Checkbox
 
-    @Test func `A checkbox question shows only its first three options`() {
-        let state = card(.checkbox, options: ["a", "b", "c", "d", "e"])
+    /// Radio questions always showed every option. A checkbox question
+    /// showed only its first three, with nothing to say there were more.
+    @Test func `A checkbox question shows every option, and the last can be ticked`() throws {
+        let options = ["a", "b", "c", "d", "e", "f"]
+        var state = card(.checkbox, options: options)
 
-        #expect(state.kind == .choices(options: ["a", "b", "c"], allowsMultiple: true))
+        #expect(state.kind == .choices(options: options, allowsMultiple: true, isRequired: true))
+
+        state.choose(5)
+        #expect(state.pendingAnswer == (try SurveyService.formatCheckboxAnswer(["f"])))
     }
 
     @Test func `A checkbox answer lists the options in the survey's order, whatever the tap order`() throws {
@@ -112,6 +129,27 @@ final class SurveyCardStateTests: OBATestCase {
         state.choose(1)
         #expect(!state.isSelected(1))
         #expect(!state.isNextEnabled)
+    }
+
+    /// An optional text question can go on with no answer, so an optional
+    /// checkbox question can go on with none ticked. Its answer is the empty
+    /// list the full survey screen stores for a checkbox question cleared
+    /// again, so the server still sees one encoding.
+    @Test func `An optional checkbox question can go on with none ticked`() throws {
+        let hero = SurveysTestHelpers.makeSurveyQuestion(id: 7, position: 1, required: false, type: .checkbox, options: ["Shelter", "Lighting"])
+        let survey = SurveysTestHelpers.makeSurvey(questions: [hero])
+        let surveyService = SurveyService(apiService: nil, userDataStore: UserDefaultsStore(userDefaults: userDefaults))
+        let fullSurvey = SurveyViewModel(survey: survey, surveyService: surveyService, stop: nil, stopID: nil, stopLocation: nil, heroResponseID: nil)
+        fullSurvey.toggleCheckbox(option: "Lighting", selected: true, for: hero)
+        fullSurvey.toggleCheckbox(option: "Lighting", selected: false, for: hero)
+
+        var state = SurveyCardState(survey: survey)
+        #expect(state.isNextEnabled)
+        #expect(state.pendingAnswer == (try SurveyService.formatCheckboxAnswer([])))
+        #expect(state.pendingAnswer == fullSurvey.storedAnswer(for: hero))
+
+        state.choose(1)
+        #expect(state.pendingAnswer == (try SurveyService.formatCheckboxAnswer(["Lighting"])))
     }
 
     /// The card and the full survey screen send the same JSON for the same

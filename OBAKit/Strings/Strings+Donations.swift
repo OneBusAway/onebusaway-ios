@@ -12,7 +12,7 @@ import OBAKitCore
 
 /// Strings for the donation-dismiss action sheet, which `StopPageViewController`
 /// presents. Other donation strings live with their
-/// own views (`DonationCell`, `DonationLearnMoreView`, `Strings.donationThankYou*`).
+/// own views (`DonationCard`, `DonationLearnMoreView`, `Strings.donationThankYou*`).
 public extension Strings {
 
     // MARK: - Dismiss Alert

@@ -52,12 +52,19 @@ enum StopTripPlannerAction {
 
     /// Pops to the map tab and opens the existing trip planner with `request`:
     /// the classic counterpart of the map panel's `.tripPlanner` route, which
-    /// Plan Trip also opens. No-ops (with a log) when `canPresent` is false.
+    /// Plan Trip also opens. Anything presented over the tabs, such as
+    /// Settings, closes first, or it would cover the planner. No-ops (with a
+    /// log) when `canPresent` is false.
+    ///
+    /// - Parameter isStillWanted: Asked just before the planner opens, which is
+    ///   after that modal has closed. Plan Trip's request may have been
+    ///   replaced, or the region switched, by then.
     @discardableResult
     static func present(
         _ request: TripPlannerRequest,
         application: Application,
-        from fromController: UIViewController? = nil
+        from fromController: UIViewController? = nil,
+        isStillWanted: @escaping @MainActor () -> Bool = { true }
     ) -> Bool {
         guard canPresent(application: application, from: fromController),
               let rootController = application.viewRouter.rootController(from: fromController) else {
@@ -67,20 +74,26 @@ enum StopTripPlannerAction {
             return false
         }
 
-        application.viewRouter.rootNavigateTo(page: .map, from: fromController)
+        application.withUncoveredRoot {
+            guard isStillWanted() else {
+                Logger.info("StopTripPlannerAction: present dropped, no longer wanted once the modal over the tabs closed")
+                return
+            }
+            rootController.navigate(to: .map)
 
-        let mapController = rootController.mapController
-        mapController.navigationController?.popToRootViewController(animated: false)
-        // Map-pin stops live in `stopSheet`, not the nav stack. Same teardown
-        // as opening a map item or another panel (#883).
-        mapController.dismissStopSheetForReplacement()
+            let mapController = rootController.mapController
+            mapController.navigationController?.popToRootViewController(animated: false)
+            // Map-pin stops live in `stopSheet`, not the nav stack. Same teardown
+            // as opening a map item or another panel (#883).
+            mapController.dismissStopSheetForReplacement()
 
-        mapController.showTripPlanner(
-            origin: request.origin,
-            destination: request.destination,
-            viaPoint: request.viaPoint,
-            preselectedMode: request.transportMode
-        )
+            mapController.showTripPlanner(
+                origin: request.origin,
+                destination: request.destination,
+                viaPoint: request.viaPoint,
+                preselectedMode: request.transportMode
+            )
+        }
         return true
     }
 

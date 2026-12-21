@@ -29,8 +29,6 @@ extension Application {
 
         UISwitch.appearance().onTintColor = tint
 
-        StopArrivalView.appearance().notificationCenter = notificationCenter
-
         MKMarkerAnnotationView.appearance().markerTintColor = ThemeColors.shared.brand
 
         UIBarButtonItem.appearance().setTitleTextAttributes([.foregroundColor: tint], for: .normal)

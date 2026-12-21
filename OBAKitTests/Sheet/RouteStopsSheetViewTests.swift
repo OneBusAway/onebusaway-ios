@@ -46,8 +46,8 @@ final class RouteStopsSheetViewTests: OBATestCase {
         #expect(first.stopID == firstStop.id)
     }
 
-    /// `RouteStopsViewController` renders the adjective form of the stop's cardinal
-    /// direction as its subtitle; the SwiftUI rows must match.
+    /// The UIKit list showed the adjective form of the stop's cardinal direction as
+    /// its subtitle; the SwiftUI rows keep it.
     @Test func `Rows use the adjective form of the stop direction`() throws {
         let stopsForRoute = try loadStopsForRoute()
         let rows = RouteStopsRow.rows(from: stopsForRoute)
@@ -58,8 +58,7 @@ final class RouteStopsSheetViewTests: OBATestCase {
     }
 
     /// `StopsForRoute.stops` is an implicitly-unwrapped optional populated by
-    /// `HasReferences`. `RouteStopsViewController` force-unwraps it; the sheet must
-    /// not.
+    /// `HasReferences`, so the rows must not force-unwrap it.
     @Test func `Rows are empty when stops have not been resolved`() throws {
         let stopsForRoute = try Fixtures.dictionaryToModel(
             type: StopsForRoute.self,
@@ -77,7 +76,7 @@ final class RouteStopsSheetViewTests: OBATestCase {
     // MARK: - Schedule
 
     @Test func `Schedule opens the route's own schedule`() throws {
-        let routeID = RouteStopsSheetView.scheduleRouteID(for: try loadStopsForRoute(), application: makeApplication())
+        let routeID = RouteStopsView.scheduleRouteID(for: try loadStopsForRoute(), application: makeApplication())
         #expect(routeID == "1_44")
     }
 
@@ -87,6 +86,6 @@ final class RouteStopsSheetViewTests: OBATestCase {
         let application = makeApplication()
         application.regionsService.currentRegion = try #require(application.regionsService.find(id: 11))
 
-        #expect(RouteStopsSheetView.scheduleRouteID(for: try loadStopsForRoute(), application: application) == nil)
+        #expect(RouteStopsView.scheduleRouteID(for: try loadStopsForRoute(), application: application) == nil)
     }
 }
