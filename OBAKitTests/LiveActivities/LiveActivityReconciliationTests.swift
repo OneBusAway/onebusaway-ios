@@ -14,43 +14,82 @@ import Testing
 @Suite(.serialized)
 struct LiveActivityReconciliationTests {
 
-    @Test func `orphanedActivityIDs identifies dismissed or expired persisted entries cleanly`() {
-        let staticData = TripAttributes.StaticData(
-            routeShortName: "44",
-            routeHeadsign: "Ballard",
-            stopID: "1_75403",
-            regionID: 1,
-            tripID: "trip-1"
-        )
-        let running = [
-            TrackTripControlResolver.RunningActivity(id: "live-1", staticData: staticData),
-            TrackTripControlResolver.RunningActivity(id: "live-2", staticData: staticData),
-        ]
+    private final class CountingDataLoader: NSObject, URLDataLoader, @unchecked Sendable {
+        private let inner: URLDataLoader
+        private let lock = NSLock()
+        private var deleteRequests = 0
 
-        let orphaned = TrackTripControlResolver.orphanedActivityIDs(
-            persistedIDs: ["dead-2", "live-1", "dead-1", "live-2"],
-            runningActivities: running
-        )
-        #expect(orphaned == ["dead-1", "dead-2"])
+        var deleteRequestCount: Int { lock.withLock { deleteRequests } }
+
+        init(_ inner: URLDataLoader) {
+            self.inner = inner
+        }
+
+        func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+            if request.httpMethod == "DELETE" {
+                lock.withLock { deleteRequests += 1 }
+            }
+            return try await inner.data(for: request)
+        }
     }
 
-    @Test func `LiveActivityRegistry handles unparseable URLs and deduplicates concurrent reconcile sweeps`() async {
+    private func makeObacoService(dataLoader: URLDataLoader) -> ObacoAPIService {
+        let config = APIServiceConfiguration(
+            baseURL: URL(string: "https://alerts.example.com")!,
+            apiKey: "TEST",
+            uuid: "test-uuid",
+            appVersion: "1.0",
+            regionIdentifier: 1
+        )
+        return ObacoAPIService(config, dataLoader: dataLoader)
+    }
+
+    @Test func `Concurrent reconcile sweeps deduplicate in-flight DELETE for same activity ID`() async {
         let suiteName = "org.onebusaway.tests.reconcile.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { UserDefaults().removePersistentDomain(forName: suiteName) }
 
-        defaults.set(["bad-entry": "", "live-entry": "https://example.com/del/1"], forKey: LiveActivityRegistry.deleteURLsDefaultsKey)
+        defaults.set(
+            [
+                "dead-entry": "https://alerts.example.com/api/v1/live-activities/dead-entry",
+                "bad-entry": "",
+                "live-entry": "https://alerts.example.com/api/v1/live-activities/live-entry"
+            ],
+            forKey: LiveActivityRegistry.deleteURLsDefaultsKey
+        )
+
+        let mockLoader = MockDataLoader(testName: #function)
+        mockLoader.mock(data: Data(), statusCode: 204) { request in
+            request.httpMethod == "DELETE" && request.url?.path.contains("dead-entry") == true
+        }
+        let gatedLoader = GatedDataLoader(mockLoader) { request in
+            request.httpMethod == "DELETE" && request.url?.path.contains("dead-entry") == true
+        }
+        let countingLoader = CountingDataLoader(gatedLoader)
+        let obacoService = makeObacoService(dataLoader: countingLoader)
+
         let registry = LiveActivityRegistry(
             userDefaults: defaults,
-            obacoServiceProvider: { nil },
+            obacoServiceProvider: { obacoService },
             liveActivityIDs: { ["live-entry"] }
         )
 
-        await registry.reconcile()
-        await registry.reconcile()
+        let firstSweep = Task { await registry.reconcile() }
+        await gatedLoader.waitForRequest()
 
+        // Second overlapping reconcile runs while dead-entry's DELETE is suspended.
+        // It must skip dead-entry because inFlightDeletions already holds it.
+        let secondSweep = Task { await registry.reconcile() }
+        await secondSweep.value
+        #expect(countingLoader.deleteRequestCount == 1)
+
+        gatedLoader.releaseRequest()
+        await firstSweep.value
+
+        #expect(countingLoader.deleteRequestCount == 1)
         let remaining = registry.persistedDeleteURLs
+        #expect(remaining["dead-entry"] == nil)
         #expect(remaining["bad-entry"] == nil)
-        #expect(remaining["live-entry"] == "https://example.com/del/1")
+        #expect(remaining["live-entry"] == "https://alerts.example.com/api/v1/live-activities/live-entry")
     }
 }
