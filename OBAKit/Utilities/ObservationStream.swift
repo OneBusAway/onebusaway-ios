@@ -24,9 +24,13 @@ func observeTracking(
 /// Tracks only the `@Observable` properties read inside `track` and applies
 /// the returned snapshot inside `apply` outside observation tracking, so
 /// incidental property reads during UI updates do not create hidden subscriptions.
+///
+/// - Parameter appliesInitial: `false` to apply only changes, for a caller that
+///   has already used the current value.
 @MainActor
 @discardableResult
 func observeTracking<Value>(
+    appliesInitial: Bool = true,
     track: @escaping @MainActor () -> Value,
     apply: @escaping @MainActor (Value) -> Void
 ) -> Task<Void, Never> {
@@ -36,7 +40,9 @@ func observeTracking<Value>(
     } onChange: {
         continuation.yield()
     }
-    apply(initial)
+    if appliesInitial {
+        apply(initial)
+    }
     return Task { @MainActor in
         for await _ in stream {
             guard !Task.isCancelled else { break }

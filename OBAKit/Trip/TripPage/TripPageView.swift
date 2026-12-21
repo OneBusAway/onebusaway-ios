@@ -83,7 +83,7 @@ struct TripPageRootView: View {
 /// standalone host's — is told what to focus through `TripMapFocus`, which is
 /// what lets this one view serve both. See `TripPageViewController`.
 struct TripPageView: View {
-    @ObservedObject var viewModel: TripViewModel
+    let viewModel: TripViewModel
 
     /// The name of the screen this was pushed from, shown beside the back
     /// button. `nil` where there isn't one to name — a trip opened from vehicle
