@@ -30,6 +30,7 @@ struct OccupancyCardConsistencyTests {
             scheduledDeparture: now.addingTimeInterval(300),
             serviceDate: now,
             stopID: "s1",
+            tripHeadsign: "Ballard",
             tripID: "t1",
             occupancyStatus: occupancy
         )
@@ -47,5 +48,59 @@ struct OccupancyCardConsistencyTests {
 
         let scheduledStatus = DepartureStatus(arrivalDeparture: offlineScheduled)
         #expect(HomeBookmarkCard.visibleOccupancy(for: offlineScheduled, status: scheduledStatus, isSavedOffline: false) == nil)
+    }
+
+    @Test func `HomeBookmarkCard accessibilityValue speaks occupancy only when visibleOccupancy returns a value`() {
+        let formatters = Formatters(
+            locale: Locale(identifier: "en_US"),
+            calendar: Calendar(identifier: .gregorian),
+            themeColors: ThemeColors.shared
+        )
+        let liveFewSeats = makeDeparture(predicted: true, occupancy: .fewSeatsAvailable)
+        let bookmark = Bookmark(
+            name: "Route 44 to Ballard",
+            regionIdentifier: 1,
+            arrivalDeparture: liveFewSeats,
+            stop: Stop(id: "s1", name: "45th & Wallingford", code: "100")
+        )
+        let liveRow = BookmarkRowViewModel(
+            bookmark: bookmark,
+            arrivalDepartures: [liveFewSeats],
+            highlightedTripIDs: [],
+            hasLoadedArrivalData: true
+        )
+        let expectedOccupancy = OccupancyBadge.localizedDescription(.fewSeatsAvailable)
+        let liveValue = HomeBookmarkCard.accessibilityValue(for: liveRow, formatters: formatters)
+        #expect(liveValue.contains(expectedOccupancy))
+
+        let offlineRow = BookmarkRowViewModel(
+            bookmark: bookmark,
+            arrivalDepartures: [liveFewSeats],
+            highlightedTripIDs: [],
+            hasLoadedArrivalData: true,
+            savedArrivalsDate: Date()
+        )
+        let offlineValue = HomeBookmarkCard.accessibilityValue(for: offlineRow, formatters: formatters)
+        #expect(!offlineValue.contains(expectedOccupancy))
+
+        let liveUnknown = makeDeparture(predicted: true, occupancy: .unknown)
+        let unknownRow = BookmarkRowViewModel(
+            bookmark: bookmark,
+            arrivalDepartures: [liveUnknown],
+            highlightedTripIDs: [],
+            hasLoadedArrivalData: true
+        )
+        let unknownValue = HomeBookmarkCard.accessibilityValue(for: unknownRow, formatters: formatters)
+        #expect(!unknownValue.contains(OccupancyBadge.localizedDescription(.unknown)))
+
+        let scheduledOnly = makeDeparture(predicted: false, occupancy: .manySeatsAvailable)
+        let scheduledRow = BookmarkRowViewModel(
+            bookmark: bookmark,
+            arrivalDepartures: [scheduledOnly],
+            highlightedTripIDs: [],
+            hasLoadedArrivalData: true
+        )
+        let scheduledValue = HomeBookmarkCard.accessibilityValue(for: scheduledRow, formatters: formatters)
+        #expect(!scheduledValue.contains(OccupancyBadge.localizedDescription(.manySeatsAvailable)))
     }
 }

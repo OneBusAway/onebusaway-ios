@@ -59,7 +59,7 @@ struct HomeBookmarkCards: View {
         // wherever it is.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityLabel(base: formatters.accessibilityLabel(for: row)))
-        .accessibilityValue(formatters.accessibilityValue(for: row) ?? "")
+        .accessibilityValue(HomeBookmarkCard.accessibilityValue(for: row, formatters: formatters))
         .accessibilityAddTraits(row.isTripBookmark ? [.isButton, .updatesFrequently] : .isButton)
         .contextMenu {
             // Pinning is reachable from the card it affects, not only
@@ -170,6 +170,29 @@ struct HomeBookmarkCard: View {
             return nil
         }
         return occupancy
+    }
+
+    /// Spoken value for a home bookmark card, appending the localized occupancy
+    /// description whenever the card shows an ``OccupancyBadge``.
+    static func accessibilityValue(
+        for row: BookmarkRowViewModel,
+        formatters: Formatters
+    ) -> String {
+        let base = formatters.accessibilityValue(for: row) ?? ""
+        guard let primary = row.upcomingArrivalDepartures.first else {
+            return base
+        }
+        let status = DepartureStatus(arrivalDeparture: primary)
+        guard let occupancy = visibleOccupancy(
+            for: primary,
+            status: status,
+            isSavedOffline: row.savedArrivalsDate != nil
+        ) else {
+            return base
+        }
+        let occupancyDescription = OccupancyBadge.localizedDescription(occupancy)
+        guard !base.isEmpty else { return occupancyDescription }
+        return base + " " + occupancyDescription + "."
     }
 
     @ViewBuilder
