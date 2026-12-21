@@ -102,3 +102,18 @@
 
 /* App Intents: label of the destination parameter on the Plan Trip action. */
 "trip_destination_entity.parameter_title" = "Điểm đến";
+
+/* App Intents: name of the Shortcuts action that opens the app's search with text typed in. */
+"search_intent.title" = "Tìm kiếm";
+
+/* App Intents: description of the Search action in Shortcuts. */
+"search_intent.description" = "Mở tìm kiếm với văn bản bạn cung cấp đã được điền sẵn.";
+
+/* App Shortcuts: short tile label for Search in Shortcuts and Spotlight. */
+"search_intent.short_title" = "Tìm kiếm";
+
+/* App Intents: label of the text parameter on the Search action: what to search for. */
+"search_intent.criteria_title" = "Nội dung tìm kiếm";
+
+/* App Intents: what Siri asks when the rider asks to search without saying for what. */
+"search_intent.criteria_prompt" = "Bạn muốn tìm gì?";

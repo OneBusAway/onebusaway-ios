@@ -462,6 +462,33 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
         }
     }
 
+    /// Opens search with `text` typed in and its suggestions listed, as if the
+    /// rider had typed it, for the Search intent. Search's suggestions and
+    /// results show in the map's own sheet or drawer, so everything over that
+    /// closes first, as Plan Trip and Open Route do.
+    ///
+    /// - On the map panel, every stacked sheet and modal closes and the base
+    ///   sheet shows search. A search already open stays, and takes the text.
+    /// - On the classic tabs, anything presented over the tabs closes, the Map
+    ///   tab is popped to the map, and the panels over its drawer close.
+    func showSearch(_ text: String, from context: UIViewController? = nil) {
+        if let mapPanel = mapPanelRootController(from: context) {
+            mapPanel.showSearch(text)
+            return
+        }
+
+        guard let rootController = self.rootController(from: context) else {
+            Logger.error("showSearch dropped: no root controller found")
+            return
+        }
+        application.withUncoveredRoot {
+            rootController.navigate(to: .map)
+            let mapController = rootController.mapController
+            mapController.navigationController?.popToViewController(mapController, animated: false)
+            mapController.showSearch(text)
+        }
+    }
+
     private func pushTarget(from context: UIViewController?) -> UIViewController? {
         if let target = context, target.navigationController != nil {
             return target

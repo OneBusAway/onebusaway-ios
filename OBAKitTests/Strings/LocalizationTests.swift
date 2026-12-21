@@ -867,7 +867,7 @@ final class LocalizationTests {
     @Test func `Every locale has every App Shortcut phrase with its tokens`() throws {
         let bundle = Bundle.main
         let english = try #require(table("AppShortcuts", in: bundle, localization: "en"))
-        #expect(english.count == 12)
+        #expect(english.count == 14)
 
         for localization in bundle.localizations where localization != "Base" {
             let phrases = try #require(table("AppShortcuts", in: bundle, localization: localization), "\(localization) has no AppShortcuts.strings")

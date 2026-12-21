@@ -337,6 +337,18 @@ class MapFloatingPanelController: VisualEffectViewController,
         exitSearchMode()
     }
 
+    /// Enters search with `text` in the search bar and its suggestions listed,
+    /// as if the rider had typed it; see `ViewRouter.showSearch(_:from:)`.
+    func showSearch(_ text: String) {
+        loadViewIfNeeded()
+        searchBar.text = text
+        searchBarText = text
+        searchBar.showsCancelButton = true
+        inSearchMode = true
+        searchInteractor.searchModeObjects(text: text)
+        searchBar.becomeFirstResponder()
+    }
+
     /// Cancels searching and exits search mode.
     /// Keyboard dismissal alone (for example via interactive list scrolling or
     /// `searchBar.resignFirstResponder()` in `performSearch`) intentionally stays

@@ -28,3 +28,7 @@
 "Get directions to ${destination} with ${applicationName}" = "Chỉ đường đến ${destination} bằng ${applicationName}";
 
 "Plan a trip with ${applicationName}" = "Lên kế hoạch chuyến đi bằng ${applicationName}";
+
+"Search ${applicationName}" = "Tìm kiếm trong ${applicationName}";
+
+"Search in ${applicationName}" = "Tìm trong ${applicationName}";
