@@ -13,6 +13,12 @@ import Testing
 import UIKit
 @testable import OBAKitCore
 
+private struct RenderRGB {
+    let r: Int
+    let g: Int
+    let b: Int
+}
+
 /// Deterministic layout and rendering matrix checks for `TripLiveActivityCardView`
 /// and `TripLiveActivitySmallCardView` across appearance, contrast, luminance,
 /// Dynamic Type, RTL, and long-string configurations.
@@ -20,6 +26,116 @@ import UIKit
 @Suite(.serialized)
 struct TripLiveActivityRenderTests {
     private let fixedNow = Date(timeIntervalSince1970: 1_700_000_000)
+
+    private struct RenderedCard {
+        let width: Int
+        let height: Int
+        let scale: CGFloat
+        private let bytes: [UInt8]
+
+        init<V: View>(
+            _ view: V,
+            size: CGSize,
+            style: UIUserInterfaceStyle = .light,
+            contrast: UIAccessibilityContrast = .normal
+        ) throws {
+            let host = UIHostingController(rootView: view)
+            host.traitOverrides.accessibilityContrast = contrast
+            let window = UIWindow(windowScene: try testWindowScene())
+            window.overrideUserInterfaceStyle = style
+            window.traitOverrides.accessibilityContrast = contrast
+            window.frame = CGRect(origin: .zero, size: size)
+            window.rootViewController = host
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date())
+
+            let format = UIGraphicsImageRendererFormat()
+            format.preferredRange = .standard
+            let scale = format.scale
+            let uiImage = UIGraphicsImageRenderer(bounds: host.view.bounds, format: format).image { _ in
+                host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+            }
+            let cgImage = try #require(uiImage.cgImage)
+
+            let width = cgImage.width
+            let height = cgImage.height
+            var buffer = [UInt8](repeating: 0, count: width * height * 4)
+            let context = try #require(CGContext(
+                data: &buffer,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+
+            self.width = width
+            self.height = height
+            self.scale = scale
+            self.bytes = buffer
+        }
+
+        func rgb(x: Int, y: Int) -> RenderRGB {
+            let i = (y * width + x) * 4
+            return RenderRGB(r: Int(bytes[i]), g: Int(bytes[i + 1]), b: Int(bytes[i + 2]))
+        }
+
+        func luminance(x: Int, y: Int) -> Int {
+            let c = rgb(x: x, y: y)
+            return (c.r + c.g + c.b) / 3
+        }
+
+        func foregroundPixelCount(differingFrom bg: RenderRGB, tolerance: Int = 18) -> Int {
+            var count = 0
+            for y in stride(from: 0, to: height, by: 2) {
+                for x in stride(from: 0, to: width, by: 2) {
+                    let c = rgb(x: x, y: y)
+                    if abs(c.r - bg.r) > tolerance || abs(c.g - bg.g) > tolerance || abs(c.b - bg.b) > tolerance {
+                        count += 1
+                    }
+                }
+            }
+            return count
+        }
+
+        func boundingBox(where predicate: (Int, Int, Int) -> Bool) -> CGRect? {
+            var minX = Int.max, minY = Int.max, maxX = Int.min, maxY = Int.min
+            for y in 0..<height {
+                for x in 0..<width {
+                    let c = rgb(x: x, y: y)
+                    guard predicate(c.r, c.g, c.b) else { continue }
+                    minX = min(minX, x)
+                    minY = min(minY, y)
+                    maxX = max(maxX, x)
+                    maxY = max(maxY, y)
+                }
+            }
+            guard minX <= maxX else { return nil }
+            return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+        }
+
+        func diffPixelCount(against other: RenderedCard, tolerance: Int = 4) -> Int {
+            guard width == other.width, height == other.height else { return width * height }
+            var diff = 0
+            for y in stride(from: 0, to: height, by: 2) {
+                for x in stride(from: 0, to: width, by: 2) {
+                    let a = rgb(x: x, y: y)
+                    let b = other.rgb(x: x, y: y)
+                    if abs(a.r - b.r) > tolerance || abs(a.g - b.g) > tolerance || abs(a.b - b.b) > tolerance {
+                        diff += 1
+                    }
+                }
+            }
+            return diff
+        }
+    }
 
     private func makeStaticData(
         routeShortName: String = "49",
@@ -70,51 +186,116 @@ struct TripLiveActivityRenderTests {
         isStale: Bool,
         showsDismissHint: Bool
     ) throws {
-        let view = TripLiveActivityCardView(
-            staticData: makeStaticData(),
-            contentState: makeState(baseDate: Date()),
-            isStale: isStale,
-            showsDismissHint: showsDismissHint
-        ) {
-            HStack(spacing: 6) {
-                Text("Refresh").font(.caption2)
-                Text("End").font(.caption2)
+        let state = makeState(baseDate: fixedNow)
+        @ViewBuilder
+        func makeCard(stale: Bool, hint: Bool) -> some View {
+            TripLiveActivityCardView(
+                staticData: makeStaticData(),
+                contentState: state,
+                isStale: stale,
+                showsDismissHint: hint,
+                now: fixedNow
+            ) {
+                HStack(spacing: 6) {
+                    Text("Refresh").font(.caption2)
+                    Text("End").font(.caption2)
+                }
             }
         }
 
+        let view = makeCard(stale: isStale, hint: showsDismissHint)
         let size = measuredSize(for: view, proposedWidth: 360)
         #expect(size.width > 0 && size.width <= 361)
         #expect(size.height > 40 && size.height <= 180)
 
-        let render = try HostedRender(view, size: CGSize(width: 360, height: max(size.height, 120)), userInterfaceStyle: style)
-        #expect(render.width >= 360)
-        #expect(render.height >= Int(max(size.height, 120)))
+        let canvasSize = CGSize(width: 360, height: max(ceil(size.height), 120))
+        let render = try RenderedCard(view, size: canvasSize, style: style)
+        #expect(abs(Double(render.width) / Double(render.scale) - 360.0) <= 1.0)
+        #expect(abs(Double(render.height) / Double(render.scale) - Double(canvasSize.height)) <= 1.0)
+
+        let cornerLuminance = render.luminance(x: 2, y: 2)
+        if style == .light {
+            #expect(cornerLuminance > 200)
+        } else {
+            #expect(cornerLuminance < 55)
+        }
+
+        let bg = render.rgb(x: 2, y: 2)
+        #expect(render.foregroundPixelCount(differingFrom: bg) > 200)
+
+        // Green route badge (#1B5E20) is visible in both fresh and stale cards.
+        let greenBadge = render.boundingBox { r, g, b in g > r + 20 && g > b + 20 }
+        #expect(greenBadge != nil)
+
+        if isStale {
+            let freshRender = try RenderedCard(makeCard(stale: false, hint: showsDismissHint), size: canvasSize, style: style)
+            #expect(render.diffPixelCount(against: freshRender) > 100)
+            // Stale warning row renders orange warning ink.
+            let warningInk = render.boundingBox { r, g, b in r > 180 && g > 70 && b < 80 }
+            #expect(warningInk != nil)
+        }
     }
 
-    @Test func `Lock Screen card handles AX3, RTL Arabic, High Contrast, and ultra-long headsigns without collapsing`() throws {
+    @Test func `Lock Screen card handles AX3, RTL Arabic, High Contrast, reduced luminance, and ultra-long headsigns`() throws {
         let arabicLong = makeStaticData(
             routeShortName: "554X",
             routeHeadsign: "Route 554X · محطة القطار المركزية · University of Washington Medical Center",
             routeColorHex: "FFE600"
         )
+        let state = makeState(baseDate: fixedNow, upcomingOffsets: [60, 480])
 
-        let view = TripLiveActivityCardView(
-            staticData: arabicLong,
-            contentState: makeState(baseDate: Date(), upcomingOffsets: [60, 480]),
-            isStale: false,
-            showsDismissHint: true
-        )
-        .environment(\.dynamicTypeSize, .accessibility3)
-        .environment(\.layoutDirection, .rightToLeft)
-        .environment(\.isLuminanceReduced, true)
+        @ViewBuilder
+        func makeCard(direction: LayoutDirection, luminanceReduced: Bool) -> some View {
+            TripLiveActivityCardView(
+                staticData: arabicLong,
+                contentState: state,
+                isStale: false,
+                showsDismissHint: true,
+                now: fixedNow
+            )
+            .environment(\.dynamicTypeSize, .accessibility3)
+            .environment(\.layoutDirection, direction)
+            .environment(\.isLuminanceReduced, luminanceReduced)
+        }
 
-        let size = measuredSize(for: view, proposedWidth: 360, accessibilityContrast: .high)
+        let rtlView = makeCard(direction: .rightToLeft, luminanceReduced: true)
+        let ltrView = makeCard(direction: .leftToRight, luminanceReduced: false)
+        let size = measuredSize(for: rtlView, proposedWidth: 360, accessibilityContrast: .high)
         #expect(size.height > 60)
         #expect(size.width <= 361)
 
-        let render = try HostedRender(view, size: CGSize(width: 360, height: ceil(size.height)))
-        #expect(render.width >= 360)
-        #expect(render.height >= Int(ceil(size.height)))
+        let canvasSize = CGSize(width: 360, height: ceil(size.height))
+        let normalRender = try RenderedCard(rtlView, size: canvasSize, style: .light, contrast: .normal)
+        let highContrastRender = try RenderedCard(rtlView, size: canvasSize, style: .light, contrast: .high)
+        let ltrRender = try RenderedCard(ltrView, size: canvasSize, style: .light, contrast: .high)
+
+        // High Contrast flattens the badge gradient and raises contrast ratio vs .normal.
+        #expect(highContrastRender.diffPixelCount(against: normalRender) > 0)
+
+        // Yellow route badge (#FFE600) sits on the right side in RTL and left side in LTR.
+        let isYellow: (Int, Int, Int) -> Bool = { r, g, b in r > 180 && g > 150 && b < 90 }
+        let rtlBadge = try #require(highContrastRender.boundingBox(where: isYellow))
+        let ltrBadge = try #require(ltrRender.boundingBox(where: isYellow))
+        #expect(rtlBadge.midX > Double(highContrastRender.width) / 2.0)
+        #expect(ltrBadge.midX < Double(ltrRender.width) / 2.0)
+        #expect(rtlBadge.minX >= 0 && rtlBadge.maxX <= Double(highContrastRender.width))
+
+        // `isLuminanceReduced` selects a static snapshot rather than a live ticking Text.
+        let reducedLabel = TripLiveActivityCardView<EmptyView>.accessibilityLabel(
+            staticData: arabicLong,
+            contentState: state,
+            isStale: false,
+            isLuminanceReduced: true,
+            now: fixedNow
+        )
+        let liveLabel = TripLiveActivityCardView<EmptyView>.accessibilityLabel(
+            staticData: arabicLong,
+            contentState: state,
+            isStale: false,
+            isLuminanceReduced: false,
+            now: fixedNow
+        )
+        #expect(reducedLabel != liveLabel)
     }
 
     @Test(arguments: [
@@ -128,32 +309,38 @@ struct TripLiveActivityRenderTests {
         emptyArrivals: Bool,
         luminanceReduced: Bool
     ) throws {
-        let card = TripLiveActivitySmallCardView(
-            staticData: makeStaticData(routeShortName: "C Line", routeHeadsign: "West Seattle Alaska Junction"),
-            contentState: makeState(baseDate: fixedNow, upcomingOffsets: emptyArrivals ? [] : [240]),
-            isStale: isStale,
-            now: fixedNow
-        )
-        .environment(\.colorScheme, .dark)
-        .environment(\.isLuminanceReduced, luminanceReduced)
+        @ViewBuilder
+        func makeSmallCard(stale: Bool) -> some View {
+            TripLiveActivitySmallCardView(
+                staticData: makeStaticData(routeShortName: "C Line", routeHeadsign: "West Seattle Alaska Junction"),
+                contentState: makeState(baseDate: fixedNow, upcomingOffsets: emptyArrivals ? [] : [240]),
+                isStale: stale,
+                now: fixedNow
+            )
+            .environment(\.colorScheme, .dark)
+            .environment(\.isLuminanceReduced, luminanceReduced)
+        }
 
+        let card = makeSmallCard(stale: isStale)
         let watchSize = CGSize(width: 184, height: 90)
         let fitting = measuredSize(for: card, proposedWidth: watchSize.width)
         #expect(fitting.height > 20 && fitting.height <= 120)
 
-        let render = try HostedRender(
+        let render = try RenderedCard(
             card.frame(width: watchSize.width, height: watchSize.height).background(Color.black),
             size: watchSize,
-            userInterfaceStyle: .dark
+            style: .dark
         )
 
-        var hasVisibleForeground = false
-        for y in stride(from: 0, to: render.height, by: 2) where !hasVisibleForeground {
-            for x in stride(from: 0, to: render.width, by: 2) where render.luminance(x: x, y: y) > 20 {
-                hasVisibleForeground = true
-                break
-            }
+        #expect(render.foregroundPixelCount(differingFrom: .init(r: 0, g: 0, b: 0), tolerance: 20) > 20)
+
+        if isStale {
+            let freshRender = try RenderedCard(
+                makeSmallCard(stale: false).frame(width: watchSize.width, height: watchSize.height).background(Color.black),
+                size: watchSize,
+                style: .dark
+            )
+            #expect(render.diffPixelCount(against: freshRender) > 10)
         }
-        #expect(hasVisibleForeground)
     }
 }
