@@ -95,7 +95,7 @@ struct SurveyCard: View {
     @ViewBuilder
     private var answerArea: some View {
         switch state.kind {
-        case let .choices(options, allowsMultiple) where !options.isEmpty:
+        case let .choices(options, allowsMultiple, _) where !options.isEmpty:
             VStack(spacing: ThemeMetrics.padding) {
                 ForEach(options.indices, id: \.self) { index in
                     optionRow(options[index], index: index, allowsMultiple: allowsMultiple)

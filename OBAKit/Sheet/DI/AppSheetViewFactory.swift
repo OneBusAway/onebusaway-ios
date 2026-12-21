@@ -118,8 +118,6 @@ final class AppSheetViewFactory {
             homeView()
 
         case .more:
-            // MoreViewController clears its backgrounds for the sheet's, which
-            // `FloatingSheetContainer` sets from `AppSheetRoute.sheetBackground`.
             moreView()
 
         case .search:
@@ -205,19 +203,31 @@ final class AppSheetViewFactory {
         )
     }
 
-    /// Bridges `AppSheetRoute.more` to the existing UIKit `MoreViewController`
-    /// via `MoreSheetHost`. Swap this branch's return type once the SwiftUI
-    /// `MoreView` lands.
-    func moreView() -> MoreSheetHost {
-        MoreSheetHost(application: application) { [coordinator] in
-            coordinator.truncateStacked(toDepth: coordinator.stackedRoutes.lastIndex(of: .more) ?? coordinator.stackedRoutes.count)
-        }
+    /// Native SwiftUI destination for `AppSheetRoute.more`.
+    func moreView() -> MoreSheetView {
+        MoreSheetView(
+            application: application,
+            presentingController: presentingController,
+            onOpenSettings: { [coordinator] in
+                guard coordinator.stackedRoutes.last != .settings else { return }
+                coordinator.push(.settings)
+            },
+            onSelectRoute: { [weak self] route in
+                await self?.showRouteOnMap(route)
+            },
+            onSelectOnDemandService: { [coordinator] service in
+                coordinator.push(.onDemandService(service))
+            },
+            onClose: { [coordinator] in
+                coordinator.truncateStacked(toDepth: coordinator.stackedRoutes.lastIndex(of: .more) ?? coordinator.stackedRoutes.count)
+            }
+        )
     }
 
-    /// Hosts `SettingsViewController` as a stacked sheet over the panel,
+    /// Native SwiftUI destination for `AppSheetRoute.settings`,
     /// wiring Done to popping the route from the coordinator.
-    func settingsView() -> SettingsSheetHost {
-        SettingsSheetHost(application: application) { [coordinator] in
+    func settingsView() -> SettingsSheetView {
+        SettingsSheetView(application: application) { [coordinator] in
             coordinator.pop()
         }
     }

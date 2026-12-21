@@ -88,6 +88,30 @@ final class AgencyAlertsViewModel: NSObject, ObservableObject, AgencyAlertsDeleg
         isLoading = false
     }
 
+    // MARK: - Sections
+
+    /// Alerts grouped by agency name for list presentation.
+    struct AlertSection: Identifiable {
+        let id: String
+        let title: String
+        let alerts: [AgencyAlert]
+    }
+
+    /// Groups `alerts` by agency name, sorted by section ID and localized alert title.
+    static func groupedAlertSections(from alerts: [AgencyAlert], locale: Locale = .current) -> [AlertSection] {
+        let groupedAlerts = Dictionary(grouping: alerts, by: { $0.agency?.agency.name ?? "" })
+        return groupedAlerts.map { group in
+            let sortedAlerts = group.value.sorted {
+                ($0.title(forLocale: locale) ?? "") < ($1.title(forLocale: locale) ?? "")
+            }
+            return AlertSection(id: "agency_alerts_\(group.key)", title: group.key, alerts: sortedAlerts)
+        }.sorted(by: \.id)
+    }
+
+    func isAlertUnread(_ alert: AgencyAlert) -> Bool {
+        alertsStore.isAlertUnread(alert)
+    }
+
     // MARK: - Helpers
 
     private func dedupedAlerts() -> [AgencyAlert] {

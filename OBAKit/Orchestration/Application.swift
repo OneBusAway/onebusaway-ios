@@ -207,6 +207,9 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// See `startStopSpotlightIndexing()`. Internal so a test can install one.
     var stopSpotlightIndexer: StopSpotlightIndexer?
 
+    /// See `startRouteSpotlightIndexing()`. Internal so a test can install one.
+    var routeSpotlightIndexer: RouteSpotlightIndexer?
+
     // MARK: - Init
 
     /// Creates a new `Application` object.
@@ -531,6 +534,7 @@ public class Application: CoreApplication, PushServiceDelegate {
         startRegionStopSync()
 
         startStopSpotlightIndexing()
+        startRouteSpotlightIndexing()
         // Lets Open Route's picker offer every cached route, not only bookmarked ones.
         RouteEntityQuery.routeCache = stopCacheRepository
 
@@ -970,8 +974,9 @@ public class Application: CoreApplication, PushServiceDelegate {
         // would keep offering the previous region's trip bookmarks.
         appShortcutParametersRefresher?.refresh()
 
-        // Deletes the previous region's stops from Spotlight, then indexes this one's.
+        // Deletes the previous region's stops and routes from Spotlight, then indexes this one's.
         stopSpotlightIndexer?.replaceAll()
+        routeSpotlightIndexer?.replaceAll()
     }
 
     /// The launch and region-change rebuilds read the cache before the region's
@@ -984,6 +989,7 @@ public class Application: CoreApplication, PushServiceDelegate {
     public override func regionStopSyncWroteStops(regionID: Int) {
         guard regionID == currentRegion?.regionIdentifier else { return }
         stopSpotlightIndexer?.indexOrReplace()
+        routeSpotlightIndexer?.indexOrReplace()
     }
 
     public func regionsService(_ service: RegionsService, displayError error: Error) {

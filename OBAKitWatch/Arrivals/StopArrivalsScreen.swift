@@ -15,6 +15,10 @@ import OBAKitCore
 /// with a fresh `.loading` model and orphan the running poll.
 struct StopArrivalsScreen: View {
     let stop: Stop
+    /// Set for a trip bookmark's screen, which shows only that trip's
+    /// departures, under its route and headsign.
+    private let tripKey: TripBookmarkKey?
+    private let tripTitle: String?
     @Environment(WatchAppHost.self) private var host
     @State private var model: StopArrivalsModel?
     /// The region when the model was made, for recent stops.
@@ -23,10 +27,24 @@ struct StopArrivalsScreen: View {
     /// per stop rather than on every poll.
     @State private var recordedStopID: StopID?
 
+    init(stop: Stop, tripBookmark: WatchBookmark? = nil) {
+        self.stop = stop
+        if let tripBookmark,
+           let tripKey = TripBookmarkKey(watchBookmark: tripBookmark),
+           let routeShortName = tripBookmark.routeShortName,
+           let headsign = tripBookmark.tripHeadsign {
+            self.tripKey = tripKey
+            self.tripTitle = RouteDirectionBadge.accessibilityLabel(routeShortName: routeShortName, headsign: headsign)
+        } else {
+            self.tripKey = nil
+            self.tripTitle = nil
+        }
+    }
+
     var body: some View {
         Group {
             if let model {
-                StopArrivalsView(model: model)
+                StopArrivalsView(model: model, tripTitle: tripTitle)
             } else {
                 ProgressView()
             }
@@ -34,7 +52,7 @@ struct StopArrivalsScreen: View {
         .task(id: stop.id) {
             guard model?.stop.id != stop.id else { return }
             openedInRegion = host.currentRegion?.regionIdentifier
-            model = StopArrivalsModel(host: host, stop: stop)
+            model = StopArrivalsModel(host: host, stop: stop, tripKey: tripKey)
         }
         .onChange(of: model?.phase) { _, phase in
             // The model's own stop: the phase is that stop's answer.
@@ -53,7 +71,7 @@ struct StopArrivalsScreen: View {
 }
 
 extension StopArrivalsModel {
-    public convenience init(host: WatchAppHost, stop: Stop, interval: Duration = .seconds(30)) {
-        self.init(stop: stop, apiServiceProvider: { [weak host] in host?.apiService }, interval: interval)
+    public convenience init(host: WatchAppHost, stop: Stop, tripKey: TripBookmarkKey? = nil, interval: Duration = .seconds(30)) {
+        self.init(stop: stop, tripKey: tripKey, apiServiceProvider: { [weak host] in host?.apiService }, interval: interval)
     }
 }

@@ -44,6 +44,30 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
         Array(Set(alert.informedEntity.compactMap { $0.hasStopID && !$0.stopID.isEmpty ? $0.stopID : nil })).sorted()
     }
 
+    /// Entity selectors with agency prefixes restored from the selector's `agencyID`
+    /// (or the alert's `agencyID` if the selector omits one). The OneBusAway server's
+    /// alerts feed strips agency prefixes via `ServiceAlertBuilderHelper.normalizeId`,
+    /// and raw IDs may contain underscores, so no underscore heuristic is used.
+    var watchEntitySelectors: [WatchServiceAlertSelector] {
+        var seen = Set<WatchServiceAlertSelector>()
+        var result: [WatchServiceAlertSelector] = []
+        for entity in alert.informedEntity {
+            let effectiveAgency = (entity.hasAgencyID && !entity.agencyID.isEmpty) ? entity.agencyID : agencyID
+            let routeID: RouteID? = (entity.hasRouteID && !entity.routeID.isEmpty)
+                ? (effectiveAgency.isEmpty ? entity.routeID : "\(effectiveAgency)_\(entity.routeID)")
+                : nil
+            let stopID: StopID? = (entity.hasStopID && !entity.stopID.isEmpty)
+                ? (effectiveAgency.isEmpty ? entity.stopID : "\(effectiveAgency)_\(entity.stopID)")
+                : nil
+            guard routeID != nil || stopID != nil else { continue }
+            let selector = WatchServiceAlertSelector(routeID: routeID, stopID: stopID)
+            if seen.insert(selector).inserted {
+                result.append(selector)
+            }
+        }
+        return result
+    }
+
     public var watchSeverity: WatchServiceAlertSeverity {
         guard alert.hasSeverityLevel else { return .info }
         switch alert.severityLevel {

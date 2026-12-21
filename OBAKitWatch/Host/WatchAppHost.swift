@@ -11,6 +11,7 @@ import Foundation
 import CoreLocation
 import Observation
 import OBAKitCore
+import WatchKit
 
 /// The watch app's service graph. Built once by the `@main` struct and passed
 /// down with `.environment(host)`; screens read `@Environment(WatchAppHost.self)`.
@@ -27,6 +28,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     public let regionsService: RegionsService
     public let formatters: Formatters
     public let bookmarkStore: WatchBookmarkStore
+    public let savedArrivalsStore: SavedArrivalsStore
     /// The stops opened on this watch, for the Search tab.
     public let recentStops: WatchRecentStopsStore
     public let userDefaults: UserDefaults
@@ -91,6 +93,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     @ObservationIgnored private let regionCoordinator: WatchRegionCoordinator
     @ObservationIgnored private let resolvedRegionPersister: ResolvedRegionPersister
     @ObservationIgnored private let sessionBridge: WatchSessionBridge
+    @ObservationIgnored private let backgroundRefreshCoordinator: WatchBackgroundRefreshCoordinator
     @ObservationIgnored private let urlSchemeRouter: URLSchemeRouter
     @ObservationIgnored private let deepLinkResolver = WatchDeepLinkResolver()
     @ObservationIgnored private let apiKey: String
@@ -109,6 +112,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         regionsAPIPath: String?,
         apiKey: String,
         appVersion: String,
+        appGroupIdentifier: String? = nil,
         extensionURLScheme: String? = nil,
         dataLoader: URLDataLoader = URLSession.shared,
         sessionBridge: WatchSessionBridge = .shared
@@ -178,6 +182,27 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         self.isAutomaticRegionSelection = regionsService.automaticallySelectRegion
         self.authorizationStatus = locationService.authorizationStatus
         self.sessionConnectionState = sessionBridge.connectionState
+
+        let savedArrivalsStore = SavedArrivalsStore.appGroup(identifier: appGroupIdentifier) ?? .appDefault
+        self.savedArrivalsStore = savedArrivalsStore
+        self.backgroundRefreshCoordinator = WatchBackgroundRefreshCoordinator(
+            userDefaults: userDefaults,
+            savedArrivals: savedArrivalsStore,
+            scheduleRefresh: { preferredDate, taskIdentifier in
+                Task { @MainActor in
+                    // WatchKit routes `.backgroundTask(.appRefresh(id))` only when `userInfo`
+                    // carries the exact identifier string registered on the `App` scene.
+                    WKApplication.shared().scheduleBackgroundRefresh(
+                        withPreferredDate: preferredDate,
+                        userInfo: taskIdentifier as NSString
+                    ) { error in
+                        if let error {
+                            Logger.warn("WatchAppHost: Failed to schedule background refresh: \(error.localizedDescription)")
+                        }
+                    }
+                }
+            }
+        )
 
         super.init()
 
@@ -274,7 +299,24 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
             regionsAPIPath: bundle.regionsServerAPIPath,
             apiKey: apiKey,
             appVersion: bundle.appVersion,
+            appGroupIdentifier: appGroup,
             extensionURLScheme: bundle.extensionURLScheme
+        )
+    }
+
+    /// Schedules the next watchOS `.appRefresh` background task via `WKApplication`.
+    public func scheduleBackgroundRefresh(preferredDate: Date? = nil) {
+        backgroundRefreshCoordinator.scheduleNextRefresh(preferredDate: preferredDate)
+    }
+
+    /// Handles a `.backgroundTask(.appRefresh)` wakeup by pre-fetching top favorite
+    /// departures into the App Group store within the 7.5-second bounded budget.
+    @discardableResult
+    public func handleBackgroundRefresh() async -> WatchBackgroundRefreshCoordinator.RefreshOutcome {
+        await backgroundRefreshCoordinator.performRefresh(
+            bookmarks: bookmarkStore.bookmarks,
+            region: currentRegion,
+            apiService: apiService
         )
     }
 

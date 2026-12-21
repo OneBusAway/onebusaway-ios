@@ -13,7 +13,8 @@ import CryptoKit
 
 // MARK: - WatchBookmark
 
-public struct WatchBookmark: Codable, Sendable, Identifiable, Equatable {
+/// `Hashable` so a trip bookmark can be a `NavigationLink` value.
+public struct WatchBookmark: Codable, Sendable, Identifiable, Hashable {
     public let id: UUID
     public let groupID: UUID?
     public let name: String
@@ -148,6 +149,47 @@ public struct WatchServiceAlertPeriod: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+/// One informed-entity selector scoped to a route, a stop, or both.
+///
+/// When both `routeID` and `stopID` are present, matching requires **both** to
+/// match so a route+stop alert doesn't badge the same route at a different stop.
+public struct WatchServiceAlertSelector: Codable, Sendable, Equatable, Hashable {
+    public let routeID: RouteID?
+    public let stopID: StopID?
+
+    public init(routeID: RouteID? = nil, stopID: StopID? = nil) {
+        self.routeID = routeID.flatMap { $0.isEmpty ? nil : $0 }
+        self.stopID = stopID.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    public func matches(bookmark: WatchBookmark) -> Bool {
+        if let routeID, let stopID {
+            return bookmark.routeID == routeID && bookmark.stopID == stopID
+        }
+        if let stopID {
+            return bookmark.stopID == stopID
+        }
+        if let routeID {
+            return bookmark.routeID == routeID
+        }
+        return false
+    }
+
+    public func matches(stop: Stop, arrivals: [ArrivalDeparture] = []) -> Bool {
+        if let routeID, let stopID {
+            guard stop.id == stopID else { return false }
+            return stop.routeIDs.contains(routeID) || arrivals.contains { $0.routeID == routeID }
+        }
+        if let stopID {
+            return stop.id == stopID
+        }
+        if let routeID {
+            return stop.routeIDs.contains(routeID) || arrivals.contains { $0.routeID == routeID }
+        }
+        return false
+    }
+}
+
 /// Compact, size-bounded service alert summary synced to Apple Watch and presented
 /// on bookmark rows, stop arrivals, and `WatchAlertDetailView`.
 public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Hashable {
@@ -165,6 +207,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
     public let agencyID: String?
     public let affectedRouteIDs: [RouteID]
     public let affectedStopIDs: [StopID]
+    public let affectedSelectors: [WatchServiceAlertSelector]
     public let startDate: Date?
     public let endDate: Date?
     public let activePeriods: [WatchServiceAlertPeriod]
@@ -172,7 +215,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
 
     private enum CodingKeys: String, CodingKey {
         case id, title, body, severity, agencyID, affectedRouteIDs, affectedStopIDs
-        case startDate, endDate, activePeriods, isRegionWide
+        case affectedSelectors, startDate, endDate, activePeriods, isRegionWide
     }
 
     public init(
@@ -183,6 +226,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         agencyID: String? = nil,
         affectedRouteIDs: [RouteID] = [],
         affectedStopIDs: [StopID] = [],
+        affectedSelectors: [WatchServiceAlertSelector] = [],
         startDate: Date? = nil,
         endDate: Date? = nil,
         activePeriods: [WatchServiceAlertPeriod] = [],
@@ -196,6 +240,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         self.agencyID = agencyID.flatMap { $0.isEmpty ? nil : $0 }
         self.affectedRouteIDs = Array(affectedRouteIDs.prefix(Self.maxAffectedIDs))
         self.affectedStopIDs = Array(affectedStopIDs.prefix(Self.maxAffectedIDs))
+        self.affectedSelectors = Array(affectedSelectors.prefix(Self.maxAffectedIDs))
         let boundedPeriods = Array(activePeriods.prefix(Self.maxActivePeriods))
         self.activePeriods = boundedPeriods
         self.startDate = startDate ?? boundedPeriods.first?.startDate
@@ -212,6 +257,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         agencyID = try container.decodeIfPresent(String.self, forKey: .agencyID)
         affectedRouteIDs = try container.decode([RouteID].self, forKey: .affectedRouteIDs)
         affectedStopIDs = try container.decode([StopID].self, forKey: .affectedStopIDs)
+        affectedSelectors = try container.decodeIfPresent([WatchServiceAlertSelector].self, forKey: .affectedSelectors) ?? []
         startDate = try container.decodeIfPresent(Date.self, forKey: .startDate)
         endDate = try container.decodeIfPresent(Date.self, forKey: .endDate)
         activePeriods = try container.decodeIfPresent([WatchServiceAlertPeriod].self, forKey: .activePeriods) ?? []
@@ -225,16 +271,12 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
     ) {
         guard agencyAlert.isActive(at: now) else { return nil }
 
-        let bookmarkedStopIDs = Set(bookmarks.map(\.stopID))
-        let bookmarkedRouteIDs = Set(bookmarks.compactMap(\.routeID))
-        let alertStopIDs = agencyAlert.affectedStopIDs
-        let alertRouteIDs = agencyAlert.affectedRouteIDs
-
-        let matchedStops = alertStopIDs.filter { bookmarkedStopIDs.contains($0) }
-        let matchedRoutes = alertRouteIDs.filter { bookmarkedRouteIDs.contains($0) }
-
-        let matchesByEntity = !matchedStops.isEmpty || !matchedRoutes.isEmpty
-        let hasSpecificTargets = !alertStopIDs.isEmpty || !alertRouteIDs.isEmpty
+        let entitySelectors = agencyAlert.watchEntitySelectors
+        let matchedSelectors = entitySelectors.filter { selector in
+            bookmarks.contains { selector.matches(bookmark: $0) }
+        }
+        let matchesByEntity = !matchedSelectors.isEmpty
+        let hasSpecificTargets = !entitySelectors.isEmpty
 
         let matchesByAgencyOrRegion: Bool
         if hasSpecificTargets {
@@ -250,6 +292,9 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
 
         guard matchesByEntity || matchesByAgencyOrRegion else { return nil }
 
+        let matchedRoutes = Array(Set(matchedSelectors.compactMap(\.routeID))).sorted()
+        let matchedStops = Array(Set(matchedSelectors.compactMap(\.stopID))).sorted()
+
         let rawTitle = agencyAlert.title()?.trimmingCharacters(in: .whitespacesAndNewlines)
         let rawBody = agencyAlert.body()?.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedTitle: String
@@ -262,9 +307,9 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         }
 
         let resolvedAgencyID: String? = agencyAlert.agencyID.isEmpty ? nil : agencyAlert.agencyID
-        let periods = agencyAlert.normalizedActivePeriods.map {
-            WatchServiceAlertPeriod(startDate: $0.start, endDate: $0.end)
-        }
+        let periods = agencyAlert.normalizedActivePeriods
+            .map { WatchServiceAlertPeriod(startDate: $0.start, endDate: $0.end) }
+            .filter { period in period.endDate.map { $0 > now } ?? true }
         let primary = Self.primaryPeriod(from: periods, at: now)
 
         self.init(
@@ -273,8 +318,9 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
             body: rawBody == resolvedTitle ? nil : rawBody,
             severity: agencyAlert.watchSeverity,
             agencyID: resolvedAgencyID,
-            affectedRouteIDs: matchedRoutes.isEmpty ? alertRouteIDs : matchedRoutes,
-            affectedStopIDs: matchedStops.isEmpty ? alertStopIDs : matchedStops,
+            affectedRouteIDs: matchedRoutes,
+            affectedStopIDs: matchedStops,
+            affectedSelectors: matchedSelectors,
             startDate: primary?.startDate,
             endDate: primary?.endDate,
             activePeriods: periods,
@@ -306,8 +352,17 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
 
         let agencyIDs = Array(Set(serviceAlert.affectedEntities.compactMap(\.agencyID).filter { !$0.isEmpty })).sorted()
         let resolvedAgencyID = agencyIDs.count == 1 ? agencyIDs.first : nil
-        let routeIDs = Array(Set(serviceAlert.affectedEntities.compactMap(\.routeID))).sorted()
-        let stopIDs = Array(Set(serviceAlert.affectedEntities.compactMap(\.stopID))).sorted()
+        var seenSelectors = Set<WatchServiceAlertSelector>()
+        var selectors: [WatchServiceAlertSelector] = []
+        for entity in serviceAlert.affectedEntities {
+            guard entity.routeID != nil || entity.stopID != nil else { continue }
+            let selector = WatchServiceAlertSelector(routeID: entity.routeID, stopID: entity.stopID)
+            if seenSelectors.insert(selector).inserted {
+                selectors.append(selector)
+            }
+        }
+        let routeIDs = Array(Set(selectors.compactMap(\.routeID))).sorted()
+        let stopIDs = Array(Set(selectors.compactMap(\.stopID))).sorted()
         let periods: [WatchServiceAlertPeriod] = serviceAlert.activeWindows
             .sorted()
             .compactMap { window in
@@ -318,6 +373,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
                 }
                 return WatchServiceAlertPeriod(startDate: start, endDate: end)
             }
+            .filter { period in period.endDate.map { $0 > now } ?? true }
         let primary = Self.primaryPeriod(from: periods, at: now)
 
         self.init(
@@ -328,6 +384,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
             agencyID: resolvedAgencyID,
             affectedRouteIDs: routeIDs,
             affectedStopIDs: stopIDs,
+            affectedSelectors: selectors,
             startDate: primary?.startDate,
             endDate: primary?.endDate,
             activePeriods: periods,
@@ -368,6 +425,9 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
     }
 
     public func matches(bookmark: WatchBookmark) -> Bool {
+        if !affectedSelectors.isEmpty {
+            return affectedSelectors.contains { $0.matches(bookmark: bookmark) }
+        }
         if !affectedStopIDs.isEmpty || !affectedRouteIDs.isEmpty {
             if affectedStopIDs.contains(bookmark.stopID) {
                 return true
@@ -388,6 +448,9 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
     }
 
     public func matches(stop: Stop, arrivals: [ArrivalDeparture] = []) -> Bool {
+        if !affectedSelectors.isEmpty {
+            return affectedSelectors.contains { $0.matches(stop: stop, arrivals: arrivals) }
+        }
         if !affectedStopIDs.isEmpty || !affectedRouteIDs.isEmpty {
             if affectedStopIDs.contains(stop.id) {
                 return true
@@ -455,6 +518,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
                     agencyID: candidate.agencyID,
                     affectedRouteIDs: candidate.affectedRouteIDs,
                     affectedStopIDs: candidate.affectedStopIDs,
+                    affectedSelectors: candidate.affectedSelectors,
                     startDate: candidate.startDate,
                     endDate: candidate.endDate,
                     activePeriods: candidate.activePeriods,

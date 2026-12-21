@@ -111,6 +111,21 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         #expect(!controller.hasSemiModalPanelPresented)
     }
 
+    /// The UIKit list was `Scrollable`, so a flick at the half detent expanded the
+    /// panel. The SwiftUI list is followed the same way.
+    @Test func `The route panel follows its list's scrolling`() async throws {
+        let (controller, window) = makeHostedMapController()
+        defer { window.isHidden = true }
+
+        let panel = try await showRouteSearch(on: controller)
+        let routeController = try #require(panel.contentViewController as? RouteStopsViewController)
+
+        await poll(until: { panel.trackingScrollView != nil }, "The panel never tracked the route list")
+        let list = routeController.hostingController.view.nearestDescendantScrollView()
+        #expect(list is UICollectionView)
+        #expect(panel.trackingScrollView === list)
+    }
+
     @Test func `Closing the route panel clears the search after the active result changes`() async throws {
         let (controller, window) = makeHostedMapController()
         defer { window.isHidden = true }

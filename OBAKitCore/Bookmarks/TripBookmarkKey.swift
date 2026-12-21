@@ -57,7 +57,7 @@ public struct TripBookmarkKey: Hashable, Equatable, Sendable {
 
 extension Sequence where Element == ArrivalDeparture {
     /// Creates a mapping of `TripBookmarkKey`s to `ArrivalDeparture`s so that
-    /// it is easier to load data and inject `ArrivalDeparture` objects into `StopArrivalView`s.
+    /// it is easier to load data and group `ArrivalDeparture` objects by trip.
     /// - Note: Also sorts the list of `ArrivalDeparture`s.
     public var tripKeyGroupedElements: [TripBookmarkKey: [ArrivalDeparture]] {
         var keysAndDeps = [TripBookmarkKey: [ArrivalDeparture]]()

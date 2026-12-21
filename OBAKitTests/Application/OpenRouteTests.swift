@@ -91,6 +91,25 @@ final class OpenRouteTests: OBATestCase {
         await opening.value
     }
 
+    /// The rider asked for something else, so the older route must not open
+    /// once it loads. Cancel it only when a newer route opens and a refused one
+    /// leaves it running.
+    @Test(.timeLimit(.minutes(1)))
+    func `A newer route refused for another region stops an older one still loading`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(hangs: { $0.url?.path.contains("/api/where/stops-for-route/1_44") ?? false })
+        let application = makeApplication(dataLoader)
+        application.queueOrOpenRoute(RouteDestination(regionID: 1, routeID: "1_44"), isUIReady: true)
+        let older = try #require(application.routeOpening)
+        await poll(until: { dataLoader.recordedRequestURLs.contains { $0.path.contains("/api/where/stops-for-route/1_44") } }, "The older route lookup never started")
+
+        application.queueOrOpenRoute(RouteDestination(regionID: 999, routeID: "999_44"), isUIReady: true)
+
+        let cancelled = older.isCancelled
+        try #require(cancelled, "The older lookup is still running, so its route can still open")
+        await older.value
+    }
+
     /// A region sync caches every route, so opening one costs no request. Skip
     /// the cache and the request this loader doesn't answer fails the lookup.
     @Test func `A cached route opens without a request`() async throws {

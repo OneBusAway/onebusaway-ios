@@ -97,20 +97,28 @@ public final class StopCacheRepository: Sendable {
         }
 
         do {
-            return try database.dbQueue.read { db in
-                let cachedStops = try visibleStops(stopIDs: stopIDs, regionId: regionId, in: db)
-                guard !cachedStops.isEmpty else { return [] }
-                let decodedStops = try stops(from: cachedStops, regionId: regionId, in: db)
-                let byID = Dictionary(uniqueKeysWithValues: decodedStops.map { ($0.id, $0) })
-                var seen = Set<StopID>()
-                return stopIDs.compactMap { id in
-                    guard seen.insert(id).inserted else { return nil }
-                    return byID[id]
-                }
-            }
+            return try readStops(stopIDs: stopIDs, regionId: regionId)
         } catch {
             Logger.error("Failed to fetch stops \(stopIDs) in region \(regionId): \(error)")
             return []
+        }
+    }
+
+    /// `stops(stopIDs:regionId:)`, but a failed database read throws instead of
+    /// reading as no stops. For a caller that must tell a failed read from a
+    /// cache that doesn't hold the stops, as the Spotlight indexer must.
+    public func readStops(stopIDs: [StopID], regionId: Int) throws -> [Stop] {
+        guard !stopIDs.isEmpty else { return [] }
+        return try database.dbQueue.read { db in
+            let cachedStops = try visibleStops(stopIDs: stopIDs, regionId: regionId, in: db)
+            guard !cachedStops.isEmpty else { return [] }
+            let decodedStops = try stops(from: cachedStops, regionId: regionId, in: db)
+            let byID = Dictionary(uniqueKeysWithValues: decodedStops.map { ($0.id, $0) })
+            var seen = Set<StopID>()
+            return stopIDs.compactMap { id in
+                guard seen.insert(id).inserted else { return nil }
+                return byID[id]
+            }
         }
     }
 
@@ -164,16 +172,24 @@ public final class StopCacheRepository: Sendable {
     /// map's reads aren't stuck behind a scan of the whole region.
     public func stops(regionId: Int, after cursor: StopID?, limit: Int) -> Page {
         do {
-            let (cachedStops, decodedStops) = try database.dbQueue.read { db in
-                let rows = try visibleStops(regionId: regionId, after: cursor, limit: limit, in: db)
-                return (rows, try stops(from: rows, regionId: regionId, in: db))
-            }
-            let nextCursor = cachedStops.count == limit ? cachedStops.last?.id : nil
-            return Page(stops: decodedStops, cursor: nextCursor)
+            return try readStops(regionId: regionId, after: cursor, limit: limit)
         } catch {
             Logger.error("Failed to fetch a page of cached stops in region \(regionId): \(error)")
             return Page(stops: [], cursor: nil)
         }
+    }
+
+    /// `stops(regionId:after:limit:)`, but a failed database read throws instead
+    /// of returning an empty page with no cursor, which reads as the end of the
+    /// cache. For a caller that pages through the whole region and must not
+    /// mistake a failed read for the end, as the Spotlight indexer must.
+    public func readStops(regionId: Int, after cursor: StopID?, limit: Int) throws -> Page {
+        let (cachedStops, decodedStops) = try database.dbQueue.read { db in
+            let rows = try visibleStops(regionId: regionId, after: cursor, limit: limit, in: db)
+            return (rows, try stops(from: rows, regionId: regionId, in: db))
+        }
+        let nextCursor = cachedStops.count == limit ? cachedStops.last?.id : nil
+        return Page(stops: decodedStops, cursor: nextCursor)
     }
 
     /// Decodes `cachedStops` and gives each stop its routes from `cachedRoute`

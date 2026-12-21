@@ -566,4 +566,126 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
         #expect(alert.title == "Route 40 & 44 — Detour")
         #expect(alert.body == "Stop \"A\" & B's bay <East> — closed…")
     }
+
+    @Test func `Raw feed IDs without agency prefix match bookmarks using selector or alert agencyID`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let agencies = try Fixtures.loadRESTAPIPayload(type: [AgencyWithCoverage].self, fileName: "agencies_with_coverage.json")
+        let metroAgency = try #require(agencies.first { $0.agencyID == "1" })
+
+        // Raw route ID "40" with selector agencyID "1" matches bookmark routeID "1_40".
+        let metroAlert = try makeAgencyAlert(
+            id: "metro-raw-route",
+            agencyID: "1",
+            agency: metroAgency,
+            routeIDs: ["40"],
+            severity: .warning,
+            title: "Route 40 detour"
+        )
+        let metroBookmark = makeBookmark(stopID: "1_100", routeID: "1_40")
+        let otherRouteBookmark = makeBookmark(stopID: "1_100", routeID: "1_99")
+
+        let metroSummaries = WatchServiceAlert.compactSummaries(
+            from: [metroAlert],
+            matching: [metroBookmark, otherRouteBookmark],
+            now: now
+        )
+        let metroSummary = try #require(metroSummaries.first)
+        #expect(metroSummary.affectedRouteIDs == ["1_40"])
+        #expect(metroSummary.matches(bookmark: metroBookmark))
+        #expect(!metroSummary.matches(bookmark: otherRouteBookmark))
+
+        // Sound Transit-style raw ID containing an underscore must still be prefixed (no underscore heuristic).
+        var stSelector = TransitRealtime_EntitySelector()
+        stSelector.agencyID = "40"
+        stSelector.routeID = "S_KE_NB"
+        var stHeader = TransitRealtime_TranslatedString.Translation()
+        stHeader.language = "en"
+        stHeader.text = "ST detour"
+        var stAlertProto = TransitRealtime_Alert()
+        stAlertProto.informedEntity = [stSelector]
+        stAlertProto.headerText.translation = [stHeader]
+        var stFeedEntity = TransitRealtime_FeedEntity()
+        stFeedEntity.id = "st-raw-underscore"
+        stFeedEntity.alert = stAlertProto
+        let stAgency = try #require(agencies.first { $0.agencyID == "40" })
+        let stAlert = try AgencyAlert(feedEntity: stFeedEntity, agency: stAgency)
+
+        let stBookmark = WatchBookmark(
+            id: UUID(),
+            name: "ST Commute",
+            regionIdentifier: 1,
+            stopID: "40_1234",
+            stopName: "Station",
+            latitude: 47.6,
+            longitude: -122.3,
+            isFavorite: true,
+            routeID: "40_S_KE_NB"
+        )
+        let stSummary = try #require(WatchServiceAlert(agencyAlert: stAlert, matching: [stBookmark], now: now))
+        #expect(stSummary.affectedRouteIDs == ["40_S_KE_NB"])
+        #expect(stSummary.matches(bookmark: stBookmark))
+    }
+
+    @Test func `Selector with both route and stop requires both to match`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let agencies = try Fixtures.loadRESTAPIPayload(type: [AgencyWithCoverage].self, fileName: "agencies_with_coverage.json")
+        let metroAgency = try #require(agencies.first { $0.agencyID == "1" })
+
+        var selector = TransitRealtime_EntitySelector()
+        selector.agencyID = "1"
+        selector.routeID = "40"
+        selector.stopID = "100"
+
+        var header = TransitRealtime_TranslatedString.Translation()
+        header.language = "en"
+        header.text = "Route 40 stop 100 moved"
+        var alertProto = TransitRealtime_Alert()
+        alertProto.informedEntity = [selector]
+        alertProto.headerText.translation = [header]
+        var feedEntity = TransitRealtime_FeedEntity()
+        feedEntity.id = "route-and-stop"
+        feedEntity.alert = alertProto
+
+        let agencyAlert = try AgencyAlert(feedEntity: feedEntity, agency: metroAgency)
+
+        let exactMatch = makeBookmark(stopID: "1_100", routeID: "1_40")
+        let wrongStop = makeBookmark(stopID: "1_999", routeID: "1_40")
+        let wrongRoute = makeBookmark(stopID: "1_100", routeID: "1_99")
+        let stopOnly = makeBookmark(stopID: "1_100", routeID: nil)
+
+        let summary = try #require(WatchServiceAlert(
+            agencyAlert: agencyAlert,
+            matching: [exactMatch, wrongStop, wrongRoute, stopOnly],
+            now: now
+        ))
+
+        #expect(summary.matches(bookmark: exactMatch))
+        #expect(!summary.matches(bookmark: wrongStop))
+        #expect(!summary.matches(bookmark: wrongRoute))
+        #expect(!summary.matches(bookmark: stopOnly))
+        #expect(WatchServiceAlert(agencyAlert: agencyAlert, matching: [wrongStop], now: now) == nil)
+        #expect(WatchServiceAlert(agencyAlert: agencyAlert, matching: [wrongRoute], now: now) == nil)
+    }
+
+    @Test func `Ended active periods are dropped before capping to maxActivePeriods`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        var periods: [(start: Date?, end: Date?)] = (0..<35).map { index in
+            let end = now.addingTimeInterval(-TimeInterval((index + 1) * 3_600))
+            return (start: end.addingTimeInterval(-1_800), end: end)
+        }
+        periods.append((start: now.addingTimeInterval(-600), end: now.addingTimeInterval(3_600)))
+
+        let bookmark = makeBookmark(stopID: "1_100", routeID: "1_40")
+        let alert = try makeAgencyAlert(
+            id: "many-periods",
+            routeIDs: ["1_40"],
+            severity: .warning,
+            title: "Long recurring alert",
+            periods: periods
+        )
+
+        let summary = try #require(WatchServiceAlert(agencyAlert: alert, matching: [bookmark], now: now))
+        #expect(summary.activePeriods.count == 1)
+        #expect(summary.isActive(at: now))
+    }
 }
