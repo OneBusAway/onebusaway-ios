@@ -189,21 +189,24 @@ private struct SheetBackgroundModifier: ViewModifier {
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    /// A route's background never changes while its sheet is up, so branching
-    /// here doesn't reset the sheet's state.
+    /// `background` never changes while a sheet is up, so branching on
+    /// `opaqueColor` doesn't reset the sheet's state. Accessibility settings
+    /// can change live, so they choose a color passed into a single
+    /// `sheetGlassBackground(opaque:)` call instead of wrapping `content`.
     @ViewBuilder
     func body(content: Content) -> some View {
-        if let opaque = background.opaqueColor {
-            if reduceTransparency || colorSchemeContrast == .increased {
-                let adaptive = ThemeColors.shared.adaptiveSurfaceFill(
-                    isDark: colorScheme == .dark,
-                    increaseContrast: colorSchemeContrast == .increased,
-                    reduceTransparency: reduceTransparency
-                )
-                content.sheetGlassBackground(opaque: Color(uiColor: adaptive))
-            } else {
-                content.sheetGlassBackground(opaque: opaque)
-            }
+        if background.opaqueColor != nil {
+            let isGrouped: Bool = {
+                if case .grouped = background { return true }
+                return false
+            }()
+            let adaptive = ThemeColors.shared.adaptiveSurfaceFill(
+                isDark: colorScheme == .dark,
+                increaseContrast: colorSchemeContrast == .increased,
+                reduceTransparency: reduceTransparency,
+                isGrouped: isGrouped
+            )
+            content.sheetGlassBackground(opaque: Color(uiColor: adaptive))
         } else {
             content
         }

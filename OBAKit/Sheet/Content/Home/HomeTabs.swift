@@ -316,6 +316,9 @@ struct HomeTabBar: View {
     @State private var sheetCorners: SheetCornerGeometry?
 
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     /// The selected tab's highlight, at `frame` in the tab bar. Each corner
     /// near one of the sheet's is concentric with it, as the sheet's own corners
@@ -368,6 +371,21 @@ struct HomeTabBar: View {
         .padding(.horizontal, HomeTabs.horizontalMargin)
         .padding(.top, 4)
         .padding(.bottom, HomeTabs.tabBarBottomPadding)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(
+                    Color(
+                        uiColor: ThemeColors.shared.adaptiveSurfaceBorderColor(
+                            isDark: colorScheme == .dark,
+                            increaseContrast: colorSchemeContrast == .increased,
+                            reduceTransparency: reduceTransparency
+                        )
+                    )
+                )
+                .frame(height: HomeTabs.surfaceHairlineWidth(increaseContrast: colorSchemeContrast == .increased))
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .animation(.smooth(duration: 0.2), value: selection)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isTabBar)

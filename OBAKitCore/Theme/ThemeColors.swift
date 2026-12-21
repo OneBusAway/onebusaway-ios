@@ -408,16 +408,28 @@ public final class ThemeColors: NSObject, @unchecked Sendable {
     // MARK: - Adaptive Sheet & Overlay Surface Tokens
 
     /// Returns a high-legibility background surface color honoring Reduce Transparency
-    /// and Increase Contrast across light and dark appearances.
+    /// and Increase Contrast across light and dark appearances while keeping grouped
+    /// sheet backgrounds distinct from their white/elevated rows.
     public func adaptiveSurfaceFill(
         isDark: Bool,
         increaseContrast: Bool,
-        reduceTransparency: Bool
+        reduceTransparency: Bool,
+        isGrouped: Bool = true
     ) -> UIColor {
+        if isGrouped {
+            if reduceTransparency || increaseContrast {
+                // Keep grouped sheet chrome distinct from secondarySystemGroupedBackground rows
+                // (#FFFFFF in light mode, #1C1C1E/#2C2C2E in dark mode).
+                return isDark
+                    ? .black
+                    : UIColor(red: 0xE5 / 255.0, green: 0xE5 / 255.0, blue: 0xEA / 255.0, alpha: 1.0)
+            }
+            return groupedTableBackground
+        }
         if reduceTransparency || increaseContrast {
             return isDark ? .black : .white
         }
-        return isDark ? groupedTableBackground : systemBackground
+        return systemBackground
     }
 
     /// Returns a crisp hairline separator/border color ensuring card/sheet boundaries

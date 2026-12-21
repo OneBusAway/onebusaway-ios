@@ -21,18 +21,53 @@ struct SurfaceContrastTests {
         let theme = ThemeColors.shared
 
         for isDark in [false, true] {
+            let traits = UITraitCollection(mutations: { mutable in
+                mutable.userInterfaceStyle = isDark ? .dark : .light
+            })
+            let rowColor = UIColor.secondarySystemGroupedBackground.resolvedColor(with: traits)
+            let highContrastTraits = UITraitCollection(mutations: { mutable in
+                mutable.userInterfaceStyle = isDark ? .dark : .light
+                mutable.accessibilityContrast = .high
+            })
+            let highContrastRowColor = UIColor.secondarySystemGroupedBackground.resolvedColor(with: highContrastTraits)
+
             for increaseContrast in [false, true] {
                 for reduceTransparency in [false, true] {
-                    let fill = theme.adaptiveSurfaceFill(
+                    let isHighContrast = increaseContrast || reduceTransparency
+                    let effectiveTraits = isHighContrast ? highContrastTraits : traits
+                    let effectiveRow = isHighContrast ? highContrastRowColor : rowColor
+
+                    let groupedFill = theme.adaptiveSurfaceFill(
                         isDark: isDark,
                         increaseContrast: increaseContrast,
-                        reduceTransparency: reduceTransparency
-                    )
-                    let resolvedFill = fill.resolvedColor(
-                        with: UITraitCollection(userInterfaceStyle: isDark ? .dark : .light)
-                    )
+                        reduceTransparency: reduceTransparency,
+                        isGrouped: true
+                    ).resolvedColor(with: effectiveTraits)
+                    let plainFill = theme.adaptiveSurfaceFill(
+                        isDark: isDark,
+                        increaseContrast: increaseContrast,
+                        reduceTransparency: reduceTransparency,
+                        isGrouped: false
+                    ).resolvedColor(with: effectiveTraits)
+
                     let textCandidate: UIColor = isDark ? .white : .black
-                    #expect(textCandidate.wcagContrastRatio(against: resolvedFill) >= 7.0)
+                    #expect(textCandidate.wcagContrastRatio(against: groupedFill) >= 7.0)
+                    #expect(textCandidate.wcagContrastRatio(against: plainFill) >= 7.0)
+
+                    // Grouped sheet surfaces must stay visually distinct from their rows
+                    // in every appearance, including light mode under Reduce Transparency / Increase Contrast.
+                    let rowSeparation = groupedFill.wcagContrastRatio(against: effectiveRow)
+                    #expect(rowSeparation > 1.05)
+
+                    if !isDark && isHighContrast {
+                        let normalGrouped = theme.adaptiveSurfaceFill(
+                            isDark: false,
+                            increaseContrast: false,
+                            reduceTransparency: false,
+                            isGrouped: true
+                        ).resolvedColor(with: traits)
+                        #expect(rowSeparation >= normalGrouped.wcagContrastRatio(against: rowColor))
+                    }
 
                     let border = theme.adaptiveSurfaceBorderColor(
                         isDark: isDark,
