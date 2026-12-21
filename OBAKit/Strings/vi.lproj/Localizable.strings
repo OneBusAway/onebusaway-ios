@@ -1531,9 +1531,6 @@
 "stop_page.row.a11y_fmt" = "Tuyến %1$@ đi %2$@, khởi hành sau %3$d phút, %4$@";
 "stop_page.row.a11y_arrives_fmt" = "Tuyến %1$@ đi %2$@, đến sau %3$d phút, %4$@";
 
-/* VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves. */
-"stop_page.row.a11y_missed" = "có thể lỡ — xe khởi hành trước khi bạn kịp đi bộ đến điểm dừng";
-
 /* VoiceOver label for a departure row that has already departed: route, headsign, minutes ago, status. */
 "stop_page.row.a11y_past_fmt" = "Tuyến %1$@ đi %2$@, đã khởi hành %3$d phút trước, %4$@";
 
@@ -2011,8 +2008,6 @@
 "rental_detail.stale_warning" = "Dữ liệu này có thể đã cũ.";
 /* Feed freshness line; the argument is a relative time like '12 seconds ago' */
 "rental_detail.updated_fmt" = "Đã cập nhật %@";
-/* Estimated walking time to a rental vehicle */
-"rental_detail.walk_time_fmt" = "Đi bộ %d phút";
 /* Settings > Debug section > Name identifying this device for test push notifications */
 "settings_controller.debug_section.test_device_description" = "Tên thiết bị thử nghiệm";
 /* Placeholder example for the test device name field */

@@ -1531,9 +1531,6 @@
 "stop_page.row.a11y_fmt" = "Linea %1$@ per %2$@, parte tra %3$d minuti, %4$@";
 "stop_page.row.a11y_arrives_fmt" = "Linea %1$@ per %2$@, arriva tra %3$d minuti, %4$@";
 
-/* VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves. */
-"stop_page.row.a11y_missed" = "probabilmente persa: parte prima che tu riesca a raggiungere la fermata a piedi";
-
 /* VoiceOver label for a departure row that has already departed: route, headsign, minutes ago, status. */
 "stop_page.row.a11y_past_fmt" = "Linea %1$@ per %2$@, partita %3$d minuti fa, %4$@";
 
@@ -2011,8 +2008,6 @@
 "rental_detail.stale_warning" = "Questi dati potrebbero non essere aggiornati.";
 /* Feed freshness line; the argument is a relative time like '12 seconds ago' */
 "rental_detail.updated_fmt" = "Aggiornato %@";
-/* Estimated walking time to a rental vehicle */
-"rental_detail.walk_time_fmt" = "%d min a piedi";
 /* Settings > Debug section > Name identifying this device for test push notifications */
 "settings_controller.debug_section.test_device_description" = "Nome dispositivo di test";
 /* Placeholder example for the test device name field */

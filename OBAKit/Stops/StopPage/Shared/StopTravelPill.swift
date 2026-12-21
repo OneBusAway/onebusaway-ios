@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import OBAKitCore
 import SwiftUI
 
 /// A walk or bike time as a capsule, shared by both stop headers. Each supplies

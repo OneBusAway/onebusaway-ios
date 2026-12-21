@@ -451,6 +451,9 @@
 /* Shown in place of the minutes countdown when the vehicle is departing now */
 "stop_page.countdown.now" = "الآن";
 
+/* VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves. */
+"stop_page.row.a11y_missed" = "قد تفوتك — تغادر قبل أن تصل إلى الموقف سيرًا";
+
 /* User-facing string that means the location of the stop on the map is wrong. */
 "stop_problem_code.user_description.location_wrong" = "الموقع خاطئ";
 
@@ -811,6 +814,9 @@
 
 /* VoiceOver accessibility label for the End button on a Live Activity card. */
 "live_activity.a11y_end" = "إنهاء النشاط المباشر";
+
+/* How long the walk to a stop or a rental vehicle takes, e.g. '4 min walk'. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"walk_time.minutes_fmt" = "%d د مشيًا";
 
 /* Title of the Track Trip Control Center toggle when no trip bookmarks are saved. */
 "widget.control.track_trip.empty_title" = "تتبع الرحلة";

@@ -1531,9 +1531,6 @@
 "stop_page.row.a11y_fmt" = "노선 %1$@, %2$@ 방면, %3$d분 후 출발, %4$@";
 "stop_page.row.a11y_arrives_fmt" = "노선 %1$@, %2$@ 방면, %3$d분 후 도착, %4$@";
 
-/* VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves. */
-"stop_page.row.a11y_missed" = "놓칠 가능성이 높습니다. 정류장까지 걸어가는 시간보다 먼저 출발합니다";
-
 /* VoiceOver label for a departure row that has already departed: route, headsign, minutes ago, status. */
 "stop_page.row.a11y_past_fmt" = "노선 %1$@, %2$@ 방면, %3$d분 전 출발, %4$@";
 
@@ -2011,8 +2008,6 @@
 "rental_detail.stale_warning" = "이 데이터가 오래되었을 수 있습니다.";
 /* Feed freshness line; the argument is a relative time like '12 seconds ago' */
 "rental_detail.updated_fmt" = "업데이트 %@";
-/* Estimated walking time to a rental vehicle */
-"rental_detail.walk_time_fmt" = "도보 %d분";
 /* Settings > Debug section > Name identifying this device for test push notifications */
 "settings_controller.debug_section.test_device_description" = "테스트 기기 이름";
 /* Placeholder example for the test device name field */
