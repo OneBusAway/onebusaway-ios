@@ -5,7 +5,7 @@
 "api_error.cellular_data_restricted_fmt" = "현재 %1$@의 셀룰러 데이터 사용이 허용되어 있지 않습니다. 설정 > 셀룰러로 이동하여 %2$@의 셀룰러 데이터를 켜거나 WiFi 네트워크에 연결해 주세요.";
 
 /* An error shown when the server returns data the app can't understand, indicating a likely server-side issue. */
-"api_error.decoding_failure" = "서버가 예기치 않은 데이터를 반환했습니다. 서버에 문제가 있는 것으로 보입니다. 잠시 후 다시 시도해 주세요.";
+"api_error.decoding_failure" = "서버가 이 앱에서 읽을 수 없는 데이터를 반환했습니다. 보통 정류장 또는 기관 피드 문제입니다. 잠시 후 다시 시도해 주세요.";
 
 /* An error message that informs the user that the wrong kind of content was received from the server. */
 "api_error.invalid_content_type_fmt" = "서버에서 %1$@ 데이터를 받을 것으로 예상했지만 %2$@ 데이터를 받았습니다.";
@@ -31,7 +31,7 @@
 "api_error.server_error_fmt" = "%@ 서버가 요청을 처리하는 중 오류가 발생했습니다. 다시 시도해 주세요.";
 
 /* An error shown when the regional transit server is unavailable. The first substituted value is the region name, the second is the app name. */
-"api_error.server_unavailable_fmt" = "%1$@ 서버가 현재 다운된 것으로 보여 %2$@에서 이 지역의 대중교통 정보를 표시할 수 없습니다. 서버가 복구되면 앱이 다시 정상적으로 작동합니다.";
+"api_error.server_unavailable_fmt" = "%1$@ 서버에 연결할 수 없습니다. 현재 %2$@에서 이 지역의 대중교통 정보를 표시할 수 없습니다. 서버가 중단되었거나 VPN 또는 방화벽이 접속을 막고 있을 수 있습니다.";
 
 /* An error message that tells the user that surveys are not available. */
 "api_error.survey_service_not_configured" = "이 지역에서는 설문조사 서비스를 사용할 수 없습니다.";
@@ -391,6 +391,12 @@
 /* Formatted time text for arrivals/departures. Used for accessibility labels, so be sure to spell out the word for 'minute'. Example: 7 minutes means that this event happens 7 minutes in the future. -7 minutes means 7 minutes in the past. */
 "formatters.time_fmt" = "%d분";
 
+/* Said about a transit stop where a rider in a wheelchair can board (GTFS wheelchair_boarding 1: some vehicles at the stop can be boarded in a wheelchair). Read by VoiceOver. */
+"formatters.wheelchair_boarding.accessible" = "휠체어 이용 가능";
+
+/* Said about a transit stop where a rider in a wheelchair cannot board (GTFS wheelchair_boarding 2). Shown next to the wheelchair symbol on the stop page, and read by VoiceOver. */
+"formatters.wheelchair_boarding.not_accessible" = "휠체어 이용 불가";
+
 /* The body of the tip pointing at the map toolbar's basemap button, which opens the Map sheet where the rental layers are turned on and off */
 "map_layers_tip.message" = "지도에 자전거와 킥보드를 표시하려면 여기를 누르세요.";
 
@@ -622,6 +628,13 @@
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "즐겨찾기 선택";
 
+/* Subtitle of the Primary Bookmark Control Center control prompting the rider to add a bookmark. */
+"widget.control.next_bus.empty_subtitle" = "즐겨찾기 추가";
+
+/* Title of the Primary Bookmark Control Center control when no bookmarks are saved. */
+"widget.control.next_bus.empty_title" = "기본 즐겨찾기";
+
+
 /* Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical. */
 "widget.empty_state" = "즐겨찾기에서 ‘투데이 보기 위젯에 표시’를 켜면 여기에 표시됩니다.";
 
@@ -816,3 +829,15 @@
 
 /* VoiceOver accessibility label for the End button on a Live Activity card. */
 "live_activity.a11y_end" = "실시간 현황 종료";
+
+/* Title of the Track Trip Control Center toggle when no trip bookmarks are saved. */
+"widget.control.track_trip.empty_title" = "운행 추적";
+
+/* On-state value label for the Track Trip Control Center toggle while a Live Activity is running. */
+"widget.control.track_trip.tracking_value" = "추적 중";
+
+/* Off-state value label for the Track Trip Control Center toggle when no Live Activity is running. */
+"widget.control.track_trip.idle_value" = "끔";
+
+/* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
+"widget.control.track_trip.no_bookmarks_error" = "실시간 현황 추적을 시작하려면 앱에서 노선 즐겨찾기를 추가하세요.";

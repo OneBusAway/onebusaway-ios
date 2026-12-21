@@ -35,12 +35,8 @@ class AgenciesViewController: TaskController<[AgencyWithCoverage]>, OBAListViewD
     }
 
     override func loadData() async throws -> [AgencyWithCoverage] {
-        ProgressHUD.show()
-        defer {
-            Task { @MainActor in
-                ProgressHUD.dismiss()
-            }
-        }
+        let loadingToken = LoadingOverlayPresenter.show()
+        defer { LoadingOverlayPresenter.dismiss(token: loadingToken) }
 
         return try await viewModel.loadData()
     }
@@ -83,25 +79,9 @@ class AgenciesViewController: TaskController<[AgencyWithCoverage]>, OBAListViewD
     func agencyOptionsAlert(_ agency: AgencyWithCoverage) -> UIAlertController {
         let alert = UIAlertController(title: agency.agency?.name ?? agency.agencyID, message: nil, preferredStyle: .actionSheet)
 
-        alert.addAction(UIAlertAction(
-            title: OBALoc("agencies_controller.open_website", value: "Open Website", comment: "Action to open agency website"),
-            style: .default
-        ) { [weak self] _ in
-            self?.openAgencyWebsite(agency)
-        })
-
-        if let resolvedAgency = agency.agency, !resolvedAgency.phone.isEmpty {
-            alert.addAction(UIAlertAction(
-                title: OBALoc("agencies_controller.call_agency", value: "Call Agency", comment: "Action to call agency"),
-                style: .default
-            ) { [weak self] _ in
-                self?.callAgency(resolvedAgency)
-            })
-        }
-
-        if showsOnDemandAction {
-            alert.addAction(UIAlertAction(title: Strings.agenciesOnDemandServices, style: .default) { [weak self] _ in
-                self?.showOnDemandServices(agency)
+        for option in viewModel.options(for: agency) {
+            alert.addAction(UIAlertAction(title: option.title, style: .default) { [weak self] _ in
+                self?.perform(option.action, for: agency)
             })
         }
 
@@ -109,12 +89,39 @@ class AgenciesViewController: TaskController<[AgencyWithCoverage]>, OBAListViewD
         return alert
     }
 
+    private func perform(_ action: AgenciesViewModel.AgencyAction, for agency: AgencyWithCoverage) {
+        switch action {
+        case .routes:
+            showRoutes(agency)
+        case .openWebsite:
+            openAgencyWebsite(agency)
+        case .callAgency:
+            if let resolvedAgency = agency.agency {
+                callAgency(resolvedAgency)
+            }
+        case .onDemandServices:
+            showOnDemandServices(agency)
+        }
+    }
+
     /// Hidden once the current server has proven it lacks `/api/ondemand`.
     /// Whether an agency has zero services is only known after fetching, so
     /// the list itself shows the empty state in that case.
     var showsOnDemandAction: Bool {
-        guard let apiService = application.apiService else { return false }
-        return !apiService.onDemandSupport.isKnownUnsupported(baseURL: apiService.baseURL)
+        viewModel.showsOnDemandAction
+    }
+
+    /// Pushes the agency's route list. It needs only the agency ID, so it opens
+    /// even when the agency's details didn't resolve.
+    func showRoutes(_ agency: AgencyWithCoverage) {
+        let controller = AgencyRoutesHostingController(
+            model: AgencyRoutesModel(agency: agency, application: application),
+            regionName: application.currentRegion?.name
+        ) { [weak self] route, host in
+            guard let self else { return }
+            await self.application.viewRouter.showRouteOnMap(route, from: host)
+        }
+        application.viewRouter.navigate(to: controller, from: self)
     }
 
     func showOnDemandServices(_ agency: AgencyWithCoverage) {

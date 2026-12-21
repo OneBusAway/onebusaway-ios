@@ -10,7 +10,7 @@
 import Testing
 import CoreLocation
 import Foundation
-import OBAKitCore
+@testable import OBAKitCore
 @testable import OBAKit
 
 @Suite(.serialized)

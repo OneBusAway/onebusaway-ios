@@ -138,6 +138,12 @@ public enum ComplicationPresentation {
         inlineDepartureParts(for: departure, at: referenceDate, locale: locale).combinedText
     }
 
+    /// SF Symbol shown beside the countdown: live waves only for real-time online data,
+    /// clock for scheduled predictions or offline saved data.
+    public static func statusSymbolName(isRealTime: Bool, isOffline: Bool) -> String {
+        (isRealTime && !isOffline) ? "dot.radiowaves.up.forward" : "clock"
+    }
+
     /// Foreground color for status/countdown text: schedule-status tint in full
     /// color mode, `.primary` in accented/vibrant complication rendering.
     public static func statusForegroundColor(
@@ -354,6 +360,7 @@ public struct ComplicationRectangularDepartureContent: View {
     public let referenceDate: Date
     public let formatters: Formatters
     public let isFullColor: Bool
+    public let isOffline: Bool
 
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @Environment(\.locale) private var locale
@@ -362,12 +369,14 @@ public struct ComplicationRectangularDepartureContent: View {
         departure: ComplicationDeparture,
         referenceDate: Date,
         formatters: Formatters,
-        isFullColor: Bool
+        isFullColor: Bool,
+        isOffline: Bool = false
     ) {
         self.departure = departure
         self.referenceDate = referenceDate
         self.formatters = formatters
         self.isFullColor = isFullColor
+        self.isOffline = isOffline
     }
 
     public var body: some View {
@@ -383,7 +392,7 @@ public struct ComplicationRectangularDepartureContent: View {
                 Spacer(minLength: 4)
 
                 HStack(spacing: 2) {
-                    Image(systemName: departure.isRealTime ? "dot.radiowaves.up.forward" : "clock")
+                    Image(systemName: ComplicationPresentation.statusSymbolName(isRealTime: departure.isRealTime, isOffline: isOffline))
                         .font(.caption2.weight(.semibold))
                     ComplicationPresentation.countdownSlot(
                         for: departure,

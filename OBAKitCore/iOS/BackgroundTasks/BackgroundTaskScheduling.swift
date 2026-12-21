@@ -11,6 +11,68 @@
 
 import BackgroundTasks
 import Foundation
+import Synchronization
+
+/// Bridges `BGTask` completion and expiration callbacks to an async `Task`, ensuring
+/// `expirationHandler` cancels work immediately and `setTaskCompleted(success:)` runs at most once.
+final class BackgroundTaskRunCoordinator: Sendable {
+    private struct State: @unchecked Sendable {
+        var task: (any BackgroundTask)?
+        var runningTask: Task<Void, Never>?
+        var isExpired = false
+        var isCompleted = false
+    }
+
+    private let state: Mutex<State>
+
+    init(task: any BackgroundTask) {
+        self.state = Mutex(State(task: task))
+    }
+
+    func attach(_ runningTask: Task<Void, Never>) {
+        let shouldCancelImmediately = state.withLock { state -> Bool in
+            if state.isExpired || state.isCompleted {
+                return state.isExpired
+            }
+            state.runningTask = runningTask
+            return false
+        }
+        if shouldCancelImmediately {
+            runningTask.cancel()
+        }
+    }
+
+    func expire() {
+        let result = state.withLock { state -> (Task<Void, Never>?, (any BackgroundTask)?) in
+            state.isExpired = true
+            let runningTask = state.runningTask
+            state.runningTask = nil
+            guard !state.isCompleted else {
+                return (runningTask, nil)
+            }
+            state.isCompleted = true
+            let task = state.task
+            state.task = nil
+            return (runningTask, task)
+        }
+        result.0?.cancel()
+        result.1?.setTaskCompleted(success: false)
+    }
+
+    func complete(success: Bool) {
+        let taskToComplete = state.withLock { state -> (any BackgroundTask)? in
+            state.runningTask = nil
+            guard !state.isCompleted, !state.isExpired else {
+                return nil
+            }
+            state.isCompleted = true
+            let task = state.task
+            state.task = nil
+            return task
+        }
+        taskToComplete?.setTaskCompleted(success: success)
+    }
+}
 
 /// Abstraction over `BGTask` enabling deterministic unit testing of launch and
 /// expiration handling without instantiating system-created `BGTask` subclasses.

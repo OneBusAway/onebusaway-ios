@@ -19,6 +19,8 @@ from lib.strings_parser import configure_utf8_stdio, parse_strings_file  # noqa:
 
 
 SPECIFIER_REGEX = re.compile(r"%(?:\d+\$)?[@dfs]|%%")
+APP_SHORTCUT_TOKEN_REGEX = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*\}")
+REQUIRED_APP_SHORTCUT_TOKEN = "${applicationName}"
 STRINGSDICT_VAR_REGEX = re.compile(r"%(?:\d+\$)?#@([^@]+)@")
 PLURAL_META_KEYS = {"NSStringFormatSpecTypeKey", "NSStringFormatValueTypeKey"}
 VALID_PLURAL_CATEGORIES = {"zero", "one", "two", "few", "many", "other"}
@@ -47,9 +49,13 @@ LOCALES = ["ar", "en", "es", "fil", "fr", "it", "ko", "pl", "pt-BR", "ru", "vi",
 TABLES = [
     ("OBAKit/Strings", "Localizable"),
     ("OBAKitCore/Strings", "Localizable"),
+    ("OBAWidget/Strings", "AppIntents"),
+    ("Apps/Shared/CommonClient", "AppIntents"),
+    ("Apps/Shared/CommonClient", "AppShortcuts"),
 ]
 STRINGSDICT_TABLES = [
     ("OBAKit/Strings", "Localizable"),
+    ("OBAKitCore/Strings", "Localizable"),
 ]
 
 
@@ -71,6 +77,26 @@ def extract_specifiers(value: str) -> list:
             specifiers.append(f"%{implicit_index}${arg_type}")
             implicit_index += 1
     return sorted(specifiers)
+
+
+def extract_shortcut_tokens(value: str) -> list:
+    return sorted(APP_SHORTCUT_TOKEN_REGEX.findall(value))
+
+
+def validate_app_shortcut_tokens(rel_file: str, locale: str, key: str, value: str, en_value: str, failures: list):
+    if REQUIRED_APP_SHORTCUT_TOKEN not in value:
+        failures.append(
+            f"File: {rel_file}, Locale: {locale}, Key: '{key}': "
+            f"Missing mandatory '{REQUIRED_APP_SHORTCUT_TOKEN}' token in AppShortcuts phrase"
+        )
+    if locale != "en":
+        en_tokens = extract_shortcut_tokens(en_value)
+        loc_tokens = extract_shortcut_tokens(value)
+        if en_tokens != loc_tokens:
+            failures.append(
+                f"File: {rel_file}, Locale: {locale}, Key: '{key}': "
+                f"AppShortcuts tokens differ (expected {en_tokens}, got {loc_tokens})"
+            )
 
 
 def parse_stringsdict_file(file_path: Path):
@@ -267,6 +293,71 @@ def is_allowed_missing(allowlist: dict, key: str, locale: str) -> bool:
     return key in allowed_missing.get(locale, [])
 
 
+SOURCE_SEARCH_DIRS = ("OBAKit", "OBAKitCore", "OBAKitWatch", "OBAWidget", "WatchApp", "Apps")
+SOURCE_EXTENSIONS = {".swift", ".m", ".mm", ".h", ".xib", ".storyboard", ".plist"}
+COMMENT_OR_STRING_REGEX = re.compile(
+    r'"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|//[^\n]*|/\*[\s\S]*?\*/'
+)
+
+
+def strip_source_comments(text: str) -> str:
+    return COMMENT_OR_STRING_REGEX.sub(
+        lambda m: m.group(0) if m.group(0).startswith('"') else " ",
+        text,
+    )
+
+
+def collect_production_source_corpus(repo_root: Path) -> str:
+    chunks = []
+    for rel_dir in SOURCE_SEARCH_DIRS:
+        base = repo_root / rel_dir
+        if not base.exists():
+            continue
+        for path in sorted(base.rglob("*")):
+            if path.suffix not in SOURCE_EXTENSIONS:
+                continue
+            try:
+                content = path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            if path.suffix in {".swift", ".m", ".mm", ".h"}:
+                content = strip_source_comments(content)
+            # Normalize AppIntents shortcut interpolations `\(.param)` and `\(\.$param)`
+            # to `${param}` so AppShortcuts.strings keys match when AppShortcuts is in TABLES.
+            content = re.sub(r"\\\(\\?\.\$?([A-Za-z_][A-Za-z0-9_]*)\)", r"${\1}", content)
+            chunks.append(content)
+    return "\n".join(chunks)
+
+
+def validate_unused_keys(repo_root: Path, parsed_tables: dict, failures: list) -> int:
+    """Detects orphaned translation keys in base English Localizable tables."""
+    corpus = collect_production_source_corpus(repo_root)
+    checked = 0
+
+    for (directory, table_name), en_strings in parsed_tables.items():
+        rel_en = f"{directory}/en.lproj/{table_name}.strings"
+        for key in sorted(en_strings.keys()):
+            checked += 1
+            if f'"{key}"' not in corpus:
+                failures.append(
+                    f"File: {rel_en}, Key: '{key}': Orphaned localization key has no reference in source code"
+                )
+
+    for directory, table_name in STRINGSDICT_TABLES:
+        rel_en = f"{directory}/en.lproj/{table_name}.stringsdict"
+        en_dict = parse_stringsdict_file(repo_root / directory / "en.lproj" / f"{table_name}.stringsdict")
+        if not en_dict:
+            continue
+        for key in sorted(en_dict.keys()):
+            checked += 1
+            if f'"{key}"' not in corpus:
+                failures.append(
+                    f"File: {rel_en}, Key: '{key}': Orphaned plural localization key has no reference in source code"
+                )
+
+    return checked
+
+
 def validate_allowlist(allowlist: dict, all_en_keys: set, failures: list):
     fallbacks = allowlist.get("intentional_fallbacks", {})
     for key in fallbacks.get("all", []):
@@ -294,6 +385,7 @@ def main():
     parser = argparse.ArgumentParser(description="Validate iOS app localization completeness and parity.")
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parent.parent, help="Root directory of the repository")
     parser.add_argument("--allowlist", type=Path, default=None, help="Path to custom fallback allowlist JSON")
+    parser.add_argument("--unused-keys", action="store_true", help="Fail on orphaned English localization keys unreferenced in source code")
     args = parser.parse_args()
 
     repo_root = args.repo_root
@@ -320,6 +412,12 @@ def main():
     validate_allowlist(allowlist, all_en_keys, failures)
 
     for (directory, table_name), en_strings in parsed_tables.items():
+        if table_name == "AppShortcuts":
+            en_rel = f"{directory}/en.lproj/{table_name}.strings"
+            for key in sorted(en_strings.keys()):
+                total_checks += 1
+                validate_app_shortcut_tokens(en_rel, "en", key, en_strings[key], en_strings[key], failures)
+
         for locale in LOCALES:
             if locale == "en":
                 continue
@@ -339,11 +437,14 @@ def main():
                     if not is_allowed_missing(allowlist, key, locale):
                         failures.append(f"File: {rel_file}, Locale: {locale}, Key: '{key}': Missing key from English base table")
                 else:
-                    # 2. Format Specifiers: Check argument consistency
+                    # 2. Format Specifiers & AppShortcuts tokens: Check argument consistency
                     en_spec = extract_specifiers(en_strings[key])
                     loc_spec = extract_specifiers(locale_strings[key])
                     if en_spec != loc_spec:
                         failures.append(f"File: {rel_file}, Locale: {locale}, Key: '{key}': Format arguments differ (expected {en_spec}, got {loc_spec})")
+
+                    if table_name == "AppShortcuts":
+                        validate_app_shortcut_tokens(rel_file, locale, key, locale_strings[key], en_strings[key], failures)
 
                     # 3. Fallback Check: Check untranslated English values or empty/whitespace values
                     val = locale_strings[key]
@@ -376,6 +477,10 @@ def main():
     # 5. Stringsdict pluralization checks
     plural_checks = validate_stringsdict_tables(repo_root, failures)
     total_checks += plural_checks
+
+    # 6. Optional unused/orphaned keys audit
+    if args.unused_keys:
+        total_checks += validate_unused_keys(repo_root, parsed_tables, failures)
 
     if failures:
         print(f"\n[FAIL] Localization validation failed with {len(failures)} error(s):")

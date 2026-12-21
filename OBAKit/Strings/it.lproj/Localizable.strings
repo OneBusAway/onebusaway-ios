@@ -25,11 +25,23 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "Apri il sito web";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "Linee";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "Enti";
 
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Avvisi";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "Questo ente non ha linee";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "Cerca linee";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "Impossibile caricare le linee";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d minuti";
@@ -54,6 +66,9 @@
 
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "Questa schermata sarà presto disponibile.";
+
+/* Shown when the rider opens a route from Shortcuts that belongs to a transit region other than the currently selected one. */
+"application.route_in_other_region" = "Questa linea si trova in una regione diversa da quella che stai usando, quindi non può essere aperta.";
 
 /* Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one. */
 "application.stop_in_other_region" = "Questa fermata si trova in una regione diversa da quella che stai usando, quindi non può essere aperta.";
@@ -329,7 +344,7 @@
 "edit_bookmark_controller.group_section.header_title" = "Gruppo di segnalibri";
 
 /* Title of the Bookmark Name header. */
-"edit_bookmark_controller.name_section.header_title" = "Nome del gruppo";
+"edit_bookmark_controller.name_section.header_title" = "Nome del segnalibro";
 
 /* Button on the Add Bookmark screen that clears the chosen destination stop. */
 "edit_bookmark_controller.remove_destination_button" = "Rimuovi destinazione";
@@ -465,12 +480,6 @@
 
 /* Loading state text */
 "loading" = "Caricamento...";
-
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "Consenti all'applicazione di accedere alla tua posizione per facilitare l'individuazione di fermate nei tuoi dintorni. ";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "Ti diamo il benvenuto!";
 
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "Attiva nelle impostazioni";
@@ -806,12 +815,6 @@
 /* Vehicle occupancy is full */
 "occupancy_status.full" = "Pieno";
 
-/* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
-"occupancy_status.historical_fmt" = "Disponibilità media: %@";
-/* VoiceOver label for historical vehicle occupancy status */
-"occupancy_status.accessibility_historical_fmt" = "Occupazione: %@, storico";
-/* VoiceOver label for real-time vehicle occupancy status */
-"occupancy_status.accessibility_realtime_fmt" = "Occupazione: %@, in tempo reale";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "Molti posti a sedere";
@@ -972,11 +975,23 @@
 /* Title of the first onboarding screen; the argument is the app name */
 "onboarding.welcome.title_fmt" = "Benvenuto in %@";
 
+/* Shown when the rider asks Siri or Shortcuts to plan a trip to a stop or place in a transit region other than the currently selected one. */
+"plan_trip.destination_in_other_region" = "Questa destinazione si trova in una regione diversa da quella che stai usando, quindi non è possibile pianificare un viaggio fin lì.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but trip planning was turned off for the selected transit region. */
+"plan_trip.turned_off_in_region" = "La pianificazione dei viaggi è disattivata per questa regione.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but the selected transit region has no trip planner. */
+"plan_trip.unavailable_in_region" = "La pianificazione dei viaggi non è disponibile in questa regione.";
+
 /* Body of the destination alert notification. %@ is the name of the rider's destination stop. */
 "proximity_alert.notification.body_fmt" = "Ti stai avvicinando a %@.";
 
 /* Title of the notification shown when the rider nears the stop they set a destination alert on. */
 "proximity_alert.notification.title" = "Ti stai avvicinando alla fermata";
+
+/* Shown when the rider taps a recent alarm that belongs to a transit region other than the currently selected one. */
+"recent_stops.alarm_in_other_region" = "Questa sveglia si trova in una regione diversa da quella che stai usando, quindi non può essere aperta.";
 
 /* A button below the list of recent stops that deletes all of them, after asking. */
 "recent_stops.clear_all" = "Cancella fermate recenti";
@@ -1062,6 +1077,9 @@
 /* A table header in the 'Report Problem' view controller. */
 "report_problem_controller.trip_problem.header" = "Problema con una corsa";
 
+/* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
+"route_entity.fallback_title_fmt" = "Linea %@";
+
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "Nessuna fermata";
 
@@ -1128,17 +1146,11 @@
 /* Quick search prefix for Vehicle. */
 "search_interactor.quick_search.vehicle_prefix" = "Mezzo:";
 
-/* Title shown when a search query returns no results. %@ is the search query. */
-"search_results_controller.empty_set.title_fmt" = "Nessun risultato trovato per '%@'";
-
 /* Error shown when vehicle search is attempted with no API service configured (e.g. no region selected). */
 "search_results_controller.no_api_service_error" = "Nessun servizio dati di trasporto disponibile. Scegli una regione nelle Impostazioni.";
 
 /* Error message shown when a vehicle has no trips available. */
 "search_results_controller.no_trips_available" = "Questo veicolo non è attualmente in servizio.";
-
-/* Title shown when a search found results but none of them can be displayed in the list. */
-"search_results_controller.results_unavailable.title" = "Impossibile mostrare i risultati";
 
 /* A format string for address searches. In English, this is just the address itself without any adornment. */
 "search_results_controller.subtitle.address_fmt" = "%@";
@@ -1173,23 +1185,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "Linee";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "Enti interessati";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "Linee interessate";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "Fermate interessate";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "Itinerari interessati";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "In vigore";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "Scopri di più: %@";
 
 /* Impostazioni > Accessibilità > Riduce lo spazio nelle nuove schermate di fermata e corsa */
 "settings_controller.accessibility_section.compact_stop_trip" = "Pagine fermata e corsa compatte";
@@ -1301,6 +1301,12 @@
 
 /* Settings > Surveys section title */
 "settings_controller.survey_section.title" = "Sondaggi";
+
+/* Minimum delay for a red trip line */
+"settings_controller.trip_delay.red" = "Rosso sulla mappa da %d min di ritardo";
+
+/* Minimum delay for a yellow trip line */
+"settings_controller.trip_delay.yellow" = "Giallo sulla mappa da %d min di ritardo";
 
 /* Apple Maps walking directions provider option */
 "settings_controller.walking_directions.apple" = "Apple Maps";

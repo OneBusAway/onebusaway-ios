@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import MapKit
 import UIKit
 import Testing
 @testable import OBAKit
@@ -98,6 +99,11 @@ final class StopTripPlannerActionTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         stubStopsForLocation(dataLoader: dataLoader)
         Fixtures.stubOnDemandViewportProbe(dataLoader: dataLoader)
+        // The map fetches the weather when it appears. It can land after this test
+        // has returned, and unstubbed it takes the whole test run down with it.
+        dataLoader.mock(data: Fixtures.loadData(file: "pugetsound-weather.json")) { request in
+            request.url?.path.contains("/weather.json") ?? false
+        }
         let application = buildApplication(queue: queue, dataLoader: dataLoader)
         let region = try #require(await waitForRegion(application))
         #expect(region.supportsOTP)
@@ -126,6 +132,173 @@ final class StopTripPlannerActionTests: OBATestCase {
         #expect(!root.isTabBarHidden)
 
         window.isHidden = true
+    }
+
+    /// Plan Trip opens the planner through the router. The classic layout has
+    /// no planner route of its own, so the router hands it to `present`.
+    @Test func `navigate to the trip planner on the classic map opens the planner with the request's destination`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubStopsForLocation(dataLoader: dataLoader)
+        Fixtures.stubOnDemandViewportProbe(dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "pugetsound-weather.json")) { request in
+            request.url?.path.contains("/weather.json") ?? false
+        }
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        _ = try #require(await waitForRegion(application))
+
+        let root = ClassicApplicationRootController(application: application)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        root.view.layoutIfNeeded()
+        root.navigate(to: .more)
+
+        let map = root.mapController
+        let destination = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.609421, longitude: -122.34219)))
+        destination.name = "Pike Place Market"
+
+        let handled = application.viewRouter.navigate(to: .tripPlanner(TripPlannerRequest(destination: destination)), from: root, popToRootFirst: true)
+
+        let selectedPage = root.selectedIndex
+        let plannerOpen = map.tripPlannerHostingController != nil
+        #expect(handled)
+        #expect(selectedPage == ClassicApplicationRootController.Page.map.rawValue)
+        #expect(plannerOpen)
+    }
+
+    /// The classic planner is a panel on the Map tab, so a modal over the tabs,
+    /// such as Settings, covers it and the rider sees nothing happen. Plan Trip
+    /// closes the modal first, as stop and trip links do. Skip that and the
+    /// planner opens under Settings.
+    @Test func `navigate to the trip planner on the classic map closes a modal over the tabs first`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubStopsForLocation(dataLoader: dataLoader)
+        Fixtures.stubOnDemandViewportProbe(dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "pugetsound-weather.json")) { request in
+            request.url?.path.contains("/weather.json") ?? false
+        }
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        _ = try #require(await waitForRegion(application))
+        // `topViewController` reads the key window through the delegate.
+        let delegate = TestAppDelegate()
+        delegate.uiApplication = UIApplication.shared
+        application.delegate = delegate
+
+        let root = ClassicApplicationRootController(application: application)
+        let window = UIWindow(windowScene: try testWindowScene())
+        let previousKeyWindow = UIApplication.shared.keyWindowFromScene
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer {
+            // The router looks for a classic root in every window of the scene,
+            // hidden or not, so a later test would find this one.
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+        root.view.layoutIfNeeded()
+        root.navigate(to: .more)
+
+        let settings = UINavigationController(rootViewController: UIViewController())
+        root.present(settings, animated: false)
+        await poll(until: { settings.viewIfLoaded?.window != nil }, "Settings never appeared")
+        let top = try #require(application.topViewController)
+        #expect(top.navigationController === settings)
+
+        let map = root.mapController
+        let destination = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.609421, longitude: -122.34219)))
+        let handled = application.viewRouter.navigate(to: .tripPlanner(TripPlannerRequest(destination: destination)), from: top, popToRootFirst: true)
+
+        #expect(handled)
+        await poll(until: { root.presentedViewController == nil }, "Settings was left over the planner")
+        await poll(until: { map.tripPlannerHostingController != nil }, "The planner never opened")
+        let selectedPage = root.selectedIndex
+        #expect(selectedPage == ClassicApplicationRootController.Page.map.rawValue)
+        withExtendedLifetime(delegate) {}
+    }
+
+    /// The planner waits for the modal over the tabs to close, and the rider
+    /// can move on meanwhile. Then the older planner must not open. Skip the
+    /// check made once the modal has closed, and it does.
+    @Test(.timeLimit(.minutes(1)), arguments: ViewRouterTests.ModalCloseInterruption.allCases)
+    func `A planner waiting on a modal to close opens only if the rider hasn't moved on`(_ interruption: ViewRouterTests.ModalCloseInterruption) async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubStopsForLocation(dataLoader: dataLoader)
+        Fixtures.stubOnDemandViewportProbe(dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "pugetsound-weather.json")) { request in
+            request.url?.path.contains("/weather.json") ?? false
+        }
+        ViewRouterTests.ModalCloseInterruption.answerTampa(on: dataLoader)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        _ = try #require(await waitForRegion(application))
+        // `topViewController` reads the key window through the delegate.
+        let delegate = TestAppDelegate()
+        delegate.uiApplication = UIApplication.shared
+        application.delegate = delegate
+
+        let root = ClassicApplicationRootController(application: application)
+        let window = UIWindow(windowScene: try testWindowScene())
+        let previousKeyWindow = UIApplication.shared.keyWindowFromScene
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer {
+            // The router looks for a classic root in every window of the scene,
+            // hidden or not, so a later test would find this one.
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+        root.view.layoutIfNeeded()
+        root.navigate(to: .more)
+
+        let settings = UINavigationController(rootViewController: UIViewController())
+        root.present(settings, animated: false)
+        await poll(until: { settings.viewIfLoaded?.window != nil }, "Settings never appeared")
+
+        let map = root.mapController
+        application.queueOrPlanTrip(.place(regionID: 1, name: "Pike Place", coordinate: .init(latitude: 47.609421, longitude: -122.34219)), isUIReady: true)
+        await application.tripPlannerOpening?.value
+        // The request has resolved and waits for Settings to close.
+        let isWaiting = root.presentedViewController === settings && map.tripPlannerHostingController == nil
+        try #require(isWaiting, "The planner isn't waiting on the modal, so there is no window to move on in")
+
+        switch interruption {
+        case .nothing:
+            break
+        case .newerRequestRefused:
+            application.queueOrPlanTrip(.place(regionID: 999, name: "Elsewhere", coordinate: .init(latitude: 40.0, longitude: -74.0)), isUIReady: true)
+        case .regionSwitched:
+            application.regionsService.currentRegion = Fixtures.tampaRegion
+        }
+
+        await poll(until: { root.presentedViewController == nil }, "Settings never closed")
+        if interruption == .nothing {
+            await poll(until: { map.tripPlannerHostingController != nil }, "The planner never opened")
+        } else {
+            // The planner would open from the dismissal's completion, just after.
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        let opened = root.selectedIndex == ClassicApplicationRootController.Page.map.rawValue
+            && map.tripPlannerHostingController != nil
+        #expect(opened == (interruption == .nothing))
+        withExtendedLifetime(delegate) {}
+    }
+
+    /// `present` now takes the request these build, so they must not change.
+    @Test func `Directions to and from a stop build the same requests as before`() throws {
+        let stop = try #require(Fixtures.loadSomeStops().first)
+
+        let toStop = StopTripPlannerAction.directionsToStop.request(stop: stop, mode: .walk)
+        let fromStop = StopTripPlannerAction.directionsFromStop.request(stop: stop, mode: nil)
+
+        #expect(toStop.origin == nil)
+        #expect(toStop.destination?.name == stop.title)
+        #expect(toStop.destination?.placemark.coordinate.latitude == stop.coordinate.latitude)
+        #expect(toStop.transportMode == .walk)
+        #expect(fromStop.origin?.name == stop.title)
+        #expect(fromStop.destination == nil)
+        #expect(fromStop.transportMode == nil)
     }
 
     private func stubStopsForLocation(dataLoader: MockDataLoader) {

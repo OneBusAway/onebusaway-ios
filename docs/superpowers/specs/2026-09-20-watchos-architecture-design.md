@@ -19,7 +19,7 @@ after the first validation pass described below; **(rev. 2)** after the second;
 | Decision | Choice |
 |---|---|
 | Relationship to the iPhone app | **Independent companion.** Ships with the iOS app, runs without the phone nearby. |
-| v1 scope | Bookmarks + arrivals, nearby stops, complications / Smart Stack. **Map deferred.** |
+| v1 scope | Bookmarks + arrivals, nearby stops, complications / Smart Stack. **Map deferred.** **Superseded 2026-12-19:** the trip screen opens a map of the trip's vehicle, the rider's stop and the route line. It shows no rider location, so it keeps the one-shot location rule. |
 | White-label | **Yes, from the start.** Watch UI in a framework; apps opt in. |
 | Core strategy | **One OBAKitCore module, two destinations,** iOS-only files fenced off. |
 | Bookmark sync | **One-way, phone → watch** in v1, over WatchConnectivity. No bookmark editing on the watch. |

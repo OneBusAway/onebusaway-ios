@@ -87,7 +87,16 @@ nonisolated final class GatedDataLoader: NSObject, URLDataLoader, @unchecked Sen
             return try await inner.data(for: request)
         }
 
-        let earlyResponse = holdsAfterResponse ? try await inner.data(for: request) : nil
+        let earlyOutcome: Result<(Data, URLResponse), any Error>?
+        if holdsAfterResponse {
+            do {
+                earlyOutcome = .success(try await inner.data(for: request))
+            } catch {
+                earlyOutcome = .failure(error)
+            }
+        } else {
+            earlyOutcome = nil
+        }
 
         let arrival = lock.withLock { () -> CheckedContinuation<Void, Never>? in
             hasArrived = true
@@ -105,7 +114,7 @@ nonisolated final class GatedDataLoader: NSObject, URLDataLoader, @unchecked Sen
             if alreadyReleased { continuation.resume() }
         }
 
-        if let earlyResponse { return earlyResponse }
+        if let earlyOutcome { return try earlyOutcome.get() }
         return try await inner.data(for: request)
     }
 }

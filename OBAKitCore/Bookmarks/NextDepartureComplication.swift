@@ -148,6 +148,28 @@ public struct ComplicationDeparture: Equatable, Sendable {
         )
     }
 
+    public init(scheduledDeparture: ScheduledDeparture, bookmark: NextDepartureComplicationBookmark) {
+        let resolvedRoute = String.nilifyBlankValue(scheduledDeparture.route?.shortName)
+            ?? bookmark.routeShortName
+            ?? bookmark.name
+        let resolvedHeadsign = String.nilifyBlankValue(scheduledDeparture.tripHeadsign)
+            ?? bookmark.tripHeadsign
+            ?? String.nilifyBlankValue(bookmark.stopName)
+            ?? bookmark.name
+
+        self.init(
+            routeShortName: resolvedRoute,
+            headsign: resolvedHeadsign,
+            departureDate: scheduledDeparture.date,
+            isRealTime: false,
+            scheduleStatus: .unknown,
+            routeColorHex: scheduledDeparture.route?.color?.toHex,
+            routeTextColorHex: scheduledDeparture.route?.textColor?.toHex,
+            stopName: bookmark.stopName,
+            bookmarkName: bookmark.name
+        )
+    }
+
     /// Whole minutes remaining until `departureDate` at `now`, clamped to 0.
     public func minutesUntil(at now: Date) -> Int {
         max(0, Int(departureDate.timeIntervalSince(now) / 60.0))
@@ -193,9 +215,14 @@ public enum NextDepartureComplicationState: Equatable, Sendable {
 /// Pure selection and formatting logic for the Next Departure complication.
 public enum NextDepartureComplication {
     /// Resolves the complication state for the primary bookmark in `bookmarks` at `now`.
+    ///
+    /// Offline, when `scheduledDeparturesByBookmark` contains an entry for the bookmark
+    /// and no saved boardable departure remains upcoming, falls back to the next timetable
+    /// departure — or `.unavailable` if none remain, matching `WidgetRowView`.
     public static func resolve(
         bookmarks: [NextDepartureComplicationBookmark],
         departuresByBookmark: [UUID: [ArrivalDeparture]],
+        scheduledDeparturesByBookmark: [UUID: [ScheduledDeparture]] = [:],
         now: Date
     ) -> NextDepartureComplicationState {
         guard let bookmark = bookmarks.first else {
@@ -210,22 +237,33 @@ public enum NextDepartureComplication {
             .filter { $0.departureEnabled && $0.hasPlausibleDepartureDate && $0.departureDate > now }
             .min { $0.departureDate < $1.departureDate }
 
-        guard let upcoming else {
-            return .noDepartures(bookmark: bookmark)
+        if let upcoming {
+            return .departure(ComplicationDeparture(arrivalDeparture: upcoming, bookmark: bookmark), bookmark: bookmark)
         }
 
-        return .departure(ComplicationDeparture(arrivalDeparture: upcoming, bookmark: bookmark), bookmark: bookmark)
+        if let scheduledDepartures = scheduledDeparturesByBookmark[bookmark.id] {
+            if let nextScheduled = scheduledDepartures
+                .filter({ $0.date > now })
+                .min(by: { $0.date < $1.date }) {
+                return .departure(ComplicationDeparture(scheduledDeparture: nextScheduled, bookmark: bookmark), bookmark: bookmark)
+            }
+            return .unavailable(bookmark: bookmark)
+        }
+
+        return .noDepartures(bookmark: bookmark)
     }
 
     /// Convenience overload for iOS `Bookmark` entries.
     public static func resolve(
         bookmarks: [Bookmark],
         departuresByBookmark: [UUID: [ArrivalDeparture]],
+        scheduledDeparturesByBookmark: [UUID: [ScheduledDeparture]] = [:],
         now: Date
     ) -> NextDepartureComplicationState {
         resolve(
             bookmarks: bookmarks.map(NextDepartureComplicationBookmark.init(bookmark:)),
             departuresByBookmark: departuresByBookmark,
+            scheduledDeparturesByBookmark: scheduledDeparturesByBookmark,
             now: now
         )
     }

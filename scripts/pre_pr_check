@@ -291,13 +291,18 @@ run_localization_checks() {
     fi
   done
 
-  if ! scripts/validate_app_localizations; then
-    log_error "App localization validation failed. Resolve missing keys, extra keys, or format specifier mismatches."
+  if ! scripts/validate_app_localizations --unused-keys; then
+    log_error "App localization validation failed. Resolve missing keys, extra keys, orphaned keys, or format specifier mismatches."
     exit 1
   fi
 
   if ! scripts/validate_watch_localizations; then
     log_error "Watch localization validation failed. Resolve missing keys, extra keys, or format specifier mismatches."
+    exit 1
+  fi
+
+  if [ -f "scripts/test_validate_localizations.py" ] && ! python3 -m unittest scripts/test_validate_localizations.py; then
+    log_error "Localization validator unit tests failed."
     exit 1
   fi
 
@@ -376,6 +381,7 @@ PYEOF
   log_success "DocC catalog checks passed."
 }
 
+# Step 5: White-label configuration checks
 run_whitelabel_checks() {
   log_info "[5/7] Validating white-label configurations across Apps/*..."
 
@@ -389,7 +395,7 @@ run_whitelabel_checks() {
   log_success "White-label configuration checks passed."
 }
 
-# Step 5: Project generation matrix validation
+# Step 6: Project generation matrix validation
 # Backs up the developer's active project configuration and derived files, restoring them on completion or failure.
 BACKUP_DIR=""
 HAD_PROJECT=false
@@ -602,7 +608,7 @@ run_project_generation_checks() {
   log_success "Project generation matrix passed and original state restored."
 }
 
-# Step 6: Changed-target classification & working copy checks
+# Step 7: Changed-target classification & working copy checks
 run_target_and_cleanliness_checks() {
   log_info "[7/7] Inspecting changed targets and working copy status..."
 

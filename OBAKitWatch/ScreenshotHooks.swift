@@ -17,7 +17,8 @@ import OBAKitCore
 /// screenshot needs. `scripts/app_store_screenshots --watch` sets them through
 /// the launch environment; `docs/app-store/README.md` lists them.
 ///
-/// - `TEST_SCREENSHOT_TAB`: `nearby` opens on the Nearby tab.
+/// - `TEST_SCREENSHOT_TAB`: `nearby` opens on the Nearby tab, `search` on the
+///   Search tab.
 /// - `TEST_SCREENSHOT_BOOKMARKS`: replaces the bookmarks synced from the phone
 ///   with trip bookmarks built from live arrivals (see `ScreenshotBookmarkSeed`).
 /// - `TEST_SCREENSHOT_STOP_ID`: opens that stop's arrivals.
@@ -74,6 +75,7 @@ struct ScreenshotHooks: ViewModifier {
     @Binding var tab: WatchRootView.Tab
     @Binding var bookmarksPath: NavigationPath
     @Binding var nearbyPath: NavigationPath
+    @Binding var searchPath: NavigationPath
     let nearby: NearbyRoutesModel?
 
     // Each is cleared once applied, so it happens once. A run cancelled by a
@@ -96,10 +98,11 @@ struct ScreenshotHooks: ViewModifier {
             } else {
                 content
                     .onAppear {
-                        if routeID != nil
-                            || directionKey != nil
-                            || ProcessInfo.processInfo.environment["TEST_SCREENSHOT_TAB"] == "nearby" {
+                        let requestedTab = ProcessInfo.processInfo.environment["TEST_SCREENSHOT_TAB"]
+                        if routeID != nil || directionKey != nil || requestedTab == "nearby" {
                             tab = .nearby
+                        } else if requestedTab == "search" {
+                            tab = .search
                         }
                         pushMatchingDirectionIfAvailable(in: nearby?.directions)
                     }
@@ -379,7 +382,11 @@ struct ScreenshotHooks: ViewModifier {
             let stop = try await apiService.getStop(id: stopID).entry
             guard !Task.isCancelled else { return }
             self.stopID = nil
-            bookmarksPath.append(stop)
+            if tab == .search {
+                searchPath.append(stop)
+            } else {
+                bookmarksPath.append(stop)
+            }
         } catch {
             // Cancelled: the restarted task opens it instead.
             guard !Task.isCancelled else { return }

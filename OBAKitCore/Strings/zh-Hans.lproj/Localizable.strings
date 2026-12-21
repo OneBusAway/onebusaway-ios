@@ -5,7 +5,7 @@
 "api_error.cellular_data_restricted_fmt" = "%1$@当前无法访问蜂窝移动数据。请前往“设置”>“蜂窝网络”，为%2$@开启蜂窝移动数据，或连接到Wi-Fi网络。";
 
 /* An error shown when the server returns data the app can't understand, indicating a likely server-side issue. */
-"api_error.decoding_failure" = "服务器返回了意外的数据。这通常表示服务器出现了问题。请稍后重试。";
+"api_error.decoding_failure" = "服务器返回了此应用无法读取的数据。这通常是站点或机构数据源的问题。请稍后重试。";
 
 /* An error message that informs the user that the wrong kind of content was received from the server. */
 "api_error.invalid_content_type_fmt" = "预计从服务器收到%1$@数据，但收到了%2$@。";
@@ -31,7 +31,7 @@
 "api_error.server_error_fmt" = "%@的服务器在处理您的请求时遇到错误。请重试。";
 
 /* An error shown when the regional transit server is unavailable. The first substituted value is the region name, the second is the app name. */
-"api_error.server_unavailable_fmt" = "%1$@的服务器目前似乎已停止服务，因此%2$@无法显示该地区的公交信息。服务器恢复后，App将重新正常运行。";
+"api_error.server_unavailable_fmt" = "无法连接到%1$@的服务器。%2$@目前无法显示该地区的公交信息。服务器可能已停机，或者VPN或防火墙阻止了访问。";
 
 /* An error message that tells the user that surveys are not available. */
 "api_error.survey_service_not_configured" = "此地区不提供问卷服务。";
@@ -391,6 +391,12 @@
 /* Formatted time text for arrivals/departures. Used for accessibility labels, so be sure to spell out the word for 'minute'. Example: 7 minutes means that this event happens 7 minutes in the future. -7 minutes means 7 minutes in the past. */
 "formatters.time_fmt" = "%d分钟";
 
+/* Said about a transit stop where a rider in a wheelchair can board (GTFS wheelchair_boarding 1: some vehicles at the stop can be boarded in a wheelchair). Read by VoiceOver. */
+"formatters.wheelchair_boarding.accessible" = "轮椅可通行";
+
+/* Said about a transit stop where a rider in a wheelchair cannot board (GTFS wheelchair_boarding 2). Shown next to the wheelchair symbol on the stop page, and read by VoiceOver. */
+"formatters.wheelchair_boarding.not_accessible" = "轮椅不可通行";
+
 /* The body of the tip pointing at the map toolbar's basemap button, which opens the Map sheet where the rental layers are turned on and off */
 "map_layers_tip.message" = "点按此处即可在地图上显示共享单车和滑板车。";
 
@@ -622,6 +628,13 @@
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "选择书签";
 
+/* Subtitle of the Primary Bookmark Control Center control prompting the rider to add a bookmark. */
+"widget.control.next_bus.empty_subtitle" = "添加书签";
+
+/* Title of the Primary Bookmark Control Center control when no bookmarks are saved. */
+"widget.control.next_bus.empty_title" = "主要书签";
+
+
 /* Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical. */
 "widget.empty_state" = "为书签打开“在‘今天’视图小组件中显示”，即可在此处看到它。";
 
@@ -816,3 +829,15 @@
 
 /* VoiceOver accessibility label for the End button on a Live Activity card. */
 "live_activity.a11y_end" = "结束实时活动";
+
+/* Title of the Track Trip Control Center toggle when no trip bookmarks are saved. */
+"widget.control.track_trip.empty_title" = "跟踪行程";
+
+/* On-state value label for the Track Trip Control Center toggle while a Live Activity is running. */
+"widget.control.track_trip.tracking_value" = "跟踪中";
+
+/* Off-state value label for the Track Trip Control Center toggle when no Live Activity is running. */
+"widget.control.track_trip.idle_value" = "关闭";
+
+/* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
+"widget.control.track_trip.no_bookmarks_error" = "请在应用中先添加行程书签，再开启实时活动跟踪。";

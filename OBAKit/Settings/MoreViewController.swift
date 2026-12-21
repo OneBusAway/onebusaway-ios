@@ -22,23 +22,25 @@ public class MoreViewController: UIViewController,
 
     // MARK: - Stores
     public let application: Application
+    private let viewModel: MoreViewModel
 
     /// A helper object that crafts support emails or alerts when the user's email client isn't configured properly.
-    private lazy var contactUsHelper = ContactUsHelper(application: application)
+    private var contactUsHelper: ContactUsHelper { viewModel.contactUsHelper }
 
     // MARK: - UI elements
     var listView = OBAListView()
 
     /// Leaves the screen's backgrounds clear on iOS 26 and later, so the
     /// hosting sheet's own background shows through: its Liquid Glass in light
-    /// mode, its opaque fill in dark (`ColorScheme.showsSheetGlass`); see
-    /// `MoreSheetHost`. The cells keep their own fills, which read against
-    /// either. Set before the view loads; earlier systems ignore it.
+    /// mode, its opaque fill in dark (`ColorScheme.showsSheetGlass`). The cells
+    /// keep their own fills, which read against either. Set before the view
+    /// loads; earlier systems ignore it.
     var clearsBackgrounds = false
 
     // MARK: - Init
     public init(application: Application) {
         self.application = application
+        self.viewModel = MoreViewModel(application: application)
         super.init(nibName: nil, bundle: nil)
 
         title = Strings.moreTabTitle
@@ -50,15 +52,10 @@ public class MoreViewController: UIViewController,
         navigationItem.leftBarButtonItem = UIBarButtonItem(title: contactUs, style: .plain, target: self, action: #selector(showContactUsDialog(_:)))
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: Strings.settings, style: .plain, target: self, action: #selector(showSettings))
 
-        application.regionsService.addDelegate(self)
-        application.notificationCenter.addObserver(self, selector: #selector(donationsEligibilityDidChange), name: .donationsEligibilityDidChange, object: nil)
-    }
-
-    /// The storefront answer can arrive after this screen is built (first launch)
-    /// or change while it is up; show or hide the donate section to match.
-    @objc private func donationsEligibilityDidChange() {
-        guard isViewLoaded else { return }
-        listView.applyData()
+        viewModel.onDidUpdate = { [weak self] in
+            guard let self, self.isViewLoaded else { return }
+            self.listView.applyData()
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -100,15 +97,14 @@ public class MoreViewController: UIViewController,
 
     // MARK: Header section
     var headerSection: OBAListViewSection {
-        let config = application.applicationBundle.moreTabConfiguration
         return OBAListViewSection(id: "header", contents: [
-            MoreHeaderItem(supportText: config.headerSupportText)
+            MoreHeaderItem(supportText: viewModel.headerSupportText)
         ])
     }
 
     // MARK: Donate section
     var donateSection: OBAListViewSection? {
-        guard application.donationsManager.donationsEnabled else { return nil }
+        guard viewModel.donationsEnabled else { return nil }
 
         let header = OBALoc(
             "more_controller.donate",
@@ -116,18 +112,9 @@ public class MoreViewController: UIViewController,
             comment: "Header for the donate section."
         )
 
-        let donateTitle = String(
-            format: OBALoc(
-                "more_controller.donate_description_fmt",
-                value: "Donate to %@",
-                comment: "Call to action for donations. %@ is the app name."
-            ),
-            Bundle.main.appName
-        )
-
         return OBAListViewSection(id: "donate", title: header, contents: [
             OBAListRowView.DefaultViewModel(
-                title: donateTitle,
+                title: viewModel.donateTitle,
                 onSelectAction: { [weak self] _ in
                     self?.showDonationUI()
                 }
@@ -138,18 +125,7 @@ public class MoreViewController: UIViewController,
                     value: "Manage Donations",
                     comment: "A button that will open a web based donation portal."),
                 onSelectAction: { [weak self] _ in
-                    guard
-                        let self,
-                        self.application.donationsManager.donationsEnabled,
-                        let donationManagementPortal = self.application.applicationBundle.donationManagementPortal
-                    else {
-                        return
-                    }
-
-                    // The default browser, never an in-app Safari sheet: App Review treats a
-                    // payment page shown inside the app as an in-app purchase mechanism
-                    // (guideline 3.1.1). Only links out to the browser are allowed.
-                    self.application.open(donationManagementPortal, options: [:], completionHandler: nil)
+                    self?.viewModel.openManageDonations()
                 }
             )
         ])
@@ -224,24 +200,11 @@ public class MoreViewController: UIViewController,
 
         var contents: [AnyOBAListViewItem] = []
 
-        if Bundle.main.appStoreID != nil {
+        if let rateTitle = viewModel.rateAppTitle {
             contents.append(OBAListRowView.DefaultViewModel(
-                title: String(
-                    format: OBALoc(
-                        "more_controller.rate_app",
-                        value: "Rate %@",
-                        comment: "A row that opens the App Store review form. %@ is the app name."
-                    ),
-                    Bundle.main.appName
-                ),
+                title: rateTitle,
                 onSelectAction: { [weak self] _ in
-                    guard let self else { return }
-                    self.application.analytics?.reportEvent(
-                        pageURL: "app://localhost/feedback",
-                        label: AnalyticsLabels.rateAppRowTapped,
-                        value: nil
-                    )
-                    FeedbackPromptPresenter.openWriteReviewPage()
+                    self?.viewModel.openRateApp()
                 }
             ).typeErased)
         }
@@ -283,99 +246,53 @@ public class MoreViewController: UIViewController,
 
     // MARK: - Help Out section
     var helpOutSection: OBAListViewSection? {
-        let config = application.applicationBundle.moreTabConfiguration
-        guard config.showHelpOutSection else { return nil }
+        let items = viewModel.helpOutItems
+        guard !items.isEmpty else { return nil }
 
         let header = OBALoc(
             "more_controller.help_out",
             value: "Help make the app better",
             comment: "Header for the volunteer section.")
 
-        var contents: [AnyOBAListViewItem] = []
-
-        if let translateURL = config.translateURL {
-            contents.append(OBAListRowView.DefaultViewModel(
-                title: OBALoc(
-                    "more_controller.translate_the_app",
-                    value: "Help Translate the App",
-                    comment: "Request to help localize the app"),
+        let contents = items.map { item in
+            OBAListRowView.DefaultViewModel(
+                title: item.title,
                 onSelectAction: { [weak self] _ in
-                    self?.application.open(translateURL, options: [:], completionHandler: nil)
+                    self?.viewModel.openExternalURL(item.url)
                 }
-            ).typeErased)
+            ).typeErased
         }
 
-        if let developURL = config.developURL {
-            contents.append(OBAListRowView.DefaultViewModel(
-                title: OBALoc(
-                    "more_controller.develop_the_app",
-                    value: "Help Fix Bugs & Build New Features",
-                    comment: "Request to help develop the app"),
-                onSelectAction: { [weak self] _ in
-                    self?.application.open(developURL, options: [:], completionHandler: nil)
-                }
-            ).typeErased)
-        }
-
-        guard !contents.isEmpty else { return nil }
         return OBAListViewSection(id: "help_out", title: header, contents: contents)
     }
 
     // MARK: - Agency contact (tutorial / phone / text) — #614
     var agencyContactSection: OBAListViewSection? {
-        let config = application.applicationBundle.moreTabConfiguration
-        var contents: [AnyOBAListViewItem] = []
-
-        if let tutorialURL = config.tutorialURL {
-            contents.append(OBAListRowView.DefaultViewModel(
-                title: OBALoc(
-                    "more_controller.tutorials",
-                    value: "Tutorials",
-                    comment: "Opens the agency's tutorial or user-manual page from the More tab."),
-                onSelectAction: { [weak self] _ in
-                    self?.application.open(tutorialURL, options: [:], completionHandler: nil)
-                }
-            ).typeErased)
-        }
-
-        if let phoneURL = config.phoneURL {
-            contents.append(OBAListRowView.DefaultViewModel(
-                title: OBALoc(
-                    "more_controller.call_agency",
-                    value: "Call Agency",
-                    comment: "Opens a tel: link to call the transit agency from the More tab."),
-                onSelectAction: { [weak self] _ in
-                    self?.application.open(phoneURL, options: [:], completionHandler: nil)
-                }
-            ).typeErased)
-        }
-
-        if let textURL = config.textURL {
-            contents.append(OBAListRowView.DefaultViewModel(
-                title: OBALoc(
-                    "more_controller.text_agency",
-                    value: "Message Agency",
-                    comment: "Opens the agency's text information service, which may be an sms: link or a web page — so the label names neither."),
-                onSelectAction: { [weak self] _ in
-                    self?.application.open(textURL, options: [:], completionHandler: nil)
-                }
-            ).typeErased)
-        }
-
-        guard !contents.isEmpty else { return nil }
+        let items = viewModel.agencyContactItems
+        guard !items.isEmpty else { return nil }
 
         let header = OBALoc(
             "more_controller.agency_contact.header",
             value: "Contact & Help",
             comment: "Header for More-tab rows that open tutorial, phone, or text links configured by the agency."
         )
+
+        let contents = items.map { item in
+            OBAListRowView.DefaultViewModel(
+                title: item.title,
+                onSelectAction: { [weak self] _ in
+                    self?.viewModel.openExternalURL(item.url)
+                }
+            ).typeErased
+        }
+
         return OBAListViewSection(id: "agency_contact", title: header, contents: contents)
     }
 
     // MARK: - Custom Links section
     var customLinksSection: OBAListViewSection? {
-        let links = application.applicationBundle.moreTabConfiguration.customLinks
-        guard !links.isEmpty else { return nil }
+        let items = viewModel.customLinkItems
+        guard !items.isEmpty else { return nil }
 
         let header = OBALoc(
             "more_controller.custom_links.header",
@@ -383,11 +300,11 @@ public class MoreViewController: UIViewController,
             comment: "Header for the custom links section configured by the transit agency."
         )
 
-        let contents = links.map { link in
+        let contents = items.map { item in
             OBAListRowView.DefaultViewModel(
-                title: link.title,
+                title: item.title,
                 onSelectAction: { [weak self] _ in
-                    self?.application.open(link.url, options: [:], completionHandler: nil)
+                    self?.viewModel.openExternalURL(item.url)
                 }
             ).typeErased
         }

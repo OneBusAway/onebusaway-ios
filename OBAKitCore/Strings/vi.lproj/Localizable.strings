@@ -5,7 +5,7 @@
 "api_error.cellular_data_restricted_fmt" = "%1$@ hiện không được phép truy cập dữ liệu di động. Để khắc phục, hãy vào Cài đặt > Di động và bật dữ liệu di động cho %2$@, hoặc kết nối với mạng WiFi.";
 
 /* An error shown when the server returns data the app can't understand, indicating a likely server-side issue. */
-"api_error.decoding_failure" = "Máy chủ trả về dữ liệu không hợp lệ. Điều này thường có nghĩa là máy chủ đang gặp sự cố. Vui lòng thử lại sau ít phút.";
+"api_error.decoding_failure" = "Máy chủ trả về dữ liệu mà ứng dụng này không đọc được. Đây thường là vấn đề với điểm dừng hoặc nguồn dữ liệu của cơ quan. Vui lòng thử lại sau ít phút.";
 
 /* An error message that informs the user that the wrong kind of content was received from the server. */
 "api_error.invalid_content_type_fmt" = "Dự kiến nhận dữ liệu %1$@ từ máy chủ, nhưng chúng tôi lại nhận được %2$@.";
@@ -31,7 +31,7 @@
 "api_error.server_error_fmt" = "Máy chủ của %@ gặp lỗi khi xử lý yêu cầu của bạn. Vui lòng thử lại.";
 
 /* An error shown when the regional transit server is unavailable. The first substituted value is the region name, the second is the app name. */
-"api_error.server_unavailable_fmt" = "Máy chủ của %1$@ hiện có vẻ đang ngừng hoạt động, nên %2$@ không thể hiển thị thông tin vận tải cho khu vực này. Ứng dụng sẽ hoạt động trở lại khi máy chủ được khôi phục.";
+"api_error.server_unavailable_fmt" = "Không thể kết nối tới máy chủ của %1$@. %2$@ hiện không thể hiển thị thông tin vận tải cho khu vực này. Máy chủ có thể đang ngừng hoạt động, hoặc VPN hay tường lửa đang chặn kết nối.";
 
 /* An error message that tells the user that surveys are not available. */
 "api_error.survey_service_not_configured" = "Dịch vụ khảo sát không khả dụng ở khu vực này.";
@@ -391,6 +391,12 @@
 /* Formatted time text for arrivals/departures. Used for accessibility labels, so be sure to spell out the word for 'minute'. Example: 7 minutes means that this event happens 7 minutes in the future. -7 minutes means 7 minutes in the past. */
 "formatters.time_fmt" = "%d phút";
 
+/* Said about a transit stop where a rider in a wheelchair can board (GTFS wheelchair_boarding 1: some vehicles at the stop can be boarded in a wheelchair). Read by VoiceOver. */
+"formatters.wheelchair_boarding.accessible" = "Hỗ trợ xe lăn";
+
+/* Said about a transit stop where a rider in a wheelchair cannot board (GTFS wheelchair_boarding 2). Shown next to the wheelchair symbol on the stop page, and read by VoiceOver. */
+"formatters.wheelchair_boarding.not_accessible" = "Không hỗ trợ xe lăn";
+
 /* The body of the tip pointing at the map toolbar's basemap button, which opens the Map sheet where the rental layers are turned on and off */
 "map_layers_tip.message" = "Nhấn vào đây để hiển thị xe đạp và xe scooter trên bản đồ.";
 
@@ -622,6 +628,13 @@
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "Chọn dấu trang";
 
+/* Subtitle of the Primary Bookmark Control Center control prompting the rider to add a bookmark. */
+"widget.control.next_bus.empty_subtitle" = "Thêm dấu trang";
+
+/* Title of the Primary Bookmark Control Center control when no bookmarks are saved. */
+"widget.control.next_bus.empty_title" = "Dấu trang chính";
+
+
 /* Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical. */
 "widget.empty_state" = "Bật “Hiển thị trong tiện ích Chế độ xem Hôm nay” cho một dấu trang để xem dấu trang đó tại đây.";
 
@@ -816,3 +829,15 @@
 
 /* VoiceOver accessibility label for the End button on a Live Activity card. */
 "live_activity.a11y_end" = "Kết thúc Hoạt động trực tiếp";
+
+/* Title of the Track Trip Control Center toggle when no trip bookmarks are saved. */
+"widget.control.track_trip.empty_title" = "Theo dõi chuyến";
+
+/* On-state value label for the Track Trip Control Center toggle while a Live Activity is running. */
+"widget.control.track_trip.tracking_value" = "Đang theo dõi";
+
+/* Off-state value label for the Track Trip Control Center toggle when no Live Activity is running. */
+"widget.control.track_trip.idle_value" = "Tắt";
+
+/* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
+"widget.control.track_trip.no_bookmarks_error" = "Thêm dấu trang chuyến đi trong ứng dụng để bắt đầu theo dõi Hoạt động trực tiếp.";

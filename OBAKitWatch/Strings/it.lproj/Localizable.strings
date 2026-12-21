@@ -67,6 +67,12 @@
 /* The saved departures have left; the time is from the saved timetable */
 "bookmarks.offline_timetable" = "Offline, orari programmati";
 
+/* Banner title shown on watch bookmarks when showing stale cached arrivals offline */
+"bookmarks.offline_banner_title" = "Connessione non disponibile";
+
+/* Banner subtitle explaining that cached departures are shown while offline */
+"bookmarks.offline_banner_subtitle" = "Visualizzazione partenze salvate.";
+
 /* Progress text while downloading available transit regions */
 "region.picker.loading" = "Caricamento regioni…";
 
@@ -96,3 +102,87 @@
 
 /* Toggle to reveal experimental transit regions in the watch region picker */
 "region.picker.show_experimental" = "Mostra sperimentali";
+
+/* Search tab bar item title */
+"search.tab" = "Cerca";
+
+/* Watch search screen title */
+"search.title" = "Cerca";
+
+/* Search field placeholder for stop number or route name on Apple Watch */
+"search.prompt" = "N. fermata o linea";
+
+/* Progress text while searching stops and routes on Apple Watch */
+"search.searching" = "Ricerca…";
+
+/* Hint shown on the watch search screen before any query is entered */
+"search.idle_hint" = "Cerca per numero di fermata o nome della linea.";
+
+/* Empty state when a watch search returns no stops or routes. %@ is the search query. */
+"search.empty_fmt" = "Nessuna fermata o linea trovata per “%@”.";
+
+/* Section header for an exact stop-number search match on Apple Watch */
+"search.exact_stop_section" = "Fermata esatta";
+
+/* Section header for matching bus/rail stops in watch search */
+"search.stops_section" = "Fermate";
+
+/* Section header for matching transit routes in watch search */
+"search.routes_section" = "Linee";
+
+/* Subtitle displaying a transit stop's rider-facing stop code. %@ is the stop code. */
+"search.stop_code_fmt" = "Fermata #%@";
+
+/* Button to clear the watch search query */
+"search.clear" = "Cancella";
+
+/* Progress text while loading stops for a selected route on Apple Watch */
+"search.route_stops.loading" = "Caricamento fermate della linea…";
+
+/* Empty state when a route has no listed stops on Apple Watch */
+"search.route_stops.empty" = "Nessuna fermata trovata per questa linea.";
+
+/* Trip screen: the server has no stop list for this trip */
+"trip.unavailable" = "Le fermate di questa corsa non sono disponibili.";
+
+/* Trip screen status: the vehicle is live on this trip and has gone beyond the rider's stop */
+"trip.passed_your_stop" = "Ha già superato la tua fermata";
+
+/* Trip screen status: the vehicle has moved on to its next trip */
+"trip.ended" = "Questa corsa è terminata.";
+
+/* Trip screen: marks the rider's own stop, on screen and to VoiceOver */
+"trip.your_stop" = "La tua fermata";
+
+/* A folded run of stops the vehicle has passed. %d is how many */
+"trip.run_passed_fmt" = "Fermate superate: %d";
+
+/* A folded run of stops between the vehicle and the rider's stop. %d is how many */
+"trip.run_approaching_fmt" = "Fermate prima della tua: %d";
+
+/* VoiceOver clause on the stop the vehicle is currently at */
+"trip.a11y_vehicle_here" = "il veicolo è qui";
+
+/* VoiceOver clause on a stop the vehicle has already served */
+"trip.a11y_passed" = "già superata";
+
+/* VoiceOver clause on the final stop of the trip */
+"trip.a11y_last_stop" = "ultima fermata";
+
+/* VoiceOver value of a folded run of stops whose stops are showing */
+"trip.a11y_expanded" = "espanso";
+
+/* VoiceOver value of a folded run of stops whose stops are hidden */
+"trip.a11y_collapsed" = "compresso";
+
+/* Trip screen: the button that opens the trip's map, and that screen's title */
+"trip.map" = "Mappa";
+
+/* VoiceOver label of the trip's vehicle on the trip map */
+"trip.map.vehicle" = "Veicolo";
+
+/* Trip map: the vehicle's position hasn't been updated for a while. %@ is a short time, e.g. 3:42 PM */
+"trip.map.last_reported_fmt" = "Ultima posizione del veicolo alle %@";
+
+/* Button that clears the stops recently opened on Apple Watch */
+"search.clear_recent_stops" = "Cancella fermate recenti";

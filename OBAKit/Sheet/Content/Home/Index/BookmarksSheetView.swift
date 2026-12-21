@@ -74,8 +74,7 @@ struct BookmarksSheetView: View {
     }
 
     /// Builds the handler the list is driven by. Static and fully injected so
-    /// the wiring is assertable without a `UIHostingController` — the same
-    /// reasoning as `MoreSheetHost.makeNavigationController`.
+    /// the wiring is assertable without a `UIHostingController`.
     ///
     /// Presentation stays with the caller: `onEdit` and `onTrackFailure` are how
     /// this view raises its own SwiftUI sheet and alert.
@@ -207,13 +206,13 @@ struct BookmarksSheetView: View {
             viewModel.rebuildSections()
         }
         .sheet(item: $editingBookmark) { bookmark in
-            BookmarkEditorHost(application: application, bookmark: bookmark) {
+            BookmarkEditorSheetView(application: application, bookmark: bookmark) {
                 editingBookmark = nil
                 viewModel.rebuildSections()
             }
         }
         .sheet(isPresented: $isManaging) {
-            ManageBookmarksHost(
+            ManageBookmarksSheetView(
                 application: application,
                 onChange: { viewModel.rebuildSections() },
                 onClose: { isManaging = false }
@@ -238,34 +237,39 @@ struct BookmarksSheetView: View {
     /// dismiss gesture. Drives the same `navigation.refresh()` closure the tab's
     /// pull gesture does, so the fetch and its completion haptic are identical.
     ///
-    /// Tapping swaps the button for a spinner immediately, held for at least
+    /// Tapping covers the button with a spinner immediately, held for at least
     /// `minimumSpinnerDuration` so even an instant refresh is visibly
-    /// acknowledged. The button is gone for the duration, so a second tap can't
-    /// stack another batch on the first.
-    @ViewBuilder
+    /// acknowledged. The button is disabled for the duration, so a second tap
+    /// can't stack another batch on the first. It stays in place rather than
+    /// being swapped out, so VoiceOver focus stays on it and reads "Loading".
     private var refreshButton: some View {
-        if isRefreshing {
-            ProgressView()
-        } else {
-            Button {
-                Task {
-                    isRefreshing = true
-                    let startedAt = ContinuousClock.now
+        Button {
+            Task {
+                isRefreshing = true
+                let startedAt = ContinuousClock.now
 
-                    await navigationHandler.refresh()
+                await navigationHandler.refresh()
 
-                    // Pad out the remainder of the floor, if the fetch beat it.
-                    let elapsed = ContinuousClock.now - startedAt
-                    if elapsed < Self.minimumSpinnerDuration {
-                        try? await Task.sleep(for: Self.minimumSpinnerDuration - elapsed)
-                    }
-
-                    isRefreshing = false
+                // Pad out the remainder of the floor, if the fetch beat it.
+                let elapsed = ContinuousClock.now - startedAt
+                if elapsed < Self.minimumSpinnerDuration {
+                    try? await Task.sleep(for: Self.minimumSpinnerDuration - elapsed)
                 }
-            } label: {
-                Label(Strings.refresh, systemImage: AppSymbol.refresh)
+
+                isRefreshing = false
+            }
+        } label: {
+            Label(Strings.refresh, systemImage: AppSymbol.refresh)
+                .opacity(isRefreshing ? 0 : 1)
+        }
+        .disabled(isRefreshing)
+        .overlay {
+            if isRefreshing {
+                ProgressView()
+                    .accessibilityHidden(true)
             }
         }
+        .accessibilityValue(isRefreshing ? Strings.loading : "")
     }
 
     /// Mirrors the tab's `rebuildSortMenu`, including which item is checked.

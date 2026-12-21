@@ -125,4 +125,37 @@ final class MapSheetModelTests: OBATestCase {
         #expect(MapLayerTileView.offBackground == Color(uiColor: .secondarySystemGroupedBackground))
         #expect(MapLayerTileView.titleLineLimit == 2)
     }
+
+    // MARK: - Trip Suggestions
+
+    /// A model that offers the Trip Suggestions switch, and the app's location manager.
+    private func makeTripSuggestionModel() throws -> (MapSheetModel, MockAuthorizedLocationManager) {
+        let locationManager = try #require(application.locationService.locationManager as? MockAuthorizedLocationManager)
+        let model = MapSheetModel(
+            mapRegionManager: application.mapRegionManager,
+            mapViewModel: MapViewModel(application: application),
+            tripSuggestionDefaults: userDefaults
+        ) { _ in }
+        return (model, locationManager)
+    }
+
+    /// Suggestions need precise location. Turned on with approximate location, the
+    /// switch used to read On and never suggest anything.
+    @Test func `Turning on trip suggestions with approximate location asks for precise location`() throws {
+        let (model, locationManager) = try makeTripSuggestionModel()
+        locationManager.overrideAccuracyAuthorization = .reducedAccuracy
+
+        model.setTripSuggestionsEnabled(false)
+        #expect(locationManager.fullAccuracyPurposeKeys.isEmpty)
+
+        model.setTripSuggestionsEnabled(true)
+        #expect(locationManager.fullAccuracyPurposeKeys == [MapStatusView.fullAccuracyPurposeKey])
+    }
+
+    @Test func `Turning on trip suggestions with precise location asks nothing`() throws {
+        let (model, locationManager) = try makeTripSuggestionModel()
+
+        model.setTripSuggestionsEnabled(true)
+        #expect(locationManager.fullAccuracyPurposeKeys.isEmpty)
+    }
 }

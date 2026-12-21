@@ -13,68 +13,9 @@ import BackgroundTasks
 import Foundation
 import Synchronization
 
-private final class BackgroundTaskRunCoordinator: Sendable {
-    private struct State: @unchecked Sendable {
-        var task: (any BackgroundTask)?
-        var runningTask: Task<Void, Never>?
-        var isExpired = false
-        var isCompleted = false
-    }
-
-    private let state: Mutex<State>
-
-    init(task: any BackgroundTask) {
-        self.state = Mutex(State(task: task))
-    }
-
-    func attach(_ runningTask: Task<Void, Never>) {
-        let shouldCancelImmediately = state.withLock { state -> Bool in
-            if state.isExpired || state.isCompleted {
-                return state.isExpired
-            }
-            state.runningTask = runningTask
-            return false
-        }
-        if shouldCancelImmediately {
-            runningTask.cancel()
-        }
-    }
-
-    func expire() {
-        let result = state.withLock { state -> (Task<Void, Never>?, (any BackgroundTask)?) in
-            state.isExpired = true
-            let runningTask = state.runningTask
-            state.runningTask = nil
-            guard !state.isCompleted else {
-                return (runningTask, nil)
-            }
-            state.isCompleted = true
-            let task = state.task
-            state.task = nil
-            return (runningTask, task)
-        }
-        result.0?.cancel()
-        result.1?.setTaskCompleted(success: false)
-    }
-
-    func complete(success: Bool) {
-        let taskToComplete = state.withLock { state -> (any BackgroundTask)? in
-            state.runningTask = nil
-            guard !state.isCompleted, !state.isExpired else {
-                return nil
-            }
-            state.isCompleted = true
-            let task = state.task
-            state.task = nil
-            return task
-        }
-        taskToComplete?.setTaskCompleted(success: success)
-    }
-}
-
 /// Coordinates background stop-cache synchronization for `BGProcessingTask` launches.
 ///
-/// Runs ``RegionStopSyncService`` inside a cancellable Swift `Task`, cancels it
+/// Runs `RegionStopSyncService` inside a cancellable Swift `Task`, cancels it
 /// immediately when the system invokes `expirationHandler`, and guarantees
 /// `setTaskCompleted(success:)` is delivered at most once per launch.
 public final class BackgroundStopSyncHandler: Sendable {
@@ -272,10 +213,9 @@ extension CoreApplication {
         using scheduler: any BackgroundTaskScheduling,
         bundle: Bundle = .main
     ) -> Bool {
-        guard let handler = makeBackgroundStopSyncHandler(bundle: bundle) else {
-            return false
-        }
-        return handler.register(on: scheduler)
+        let stopSyncRegistered = makeBackgroundStopSyncHandler(bundle: bundle)?.register(on: scheduler) ?? false
+        let maintenanceRegistered = makeBackgroundMaintenanceHandler(bundle: bundle)?.register(on: scheduler) ?? false
+        return stopSyncRegistered && maintenanceRegistered
     }
 
     /// Submits a background stop-sync request to `scheduler`.
@@ -294,13 +234,15 @@ extension CoreApplication {
     @available(iOSApplicationExtension, unavailable, message: "BGTaskScheduler.shared is unavailable in application extensions.")
     @discardableResult
     public func registerBackgroundTasks(bundle: Bundle = .main) -> Bool {
-        guard let handler = makeBackgroundStopSyncHandler(bundle: bundle),
-              handler.register(on: SystemBackgroundTaskScheduler.shared) else {
-            SystemBackgroundStopSyncRegistry.setHandler(nil, for: self)
-            return false
-        }
-        SystemBackgroundStopSyncRegistry.setHandler(handler, for: self)
-        return true
+        let stopSyncHandler = makeBackgroundStopSyncHandler(bundle: bundle)
+        let stopSyncRegistered = stopSyncHandler?.register(on: SystemBackgroundTaskScheduler.shared) ?? false
+        SystemBackgroundStopSyncRegistry.setHandler(stopSyncRegistered ? stopSyncHandler : nil, for: self)
+
+        let maintenanceHandler = makeBackgroundMaintenanceHandler(bundle: bundle)
+        let maintenanceRegistered = maintenanceHandler?.register(on: SystemBackgroundTaskScheduler.shared) ?? false
+        setSystemBackgroundMaintenanceHandler(maintenanceRegistered ? maintenanceHandler : nil)
+
+        return stopSyncRegistered && maintenanceRegistered
     }
 
     /// Schedules background stop-sync work on the host app's `BGTaskScheduler.shared`,

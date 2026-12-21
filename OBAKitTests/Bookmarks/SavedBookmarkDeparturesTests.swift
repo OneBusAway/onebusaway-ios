@@ -167,6 +167,30 @@ final class SavedBookmarkDeparturesTests: OBATestCase {
         #expect(result.scheduledDepartures.isEmpty)
         #expect(result.savedAt == nil)
         #expect(store.load(stopID: stopBookmark.stopID, regionID: pugetSoundRegionIdentifier) != nil)
+        // The allowance after the last stop reports is there for this.
+        #expect(store.load(kind: .schedule, stopID: stopBookmark.stopID, regionID: pugetSoundRegionIdentifier) != nil)
+    }
+
+    /// The stream stays open for timetable downloads. A widget that waited out a
+    /// hung one could be ended by the system with its departures undelivered.
+    @Test(.timeLimit(.minutes(1)))
+    func `A hung timetable download doesn't hold up the departures`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: Fixtures.loadData(file: fixtureFile)) { [arrivalsPath] request in
+            request.url?.path.contains(arrivalsPath) ?? false
+        }
+        dataLoader.mock(hangs: { [schedulePath] request in
+            request.url?.path.contains(schedulePath) ?? false
+        })
+
+        let result = await BookmarkArrivalsLoader(savedArrivals: store).departuresByBookmarkKeepingSaved(
+            for: [stopBookmark],
+            using: buildRESTService(dataLoader: dataLoader),
+            timetableAllowance: .milliseconds(100)
+        )
+
+        #expect(result.departures[stopBookmark.id] != nil)
+        #expect(store.load(kind: .schedule, stopID: stopBookmark.stopID, regionID: pugetSoundRegionIdentifier) == nil)
     }
 
     @Test func `Offline with nothing saved, the bookmark has no data`() async {

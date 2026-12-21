@@ -68,6 +68,7 @@ class AgencyAlertsViewController: UIViewController,
         view.backgroundColor = ThemeColors.shared.systemBackground
 
         viewModel.$alerts
+            .combineLatest(viewModel.$loadFailed.removeDuplicates())
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 self?.listView.applyData(animated: false)
@@ -173,6 +174,8 @@ class AgencyAlertsViewController: UIViewController,
 
     func emptyData(for listView: OBAListView) -> OBAListView.EmptyData? {
         let regionName = application.currentRegion?.name
-        return .standard(.init(title: Strings.emptyAlertTitle, body: regionName))
+        // "No Alerts" would be a claim the app can't make when it couldn't ask.
+        let title = viewModel.loadFailed ? ErrorReport.Subject.serviceAlerts.title : Strings.emptyAlertTitle
+        return .standard(.init(title: title, body: regionName))
     }
 }

@@ -25,11 +25,23 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "웹 사이트 열기";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "노선";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "운영 기관";
 
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "알림";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "이 운영 기관에는 노선이 없습니다";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "노선 검색";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "노선을 불러올 수 없습니다";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d분";
@@ -54,6 +66,9 @@
 
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "이 화면은 곧 제공될 예정입니다.";
+
+/* Shown when the rider opens a route from Shortcuts that belongs to a transit region other than the currently selected one. */
+"application.route_in_other_region" = "이 노선은 현재 사용 중인 지역과 다른 지역에 있어 열 수 없습니다.";
 
 /* Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one. */
 "application.stop_in_other_region" = "이 정류장은 현재 사용 중인 지역과 다른 지역에 있어 열 수 없습니다.";
@@ -466,12 +481,6 @@
 /* Loading state text */
 "loading" = "불러오는 중…";
 
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "대중교통 정류장을 더 쉽게 찾을 수 있도록 앱이 사용자의 위치에 접근하도록 허용해 주세요.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "환영합니다!";
-
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "설정에서 켜기";
 
@@ -806,12 +815,6 @@
 /* Vehicle occupancy is full */
 "occupancy_status.full" = "만차";
 
-/* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
-"occupancy_status.historical_fmt" = "과거 기록: %@";
-/* VoiceOver label for historical vehicle occupancy status */
-"occupancy_status.accessibility_historical_fmt" = "혼잡도: %@, 과거 데이터";
-/* VoiceOver label for real-time vehicle occupancy status */
-"occupancy_status.accessibility_realtime_fmt" = "혼잡도: %@, 실시간";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "좌석 여유 많음";
@@ -972,11 +975,23 @@
 /* Title of the first onboarding screen; the argument is the app name */
 "onboarding.welcome.title_fmt" = "%@에 오신 것을 환영합니다";
 
+/* Shown when the rider asks Siri or Shortcuts to plan a trip to a stop or place in a transit region other than the currently selected one. */
+"plan_trip.destination_in_other_region" = "이 목적지는 현재 사용 중인 지역과 다른 지역에 있어 경로를 계획할 수 없습니다.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but trip planning was turned off for the selected transit region. */
+"plan_trip.turned_off_in_region" = "이 지역에서는 경로 계획이 꺼져 있습니다.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but the selected transit region has no trip planner. */
+"plan_trip.unavailable_in_region" = "이 지역에서는 경로 계획을 사용할 수 없습니다.";
+
 /* Body of the destination alert notification. %@ is the name of the rider's destination stop. */
 "proximity_alert.notification.body_fmt" = "%@에 가까워지고 있습니다.";
 
 /* Title of the notification shown when the rider nears the stop they set a destination alert on. */
 "proximity_alert.notification.title" = "정류장에 접근 중";
+
+/* Shown when the rider taps a recent alarm that belongs to a transit region other than the currently selected one. */
+"recent_stops.alarm_in_other_region" = "이 미리 알림은 현재 사용 중인 지역과 다른 지역에 있어 열 수 없습니다.";
 
 /* A button below the list of recent stops that deletes all of them, after asking. */
 "recent_stops.clear_all" = "최근 정류장 지우기";
@@ -1062,6 +1077,9 @@
 /* A table header in the 'Report Problem' view controller. */
 "report_problem_controller.trip_problem.header" = "운행 관련 문제";
 
+/* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
+"route_entity.fallback_title_fmt" = "노선 %@";
+
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "정류장 없음";
 
@@ -1128,17 +1146,11 @@
 /* Quick search prefix for Vehicle. */
 "search_interactor.quick_search.vehicle_prefix" = "차량:";
 
-/* Title shown when a search query returns no results. %@ is the search query. */
-"search_results_controller.empty_set.title_fmt" = "'%@'에 대한 검색 결과가 없습니다";
-
 /* Error shown when vehicle search is attempted with no API service configured (e.g. no region selected). */
 "search_results_controller.no_api_service_error" = "사용 가능한 대중교통 데이터 서비스가 없습니다. 설정에서 지역을 선택해 주세요.";
 
 /* Error message shown when a vehicle has no trips available. */
 "search_results_controller.no_trips_available" = "이 차량은 현재 운행 중이 아닙니다.";
-
-/* Title shown when a search found results but none of them can be displayed in the list. */
-"search_results_controller.results_unavailable.title" = "결과를 표시할 수 없습니다";
 
 /* A format string for address searches. In English, this is just the address itself without any adornment. */
 "search_results_controller.subtitle.address_fmt" = "%@";
@@ -1173,23 +1185,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "노선";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "영향을 받는 운영 기관";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "영향을 받는 노선";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "영향을 받는 정류장";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "영향을 받는 운행";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "적용 기간";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "더 알아보기: %@";
 
 /* 설정 > 손쉬운 사용 > 새 정류장 및 여행 화면 간격을 좁힙니다 */
 "settings_controller.accessibility_section.compact_stop_trip" = "정류장·여행 화면 압축";
@@ -1301,6 +1301,12 @@
 
 /* Settings > Surveys section title */
 "settings_controller.survey_section.title" = "설문조사";
+
+/* Minimum delay for a red trip line */
+"settings_controller.trip_delay.red" = "%d분 이상 지연 시 지도에 빨간색으로 표시";
+
+/* Minimum delay for a yellow trip line */
+"settings_controller.trip_delay.yellow" = "%d분 이상 지연 시 지도에 노란색으로 표시";
 
 /* Apple Maps walking directions provider option */
 "settings_controller.walking_directions.apple" = "Apple 지도";

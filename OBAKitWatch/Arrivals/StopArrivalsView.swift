@@ -12,6 +12,9 @@ import OBAKitCore
 
 struct StopArrivalsView: View {
     let model: StopArrivalsModel
+    /// A trip bookmark's route and headsign, e.g. "44 to Ballard", over its
+    /// departures.
+    var tripTitle: String?
     @Environment(WatchAppHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
@@ -87,54 +90,104 @@ struct StopArrivalsView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch model.phase {
-        case .loading:
-            ProgressView(OBALoc("arrivals.loading", value: "Loading departures…", comment: "Progress text"))
-        case .empty(let updatedAt):
-            VStack(spacing: 8) {
+        let loadedArrivals: [ArrivalDeparture] = {
+            if case .loaded(let arrivals, _, _) = model.phase {
+                return arrivals
+            }
+            return []
+        }()
+        let isLoaded: Bool = {
+            if case .loaded = model.phase { return true }
+            return false
+        }()
+
+        WatchCrownScrollContainer(
+            itemIDs: loadedArrivals.map(\.id),
+            isLoaded: isLoaded
+        ) { isListFocused, scrollState in
+            switch model.phase {
+            case .loading:
+                ProgressView(OBALoc("arrivals.loading", value: "Loading departures…", comment: "Progress text"))
+            case .empty(let updatedAt):
+                VStack(spacing: 8) {
+                    MessageView(
+                        text: OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"),
+                        systemImage: "bus",
+                        actionTitle: Strings.retry,
+                        action: { model.retry() }
+                    )
+                    updatedAtText(updatedAt)
+                    if model.tripKey != nil {
+                        // Other routes may still run here.
+                        allArrivalsLink
+                    }
+                }
+            case .offline:
                 MessageView(
-                    text: OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"),
-                    systemImage: "bus",
+                    text: Strings.offlineTitle,
+                    secondaryText: Strings.offlineSummary,
+                    systemImage: "wifi.slash",
                     actionTitle: Strings.retry,
                     action: {
                         haptics.beginManualRefresh()
                         model.retry()
                     }
                 )
-                updatedAtText(updatedAt)
-            }
-        case .offline:
-            MessageView(
-                text: Strings.offlineTitle,
-                secondaryText: Strings.offlineSummary,
-                systemImage: "wifi.slash",
-                actionTitle: Strings.retry,
-                action: {
-                    haptics.beginManualRefresh()
-                    model.retry()
-                }
-            )
-        case .failed(let message):
-            MessageView(
-                text: message,
-                systemImage: "exclamationmark.triangle",
-                actionTitle: Strings.retry,
-                action: {
-                    haptics.beginManualRefresh()
-                    model.retry()
-                }
-            )
-        case .loaded(let arrivals, let updatedAt, let stale):
-            List {
-                Section {
-                    ForEach(arrivals) { arrival in
-                        ArrivalRow(arrival: arrival, formatters: host.formatters)
+            case .failed(let message):
+                MessageView(
+                    text: message,
+                    systemImage: "exclamationmark.triangle",
+                    actionTitle: Strings.retry,
+                    action: {
+                        haptics.beginManualRefresh()
+                        model.retry()
                     }
-                } footer: {
-                    updatedAtText(updatedAt)
-                        .foregroundStyle(stale ? .orange : .secondary)
+                )
+            case .loaded(let arrivals, let updatedAt, let stale):
+                List {
+                    Section {
+                        ForEach(arrivals) { arrival in
+                            NavigationLink(value: arrival) {
+                                ArrivalRow(arrival: arrival, formatters: host.formatters)
+                            }
+                            .watchCrownRow(id: arrival.id, scrollState: scrollState)
+                        }
+                    } header: {
+                        if let tripTitle {
+                            Text(tripTitle)
+                                .textCase(nil)
+                        }
+                    } footer: {
+                        updatedAtText(updatedAt)
+                            .foregroundStyle(stale ? .orange : .secondary)
+                    }
+                    if model.tripKey != nil {
+                        Section {
+                            allArrivalsLink
+                        }
+                    }
                 }
+                .watchCrownList(
+                    isFocused: isListFocused,
+                    scrollState: scrollState,
+                    isLoaded: {
+                        if case .loaded = model.phase { return true }
+                        return false
+                    },
+                    onRefresh: {
+                        haptics.beginManualRefresh()
+                        await model.refreshAndWait()
+                    }
+                )
             }
+        }
+    }
+
+    /// On a trip bookmark's screen, opens every route's departures at the stop.
+    private var allArrivalsLink: some View {
+        NavigationLink(value: model.stop) {
+            Text(OBALoc("route.all_arrivals", value: "All arrivals at this stop", comment: "Opens every route's departures at the nearest stop"))
+                .font(.footnote)
         }
     }
 

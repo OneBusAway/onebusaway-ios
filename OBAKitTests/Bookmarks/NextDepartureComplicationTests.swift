@@ -249,6 +249,94 @@ struct NextDepartureComplicationTests {
         #expect(departure.shortCountdownText(at: upcomingNow) == expectedLocalizedShort)
     }
 
+    // MARK: - Offline Timetable Fallback
+
+    @Test func `Offline fallback shows next scheduled departure when saved live departures run out`() throws {
+        let bookmark = makeBookmark(routeShortName: "44", tripHeadsign: "Ballard")
+        let expired = try makeDeparture(inSeconds: -60, tripID: "expired")
+        let scheduledLater = ScheduledDeparture(
+            tripID: "sched_later",
+            routeID: "route_44",
+            tripHeadsign: "University Station",
+            route: nil,
+            date: upcomingNow.addingTimeInterval(25 * 60)
+        )
+        let scheduledSoon = ScheduledDeparture(
+            tripID: "sched_soon",
+            routeID: "route_44",
+            tripHeadsign: "Montlake",
+            route: nil,
+            date: upcomingNow.addingTimeInterval(12 * 60)
+        )
+
+        let state = NextDepartureComplication.resolve(
+            bookmarks: [bookmark],
+            departuresByBookmark: [bookmark.id: [expired]],
+            scheduledDeparturesByBookmark: [bookmark.id: [scheduledLater, scheduledSoon]],
+            now: upcomingNow
+        )
+
+        let resolved = try #require(state.departure)
+        #expect(resolved.departureDate == scheduledSoon.date)
+        #expect(resolved.routeShortName == "44")
+        #expect(resolved.headsign == "Montlake")
+        #expect(!resolved.isRealTime)
+        #expect(resolved.scheduleStatus == .unknown)
+    }
+
+    @Test func `Offline empty scheduled departures entry resolves to unavailable instead of noDepartures`() {
+        let bookmark = makeBookmark()
+
+        let state = NextDepartureComplication.resolve(
+            bookmarks: [bookmark],
+            departuresByBookmark: [bookmark.id: []],
+            scheduledDeparturesByBookmark: [bookmark.id: []],
+            now: upcomingNow
+        )
+
+        #expect(state == .unavailable(bookmark: bookmark))
+    }
+
+    @Test func `Offline saved live departure keeps clock symbol instead of real-time waves`() {
+        #expect(ComplicationPresentation.statusSymbolName(isRealTime: true, isOffline: false) == "dot.radiowaves.up.forward")
+        #expect(ComplicationPresentation.statusSymbolName(isRealTime: true, isOffline: true) == "clock")
+        #expect(ComplicationPresentation.statusSymbolName(isRealTime: false, isOffline: false) == "clock")
+        #expect(ComplicationPresentation.statusSymbolName(isRealTime: false, isOffline: true) == "clock")
+    }
+
+    @Test func `Planned boardable departure dates include timetable departures after saved cutoff`() throws {
+        let bookmark = makeBookmark()
+        let savedSoon = try makeDeparture(inSeconds: 5 * 60, tripID: "saved_5")
+        let arrivalOnly = try makeArrivalDeparture(
+            scheduledArrivalOffset: 8 * 60,
+            scheduledDepartureOffset: 8 * 60,
+            departureEnabled: false,
+            tripID: "arrival_only"
+        )
+        let schedBeforeCutoff = ScheduledDeparture(
+            tripID: "sched_3",
+            routeID: "route_1",
+            tripHeadsign: "Downtown",
+            route: nil,
+            date: upcomingNow.addingTimeInterval(3 * 60)
+        )
+        let schedAfterCutoff = ScheduledDeparture(
+            tripID: "sched_15",
+            routeID: "route_1",
+            tripHeadsign: "Downtown",
+            route: nil,
+            date: upcomingNow.addingTimeInterval(15 * 60)
+        )
+
+        let dates = WidgetTimelinePlanner.plannedBoardableDepartureDates(
+            departures: [bookmark.id: [savedSoon, arrivalOnly]],
+            scheduledDepartures: [bookmark.id: [schedBeforeCutoff, schedAfterCutoff]],
+            after: upcomingNow
+        )
+
+        #expect(dates == [savedSoon.departureDate, schedAfterCutoff.date])
+    }
+
     // MARK: - Inline Presentation
 
     @Test func `Inline departure text renders route, ticking countdown, and headsign`() {
@@ -345,44 +433,48 @@ struct NextDepartureComplicationTests {
             now: upcomingNow
         )
 
+        let firstNow = first.departureDate.addingTimeInterval(-59)
+        let secondNow = second.departureDate.addingTimeInterval(-59)
         #expect(plan.entryDates == [
             upcomingNow,
-            first.departureDate.addingTimeInterval(-59),
+            first.departureDate.addingTimeInterval(-5 * 60),
+            firstNow,
             first.departureDate,
-            second.departureDate.addingTimeInterval(-59),
+            second.departureDate.addingTimeInterval(-5 * 60),
+            secondNow,
             second.departureDate
         ])
 
         let entry0State = NextDepartureComplication.resolve(
             bookmarks: [bookmark],
-            departuresByBookmark: [bookmark.id: WidgetTimelinePlanner.boardableDepartures(departures, visibleAt: plan.entryDates[0])],
-            now: plan.entryDates[0]
+            departuresByBookmark: [bookmark.id: WidgetTimelinePlanner.boardableDepartures(departures, visibleAt: upcomingNow)],
+            now: upcomingNow
         )
         let entry0Departure = try #require(entry0State.departure)
         #expect(entry0Departure.departureDate == first.departureDate)
-        #expect(!entry0Departure.isArrivingNow(at: plan.entryDates[0]))
+        #expect(!entry0Departure.isArrivingNow(at: upcomingNow))
 
         let nowEntryState = NextDepartureComplication.resolve(
             bookmarks: [bookmark],
-            departuresByBookmark: [bookmark.id: WidgetTimelinePlanner.boardableDepartures(departures, visibleAt: plan.entryDates[1])],
-            now: plan.entryDates[1]
+            departuresByBookmark: [bookmark.id: WidgetTimelinePlanner.boardableDepartures(departures, visibleAt: firstNow)],
+            now: firstNow
         )
         let nowDeparture = try #require(nowEntryState.departure)
         #expect(nowDeparture.departureDate == first.departureDate)
-        #expect(nowDeparture.isArrivingNow(at: plan.entryDates[1]))
-        #expect(nowDeparture.shortCountdownText(at: plan.entryDates[1]) == expectedNow)
+        #expect(nowDeparture.isArrivingNow(at: firstNow))
+        #expect(nowDeparture.shortCountdownText(at: firstNow) == expectedNow)
 
         let entry2State = NextDepartureComplication.resolve(
             bookmarks: [bookmark],
-            departuresByBookmark: [bookmark.id: WidgetTimelinePlanner.boardableDepartures(departures, visibleAt: plan.entryDates[2])],
-            now: plan.entryDates[2]
+            departuresByBookmark: [bookmark.id: WidgetTimelinePlanner.boardableDepartures(departures, visibleAt: first.departureDate)],
+            now: first.departureDate
         )
         #expect(entry2State.departure?.departureDate == second.departureDate)
 
         let finalState = NextDepartureComplication.resolve(
             bookmarks: [bookmark],
-            departuresByBookmark: [bookmark.id: WidgetTimelinePlanner.boardableDepartures(departures, visibleAt: plan.entryDates[4])],
-            now: plan.entryDates[4]
+            departuresByBookmark: [bookmark.id: WidgetTimelinePlanner.boardableDepartures(departures, visibleAt: second.departureDate)],
+            now: second.departureDate
         )
         #expect(finalState == .noDepartures(bookmark: bookmark))
     }

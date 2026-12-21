@@ -202,6 +202,7 @@ final class AgencyAlertsViewModelTests: OBATestCase {
         let viewModel = AgencyAlertsViewModel(application: app)
         viewModel.reloadServerData()
         viewModel.agencyAlertsStore(app.alertsStore, displayError: URLError(.badServerResponse))
+        #expect(viewModel.loadFailed)
 
         #expect(!viewModel.isLoading)
     }

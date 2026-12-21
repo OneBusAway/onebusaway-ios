@@ -103,10 +103,17 @@ class ScheduleForRouteViewModel: ObservableObject {
         return currentDirection?.tripHeadsigns.first ?? ""
     }
 
-    /// Stop names for the current direction
+    /// Stop names for the current direction, aligned 1:1 with `stopIDs` and `departureTimes` columns.
+    ///
+    /// `StopTripGrouping.stops` omits any stop ID missing from `references`, so mapping
+    /// `direction.stops` directly would shift subsequent column headers onto the wrong stop's times.
     var stopNames: [String] {
         guard let direction = currentDirection else { return [] }
-        return direction.stops.map { $0.name }
+        let namesByID = Dictionary(
+            direction.stops.map { ($0.id, $0.name) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return direction.stopIDs.map { namesByID[$0] ?? $0 }
     }
 
     /// Stop IDs for the current direction
@@ -285,7 +292,10 @@ class ScheduleForRouteViewModel: ObservableObject {
             }
         } catch {
             guard generation == fetchGeneration else { return }
-            guard !Task.isCancelled, !error.isCancellation else { return }
+            // The task's flag, not the error: a `URLError.cancelled` this task
+            // didn't ask for is an ordinary failure. Returning on it would show
+            // "no schedule" with no Retry, or keep the last date's timetable.
+            guard !Task.isCancelled else { return }
             self.error = error
         }
     }

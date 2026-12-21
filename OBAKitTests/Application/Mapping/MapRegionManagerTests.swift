@@ -301,7 +301,9 @@ final class MapRegionManagerTests: OBATestCase {
 
     /// Builds an application whose `currentRegion` is Puget Sound (regionId 1),
     /// with the Seattle stops fixture mocked for any stops-for-location request.
-    private func makeSeattleApplication(dataLoader: MockDataLoader) -> Application {
+    /// `retryPolicy` as `DestinationStopPickerControllerTests` uses it: a test about
+    /// a failure, not about retrying it, passes `.disabled`.
+    private func makeSeattleApplication(dataLoader: MockDataLoader, retryPolicy: RetryPolicy = .standard) -> Application {
         stubRegions(dataLoader: dataLoader)
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
         Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
@@ -328,7 +330,8 @@ final class MapRegionManagerTests: OBATestCase {
             regionsAPIPath: regionsPath,
             dataLoader: dataLoader,
             fixedRegionName: Fixtures.pugetSoundRegion.name,
-            stopCacheDatabase: makeStopCacheDatabase()
+            stopCacheDatabase: makeStopCacheDatabase(),
+            retryPolicy: retryPolicy
         )
         return Application(config: config)
     }
@@ -416,7 +419,7 @@ final class MapRegionManagerTests: OBATestCase {
     /// normal search is still published, so the previous view's stops don't stay.
     @Test func `A failed widened search still publishes the empty result`() async throws {
         let dataLoader = MockDataLoader(testName: name)
-        let application = makeSeattleApplication(dataLoader: dataLoader)
+        let application = makeSeattleApplication(dataLoader: dataLoader, retryPolicy: .disabled)
         let mgr = MapRegionManager(application: application)
 
         await mgr.requestStops(in: MKCoordinateRegion(
@@ -949,6 +952,137 @@ final class MapRegionManagerTests: OBATestCase {
         #expect(analytics.reportedErrors.isEmpty)
     }
 
+    @Test @MainActor
+    func `Superseded requestStops discards stale empty response without overwriting newer stops`() async throws {
+        let outOfRangeData = Fixtures.loadData(file: "stops_for_location_outofrange.json")
+        let dataLoader = StopsGatedMockDataLoader(testName: name, firstRequestOverride: (data: outOfRangeData, statusCode: 200))
+        defer { dataLoader.gate.release() }
+
+        let application = makeSeattleApplication(dataLoader: dataLoader)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+        let mgr = MapRegionManager(application: application)
+
+        let farRegion = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 0, longitude: 0),
+            latitudinalMeters: 5000,
+            longitudinalMeters: 5000
+        )
+        let seattleRegion = MKCoordinateRegion(
+            center: TestData.mockSeattleLocation.coordinate,
+            latitudinalMeters: 5000,
+            longitudinalMeters: 5000
+        )
+
+        let staleTask = Task {
+            await mgr.requestStops(in: farRegion)
+        }
+        await dataLoader.gate.waitUntilEntered()
+
+        await mgr.requestStops(in: seattleRegion)
+        let expectedStopIDs = Set(mgr.stops.map(\.id))
+        #expect(!expectedStopIDs.isEmpty)
+
+        dataLoader.gate.release()
+        await staleTask.value
+
+        #expect(Set(mgr.stops.map(\.id)) == expectedStopIDs)
+        #expect(analytics.reportedErrors.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Superseded requestStops suppresses stale network error without reporting or replacing stops`() async throws {
+        let dataLoader = StopsGatedMockDataLoader(testName: name, firstRequestOverride: (data: Data(), statusCode: 500))
+        defer { dataLoader.gate.release() }
+
+        let application = makeSeattleApplication(dataLoader: dataLoader)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+        let mgr = MapRegionManager(application: application)
+
+        let farRegion = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 0, longitude: 0),
+            latitudinalMeters: 5000,
+            longitudinalMeters: 5000
+        )
+        let seattleRegion = MKCoordinateRegion(
+            center: TestData.mockSeattleLocation.coordinate,
+            latitudinalMeters: 5000,
+            longitudinalMeters: 5000
+        )
+
+        let staleTask = Task {
+            await mgr.requestStops(in: farRegion)
+        }
+        await dataLoader.gate.waitUntilEntered()
+
+        await mgr.requestStops(in: seattleRegion)
+        let expectedStopIDs = Set(mgr.stops.map(\.id))
+        #expect(!expectedStopIDs.isEmpty)
+
+        dataLoader.gate.release()
+        await staleTask.value
+
+        #expect(Set(mgr.stops.map(\.id)) == expectedStopIDs)
+        #expect(analytics.reportedErrors.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Timer stop fetch cancels when map zooms out past stop threshold`() async throws {
+        let dataLoader = StopsGatedMockDataLoader(testName: name)
+        defer { dataLoader.gate.release() }
+
+        let application = makeSeattleApplication(dataLoader: dataLoader)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+        let mgr = MapRegionManager(application: application)
+        mgr.mapView.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        mgr.mapView.visibleMapRect = MKMapRect(
+            origin: MKMapPoint(TestData.mockSeattleLocation.coordinate),
+            size: MKMapSize(width: 10_000, height: 10_000)
+        )
+
+        mgr.requestDataForMapRegion(Timer())
+        await dataLoader.gate.waitUntilEntered()
+
+        mgr.mapView.visibleMapRect = MKMapRect(
+            origin: MKMapPoint(TestData.mockSeattleLocation.coordinate),
+            size: MKMapSize(width: 500_000, height: 500_000)
+        )
+        mgr.mapView(mgr.mapView, regionDidChangeAnimated: false)
+
+        dataLoader.gate.release()
+        try await Task.sleep(for: .milliseconds(50))
+        for _ in 0..<10 { await Task.yield() }
+
+        #expect(mgr.stops.isEmpty)
+        #expect(analytics.reportedErrors.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Timer stop fetch cancels when search response overrides stop loading`() async throws {
+        let dataLoader = StopsGatedMockDataLoader(testName: name)
+        defer { dataLoader.gate.release() }
+
+        let application = makeSeattleApplication(dataLoader: dataLoader)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+        let mgr = MapRegionManager(application: application)
+        mgr.mapView.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        mgr.mapView.visibleMapRect = MKMapRect(
+            origin: MKMapPoint(TestData.mockSeattleLocation.coordinate),
+            size: MKMapSize(width: 10_000, height: 10_000)
+        )
+
+        mgr.requestDataForMapRegion(Timer())
+        await dataLoader.gate.waitUntilEntered()
+
+        displaySingleSearchResult(on: mgr)
+
+        dataLoader.gate.release()
+        try await Task.sleep(for: .milliseconds(50))
+        for _ in 0..<10 { await Task.yield() }
+
+        #expect(mgr.stops.isEmpty)
+        #expect(analytics.reportedErrors.isEmpty)
+    }
+
     /// A route search held at the network must not keep the manager alive, or the
     /// cancel in `deinit` could never run while a fetch is live.
     @Test @MainActor
@@ -1066,5 +1200,45 @@ private nonisolated final class RouteSearchGatedMockDataLoader: MockDataLoader, 
             lock.withLock { cancelledAtRelease = isCancelled }
         }
         return result
+    }
+}
+
+private nonisolated final class StopsGatedMockDataLoader: MockDataLoader, @unchecked Sendable {
+    let gate = RouteSearchGate()
+    private let lock = NSLock()
+    private var stopsRequestCount = 0
+    private let firstRequestOverride: (data: Data, statusCode: Int)?
+
+    init(testName: String, firstRequestOverride: (data: Data, statusCode: Int)? = nil) {
+        self.firstRequestOverride = firstRequestOverride
+        super.init(testName: testName)
+    }
+
+    override func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        if request.url?.path.contains("/api/where/stops-for-location") == true {
+            let shouldGate = lock.withLock {
+                stopsRequestCount += 1
+                return stopsRequestCount == 1
+            }
+            if shouldGate {
+                let defaultResult = try await super.data(for: request)
+                await gate.enterAndWait()
+                if let firstRequestOverride,
+                   let requestURL = request.url,
+                   let urlResponse = HTTPURLResponse(
+                       url: requestURL,
+                       statusCode: firstRequestOverride.statusCode,
+                       httpVersion: "HTTP/1.1",
+                       headerFields: [
+                           "Content-Type": "application/json",
+                           "Content-Length": "\(firstRequestOverride.data.count)"
+                       ]
+                   ) {
+                    return (firstRequestOverride.data, urlResponse)
+                }
+                return defaultResult
+            }
+        }
+        return try await super.data(for: request)
     }
 }

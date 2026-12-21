@@ -25,11 +25,23 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "Abrir Sitio Web";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "Rutas";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "Agencias";
 
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Alertas";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "Esta agencia no tiene rutas";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "Buscar rutas";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "No se pudieron cargar las rutas";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d minutos";
@@ -54,6 +66,9 @@
 
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "Esta pantalla estará disponible pronto.";
+
+/* Shown when the rider opens a route from Shortcuts that belongs to a transit region other than the currently selected one. */
+"application.route_in_other_region" = "Esta ruta está en una región distinta de la que está usando, por lo que no se puede abrir.";
 
 /* Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one. */
 "application.stop_in_other_region" = "Esta parada está en una región distinta de la que está usando, por lo que no se puede abrir.";
@@ -137,7 +152,7 @@
 "contact_us_helper.cant_send_email.body_fmt" = "Para contactarnos, necesita escribirnos un correo a %@. Por favor punteé 'Copiar Información de Depuración' para copiar información al portapapeles que nos será de ayuda para solucionar este problema. Por favor incluya esta información es su correo.";
 
 /* A button that lets the user copy an email address to the clipboard. */
-"contact_us_helper.cant_send_email.copy_email_button" = "Copiar dirección de correo electrónico.";
+"contact_us_helper.cant_send_email.copy_email_button" = "Copiar dirección de correo electrónico";
 
 /* A button that lets the user copy a default message, including debug info, to the clipboard. */
 "contact_us_helper.cant_send_email.copy_message_button" = "Copia Información de Depuración";
@@ -329,7 +344,7 @@
 "edit_bookmark_controller.group_section.header_title" = "Grupo de Marcadores";
 
 /* Title of the Bookmark Name header. */
-"edit_bookmark_controller.name_section.header_title" = "Nombre del Mardador";
+"edit_bookmark_controller.name_section.header_title" = "Nombre del Marcador";
 
 /* Button on the Add Bookmark screen that clears the chosen destination stop. */
 "edit_bookmark_controller.remove_destination_button" = "Quitar destino";
@@ -465,12 +480,6 @@
 
 /* Loading state text */
 "loading" = "Cargando...";
-
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "Por favor permitir a la aplicación acceder a su ubicación para hacer más fácil encontrar su parada.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "¡Bien venido!";
 
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "Seleccionar en Opciones";
@@ -626,13 +635,13 @@
 /* Displayed in the map status view at the top of the map when the user must zoom in to see stops on the map */
 "map_status_view.zoom_in_for_stops" = "Acérquese para ver paradas";
 /* Displayed in the map status view at the top of the map when a bikes or scooters layer is on but the map is zoomed out too far to show rental vehicles */
-"map_status_view.zoom_in_for_rentals" = "Acérquese para ver bicicletas y scooters";
+"map_status_view.zoom_in_for_rentals" = "Acérquese para ver bicicletas y patinetes";
 
 /* Title of the alert shown when location services are disabled for the app. */
 "map_status_alert.location_services_off.title" = "Servicios de ubicación desactivados";
 
 /* Header for a section that shows the user information about this app. */
-"more_controller.about_app" = "Informacion de esta aplicación";
+"more_controller.about_app" = "Información de esta aplicación";
 
 /* Alerts for region row in the More controller */
 "more_controller.alerts_for_region" = "Alertas";
@@ -720,7 +729,7 @@
 "nearby_controller.empty_set.button" = "Buscar en un área más amplia";
 
 /* Title for the empty set indicator on the Nearby controller */
-"nearby_controller.empty_set.title" = "Sin Paradas Cercanas ";
+"nearby_controller.empty_set.title" = "Sin Paradas Cercanas";
 
 /* How far a nearby stop is from the rider, read by VoiceOver after the stop's name. e.g. '500 feet away' */
 "nearby_stops.accessibility_distance_fmt" = "a %@";
@@ -729,7 +738,7 @@
 "nearby_stops_controller.empty_set.body" = "No hay otras paradas en los alrededores.";
 
 /* Title for the empty set indicator on the Nearby Stops controller. */
-"nearby_stops_controller.empty_set.title" = "Sin Paradas Cercanas ";
+"nearby_stops_controller.empty_set.title" = "Sin Paradas Cercanas";
 
 /* Error shown on the Nearby Stops screen when no API service is configured (e.g. no region selected). */
 "nearby_stops_controller.no_api_service_error" = "No hay un servicio de datos de transporte disponible. Por favor elija una región en Configuración.";
@@ -806,12 +815,6 @@
 /* Vehicle occupancy is full */
 "occupancy_status.full" = "Lleno";
 
-/* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
-"occupancy_status.historical_fmt" = "Histórico: %@";
-/* VoiceOver label for historical vehicle occupancy status */
-"occupancy_status.accessibility_historical_fmt" = "Ocupación: %@, histórica";
-/* VoiceOver label for real-time vehicle occupancy status */
-"occupancy_status.accessibility_realtime_fmt" = "Ocupación: %@, en tiempo real";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "Muchos asientos disponibles";
@@ -972,11 +975,23 @@
 /* Title of the first onboarding screen; the argument is the app name */
 "onboarding.welcome.title_fmt" = "Bienvenido a %@";
 
+/* Shown when the rider asks Siri or Shortcuts to plan a trip to a stop or place in a transit region other than the currently selected one. */
+"plan_trip.destination_in_other_region" = "Este destino está en una región distinta de la que está usando, por lo que no se puede planificar un viaje hasta él.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but trip planning was turned off for the selected transit region. */
+"plan_trip.turned_off_in_region" = "La planificación de viajes está desactivada para esta región.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but the selected transit region has no trip planner. */
+"plan_trip.unavailable_in_region" = "La planificación de viajes no está disponible en esta región.";
+
 /* Body of the destination alert notification. %@ is the name of the rider's destination stop. */
 "proximity_alert.notification.body_fmt" = "Te estás acercando a %@.";
 
 /* Title of the notification shown when the rider nears the stop they set a destination alert on. */
 "proximity_alert.notification.title" = "Te acercas a tu parada";
+
+/* Shown when the rider taps a recent alarm that belongs to a transit region other than the currently selected one. */
+"recent_stops.alarm_in_other_region" = "Esta alarma está en una región distinta de la que está usando, por lo que no se puede abrir.";
 
 /* A button below the list of recent stops that deletes all of them, after asking. */
 "recent_stops.clear_all" = "Borrar Paradas Recientes";
@@ -1009,7 +1024,7 @@
 "recent_stops_controller.title" = "Reciente";
 
 /* Formatted alert body shown when there is a mismatch between the user location and selected region. e.g. 'Your region is set to Puget Sound, but you appear to be in San Diego.' */
-"region_mismatch_bulletin.body_fmt" = "Tu región está establecida en%1$@, pero parece que estás en%2$@.";
+"region_mismatch_bulletin.body_fmt" = "Tu región está establecida en %1$@, pero parece que estás en %2$@.";
 
 /* A button on the region mismatch alert that changes the user's current region. e.g. 'Change to San Diego' */
 "region_mismatch_bulletin.change_region_button_fmt" = "Cambiar ha %@";
@@ -1061,6 +1076,9 @@
 
 /* A table header in the 'Report Problem' view controller. */
 "report_problem_controller.trip_problem.header" = "Problema con un viaje";
+
+/* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
+"route_entity.fallback_title_fmt" = "Ruta %@";
 
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "Sin paradas";
@@ -1126,19 +1144,13 @@
 "search_interactor.quick_search.stop_prefix" = "Parada:";
 
 /* Quick search prefix for Vehicle. */
-"search_interactor.quick_search.vehicle_prefix" = "Vehiculo:";
-
-/* Title shown when a search query returns no results. %@ is the search query. */
-"search_results_controller.empty_set.title_fmt" = "No se encontraron resultados para '%@'";
+"search_interactor.quick_search.vehicle_prefix" = "Vehículo:";
 
 /* Error shown when vehicle search is attempted with no API service configured (e.g. no region selected). */
 "search_results_controller.no_api_service_error" = "No hay un servicio de datos de transporte disponible. Por favor elija una región en Configuración.";
 
 /* Error message shown when a vehicle has no trips available. */
 "search_results_controller.no_trips_available" = "Este vehículo no tiene viajes disponibles en este momento.";
-
-/* Title shown when a search found results but none of them can be displayed in the list. */
-"search_results_controller.results_unavailable.title" = "No se pueden mostrar los resultados";
 
 /* A format string for address searches. In English, this is just the address itself without any adornment. */
 "search_results_controller.subtitle.address_fmt" = "%@";
@@ -1147,10 +1159,10 @@
 "search_results_controller.subtitle.route_fmt" = "Ruta %@";
 
 /* A format string for stop number searches. e.g. in english: Stop number \"{SEARCH TEXT}\" */
-"search_results_controller.subtitle.stop_number_fmt" = "Numero de parada %@";
+"search_results_controller.subtitle.stop_number_fmt" = "Número de parada %@";
 
 /* A format string for vehicle ID searches. e.g. in english: Vehicle ID \"{SEARCH TEXT}\" */
-"search_results_controller.subtitle.vehicle_id_fmt" = "ID del vehiculo %@";
+"search_results_controller.subtitle.vehicle_id_fmt" = "ID del vehículo %@";
 
 /* The title of the Search Results controller. */
 "search_results_controller.title" = "Resultados de Busqueda";
@@ -1173,23 +1185,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "Rutas";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "Agencias Afectadas";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "Rutas Afectadas";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "Paradas Afectadas";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "Viajes Afectados";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "En Effecto";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "Aprender más: %@";
 
 /* Ajustes > Accesibilidad > Reduce el espacio en las nuevas pantallas de parada y viaje */
 "settings_controller.accessibility_section.compact_stop_trip" = "Páginas de parada y viaje compactas";
@@ -1279,7 +1279,7 @@
 "settings_controller.layout_section.title" = "Diseño";
 
 /* Settings > Map section > Show my current heading */
-"settings_controller.map_section.shows_heading" = "Mostrar mi direccion actual";
+"settings_controller.map_section.shows_heading" = "Mostrar mi dirección actual";
 
 /* Settings > Map section > Shows scale */
 "settings_controller.map_section.shows_scale" = "Mostrar Escala";
@@ -1301,6 +1301,12 @@
 
 /* Settings > Surveys section title */
 "settings_controller.survey_section.title" = "Encuestas";
+
+/* Minimum delay for a red trip line */
+"settings_controller.trip_delay.red" = "Rojo en el mapa a partir de %d min de retraso";
+
+/* Minimum delay for a yellow trip line */
+"settings_controller.trip_delay.yellow" = "Amarillo en el mapa a partir de %d min de retraso";
 
 /* Apple Maps walking directions provider option */
 "settings_controller.walking_directions.apple" = "Apple Maps";
@@ -1599,7 +1605,7 @@
 "stop_problem_controller.location_section.section_title" = "¿Compartes tu ubicación?";
 
 /* Title of the Share Location switch on stop problem controller */
-"stop_problem_controller.location_section.switch_title" = "Comparte ubicacion";
+"stop_problem_controller.location_section.switch_title" = "Compartir ubicación";
 
 /* Title label for the 'choose a problem type' row. */
 "stop_problem_controller.problem_section.row_label" = "Escoje uno:";
@@ -1794,16 +1800,16 @@
 "vehicle_problem_controller.location_section.section_title" = "¿Compartir tu ubicación?";
 
 /* Title of the Share Location switch */
-"vehicle_problem_controller.location_section.switch_title" = "Compartir ubicacion";
+"vehicle_problem_controller.location_section.switch_title" = "Compartir ubicación";
 
 /* Title of the 'on the vehicle' section in the Vehicle Problem Controller. */
-"vehicle_problem_controller.on_vehicle_section.section_title" = "¿Esta en este vehiculo?";
+"vehicle_problem_controller.on_vehicle_section.section_title" = "¿Está en este vehículo?";
 
 /* Title of the 'on the vehicle' switch in the Vehicle Problem Controller. */
-"vehicle_problem_controller.on_vehicle_section.switch_title" = "En el vehiculo";
+"vehicle_problem_controller.on_vehicle_section.switch_title" = "En el vehículo";
 
 /* Title of the vehicle ID text field in the Vehicle Problem Controller. */
-"vehicle_problem_controller.on_vehicle_section.vehicle_id_title" = "ID de vehiculo";
+"vehicle_problem_controller.on_vehicle_section.vehicle_id_title" = "ID de vehículo";
 
 /* Title label for the 'choose a problem type' row. */
 "vehicle_problem_controller.problem_section.row_label" = "Escoger uno";
@@ -1827,7 +1833,7 @@
 "voiceover.bookmarkarrivaldata.label.stopbookmark_fmt" = "Marcador de Parada, %@";
 
 /* Voiceover text describing an arrival, then a departure in the near-future, regardless of realtime data availability. */
-"voiceover.bookmarkarrivaldata.value.followingarrivalthendeparture_fmt" = "Siguiente llegada en %1$d minutos y llegada en %2$d minutos.";
+"voiceover.bookmarkarrivaldata.value.followingarrivalthendeparture_fmt" = "Siguiente llegada en %1$d minutos y salida en %2$d minutos.";
 
 /* Voiceover text describing a departure, then an arrival in the near-future, regardless of realtime data availability. */
 "voiceover.bookmarkarrivaldata.value.followingdeparturethenarrival_fmt" = "Siguiente salida en %1$d minutos y llegada en %2$d minutos.";
@@ -1836,13 +1842,13 @@
 "voiceover.bookmarkarrivaldata.value.followingonearrival_fmt" = "Próxima llegada en %d minutos.";
 
 /* Voiceover text describing the one additional departure in the near-future, regardless of realtime data availability. */
-"voiceover.bookmarkarrivaldata.value.followingonedeparture_fmt" = "Próxima salida en %d minutos. ";
+"voiceover.bookmarkarrivaldata.value.followingonedeparture_fmt" = "Próxima salida en %d minutos.";
 
 /* Voiceover text describing the two additional arrivals in the near-future, regardless of realtime data availability. */
 "voiceover.bookmarkarrivaldata.value.followingtwoarrivals_fmt" = "Próximas dos llegadas en %1$d minutos y %2$d minutos.";
 
 /* Voiceover text describing the two additional departures in the near-future, regardless of realtime data availability. */
-"voiceover.bookmarkarrivaldata.value.followingtwodepartures_fmt" = "Proximas dos salidas en %1$d minutos y %2$d minutos.";
+"voiceover.bookmarkarrivaldata.value.followingtwodepartures_fmt" = "Próximas dos salidas en %1$d minutos y %2$d minutos.";
 
 /* Voiceover text describing no departures in the near-future. */
 "voiceover.bookmarkarrivaldata.value.noupcomingdepartures_fmt" = "No hay más salidas";
@@ -1967,7 +1973,7 @@
 /* Label for the number of bikes available at a station */
 "rental_detail.bikes_available" = "Bicicletas";
 /* Label for the number of scooters available at a station that only holds scooters */
-"rental_detail.scooters_available" = "Scooters";
+"rental_detail.scooters_available" = "Patinetes";
 /* Label for the number of rental vehicles available at a station whose vehicle types are mixed or unknown */
 "rental_detail.vehicles_available" = "Disponibles";
 /* Label for the number of open docks at a station */
@@ -2055,7 +2061,7 @@
 /* Trip card line: how far the vehicle is from the rider's stop. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
 "trip_page.card.distance_stops_fmt" = "a %1$@ · %2$d paradas";
 /* Row on the trip page naming the trip the same vehicle runs next, which a rider who stays on board rides into. %@ is that trip's route and headsign, e.g. 'Continues as 10 - Downtown Seattle'. */
-"trip_page.continues_as_fmt" = "Continua como %@";
+"trip_page.continues_as_fmt" = "Continúa como %@";
 /* Confirmation shown after a ghost bus report (a scheduled bus that never came) is submitted. */
 "trip_page.ghost_bus_report_sent" = "¡Gracias! Se envió su informe.";
 /* Error shown when a ghost bus report can't be submitted because the region's Obaco service is unreachable. */

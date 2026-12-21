@@ -28,6 +28,9 @@ final class AgencyAlertsViewModel: NSObject, ObservableObject, AgencyAlertsDeleg
     /// `agencyAlertsUpdated()` callback.
     @Published private(set) var isLoading: Bool = false
 
+    /// The last refresh failed, so an empty `alerts` doesn't mean there are none.
+    @Published private(set) var loadFailed: Bool = false
+
     /// IDs of collapsed sections; round-tripped by the VC's collapsible-sections delegate.
     /// Not `@Published` — no observer in the VC, the VC reads/writes through directly.
     var collapsedSections: Set<String> = []
@@ -76,11 +79,37 @@ final class AgencyAlertsViewModel: NSObject, ObservableObject, AgencyAlertsDeleg
 
     func agencyAlertsUpdated() {
         alerts = dedupedAlerts()
+        loadFailed = false
         isLoading = false
     }
 
     func agencyAlertsStore(_ store: AgencyAlertsStore, displayError error: Error) {
+        loadFailed = true
         isLoading = false
+    }
+
+    // MARK: - Sections
+
+    /// Alerts grouped by agency name for list presentation.
+    struct AlertSection: Identifiable {
+        let id: String
+        let title: String
+        let alerts: [AgencyAlert]
+    }
+
+    /// Groups `alerts` by agency name, sorted by section ID and localized alert title.
+    static func groupedAlertSections(from alerts: [AgencyAlert], locale: Locale = .current) -> [AlertSection] {
+        let groupedAlerts = Dictionary(grouping: alerts, by: { $0.agency?.agency.name ?? "" })
+        return groupedAlerts.map { group in
+            let sortedAlerts = group.value.sorted {
+                ($0.title(forLocale: locale) ?? "") < ($1.title(forLocale: locale) ?? "")
+            }
+            return AlertSection(id: "agency_alerts_\(group.key)", title: group.key, alerts: sortedAlerts)
+        }.sorted(by: \.id)
+    }
+
+    func isAlertUnread(_ alert: AgencyAlert) -> Bool {
+        alertsStore.isAlertUnread(alert)
     }
 
     // MARK: - Helpers

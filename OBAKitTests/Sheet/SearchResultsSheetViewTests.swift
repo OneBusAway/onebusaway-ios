@@ -292,6 +292,64 @@ final class SearchResultsSheetViewTests: OBATestCase {
         #expect(row.title == SearchError.noTripsAvailable.localizedDescription)
     }
 
+    // MARK: - Shared list
+
+    /// `SearchResultsList` is drawn by this sheet and by the classic layout's
+    /// `SearchResultsController`; each passes its own handlers.
+    @MainActor
+    private func makeList(
+        results: [Any],
+        selectionError: Error? = nil,
+        failedResult: Any? = nil,
+        onSelect: @escaping (Any) -> Void,
+        onSelectVehicle: @escaping (String) -> Void
+    ) -> SearchResultsList {
+        let response = SearchResponse(request: SearchRequest(query: "1", type: .route), results: results, boundingRegion: nil, error: nil)
+        return SearchResultsList(
+            viewModel: SearchViewModel(searchResponse: response, apiService: nil),
+            application: makeApplication(dataLoader: MockDataLoader(testName: name)),
+            selectionError: selectionError,
+            failedResult: failedResult,
+            onSelect: onSelect,
+            onSelectVehicle: onSelectVehicle
+        )
+    }
+
+    @Test @MainActor
+    func `The shared list sends a vehicle tap to its vehicle handler and any other tap to its select handler`() throws {
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        var selected: Stop?
+        var selectedVehicleID: String?
+
+        let list = makeList(
+            results: [stop, try makeVehicle(id: "1_1156")],
+            onSelect: { selected = $0 as? Stop },
+            onSelectVehicle: { selectedVehicleID = $0 }
+        )
+        list.rows[0].action?()
+        list.rows[1].action?()
+
+        #expect(selected === stop)
+        #expect(selectedVehicleID == "1_1156")
+    }
+
+    @Test @MainActor
+    func `The shared list's error row retries the failed result through its select handler`() throws {
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        var retried: Stop?
+
+        let list = makeList(
+            results: [stop],
+            selectionError: UnstructuredError("boom"),
+            failedResult: stop,
+            onSelect: { retried = $0 as? Stop },
+            onSelectVehicle: { _ in }
+        )
+        try #require(list.errorRow).action?()
+
+        #expect(retried === stop)
+    }
+
     // MARK: - Selecting a row
 
     /// Resolve, then unwind, then present — and `popToRoot()` rather than a `pop()`

@@ -23,6 +23,9 @@ public enum OBABackgroundTaskIdentifiers: Sendable {
     public enum Suffix: String, CaseIterable, Sendable {
         /// Deferred background stop-cache synchronization.
         case stopSync = "background.stopSync"
+
+        /// Periodic background SQLite cache pruning and incremental vacuum.
+        case maintenance = "background.maintenance"
     }
 
     /// Formats a background task identifier for a predefined ``Suffix`` scoped to
@@ -76,12 +79,12 @@ public enum OBABackgroundTaskIdentifiers: Sendable {
         return "\(trimmedBundle).\(trimmedSuffix)"
     }
 
-    /// All background task identifiers formatted for `bundleIdentifier`, in ``Suffix/allCases`` order.
+    /// All background task identifiers formatted for `bundleIdentifier`, in `Suffix.allCases` order.
     public static func allIdentifiers(bundleIdentifier: String?) -> [String] {
         Suffix.allCases.compactMap { identifier(for: $0, bundleIdentifier: bundleIdentifier) }
     }
 
-    /// All background task identifiers formatted for `bundle`, in ``Suffix/allCases`` order.
+    /// All background task identifiers formatted for `bundle`, in `Suffix.allCases` order.
     public static func allIdentifiers(bundle: Bundle = .main) -> [String] {
         Suffix.allCases.compactMap { identifier(for: $0, bundle: bundle) }
     }

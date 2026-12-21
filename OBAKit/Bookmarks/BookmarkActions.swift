@@ -81,16 +81,6 @@ final class BookmarkActions {
 
     // MARK: - Live Activities
 
-    /// The route name/headsign pair stored in a Live Activity's `StaticData`.
-    /// Creation and reconciliation must apply the same fallbacks — comparing
-    /// raw optionals against these stored values would never match a bookmark
-    /// whose route name or headsign is missing.
-    static func liveActivityKeys(for bookmark: Bookmark) -> (routeShortName: String, routeHeadsign: String) {
-        // Use structured properties directly from the Bookmark model instead of parsing
-        // the display name, which would break on hyphenated route names like "A-Line".
-        (bookmark.routeShortName ?? bookmark.name, bookmark.tripHeadsign ?? "")
-    }
-
     /// The `StaticData` stored when Track is tapped on a bookmark row.
     ///
     /// Bookmark identity is stop + route + headsign only. `tripID` is left empty
@@ -102,7 +92,7 @@ final class BookmarkActions {
         regionID: Int,
         arrivalDepartures: [ArrivalDeparture]
     ) -> TripAttributes.StaticData {
-        let (routeShortName, routeHeadsign) = liveActivityKeys(for: bookmark)
+        let (routeShortName, routeHeadsign) = TripAttributes.StaticData.bookmarkKeys(for: bookmark)
         return TripAttributes.StaticData(
             routeShortName: routeShortName,
             routeHeadsign: routeHeadsign,
@@ -253,7 +243,7 @@ final class BookmarkActions {
     /// appearing to do nothing.
     private func showLiveActivityStartedToast() {
         let message = OBALoc("live_activity.started.title", value: "Tracking on Lock Screen", comment: "Toast shown when a Live Activity starts on the Lock Screen")
-        ProgressHUD.showSuccessAndDismiss(message: message)
+        LoadingOverlayPresenter.showSuccessAndDismiss(message: message)
     }
 
     /// Hands `activity` to the app-scoped tracker, which owns the push-token and lifecycle

@@ -111,6 +111,21 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         #expect(!controller.hasSemiModalPanelPresented)
     }
 
+    /// The UIKit list was `Scrollable`, so a flick at the half detent expanded the
+    /// panel. The SwiftUI list is followed the same way.
+    @Test func `The route panel follows its list's scrolling`() async throws {
+        let (controller, window) = makeHostedMapController()
+        defer { window.isHidden = true }
+
+        let panel = try await showRouteSearch(on: controller)
+        let routeController = try #require(panel.contentViewController as? RouteStopsViewController)
+
+        await poll(until: { panel.trackingScrollView != nil }, "The panel never tracked the route list")
+        let list = routeController.hostingController.view.nearestDescendantScrollView()
+        #expect(list is UICollectionView)
+        #expect(panel.trackingScrollView === list)
+    }
+
     @Test func `Closing the route panel clears the search after the active result changes`() async throws {
         let (controller, window) = makeHostedMapController()
         defer { window.isHidden = true }
@@ -248,5 +263,56 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         #expect(controller.semiModalPanel == nil)
         #expect(itemPanel.state == .hidden)
         #expect(plannerPanel.state != .hidden)
+    }
+
+    // MARK: - VoiceOver over covered panels (#2329)
+
+    /// A covered panel stays in the hierarchy, where VoiceOver and Speak Screen read
+    /// it in place of the panel on screen. #2548 fixed this for the stop sheet only.
+    @Test func `Semi-modal panels hide the search panel from VoiceOver until dismissed`() throws {
+        let (controller, window) = makeHostedMapController()
+        defer { window.isHidden = true }
+        #expect(!controller.floatingPanel.view.accessibilityElementsHidden)
+
+        controller.displayMapItemController(makeMapItem())
+        #expect(controller.floatingPanel.view.accessibilityElementsHidden, "place details")
+
+        controller.dismissExistingMapItemController(animated: false)
+        #expect(!controller.floatingPanel.view.accessibilityElementsHidden)
+
+        controller.showSemiModalPanel(childController: UIViewController())
+        #expect(controller.floatingPanel.view.accessibilityElementsHidden, "route stops")
+
+        controller.dismissExistingSemiModalPanel(animated: false)
+        #expect(!controller.floatingPanel.view.accessibilityElementsHidden)
+    }
+
+    /// Route stops opens over search results without collapsing them, so the top of
+    /// the list stays drawn above it and must stay reachable.
+    @Test func `A semi-modal panel over an expanded search panel leaves it to VoiceOver until it collapses`() throws {
+        let (controller, window) = makeHostedMapController()
+        defer { window.isHidden = true }
+
+        controller.floatingPanel.move(to: .full, animated: false)
+        controller.showSemiModalPanel(childController: UIViewController())
+        #expect(!controller.floatingPanel.view.accessibilityElementsHidden)
+
+        controller.floatingPanel.move(to: .tip, animated: false)
+        #expect(controller.floatingPanel.view.accessibilityElementsHidden)
+    }
+
+    @Test func `The trip planner hides the search panel from VoiceOver until dismissed`() async throws {
+        let region = try await ensureCurrentRegionLoaded()
+        try #require(region.supportsOTP)
+        try #require(application.userDataStore.isTripPlanningEnabled(for: region))
+
+        let (controller, window) = makeHostedMapController()
+        defer { window.isHidden = true }
+
+        controller.showTripPlanner(destination: makeMapItem())
+        #expect(controller.floatingPanel.view.accessibilityElementsHidden)
+
+        controller.dismissTripPlannerController()
+        #expect(!controller.floatingPanel.view.accessibilityElementsHidden)
     }
 }

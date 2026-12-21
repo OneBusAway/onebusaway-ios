@@ -32,7 +32,7 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
 
     /// Not `private`: `AppSheetViewFactoryTests` asserts the factory forwards
     /// its own `Application` here rather than building a second one, the same
-    /// handoff it checks on `MoreSheetHost`.
+    /// handoff it checks on `MoreSheetView`.
     let application: Application
     let presentingController: () -> UIViewController?
 
@@ -606,23 +606,8 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
     ///   triggered this, so a later already-denied attempt re-fires the binding;
     ///   waiting for dismissal would leave the flag latched and swallow the
     ///   second attempt.
-    func showAlarmPermissionDeniedAlert(onPresented: @escaping () -> Void) {
-        let alert = UIAlertController(
-            title: OBALoc("stop_page.alarm_permission_denied.title", value: "Notifications Are Off", comment: "Title of the alert shown when the user tries to set a departure alarm but notifications are denied in Settings."),
-            message: String(
-                format: OBALoc("stop_page.alarm_permission_denied.message", value: "To get departure alarms, allow notifications for %@ in Settings.", comment: "Body of the alert shown when the user tries to set a departure alarm but notifications are denied in Settings. %@ is the app name."),
-                Bundle.main.appName
-            ),
-            preferredStyle: .alert
-        )
-        alert.addAction(UIAlertAction(title: Strings.cancel, style: .cancel))
-        alert.addAction(UIAlertAction(
-            title: OBALoc("stop_page.alarm_permission_denied.open_settings", value: "Open Settings", comment: "Button that opens the system Settings app so the user can enable notifications."),
-            style: .default
-        ) { [weak self] _ in
-            guard let self, let url = URL(string: UIApplication.openSettingsURLString) else { return }
-            self.application.open(url, options: [:], completionHandler: nil)
-        })
+    func showAlarmPermissionDeniedAlert(onPresented: () -> Void = {}) {
+        let alert = UIAlertController.alarmPermissionDenied(application: application)
         presentationHost(for: "alarm permission alert")?.present(alert, animated: true)
         onPresented()
     }
@@ -817,12 +802,12 @@ extension StopPageActionPresenter: AlarmBuilderDelegate {
         }
 
         let message = OBALoc("stop_controller.alarm_created_message", value: "Alarm created", comment: "A message that appears when a user's alarm is created.")
-        ProgressHUD.showSuccessAndDismiss(message: message)
+        LoadingOverlayPresenter.showSuccessAndDismiss(message: message)
         alarmFlow = nil
     }
 
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, error: Error) {
-        ProgressHUD.dismiss()
+        LoadingOverlayPresenter.dismiss()
 
         // Report only once the bulletin is gone.
         //
@@ -835,7 +820,11 @@ extension StopPageActionPresenter: AlarmBuilderDelegate {
         // it, and the bulletin's view is left on screen and unresponsive.
         Task { @MainActor in
             await alarmBuilder.waitForBulletinDismissal()
-            showError(error)
+            if error as? PushErrors == .authorizationDenied {
+                showAlarmPermissionDeniedAlert()
+            } else {
+                showError(error)
+            }
         }
         alarmFlow = nil
     }
@@ -855,7 +844,7 @@ extension StopPageActionPresenter: BookmarkEditorDelegate {
             let msg = isNewBookmark
                 ? OBALoc("stops_controller.created_new_bookmark", value: "Added Bookmark", comment: "Message displayed when a new bookmark is created.")
                 : OBALoc("stops_controller.updated_bookmark", value: "Updated Bookmark", comment: "Message displayed an existing bookmark is updated.")
-            ProgressHUD.showSuccessAndDismiss(message: msg, dismissAfter: 1.0)
+            LoadingOverlayPresenter.showSuccessAndDismiss(message: msg, dismissAfter: 1.0)
             self?.notifyModalDismissed()
         }
     }

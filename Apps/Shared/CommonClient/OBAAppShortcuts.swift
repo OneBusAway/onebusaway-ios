@@ -18,7 +18,7 @@ import OBAKit
 /// `AppConfig.appShortcutsProvider` so it can refresh the bookmark parameter.
 ///
 /// Phrases are localized by `AppShortcuts.strings`, keyed by the English phrase
-/// with `${applicationName}`, `${bookmark}` and `${stop}` tokens, in this directory's
+/// with `${applicationName}`, `${bookmark}`, `${stop}` and `${destination}` tokens, in this directory's
 /// `.lproj`s: the strings must sit in the bundle that contains this provider
 /// (and its `Metadata.appintents`). Changing an English phrase changes its key,
 /// so update every locale's `AppShortcuts.strings` in the same commit.
@@ -53,6 +53,16 @@ nonisolated struct OBAAppShortcuts: AppShortcutsProvider {
             ],
             shortTitle: LocalizedStringResource("next_departures_at_stop_intent.short_title", defaultValue: "Departures at a stop", table: "AppIntents", bundle: #bundle),
             systemImageName: "signpost.right"
+        )
+        AppShortcut(
+            intent: PlanTripIntent(),
+            phrases: [
+                "Plan a trip to \(\.$destination) with \(.applicationName)",
+                "Get directions to \(\.$destination) with \(.applicationName)",
+                "Plan a trip with \(.applicationName)"
+            ],
+            shortTitle: LocalizedStringResource("plan_trip_intent.short_title", defaultValue: "Plan a trip", table: "AppIntents", bundle: #bundle),
+            systemImageName: "point.topleft.down.to.point.bottomright.curvepath"
         )
     }
 }

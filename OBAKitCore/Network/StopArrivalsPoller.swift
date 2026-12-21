@@ -9,6 +9,46 @@
 
 import Foundation
 
+/// Tracks consecutive fetch failures and recent success/failure oscillations so
+/// pollers throttle flapping connections and back off exponentially on errors.
+struct PollingStabilityTracker: Equatable, Sendable {
+    private(set) var consecutiveErrors: Int = 0
+    private var recentOutcomes: [Bool] = []
+
+    var isFlapping: Bool {
+        guard recentOutcomes.count >= 3 else { return false }
+        if recentOutcomes.suffix(3).allSatisfy({ $0 }) {
+            return false
+        }
+        var transitions = 0
+        for idx in 1..<recentOutcomes.count where recentOutcomes[idx] != recentOutcomes[idx - 1] {
+            transitions += 1
+        }
+        return transitions >= 2
+    }
+
+    mutating func recordSuccess() {
+        consecutiveErrors = 0
+        appendOutcome(true)
+    }
+
+    mutating func recordFailure() {
+        consecutiveErrors += 1
+        appendOutcome(false)
+    }
+
+    mutating func resetConsecutiveErrors() {
+        consecutiveErrors = 0
+    }
+
+    private mutating func appendOutcome(_ succeeded: Bool) {
+        recentOutcomes.append(succeeded)
+        if recentOutcomes.count > 6 {
+            recentOutcomes.removeFirst(recentOutcomes.count - 6)
+        }
+    }
+}
+
 /// Scene lifecycle phases for adapting poller cadence.
 public enum PollerScenePhase: Sendable {
     case active
@@ -70,7 +110,9 @@ public struct StopArrivalsPoller: Sendable {
         scenePhaseStream: AsyncStream<PollerScenePhase>? = nil,
         refreshSignal: AsyncStream<Void>? = nil,
         notificationCenter: NotificationCenter = .default,
-        initialScenePhase: PollerScenePhase = .active
+        initialScenePhase: PollerScenePhase = .active,
+        cadenceResolver: (@Sendable (_ isLowPower: Bool, _ consecutiveErrors: Int, _ isFlapping: Bool) -> Duration)? = nil,
+        recomputesSleepOnPowerChange: Bool = false
     ) -> AsyncStream<Result<[ArrivalDeparture], Error>> {
         let coordinator = PollerCoordinator(
             initialForeground: initialScenePhase.isForeground,
@@ -87,7 +129,9 @@ public struct StopArrivalsPoller: Sendable {
             scenePhaseStream: scenePhaseStream,
             refreshSignal: refreshSignal,
             notificationCenter: notificationCenter,
-            coordinator: coordinator
+            coordinator: coordinator,
+            cadenceResolver: cadenceResolver,
+            recomputesSleepOnPowerChange: recomputesSleepOnPowerChange
         )
     }
 
@@ -101,7 +145,9 @@ public struct StopArrivalsPoller: Sendable {
         scenePhaseStream: AsyncStream<PollerScenePhase>? = nil,
         refreshSignal: AsyncStream<Void>? = nil,
         notificationCenter: NotificationCenter = .default,
-        coordinator: PollerCoordinator
+        coordinator: PollerCoordinator,
+        cadenceResolver: (@Sendable (_ isLowPower: Bool, _ consecutiveErrors: Int, _ isFlapping: Bool) -> Duration)? = nil,
+        recomputesSleepOnPowerChange: Bool = false
     ) -> AsyncStream<Result<[ArrivalDeparture], Error>> {
         let loader = BookmarkArrivalsLoader(minutesAfter: minutesAfter)
         let request = BookmarkArrivalsRequest(stopID: stopID)
@@ -139,12 +185,14 @@ public struct StopArrivalsPoller: Sendable {
                     }
                     group.addTask {
                         for await _ in powerChanges {
-                            await coordinator.setLowPower(powerStateProvider())
+                            await coordinator.setLowPower(powerStateProvider(), wakeSleepers: recomputesSleepOnPowerChange)
                         }
                     }
                 }
             }
             defer { subtasks.cancel() }
+
+            var stability = PollingStabilityTracker()
 
             while !Task.isCancelled {
                 do {
@@ -156,15 +204,55 @@ public struct StopArrivalsPoller: Sendable {
 
                 for await (_, result) in loader.arrivals(for: [request], using: apiService) {
                     guard !Task.isCancelled else { break }
-                    continuation.yield(result.map { request.matching($0) })
+                    let mapped = result.map { request.matching($0) }
+                    switch mapped {
+                    case .success:
+                        stability.recordSuccess()
+                    case .failure:
+                        stability.recordFailure()
+                    }
+                    continuation.yield(mapped)
                 }
 
                 guard !Task.isCancelled else { break }
 
+                let stopwatch = clock.pollerStopwatch()
+
                 do {
-                    let isLowPower = await coordinator.currentLowPower()
-                    let effectiveInterval = isLowPower ? (interval * lowPowerMultiplier) : interval
-                    try await coordinator.sleep(for: effectiveInterval, clock: clock)
+                    while !Task.isCancelled {
+                        let isLowPower = recomputesSleepOnPowerChange ? powerStateProvider() : await coordinator.currentLowPower()
+                        let targetInterval: Duration
+                        if let cadenceResolver {
+                            targetInterval = cadenceResolver(isLowPower, stability.consecutiveErrors, stability.isFlapping)
+                        } else {
+                            targetInterval = isLowPower ? (interval * lowPowerMultiplier) : interval
+                        }
+
+                        let wakeReason: PollerCoordinator.SleepWakeReason
+                        if recomputesSleepOnPowerChange {
+                            let elapsed = stopwatch.elapsed()
+                            let remaining = targetInterval - elapsed
+                            if remaining <= .zero {
+                                if await coordinator.consumeManualRefresh() {
+                                    stability.resetConsecutiveErrors()
+                                }
+                                break
+                            }
+                            wakeReason = try await coordinator.sleepRecomputable(for: remaining, clock: clock)
+                        } else {
+                            wakeReason = try await coordinator.sleep(for: targetInterval, clock: clock)
+                        }
+
+                        switch wakeReason {
+                        case .elapsed:
+                            break
+                        case .powerChanged:
+                            continue
+                        case .manualRefresh:
+                            stability.resetConsecutiveErrors()
+                        }
+                        break
+                    }
                 } catch {
                     break
                 }
@@ -184,6 +272,7 @@ actor PollerCoordinator {
     private var isForeground: Bool
     private var isLowPower: Bool
     private var refreshTriggered: Bool = false
+    private var powerStateChanged: Bool = false
     private var wakeGeneration: UInt64 = 0
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
@@ -227,10 +316,19 @@ actor PollerCoordinator {
         wakeAll()
     }
 
-    func setLowPower(_ lowPower: Bool) {
-        // Update power state without waking running sleep to avoid triggering an immediate
-        // network fetch when entering Low Power Mode; the new cadence multiplier applies on the next interval.
+    func setLowPower(_ lowPower: Bool, wakeSleepers: Bool = false) {
+        let changed = isLowPower != lowPower
         isLowPower = lowPower
+        if wakeSleepers && changed {
+            powerStateChanged = true
+            wakeAll()
+        }
+    }
+
+    func consumeManualRefresh() -> Bool {
+        guard refreshTriggered else { return false }
+        refreshTriggered = false
+        return true
     }
 
     func currentLowPower() -> Bool {
@@ -284,10 +382,17 @@ actor PollerCoordinator {
         refreshTriggered = false
     }
 
-    func sleep(for interval: Duration, clock: any Clock<Duration> & Sendable) async throws {
+    enum SleepWakeReason: Sendable {
+        case elapsed
+        case powerChanged
+        case manualRefresh
+    }
+
+    @discardableResult
+    func sleep(for interval: Duration, clock: any Clock<Duration> & Sendable) async throws -> SleepWakeReason {
         if refreshTriggered {
             refreshTriggered = false
-            return
+            return .manualRefresh
         }
 
         let generation = self.wakeGeneration
@@ -304,6 +409,61 @@ actor PollerCoordinator {
             group.cancelAll()
         }
 
-        refreshTriggered = false
+        if refreshTriggered {
+            refreshTriggered = false
+            return .manualRefresh
+        }
+        return .elapsed
+    }
+
+    /// Sleeps for `interval`, returning why the sleep woke so callers can
+    /// recompute the remaining sleep on `.powerChanged` or reset backoff on `.manualRefresh`.
+    func sleepRecomputable(for interval: Duration, clock: any Clock<Duration> & Sendable) async throws -> SleepWakeReason {
+        if refreshTriggered {
+            refreshTriggered = false
+            powerStateChanged = false
+            return .manualRefresh
+        }
+        if powerStateChanged {
+            powerStateChanged = false
+            return .powerChanged
+        }
+
+        let generation = self.wakeGeneration
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                try await clock.sleep(for: interval)
+            }
+            group.addTask {
+                await self.waitForWake(after: generation)
+            }
+
+            try await group.next()
+            group.cancelAll()
+        }
+
+        if refreshTriggered {
+            powerStateChanged = false
+            refreshTriggered = false
+            return .manualRefresh
+        }
+        if powerStateChanged && isForeground {
+            powerStateChanged = false
+            return .powerChanged
+        }
+        powerStateChanged = false
+        return .elapsed
+    }
+}
+
+private struct PollerStopwatch: Sendable {
+    let elapsed: @Sendable () -> Duration
+}
+
+private extension Clock where Duration == Swift.Duration {
+    func pollerStopwatch() -> PollerStopwatch {
+        let start = now
+        return PollerStopwatch(elapsed: { start.duration(to: self.now) })
     }
 }

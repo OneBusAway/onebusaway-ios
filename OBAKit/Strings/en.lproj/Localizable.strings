@@ -25,11 +25,23 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "Open Website";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "Routes";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "Agencies";
 
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Alerts";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "This agency has no routes";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "Search routes";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "Couldn't load routes";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d minutes";
@@ -54,6 +66,9 @@
 
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "This screen is coming soon.";
+
+/* Shown when the rider opens a route from Shortcuts that belongs to a transit region other than the currently selected one. */
+"application.route_in_other_region" = "This route is in a different region than the one you're using, so it can't be opened.";
 
 /* Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one. */
 "application.stop_in_other_region" = "This stop is in a different region than the one you're using, so it can't be opened.";
@@ -526,12 +541,6 @@
 /* Loading state text */
 "loading" = "Loading...";
 
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "Please allow the app to access your location to make it easier to find your transit stops.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "Welcome!";
-
 /* Button that opens iOS Settings so the user can enable location services for the app. */
 "locationservices_alert_gotosettings.button" = "Turn On in Settings";
 
@@ -934,12 +943,6 @@
 /* Vehicle occupancy is full */
 "occupancy_status.full" = "Full";
 
-/* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
-"occupancy_status.historical_fmt" = "Historical: %@";
-/* VoiceOver label for historical vehicle occupancy status, e.g. 'Occupancy: Standing room only, historical' */
-"occupancy_status.accessibility_historical_fmt" = "Occupancy: %@, historical";
-/* VoiceOver label for real-time vehicle occupancy status, e.g. 'Occupancy: Many seats available, real-time' */
-"occupancy_status.accessibility_realtime_fmt" = "Occupancy: %@, real-time";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "Many seats available";
@@ -1100,11 +1103,23 @@
 /* Title of the first onboarding screen; the argument is the app name */
 "onboarding.welcome.title_fmt" = "Welcome to %@";
 
+/* Shown when the rider asks Siri or Shortcuts to plan a trip to a stop or place in a transit region other than the currently selected one. */
+"plan_trip.destination_in_other_region" = "This destination is in a different region than the one you're using, so a trip can't be planned to it.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but trip planning was turned off for the selected transit region. */
+"plan_trip.turned_off_in_region" = "Trip planning is turned off for this region.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but the selected transit region has no trip planner. */
+"plan_trip.unavailable_in_region" = "Trip planning isn't available in this region.";
+
 /* Body of the destination alert notification. %@ is the name of the rider's destination stop. */
 "proximity_alert.notification.body_fmt" = "You're getting close to %@.";
 
 /* Title of the notification shown when the rider nears the stop they set a destination alert on. */
 "proximity_alert.notification.title" = "Approaching your stop";
+
+/* Shown when the rider taps a recent alarm that belongs to a transit region other than the currently selected one. */
+"recent_stops.alarm_in_other_region" = "This alarm is in a different region than the one you're using, so it can't be opened.";
 
 /* A button below the list of recent stops that deletes all of them, after asking. */
 "recent_stops.clear_all" = "Clear Recent Stops";
@@ -1256,6 +1271,9 @@
 /* Section header for reporting a problem with a specific trip or vehicle service. Feedback helps improve transit data. */
 "report_problem_controller.trip_problem.header" = "Problem with a Trip";
 
+/* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
+"route_entity.fallback_title_fmt" = "Route %@";
+
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "No stops";
 
@@ -1322,17 +1340,11 @@
 /* Quick search prefix for Vehicle. */
 "search_interactor.quick_search.vehicle_prefix" = "Vehicle:";
 
-/* Title shown when a search query returns no results. %@ is the search query. */
-"search_results_controller.empty_set.title_fmt" = "No results found for '%@'";
-
 /* Error shown when vehicle search is attempted with no API service configured (e.g. no region selected). */
 "search_results_controller.no_api_service_error" = "No transit data service is available. Please choose a region in Settings.";
 
 /* Error message shown when a vehicle has no trips available. */
 "search_results_controller.no_trips_available" = "This vehicle is not currently on any trips.";
-
-/* Title shown when a search found results but none of them can be displayed in the list. */
-"search_results_controller.results_unavailable.title" = "Results can't be shown";
 
 /* A format string for address searches. In English, this is just the address itself without any adornment. */
 "search_results_controller.subtitle.address_fmt" = "%@";
@@ -1367,23 +1379,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "Routes";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "Affected Agencies";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "Affected Routes";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "Affected Stops";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "Affected Trips";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "In Effect";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "Learn more: %@";
 
 /* Settings > Accessibility > Toggle that tightens spacing on the new stop and trip screens */
 "settings_controller.accessibility_section.compact_stop_trip" = "Compact stop and trip pages";
@@ -1504,6 +1504,12 @@
 
 /* Settings > Surveys section title */
 "settings_controller.survey_section.title" = "Surveys";
+
+/* Minimum delay for a red trip line */
+"settings_controller.trip_delay.red" = "Red on map from %d min late";
+
+/* Minimum delay for a yellow trip line */
+"settings_controller.trip_delay.yellow" = "Yellow on map from %d min late";
 
 /* Apple Maps walking directions provider option */
 "settings_controller.walking_directions.apple" = "Apple Maps";

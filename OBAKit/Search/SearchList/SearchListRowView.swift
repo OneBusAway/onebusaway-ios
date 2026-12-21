@@ -80,6 +80,7 @@ struct SearchListRowView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(row.accessibilityLabel))
         .accessibilityHint(row.accessibilityHint.map { Text($0) } ?? Text(""))
+        .accessibilityAddTraits(.isButton)
     }
 
     /// Non-interactive status row — no results.
@@ -121,6 +122,7 @@ struct SearchListRowView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(row.accessibilityLabel))
         .accessibilityHint(row.accessibilityHint.map { Text($0) } ?? Text(""))
+        .accessibilityAddTraits(row.action == nil ? [] : .isButton)
     }
 
     private var retryBadge: some View {

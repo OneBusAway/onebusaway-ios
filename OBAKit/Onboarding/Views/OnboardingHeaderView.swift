@@ -33,7 +33,8 @@ struct OnboardingHeaderView: View {
         Image(systemName: imageSystemName)
             .foregroundColor(.white)
             .padding(16)
-            .background(Color(uiColor: ThemeColors.shared.brand))
+            // White on `brand` is 2.8:1, under the 3:1 a glyph needs.
+            .background(Color(uiColor: ThemeColors.shared.brandAccent))
             .clipShape(Circle())
 
         Text(headerText)

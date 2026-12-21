@@ -22,13 +22,13 @@ import Foundation
 ///
 /// Scores are relative. A newly user-started (or re-tracked) activity gets a
 /// monotonic prominence score; peers are demoted to ``demotedScore``. Local
-/// content refreshes must go through ``contentPreservingRelevance`` — rebuilding
+/// content refreshes must go through ``contentPreservingRelevance(state:staleDate:existing:)`` — rebuilding
 /// with the default of `0` undoes prominence after the next arrivals poll.
 ///
 /// Starting an activity is not done from here: `Activity.request` is unavailable
 /// to app extensions and this target is `APPLICATION_EXTENSION_API_ONLY`. The
 /// three start paths go through `Activity.requestProminent` in OBAKit, which
-/// pairs the score below with the matching ``demoteLivePeers`` call.
+/// pairs the score below with the matching `demoteLivePeers(exceptActivityID:relativeTo:)` call.
 public enum TripLiveActivityRelevance {
 
     /// Score assigned to activities that should yield the Dynamic Island.

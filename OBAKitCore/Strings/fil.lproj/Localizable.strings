@@ -5,7 +5,7 @@
 "api_error.cellular_data_restricted_fmt" = "Kasalukuyang hindi pinapayagan ang %1$@ app na ma-access ang cellular data. Para ayusin ito, pumunta sa Settings > Cellular at i-enable ang cellular data para sa %2$@ app, o kumonekta sa isang WiFi network.";
 
 /* An error shown when the server returns data the app can't understand, indicating a likely server-side issue. */
-"api_error.decoding_failure" = "Hindi inaasahang data ang ibinalik ng server. Kadalasan ay nangangahulugan itong may problema ang server. Pakisubukang muli sa ilang sandali.";
+"api_error.decoding_failure" = "Nagbalik ang server ng data na hindi mabasa ng app na ito. Kadalasan ay problema ito sa stop o agency feed. Pakisubukang muli sa ilang sandali.";
 
 /* An error message that informs the user that the wrong kind of content was received from the server. */
 "api_error.invalid_content_type_fmt" = "Inaasahan naming makatanggap ng %1$@ na data mula sa server, pero %2$@ ang natanggap namin.";
@@ -31,7 +31,7 @@
 "api_error.server_error_fmt" = "Nagkaroon ng error ang server para sa %@ habang pinoproseso ang iyong kahilingan. Pakisubukang muli.";
 
 /* An error shown when the regional transit server is unavailable. The first substituted value is the region name, the second is the app name. */
-"api_error.server_unavailable_fmt" = "Mukhang down ngayon ang server para sa %1$@, kaya hindi maipakita ng %2$@ app ang impormasyon ng transit para sa rehiyong ito. Gagana muli ang app kapag bumalik na ang server.";
+"api_error.server_unavailable_fmt" = "Hindi maabot ang server para sa %1$@. Hindi maipakita ng %2$@ app ang impormasyon ng transit para sa rehiyong ito ngayon. Maaaring down ang server, o hinaharangan ito ng VPN o firewall.";
 
 /* An error message that tells the user that surveys are not available. */
 "api_error.survey_service_not_configured" = "Hindi available ang serbisyo ng survey sa rehiyong ito.";
@@ -391,6 +391,12 @@
 /* Formatted time text for arrivals/departures. Used for accessibility labels, so be sure to spell out the word for 'minute'. Example: 7 minutes means that this event happens 7 minutes in the future. -7 minutes means 7 minutes in the past. */
 "formatters.time_fmt" = "%d minuto";
 
+/* Said about a transit stop where a rider in a wheelchair can board (GTFS wheelchair_boarding 1: some vehicles at the stop can be boarded in a wheelchair). Read by VoiceOver. */
+"formatters.wheelchair_boarding.accessible" = "Accessible sa wheelchair";
+
+/* Said about a transit stop where a rider in a wheelchair cannot board (GTFS wheelchair_boarding 2). Shown next to the wheelchair symbol on the stop page, and read by VoiceOver. */
+"formatters.wheelchair_boarding.not_accessible" = "Hindi accessible sa wheelchair";
+
 /* The body of the tip pointing at the map toolbar's basemap button, which opens the Map sheet where the rental layers are turned on and off */
 "map_layers_tip.message" = "Pindutin dito para ipakita ang mga bisikleta at scooter sa mapa.";
 
@@ -622,6 +628,13 @@
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "Pumili ng Bookmark";
 
+/* Subtitle of the Primary Bookmark Control Center control prompting the rider to add a bookmark. */
+"widget.control.next_bus.empty_subtitle" = "Magdagdag ng bookmark";
+
+/* Title of the Primary Bookmark Control Center control when no bookmarks are saved. */
+"widget.control.next_bus.empty_title" = "Pangunahing Bookmark";
+
+
 /* Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical. */
 "widget.empty_state" = "I-on ang “Ipakita sa Today View widget” para sa isang bookmark para makita ito rito.";
 
@@ -816,3 +829,15 @@
 
 /* VoiceOver accessibility label for the End button on a Live Activity card. */
 "live_activity.a11y_end" = "Tapusin ang Live Activity";
+
+/* Title of the Track Trip Control Center toggle when no trip bookmarks are saved. */
+"widget.control.track_trip.empty_title" = "Subaybayan ang Biyahe";
+
+/* On-state value label for the Track Trip Control Center toggle while a Live Activity is running. */
+"widget.control.track_trip.tracking_value" = "Sinusubaybayan";
+
+/* Off-state value label for the Track Trip Control Center toggle when no Live Activity is running. */
+"widget.control.track_trip.idle_value" = "Naka-off";
+
+/* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
+"widget.control.track_trip.no_bookmarks_error" = "Magdagdag ng trip bookmark sa app upang masimulan ang pagsubaybay sa Live Activity.";

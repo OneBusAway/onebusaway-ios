@@ -261,6 +261,8 @@ struct TripSuggestionOverlay: View {
     /// The card's height, or zero when hidden, so the map controls can sit above it.
     let onHeightChange: (CGFloat) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         ZStack {
             if !controller.suggestion.isEmpty {
@@ -270,10 +272,16 @@ struct TripSuggestionOverlay: View {
                     onChoose: { onChoose(controller.suggestion) },
                     onDismiss: { controller.dismiss() }
                 )
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
         }
         .animation(.smooth(duration: 0.3), value: controller.suggestion)
+        // The card arrives on its own and leaves on its own, so a VoiceOver rider
+        // has to be told it's there. Once per offer, not as its buses change.
+        .onChange(of: controller.suggestion) { old, new in
+            guard old.isEmpty, !new.isEmpty else { return }
+            AccessibilityAnnouncement.post(TripSuggestionCopy.title(for: new))
+        }
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.height
         } action: { _, height in

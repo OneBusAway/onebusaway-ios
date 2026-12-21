@@ -31,6 +31,7 @@ struct NextDepartureComplicationView: View {
         NextDepartureComplication.resolve(
             bookmarks: entry.bookmarks,
             departuresByBookmark: entry.departures,
+            scheduledDeparturesByBookmark: entry.scheduledDepartures,
             now: entry.date
         )
     }
@@ -107,7 +108,8 @@ struct NextDepartureComplicationView: View {
                     departure: departure,
                     referenceDate: entry.date,
                     formatters: formatters,
-                    isFullColor: isFullColor
+                    isFullColor: isFullColor,
+                    isOffline: entry.savedAt != nil
                 )
                 .widgetAccentable(!isFullColor)
 
