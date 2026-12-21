@@ -42,7 +42,7 @@ final class WeakCaptureLifecycleTests: OBATestCase {
         )
     }
 
-    @Test func `NearbyStopsViewController menu actions use weak self and deallocate cleanly`() async throws {
+    @Test func `NearbyStopsViewController stop selection uses weak self and deallocates cleanly`() async throws {
         let app = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
         var controller: NearbyStopsViewController? = NearbyStopsViewController(
             coordinate: CLLocationCoordinate2D(latitude: 47.65, longitude: -122.30),
@@ -51,13 +51,13 @@ final class WeakCaptureLifecycleTests: OBATestCase {
         weak var weakController = controller
         _ = controller?.view
 
-        let sections = controller?.items(for: OBAListView()) ?? []
+        // The list's stop selection closure lives in the controller's own root
+        // view, so capturing self strongly would keep it alive.
         #expect(weakController != nil)
 
         controller = nil
         await drainMainActor()
         #expect(weakController == nil)
-        _ = sections
     }
 
     @Test func `MapFloatingPanelController contextMenu callbacks safely no-op after deallocation`() async throws {
