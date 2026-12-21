@@ -9,8 +9,7 @@
 
 import Foundation
 
-/// UserDefaults keys for experimental, opt-in features, written by
-/// Settings > Experimental (and, for the map panel, Settings > Layout).
+/// UserDefaults keys for experimental features and launch-time overrides.
 public enum FeatureFlags {
     /// Gates the SwiftUI map panel experience (full-screen map + floating
     /// sheet) over the classic UIKit tab bar. Enabled by default; the
@@ -18,6 +17,14 @@ public enum FeatureFlags {
     /// explicit value, so turning it on opts back into the classic UI, and
     /// rebuilds the root at once.
     public static let useMapPanelExperienceKey = "OBAUseMapPanelExperience"
+
+    /// Opt in with -OBANextDeparturesCard YES while the bookmark card can
+    /// leave Siri and Shortcuts showing only the title (#1676).
+    public static let nextDeparturesCardKey = "OBANextDeparturesCard"
+
+    public static func isNextDeparturesCardEnabled(userDefaults: UserDefaults) -> Bool {
+        userDefaults.bool(forKey: nextDeparturesCardKey)
+    }
 
     /// Gates MapKit clustering of stop pins (#515). Off by default while the
     /// feature is refined (#1600).
