@@ -49,10 +49,27 @@ public final class NetworkPathPolicy: Sendable {
         self.monitor = Mutex(nil)
     }
 
+    /// Creates a policy that does not start monitoring until `startMonitoring()` is called.
+    public static func live() -> NetworkPathPolicy {
+        NetworkPathPolicy(initialConstraints: .unconstrained)
+    }
+
     private init(startMonitor: Bool) {
         self.currentState = Mutex(.unconstrained)
         self.monitor = Mutex(nil)
         if startMonitor {
+            startMonitoring()
+        }
+    }
+
+    deinit {
+        stopMonitoring()
+    }
+
+    /// Starts observing network path updates if not already monitoring. Safe to call repeatedly.
+    public func startMonitoring() {
+        let shouldStart = monitor.withLock { existing -> NWPathMonitor? in
+            guard existing == nil else { return nil }
             let pathMonitor = NWPathMonitor()
             pathMonitor.pathUpdateHandler = { [weak self] path in
                 let updated = NetworkPathConstraints(
@@ -62,13 +79,20 @@ public final class NetworkPathPolicy: Sendable {
                 )
                 self?.updateConstraints(updated)
             }
-            monitor.withLock { $0 = pathMonitor }
-            pathMonitor.start(queue: DispatchQueue.global(qos: .utility))
+            existing = pathMonitor
+            return pathMonitor
         }
+        shouldStart?.start(queue: DispatchQueue.global(qos: .utility))
     }
 
-    deinit {
-        monitor.withLock { $0?.cancel() }
+    /// Stops observing network path updates and releases the underlying monitor.
+    public func stopMonitoring() {
+        let toCancel = monitor.withLock { existing -> NWPathMonitor? in
+            let current = existing
+            existing = nil
+            return current
+        }
+        toCancel?.cancel()
     }
 
     /// Updates constraints programmatically (primarily for deterministic testing).

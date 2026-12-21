@@ -224,6 +224,8 @@ public struct StopArrivalsPoller: Sendable {
                 do {
                     while !Task.isCancelled {
                         let isLowPower = recomputesSleepOnPowerChange ? powerStateProvider() : await coordinator.currentLowPower()
+                        // Network constraints are sampled once per poll cycle; a network change
+                        // mid-sleep takes effect on the next cycle rather than waking the sleeper.
                         let targetInterval = Self.resolveTargetInterval(
                             baseInterval: interval,
                             isLowPower: isLowPower,
@@ -281,7 +283,13 @@ public struct StopArrivalsPoller: Sendable {
         cadenceResolver: (@Sendable (_ isLowPower: Bool, _ consecutiveErrors: Int, _ isFlapping: Bool) -> Duration)?
     ) -> Duration {
         if let cadenceResolver {
-            return cadenceResolver(isLowPower, consecutiveErrors, isFlapping)
+            let resolved = cadenceResolver(isLowPower, consecutiveErrors, isFlapping)
+            let networkMultiplier = NetworkPathPolicy.cadenceMultiplier(
+                isLowPower: false,
+                lowPowerMultiplier: 1.0,
+                constraints: constraints
+            )
+            return networkMultiplier == 1.0 ? resolved : resolved * networkMultiplier
         }
         return NetworkPathPolicy.scaledInterval(
             baseInterval: baseInterval,

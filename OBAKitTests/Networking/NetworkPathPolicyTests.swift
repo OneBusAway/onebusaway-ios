@@ -14,6 +14,35 @@ import Testing
 @Suite(.serialized)
 struct NetworkPathPolicyTests {
 
+    private final class SpyStopsFetcher: StopsForAgencyFetching, @unchecked Sendable {
+        private let lock = NSLock()
+        private var agencyIDCallCount = 0
+
+        var calls: Int { lock.withLock { agencyIDCallCount } }
+
+        func getAgencyIDs() async throws -> [String] {
+            lock.withLock { agencyIDCallCount += 1 }
+            return ["1"]
+        }
+
+        func isMaglevServer() async throws -> Bool { false }
+
+        func getStopsForAgency(id: String, ifNoneMatch etag: String?) async throws -> StopsForAgencyResult {
+            .stops([], etag: nil)
+        }
+    }
+
+    private func makeAPIService(dataLoader: URLDataLoader) -> RESTAPIService {
+        let config = APIServiceConfiguration(
+            baseURL: URL(string: "https://api.example.com")!,
+            apiKey: "TEST",
+            uuid: "test-uuid",
+            appVersion: "26.5",
+            regionIdentifier: 1
+        )
+        return RESTAPIService(config, dataLoader: dataLoader)
+    }
+
     @Test func `Constrained and expensive paths scale polling cadence cleanly`() {
         let base = Duration.seconds(30)
 
@@ -62,5 +91,110 @@ struct NetworkPathPolicyTests {
         #expect(!policy.allowsBackgroundPrefetch)
         policy.updateConstraints(.unconstrained)
         #expect(policy.allowsBackgroundPrefetch)
+    }
+
+    @Test func `RegionStopSyncService skips fetch when injected policy flips to constrained and runs once unconstrained`() async throws {
+        let db = try StopCacheDatabase(inMemory: true)
+        let repo = StopCacheRepository(database: db)
+        let policy = NetworkPathPolicy(
+            initialConstraints: NetworkPathConstraints(isSatisfied: true, isConstrained: true, isExpensive: true)
+        )
+        let fetcher = SpyStopsFetcher()
+        let service = RegionStopSyncService(
+            repository: repo,
+            appVersion: "26.5",
+            networkPathPolicy: policy
+        )
+
+        let skipped = await service.sync(regionID: 1, using: fetcher)
+        #expect(!skipped)
+        #expect(fetcher.calls == 0)
+
+        policy.updateConstraints(.unconstrained)
+        _ = await service.sync(regionID: 1, using: fetcher)
+        #expect(fetcher.calls == 1)
+    }
+
+    @Test func `StopArrivalsPoller doubles interval when injected policy flips to constrained`() async throws {
+        let clock = TestClock()
+        let policy = NetworkPathPolicy(initialConstraints: .unconstrained)
+        let mockLoader = MockDataLoader(testName: #function)
+        mockLoader.mock(data: Data("{}".utf8), statusCode: 200) { _ in true }
+        let apiService = makeAPIService(dataLoader: mockLoader)
+
+        let poller = StopArrivalsPoller()
+        let stream = poller.arrivals(
+            for: "1_75403",
+            every: .seconds(10),
+            using: apiService,
+            clock: clock,
+            powerStateProvider: { false },
+            networkPathPolicy: policy
+        )
+
+        let consumer = Task {
+            var count = 0
+            for await _ in stream {
+                count += 1
+                if count >= 3 { break }
+            }
+            return count
+        }
+
+        // Initial fetch completes, poller sleeps for unconstrained 10s interval.
+        await clock.waitForSleepers(count: 1)
+        policy.updateConstraints(NetworkPathConstraints(isSatisfied: true, isConstrained: true, isExpensive: true))
+
+        // First sleep finishes at 10s; next poll samples constrained policy and sleeps 20s.
+        clock.advance(by: .seconds(10))
+        await clock.waitForSleepers(count: 1)
+
+        // Advancing only 10s must NOT wake the 20s constrained sleep.
+        clock.advance(by: .seconds(10))
+        #expect(clock.sleeperCount == 1)
+
+        // Advancing remaining 10s wakes the constrained poll cycle.
+        clock.advance(by: .seconds(10))
+        let received = await consumer.value
+        #expect(received == 3)
+    }
+
+    @Test func `StopArrivalsPoller scales custom cadenceResolver output on constrained networks`() async throws {
+        let clock = TestClock()
+        let policy = NetworkPathPolicy(
+            initialConstraints: NetworkPathConstraints(isSatisfied: true, isConstrained: true, isExpensive: false)
+        )
+        let mockLoader = MockDataLoader(testName: #function)
+        mockLoader.mock(data: Data("{}".utf8), statusCode: 200) { _ in true }
+        let apiService = makeAPIService(dataLoader: mockLoader)
+
+        let poller = StopArrivalsPoller()
+        let stream = poller.arrivals(
+            for: "1_75403",
+            every: .seconds(10),
+            using: apiService,
+            clock: clock,
+            powerStateProvider: { false },
+            cadenceResolver: { _, _, _ in .seconds(15) },
+            networkPathPolicy: policy
+        )
+
+        let consumer = Task {
+            var count = 0
+            for await _ in stream {
+                count += 1
+                if count >= 2 { break }
+            }
+            return count
+        }
+
+        await clock.waitForSleepers(count: 1)
+        // Custom 15s interval * 2.0 (constrained) = 30s.
+        clock.advance(by: .seconds(15))
+        #expect(clock.sleeperCount == 1)
+
+        clock.advance(by: .seconds(15))
+        let received = await consumer.value
+        #expect(received == 2)
     }
 }

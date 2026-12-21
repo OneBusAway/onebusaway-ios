@@ -125,8 +125,22 @@ open class CoreApplication: NSObject,
     /// Tracks overdue launch-fallback stop-cache pruning so `deinit` can cancel pending work.
     nonisolated(unsafe) private(set) var stopCacheFallbackPruneTask: Task<Void, Never>?
 
+    /// Monitors network path constraints for adaptive polling and stop-sync deferral.
+    public let networkPathPolicy: NetworkPathPolicy
+
+    /// Non-nil when this instance created `networkPathPolicy` and owns its monitor lifecycle.
+    nonisolated(unsafe) private let ownedNetworkPathPolicy: NetworkPathPolicy?
+
     public init(config: CoreAppConfig) {
         self.config = config
+        if let injected = config.networkPathPolicy {
+            self.networkPathPolicy = injected
+            self.ownedNetworkPathPolicy = nil
+        } else {
+            let owned = NetworkPathPolicy.live()
+            self.networkPathPolicy = owned
+            self.ownedNetworkPathPolicy = owned
+        }
 
         userDefaults = config.userDefaults
         userDefaultsStore = UserDefaultsStore(userDefaults: userDefaults)
@@ -152,6 +166,7 @@ open class CoreApplication: NSObject,
     deinit {
         regionsUpdateTask?.cancel()
         stopCacheFallbackPruneTask?.cancel()
+        ownedNetworkPathPolicy?.stopMonitoring()
     }
 
     /// This function reloads the REST API, Obaco Services, and Survey Services.
@@ -242,8 +257,13 @@ open class CoreApplication: NSObject,
     public func startRegionStopSync() {
         // Without a repository, `stopCacheDatabase` has already logged why.
         guard regionStopSyncScheduler == nil, let repository = stopCacheRepository else { return }
+        ownedNetworkPathPolicy?.startMonitoring()
         regionStopSyncScheduler = RegionStopSyncScheduler(
-            service: RegionStopSyncService(repository: repository, appVersion: config.appVersion),
+            service: RegionStopSyncService(
+                repository: repository,
+                appVersion: config.appVersion,
+                networkPathPolicy: networkPathPolicy
+            ),
             onStopsWritten: { [weak self] regionID in
                 await self?.regionStopSyncWroteStops(regionID: regionID)
             }

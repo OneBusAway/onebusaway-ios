@@ -72,6 +72,12 @@ struct StopArrivalsScreen: View {
 
 extension StopArrivalsModel {
     public convenience init(host: WatchAppHost, stop: Stop, tripKey: TripBookmarkKey? = nil, interval: Duration = .seconds(30)) {
-        self.init(stop: stop, tripKey: tripKey, apiServiceProvider: { [weak host] in host?.apiService }, interval: interval)
+        self.init(
+            stop: stop,
+            tripKey: tripKey,
+            apiServiceProvider: { [weak host] in host?.apiService },
+            interval: interval,
+            networkPathPolicy: host.networkPathPolicy
+        )
     }
 }

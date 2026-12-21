@@ -47,6 +47,7 @@ public final class BackgroundStopSyncHandler: Sendable {
         taskIdentifier: String,
         repository: StopCacheRepository,
         appVersion: String,
+        networkPathPolicy: NetworkPathPolicy? = nil,
         targetProvider: @escaping @Sendable () async -> (regionID: Int, apiService: RESTAPIService)?,
         onStopsWritten: (@Sendable (Int) async -> Void)? = nil
     ) {
@@ -54,6 +55,7 @@ public final class BackgroundStopSyncHandler: Sendable {
             taskIdentifier: taskIdentifier,
             repository: repository,
             appVersion: appVersion,
+            networkPathPolicy: networkPathPolicy,
             syncTargetProvider: {
                 guard let target = await targetProvider() else { return nil }
                 return SyncTarget(regionID: target.regionID, fetcher: target.apiService)
@@ -67,12 +69,18 @@ public final class BackgroundStopSyncHandler: Sendable {
         repository: StopCacheRepository,
         appVersion: String,
         now: @escaping @Sendable () -> Date = { Date() },
+        networkPathPolicy: NetworkPathPolicy? = nil,
         syncTargetProvider: @escaping @Sendable () async -> SyncTarget?,
         onStopsWritten: (@Sendable (Int) async -> Void)? = nil
     ) {
         self.taskIdentifier = taskIdentifier
         self.repository = repository
-        self.service = RegionStopSyncService(repository: repository, appVersion: appVersion, now: now)
+        self.service = RegionStopSyncService(
+            repository: repository,
+            appVersion: appVersion,
+            now: now,
+            networkPathPolicy: networkPathPolicy
+        )
         self.syncTargetProvider = syncTargetProvider
         self.onStopsWritten = onStopsWritten
     }
@@ -198,6 +206,7 @@ extension CoreApplication {
             taskIdentifier: identifier,
             repository: repository,
             appVersion: appVersion,
+            networkPathPolicy: networkPathPolicy,
             targetProvider: { [weak self] in
                 await self?.backgroundStopSyncTarget()
             },

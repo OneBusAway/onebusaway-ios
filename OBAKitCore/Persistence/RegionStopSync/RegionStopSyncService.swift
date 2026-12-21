@@ -160,12 +160,20 @@ final class RegionStopSyncService: Sendable {
     private let appVersion: String
     private let now: @Sendable () -> Date
     private let batchSize: Int
+    private let networkPathPolicy: NetworkPathPolicy?
 
-    init(repository: StopCacheRepository, appVersion: String, now: @escaping @Sendable () -> Date = { Date() }, batchSize: Int = 500) {
+    init(
+        repository: StopCacheRepository,
+        appVersion: String,
+        now: @escaping @Sendable () -> Date = { Date() },
+        batchSize: Int = 500,
+        networkPathPolicy: NetworkPathPolicy? = nil
+    ) {
         self.repository = repository
         self.appVersion = appVersion
         self.now = now
         self.batchSize = batchSize
+        self.networkPathPolicy = networkPathPolicy
     }
 
     /// Syncs `regionID` through `fetcher` if `RegionStopSyncPolicy` says it's due.
@@ -191,7 +199,8 @@ final class RegionStopSyncService: Sendable {
         }
 
         let etag: String?
-        switch RegionStopSyncPolicy.decision(for: previous, now: now(), appVersion: appVersion) {
+        let constraints = networkPathPolicy?.currentConstraints ?? .unconstrained
+        switch RegionStopSyncPolicy.decision(for: previous, now: now(), appVersion: appVersion, constraints: constraints) {
         case .skip:
             return false
         case .full:
