@@ -17,7 +17,13 @@ import UIKit
 @Suite(.serialized)
 struct AccessibleAnnouncementPolicyTests {
 
-    private func makeArrival(tripID: String, routeShortName: String, minutesAway: Int, deviationSeconds: Int) -> ArrivalDeparture {
+    private func makeArrival(
+        tripID: String,
+        routeID: RouteID = "r1",
+        routeShortName: String,
+        minutesAway: Int,
+        deviationSeconds: Int
+    ) -> ArrivalDeparture {
         let now = Date()
         let scheduled = now.addingTimeInterval(TimeInterval(minutesAway * 60 - deviationSeconds))
         let predicted = now.addingTimeInterval(TimeInterval(minutesAway * 60))
@@ -27,7 +33,7 @@ struct AccessibleAnnouncementPolicyTests {
             predicted: true,
             predictedArrival: predicted,
             predictedDeparture: predicted,
-            routeID: "r1",
+            routeID: routeID,
             routeShortName: routeShortName,
             scheduledArrival: scheduled,
             scheduledDeparture: scheduled,
@@ -38,35 +44,62 @@ struct AccessibleAnnouncementPolicyTests {
         )
     }
 
-    @Test func `Policy skips background chatter on unchanged minutes and queues announcement on delay jump or imminent arrival`() throws {
+    @Test func `Background refreshes never announce even for imminent arrivals or delay jumps`() {
         let policy = AccessibleAnnouncementPolicy(minimumAnnouncementCooldown: 30, significantDeviationDeltaMinutes: 3)
         let t0 = Date(timeIntervalSinceReferenceDate: 700_000_000)
 
         let baseline = [makeArrival(tripID: "t1", routeShortName: "44", minutesAway: 8, deviationSeconds: 0)]
-        // Background initial baseline should stay quiet.
         #expect(policy.evaluateAnnouncement(for: baseline, userInitiated: false, isVoiceOverRunning: true, now: t0) == nil)
 
-        // Unchanged poll should stay quiet.
-        let same = [makeArrival(tripID: "t1", routeShortName: "44", minutesAway: 8, deviationSeconds: 60)]
-        #expect(policy.evaluateAnnouncement(for: same, userInitiated: false, isVoiceOverRunning: true, now: t0.addingTimeInterval(35)) == nil)
+        let delayed = [makeArrival(tripID: "t1", routeShortName: "44", minutesAway: 12, deviationSeconds: 240)]
+        #expect(policy.evaluateAnnouncement(for: delayed, userInitiated: false, isVoiceOverRunning: true, now: t0.addingTimeInterval(60)) == nil)
 
-        // Material delay jump >= 3 min triggers queued polite speech.
+        let imminent = [makeArrival(tripID: "t1", routeShortName: "44", minutesAway: 1, deviationSeconds: 240)]
+        #expect(policy.evaluateAnnouncement(for: imminent, userInitiated: false, isVoiceOverRunning: true, now: t0.addingTimeInterval(120)) == nil)
+    }
+
+    @Test func `Rider-initiated refresh deduplicates unchanged repeats within cooldown and speaks on material change`() throws {
+        let policy = AccessibleAnnouncementPolicy(minimumAnnouncementCooldown: 30, significantDeviationDeltaMinutes: 3)
+        let t0 = Date(timeIntervalSinceReferenceDate: 700_000_000)
+
+        // First rider refresh announces once with speech queueing.
+        let initial = [makeArrival(tripID: "t1", routeShortName: "44", minutesAway: 8, deviationSeconds: 0)]
+        let first = try #require(
+            policy.evaluateAnnouncement(for: initial, userInitiated: true, isVoiceOverRunning: true, now: t0)
+        )
+        #expect(first.string == StopPageView.refreshedAnnouncement)
+        #expect(first.attributes(at: 0, effectiveRange: nil)[.accessibilitySpeechQueueAnnouncement] as? Bool == true)
+
+        // Repeated rider refresh within cooldown with unchanged arrival is suppressed.
+        let unchanged = [makeArrival(tripID: "t1", routeShortName: "44", minutesAway: 8, deviationSeconds: 60)]
+        #expect(policy.evaluateAnnouncement(for: unchanged, userInitiated: true, isVoiceOverRunning: true, now: t0.addingTimeInterval(10)) == nil)
+
+        // Material delay jump >= 3 min still announces inside cooldown on rider refresh.
         let delayed = [makeArrival(tripID: "t1", routeShortName: "44", minutesAway: 12, deviationSeconds: 240)]
         let delayAnnouncement = try #require(
-            policy.evaluateAnnouncement(for: delayed, userInitiated: false, isVoiceOverRunning: true, now: t0.addingTimeInterval(70))
+            policy.evaluateAnnouncement(for: delayed, userInitiated: true, isVoiceOverRunning: true, now: t0.addingTimeInterval(15))
         )
-        #expect(delayAnnouncement.string.contains("44"))
-        let attrs = delayAnnouncement.attributes(at: 0, effectiveRange: nil)
-        #expect(attrs[.accessibilitySpeechQueueAnnouncement] as? Bool == true)
+        #expect(delayAnnouncement.string == StopPageView.refreshedAnnouncement)
 
-        // Cooldown suppresses immediate subsequent background chatter, even if imminent.
-        let imminentTooSoon = [makeArrival(tripID: "t1", routeShortName: "44", minutesAway: 1, deviationSeconds: 240)]
-        #expect(policy.evaluateAnnouncement(for: imminentTooSoon, userInitiated: false, isVoiceOverRunning: true, now: t0.addingTimeInterval(75)) == nil)
+        // Immediate repeat with same delay is suppressed.
+        #expect(policy.evaluateAnnouncement(for: delayed, userInitiated: true, isVoiceOverRunning: true, now: t0.addingTimeInterval(20)) == nil)
 
-        // After cooldown, imminent transition announces.
-        let imminent = try #require(
-            policy.evaluateAnnouncement(for: imminentTooSoon, userInitiated: false, isVoiceOverRunning: true, now: t0.addingTimeInterval(110))
+        // After cooldown elapses, rider refresh announces again.
+        let afterCooldown = try #require(
+            policy.evaluateAnnouncement(for: delayed, userInitiated: true, isVoiceOverRunning: true, now: t0.addingTimeInterval(50))
         )
-        #expect(imminent.string.contains("arriving now"))
+        #expect(afterCooldown.string == StopPageView.refreshedAnnouncement)
+    }
+
+    @Test func `Eligible arrivals exclude past departures and filtered-out routes`() {
+        let past = makeArrival(tripID: "past", routeID: "r1", routeShortName: "44", minutesAway: -3, deviationSeconds: 0)
+        let hidden = makeArrival(tripID: "hidden", routeID: "r2", routeShortName: "8", minutesAway: 4, deviationSeconds: 0)
+        let visible = makeArrival(tripID: "visible", routeID: "r1", routeShortName: "44", minutesAway: 6, deviationSeconds: 0)
+
+        let eligible = AccessibleAnnouncementPolicy.eligibleUpcomingArrivals(
+            from: [past, hidden, visible],
+            isRouteVisible: { $0 == "r1" }
+        )
+        #expect(eligible.map(\.tripID) == ["visible"])
     }
 }

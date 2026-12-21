@@ -110,12 +110,8 @@ final class StopViewModel {
             filterController?.isRouteVisible(routeID) ?? true
         }
         arrivalsStore.onFetchApplied = { [weak self] in
-            guard let self else { return }
-            self.alarmsCoordinator.rebuildAlarmIndex()
-            self.recomputeCurrentSurvey()
-            if let arrivals = self.arrivalsStore.stopArrivals?.arrivalsAndDepartures {
-                self.announcementPolicy.postIfNeeded(for: arrivals, userInitiated: false)
-            }
+            self?.alarmsCoordinator.rebuildAlarmIndex()
+            self?.recomputeCurrentSurvey()
         }
         arrivalsStore.onInitialStopSetup = { [weak self] loadedStop in
             self?.filterController.disableFilterIfAllRoutesHidden(for: loadedStop)
@@ -188,6 +184,15 @@ final class StopViewModel {
     /// Runs a rider-initiated refresh and returns `true` for at most one caller when new data lands.
     @discardableResult
     func refreshFromUserAction() async -> Bool { await arrivalsStore.refreshFromUserAction() }
+
+    /// Upcoming arrivals matching the active route filter, excluding buses that have already departed.
+    var visibleUpcomingArrivals: [ArrivalDeparture] {
+        let arrivals = arrivalsStore.stopArrivals?.arrivalsAndDepartures ?? []
+        return AccessibleAnnouncementPolicy.eligibleUpcomingArrivals(
+            from: arrivals,
+            isRouteVisible: { filterController.isRouteVisible($0) }
+        )
+    }
 
     /// Extends the departure time window and reloads.
     func loadMoreDepartures() async { await arrivalsStore.loadMoreDepartures() }

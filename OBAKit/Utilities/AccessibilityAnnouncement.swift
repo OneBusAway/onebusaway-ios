@@ -27,8 +27,12 @@ enum AccessibilityAnnouncement {
     }
 }
 
-/// Tracks VoiceOver arrival updates so background 30s polls announce material changes
-/// politely (`accessibilitySpeechQueueAnnouncement`) without chattering on unchanged rows.
+/// Deduplicates rider-initiated VoiceOver arrival announcements so repeated refreshes
+/// within a short cooldown stay quiet when the lead upcoming filtered departure has not
+/// materially changed.
+///
+/// Background auto-refreshes are intentionally silent: they run every 15 seconds and
+/// would interrupt whatever VoiceOver is reading.
 @MainActor
 final class AccessibleAnnouncementPolicy {
     struct ArrivalSnapshot: Equatable, Sendable {
@@ -51,27 +55,40 @@ final class AccessibleAnnouncementPolicy {
         self.significantDeviationDeltaMinutes = significantDeviationDeltaMinutes
     }
 
-    /// Evaluates incoming arrivals and returns an optional queued VoiceOver announcement.
-    /// Background polls stay silent unless a vehicle just reached imminent arrival (<= 1 min)
-    /// or its schedule deviation shifted by at least `significantDeviationDeltaMinutes`.
+    /// Selects the upcoming, route-visible arrivals eligible to drive an announcement.
+    /// Departures that have already left (`temporalState == .past`) are excluded.
+    static func eligibleUpcomingArrivals(
+        from arrivals: [ArrivalDeparture],
+        isRouteVisible: (RouteID) -> Bool = { _ in true }
+    ) -> [ArrivalDeparture] {
+        arrivals.filter { $0.temporalState != .past && isRouteVisible($0.routeID) }
+    }
+
+    /// Evaluates whether a refresh should announce to VoiceOver and returns a queued
+    /// announcement string, or `nil` when speech should be suppressed.
+    ///
+    /// - Parameters:
+    ///   - arrivals: Candidate arrivals (already filtered or unfiltered; past departures are skipped).
+    ///   - userInitiated: Must be `true` to speak. Background refreshes (`false`) never announce.
+    ///   - isRouteVisible: Optional route filter predicate; defaults to allowing all routes.
+    ///   - message: Localized message to speak when announcing; defaults to ``StopPageView/refreshedAnnouncement``.
+    ///   - isVoiceOverRunning: Whether VoiceOver is active (callers injecting a custom announcer may pass `true`).
+    ///   - now: Current timestamp for cooldown evaluation.
     func evaluateAnnouncement(
         for arrivals: [ArrivalDeparture],
         userInitiated: Bool,
+        isRouteVisible: (RouteID) -> Bool = { _ in true },
+        message: String = StopPageView.refreshedAnnouncement,
         isVoiceOverRunning: Bool = UIAccessibility.isVoiceOverRunning,
         now: Date = Date()
     ) -> NSAttributedString? {
-        guard isVoiceOverRunning, !arrivals.isEmpty else {
-            recordSnapshots(for: arrivals)
+        // Background auto-refreshes must stay silent so VoiceOver isn't interrupted.
+        guard userInitiated, isVoiceOverRunning else {
             return nil
         }
 
-        if let lastAnnouncedAt,
-           !userInitiated,
-           now.timeIntervalSince(lastAnnouncedAt) < minimumAnnouncementCooldown {
-            return nil
-        }
-
-        let currentSnapshots = arrivals.prefix(5).map {
+        let eligible = Self.eligibleUpcomingArrivals(from: arrivals, isRouteVisible: isRouteVisible)
+        let currentSnapshots = eligible.prefix(5).map {
             ArrivalSnapshot(
                 tripID: $0.tripID,
                 routeShortName: $0.routeShortName,
@@ -86,74 +103,34 @@ final class AccessibleAnnouncementPolicy {
             }
         }
 
-        guard let lead = currentSnapshots.first else { return nil }
+        let withinCooldown = lastAnnouncedAt.map { now.timeIntervalSince($0) < minimumAnnouncementCooldown } ?? false
 
-        let message: String?
+        guard let lead = currentSnapshots.first else {
+            if withinCooldown {
+                return nil
+            }
+            lastAnnouncedAt = now
+            return NSAttributedString(
+                string: message,
+                attributes: [.accessibilitySpeechQueueAnnouncement: true]
+            )
+        }
+
+        let shouldAnnounce: Bool
         if let previous = lastSnapshotByTrip[lead.tripID] {
             let becameImminent = previous.minutesUntilArrival > 1 && lead.minutesUntilArrival <= 1
             let delayDelta = lead.deviationMinutes - previous.deviationMinutes
-
-            if becameImminent {
-                let fmt = OBALoc(
-                    "accessibility.announcement.arriving_now_fmt",
-                    value: "Route %@ arriving now.",
-                    comment: "Polite VoiceOver announcement when the next vehicle is now 1 minute or less away."
-                )
-                message = String(format: fmt, lead.routeShortName)
-            } else if abs(delayDelta) >= significantDeviationDeltaMinutes {
-                let fmt = OBALoc(
-                    "accessibility.announcement.delay_shift_fmt",
-                    value: "Route %1$@ now %2$d minutes away.",
-                    comment: "Polite VoiceOver announcement when predicted minutes shift materially."
-                )
-                message = String(format: fmt, lead.routeShortName, max(0, lead.minutesUntilArrival))
-            } else {
-                message = nil
-            }
-        } else if userInitiated {
-            let fmt = OBALoc(
-                "accessibility.announcement.refreshed_fmt",
-                value: "Updated. Next arrival: Route %1$@ in %2$d minutes.",
-                comment: "Polite VoiceOver announcement after a user-initiated refresh."
-            )
-            message = String(format: fmt, lead.routeShortName, max(0, lead.minutesUntilArrival))
+            let hasMaterialChange = becameImminent || abs(delayDelta) >= significantDeviationDeltaMinutes
+            shouldAnnounce = hasMaterialChange || !withinCooldown
         } else {
-            message = nil
+            shouldAnnounce = true
         }
 
-        guard let message else { return nil }
+        guard shouldAnnounce else { return nil }
         lastAnnouncedAt = now
         return NSAttributedString(
             string: message,
             attributes: [.accessibilitySpeechQueueAnnouncement: true]
         )
-    }
-
-    func postIfNeeded(
-        for arrivals: [ArrivalDeparture],
-        userInitiated: Bool,
-        isVoiceOverRunning: Bool = UIAccessibility.isVoiceOverRunning,
-        now: Date = Date()
-    ) {
-        guard let attributed = evaluateAnnouncement(
-            for: arrivals,
-            userInitiated: userInitiated,
-            isVoiceOverRunning: isVoiceOverRunning,
-            now: now
-        ) else {
-            return
-        }
-        AccessibilityAnnouncement.post(attributed.string)
-    }
-
-    private func recordSnapshots(for arrivals: [ArrivalDeparture]) {
-        for item in arrivals.prefix(5) {
-            lastSnapshotByTrip[item.tripID] = ArrivalSnapshot(
-                tripID: item.tripID,
-                routeShortName: item.routeShortName,
-                minutesUntilArrival: item.arrivalDepartureMinutes,
-                deviationMinutes: item.deviationFromScheduleInMinutes
-            )
-        }
     }
 }

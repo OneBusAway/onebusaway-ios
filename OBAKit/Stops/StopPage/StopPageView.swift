@@ -343,10 +343,19 @@ struct StopPageView: View {
     /// `true` from `refreshFromUserAction()`.
     static func refreshAndAnnounce(
         viewModel: StopViewModel,
+        now: Date = Date(),
         announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
     ) async {
         guard await viewModel.refreshFromUserAction() else { return }
-        announce(refreshedAnnouncement)
+        guard let attributed = viewModel.announcementPolicy.evaluateAnnouncement(
+            for: viewModel.visibleUpcomingArrivals,
+            userInitiated: true,
+            isVoiceOverRunning: true,
+            now: now
+        ) else {
+            return
+        }
+        announce(attributed.string)
     }
 
     static let refreshedAnnouncement = OBALoc("stop_page.a11y.refreshed", value: "Departures updated", comment: "VoiceOver announcement posted when a rider-initiated refresh finishes and the departure times have been updated.")
