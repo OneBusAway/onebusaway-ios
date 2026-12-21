@@ -30,9 +30,9 @@ struct HomeSheetView: View {
     @Environment(\.screenBottom) private var screenBottom
     /// Room the pages leave at their bottom for the home indicator.
     @State private var bottomClearance: CGFloat = 0
-    /// See `HomeTabs.floatingGap`; learned by `learnFloatingGap(_:)`.
-    /// Forgotten with the screen edge it was learned on.
-    @State private var floatingGap: CGFloat?
+    /// See `HomeTabs.floatingGap`; learned by `learnFloatingGap(_:)`, and
+    /// used only on the screen edge it was learned on.
+    @State private var floatingGap: LearnedGap?
     /// Waits out the sheet's movement before `floatingGap` is learned.
     @State private var floatingGapTask: Task<Void, Never>?
 
@@ -141,22 +141,20 @@ struct HomeSheetView: View {
             // grabber.
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
             // A drag moves the sheet every frame; the action runs only when the
-            // clearance or the floating gap changes, which away from the
-            // screen's edge neither does.
+            // clearance, the floating gap or the screen's edge changes, which
+            // during a drag away from the screen's edge none does. The edge is
+            // in the value so a new screen relearns its gap even when the
+            // sheet's gap is the same on it.
             .onGeometryChange(for: SheetBottom.self) { [screenBottom] proxy in
                 let sheetBottom = proxy.frame(in: .global).maxY.rounded()
                 return SheetBottom(
+                    edge: screenBottom.edge,
                     clearance: HomeTabs.bottomClearance(sheetBottom: sheetBottom, screen: screenBottom),
                     floatingGap: HomeTabs.floatingGap(sheetBottom: sheetBottom, screen: screenBottom)
                 )
             } action: { sheetBottom in
-                learnFloatingGap(sheetBottom.floatingGap)
+                learnFloatingGap(sheetBottom)
                 bottomClearance = sheetBottom.clearance
-            }
-            .onChange(of: screenBottom.edge) {
-                // A gap still being learned is the old screen's too.
-                floatingGapTask?.cancel()
-                floatingGap = nil
             }
             .ignoresSafeArea(.container, edges: showsTabs ? [] : .bottom)
             .onReceive(application.notificationCenter.publisher(for: .donationsEligibilityDidChange)) { _ in
@@ -231,15 +229,25 @@ struct HomeSheetView: View {
 
     /// What the pages and the tab bar need of the sheet's bottom edge.
     private nonisolated struct SheetBottom: Equatable, Sendable {
+        /// The screen's edge these were worked out against.
+        var edge: CGFloat?
         /// See `HomeTabs.bottomClearance`.
         var clearance: CGFloat
         /// See `HomeTabs.floatingGap`.
         var floatingGap: CGFloat?
     }
 
-    /// Room the tab bar leaves under it; see `HomeTabs.tabBarClearance`.
+    /// A floating gap, with the screen edge it was learned on.
+    private struct LearnedGap {
+        var edge: CGFloat
+        var gap: CGFloat
+    }
+
+    /// Room the tab bar leaves under it; see `HomeTabs.tabBarClearance`. A gap
+    /// learned on another screen edge isn't this screen's.
     private var tabBarClearance: CGFloat {
-        HomeTabs.tabBarClearance(bottomClearance: bottomClearance, screen: screenBottom, floatingGap: floatingGap)
+        let gap = floatingGap.flatMap { $0.edge == screenBottom.edge ? $0.gap : nil }
+        return HomeTabs.tabBarClearance(bottomClearance: bottomClearance, screen: screenBottom, floatingGap: gap)
     }
 
     /// Learns the floating sheet's gap to the screen's edge from the sheet at
@@ -247,13 +255,13 @@ struct HomeSheetView: View {
     /// moving. Every frame on the way there passes through other gaps: rising
     /// from collapsed, which floats higher, the detent is `.medium` before the
     /// sheet is; dragged toward the edge, it stays `.medium` until released.
-    private func learnFloatingGap(_ gap: CGFloat?) {
+    private func learnFloatingGap(_ sheetBottom: SheetBottom) {
         floatingGapTask?.cancel()
-        guard coordinator.currentDetent == .medium, let gap else { return }
+        guard coordinator.currentDetent == .medium, let gap = sheetBottom.floatingGap, let edge = sheetBottom.edge else { return }
         floatingGapTask = Task {
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled, coordinator.currentDetent == .medium else { return }
-            floatingGap = gap
+            floatingGap = LearnedGap(edge: edge, gap: gap)
         }
     }
 
