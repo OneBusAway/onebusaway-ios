@@ -434,8 +434,8 @@ public class Formatters: NSObject {
     }
 
     /// The component form, for callers holding a view model rather than the
-    /// `ArrivalDeparture` it came from — `ArrivalDepartureItem` carries these four
-    /// values and not the model.
+    /// `ArrivalDeparture` it came from — `DepartureTimeBadge.Configuration` carries
+    /// these four values and not the model.
     ///
     /// Gating on `scheduleStatus == .unknown` rather than `predicted` is the same
     /// condition, not a looser one: `ArrivalDeparture.scheduleStatus` opens with

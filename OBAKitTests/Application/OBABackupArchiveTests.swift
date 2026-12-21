@@ -10,6 +10,7 @@
 import CoreLocation
 import Foundation
 import MapKit
+import SwiftUI
 import Testing
 @testable import OBAKit
 @testable import OBAKitCore
@@ -133,5 +134,12 @@ final class OBABackupArchiveTests: OBATestCase {
         #expect(importedCount == 1)
         #expect(application.userDataStore.bookmarks.count == 1)
         #expect(application.userDataStore.bookmarks.first?.name == "Campus Stop")
+
+        // Verify direct file export (used by ShareLink in SettingsSheetView) matches and SettingsView renders in both modes.
+        let shareLinkURL = try viewModel.exportBackupArchiveFile()
+        defer { try? FileManager.default.removeItem(at: shareLinkURL) }
+        let decoded = try OBABackupArchive.decode(from: Data(contentsOf: shareLinkURL))
+        #expect(decoded.bookmarks.count == 1)
+        _ = try HostedRender(SettingsView(viewModel: viewModel, usesNativeShareLink: true), size: CGSize(width: 390, height: 600))
     }
 }

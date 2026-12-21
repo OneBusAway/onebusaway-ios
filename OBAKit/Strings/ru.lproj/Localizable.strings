@@ -815,12 +815,6 @@
 /* Vehicle occupancy is full */
 "occupancy_status.full" = "Заполнен";
 
-/* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
-"occupancy_status.historical_fmt" = "По прошлым данным: %@";
-/* VoiceOver label for historical vehicle occupancy status */
-"occupancy_status.accessibility_historical_fmt" = "Заполненность: %@, по историческим данным";
-/* VoiceOver label for real-time vehicle occupancy status */
-"occupancy_status.accessibility_realtime_fmt" = "Заполненность: %@, в реальном времени";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "Много свободных мест";
@@ -1152,17 +1146,11 @@
 /* Quick search prefix for Vehicle. */
 "search_interactor.quick_search.vehicle_prefix" = "Транспорт:";
 
-/* Title shown when a search query returns no results. %@ is the search query. */
-"search_results_controller.empty_set.title_fmt" = "По запросу '%@' ничего не найдено";
-
 /* Error shown when vehicle search is attempted with no API service configured (e.g. no region selected). */
 "search_results_controller.no_api_service_error" = "Сервис транспортных данных недоступен. Выберите регион в Настройках.";
 
 /* Error message shown when a vehicle has no trips available. */
 "search_results_controller.no_trips_available" = "Этот транспорт сейчас не выполняет рейсы.";
-
-/* Title shown when a search found results but none of them can be displayed in the list. */
-"search_results_controller.results_unavailable.title" = "Не удалось показать результаты";
 
 /* A format string for address searches. In English, this is just the address itself without any adornment. */
 "search_results_controller.subtitle.address_fmt" = "%@";

@@ -9,6 +9,7 @@
 
 import Foundation
 import CoreLocation
+import Synchronization
 
 @objc(OBARegionsServiceDelegate)
 @MainActor
@@ -71,10 +72,8 @@ public class RegionsService: NSObject, LocationServiceDelegate {
     private let customRegionProbeConfiguration: CustomRegionProbeConfiguration?
 
     /// In-memory cache for custom regions. Loaded lazily and invalidated whenever a custom region is added or deleted.
-    /// Access must be performed under `customRegionsCacheLock` to prevent data races between
-    /// CoreLocation callbacks and async mutation methods (`add`/`delete`).
-    private let customRegionsCacheLock = NSLock()
-    private var customRegionsCache: [Region]?
+    /// Guarded by `Mutex` to prevent data races between CoreLocation callbacks and async mutation methods (`add`/`delete`).
+    private let customRegionsCache = Mutex<[Region]?>(nil)
 
     private struct RegionFallback {
         let identifier: Int
@@ -382,7 +381,7 @@ public class RegionsService: NSObject, LocationServiceDelegate {
         guard region.isCustom == true else { return }
         let wasCurrent = currentRegion?.regionIdentifier == region.regionIdentifier
         try fileStorage.saveCustomRegion(region)
-        customRegionsCacheLock.withLock { customRegionsCache = nil }
+        customRegionsCache.withLock { $0 = nil }
         notifyDelegatesCustomRegionsUpdated()
 
         let storedIdentifier = userDefaults.object(forKey: RegionsService.currentRegionIdentifierUserDefaultsKey) as? Int
@@ -424,23 +423,22 @@ public class RegionsService: NSObject, LocationServiceDelegate {
         }
 
         try fileStorage.deleteCustomRegion(identifier: identifier)
-        customRegionsCacheLock.withLock { customRegionsCache = nil }
+        customRegionsCache.withLock { $0 = nil }
         notifyDelegatesCustomRegionsUpdated()
     }
 
     public var customRegions: [Region] {
-        customRegionsCacheLock.lock()
-        defer { customRegionsCacheLock.unlock() }
-
-        if let cached = customRegionsCache { return cached }
-        do {
-            let loaded = try fileStorage.loadCustomRegions()
-            customRegionsCache = loaded
-            return loaded
-        } catch {
-            Logger.error("RegionsService: Failed to load custom regions: \(error)")
-            // Deliberately not cached, unlike a successful load: the next access retries.
-            return []
+        customRegionsCache.withLock { cached in
+            if let cached { return cached }
+            do {
+                let loaded = try fileStorage.loadCustomRegions()
+                cached = loaded
+                return loaded
+            } catch {
+                Logger.error("RegionsService: Failed to load custom regions: \(error)")
+                // Deliberately not cached, unlike a successful load: the next access retries.
+                return []
+            }
         }
     }
 

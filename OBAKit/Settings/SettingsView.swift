@@ -12,9 +12,11 @@ import UniformTypeIdentifiers
 import OBAKitCore
 
 /// The Settings form. Every switch writes through `SettingsViewModel` as it
-/// changes; the Done button, toasts and the share sheet belong to `SettingsViewController`.
+/// changes; the Done button, toasts and the share sheet belong to the hosting
+/// surface (`SettingsSheetView` or `SettingsViewController`).
 struct SettingsView: View {
     @Bindable var viewModel: SettingsViewModel
+    var usesNativeShareLink = false
     @State private var isImportingBackup = false
 
     var body: some View {
@@ -43,16 +45,36 @@ struct SettingsView: View {
                 }
             }
             Section {
-                Button(
-                    OBALoc("settings_controller.backup_section.export", value: "Export Backup Archive", comment: "Settings button to export bookmarks, groups, and custom regions as a JSON backup archive"),
-                    action: viewModel.exportBackupArchive
+                let exportBackupTitle = OBALoc(
+                    "settings_controller.backup_section.export",
+                    value: "Export Backup Archive",
+                    comment: "Settings button to export bookmarks, groups, and custom regions as a JSON backup archive"
                 )
+                if usesNativeShareLink {
+                    ShareLink(
+                        item: ExportedBackupFile { try viewModel.exportBackupArchiveFile() },
+                        preview: SharePreview("backup.obabackup")
+                    ) {
+                        Text(exportBackupTitle)
+                    }
+                } else {
+                    Button(exportBackupTitle, action: viewModel.exportBackupArchive)
+                }
                 Button(
                     OBALoc("settings_controller.backup_section.import", value: "Import Backup Archive", comment: "Settings button to restore bookmarks, groups, and custom regions from a JSON backup archive")
                 ) {
                     isImportingBackup = true
                 }
-                Button(Strings.exportData, action: viewModel.exportData)
+                if usesNativeShareLink {
+                    ShareLink(
+                        item: ExportedSettingsFile { try viewModel.exportDefaultsFile() },
+                        preview: SharePreview("userdefaults.xml")
+                    ) {
+                        Text(Strings.exportData)
+                    }
+                } else {
+                    Button(Strings.exportData, action: viewModel.exportData)
+                }
             }
         }
         .fileImporter(isPresented: $isImportingBackup, allowedContentTypes: [.json, .data]) { result in
@@ -332,6 +354,30 @@ struct SettingsView: View {
                 Toggle(OBALoc("settings_controller.alerts_section.display_test_alerts", value: "Display test alerts", comment: "Settings > Debug section > Display test alerts"), isOn: $viewModel.displaysTestAlerts)
                     .disabled(!viewModel.hasTestDeviceName)
             }
+        }
+    }
+}
+
+/// Transfers `userdefaults.xml` lazily when the native SwiftUI share sheet is presented.
+private nonisolated struct ExportedSettingsFile: Transferable, Sendable {
+    let exportURL: @MainActor @Sendable () throws -> URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .xml) { item in
+            let url = try await item.exportURL()
+            return SentTransferredFile(url)
+        }
+    }
+}
+
+/// Transfers `backup.obabackup` lazily when the native SwiftUI share sheet is presented.
+private nonisolated struct ExportedBackupFile: Transferable, Sendable {
+    let exportURL: @MainActor @Sendable () throws -> URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .json) { item in
+            let url = try await item.exportURL()
+            return SentTransferredFile(url)
         }
     }
 }

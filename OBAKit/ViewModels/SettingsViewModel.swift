@@ -400,29 +400,39 @@ final class SettingsViewModel {
         application.performDataMigration()
     }
 
+    /// Writes every user default to a temporary XML property list file and returns its URL.
+    func exportDefaultsFile() throws -> URL {
+        let dict = application.userDefaults.dictionaryRepresentation()
+        let data = try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("userdefaults.xml")
+        try data.write(to: url)
+        return url
+    }
+
     /// Writes every user default to a property list and offers it for sharing.
     func exportData() {
         share(Result {
-            let dict = application.userDefaults.dictionaryRepresentation()
-            let data = try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("userdefaults.xml")
-            try data.write(to: url)
-            return url
+            try exportDefaultsFile()
         })
+    }
+
+    /// Exports bookmarks, bookmark groups, and custom regions to a temporary `.obabackup` JSON file and returns its URL.
+    func exportBackupArchiveFile() throws -> URL {
+        let archive = OBABackupArchive.export(
+            from: application.userDataStore,
+            customRegions: application.regionsService.regions,
+            appVersion: Bundle.main.appVersion
+        )
+        let data = try archive.encodedJSONData()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("backup.obabackup")
+        try data.write(to: url, options: .atomic)
+        return url
     }
 
     /// Exports bookmarks, bookmark groups, and custom regions as a versioned `.obabackup` JSON archive.
     func exportBackupArchive() {
         share(Result {
-            let archive = OBABackupArchive.export(
-                from: application.userDataStore,
-                customRegions: application.regionsService.regions,
-                appVersion: Bundle.main.appVersion
-            )
-            let data = try archive.encodedJSONData()
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("backup.obabackup")
-            try data.write(to: url, options: .atomic)
-            return url
+            try exportBackupArchiveFile()
         })
     }
 
