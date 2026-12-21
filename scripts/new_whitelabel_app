@@ -15,6 +15,7 @@ import re
 import shutil
 import sys
 from pathlib import Path
+from typing import Optional
 from urllib.parse import urlparse
 
 
@@ -45,31 +46,6 @@ LOCAL_YML_EXAMPLE = """# Optional local signing overrides (copy to local.yml; ne
 # settings:
 #   base:
 #     DEVELOPMENT_TEAM: YOUR_TEAM_ID
-"""
-
-PRIVACY_INFO_XML = """<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-\t<key>NSPrivacyAccessedAPITypes</key>
-\t<array>
-\t\t<dict>
-\t\t\t<key>NSPrivacyAccessedAPIType</key>
-\t\t\t<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
-\t\t\t<key>NSPrivacyAccessedAPITypeReasons</key>
-\t\t\t<array>
-\t\t\t\t<string>CA92.1</string>
-\t\t\t</array>
-\t\t</dict>
-\t</array>
-\t<key>NSPrivacyCollectedDataTypes</key>
-\t<array/>
-\t<key>NSPrivacyTracking</key>
-\t<false/>
-\t<key>NSPrivacyTrackingDomains</key>
-\t<array/>
-</dict>
-</plist>
 """
 
 
@@ -227,12 +203,12 @@ def scaffold_app(
     bundle_prefix: str,
     regions_url: str,
     regions_path: str = "/regions-v3.json",
-    scheme: str | None = None,
+    scheme: Optional[str] = None,
     email: str = "support@example.org",
     privacy_url: str = "https://example.org/privacy",
     team: str = "0000000000",
     with_watch: bool = False,
-    apps_dir: Path | None = None,
+    apps_dir: Optional[Path] = None,
     force: bool = False,
 ) -> Path:
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", brand_name):
@@ -249,8 +225,10 @@ def scaffold_app(
     target_apps_dir = apps_dir or (repo_root / "Apps")
     app_dir = target_apps_dir / brand_name
 
-    if app_dir.exists() and not force:
-        raise FileExistsError(f"Target directory already exists: {app_dir} (pass --force to overwrite)")
+    if app_dir.exists():
+        if not force:
+            raise FileExistsError(f"Target directory already exists: {app_dir} (pass --force to overwrite)")
+        shutil.rmtree(app_dir)
 
     template_dir = repo_root / "Apps" / "KiedyBus"
     if not template_dir.is_dir():
@@ -265,9 +243,19 @@ def scaffold_app(
     shutil.copy2(template_dir / "Base.lproj" / "LaunchScreen.storyboard", app_dir / "Base.lproj" / "LaunchScreen.storyboard")
     shutil.copy2(template_dir / "Package.resolved", app_dir / "Package.resolved")
     shutil.copy2(template_dir / "Resources" / "regions.json", app_dir / "Resources" / "regions.json")
+    # Reuse KiedyBus's privacy manifest so App Group UserDefaults (1C8F.1) and
+    # OBAKit's collected data types match a non-Firebase white-label app.
+    privacy_xml = (template_dir / "PrivacyInfo.xcprivacy").read_text(encoding="utf-8")
+    privacy_xml = re.sub(
+        r"<!--.*?-->",
+        f"<!--\n{brand_name} app. Derived from Apps/KiedyBus/PrivacyInfo.xcprivacy (no Firebase/analytics).\nUpdate NSPrivacyCollectedDataTypes if you enable analytics or crash reporting.\n-->",
+        privacy_xml,
+        count=1,
+        flags=re.DOTALL,
+    )
+    (app_dir / "PrivacyInfo.xcprivacy").write_text(privacy_xml, encoding="utf-8")
 
     (app_dir / "AppDelegate.swift").write_text(APP_DELEGATE_SWIFT, encoding="utf-8")
-    (app_dir / "PrivacyInfo.xcprivacy").write_text(PRIVACY_INFO_XML, encoding="utf-8")
     (app_dir / "local.yml.example").write_text(LOCAL_YML_EXAMPLE, encoding="utf-8")
     (app_dir / "en.lproj" / "InfoPlist.strings").write_text(
         INFOPLIST_STRINGS.format(brand_name=brand_name),
@@ -340,9 +328,12 @@ def main() -> None:
         sys.exit(1)
 
     print(f"✔ Created white-label app skeleton at {app_dir}")
-    print(f"Next steps:")
-    print(f"  1. scripts/validate_whitelabel_config")
-    print(f"  2. scripts/generate_project {args.brand_name}")
+    print("Next steps:")
+    print(f"  1. Replace copied KiedyBus app icon and colors in {app_dir}/Assets.xcassets")
+    print(f"  2. Replace copied Polish regions fallback in {app_dir}/Resources/regions.json")
+    print(f"  3. Update {app_dir}/PrivacyInfo.xcprivacy if you add Firebase or other analytics")
+    print("  4. scripts/validate_whitelabel_config")
+    print(f"  5. scripts/generate_project {args.brand_name}")
 
 
 if __name__ == "__main__":

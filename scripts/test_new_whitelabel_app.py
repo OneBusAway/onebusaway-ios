@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for scripts/new_whitelabel_app."""
 
+import plistlib
 import shutil
 import subprocess
 import tempfile
@@ -37,6 +38,15 @@ class NewWhitelabelAppTests(unittest.TestCase):
             )
             self.assertTrue((created / "project.yml").is_file())
             self.assertFalse((created / "watch.yml").exists())
+            with (created / "PrivacyInfo.xcprivacy").open("rb") as f:
+                manifest = plistlib.load(f)
+            reasons = manifest["NSPrivacyAccessedAPITypes"][0]["NSPrivacyAccessedAPITypeReasons"]
+            self.assertIn("1C8F.1", reasons)
+            self.assertNotIn("CA92.1", reasons)
+            collected_types = {entry["NSPrivacyCollectedDataType"] for entry in manifest["NSPrivacyCollectedDataTypes"]}
+            self.assertIn("NSPrivacyCollectedDataTypePreciseLocation", collected_types)
+            self.assertIn("NSPrivacyCollectedDataTypeUserID", collected_types)
+            self.assertIn("NSPrivacyCollectedDataTypeOtherUserContent", collected_types)
 
             res = subprocess.run(
                 [str(REPO_ROOT / "scripts" / "validate_whitelabel_config"), "--apps-dir", str(apps_dir)],
@@ -66,6 +76,26 @@ class NewWhitelabelAppTests(unittest.TestCase):
                 text=True,
             )
             self.assertEqual(res.returncode, 0, f"Validator failed:\n{res.stdout}\n{res.stderr}")
+
+    def test_force_replaces_existing_directory_instead_of_merging(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            apps_dir = self._create_temp_workspace_with_widget(tmp)
+            stale_dir = apps_dir / "ReplaceMe"
+            stale_dir.mkdir(parents=True)
+            stale_file = stale_dir / "stale.txt"
+            stale_file.write_text("old", encoding="utf-8")
+
+            created = cli.scaffold_app(
+                repo_root=REPO_ROOT,
+                brand_name="ReplaceMe",
+                bundle_prefix="org.replaceme",
+                regions_url="https://regions.replaceme.org",
+                apps_dir=apps_dir,
+                force=True,
+            )
+            self.assertFalse(stale_file.exists())
+            self.assertTrue((created / "project.yml").is_file())
 
     def test_rejects_reserved_or_invalid_inputs(self):
         with tempfile.TemporaryDirectory() as tmpdir:
