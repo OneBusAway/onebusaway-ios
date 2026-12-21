@@ -11,13 +11,28 @@ import Foundation
 import Combine
 import OBAKitCore
 
-/// Shared ViewModel for `AgenciesViewController`.
+/// Shared ViewModel for `AgenciesViewController` and `MoreAgenciesView`.
 ///
-/// Owns the agency list fetch and sorting. The VC keeps the
-/// `OBAListView`/`LoadingOverlayPresenter`/`UIAlertController` wiring and routes errors
-/// through `TaskController`.
+/// Owns the agency list fetch, sorting, and the ordered agency options sheet
+/// actions so UIKit and SwiftUI never drift.
 @MainActor
 final class AgenciesViewModel: ObservableObject {
+
+    /// Actions offered when a rider taps an agency row.
+    enum AgencyAction: Hashable {
+        case routes
+        case openWebsite
+        case callAgency
+        case onDemandServices
+    }
+
+    /// One action entry in the agency options sheet.
+    struct AgencyOption: Identifiable, Equatable {
+        let action: AgencyAction
+        let title: String
+
+        var id: AgencyAction { action }
+    }
 
     // MARK: - Published State
 
@@ -32,6 +47,51 @@ final class AgenciesViewModel: ObservableObject {
 
     init(application: Application) {
         self.application = application
+    }
+
+    // MARK: - Options
+
+    /// Hidden once the current server has proven it lacks `/api/ondemand`.
+    /// Whether an agency has zero services is only known after fetching, so
+    /// the list itself shows the empty state in that case.
+    var showsOnDemandAction: Bool {
+        guard let apiService = application.apiService else { return false }
+        return !apiService.onDemandSupport.isKnownUnsupported(baseURL: apiService.baseURL)
+    }
+
+    /// Ordered option items for `agency`, matching `AgenciesViewController.agencyOptionsAlert`.
+    func options(for agency: AgencyWithCoverage) -> [AgencyOption] {
+        var result: [AgencyOption] = [
+            AgencyOption(action: .routes, title: Strings.agenciesRoutes),
+            AgencyOption(
+                action: .openWebsite,
+                title: OBALoc(
+                    "agencies_controller.open_website",
+                    value: "Open Website",
+                    comment: "Action to open agency website"
+                )
+            )
+        ]
+
+        if let resolvedAgency = agency.agency, !resolvedAgency.phone.isEmpty {
+            result.append(AgencyOption(
+                action: .callAgency,
+                title: OBALoc(
+                    "agencies_controller.call_agency",
+                    value: "Call Agency",
+                    comment: "Action to call agency"
+                )
+            ))
+        }
+
+        if showsOnDemandAction {
+            result.append(AgencyOption(
+                action: .onDemandServices,
+                title: Strings.agenciesOnDemandServices
+            ))
+        }
+
+        return result
     }
 
     // MARK: - Intent
