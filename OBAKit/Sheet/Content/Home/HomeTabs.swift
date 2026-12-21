@@ -525,6 +525,8 @@ private struct SheetCornerReader: UIViewRepresentable {
     final class ReaderView: UIView {
         var onChange: ((SheetCornerGeometry?) -> Void)?
         private var lastReported: SheetCornerGeometry??
+        /// Whether a read is waiting for the run loop's next turn.
+        private var isReadPending = false
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -536,21 +538,38 @@ private struct SheetCornerReader: UIViewRepresentable {
             read()
         }
 
+        /// Reads the sheet once the frame's layout is done, however often it's
+        /// asked to before then, and reports it if it changed.
+        ///
+        /// A drag asks twice a frame: from SwiftUI's update, which can see this
+        /// view where the sheet was before it moved, and from layout. Read on
+        /// the spot, the two disagreed by several points, and each report
+        /// redraws the tab bar: it redrew about every frame of a drag. Deferred,
+        /// and rounded to the pixel, the reads agree until a corner moves.
+        /// Deferred also keeps the report out of SwiftUI's update, which calls
+        /// this.
         func read() {
-            guard window != nil else { return }
-            let geometry = sheetGeometry()
-            guard lastReported != .some(geometry) else { return }
-            lastReported = .some(geometry)
-            // Not during SwiftUI's update, which this is called from.
-            DispatchQueue.main.async { [onChange] in onChange?(geometry) }
+            guard window != nil, !isReadPending else { return }
+            isReadPending = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                isReadPending = false
+                guard window != nil else { return }
+                let geometry = sheetGeometry()
+                guard lastReported != .some(geometry) else { return }
+                lastReported = .some(geometry)
+                onChange?(geometry)
+            }
         }
 
         private func sheetGeometry() -> SheetCornerGeometry? {
             guard #available(iOS 26.0, *),
                   let sheet = ancestors.first(where: { $0.effectiveRadius(corner: [.bottomLeft, .bottomRight]) > 0 })
             else { return nil }
-            let radius = sheet.effectiveRadius(corner: [.bottomLeft, .bottomRight])
-            return SheetCornerGeometry(frame: clamped(sheet.convert(sheet.bounds, to: self), reach: radius), radius: radius)
+            let scale = max(traitCollection.displayScale, 1)
+            let radius = (sheet.effectiveRadius(corner: [.bottomLeft, .bottomRight]) * scale).rounded() / scale
+            let frame = clamped(sheet.convert(sheet.bounds, to: self), reach: radius)
+            return SheetCornerGeometry(frame: frame.pixelRounded(scale: scale), radius: radius)
         }
 
         /// `frame` with an edge farther from these bounds than `reach` pulled
@@ -561,6 +580,16 @@ private struct SheetCornerReader: UIViewRepresentable {
             let maxY = min(frame.maxY, bounds.maxY + reach + 1)
             return CGRect(x: frame.minX, y: minY, width: frame.width, height: max(0, maxY - minY))
         }
+    }
+}
+
+private extension CGRect {
+    /// Its edges on the nearest pixel, so arithmetic noise in a conversion
+    /// (55.000000000000114 for 55) doesn't read as a move.
+    func pixelRounded(scale: CGFloat) -> CGRect {
+        func round(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
+        let minX = round(minX), minY = round(minY)
+        return CGRect(x: minX, y: minY, width: round(maxX) - minX, height: round(maxY) - minY)
     }
 }
 
