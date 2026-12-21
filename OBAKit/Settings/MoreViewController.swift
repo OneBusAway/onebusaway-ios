@@ -12,30 +12,32 @@ import MessageUI
 import OBAKitCore
 
 /// Provides access to OneBusAway Settings (Region configuration, etc.)
+///
+/// The list is `MoreListView`, the one the map panel's More sheet shows. This
+/// controller keeps the tab's bar buttons, and opens what the list's rows ask for.
 @objc(OBAMoreViewController)
 public class MoreViewController: UIViewController,
     AppContext,
     FarePaymentsDelegate,
-    OBAListViewDataSource,
-    MFMailComposeViewControllerDelegate,
-    RegionsServiceDelegate {
+    MFMailComposeViewControllerDelegate {
 
     // MARK: - Stores
     public let application: Application
-    private let viewModel: MoreViewModel
+    let viewModel: MoreViewModel
 
     /// A helper object that crafts support emails or alerts when the user's email client isn't configured properly.
     private var contactUsHelper: ContactUsHelper { viewModel.contactUsHelper }
 
     // MARK: - UI elements
-    var listView = OBAListView()
-
-    /// Leaves the screen's backgrounds clear on iOS 26 and later, so the
-    /// hosting sheet's own background shows through: its Liquid Glass in light
-    /// mode, its opaque fill in dark (`ColorScheme.showsSheetGlass`). The cells
-    /// keep their own fills, which read against either. Set before the view
-    /// loads; earlier systems ignore it.
-    var clearsBackgrounds = false
+    private(set) lazy var hostingController = UIHostingController(rootView: MoreListView(
+        viewModel: viewModel,
+        onPush: { [weak self] screen in
+            self?.push(screen)
+        },
+        onPresent: { [weak self] presentation in
+            self?.open(presentation)
+        }
+    ))
 
     // MARK: - Init
     public init(application: Application) {
@@ -51,11 +53,6 @@ public class MoreViewController: UIViewController,
         let contactUs = OBALoc("more_controller.contact_us", value: "Contact Us", comment: "A button to contact transit agency/developers.")
         navigationItem.leftBarButtonItem = UIBarButtonItem(title: contactUs, style: .plain, target: self, action: #selector(showContactUsDialog(_:)))
         navigationItem.rightBarButtonItem = UIBarButtonItem(title: Strings.settings, style: .plain, target: self, action: #selector(showSettings))
-
-        viewModel.onDidUpdate = { [weak self] in
-            guard let self, self.isViewLoaded else { return }
-            self.listView.applyData()
-        }
     }
 
     required init?(coder: NSCoder) {
@@ -66,106 +63,35 @@ public class MoreViewController: UIViewController,
     public override func viewDidLoad() {
         super.viewDidLoad()
 
-        listView.obaDataSource = self
-        view.addSubview(listView)
-        listView.pinToSuperview(.edges)
+        // The grouped colour, so the list's cards keep their edges.
+        view.backgroundColor = .systemGroupedBackground
 
-        if #available(iOS 26.0, *), clearsBackgrounds {
-            view.backgroundColor = .clear
-            listView.backgroundColor = .clear
-        } else {
-            view.backgroundColor = ThemeColors.shared.systemBackground
+        hostingController.view.backgroundColor = .clear
+        addChild(hostingController)
+        view.addSubview(hostingController.view)
+        hostingController.view.pinToSuperview(.edges)
+        hostingController.didMove(toParent: self)
+    }
+
+    // MARK: - Rows
+
+    /// Pushes the screen a row opens onto the tab's navigation stack.
+    func push(_ screen: MoreViewModel.PushedScreen) {
+        let controller: UIViewController = switch screen {
+        case .alerts: AgencyAlertsViewController(application: application)
+        case .agencies: AgenciesViewController(application: application)
+        case .credits: CreditsViewController(application: application)
+        case .logs: LogViewerViewController(application: application)
         }
-
-        self.listView.register(listViewItem: MoreHeaderItem.self)
-        self.listView.applyData(animated: false)
+        application.viewRouter.navigate(to: controller, from: self)
     }
 
-    // MARK: - Sections
-    public func items(for listView: OBAListView) -> [OBAListViewSection] {
-        return [
-            headerSection,
-            donateSection,
-            updatesAndAlertsSection,
-            myLocationSection,
-            agencyContactSection,
-            helpOutSection,
-            customLinksSection,
-            aboutSection
-        ].compactMap { $0 }
-    }
-
-    // MARK: Header section
-    var headerSection: OBAListViewSection {
-        return OBAListViewSection(id: "header", contents: [
-            MoreHeaderItem(supportText: viewModel.headerSupportText)
-        ])
-    }
-
-    // MARK: Donate section
-    var donateSection: OBAListViewSection? {
-        guard viewModel.donationsEnabled else { return nil }
-
-        let header = OBALoc(
-            "more_controller.donate",
-            value: "Be a Supporter",
-            comment: "Header for the donate section."
-        )
-
-        return OBAListViewSection(id: "donate", title: header, contents: [
-            OBAListRowView.DefaultViewModel(
-                title: viewModel.donateTitle,
-                onSelectAction: { [weak self] _ in
-                    self?.showDonationUI()
-                }
-            ),
-            OBAListRowView.DefaultViewModel(
-                title: OBALoc(
-                    "more_controller.manage_donations",
-                    value: "Manage Donations",
-                    comment: "A button that will open a web based donation portal."),
-                onSelectAction: { [weak self] _ in
-                    self?.viewModel.openManageDonations()
-                }
-            )
-        ])
-    }
-
-    private func showDonationUI() {
-        guard application.donationsManager.donationsEnabled else { return }
-
-        let view = application.donationsManager.buildLearnMoreView(presentingController: self)
-        presentDonationModal(view, coordinator: application.promptCoordinator)
-    }
-
-    // MARK: Updates and alerts section
-    var updatesAndAlertsSection: OBAListViewSection {
-        let header = OBALoc(
-            "more_controller.updates_and_alerts.header",
-            value: "Updates and Alerts",
-            comment: "Updates and Alerts header text")
-
-        let row = OBALoc(
-            "more_controller.alerts_for_region",
-            value: "Alerts",
-            comment: "Alerts for region row in the More controller")
-
-        return OBAListViewSection(id: "updates_and_alerts", title: header, contents: [
-            OBAListRowView.DefaultViewModel(title: row, onSelectAction: { [weak self] _ in
-                guard let self else { return }
-                let alerts = AgencyAlertsViewController(application: self.application)
-                self.application.viewRouter.navigate(to: alerts, from: self)
-            })
-        ])
-    }
-
-    // MARK: My location section
-    var myLocationSection: OBAListViewSection {
-        var contents: [AnyOBAListViewItem] = []
-
-        contents.append(OBAListRowView.ValueViewModel(title: OBALoc("more_controller.my_location.region_row_title", value: "Region", comment: "Title of the row that lets the user choose their current region."), subtitle: application.currentRegion?.name, onSelectAction: { [weak self] _ in
-            guard let self else { return }
-
+    /// Presents what a row opens over the tab.
+    func open(_ presentation: MoreViewModel.Presentation) {
+        switch presentation {
+        case .donations:
+            showDonationUI()
+        case .regionPicker:
             let regionPicker = UIHostingController(
                 rootView: NavigationView {
                     RegionPickerView(regionProvider: RegionPickerCoordinator(regionsService: self.application.regionsService, userDataStore: self.application.userDataStore))
@@ -174,142 +100,18 @@ public class MoreViewController: UIViewController,
             )
 
             self.application.viewRouter.present(regionPicker, from: self)
-        }).typeErased)
-
-        if let currentRegion = application.currentRegion, currentRegion.supportsMobileFarePayment {
-            contents.append(OBAListRowView.DefaultViewModel(title: OBALoc("more_controller.my_location.pay_fare", value: "Pay My Fare", comment: "Title of the mobile fare payment row"), onSelectAction: { [weak self] _ in
-                self?.farePayments.beginFarePaymentsWorkflow()
-            }).typeErased)
+        case .farePayments:
+            farePayments.beginFarePaymentsWorkflow()
+        case .privacyPolicy(let url):
+            application.viewRouter.openURL(url, from: self)
         }
-
-        contents.append(OBAListRowView.DefaultViewModel(title: OBALoc("more_controller.my_location.agencies", value: "Agencies", comment: "Title of the Agencies row in the My Location section"), onSelectAction: { [weak self] _ in
-            guard let self else { return }
-            let agencies = AgenciesViewController(application: self.application)
-            self.application.viewRouter.navigate(to: agencies, from: self)
-        }).typeErased)
-
-        return OBAListViewSection(id: "my_location", title: OBALoc("more_controller.my_location.header", value: "My Location", comment: "'My Location' section header on the 'More' controller."), contents: contents)
     }
 
-    // MARK: About section
-    var aboutSection: OBAListViewSection {
-        let header = OBALoc(
-            "more_controller.about_app",
-            value: "About this App",
-            comment: "Header for a section that shows the user information about this app.")
+    private func showDonationUI() {
+        guard application.donationsManager.donationsEnabled else { return }
 
-        var contents: [AnyOBAListViewItem] = []
-
-        if let rateTitle = viewModel.rateAppTitle {
-            contents.append(OBAListRowView.DefaultViewModel(
-                title: rateTitle,
-                onSelectAction: { [weak self] _ in
-                    self?.viewModel.openRateApp()
-                }
-            ).typeErased)
-        }
-
-        contents.append(OBAListRowView.DefaultViewModel(
-            title: OBALoc(
-                "more_controller.credits_row_title",
-                value: "Credits",
-                comment: "Credits - like who should get credit for creating this."),
-            onSelectAction: { [weak self] _ in
-                guard let self else { return }
-                let credits = CreditsViewController(application: self.application)
-                self.application.viewRouter.navigate(to: credits, from: self)
-            }).typeErased)
-
-        contents.append(OBAListRowView.DefaultViewModel(
-            title: OBALoc(
-                "more_controller.privacy_row_title",
-                value: "Privacy Policy",
-                comment: "A link to the app's Privacy Policy"),
-            onSelectAction: { [weak self] _ in
-                guard let self, let url = Bundle.main.privacyPolicyURL else { return }
-                self.application.viewRouter.openURL(url, from: self)
-            }).typeErased)
-
-        contents.append(OBAListRowView.DefaultViewModel(
-            title: OBALoc(
-                "more_controller.view_logs_row_title",
-                value: "View Logs",
-                comment: "A link to view application logs"),
-            onSelectAction: { [weak self] _ in
-                guard let self else { return }
-                let logViewer = LogViewerViewController(application: self.application)
-                self.application.viewRouter.navigate(to: logViewer, from: self)
-            }).typeErased)
-
-        return OBAListViewSection(id: "about", title: header, contents: contents)
-    }
-
-    // MARK: - Help Out section
-    var helpOutSection: OBAListViewSection? {
-        let items = viewModel.helpOutItems
-        guard !items.isEmpty else { return nil }
-
-        let header = OBALoc(
-            "more_controller.help_out",
-            value: "Help make the app better",
-            comment: "Header for the volunteer section.")
-
-        let contents = items.map { item in
-            OBAListRowView.DefaultViewModel(
-                title: item.title,
-                onSelectAction: { [weak self] _ in
-                    self?.viewModel.openExternalURL(item.url)
-                }
-            ).typeErased
-        }
-
-        return OBAListViewSection(id: "help_out", title: header, contents: contents)
-    }
-
-    // MARK: - Agency contact (tutorial / phone / text) — #614
-    var agencyContactSection: OBAListViewSection? {
-        let items = viewModel.agencyContactItems
-        guard !items.isEmpty else { return nil }
-
-        let header = OBALoc(
-            "more_controller.agency_contact.header",
-            value: "Contact & Help",
-            comment: "Header for More-tab rows that open tutorial, phone, or text links configured by the agency."
-        )
-
-        let contents = items.map { item in
-            OBAListRowView.DefaultViewModel(
-                title: item.title,
-                onSelectAction: { [weak self] _ in
-                    self?.viewModel.openExternalURL(item.url)
-                }
-            ).typeErased
-        }
-
-        return OBAListViewSection(id: "agency_contact", title: header, contents: contents)
-    }
-
-    // MARK: - Custom Links section
-    var customLinksSection: OBAListViewSection? {
-        let items = viewModel.customLinkItems
-        guard !items.isEmpty else { return nil }
-
-        let header = OBALoc(
-            "more_controller.custom_links.header",
-            value: "Resources",
-            comment: "Header for the custom links section configured by the transit agency."
-        )
-
-        let contents = items.map { item in
-            OBAListRowView.DefaultViewModel(
-                title: item.title,
-                onSelectAction: { [weak self] _ in
-                    self?.viewModel.openExternalURL(item.url)
-                }
-            ).typeErased
-        }
-
-        return OBAListViewSection(id: "custom_links", title: header, contents: contents)
+        let view = application.donationsManager.buildLearnMoreView(presentingController: self)
+        presentDonationModal(view, coordinator: application.promptCoordinator)
     }
 
     // MARK: - Actions
@@ -382,11 +184,5 @@ public class MoreViewController: UIViewController,
             guard let self else { return }
             await AlertPresenter.show(error: error, presentingController: self)
         }
-    }
-
-    // MARK: - Regions Service Delegate
-
-    public func regionsService(_ service: RegionsService, updatedRegion region: Region) {
-        self.listView.applyData()
     }
 }

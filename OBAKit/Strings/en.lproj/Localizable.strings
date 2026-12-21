@@ -31,6 +31,9 @@
 /* Title of the Agencies controller */
 "agencies_controller.title" = "Agencies";
 
+/* The verb 'to open'. An item in the long-press menu of a service alert, which opens the alert. */
+"agency_alerts_controller.context_menu.open" = "Open";
+
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Alerts";
 
