@@ -120,11 +120,6 @@ public class AppLinksRouter: NSObject {
         return deepLink
     }
 
-    /// Decodes either a custom-scheme `view-trip` URL or a universal trip link into `TripURLData`.
-    static func tripDestination(from url: URL, customScheme: String = "onebusaway") -> TripURLData? {
-        URLSchemeRouter(scheme: customScheme).decodeIncomingTripURL(from: url)
-    }
-
     // MARK: - Stop user activities
 
     /// The stop a donated `NSUserActivity` (or a stop webpage URL) should open.

@@ -901,6 +901,19 @@ public class Application: CoreApplication, PushServiceDelegate {
             // region happens to be selected.
             queueOrOpenStop(AppLinksRouter.StopDestination(stopID: stopData.stopID, regionID: stopData.regionID))
             return true
+        case .viewTrip(let tripData):
+            let deepLink = ArrivalDepartureDeepLink(
+                title: "",
+                regionID: tripData.regionID,
+                stopID: tripData.stopID,
+                tripID: tripData.tripID,
+                serviceDate: tripData.serviceDate,
+                stopSequence: tripData.stopSequence,
+                vehicleID: tripData.vehicleID,
+                destinationStopID: tripData.destinationStopID
+            )
+            queueOrOpenTrip(deepLink)
+            return true
         case .viewRentals(let coordinate):
             pendingRentalsCoordinate = coordinate
             // UI not ready yet (cold launch) or onboarding up: the drain applies it.

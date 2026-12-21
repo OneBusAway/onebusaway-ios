@@ -100,6 +100,7 @@ public struct AddRegionURLData {
 ///
 /// - viewStop: A URL type for viewing details of a specific stop.
 ///   Contains a `StopURLData` object with the stop ID and region ID.
+/// - viewTrip: A URL type for viewing a specific trip via `<scheme>://view-trip?...`.
 /// - addRegion: A URL type for adding a new region.
 ///   Contains an optional `AddRegionURLData` object with the necessary information for adding the region.
 ///   If the data is nil, it indicates that the URL didn't contain valid or complete data for adding a region.
@@ -108,6 +109,7 @@ public struct AddRegionURLData {
 ///   coordinate; a malformed link decodes to nil, like an unknown host.
 public enum URLType {
     case viewStop(StopURLData)
+    case viewTrip(TripURLData)
     case addRegion(AddRegionURLData?)
     case viewRentals(CLLocationCoordinate2D)
 }
@@ -141,6 +143,8 @@ public class URLSchemeRouter: NSObject {
         switch components.host {
         case viewStopHost, "stop", "viewStop":
             return decodeViewStop(from: components)
+        case viewTripHost:
+            return decodeViewTrip(from: components)
         case addRegionHost:
             return decodeAddRegion(from: components)
         case viewRentalsHost:
@@ -172,51 +176,26 @@ public class URLSchemeRouter: NSObject {
         return components.url!
     }
 
-    /// Decodes a trip destination from either `<scheme>://view-trip?...` or an
-    /// `https` universal link (`/regions/<regionID>/stops/<stopID>/trips?...`).
+    /// Decodes a custom-scheme `<scheme>://view-trip?...` URL into `TripURLData`.
+    /// Universal `https` trip links are decoded by `AppLinksRouter.decode(url:)`.
     public func decodeIncomingTripURL(from url: URL) -> TripURLData? {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let urlScheme = components.scheme?.lowercased() else {
+              components.scheme?.lowercased() == scheme.lowercased(),
+              case .viewTrip(let trip)? = decodeViewTrip(from: components) else {
             return nil
         }
-
-        if urlScheme == scheme.lowercased(), components.host == viewTripHost {
-            guard let stopID = components.queryItem(named: "stop_id")?.value?.strip(), !stopID.isEmpty,
-                  let regionStr = components.queryItem(named: "region_id")?.value?.strip(),
-                  let regionID = Int(regionStr) else {
-                return nil
-            }
-            return Self.decodeTripQueryParameters(from: components, stopID: stopID, regionID: regionID)
-        }
-
-        if urlScheme == "https" || urlScheme == "http" {
-            return Self.decodeUniversalTripLink(from: components)
-        }
-
-        return nil
+        return trip
     }
 
-    public static func decodeUniversalTripLink(from url: URL) -> TripURLData? {
-        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              let urlScheme = components.scheme?.lowercased(),
-              urlScheme == "https" || urlScheme == "http" else {
+    private func decodeViewTrip(from components: URLComponents) -> URLType? {
+        guard components.host == viewTripHost,
+              let stopID = components.queryItem(named: "stop_id")?.value?.strip(), !stopID.isEmpty,
+              let regionStr = components.queryItem(named: "region_id")?.value?.strip(),
+              let regionID = Int(regionStr),
+              let trip = Self.decodeTripQueryParameters(from: components, stopID: stopID, regionID: regionID) else {
             return nil
         }
-        return decodeUniversalTripLink(from: components)
-    }
-
-    private static func decodeUniversalTripLink(from components: URLComponents) -> TripURLData? {
-        let segments = components.path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
-        guard segments.count == 5,
-              segments[0].caseInsensitiveCompare("regions") == .orderedSame,
-              segments[2].caseInsensitiveCompare("stops") == .orderedSame,
-              segments[4].caseInsensitiveCompare("trips") == .orderedSame,
-              let regionID = Int(segments[1].strip()) else {
-            return nil
-        }
-        let stopID = segments[3].strip()
-        guard !stopID.isEmpty else { return nil }
-        return decodeTripQueryParameters(from: components, stopID: stopID, regionID: regionID)
+        return .viewTrip(trip)
     }
 
     private static func decodeTripQueryParameters(
@@ -231,15 +210,24 @@ public class URLSchemeRouter: NSObject {
               let stopSequence = Int(seqStr) else {
             return nil
         }
+        let vehicleID = nonEmptyQueryValue(named: "vehicle_id", in: components)
+        let destinationStopID = nonEmptyQueryValue(named: "destination_stop_id", in: components)
         return TripURLData(
             stopID: stopID,
             regionID: regionID,
             tripID: tripID,
             serviceDate: Date(timeIntervalSince1970: dateSeconds),
             stopSequence: stopSequence,
-            vehicleID: components.queryItem(named: "vehicle_id")?.value?.strip(),
-            destinationStopID: components.queryItem(named: "destination_stop_id")?.value?.strip()
+            vehicleID: vehicleID,
+            destinationStopID: destinationStopID
         )
+    }
+
+    private static func nonEmptyQueryValue(named name: String, in components: URLComponents) -> String? {
+        guard let value = components.queryItem(named: name)?.value?.strip(), !value.isEmpty else {
+            return nil
+        }
+        return value
     }
 
     /// Decodes a stop destination from either a matching custom-scheme URL
