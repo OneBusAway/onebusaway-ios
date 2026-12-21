@@ -67,10 +67,20 @@ struct LiveActivityCompletionTests {
 
         #expect(decision == .completed(dismissAt: baseTime.addingTimeInterval(300)))
         await poll(until: { !appliedStates.withLock { $0.isEmpty } }, timeout: .seconds(5), "Completion state never applied")
+        await clock.waitForSleepers(count: 1)
         #expect(endedIDs.withLock { $0.isEmpty })
 
-        await clock.advance(by: .seconds(300))
+        clock.advance(by: .seconds(300))
         await poll(until: { endedIDs.withLock { $0 == ["act-1"] } }, timeout: .seconds(5), "Auto-end callback never fired")
+        var cleanedUp = false
+        for _ in 0..<200 {
+            if !(await coalescer.hasScheduledAutoEnd(activityID: "act-1")) {
+                cleanedUp = true
+                break
+            }
+            await Task.yield()
+        }
+        #expect(cleanedUp, "Finished auto-end task was not removed")
 
         // Scheduling active arrival cancels pending auto-end.
         let decision2 = await coalescer.evaluateAndScheduleAutoEnd(
@@ -82,10 +92,40 @@ struct LiveActivityCompletionTests {
             endedIDs.withLock { $0.append(id) }
         }
         #expect(decision2 == .completed(dismissAt: baseTime.addingTimeInterval(300)))
+        await clock.waitForSleepers(count: 1)
 
         let active = TripAttributes.ContentState(arrivals: [arrival(offset: 600)])
         await coalescer.schedule(activityID: "act-2", state: active, now: baseTime)
-        await clock.advance(by: .seconds(400))
-        #expect(!endedIDs.withLock { $0.contains("act-2") })
+        #expect(!(await coalescer.hasScheduledAutoEnd(activityID: "act-2")))
+        await clock.waitForSleepers(count: 0)
+
+        clock.advance(by: .seconds(400))
+        // Let any erroneously resumed task execute before asserting.
+        await poll(until: { appliedStates.withLock { $0.last == active } }, timeout: .seconds(5), "Active state never applied")
+        #expect(endedIDs.withLock { $0 == ["act-1"] })
+    }
+
+    @Test func `Queued completion state is superseded by newer active state in same drain`() async {
+        let clock = TestClock()
+        let policy = LiveActivityLifecyclePolicy(completionGraceInterval: 60, dismissalDelay: 300, maxStaleDuration: 1800)
+        let appliedStates = Mutex<[TripAttributes.ContentState]>([])
+
+        let coalescer = LiveActivityUpdateCoalescer(clock: clock, lifecyclePolicy: policy) { _, state in
+            appliedStates.withLock { $0.append(state) }
+        }
+
+        let elapsed = TripAttributes.ContentState(arrivals: [arrival(offset: -120)])
+        let active = TripAttributes.ContentState(arrivals: [arrival(offset: 600)])
+
+        await coalescer.evaluateAndScheduleAutoEnd(
+            activityID: "act-serial",
+            contentState: elapsed,
+            lastUpdateAt: baseTime.addingTimeInterval(-120),
+            now: baseTime
+        ) { _ in }
+        await coalescer.schedule(activityID: "act-serial", state: active, now: baseTime)
+
+        await poll(until: { appliedStates.withLock { $0.last == active } }, timeout: .seconds(5), "Active state did not finish as latest applied state")
+        #expect(!(await coalescer.hasScheduledAutoEnd(activityID: "act-serial")))
     }
 }

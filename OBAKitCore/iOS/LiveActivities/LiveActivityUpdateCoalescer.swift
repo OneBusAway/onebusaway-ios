@@ -73,6 +73,7 @@ public actor LiveActivityUpdateCoalescer {
     private var mailbox = LiveActivityUpdateMailbox()
     private var draining: Set<String> = []
     private var scheduledAutoEnds: [String: Task<Void, Never>] = [:]
+    private var autoEndGenerations: [String: UInt64] = [:]
     private let applyState: Apply
     private let clock: any Clock<Duration>
     public let lifecyclePolicy: LiveActivityLifecyclePolicy
@@ -102,19 +103,20 @@ public actor LiveActivityUpdateCoalescer {
         if !state.upcomingArrivals(now: now).isEmpty {
             cancelAutoEnd(activityID: activityID)
         }
-        mailbox.enqueue(activityID: activityID, state: state)
-        Task { await drain(activityID: activityID) }
+        enqueue(activityID: activityID, state: state)
     }
 
     /// Schedules automatic completion and dismissal when `lifecyclePolicy` evaluates
-    /// the activity as `.completed`. Returns the decision that was evaluated.
+    /// the activity as `.completed`. Completion state updates are routed through the
+    /// same per-activity drain as `schedule()` so cancellation and ordering stay serialized.
+    /// Returns the decision that was evaluated.
     @discardableResult
     public func evaluateAndScheduleAutoEnd(
         activityID: String,
         contentState: TripAttributes.ContentState,
         lastUpdateAt: Date?,
         now: Date,
-        onEnd: @escaping EndActivity
+        onEnd: @escaping EndActivity = LiveActivityUpdateCoalescer.endActivity
     ) -> LiveActivityCompletionDecision {
         let decision = lifecyclePolicy.evaluate(contentState: contentState, lastUpdateAt: lastUpdateAt, now: now)
         switch decision {
@@ -124,23 +126,55 @@ public actor LiveActivityUpdateCoalescer {
             break
         case .completed(let dismissAt):
             let delay = max(0, dismissAt.timeIntervalSince(now))
-            scheduledAutoEnds[activityID]?.cancel()
-            scheduledAutoEnds[activityID] = Task { [clock, applyState, lifecyclePolicy] in
-                await applyState(activityID, lifecyclePolicy.completionContentState())
+            scheduledAutoEnds.removeValue(forKey: activityID)?.cancel()
+            let generation = nextAutoEndGeneration(for: activityID)
+            enqueue(activityID: activityID, state: lifecyclePolicy.completionContentState())
+            scheduledAutoEnds[activityID] = Task { [weak self, clock] in
                 do {
+                    try Task.checkCancellation()
                     try await clock.sleep(for: .seconds(delay))
                     try Task.checkCancellation()
+                    guard let self, await self.isCurrentAutoEnd(activityID: activityID, generation: generation) else {
+                        await self?.finishAutoEnd(activityID: activityID, generation: generation)
+                        return
+                    }
                     await onEnd(activityID)
                 } catch {
-                    return
+                    // Cancelled or clock threw; clean up below.
                 }
+                await self?.finishAutoEnd(activityID: activityID, generation: generation)
             }
         }
         return decision
     }
 
     public func cancelAutoEnd(activityID: String) {
+        autoEndGenerations[activityID, default: 0] &+= 1
         scheduledAutoEnds.removeValue(forKey: activityID)?.cancel()
+    }
+
+    func hasScheduledAutoEnd(activityID: String) -> Bool {
+        scheduledAutoEnds[activityID] != nil
+    }
+
+    private func nextAutoEndGeneration(for activityID: String) -> UInt64 {
+        let next = autoEndGenerations[activityID, default: 0] &+ 1
+        autoEndGenerations[activityID] = next
+        return next
+    }
+
+    private func isCurrentAutoEnd(activityID: String, generation: UInt64) -> Bool {
+        autoEndGenerations[activityID] == generation
+    }
+
+    private func finishAutoEnd(activityID: String, generation: UInt64) {
+        guard autoEndGenerations[activityID] == generation else { return }
+        scheduledAutoEnds.removeValue(forKey: activityID)
+    }
+
+    private func enqueue(activityID: String, state: TripAttributes.ContentState) {
+        mailbox.enqueue(activityID: activityID, state: state)
+        Task { await drain(activityID: activityID) }
     }
 
     private func drain(activityID: String) async {
@@ -151,6 +185,14 @@ public actor LiveActivityUpdateCoalescer {
         while let state = mailbox.take(activityID: activityID) {
             await applyState(activityID, state)
         }
+    }
+
+    /// Ends the matching Live Activity immediately when auto-end dismissal fires.
+    nonisolated public static func endActivity(activityID: String) async {
+        guard let activity = Activity<TripAttributes>.activities.first(where: { $0.id == activityID }) else {
+            return
+        }
+        await activity.end(nil, dismissalPolicy: .immediate)
     }
 
     /// Re-fetches the activity by ID, preserves its current relevance score, and
