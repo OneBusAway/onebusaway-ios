@@ -336,9 +336,7 @@ final class MapPanelStateBridge: NSObject, FloatingPanelControllerDelegate, MapP
                 // overlays, and route mode removed its stop annotations when it
                 // appeared. Remove only route-owned content while preserving
                 // the newly presented search.
-                let mapView = mapRegionManager.mapView
-                mapView.removeOverlays(routeStops.polylines)
-                mapView.removeAnnotations(routeStops.stops ?? [])
+                mapRegionManager.removeRouteContent(of: routeStops)
             }
         }
 

@@ -72,8 +72,11 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         return try #require(application.regionsService.currentRegion)
     }
 
-    private func showRouteSearch(on controller: MapViewController) async throws -> FloatingPanelController {
-        let result = try Fixtures.loadRESTAPIPayload(type: StopsForRoute.self, fileName: "stops_for_route_1_44.json")
+    private func showRouteSearch(
+        on controller: MapViewController,
+        result: StopsForRoute? = nil
+    ) async throws -> FloatingPanelController {
+        let result = try result ?? Fixtures.loadRESTAPIPayload(type: StopsForRoute.self, fileName: "stops_for_route_1_44.json")
         let request = SearchRequest(query: "44", type: .route)
         controller.mapRegionManager.searchResponse = SearchResponse(request: request, results: [result], boundingRegion: nil, error: nil)
 
@@ -159,6 +162,128 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         #expect(controller.isShowingRiderActivityPanel)
     }
 
+    private func plottedStopIDs(on mapView: MKMapView) -> Set<StopID> {
+        Set(mapView.annotations.compactMap { ($0 as? Stop)?.id })
+    }
+
+    /// Whether the lines on the map are exactly `polylines`, the same objects.
+    private func draws(_ polylines: [MKPolyline], on mapView: MKMapView) -> Bool {
+        let lines = mapView.overlays.compactMap { $0 as? MKPolyline }
+        return lines.count == polylines.count && lines.allSatisfy { line in polylines.contains { $0 === line } }
+    }
+
+    /// The map draws the route's first direction when the panel opens, which is the
+    /// one the panel's list opens on, and the list's picker swaps it for the other.
+    @Test func `Picking a direction in the route panel redraws the map`() async throws {
+        let (controller, window) = makeHostedMapController()
+        defer { window.isHidden = true }
+
+        let panel = try await showRouteSearch(on: controller)
+        let routeController = try #require(panel.contentViewController as? RouteStopsViewController)
+        let directions = routeController.stopsForRoute.directions
+        let outbound = try #require(directions.first)
+        let inbound = try #require(directions.last)
+        let mapView = controller.mapRegionManager.mapView
+
+        let stopsAtFirst = plottedStopIDs(on: mapView)
+        let drawsOutboundAtFirst = draws(outbound.polylines, on: mapView)
+        #expect(stopsAtFirst == Set(outbound.stops.map(\.id)))
+        #expect(drawsOutboundAtFirst)
+
+        routeController.hostingController.rootView.onSelectDirection(inbound)
+
+        let stopsAfterPick = plottedStopIDs(on: mapView)
+        let drawsInboundAfterPick = draws(inbound.polylines, on: mapView)
+        #expect(routeController.selectedDirectionID == 1)
+        #expect(stopsAfterPick == Set(inbound.stops.map(\.id)))
+        #expect(drawsInboundAfterPick)
+    }
+
+    /// Without groupings there are no directions, and the whole route is drawn.
+    @Test func `A route with no directions is drawn whole`() async throws {
+        let (controller, window) = makeHostedMapController()
+        defer { window.isHidden = true }
+        let stopsForRoute = try Fixtures.loadRESTAPIPayload(type: StopsForRoute.self, fileName: "stops_for_route_1_44.json") { entry in
+            entry["stopGroupings"] = [[String: Any]]()
+        }
+        let stopIDs = Set((stopsForRoute.stops ?? []).map(\.id))
+
+        _ = try await showRouteSearch(on: controller, result: stopsForRoute)
+
+        let mapView = controller.mapRegionManager.mapView
+        let plotted = plottedStopIDs(on: mapView)
+        let drawsRoute = draws(stopsForRoute.polylines, on: mapView)
+        #expect(plotted == stopIDs)
+        #expect(plotted.count == 63)
+        #expect(drawsRoute)
+    }
+
+    /// Opening the route framed all of it, so the other direction is in view and
+    /// the map has no reason to move.
+    @Test func `A direction that is in view leaves the map where it is`() async throws {
+        let (controller, window) = makeHostedMapController()
+        defer { window.isHidden = true }
+
+        let panel = try await showRouteSearch(on: controller)
+        let routeController = try #require(panel.contentViewController as? RouteStopsViewController)
+        let inbound = try #require(routeController.stopsForRoute.directions.last)
+        let mapView = controller.mapRegionManager.mapView
+        let before = mapView.visibleMapRect
+        let wasInView = inbound.hasStop(in: before)
+        try #require(wasInView)
+
+        routeController.hostingController.rootView.onSelectDirection(inbound)
+
+        let after = mapView.visibleMapRect
+        #expect(after.origin.x == before.origin.x)
+        #expect(after.origin.y == before.origin.y)
+        #expect(after.size.width == before.size.width)
+        #expect(after.size.height == before.size.height)
+    }
+
+    @Test func `A direction that is out of view is framed`() async throws {
+        let (controller, window) = makeHostedMapController()
+        defer { window.isHidden = true }
+
+        let panel = try await showRouteSearch(on: controller)
+        let routeController = try #require(panel.contentViewController as? RouteStopsViewController)
+        let inbound = try #require(routeController.stopsForRoute.directions.last)
+        let mapView = controller.mapRegionManager.mapView
+        // Tacoma, well south of route 44.
+        mapView.visibleMapRect = MKMapRect(
+            MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: 47.25, longitude: -122.44),
+                span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
+            )
+        )
+        let wasInView = inbound.hasStop(in: mapView.visibleMapRect)
+        try #require(!wasInView)
+
+        routeController.hostingController.rootView.onSelectDirection(inbound)
+
+        let isInView = inbound.hasStop(in: mapView.visibleMapRect)
+        #expect(isInView)
+    }
+
+    /// A route panel can outlive its search: a newer result takes the map before
+    /// the panel is replaced. Its picker must not draw over that result.
+    @Test func `A direction of a route that is no longer the search result is not drawn`() async throws {
+        let (controller, window) = makeHostedMapController()
+        defer { window.isHidden = true }
+
+        let panel = try await showRouteSearch(on: controller)
+        let routeController = try #require(panel.contentViewController as? RouteStopsViewController)
+        let inbound = try #require(routeController.stopsForRoute.directions.last)
+        let inboundPolylines = inbound.polylines
+        let mapView = controller.mapRegionManager.mapView
+        controller.mapRegionManager.cancelSearch()
+
+        routeController.hostingController.rootView.onSelectDirection(inbound)
+
+        let drawsInbound = mapView.overlays.contains { overlay in inboundPolylines.contains { $0 === overlay } }
+        #expect(!drawsInbound)
+    }
+
     @Test func `Replacing the route panel preserves the new place search`() async throws {
         let (controller, window) = makeHostedMapController()
         defer { window.isHidden = true }
@@ -166,8 +291,13 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         let initialPanel = try await showRouteSearch(on: controller)
         let routeController = try #require(initialPanel.contentViewController as? RouteStopsViewController)
         let routeStops = routeController.stopsForRoute
-        let routePolylines = routeStops.polylines
-        let routeStopAnnotations = routeStops.stops ?? []
+        // The line on the map is a direction's, and the rider has picked the second.
+        let inbound = try #require(routeStops.directions.last)
+        routeController.hostingController.rootView.onSelectDirection(inbound)
+        let routePolylines = routeStops.polylines + routeStops.directions.flatMap(\.polylines)
+        let routeStopAnnotations = (routeStops.stops ?? []) + routeStops.directions.flatMap(\.stops)
+        let drewInbound = draws(inbound.polylines, on: controller.mapRegionManager.mapView)
+        try #require(drewInbound)
 
         let mapItem = makeMapItem()
         let request = SearchRequest(query: "Pike Place Market", type: .address)
