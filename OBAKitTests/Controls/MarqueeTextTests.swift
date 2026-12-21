@@ -11,7 +11,8 @@ import Foundation
 import Testing
 @testable import OBAKit
 
-/// When the trip page's title scrolls, and how far it has moved, without a view.
+/// When the trip page's title scrolls, how many lines it takes, and how far it has moved,
+/// without a view.
 @MainActor
 @Suite(.serialized)
 struct MarqueeTextTests {
@@ -41,6 +42,24 @@ struct MarqueeTextTests {
     /// The first layout pass reports no width yet; that isn't a reason to scroll.
     @Test func `Nothing scrolls before its space is measured`() {
         #expect(!MarqueeMotion(textWidth: 300, availableWidth: 0, reduceMotion: false).scrolls)
+    }
+
+    // MARK: - How many lines it takes
+
+    @Test func `With Reduce Motion on, text that may wrap has no line limit`() {
+        let motion = MarqueeMotion(textWidth: 300, availableWidth: 200, reduceMotion: true)
+        #expect(motion.lineLimit(wrapsWhenStill: true) == nil)
+    }
+
+    /// The trip page's title at the sheet's smallest detent, where a second line would be clipped.
+    @Test func `With Reduce Motion on, text that may not wrap keeps to one line`() {
+        let motion = MarqueeMotion(textWidth: 300, availableWidth: 200, reduceMotion: true)
+        #expect(motion.lineLimit(wrapsWhenStill: false) == 1)
+    }
+
+    @Test func `With Reduce Motion off, text keeps to one line whether or not it may wrap`() {
+        #expect(wide.lineLimit(wrapsWhenStill: true) == 1)
+        #expect(wide.lineLimit(wrapsWhenStill: false) == 1)
     }
 
     // MARK: - How far it has moved

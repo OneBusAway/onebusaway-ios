@@ -11,10 +11,14 @@ import SwiftUI
 import OBAKitCore
 
 /// A single line of text that scrolls when it is wider than the space it is given, and sits
-/// still when it fits. With Reduce Motion on it never scrolls, and wraps to show all of it.
+/// still when it fits. With Reduce Motion on it never scrolls: it wraps to show all of it, or
+/// where `wrapsWhenStill` is `false` keeps to one line and truncates.
 struct MarqueeText: View {
     let text: String
     let textStyle: Font.TextStyle
+    /// Whether text that may not scroll wraps instead. `false` where there is room for one line
+    /// only, so a second line isn't clipped.
+    var wrapsWhenStill = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var textWidth: CGFloat = 0
@@ -26,12 +30,13 @@ struct MarqueeText: View {
     }
 
     var body: some View {
+        let lineLimit = motion.lineLimit(wrapsWhenStill: wrapsWhenStill)
         // Sized to the space offered, never wider, so a long title can't push the row apart.
         // It is what shows when the text fits or Reduce Motion is on.
         Text(text)
             .font(.system(textStyle))
-            .lineLimit(reduceMotion ? nil : 1)
-            .fixedSize(horizontal: false, vertical: reduceMotion)
+            .lineLimit(lineLimit)
+            .fixedSize(horizontal: false, vertical: lineLimit == nil)
             .opacity(motion.scrolls ? 0 : 1)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
             .background(alignment: .leading) {
@@ -102,6 +107,12 @@ struct MarqueeMotion: Equatable {
     /// before the space has been measured.
     var scrolls: Bool {
         !reduceMotion && availableWidth > 0 && textWidth > availableWidth
+    }
+
+    /// How many lines the text may take. One, which fits, scrolls or truncates, unless Reduce
+    /// Motion is on and it is allowed to wrap: then there is no limit.
+    func lineLimit(wrapsWhenStill: Bool) -> Int? {
+        reduceMotion && wrapsWhenStill ? nil : 1
     }
 
     /// How far left the text has moved `elapsed` seconds after it began to scroll. It rests for

@@ -153,6 +153,7 @@ struct TripPageView: View {
                     isRefreshing: viewModel.isLoading,
                     lastUpdated: viewModel.lastUpdated,
                     showsLastUpdated: !isCollapsed,
+                    titleWrapsWhenStill: !isCollapsed,
                     onBack: actions.onBack,
                     onRefresh: viewModel.refresh
                 )
@@ -344,6 +345,9 @@ private struct TripPageBackRow: View {
     let lastUpdated: Date?
     /// `false` at the sheet's `.tip` detent, which has room for one line only.
     let showsLastUpdated: Bool
+    /// `false` at the `.tip` detent as well. With Reduce Motion on the title wraps rather than
+    /// scrolling, and there a second line would be clipped, so it truncates instead.
+    let titleWrapsWhenStill: Bool
     let onBack: () -> Void
     let onRefresh: () -> Void
 
@@ -370,7 +374,7 @@ private struct TripPageBackRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 // Stop names routinely outrun the row, so the title scrolls rather than truncating.
                 if let title {
-                    MarqueeText(text: title, textStyle: .headline)
+                    MarqueeText(text: title, textStyle: .headline, wrapsWhenStill: titleWrapsWhenStill)
                 }
                 if showsLastUpdated, let lastUpdated {
                     // Re-evaluated on a timer, so "Just Now" ages without a refresh.
