@@ -9,6 +9,7 @@
 
 import Foundation
 import MapKit
+import SwiftUI
 import Testing
 @testable import OBAKitCore
 @testable import OBAKit
@@ -37,6 +38,35 @@ final class TripFocusMapDisplayModelTests {
     }
 
     // MARK: - What's drawn
+
+    @Test(arguments: [
+        (60, ScheduleStatus.onTime, 1), (89, .onTime, 1), (90, .delayed, 2),
+        (116, .delayed, 2), (178, .delayed, 3), (-90, .onTime, -2), (-116, .early, -2)
+    ])
+    func `Trip delay matches the card at schedule boundaries`(seconds: Int, expected: ScheduleStatus, minutes: Int) throws {
+        let scheduled = 1_700_000_000
+        let arrival = try Fixtures.arrivalDeparture(scheduledArrival: scheduled, predictedArrival: scheduled + seconds)
+        let status = TripStatus(activeTripID: arrival.tripID, isRealTime: true, scheduleDeviation: TimeInterval(seconds))
+        let delay = try #require(TripDelay(status: status, thresholds: TripDelayThresholds()))
+
+        #expect(arrival.scheduleStatus == expected)
+        #expect(arrival.deviationFromScheduleInMinutes == minutes)
+        #expect(delay.label == DepartureStatus(arrivalDeparture: arrival).label)
+        #expect(delay.color == (minutes >= 2 ? .systemYellow : .systemGreen))
+    }
+
+    @Test func `Custom delay cutoffs change the line but preserve the route identity`() throws {
+        let status = try TripMapFocusFixture.vehicle().updating(isRealTime: true, scheduleDeviation: 240)
+        var content = TripMapFocusFixture.content(shape: TripMapFocusFixture.shape(), progress: 0.5, vehicle: status)
+        content.delay = TripDelay(status: status, thresholds: TripDelayThresholds(yellow: 4, red: 8))
+        let (model, focus) = try show(content)
+        #expect(model.display?.aheadColor == Color(uiColor: .systemYellow))
+        #expect(model.display?.routeColor == Color(uiColor: .systemBlue))
+
+        content.delay = TripDelay(status: status, thresholds: TripDelayThresholds(yellow: 2, red: 4))
+        focus.apply(content)
+        #expect(model.display?.aheadColor == Color(uiColor: .systemRed))
+    }
 
     /// The page publishes its focus as soon as it loads, before the trip has: no
     /// shape, no stops, no vehicle. Until there is something to draw, the ambient

@@ -197,6 +197,17 @@ public protocol StopPreferencesStore: NSObjectProtocol {
     func hasPreferences(stopID: StopID, region: Region) -> Bool
 }
 
+/// Inclusive delay cutoffs for the remaining trip line, in whole minutes.
+public struct TripDelayThresholds: Equatable, Sendable {
+    public let yellow: Int
+    public let red: Int
+
+    public init(yellow: Int = 2, red: Int = 5) {
+        self.yellow = min(max(yellow, 1), 59)
+        self.red = min(max(red, self.yellow + 1), 60)
+    }
+}
+
 // MARK: - UserDataStore Defaults
 
 /// Canonical defaults for `UserDefaultsStore` configuration. Shared with OBAKit's UI

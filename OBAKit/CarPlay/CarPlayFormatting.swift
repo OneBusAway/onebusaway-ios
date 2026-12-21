@@ -20,6 +20,7 @@ struct CarPlayBookmarkRowState {
     let arrivals: [ArrivalDeparture]
     let scheduledDepartures: [ScheduledDeparture]
     let hasFetchedData: Bool
+    let hasFailed: Bool
     let savedAt: Date?
 
     init(
@@ -27,12 +28,14 @@ struct CarPlayBookmarkRowState {
         arrivals: [ArrivalDeparture] = [],
         scheduledDepartures: [ScheduledDeparture] = [],
         hasFetchedData: Bool = false,
+        hasFailed: Bool = false,
         savedAt: Date? = nil
     ) {
         self.bookmark = bookmark
         self.arrivals = arrivals
         self.scheduledDepartures = scheduledDepartures
         self.hasFetchedData = hasFetchedData
+        self.hasFailed = hasFailed
         self.savedAt = savedAt
     }
 }
@@ -134,6 +137,10 @@ struct CarPlayFormatter {
 
         if state.hasFetchedData {
             return CarPlayStrings.noUpcomingDepartures
+        }
+
+        if state.hasFailed {
+            return CarPlayStrings.arrivalsUnavailable
         }
 
         return Strings.loading

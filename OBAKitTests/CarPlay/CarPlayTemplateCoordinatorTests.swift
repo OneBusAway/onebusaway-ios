@@ -676,7 +676,7 @@ final class CarPlayTemplateCoordinatorTests: OBATestCase {
         #expect(tickedItem.detailText?.contains("6m") == true)
     }
 
-    @Test func `Opening stop departures consumes arrivals stream to completion so today's schedule is saved`() async throws {
+    @Test func `Opening stop departures publishes live arrivals before timetable finishes saving`() async throws {
         let testNow = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970))
         let store = makeSavedArrivalsStore()
         let dataLoader = MockDataLoader(testName: name)
@@ -687,7 +687,14 @@ final class CarPlayTemplateCoordinatorTests: OBATestCase {
         let scheduleData = Fixtures.loadData(file: scheduleFixture)
         mockSchedule(dataLoader, body: scheduleData)
 
-        let application = buildTestApplication(dataLoader: dataLoader, savedArrivals: store)
+        let gatedLoader = GatedDataLoader(
+            dataLoader,
+            gating: { [schedulePath] request in
+                request.url?.path.contains(schedulePath) ?? false
+            }
+        )
+
+        let application = buildTestApplication(dataLoader: dataLoader, urlDataLoader: gatedLoader, savedArrivals: store)
         let interfaceController = MockCarPlayInterfaceController()
         let coordinator = CarPlayTemplateCoordinator(
             application: application,
@@ -699,11 +706,109 @@ final class CarPlayTemplateCoordinatorTests: OBATestCase {
         defer { coordinator.stop() }
 
         coordinator.showStopDepartures(for: stop)
-        await poll(until: { !(coordinator.activeStopTemplate?.sections.isEmpty ?? true) })
+        await gatedLoader.waitForRequest()
 
-        // Because loadStopDepartures reads the stream to completion rather than returning early,
-        // BookmarkArrivalsLoader.saveTodaysScheduleIfNeeded finishes and writes the schedule file.
-        #expect(store.load(kind: .schedule, stopID: stop.id, regionID: pugetSoundRegionIdentifier) != nil)
+        // Live departures must be visible while schedule-for-stop is still in flight.
+        await poll(until: { !(coordinator.activeStopTemplate?.sections.isEmpty ?? true) })
+        let firstItem = try #require(coordinator.activeStopTemplate?.sections.first?.items.first as? CPListItem)
+        #expect(firstItem.detailText?.contains("10m") == true)
+        #expect(store.load(kind: .schedule, stopID: stop.id, regionID: pugetSoundRegionIdentifier) == nil)
+
+        // Releasing the gate lets the background drain save today's timetable.
+        gatedLoader.releaseRequest()
+        await poll(until: { store.load(kind: .schedule, stopID: stop.id, regionID: pugetSoundRegionIdentifier) != nil })
+    }
+
+    @Test func `Failed Favorites refresh keeps last good row and initial failure avoids Loading`() async throws {
+        let testNow = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970))
+        let dataLoader = MockDataLoader(testName: name)
+        mockNearbyStops(dataLoader)
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.badServerResponse)) { [arrivalsPath] request in
+            request.url?.path.contains(arrivalsPath) ?? false
+        })
+
+        let arrival = try #require(
+            try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: arrivalsFixture).arrivalsAndDepartures.first
+        )
+        let tripBookmark = try #require(Bookmark(
+            name: "Commute 75",
+            regionIdentifier: pugetSoundRegionIdentifier,
+            arrivalDeparture: arrival
+        ))
+
+        let application = buildTestApplication(dataLoader: dataLoader)
+        application.userDataStore.add(tripBookmark, to: nil)
+
+        let interfaceController = MockCarPlayInterfaceController()
+        let coordinator = CarPlayTemplateCoordinator(
+            application: application,
+            interfaceController: interfaceController,
+            timetableAllowance: .milliseconds(100),
+            now: { testNow }
+        )
+
+        coordinator.start()
+        defer { coordinator.stop() }
+
+        // Initial fetch fails with nothing saved: must show unavailable, not Loading.
+        await coordinator.refreshFavorites()
+        let failedItem = try #require(coordinator.favoritesTemplate.sections.first?.items.first as? CPListItem)
+        #expect(failedItem.detailText == CarPlayStrings.arrivalsUnavailable)
+        #expect(failedItem.detailText != Strings.loading)
+
+        // Server recovers with 8m departure.
+        let goodBody = try arrivalsBody(departingInMinutes: [8], relativeTo: testNow)
+        dataLoader.replaceMappedResponses { [weak self] loader in
+            guard let self else { return }
+            self.mockSupportingRequests(on: loader)
+            self.mockNearbyStops(loader)
+            self.mockArrivals(loader, body: goodBody)
+        }
+        await coordinator.refreshFavorites()
+        let goodItem = try #require(coordinator.favoritesTemplate.sections.first?.items.first as? CPListItem)
+        #expect(goodItem.detailText?.contains("8m") == true)
+
+        // Subsequent server failure with nothing saved keeps the last good 8m row.
+        dataLoader.replaceMappedResponses { [weak self] loader in
+            guard let self else { return }
+            self.mockSupportingRequests(on: loader)
+            self.mockNearbyStops(loader)
+            loader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.badServerResponse)) { [arrivalsPath = self.arrivalsPath] request in
+                request.url?.path.contains(arrivalsPath) ?? false
+            })
+        }
+        await coordinator.refreshFavorites()
+        let preservedItem = try #require(coordinator.favoritesTemplate.sections.first?.items.first as? CPListItem)
+        #expect(preservedItem.detailText?.contains("8m") == true)
+    }
+
+    @Test func `Failed Nearby stops refresh preserves previously loaded stops`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        mockNearbyStops(dataLoader)
+
+        let application = buildTestApplication(dataLoader: dataLoader)
+        let interfaceController = MockCarPlayInterfaceController()
+        let coordinator = CarPlayTemplateCoordinator(
+            application: application,
+            interfaceController: interfaceController
+        )
+
+        coordinator.start()
+        defer { coordinator.stop() }
+
+        await coordinator.refreshNearbyStops()
+        let initialCount = coordinator.nearbyStopsTemplate.sections.first?.items.count ?? 0
+        #expect(initialCount > 0)
+
+        dataLoader.replaceMappedResponses { [weak self] loader in
+            guard let self else { return }
+            self.mockSupportingRequests(on: loader)
+            loader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.badServerResponse)) { [stopsPath = self.stopsPath] request in
+                request.url?.path.contains(stopsPath) ?? false
+            })
+        }
+        await coordinator.refreshNearbyStops()
+        #expect(coordinator.nearbyStopsTemplate.sections.first?.items.count == initialCount)
     }
 }
 

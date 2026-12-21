@@ -24,7 +24,6 @@ struct StopDeparturesSections: View {
     let content: StopPageContent
 
     let survey: Survey?
-    let stopID: StopID
     let serviceAlerts: [ServiceAlert]
     let onDemandServices: [OnDemandService]
     let sortType: StopSort
@@ -107,13 +106,15 @@ struct StopDeparturesSections: View {
 
         if let survey {
             Section {
-                SurveyCardRepresentable(
+                SurveyCard(
                     survey: survey,
-                    stopID: stopID,
                     onNext: onSurveyNext,
                     onDismiss: onSurveyDismiss,
                     onOpenExternalSurvey: onSurveyExternal
                 )
+                // The card keeps the rider's answer across refreshes; a
+                // different survey starts a fresh card.
+                .id(survey.id)
                 // Promotional, not core content, so it asks to be swept last.
                 // A hint, not a guarantee: sort priority only reorders siblings
                 // within one accessibility container, and each card here is its
@@ -127,12 +128,12 @@ struct StopDeparturesSections: View {
             }
         }
 
-        // Inline donation request (parity with the legacy UIKit
-        // `DonationListItem`). Sits after the survey and before service alerts,
-        // matching the legacy section order.
+        // Inline donation request. Sits after the survey and before service
+        // alerts, as it did on the UIKit stop page.
         if showsDonation {
             Section {
-                DonationCardRepresentable(
+                // Learn More opens the same donation modal as Donate Now.
+                DonationCard(
                     onDonate: onDonate,
                     onLearnMore: onDonate,
                     onClose: onDonationClose

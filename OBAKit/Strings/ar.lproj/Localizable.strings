@@ -67,6 +67,9 @@
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "ستتوفر هذه الشاشة قريبًا.";
 
+/* Shown when the rider opens a route from Shortcuts that belongs to a transit region other than the currently selected one. */
+"application.route_in_other_region" = "يقع هذا الخط في منطقة غير التي تستخدمها، لذا لا يمكن فتحه.";
+
 /* Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one. */
 "application.stop_in_other_region" = "تقع هذه المحطة في منطقة غير التي تستخدمها، لذا لا يمكن فتحها.";
 
@@ -812,12 +815,6 @@
 /* Vehicle occupancy is full */
 "occupancy_status.full" = "ممتلئة";
 
-/* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
-"occupancy_status.historical_fmt" = "بيانات سابقة: %@";
-/* VoiceOver label for historical vehicle occupancy status */
-"occupancy_status.accessibility_historical_fmt" = "الإشغال: %@، سابق";
-/* VoiceOver label for real-time vehicle occupancy status */
-"occupancy_status.accessibility_realtime_fmt" = "الإشغال: %@، مباشر";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "مقاعد كثيرة متاحة";
@@ -978,6 +975,15 @@
 /* Title of the first onboarding screen; the argument is the app name */
 "onboarding.welcome.title_fmt" = "مرحبًا بك في %@";
 
+/* Shown when the rider asks Siri or Shortcuts to plan a trip to a stop or place in a transit region other than the currently selected one. */
+"plan_trip.destination_in_other_region" = "تقع هذه الوجهة في منطقة غير التي تستخدمها، لذا لا يمكن تخطيط رحلة إليها.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but trip planning was turned off for the selected transit region. */
+"plan_trip.turned_off_in_region" = "تخطيط الرحلات متوقف لهذه المنطقة.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but the selected transit region has no trip planner. */
+"plan_trip.unavailable_in_region" = "تخطيط الرحلات غير متاح في هذه المنطقة.";
+
 /* Body of the destination alert notification. %@ is the name of the rider's destination stop. */
 "proximity_alert.notification.body_fmt" = "أنت تقترب من %@.";
 
@@ -1071,6 +1077,9 @@
 /* A table header in the 'Report Problem' view controller. */
 "report_problem_controller.trip_problem.header" = "مشكلة في رحلة";
 
+/* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
+"route_entity.fallback_title_fmt" = "خط %@";
+
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "لا توجد محطات";
 
@@ -1137,17 +1146,11 @@
 /* Quick search prefix for Vehicle. */
 "search_interactor.quick_search.vehicle_prefix" = "المركبة:";
 
-/* Title shown when a search query returns no results. %@ is the search query. */
-"search_results_controller.empty_set.title_fmt" = "لم يتم العثور على نتائج لـ '%@'";
-
 /* Error shown when vehicle search is attempted with no API service configured (e.g. no region selected). */
 "search_results_controller.no_api_service_error" = "لا تتوفر خدمة بيانات نقل. يُرجى اختيار منطقة من الإعدادات.";
 
 /* Error message shown when a vehicle has no trips available. */
 "search_results_controller.no_trips_available" = "هذه المركبة ليست في أي رحلة حاليًا.";
-
-/* Title shown when a search found results but none of them can be displayed in the list. */
-"search_results_controller.results_unavailable.title" = "لا يمكن عرض النتائج";
 
 /* A format string for address searches. In English, this is just the address itself without any adornment. */
 "search_results_controller.subtitle.address_fmt" = "%@";
@@ -1182,23 +1185,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "الخطوط";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "الهيئات المتأثرة";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "الخطوط المتأثرة";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "المواقف المتأثرة";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "الرحلات المتأثرة";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "ساري المفعول";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "معرفة المزيد: %@";
 
 /* الإعدادات > تسهيلات الاستخدام > تضييق المسافات في شاشات المحطة والرحلة الجديدة */
 "settings_controller.accessibility_section.compact_stop_trip" = "صفحات محطة ورحلة مضغوطة";
@@ -1310,6 +1301,12 @@
 
 /* Settings > Surveys section title */
 "settings_controller.survey_section.title" = "الاستطلاعات";
+
+/* Minimum delay for a red trip line */
+"settings_controller.trip_delay.red" = "الأحمر على الخريطة عند التأخر %d دقيقة أو أكثر";
+
+/* Minimum delay for a yellow trip line */
+"settings_controller.trip_delay.yellow" = "الأصفر على الخريطة عند التأخر %d دقيقة أو أكثر";
 
 /* Apple Maps walking directions provider option */
 "settings_controller.walking_directions.apple" = "خرائط Apple";

@@ -21,7 +21,7 @@ public struct WatchRootView: View {
     @State private var tab = Tab.bookmarks
     @State private var bookmarksPath = NavigationPath()
     @State private var nearbyPath = NavigationPath()
-    @State private var searchPath = NavigationPath()
+    @State private var searchNavigation = WatchSearchNavigation()
     @State private var isRegionPickerPresented = false
 
     enum Tab: Hashable {
@@ -44,6 +44,11 @@ public struct WatchRootView: View {
                 }
                 .navigationDestination(for: Stop.self) { stop in
                     StopArrivalsScreen(stop: stop)
+                        .id(stop.id)
+                }
+                .navigationDestination(for: WatchBookmark.self) { bookmark in
+                    StopArrivalsScreen(stop: bookmark.stop, tripBookmark: bookmark)
+                        .id(bookmark.id)
                 }
                 .navigationDestination(for: ArrivalDeparture.self) { departure in
                     WatchTripScreen(departure: departure)
@@ -71,6 +76,7 @@ public struct WatchRootView: View {
                 }
                 .navigationDestination(for: Stop.self) { stop in
                     StopArrivalsScreen(stop: stop)
+                        .id(stop.id)
                 }
                 .navigationDestination(for: ArrivalDeparture.self) { departure in
                     WatchTripScreen(departure: departure)
@@ -81,7 +87,7 @@ public struct WatchRootView: View {
             }
             .tag(Tab.nearby)
 
-            NavigationStack(path: $searchPath) {
+            NavigationStack(path: $searchNavigation.path) {
                 Group {
                     if let searchService {
                         WatchSearchView(service: searchService) {
@@ -98,6 +104,7 @@ public struct WatchRootView: View {
                 }
                 .navigationDestination(for: Stop.self) { stop in
                     StopArrivalsScreen(stop: stop)
+                        .id(stop.id)
                 }
                 .navigationDestination(for: ArrivalDeparture.self) { departure in
                     WatchTripScreen(departure: departure)
@@ -109,7 +116,7 @@ public struct WatchRootView: View {
             .tag(Tab.search)
         }
         #if DEBUG
-        .modifier(ScreenshotHooks(tab: $tab, bookmarksPath: $bookmarksPath, nearbyPath: $nearbyPath, nearby: nearby))
+        .modifier(ScreenshotHooks(tab: $tab, bookmarksPath: $bookmarksPath, nearbyPath: $nearbyPath, searchPath: $searchNavigation.path, nearby: nearby))
         #endif
         .task {
             host.refreshRegionsList()
@@ -125,6 +132,9 @@ public struct WatchRootView: View {
                 nearby = nbModel
             }
 
+            host.resolvePendingDeepLinkIfReady()
+            applyPendingStopRoute()
+
             if searchService == nil {
                 searchService = WatchSearchService(
                     apiServiceProvider: { [weak host] in host?.apiService },
@@ -136,6 +146,8 @@ public struct WatchRootView: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 bookmarksModel?.refresh()
+                host.resolvePendingDeepLinkIfReady()
+                applyPendingStopRoute()
             }
         }
         .onChange(of: host.authorizationStatus) { _, _ in
@@ -145,18 +157,33 @@ public struct WatchRootView: View {
         }
         .onChange(of: host.bookmarkStore.payload?.revision) { _, _ in
             bookmarksModel?.refresh()
+            host.resolvePendingDeepLinkIfReady()
         }
         .onChange(of: host.currentRegion) { _, _ in
             bookmarksModel?.refresh()
             nearby?.clearForRegionChange()
+            searchNavigation.regionDidChange()
             searchService?.regionDidChange()
             if tab == .nearby {
                 nearby?.refresh()
             }
+            host.resolvePendingDeepLinkIfReady()
+        }
+        .onChange(of: host.pendingStopRoute) { _, _ in
+            applyPendingStopRoute()
         }
         .sheet(isPresented: $isRegionPickerPresented) {
             WatchRegionPickerView()
                 .environment(host)
         }
+    }
+
+    private func applyPendingStopRoute() {
+        guard let target = host.consumePendingStopRoute() else { return }
+        isRegionPickerPresented = false
+        tab = .bookmarks
+        var nextPath = NavigationPath()
+        nextPath.append(target.stop)
+        bookmarksPath = nextPath
     }
 }

@@ -16,18 +16,25 @@ import OBAKitCore
 struct WatchCrownScrollContainer<ItemID: Hashable & Sendable, Content: View>: View {
     let itemIDs: [ItemID]
     let isLoaded: Bool
+    let scrollTargetID: ItemID?
+    let scrollTargetRevision: UInt64
     @ViewBuilder let content: (_ isListFocused: FocusState<Bool>.Binding, _ scrollState: Binding<WatchListScrollState<ItemID>>) -> Content
 
     @FocusState private var isListFocused: Bool
     @State private var scrollState = WatchListScrollState<ItemID>()
+    @State private var lastScrolledRevision: UInt64 = 0
 
     init(
         itemIDs: [ItemID],
         isLoaded: Bool,
+        scrollTargetID: ItemID? = nil,
+        scrollTargetRevision: UInt64 = 0,
         @ViewBuilder content: @escaping (_ isListFocused: FocusState<Bool>.Binding, _ scrollState: Binding<WatchListScrollState<ItemID>>) -> Content
     ) {
         self.itemIDs = itemIDs
         self.isLoaded = isLoaded
+        self.scrollTargetID = scrollTargetID
+        self.scrollTargetRevision = scrollTargetRevision
         self.content = content
     }
 
@@ -43,11 +50,34 @@ struct WatchCrownScrollContainer<ItemID: Hashable & Sendable, Content: View>: Vi
                 .onChange(of: itemIDs) { _, _ in
                     syncScrollState(proxy: proxy)
                 }
+                .onChange(of: scrollTargetRevision) { _, _ in
+                    _ = scrollToTargetIfNeeded(proxy: proxy)
+                }
         }
+    }
+
+    @discardableResult
+    private func scrollToTargetIfNeeded(proxy: ScrollViewProxy) -> Bool {
+        guard isLoaded,
+              scrollTargetRevision != lastScrolledRevision,
+              let targetID = scrollTargetID,
+              itemIDs.contains(targetID) else {
+            return false
+        }
+        lastScrolledRevision = scrollTargetRevision
+        scrollState.selectItem(targetID)
+        Task { @MainActor in
+            isListFocused = true
+            proxy.scrollTo(targetID, anchor: .center)
+        }
+        return true
     }
 
     private func syncScrollState(proxy: ScrollViewProxy) {
         let shouldBindFocus = scrollState.update(items: itemIDs, isLoaded: isLoaded)
+        if scrollToTargetIfNeeded(proxy: proxy) {
+            return
+        }
         guard shouldBindFocus else { return }
 
         let restoreAnchor = scrollState.anchorIndex > 0 ? scrollState.focusedItemID : nil

@@ -68,4 +68,8 @@ enum CarPlayStrings {
             comment: "Shown on CarPlay when the device is offline and scheduled timetable departures are displayed."
         )
     }
+
+    static var arrivalsUnavailable: String {
+        Strings.arrivalTimesLoadFailed
+    }
 }

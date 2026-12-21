@@ -60,6 +60,7 @@ targets:
           - org.onebusaway.iphone.user_activity.trip
         BGTaskSchedulerPermittedIdentifiers:
           - org.onebusaway.iphone.background.stopSync
+          - org.onebusaway.iphone.background.maintenance
         UIApplicationSceneManifest:
           UISceneConfigurations:
             CPTemplateApplicationSceneSessionRoleApplication:

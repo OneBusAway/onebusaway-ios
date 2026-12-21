@@ -98,6 +98,13 @@ public class Strings: NSObject {
 
     public static let nearbyOffline = OBALoc("nearby.offline", value: "You're offline. Couldn't find nearby routes.", comment: "Shown when offline")
 
+    /// Title shown when arrival times fail to load.
+    public static let arrivalTimesLoadFailed = OBALoc(
+        "error_report.title.arrival_times",
+        value: "Couldn't load arrival times",
+        comment: "Title of an error shown when arrival times fail to load."
+    )
+
     public static let offlineTitle = OBALoc("error_report.title.offline", value: "You're offline", comment: "Title of an error shown when the device has no internet connection.")
 
     public static let offlineSummary = OBALoc("error_report.summary.offline", value: "Check your connection and try again.", comment: "One-line toast text: the device has no internet connection.")

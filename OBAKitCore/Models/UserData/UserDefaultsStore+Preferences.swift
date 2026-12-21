@@ -42,6 +42,19 @@ extension UserDefaultsStore {
         set { userDefaults.set(newValue, forKey: UserDefaultsKeys.highlightTransferTrip) }
     }
 
+    // MARK: - Trip Delay Colors
+
+    public var tripDelayThresholds: TripDelayThresholds {
+        get {
+            guard let values = userDefaults.array(forKey: UserDefaultsKeys.tripDelayThresholds) as? [Int],
+                  values.count == 2 else { return TripDelayThresholds() }
+            return TripDelayThresholds(yellow: values[0], red: values[1])
+        }
+        set {
+            userDefaults.set([newValue.yellow, newValue.red], forKey: UserDefaultsKeys.tripDelayThresholds)
+        }
+    }
+
     // MARK: - Region Time Zone Display
 
     public var showRegionTimeZone: Bool {

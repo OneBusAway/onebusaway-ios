@@ -127,9 +127,39 @@ class SearchInteractor: NSObject {
     private var cachedStopSuggestionsRegionID: Int?
     private var cachedStopLookupTask: Task<Void, Never>?
 
+    private static let cachedStopDebounceInterval: Duration = .milliseconds(150)
+
+    /// Debounce delay before running off-main cached stop lookups while typing.
+    var cachedStopLookupDebounce: Duration = SearchInteractor.cachedStopDebounceInterval
+
     /// Runs the cached stop lookup off the main actor. This exists for tests, which replace it to hold a lookup.
-    var cachedStopLookup: @Sendable (StopCacheRepository, String, Int, Int) -> [Stop] = { repository, prefix, regionID, limit in
-        repository.stops(codePrefix: prefix, regionId: regionID, limit: limit)
+    var cachedStopLookup: @Sendable (StopCacheRepository, String, Int, CLLocation?, Int) -> [Stop] = { repository, query, regionID, referenceLocation, limit in
+        SearchInteractor.searchCachedStops(in: repository, query: query, regionID: regionID, near: referenceLocation, limit: limit)
+    }
+
+    nonisolated static func searchCachedStops(
+        in repository: StopCacheRepository,
+        query: String,
+        regionID: Int,
+        near referenceLocation: CLLocation?,
+        limit: Int
+    ) -> [Stop] {
+        let codeMatches = repository.stops(codePrefix: query, regionId: regionID, limit: limit)
+        guard codeMatches.count < limit else { return codeMatches }
+
+        let nameMatches = repository.stops(
+            matchingName: query,
+            regionId: regionID,
+            near: referenceLocation,
+            limit: limit
+        )
+        var seen = Set(codeMatches.map(\.id))
+        var combined = codeMatches
+        for stop in nameMatches where seen.insert(stop.id).inserted {
+            combined.append(stop)
+            if combined.count == limit { break }
+        }
+        return combined
     }
 
     private(set) var sections: [SearchListSection] = []
@@ -308,9 +338,16 @@ class SearchInteractor: NSObject {
 
         let limit = Self.maxCachedStopSuggestions
         let lookup = cachedStopLookup
+        let debounce = cachedStopLookupDebounce
+        let referenceLocation = application.locationService.currentLocation
         cachedStopLookupTask = Task { [weak self] in
+            if debounce > .zero {
+                try? await Task.sleep(for: debounce)
+                guard !Task.isCancelled else { return }
+            }
+
             let matchingStops = await Task.detached(priority: .userInitiated) {
-                lookup(stopCache, searchText, regionID, limit)
+                lookup(stopCache, searchText, regionID, referenceLocation, limit)
             }.value
 
             guard !Task.isCancelled, let self else { return }

@@ -78,9 +78,26 @@ struct StopPageHeaderView: View {
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.75))
                         .padding(.trailing, 4)
+                    // Its own item, not appended to the subtitle: `FlowLayout` never wraps
+                    // a `Text`, so at large sizes the subtitle runs off the card and would
+                    // take the symbol with it.
+                    if StopWheelchairBoardingMark(stop.wheelchairBoarding) == .symbol {
+                        Image(systemName: StopWheelchairBoardingMark.symbolName)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .padding(.trailing, 4)
+                    }
                     ForEach(routeChipNames, id: \.self) { name in
                         routeChip(name)
                     }
+                }
+                // Under the chips rather than in the flow, for the same reason: these
+                // words must not be cut off at large text sizes.
+                if let wheelchairLine = StopWheelchairBoardingMark.line(for: stop.wheelchairBoarding) {
+                    wheelchairLine
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             // One combined VoiceOver element for the identity text; the walk

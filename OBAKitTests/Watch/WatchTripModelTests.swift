@@ -469,6 +469,117 @@ final class WatchTripModelTests: OBATestCase {
         #expect(tripDetailsRequests(otherRegionLoader) == 0)
         #expect(tripDetailsRequests(tripRegionLoader) == 1)
     }
+
+    // MARK: - Shape
+
+    private let shapePath = "/api/where/shape/1_20049008.json"
+
+    private func mockShape(_ dataLoader: MockDataLoader, statusCode: Int = 200) {
+        let data = statusCode == 200 ? Fixtures.loadData(file: "shape_1_20049008.json") : Data("{}".utf8)
+        dataLoader.mock(data: data, statusCode: statusCode) { [shapePath] request in
+            request.url?.path == shapePath
+        }
+    }
+
+    private func shapeRequests(_ dataLoader: MockDataLoader) -> Int {
+        dataLoader.recordedRequestURLs.filter { $0.path == shapePath }.count
+    }
+
+    @Test(.timeLimit(.minutes(1))) func `the trip's shape loads once`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        mockTripDetails(dataLoader)
+        mockShape(dataLoader)
+        let model = try makeModel(service: buildRESTService(dataLoader: dataLoader))
+        defer { model.stopPolling() }
+
+        model.startPolling()
+        await waitForPhase("loaded", of: model)
+        #expect(shapeRequests(dataLoader) == 0)
+
+        await model.loadShapeIfNeeded()
+        await model.loadShapeIfNeeded()
+
+        let pointCount = model.shape?.count
+        #expect(pointCount == 179)
+        #expect(shapeRequests(dataLoader) == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func `no shape is asked for before the trip loads`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        mockShape(dataLoader)
+        let model = try makeModel(service: buildRESTService(dataLoader: dataLoader))
+
+        await model.loadShapeIfNeeded()
+
+        let hasShape = model.shape != nil
+        #expect(!hasShape)
+        #expect(shapeRequests(dataLoader) == 0)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func `a failed shape request leaves no line and the next call asks again`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        mockTripDetails(dataLoader)
+        mockShape(dataLoader, statusCode: 500)
+        let model = try makeModel(service: buildRESTService(dataLoader: dataLoader))
+        defer { model.stopPolling() }
+
+        model.startPolling()
+        await waitForPhase("loaded", of: model)
+        await model.loadShapeIfNeeded()
+
+        let hasShape = model.shape != nil
+        #expect(!hasShape)
+        // The trip itself is untouched by the shape's failure.
+        #expect(phaseName(model.phase) == "loaded")
+
+        dataLoader.removeMappedResponses()
+        mockTripDetails(dataLoader)
+        mockShape(dataLoader)
+        await model.loadShapeIfNeeded()
+
+        let pointCount = model.shape?.count
+        #expect(pointCount == 179)
+        #expect(shapeRequests(dataLoader) == 2)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func `the shape comes from the trip's region after the watch leaves it`() async throws {
+        let tripRegionLoader = MockDataLoader(testName: name)
+        mockTripDetails(tripRegionLoader)
+        mockShape(tripRegionLoader)
+        let otherRegionLoader = MockDataLoader(testName: name)
+        mockShape(otherRegionLoader)
+        let otherRegion = RESTAPIService(
+            APIServiceConfiguration(
+                baseURL: URL(string: "https://other-region.example.com")!,
+                apiKey: apiKey,
+                uuid: uuid,
+                appVersion: appVersion,
+                regionIdentifier: pugetSoundRegionIdentifier + 1
+            ),
+            dataLoader: otherRegionLoader,
+            retryPolicy: .disabled
+        )
+        let provider = ServiceBox()
+        provider.service = buildRESTService(dataLoader: tripRegionLoader)
+        let model = WatchTripModel(
+            departure: try capturedDeparture(),
+            apiServiceProvider: { provider.service },
+            clock: TestClock(),
+            powerStateProvider: { false }
+        )
+        defer { model.stopPolling() }
+
+        model.startPolling()
+        await waitForPhase("loaded", of: model)
+        provider.service = otherRegion
+
+        await model.loadShapeIfNeeded()
+
+        let pointCount = model.shape?.count
+        #expect(pointCount == 179)
+        #expect(shapeRequests(tripRegionLoader) == 1)
+        #expect(shapeRequests(otherRegionLoader) == 0)
+    }
 }
 
 /// What the model's `apiServiceProvider` returns, changeable mid-test.

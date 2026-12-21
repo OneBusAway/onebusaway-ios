@@ -77,11 +77,13 @@ public final class CarPlayTemplateCoordinator: NSObject {
     private var lastNearbyRefreshLocation: CLLocation?
     private var inFlightNearbyOrigin: CLLocation?
     private var latestObservedLocation: CLLocation?
+    private var lastFavoritesRowStates: [UUID: CarPlayBookmarkRowState] = [:]
 
     nonisolated(unsafe) private var favoritesRefreshTask: Task<Void, Never>?
     nonisolated(unsafe) private var favoritesRefreshLoopTask: Task<Void, Never>?
     nonisolated(unsafe) private var nearbyStopsRefreshTask: Task<Void, Never>?
     nonisolated(unsafe) private var activeStopRefreshTask: Task<Void, Never>?
+    nonisolated(unsafe) private var activeStopDrainTask: Task<Void, Never>?
 
     /// Creates a coordinator attached to a real CarPlay `CPInterfaceController`.
     public convenience init(application: Application, interfaceController: CPInterfaceController) {
@@ -142,6 +144,7 @@ public final class CarPlayTemplateCoordinator: NSObject {
         favoritesRefreshLoopTask?.cancel()
         nearbyStopsRefreshTask?.cancel()
         activeStopRefreshTask?.cancel()
+        activeStopDrainTask?.cancel()
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -199,6 +202,7 @@ public final class CarPlayTemplateCoordinator: NSObject {
         lastNearbyRefreshLocation = nil
         inFlightNearbyOrigin = nil
         latestObservedLocation = nil
+        lastFavoritesRowStates = [:]
 
         application.regionsService.removeDelegate(self)
         application.locationService.removeDelegate(self)
@@ -210,8 +214,11 @@ public final class CarPlayTemplateCoordinator: NSObject {
 
     /// Refreshes Favorites/Bookmarks and updates `favoritesTemplate`.
     public func refreshFavorites() async {
-        let snapshot = await dataService.loadBookmarksSnapshot()
+        let snapshot = await dataService.loadBookmarksSnapshot(previousRowStates: lastFavoritesRowStates)
         guard !Task.isCancelled else { return }
+        if snapshot.regionID != nil {
+            lastFavoritesRowStates = snapshot.rowStates
+        }
         applyFavoritesSnapshot(snapshot, isLoading: false)
     }
 
@@ -232,7 +239,9 @@ public final class CarPlayTemplateCoordinator: NSObject {
 
         let snapshot = await dataService.loadNearbyStopsSnapshot(origin: requestOrigin)
         guard !Task.isCancelled else { return snapshot }
-        lastNearbyRefreshLocation = snapshot.origin
+        if snapshot.error == nil {
+            lastNearbyRefreshLocation = snapshot.origin
+        }
         inFlightNearbyOrigin = nil
         applyNearbySnapshot(snapshot)
         return snapshot
@@ -262,9 +271,16 @@ public final class CarPlayTemplateCoordinator: NSObject {
     /// Performs a single live departures refresh for `activeStop`, if one is currently shown.
     public func refreshActiveStopDepartures() async {
         guard let stop = activeStop, let template = activeStopTemplate else { return }
-        let state = await dataService.loadStopDepartures(for: stop)
-        guard !Task.isCancelled, activeStopTemplate === template else { return }
-        applyStopDeparturesState(state, to: template)
+        let drainTask = await dataService.loadStopDepartures(for: stop) { [weak self] state in
+            guard let self, self.activeStopTemplate === template else { return }
+            self.applyStopDeparturesState(state, to: template)
+        }
+        guard !Task.isCancelled, activeStopTemplate === template else {
+            drainTask?.cancel()
+            return
+        }
+        activeStopDrainTask?.cancel()
+        activeStopDrainTask = drainTask
     }
 
     // MARK: - Private Scheduling
@@ -357,6 +373,8 @@ public final class CarPlayTemplateCoordinator: NSObject {
     private func cancelActiveStopUpdates() {
         activeStopRefreshTask?.cancel()
         activeStopRefreshTask = nil
+        activeStopDrainTask?.cancel()
+        activeStopDrainTask = nil
         activeStop = nil
         activeStopTemplate = nil
     }
@@ -398,6 +416,13 @@ public final class CarPlayTemplateCoordinator: NSObject {
             nearbyStopsTemplate.emptyViewSubtitleVariants = []
             setSpinnerVisible(false, on: nearbyStopsTemplate)
             nearbyStopsTemplate.updateSections([])
+            return
+        }
+
+        // Preserve existing stops during a transient refresh failure so a moving
+        // driver doesn't lose a good nearby stops list.
+        if snapshot.error != nil, !nearbyStopsTemplate.sections.isEmpty {
+            setSpinnerVisible(false, on: nearbyStopsTemplate)
             return
         }
 
@@ -534,6 +559,7 @@ public final class CarPlayTemplateCoordinator: NSObject {
         lastNearbyRefreshLocation = nil
         inFlightNearbyOrigin = nil
         latestObservedLocation = nil
+        lastFavoritesRowStates = [:]
 
         if hadActiveStop {
             interfaceController.popToRootTemplate(animated: true)

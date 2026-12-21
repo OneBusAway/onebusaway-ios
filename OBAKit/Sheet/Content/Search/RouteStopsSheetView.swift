@@ -36,8 +36,8 @@ struct RouteStopsRow: Identifiable {
 }
 
 /// `AppSheetRoute.routeStops` — the stop list for a searched route, opening at the
-/// medium detent so the polyline stays on screen. Native replacement for
-/// `RouteStopsViewController`.
+/// medium detent so the polyline stays on screen. The list is `RouteStopsView`,
+/// which the classic layout's `RouteStopsViewController` shows as well.
 ///
 /// The polyline itself is drawn by `MapPanelRootView` and dropped when this route
 /// leaves the sheet stack — the sheet doesn't clear the map on its own way out. See
@@ -55,6 +55,39 @@ struct RouteStopsSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var schedule: ScheduleSheetItem?
 
+    var body: some View {
+        RouteStopsView(
+            stopsForRoute: stopsForRoute,
+            application: application,
+            onClose: { dismiss() },
+            onSelectStop: { row in
+                // Keep the map in step with the list — something the UIKit
+                // controller can't do, since it has no handle on the map.
+                displayModel.focus(coordinate: row.coordinate)
+                coordinator.push(.stopDetails(stopID: row.stopID))
+            },
+            onShowSchedule: { routeID in
+                schedule = ScheduleSheetItem(id: routeID)
+            }
+        )
+        .sheet(item: $schedule) { item in
+            ScheduleForRouteView(routeID: item.id, application: application)
+        }
+    }
+}
+
+/// A route's stops under a title bar with its name and a Close button. Shared by the
+/// map panel's `RouteStopsSheetView` and the classic layout's
+/// `RouteStopsViewController`, each of which says what a tap does.
+struct RouteStopsView: View {
+    let stopsForRoute: StopsForRoute
+    let application: Application
+    let onClose: () -> Void
+    let onSelectStop: (RouteStopsRow) -> Void
+
+    /// Opens the route's schedule. Its row is left out when there is none to show.
+    let onShowSchedule: (RouteID) -> Void
+
     private var rows: [RouteStopsRow] { RouteStopsRow.rows(from: stopsForRoute) }
 
     /// The route the Schedule row opens, or nil to leave the row out. A route sheet
@@ -65,16 +98,33 @@ struct RouteStopsSheetView: View {
         return stopsForRoute.id
     }
 
+    /// `StopsForRoute.route` is an implicitly-unwrapped optional filled in by
+    /// `HasReferences`, so an unresolved payload gets a blank title, not a trap.
+    static func title(for stopsForRoute: StopsForRoute) -> String {
+        stopsForRoute.route?.displayName ?? ""
+    }
+
+    /// The long name when it differs from the title, else the agency. `Route.agency`
+    /// may be missing even when the route resolved, which leaves no subtitle.
+    static func subtitle(for stopsForRoute: StopsForRoute) -> String? {
+        guard let route = stopsForRoute.route else { return nil }
+        return route.distinctLongName ?? route.agency?.name
+    }
+
     var body: some View {
         NavigationStack {
             content
+                // The host's background: the sheet's in the map panel, the
+                // controller's in the classic layout, where the stack would
+                // otherwise paint `systemBackground` and hide the list's cards.
+                .containerBackground(.clear, for: .navigation)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .principal) {
                         VStack(spacing: 0) {
-                            Text(stopsForRoute.route?.displayName ?? "")
+                            Text(Self.title(for: stopsForRoute))
                                 .font(.headline)
-                            if let subtitle = routeSubtitle {
+                            if let subtitle = Self.subtitle(for: stopsForRoute) {
                                 Text(subtitle)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -82,7 +132,7 @@ struct RouteStopsSheetView: View {
                         }
                     }
                     ToolbarItem(placement: .topBarLeading) {
-                        SheetDismissButton(.close) { dismiss() }
+                        SheetDismissButton(.close) { onClose() }
                     }
                 }
         }
@@ -108,7 +158,7 @@ struct RouteStopsSheetView: View {
                 if let routeID = Self.scheduleRouteID(for: stopsForRoute, application: application) {
                     Section {
                         Button {
-                            schedule = ScheduleSheetItem(id: routeID)
+                            onShowSchedule(routeID)
                         } label: {
                             HStack {
                                 Label(Strings.schedule, systemImage: "calendar")
@@ -123,10 +173,7 @@ struct RouteStopsSheetView: View {
                 Section {
                     ForEach(rows) { row in
                         Button {
-                            // Keep the map in step with the list — something the UIKit
-                            // controller can't do, since it has no handle on the map.
-                            displayModel.focus(coordinate: row.coordinate)
-                            coordinator.push(.stopDetails(stopID: row.stopID))
+                            onSelectStop(row)
                         } label: {
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
@@ -147,9 +194,6 @@ struct RouteStopsSheetView: View {
                 }
             }
             .searchListChrome()
-            .sheet(item: $schedule) { item in
-                ScheduleForRouteView(routeID: item.id, application: application)
-            }
         }
     }
 
@@ -158,11 +202,6 @@ struct RouteStopsSheetView: View {
             .font(.footnote)
             .fontWeight(.semibold)
             .foregroundStyle(Color(uiColor: ThemeColors.shared.brand))
-    }
-
-    private var routeSubtitle: String? {
-        guard let route = stopsForRoute.route else { return nil }
-        return route.distinctLongName ?? route.agency?.name
     }
 }
 

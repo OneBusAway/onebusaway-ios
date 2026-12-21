@@ -11,20 +11,35 @@ import UIKit
 import WebKit
 import OBAKitCore
 
+/// One third-party dependency credit entry.
+struct CreditEntry: Identifiable, Hashable {
+    let title: String
+    let licenseText: String
+
+    var id: String { title }
+
+    static func loadEntries(application: Application) -> [CreditEntry] {
+        let creditsPath = Bundle.module.path(forResource: "OBAKit_Credits", ofType: "plist")!
+        let dict = (try? Dictionary<String, Any>(plistPath: creditsPath)) ?? [:] // swiftlint:disable:this syntactic_sugar
+        let merged = dict.merging(application.credits) { _, new in new }
+        return merged.keys.localizedStandardSorted().compactMap { key in
+            guard let text = merged[key] as? String else { return nil }
+            return CreditEntry(title: key, licenseText: text)
+        }
+    }
+}
+
 /// Displays the app's third party credits.
 class CreditsViewController: UIViewController, AppContext, OBAListViewDataSource {
 
     let listView = OBAListView()
     let application: Application
 
-    private let credits: [String: Any]
+    private let entries: [CreditEntry]
 
     init(application: Application) {
         self.application = application
-
-        let creditsPath = Bundle.module.path(forResource: "OBAKit_Credits", ofType: "plist")!
-        let dict = (try? Dictionary<String, Any>(plistPath: creditsPath)) ?? [:] // swiftlint:disable:this syntactic_sugar
-        credits = dict.merging(application.credits) { (_, new) in new }
+        self.entries = CreditEntry.loadEntries(application: application)
 
         super.init(nibName: nil, bundle: nil)
 
@@ -50,16 +65,15 @@ class CreditsViewController: UIViewController, AppContext, OBAListViewDataSource
 
     // MARK: - Actions
 
-    private func navigateTo(key: String) {
-        guard let licenseText = credits[key] as? String else { return }
-        let viewer = CreditViewerController(title: key, licenseText: licenseText)
+    private func navigateTo(entry: CreditEntry) {
+        let viewer = CreditViewerController(title: entry.title, licenseText: entry.licenseText)
         application.viewRouter.navigate(to: viewer, from: self)
     }
 
     func items(for listView: OBAListView) -> [OBAListViewSection] {
-        let items = credits.keys.localizedStandardSorted().map { key in
-            OBAListRowView.DefaultViewModel(title: key, onSelectAction: { [weak self] _ in
-                self?.navigateTo(key: key)
+        let items = entries.map { entry in
+            OBAListRowView.DefaultViewModel(title: entry.title, onSelectAction: { [weak self] _ in
+                self?.navigateTo(entry: entry)
             })
         }
 

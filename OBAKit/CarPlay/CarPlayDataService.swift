@@ -75,7 +75,13 @@ final class CarPlayDataService {
     }
 
     /// Loads live (or offline-saved) departures for trip bookmarks in the current region.
-    func loadBookmarksSnapshot() async -> CarPlayBookmarksSnapshot {
+    ///
+    /// When a fetch fails with nothing saved in `SavedArrivalsStore`, preserves the
+    /// previous good row state if one exists; otherwise marks the row as failed so it
+    /// never falls back to "Loading…" indefinitely.
+    func loadBookmarksSnapshot(
+        previousRowStates: [UUID: CarPlayBookmarkRowState] = [:]
+    ) async -> CarPlayBookmarksSnapshot {
         let regionID = application.regionsService.currentRegion?.regionIdentifier
         let groups = application.userDataStore.bookmarkGroups
         let grouped = groupedBookmarks(inRegionID: regionID)
@@ -113,13 +119,24 @@ final class CarPlayDataService {
             let offlineScheduled = savedResult.scheduledDepartures[bookmark.id]
             let isOffline = offlineScheduled != nil
             let hasFetched = savedResult.departures[bookmark.id] != nil || isOffline
-            rowStates[bookmark.id] = CarPlayBookmarkRowState(
-                bookmark: bookmark,
-                arrivals: liveOrSavedArrivals,
-                scheduledDepartures: offlineScheduled ?? [],
-                hasFetchedData: hasFetched,
-                savedAt: isOffline ? savedResult.savedAt : nil
-            )
+            if hasFetched {
+                rowStates[bookmark.id] = CarPlayBookmarkRowState(
+                    bookmark: bookmark,
+                    arrivals: liveOrSavedArrivals,
+                    scheduledDepartures: offlineScheduled ?? [],
+                    hasFetchedData: true,
+                    hasFailed: false,
+                    savedAt: isOffline ? savedResult.savedAt : nil
+                )
+            } else if let previous = previousRowStates[bookmark.id], previous.hasFetchedData, !previous.hasFailed {
+                rowStates[bookmark.id] = previous
+            } else {
+                rowStates[bookmark.id] = CarPlayBookmarkRowState(
+                    bookmark: bookmark,
+                    hasFetchedData: false,
+                    hasFailed: true
+                )
+            }
         }
 
         return CarPlayBookmarksSnapshot(
@@ -174,9 +191,17 @@ final class CarPlayDataService {
     }
 
     /// Loads live departures for `stop`, falling back to `SavedArrivalsStore` when offline or timed out.
-    func loadStopDepartures(for stop: Stop) async -> CarPlayStopDeparturesState {
+    ///
+    /// Returns as soon as the first arrivals result is yielded so the template updates immediately,
+    /// while returning a background drain task that keeps reading until `BookmarkArrivalsLoader`
+    /// finishes saving today's timetable.
+    func loadStopDepartures(
+        for stop: Stop,
+        onUpdate: @escaping @MainActor (CarPlayStopDeparturesState) -> Void
+    ) async -> Task<Void, Never>? {
         guard let apiService = application.apiService else {
-            return CarPlayStopDeparturesState(stop: stop, isLoading: false, error: nil)
+            await onUpdate(CarPlayStopDeparturesState(stop: stop, isLoading: false, error: nil))
+            return nil
         }
 
         let arrivalsLoader = BookmarkArrivalsLoader(
@@ -187,43 +212,76 @@ final class CarPlayDataService {
         )
 
         let request = BookmarkArrivalsRequest(stopID: stop.id)
-        var finalState: CarPlayStopDeparturesState?
-        for await (_, result) in arrivalsLoader.arrivals(for: [request], using: apiService) {
-            switch result {
-            case .success(let arrivals):
-                finalState = CarPlayStopDeparturesState(
-                    stop: stop,
-                    arrivals: arrivals,
-                    scheduledDepartures: [],
-                    savedAt: nil,
-                    lastUpdated: now(),
-                    isLoading: false,
-                    error: nil
-                )
-            case .failure(let fallback as SavedArrivalsFallback):
-                finalState = CarPlayStopDeparturesState(
-                    stop: stop,
-                    arrivals: fallback.arrivals,
-                    scheduledDepartures: fallback.scheduledDepartures,
-                    savedAt: fallback.savedAt,
-                    lastUpdated: now(),
-                    isLoading: false,
-                    error: fallback.underlyingError
-                )
-            case .failure(let error):
-                finalState = CarPlayStopDeparturesState(
-                    stop: stop,
-                    arrivals: [],
-                    scheduledDepartures: [],
-                    savedAt: nil,
-                    lastUpdated: nil,
-                    isLoading: false,
-                    error: error
-                )
+        let (firstResultReady, readyContinuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+
+        // Own the entire stream inside one task so the Swift 6 iterator never crosses
+        // isolation boundaries, while signalling as soon as live arrivals are applied so
+        // `saveTodaysScheduleIfNeeded` completes in the background.
+        let drainTask = Task { @MainActor in
+            defer { readyContinuation.finish() }
+            var deliveredFirst = false
+            for await (_, result) in arrivalsLoader.arrivals(for: [request], using: apiService) {
+                guard !Task.isCancelled else { break }
+                let state = self.mapStopDeparturesResult(result, for: stop)
+                onUpdate(state)
+                if !deliveredFirst {
+                    deliveredFirst = true
+                    readyContinuation.yield()
+                }
+            }
+            if !deliveredFirst, !Task.isCancelled {
+                onUpdate(CarPlayStopDeparturesState(stop: stop, isLoading: false, error: nil))
             }
         }
 
-        return finalState ?? CarPlayStopDeparturesState(stop: stop, isLoading: false, error: nil)
+        for await _ in firstResultReady {
+            break
+        }
+
+        if Task.isCancelled {
+            drainTask.cancel()
+            return nil
+        }
+
+        return drainTask
+    }
+
+    private func mapStopDeparturesResult(
+        _ result: Result<[ArrivalDeparture], Error>,
+        for stop: Stop
+    ) -> CarPlayStopDeparturesState {
+        switch result {
+        case .success(let arrivals):
+            return CarPlayStopDeparturesState(
+                stop: stop,
+                arrivals: arrivals,
+                scheduledDepartures: [],
+                savedAt: nil,
+                lastUpdated: now(),
+                isLoading: false,
+                error: nil
+            )
+        case .failure(let fallback as SavedArrivalsFallback):
+            return CarPlayStopDeparturesState(
+                stop: stop,
+                arrivals: fallback.arrivals,
+                scheduledDepartures: fallback.scheduledDepartures,
+                savedAt: fallback.savedAt,
+                lastUpdated: now(),
+                isLoading: false,
+                error: fallback.underlyingError
+            )
+        case .failure(let error):
+            return CarPlayStopDeparturesState(
+                stop: stop,
+                arrivals: [],
+                scheduledDepartures: [],
+                savedAt: nil,
+                lastUpdated: nil,
+                isLoading: false,
+                error: error
+            )
+        }
     }
 
     private func groupedBookmarks(inRegionID regionID: Int?) -> [UUID?: [Bookmark]] {

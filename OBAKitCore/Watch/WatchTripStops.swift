@@ -7,11 +7,13 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import CoreLocation
 import Foundation
 
 /// What the watch's trip screen shows for one trip-details response: the
 /// phone's stop list, given a vehicle position only when the status can vouch
-/// for it, and one line on where the trip stands for the rider.
+/// for it, and one line on where the trip stands for the rider. The map
+/// draws from the same pass, so the two can't disagree.
 public struct WatchTripStops: Sendable {
 
     /// Where the trip's vehicle is, as far as its status says.
@@ -41,20 +43,34 @@ public struct WatchTripStops: Sendable {
     public let stopList: TripStopListModel
     public let progress: Progress
 
+    /// The vehicle's last reported position, under `VehicleFix`'s rule: only
+    /// while it is live on this trip.
+    public let vehicleFix: VehicleFix?
+    /// How far along the trip's shape the vehicle is, from 0 to 1; `nil`
+    /// unless it is live on this trip. An earlier trip of the block measures
+    /// along that trip's shape.
+    public let lineProgress: Double?
+    /// The trip's shape, for the map's route line.
+    public let shapeID: String?
+    /// The server's clock when it answered, so a fix's age needs no device clock.
+    public let serverTime: Date?
+
     /// `nil` when the trip has no stop times to list.
     ///
     /// The vehicle comes from this response's status alone. The departure
     /// says which trip and stop the rider tapped, which don't change; its own
     /// status is from the moment of the tap, so it is never used: a response
     /// without a status means the server has none now.
-    public init?(details: TripDetails, departure: ArrivalDeparture) {
+    public init?(details: TripDetails, departure: ArrivalDeparture, serverTime: Date?) {
         self.init(
             stopTimes: details.stopTimes,
             status: details.status,
             tripID: departure.tripID,
             blockTripSequence: departure.blockTripSequence,
             userStopID: departure.stopID,
-            userStopSequence: departure.stopSequence
+            userStopSequence: departure.stopSequence,
+            shapeID: details.trip?.shapeID,
+            serverTime: serverTime
         )
     }
 
@@ -64,7 +80,9 @@ public struct WatchTripStops: Sendable {
         tripID: TripIdentifier,
         blockTripSequence: Int,
         userStopID: StopID,
-        userStopSequence: Int?
+        userStopSequence: Int?,
+        shapeID: String?,
+        serverTime: Date?
     ) {
         guard !stopTimes.isEmpty else { return nil }
 
@@ -82,6 +100,18 @@ public struct WatchTripStops: Sendable {
 
         self.stopList = stopList
         self.progress = Self.progress(vehicle: vehicle, vehicleIndex: stopList.vehicleIndex, userIndex: stopList.userIndex)
+        if case .onTrip = vehicle, let status {
+            self.vehicleFix = VehicleFix(tripStatus: status, tripID: tripID)
+            self.lineProgress = TripShapeSplit.fraction(
+                distanceAlongTrip: status.distanceAlongTrip,
+                totalDistanceAlongTrip: status.totalDistanceAlongTrip
+            )
+        } else {
+            self.vehicleFix = nil
+            self.lineProgress = nil
+        }
+        self.shapeID = shapeID
+        self.serverTime = serverTime
     }
 
     /// The closest stop counts only under the rule `VehicleFix` applies: a

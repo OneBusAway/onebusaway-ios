@@ -174,3 +174,15 @@
 
 /* VoiceOver value of a folded run of stops whose stops are hidden */
 "trip.a11y_collapsed" = "naka-collapse";
+
+/* Trip screen: the button that opens the trip's map, and that screen's title */
+"trip.map" = "Mapa";
+
+/* VoiceOver label of the trip's vehicle on the trip map */
+"trip.map.vehicle" = "Sasakyan";
+
+/* Trip map: the vehicle's position hasn't been updated for a while. %@ is a short time, e.g. 3:42 PM */
+"trip.map.last_reported_fmt" = "Huling naiulat ang sasakyan nang %@";
+
+/* Button that clears the stops recently opened on Apple Watch */
+"search.clear_recent_stops" = "I-clear ang Mga Kamakailang Hintuan";

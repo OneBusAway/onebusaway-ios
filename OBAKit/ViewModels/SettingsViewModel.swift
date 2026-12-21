@@ -87,6 +87,7 @@ final class SettingsViewModel {
         arrivalDepartureFilter = application.effectiveArrivalDepartureFilter
         highlightsTransferTrip = store.highlightTransferTrip
         showsRegionTimeZone = store.showRegionTimeZone
+        delayThresholds = application.tripDelayThresholds
 
         usesMapPanelExperience = MapPanelAvailability.isEnabled(userDefaults: defaults)
         clustersStops = defaults.bool(forKey: FeatureFlags.clustersStopsKey)
@@ -175,6 +176,20 @@ final class SettingsViewModel {
 
     var highlightsTransferTrip: Bool {
         didSet { application.userDataStore.highlightTransferTrip = highlightsTransferTrip }
+    }
+
+    private var delayThresholds: TripDelayThresholds {
+        didSet { application.tripDelayThresholds = delayThresholds }
+    }
+
+    var yellowDelayMinutes: Int {
+        get { delayThresholds.yellow }
+        set { delayThresholds = TripDelayThresholds(yellow: newValue, red: delayThresholds.red) }
+    }
+
+    var redDelayMinutes: Int {
+        get { delayThresholds.red }
+        set { delayThresholds = TripDelayThresholds(yellow: delayThresholds.yellow, red: newValue) }
     }
 
     var showsRegionTimeZone: Bool {
@@ -385,14 +400,19 @@ final class SettingsViewModel {
         application.performDataMigration()
     }
 
+    /// Writes every user default to a temporary XML property list file and returns its URL.
+    func exportDefaultsFile() throws -> URL {
+        let dict = application.userDefaults.dictionaryRepresentation()
+        let data = try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("userdefaults.xml")
+        try data.write(to: url)
+        return url
+    }
+
     /// Writes every user default to a property list and offers it for sharing.
     func exportData() {
         share(Result {
-            let dict = application.userDefaults.dictionaryRepresentation()
-            let data = try PropertyListSerialization.data(fromPropertyList: dict, format: .xml, options: 0)
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("userdefaults.xml")
-            try data.write(to: url)
-            return url
+            try exportDefaultsFile()
         })
     }
 }

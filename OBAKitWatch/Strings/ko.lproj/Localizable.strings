@@ -174,3 +174,15 @@
 
 /* VoiceOver value of a folded run of stops whose stops are hidden */
 "trip.a11y_collapsed" = "접힘";
+
+/* Trip screen: the button that opens the trip's map, and that screen's title */
+"trip.map" = "지도";
+
+/* VoiceOver label of the trip's vehicle on the trip map */
+"trip.map.vehicle" = "차량";
+
+/* Trip map: the vehicle's position hasn't been updated for a while. %@ is a short time, e.g. 3:42 PM */
+"trip.map.last_reported_fmt" = "차량 마지막 위치 보고: %@";
+
+/* Button that clears the stops recently opened on Apple Watch */
+"search.clear_recent_stops" = "최근 정류장 지우기";
