@@ -815,7 +815,6 @@
 /* Vehicle occupancy is full */
 "occupancy_status.full" = "Đầy";
 
-
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "Còn nhiều chỗ ngồi";
 

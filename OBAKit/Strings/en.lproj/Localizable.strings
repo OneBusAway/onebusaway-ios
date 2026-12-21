@@ -943,7 +943,6 @@
 /* Vehicle occupancy is full */
 "occupancy_status.full" = "Full";
 
-
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "Many seats available";
 

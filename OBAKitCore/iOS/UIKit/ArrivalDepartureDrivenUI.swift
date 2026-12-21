@@ -23,7 +23,7 @@ public protocol ArrivalDepartureDrivenUI: UIView {
     /// - parameter formatters: Formatters necessary for localizing data.
     func configure(with arrivalDeparture: ArrivalDeparture, formatters: Formatters)
 
-    /// Causes the background of the label to be highlighted for `Animations.longAnimationDuration`.
+    /// Causes the background of the label to be highlighted for two seconds.
     func highlightBackground()
 
     /// This determines if there is a change in the `arrivalDeparture` time based on the provided
