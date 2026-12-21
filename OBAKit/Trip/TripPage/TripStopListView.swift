@@ -38,9 +38,15 @@ struct TripStopListView: View {
     static func transferWindowBadgeTitle(for feasibility: TransferContext.Feasibility) -> String {
         switch feasibility {
         case .comfortable(let minutes):
-            return String(format: OBALoc("trip.transfer.comfortable_fmt", value: "%d min transfer", comment: "Transfer window label when connection has comfortable slack."), minutes)
+            return String.localizedStringWithFormat(
+                OBALoc("trip.transfer.comfortable_fmt", value: "%d min transfer", comment: "Transfer window label when connection has comfortable slack."),
+                minutes
+            )
         case .tight(let minutes):
-            return String(format: OBALoc("trip.transfer.tight_fmt", value: "%d min tight transfer", comment: "Transfer window label when connection has tight slack."), minutes)
+            return String.localizedStringWithFormat(
+                OBALoc("trip.transfer.tight_fmt", value: "%d min tight transfer", comment: "Transfer window label when connection has tight slack."),
+                minutes
+            )
         case .missed:
             return OBALoc("trip.transfer.missed", value: "Missed connection", comment: "Transfer window label when connecting bus departs before arrival.")
         }
@@ -51,6 +57,14 @@ struct TripStopListView: View {
         case .comfortable: "checkmark.circle.fill"
         case .tight: "exclamationmark.triangle.fill"
         case .missed: "xmark.octagon.fill"
+        }
+    }
+
+    static func transferWindowColor(for feasibility: TransferContext.Feasibility) -> Color {
+        switch feasibility {
+        case .comfortable: Color(uiColor: .systemGreen)
+        case .tight: Color(uiColor: .systemOrange)
+        case .missed: Color(uiColor: .systemRed)
         }
     }
 
@@ -129,7 +143,7 @@ struct TripStopListView: View {
 /// One stop. Its own `View` type so SwiftUI can skip rows whose values haven't
 /// changed when the vehicle advances — on a sixty-stop trip a refresh moves two
 /// rows, not all of them.
-private struct TripStopRow: View {
+struct TripStopRow: View {
     let row: TripStopListModel.Row
     let isFirst: Bool
     let isLast: Bool
@@ -158,11 +172,21 @@ private struct TripStopRow: View {
     var body: some View {
         HStack(spacing: 12) {
             connector
-            VStack(spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    name
-                    Spacer(minLength: 8)
-                    time
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        name
+                        Spacer(minLength: 8)
+                        time
+                    }
+                    if let feasibility = row.transferFeasibility {
+                        Label(
+                            TripStopListView.transferWindowBadgeTitle(for: feasibility),
+                            systemImage: TripStopListView.transferWindowSymbolName(for: feasibility)
+                        )
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(TripStopListView.transferWindowColor(for: feasibility))
+                    }
                 }
                 .padding(.vertical, StopTripSpacing.stopRowVertical(compactMode))
                 // The rule stops short of the connector so the line reads as
@@ -260,11 +284,15 @@ private struct TripStopRow: View {
 
     /// VoiceOver can't perceive dot size or dimming, so every distinction the
     /// timeline draws has to be said.
-    private var accessibilityLabel: String {
+    var accessibilityLabel: String {
+        Self.accessibilityLabel(for: row, formattedTime: row.date.map { formatters.timeFormatter.string(from: $0) })
+    }
+
+    static func accessibilityLabel(for row: TripStopListModel.Row, formattedTime: String?) -> String {
         var clauses = [row.name]
 
-        if let date = row.date {
-            clauses.append(formatters.timeFormatter.string(from: date))
+        if let formattedTime {
+            clauses.append(formattedTime)
         }
         if row.isVehicleHere {
             clauses.append(OBALoc("trip_page.stop_list.a11y_vehicle_here", value: "vehicle is here", comment: "VoiceOver clause on the stop the vehicle is currently at."))
@@ -282,6 +310,9 @@ private struct TripStopRow: View {
         }
         if row.isTerminal {
             clauses.append(OBALoc("trip_page.stop_list.a11y_terminal", value: "last stop", comment: "VoiceOver clause on the final stop of the trip."))
+        }
+        if let feasibility = row.transferFeasibility {
+            clauses.append(TripStopListView.transferWindowBadgeTitle(for: feasibility))
         }
 
         return clauses.joined(separator: ", ")

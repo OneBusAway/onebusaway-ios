@@ -2586,3 +2586,7 @@
 
 /* Temperature unit option that always shows Fahrenheit */
 "settings_controller.weather_section.temperature_unit.fahrenheit" = "화씨(°F)";
+
+"trip.transfer.comfortable_fmt" = "환승 %d분";
+"trip.transfer.tight_fmt" = "촉박한 환승 %d분";
+"trip.transfer.missed" = "연결편을 놓쳤습니다";

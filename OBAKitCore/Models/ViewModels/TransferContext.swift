@@ -11,7 +11,7 @@ import Foundation
 
 /// Context about an in-progress trip transfer, used to customize the stop view
 /// when navigating from a trip's stop list to a connecting stop.
-public struct TransferContext: Equatable, Hashable {
+public struct TransferContext: Equatable, Hashable, Sendable {
     /// The time the rider is expected to arrive at the transfer stop.
     public let arrivalTime: Date
 

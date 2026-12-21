@@ -2586,3 +2586,7 @@
 
 /* Temperature unit option that always shows Fahrenheit */
 "settings_controller.weather_section.temperature_unit.fahrenheit" = "Graus Fahrenheit (°F)";
+
+"trip.transfer.comfortable_fmt" = "Baldeação de %d min";
+"trip.transfer.tight_fmt" = "Baldeação apertada de %d min";
+"trip.transfer.missed" = "Conexão perdida";

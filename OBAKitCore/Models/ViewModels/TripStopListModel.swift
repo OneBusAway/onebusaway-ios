@@ -62,6 +62,14 @@ public struct TripStopListModel: Sendable {
         /// The end of the line. Carries the terminal marker on the map and the
         /// end cap on the list's connector.
         public let isTerminal: Bool
+        /// Optional inbound transfer context when this stop is a transfer connection.
+        public let transferContext: TransferContext?
+
+        /// Feasibility of transferring at this stop when both `transferContext` and `date` are known.
+        public var transferFeasibility: TransferContext.Feasibility? {
+            guard let transferContext, let date else { return nil }
+            return transferContext.feasibility(for: date)
+        }
 
         init(
             id: String,
@@ -74,7 +82,8 @@ public struct TripStopListModel: Sendable {
             isUserStop: Bool,
             isBoardingStop: Bool = false,
             isOutsideRide: Bool = false,
-            isTerminal: Bool
+            isTerminal: Bool,
+            transferContext: TransferContext? = nil
         ) {
             self.id = id
             self.stopID = stopID
@@ -87,6 +96,7 @@ public struct TripStopListModel: Sendable {
             self.isBoardingStop = isBoardingStop
             self.isOutsideRide = isOutsideRide
             self.isTerminal = isTerminal
+            self.transferContext = transferContext
         }
     }
 
