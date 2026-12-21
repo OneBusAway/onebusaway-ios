@@ -76,10 +76,15 @@ final class StopSpotlightIndexer {
     /// matches the sync's own full interval (`RegionStopSyncPolicy.fullSyncInterval`).
     private static let replaceInterval: TimeInterval = 7 * 86_400
 
+    /// How long a finished full (non-clearing) pass lets incremental runs skip
+    /// unchanged stops. A periodic full pass heals any entries Spotlight drops
+    /// without clearing the index on iOS versions without system reindex hooks.
+    private static let fullRefreshInterval: TimeInterval = 86_400
+
     private static let lastReplaceRegionKey = "StopSpotlightIndexer.lastReplaceRegionID"
     private static let lastReplaceDateKey = "StopSpotlightIndexer.lastReplaceDate"
-    private static let indexedHashesPrefix = "StopSpotlightIndexer.indexedHashes."
-    private static let indexedRegionIDsKey = "StopSpotlightIndexer.indexedRegionIDs"
+    private static let lastFullIndexDateKey = "StopSpotlightIndexer.lastFullIndexDate"
+    nonisolated private static let signatureVersion = "v1"
 
     /// The run in flight, if any. Each run waits for the one before it, and
     /// throws if it failed or was cancelled. Internal so tests can await it
@@ -135,15 +140,16 @@ final class StopSpotlightIndexer {
     }
 
     /// Indexes the current region's stops at launch and after a region sync
-    /// writes them. If a replace of this region finished within
-    /// `replaceInterval`, it indexes on top of what Spotlight already holds, so
-    /// the stops stay searchable while it runs. Otherwise it replaces: on the
-    /// first launch, after a replace that failed or was cut short, or when the
-    /// last replace was of another region.
+    /// writes them.
     ///
-    /// Indexing an entity whose ID is already in the index replaces it, so this
-    /// updates every stop it covers. Spotlight can't list what it holds, though,
-    /// so a stop that left the cache stays until the next replace.
+    /// - If no replace of this region finished within `replaceInterval`, clears
+    ///   Spotlight first and rebuilds the entire region (removing stale entries).
+    /// - Else if no full pass finished within `fullRefreshInterval` (or no stop
+    ///   cache is available), performs a non-clearing full pass to heal any
+    ///   entries Spotlight may have dropped while keeping stops searchable.
+    /// - Otherwise performs an incremental diff against content signatures stored
+    ///   in `StopCacheRepository`, indexing only added/changed stops and deleting
+    ///   removed IDs.
     func indexOrReplace() {
         guard let snapshot = makeSnapshot() else { return }
         guard hasRecentReplace(of: snapshot.regionID) else {
@@ -155,25 +161,39 @@ final class StopSpotlightIndexer {
         let index = index
         let stopCache = stopCache
         let batchSize = batchSize
-        let previousHashes = loadHashes(for: snapshot.regionID)
+        let needsFullPass = stopCache == nil || !hasRecentFullIndex()
         indexedBookmarks = snapshot.bookmarked
 
         enqueue(cancellingPrevious: false) { [weak self] in
-            let nextHashes = try await Self.fillIncremental(
-                index,
-                from: snapshot,
-                stopCache: stopCache,
-                batchSize: batchSize,
-                previousHashes: previousHashes
-            )
-            await self?.saveHashesIfActive(nextHashes, for: snapshot.regionID)
+            let nextHashes: [String: String]
+            if needsFullPass {
+                nextHashes = try await Self.fill(index, from: snapshot, stopCache: stopCache, batchSize: batchSize)
+            } else if let stopCache {
+                let previousHashes = try stopCache.spotlightSignatures(regionId: snapshot.regionID)
+                nextHashes = try await Self.fillIncremental(
+                    index,
+                    from: snapshot,
+                    stopCache: stopCache,
+                    batchSize: batchSize,
+                    previousHashes: previousHashes.isEmpty ? nil : previousHashes
+                )
+            } else {
+                nextHashes = try await Self.fill(index, from: snapshot, stopCache: nil, batchSize: batchSize)
+            }
+            if let stopCache {
+                try Task.checkCancellation()
+                try stopCache.replaceSpotlightSignatures(nextHashes, regionId: snapshot.regionID)
+            }
+            if needsFullPass {
+                await self?.rememberFullIndex()
+            }
         }
     }
 
-    /// Clears the index, then fills it from the current region. Runs on region
-    /// change, which is how the previous region's stops leave Spotlight, and
-    /// when `indexOrReplace()` finds no recent replace, which is how the stops a
-    /// region sync dropped leave.
+    /// Clears the index, then fills it from the current region and replaces all
+    /// persisted signatures in `StopCacheRepository`. Runs on region change
+    /// (removing the previous region's stops from Spotlight) and when
+    /// `indexOrReplace()` finds no recent replace within `replaceInterval`.
     ///
     /// Periodic cache pruning runs out-of-band via `BackgroundMaintenanceHandler`,
     /// so Spotlight may keep a recently expired stop until the next full replace
@@ -184,8 +204,9 @@ final class StopSpotlightIndexer {
         return replace(with: snapshot)
     }
 
-    /// Re-indexes the bookmarked stops at priority 3 without clearing anything,
-    /// so Spotlight is never empty partway through on this common path.
+    /// Re-indexes bookmarked stops at priority 3 without clearing anything, so
+    /// Spotlight stays populated during bookmark edits, and updates only the
+    /// affected signatures in `StopCacheRepository`.
     ///
     /// Waits for the run in flight rather than racing it: a replace that took
     /// its snapshot before this bookmark existed would otherwise delete this
@@ -200,6 +221,7 @@ final class StopSpotlightIndexer {
     func indexBookmarks() {
         guard let snapshot = makeSnapshot() else { return }
         let index = index
+        let stopCache = stopCache
 
         let bookmarkedIDs = Set(snapshot.bookmarked.map(\.stopID))
         let recentIDs = Set(snapshot.recent.map(\.stopID))
@@ -208,24 +230,25 @@ final class StopSpotlightIndexer {
         let nowRecent = snapshot.recent.filter { unbookmarkedIDs.contains($0.stopID) }
         let nowCached = unbookmarked.filter { !recentIDs.contains($0.stopID) }
         indexedBookmarks = snapshot.bookmarked
-        let existingHashes = loadHashes(for: snapshot.regionID)
 
-        enqueue(cancellingPrevious: false) { [weak self] in
+        enqueue(cancellingPrevious: false) {
             try await Self.submit(snapshot.bookmarked, priority: 3, to: index)
             try await Self.submit(nowRecent, priority: 2, to: index)
             try await Self.submit(nowCached, priority: 1, to: index)
 
-            if var updatedHashes = existingHashes {
+            if let stopCache {
+                var delta: [String: String] = [:]
                 for entity in snapshot.bookmarked {
-                    updatedHashes[entity.id] = Self.signature(for: entity, priority: 3)
+                    delta[entity.id] = Self.signature(for: entity, priority: 3)
                 }
                 for entity in nowRecent {
-                    updatedHashes[entity.id] = Self.signature(for: entity, priority: 2)
+                    delta[entity.id] = Self.signature(for: entity, priority: 2)
                 }
                 for entity in nowCached {
-                    updatedHashes[entity.id] = Self.signature(for: entity, priority: 1)
+                    delta[entity.id] = Self.signature(for: entity, priority: 1)
                 }
-                await self?.saveHashesIfActive(updatedHashes, for: snapshot.regionID)
+                try Task.checkCancellation()
+                try stopCache.upsertSpotlightSignatures(delta, regionId: snapshot.regionID)
             }
         }
     }
@@ -340,13 +363,17 @@ final class StopSpotlightIndexer {
         let batchSize = batchSize
         indexedBookmarks = snapshot.bookmarked
         forgetLastReplace()
-        clearAllStoredHashes()
 
         let run = enqueue(cancellingPrevious: true) { [weak self] in
             // If this fails, indexing on top of the old entries would mix regions.
             try await index.deleteAll()
+            try? stopCache?.clearSpotlightSignatures()
             let hashes = try await Self.fill(index, from: snapshot, stopCache: stopCache, batchSize: batchSize)
-            await self?.rememberReplace(of: snapshot.regionID, hashes: hashes)
+            if let stopCache {
+                try Task.checkCancellation()
+                try stopCache.replaceSpotlightSignatures(hashes, regionId: snapshot.regionID)
+            }
+            await self?.rememberReplace(of: snapshot.regionID)
         }
         latestReplace = run
         return run
@@ -364,53 +391,34 @@ final class StopSpotlightIndexer {
         return age >= 0 && age < Self.replaceInterval
     }
 
+    private func hasRecentFullIndex() -> Bool {
+        guard let indexedAt = userDefaults.object(forKey: Self.lastFullIndexDateKey) as? Date else {
+            return false
+        }
+        let age = now().timeIntervalSince(indexedAt)
+        return age >= 0 && age < Self.fullRefreshInterval
+    }
+
     private func forgetLastReplace() {
         userDefaults.removeObject(forKey: Self.lastReplaceRegionKey)
         userDefaults.removeObject(forKey: Self.lastReplaceDateKey)
+        userDefaults.removeObject(forKey: Self.lastFullIndexDateKey)
     }
 
     /// Called by the run itself once it has filled the index. The cancellation
     /// check is on the main actor, where `replace(with:)` cancels, so a run that
     /// a newer replace cancelled can't record itself after that replace forgot it.
-    private func rememberReplace(of regionID: Int, hashes: [String: String]) {
+    private func rememberReplace(of regionID: Int) {
         guard !Task.isCancelled else { return }
+        let timestamp = now()
         userDefaults.set(regionID, forKey: Self.lastReplaceRegionKey)
-        userDefaults.set(now(), forKey: Self.lastReplaceDateKey)
-        saveHashes(hashes, for: regionID)
+        userDefaults.set(timestamp, forKey: Self.lastReplaceDateKey)
+        userDefaults.set(timestamp, forKey: Self.lastFullIndexDateKey)
     }
 
-    private func saveHashesIfActive(_ hashes: [String: String], for regionID: Int) {
+    private func rememberFullIndex() {
         guard !Task.isCancelled else { return }
-        saveHashes(hashes, for: regionID)
-    }
-
-    private func loadHashes(for regionID: Int) -> [String: String]? {
-        userDefaults.dictionary(forKey: Self.hashesKey(for: regionID)) as? [String: String]
-    }
-
-    private func saveHashes(_ hashes: [String: String], for regionID: Int) {
-        // Purge stale hashes for any other region when persisting the active region.
-        let tracked = userDefaults.array(forKey: Self.indexedRegionIDsKey) as? [Int] ?? []
-        for oldRegionID in tracked where oldRegionID != regionID {
-            userDefaults.removeObject(forKey: Self.hashesKey(for: oldRegionID))
-        }
-        userDefaults.set([regionID], forKey: Self.indexedRegionIDsKey)
-        userDefaults.set(hashes, forKey: Self.hashesKey(for: regionID))
-    }
-
-    private func clearAllStoredHashes() {
-        let tracked = userDefaults.array(forKey: Self.indexedRegionIDsKey) as? [Int] ?? []
-        for regionID in tracked {
-            userDefaults.removeObject(forKey: Self.hashesKey(for: regionID))
-        }
-        if let lastRegion = userDefaults.object(forKey: Self.lastReplaceRegionKey) as? Int {
-            userDefaults.removeObject(forKey: Self.hashesKey(for: lastRegion))
-        }
-        userDefaults.removeObject(forKey: Self.indexedRegionIDsKey)
-    }
-
-    private static func hashesKey(for regionID: Int) -> String {
-        "\(indexedHashesPrefix)\(regionID)"
+        userDefaults.set(now(), forKey: Self.lastFullIndexDateKey)
     }
 
     /// Runs `work` after the run in flight ends, however it ended. `replaceAll()`
@@ -570,7 +578,7 @@ final class StopSpotlightIndexer {
         mixString(entity.latitude.map { String($0.bitPattern) })
         mixString(entity.longitude.map { String($0.bitPattern) })
 
-        return "\(priority):\(String(hash, radix: 16))"
+        return "\(signatureVersion):\(priority):\(String(hash, radix: 16))"
     }
 
     nonisolated private static func submit(_ entities: [StopEntity], priority: Int, to index: any StopEntityIndexing) async throws {

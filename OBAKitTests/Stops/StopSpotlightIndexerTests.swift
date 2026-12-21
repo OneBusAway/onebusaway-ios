@@ -302,14 +302,24 @@ final class StopSpotlightIndexerTests: OBATestCase {
 
     // MARK: - Launch
 
-    @Test func `A relaunch in the region last replaced keeps Spotlight full`() async throws {
+    @Test func `A relaunch within fullRefreshInterval indexes only new cached stops`() async throws {
         let stopA = makeStop("1_a", in: puget)
         let stopB = makeStop("1_b", in: puget)
         let stopC = makeStop("1_c", in: puget)
         let store = makeStore(bookmarked: [stopA], recent: [stopB, stopA], region: puget)
-        await finishReplace(of: puget, store: store, at: start)
+        let cache = try makeCache([stopA, stopB, stopC], region: puget)
+        let initialCache = try makeCache([stopA, stopB], region: puget)
 
-        let log = await launch(in: puget, store: store, cache: try makeCache([stopA, stopB, stopC], region: puget), at: start.addingTimeInterval(day))
+        let firstIndexer = makeIndexer(FakeStopIndex(), store: store, cache: initialCache, region: puget, now: start)
+        firstIndexer.replaceAll()
+        _ = await firstIndexer.currentRun?.result
+        withExtendedLifetime(firstIndexer) {}
+
+        // Copy signatures to the updated cache to simulate a new stop arriving via sync.
+        let signatures = try initialCache.spotlightSignatures(regionId: puget.regionIdentifier)
+        try cache.replaceSpotlightSignatures(signatures, regionId: puget.regionIdentifier)
+
+        let log = await launch(in: puget, store: store, cache: cache, at: start.addingTimeInterval(3_600))
 
         // Unchanged bookmarked (1_a) and recent (1_b) stops are skipped via hash-diffing;
         // only the newly cached stop (1_c) is indexed.
@@ -387,7 +397,7 @@ final class StopSpotlightIndexerTests: OBATestCase {
 
         await finishReplace(of: puget, store: store, at: start)
         let justUnderAWeek = await launch(in: puget, store: store, at: start.addingTimeInterval(7 * day - 1))
-        #expect(justUnderAWeek == [])
+        #expect(justUnderAWeek == [.index([entityID("1_a", in: puget)], priority: 3)])
 
         await finishReplace(of: puget, store: store, at: start)
         let aWeek = await launch(in: puget, store: store, at: start.addingTimeInterval(7 * day))
@@ -412,7 +422,7 @@ final class StopSpotlightIndexerTests: OBATestCase {
         await finishReplace(of: puget, store: store, at: start)
 
         let midweek = await launch(in: puget, store: store, at: start.addingTimeInterval(3 * day))
-        #expect(midweek == [])
+        #expect(midweek == [.index([entityID("1_a", in: puget)], priority: 3)])
 
         let log = await launch(in: puget, store: store, at: start.addingTimeInterval(7 * day))
 
@@ -710,7 +720,7 @@ final class StopSpotlightIndexerTests: OBATestCase {
 
     // MARK: - Hash-Diff Incremental Indexing
 
-    @Test func `Unchanged second pass issues zero index or delete calls`() async throws {
+    @Test func `Unchanged second pass within fullRefreshInterval issues zero index or delete calls and avoids UserDefaults`() async throws {
         let stopA = makeStop("1_a", in: puget)
         let stopB = makeStop("1_b", in: puget)
         let store = makeStore(bookmarked: [stopA], region: puget)
@@ -724,14 +734,36 @@ final class StopSpotlightIndexerTests: OBATestCase {
 
         let secondLog = await launch(in: puget, store: store, cache: cache, at: start.addingTimeInterval(3_600))
         #expect(secondLog.isEmpty)
+
+        // Ensure no per-stop hash dictionary was written into UserDefaults.
+        let storedKeys = userDefaults.dictionaryRepresentation().keys
+        #expect(!storedKeys.contains { $0.contains("indexedHashes") || $0.contains("indexedRegionIDs") })
+    }
+
+    @Test func `Relaunch after fullRefreshInterval runs non-clearing full pass to heal Spotlight`() async throws {
+        let stopA = makeStop("1_a", in: puget)
+        let store = makeStore(bookmarked: [stopA], region: puget)
+        let cache = try makeCache([stopA], region: puget)
+
+        let firstIndexer = makeIndexer(FakeStopIndex(), store: store, cache: cache, region: puget, now: start)
+        firstIndexer.replaceAll()
+        _ = await firstIndexer.currentRun?.result
+        withExtendedLifetime(firstIndexer) {}
+
+        let healedLog = await launch(in: puget, store: store, cache: cache, at: start.addingTimeInterval(day))
+        #expect(healedLog == [.index([entityID("1_a", in: puget)], priority: 3)])
     }
 
     @Test func `Single bookmark rename updates only that entity and removed stop deletes only that ID`() async throws {
         let stopA = makeStop("1_a", in: puget)
         let stopB = makeStop("1_b", in: puget)
         let store = makeStore(bookmarked: [stopA, stopB], region: puget)
+        let cache = try makeCache([], region: puget)
 
-        await finishReplace(of: puget, store: store, at: start)
+        let firstIndexer = makeIndexer(FakeStopIndex(), store: store, cache: cache, region: puget, now: start)
+        firstIndexer.replaceAll()
+        _ = await firstIndexer.currentRun?.result
+        withExtendedLifetime(firstIndexer) {}
 
         // Update stopA's stop metadata and remove stopB's bookmark (with no recent/cache fallback).
         if let bmA = store.bookmarks.first(where: { $0.stopID == "1_a" }) {
@@ -743,7 +775,7 @@ final class StopSpotlightIndexerTests: OBATestCase {
             store.delete(bookmark: bmB)
         }
 
-        let log = await launch(in: puget, store: store, at: start.addingTimeInterval(3_600))
+        let log = await launch(in: puget, store: store, cache: cache, at: start.addingTimeInterval(3_600))
         #expect(log == [
             .index([entityID("1_a", in: puget)], priority: 3),
             .delete([entityID("1_b", in: puget)])
@@ -753,15 +785,23 @@ final class StopSpotlightIndexerTests: OBATestCase {
     @Test func `Switching regions purges old region hashes cleanly`() async throws {
         let stopA = makeStop("1_a", in: puget)
         let store = makeStore(bookmarked: [stopA], region: puget)
-        await finishReplace(of: puget, store: store, at: start)
-        #expect(userDefaults.dictionary(forKey: "StopSpotlightIndexer.indexedHashes.\(puget.regionIdentifier)") != nil)
+        let cache = try makeCache([stopA], region: puget)
+
+        let pugetIndexer = makeIndexer(FakeStopIndex(), store: store, cache: cache, region: puget, now: start)
+        pugetIndexer.replaceAll()
+        _ = await pugetIndexer.currentRun?.result
+        withExtendedLifetime(pugetIndexer) {}
+        #expect(try !cache.spotlightSignatures(regionId: puget.regionIdentifier).isEmpty)
 
         let tampaStop = makeStop("2_t", in: tampa)
         store.add(Bookmark(name: tampaStop.name, regionIdentifier: tampa.regionIdentifier, stop: tampaStop))
-        await finishReplace(of: tampa, store: store, at: start.addingTimeInterval(60))
+        let tampaIndexer = makeIndexer(FakeStopIndex(), store: store, cache: cache, region: tampa, now: start.addingTimeInterval(60))
+        tampaIndexer.replaceAll()
+        _ = await tampaIndexer.currentRun?.result
+        withExtendedLifetime(tampaIndexer) {}
 
-        #expect(userDefaults.dictionary(forKey: "StopSpotlightIndexer.indexedHashes.\(puget.regionIdentifier)") == nil)
-        #expect(userDefaults.dictionary(forKey: "StopSpotlightIndexer.indexedHashes.\(tampa.regionIdentifier)") != nil)
+        #expect(try cache.spotlightSignatures(regionId: puget.regionIdentifier).isEmpty)
+        #expect(try !cache.spotlightSignatures(regionId: tampa.regionIdentifier).isEmpty)
     }
 }
 
