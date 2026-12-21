@@ -14,7 +14,7 @@ import Testing
 @Suite(.serialized)
 final class NetworkChaosResilienceTests: OBATestCase {
 
-    private func makeChaosService(_ chaos: ChaosURLDataLoader) -> RESTAPIService {
+    private func makeChaosService(_ chaos: ChaosURLDataLoader, retryPolicy: RetryPolicy = .disabled) -> RESTAPIService {
         let config = APIServiceConfiguration(
             baseURL: baseURL,
             apiKey: apiKey,
@@ -23,7 +23,7 @@ final class NetworkChaosResilienceTests: OBATestCase {
             regionIdentifier: pugetSoundRegionIdentifier,
             surveyBaseURL: surveyBaseURL
         )
-        return RESTAPIService(config, dataLoader: chaos, onDemandSupport: OnDemandSupport(), retryPolicy: .disabled)
+        return RESTAPIService(config, dataLoader: chaos, onDemandSupport: OnDemandSupport(), retryPolicy: retryPolicy)
     }
 
     @Test func `Truncated JSON payload surfaces DecodingError without crashing`() async {
@@ -44,14 +44,8 @@ final class NetworkChaosResilienceTests: OBATestCase {
         let chaos = ChaosURLDataLoader(inner: mock)
         chaos.addRule(.init(faults: [.networkError(.networkConnectionLost), .httpError(statusCode: 503)]))
 
-        let service = makeChaosService(chaos)
-
-        await #expect(throws: URLError.self) {
-            _ = try await service.getAgenciesWithCoverage()
-        }
-        await #expect(throws: APIError.self) {
-            _ = try await service.getAgenciesWithCoverage()
-        }
+        let zeroDelayRetry = RetryPolicy(maxAttempts: 3, initialDelay: 0, maxDelay: 0, jitter: false)
+        let service = makeChaosService(chaos, retryPolicy: zeroDelayRetry)
 
         let response = try await service.getAgenciesWithCoverage()
         #expect(!response.list.isEmpty)
@@ -85,19 +79,10 @@ final class NetworkChaosResilienceTests: OBATestCase {
             try await service.getAgenciesWithCoverage()
         }
 
-        await poll(until: { !chaos.attempts.isEmpty }, timeout: .seconds(5), "Request never reached chaos loader")
-        await clock.advance(by: .seconds(5))
+        await clock.waitForSleepers(count: 1)
+        clock.advance(by: .seconds(5))
 
         let result = try await task.value
         #expect(!result.list.isEmpty)
-    }
-
-    @Test func `Seeded chaos PRNG generates identical sequence across runs`() {
-        let loaderA = ChaosURLDataLoader(inner: MockDataLoader(testName: name), seed: 12345)
-        let loaderB = ChaosURLDataLoader(inner: MockDataLoader(testName: name), seed: 12345)
-
-        let seqA = (0..<10).map { _ in loaderA.nextDeterministicUnit() }
-        let seqB = (0..<10).map { _ in loaderB.nextDeterministicUnit() }
-        #expect(seqA == seqB)
     }
 }

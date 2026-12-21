@@ -51,18 +51,16 @@ nonisolated final class ChaosURLDataLoader: NSObject, URLDataLoader, Sendable {
         var rules: [Rule] = []
         var attemptsPerURL: [String: Int] = [:]
         var recordedAttempts: [Attempt] = []
-        var seed: UInt64 = 0
     }
 
     private let inner: URLDataLoader
     private let clock: any Clock<Duration>
     private let state = Mutex(State())
 
-    init(inner: URLDataLoader, clock: any Clock<Duration> = ContinuousClock(), seed: UInt64 = 0x5EED_CAFE) {
+    init(inner: URLDataLoader, clock: any Clock<Duration> = ContinuousClock()) {
         self.inner = inner
         self.clock = clock
         super.init()
-        self.state.withLock { $0.seed = seed }
     }
 
     func addRule(_ rule: Rule) {
@@ -73,25 +71,12 @@ nonisolated final class ChaosURLDataLoader: NSObject, URLDataLoader, Sendable {
         state.withLock { $0.recordedAttempts }
     }
 
-    /// Deterministic xorshift64* PRNG for repeatable chaos scenarios.
-    func nextDeterministicUnit() -> Double {
-        state.withLock { state in
-            var x = state.seed == 0 ? 0x9E37_79B9_7F4A_7C15 : state.seed
-            x ^= x >> 12
-            x ^= x << 25
-            x ^= x >> 27
-            state.seed = x
-            let value = x &* 0x2545_F491_4F6C_DD1D
-            return Double(value & 0xFFFF_FFFF) / Double(UInt32.max)
-        }
-    }
-
     func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         if Task.isCancelled {
             throw URLError(.cancelled)
         }
 
-        let (attemptIndex, matchingFault) = state.withLock { state -> (Int, Fault?) in
+        let matchingFault = state.withLock { state -> Fault? in
             let key = request.url?.absoluteString ?? "<nil>"
             let nextCount = (state.attemptsPerURL[key] ?? 0) + 1
             state.attemptsPerURL[key] = nextCount
@@ -99,15 +84,14 @@ nonisolated final class ChaosURLDataLoader: NSObject, URLDataLoader, Sendable {
 
             let matchedRule = state.rules.first { $0.matcher(request) }
             guard let rule = matchedRule, !rule.faults.isEmpty else {
-                return (nextCount, nil)
+                return nil
             }
             let faultIndex = nextCount - 1
             if faultIndex < rule.faults.count {
-                return (nextCount, rule.faults[faultIndex])
+                return rule.faults[faultIndex]
             }
-            return (nextCount, rule.repeatLastFault ? rule.faults.last : nil)
+            return rule.repeatLastFault ? rule.faults.last : nil
         }
-        _ = attemptIndex
 
         if let fault = matchingFault {
             switch fault {
