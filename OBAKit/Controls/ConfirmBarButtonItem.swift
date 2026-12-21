@@ -41,9 +41,14 @@ extension UIBarButtonItem {
         // The bar draws the image; the title is what Large Content Viewer shows.
         self.title = title
         guard #available(iOS 26.0, *) else { return }
-        image = Icons.checkmark.withTintColor(.white, renderingMode: .alwaysOriginal)
+        image = Self.confirmCheckmark
         style = .prominent
         tintColor = ThemeColors.shared.brandAccent
         accessibilityLabel = title
     }
+
+    /// The checkmark ``confirm(title:target:action:)`` draws, already white: the
+    /// system would pick its colour from the tint. `SheetDismissButton` draws its
+    /// Done with it too.
+    static let confirmCheckmark = Icons.checkmark.withTintColor(.white, renderingMode: .alwaysOriginal)
 }

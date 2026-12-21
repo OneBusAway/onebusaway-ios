@@ -45,7 +45,7 @@ struct SheetDismissButton: View {
                     Label {
                         Text(title)
                     } icon: {
-                        Image(uiImage: Self.whiteCheckmark).renderingMode(.original)
+                        Image(uiImage: UIBarButtonItem.confirmCheckmark).renderingMode(.original)
                     }
                 }
                 .tint(Color(uiColor: ThemeColors.shared.brandAccent))
@@ -65,8 +65,6 @@ struct SheetDismissButton: View {
         case .done: .confirm
         }
     }
-
-    private static let whiteCheckmark = Icons.checkmark.withTintColor(.white, renderingMode: .alwaysOriginal)
 
     var title: String {
         switch kind {

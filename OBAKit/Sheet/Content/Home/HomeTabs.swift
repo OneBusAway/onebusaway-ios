@@ -152,8 +152,10 @@ enum HomeTabs {
     /// screen's edge, the floating sheet's gap to that edge (`floatingGap`).
     /// The whole inset, as a page gets, lifted the bar as the sheet reached
     /// the edge. Until a floating sheet is seen, the inset.
-    static func tabBarClearance(sheetBottom: CGFloat, screen: ScreenBottom, floatingGap: CGFloat?) -> CGFloat {
-        guard bottomClearance(sheetBottom: sheetBottom, screen: screen) > 0 else { return 0 }
+    ///
+    /// - Parameter bottomClearance: The pages' clearance, from `bottomClearance`.
+    static func tabBarClearance(bottomClearance: CGFloat, screen: ScreenBottom, floatingGap: CGFloat?) -> CGFloat {
+        guard bottomClearance > 0 else { return 0 }
         return floatingGap ?? screen.inset
     }
 
@@ -567,7 +569,7 @@ private struct SheetCornerReader: UIViewRepresentable {
                   let sheet = ancestors.first(where: { $0.effectiveRadius(corner: [.bottomLeft, .bottomRight]) > 0 })
             else { return nil }
             let scale = max(traitCollection.displayScale, 1)
-            let radius = (sheet.effectiveRadius(corner: [.bottomLeft, .bottomRight]) * scale).rounded() / scale
+            let radius = sheet.effectiveRadius(corner: [.bottomLeft, .bottomRight]).pixelRounded(scale: scale)
             let frame = clamped(sheet.convert(sheet.bounds, to: self), reach: radius)
             return SheetCornerGeometry(frame: frame.pixelRounded(scale: scale), radius: radius)
         }
@@ -583,13 +585,23 @@ private struct SheetCornerReader: UIViewRepresentable {
     }
 }
 
-private extension CGRect {
-    /// Its edges on the nearest pixel, so arithmetic noise in a conversion
+private extension CGFloat {
+    /// On the nearest pixel, so arithmetic noise in a conversion
     /// (55.000000000000114 for 55) doesn't read as a move.
+    func pixelRounded(scale: CGFloat) -> CGFloat {
+        (self * scale).rounded() / scale
+    }
+}
+
+private extension CGRect {
+    /// Its edges on the nearest pixel; see `CGFloat.pixelRounded(scale:)`.
     func pixelRounded(scale: CGFloat) -> CGRect {
-        func round(_ value: CGFloat) -> CGFloat { (value * scale).rounded() / scale }
-        let minX = round(minX), minY = round(minY)
-        return CGRect(x: minX, y: minY, width: round(maxX) - minX, height: round(maxY) - minY)
+        let minX = minX.pixelRounded(scale: scale), minY = minY.pixelRounded(scale: scale)
+        return CGRect(
+            x: minX, y: minY,
+            width: maxX.pixelRounded(scale: scale) - minX,
+            height: maxY.pixelRounded(scale: scale) - minY
+        )
     }
 }
 
