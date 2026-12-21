@@ -410,6 +410,81 @@ final class ApplicationTests: OBATestCase {
         #expect(app.obacoService(forRegionID: 987_654) == nil)
     }
 
+    // MARK: - Push registration on region change
+
+    /// An app whose data loader answers every DELETE with 204 and everything else with 404,
+    /// and the push registration DELETEs it has sent.
+    private func makeAppRecordingPushRemovals() -> (Application, SendableBox<[URL]>) {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        let removedURLs = SendableBox<[URL]>([])
+        dataLoader.mock(data: Data(), statusCode: 204) { [removedURLs] request in
+            guard request.httpMethod == "DELETE", let url = request.url else { return false }
+            if url.path().hasSuffix("/push_registrations") {
+                removedURLs.value.append(url)
+            }
+            return true
+        }
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+        let locManager = LocationManagerMock()
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
+        let config = makeAppConfig(regionsBaseURL: regionsURL, apiKey: apiKey, appVersion: appVersion, userDefaults: userDefaults, analytics: AnalyticsMock(), queue: queue, locationService: locationService, bundledRegionsFilePath: Fixtures.path(to: "regions-v3.json"), regionsAPIPath: regionsAPIPath, dataLoader: dataLoader)
+        return (Application(config: config), removedURLs)
+    }
+
+    /// Stands in for a registration made on an earlier launch: the simulator's notification
+    /// permission can't be granted from a test, so the app can't POST one itself.
+    private func seedPushRegistration(regionID: Int) throws {
+        let registration = PushRegistrationManager.Registration(token: "01abff007f", regionID: regionID, locale: "en-US", testDevice: false, description: nil, registeredAt: Date())
+        try userDefaults.encodeUserDefaultsObjects(registration, key: PushRegistrationManager.lastRegistrationUserDefaultsKey)
+    }
+
+    @Test func `Switching regions deletes the push token from the region left`() async throws {
+        let (app, removedURLs) = makeAppRecordingPushRemovals()
+        app.pushService = PushService(serviceProvider: MockPushServiceProvider(), delegate: app)
+        let seattle = Fixtures.pugetSoundRegion
+        app.regionsService.currentRegion = seattle
+        try seedPushRegistration(regionID: seattle.regionIdentifier)
+
+        app.regionsService.currentRegion = Fixtures.tampaRegion
+        await app.pushRegistrationManager.registerIfNeeded()
+
+        let url = try #require(removedURLs.value.first)
+        #expect(removedURLs.value.count == 1)
+        #expect(url.host() == seattle.sidecarBaseURL?.host())
+        #expect(url.path() == "/api/v2/regions/\(seattle.regionIdentifier)/push_registrations")
+    }
+
+    @Test func `Saving the current custom region keeps its push registration`() async throws {
+        let (app, removedURLs) = makeAppRecordingPushRemovals()
+        app.pushService = PushService(serviceProvider: MockPushServiceProvider(), delegate: app)
+        let custom = Fixtures.customRegionWithSidecarAndUmami
+        try await app.regionsService.add(customRegion: custom)
+        app.regionsService.currentRegion = custom
+        try seedPushRegistration(regionID: custom.regionIdentifier)
+
+        try app.regionsService.saveCustomRegion(custom)
+        await app.pushRegistrationManager.registerIfNeeded()
+        #expect(removedURLs.value.isEmpty)
+
+        // Still registered there, so leaving it for real removes it.
+        app.regionsService.currentRegion = Fixtures.pugetSoundRegion
+        await app.pushRegistrationManager.registerIfNeeded()
+        #expect(removedURLs.value.map { $0.path() } == ["/api/v2/regions/\(custom.regionIdentifier)/push_registrations"])
+    }
+
+    /// White-label apps without a push provider never registered, whatever is in defaults.
+    @Test func `Switching regions without a push provider sends no delete`() async throws {
+        let (app, removedURLs) = makeAppRecordingPushRemovals()
+        app.regionsService.currentRegion = Fixtures.pugetSoundRegion
+        try seedPushRegistration(regionID: Fixtures.pugetSoundRegion.regionIdentifier)
+
+        app.regionsService.currentRegion = Fixtures.tampaRegion
+        await app.pushRegistrationManager.registerIfNeeded()
+
+        #expect(removedURLs.value.isEmpty)
+    }
+
     @Test func `Features push status off when no provider`() {
         let dataLoader = MockDataLoader(testName: name)
         stubRegions(dataLoader: dataLoader)
