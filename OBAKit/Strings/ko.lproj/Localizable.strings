@@ -815,12 +815,6 @@
 /* Vehicle occupancy is full */
 "occupancy_status.full" = "만차";
 
-/* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
-"occupancy_status.historical_fmt" = "과거 기록: %@";
-/* VoiceOver label for historical vehicle occupancy status */
-"occupancy_status.accessibility_historical_fmt" = "혼잡도: %@, 과거 데이터";
-/* VoiceOver label for real-time vehicle occupancy status */
-"occupancy_status.accessibility_realtime_fmt" = "혼잡도: %@, 실시간";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "좌석 여유 많음";
@@ -1151,9 +1145,6 @@
 
 /* Quick search prefix for Vehicle. */
 "search_interactor.quick_search.vehicle_prefix" = "차량:";
-
-/* Title shown when a search query returns no results. %@ is the search query. */
-"search_results_controller.empty_set.title_fmt" = "'%@'에 대한 검색 결과가 없습니다";
 
 /* Error shown when vehicle search is attempted with no API service configured (e.g. no region selected). */
 "search_results_controller.no_api_service_error" = "사용 가능한 대중교통 데이터 서비스가 없습니다. 설정에서 지역을 선택해 주세요.";

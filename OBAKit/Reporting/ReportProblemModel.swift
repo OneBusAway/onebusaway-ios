@@ -130,7 +130,10 @@ final class ReportProblemModel {
                 guard let self, !Task.isCancelled else { return }
                 self.state = .loaded(departures)
             } catch {
-                if Task.isCancelled || error.isCancellation { return }
+                // The task's flag, not the error: a `URLError.cancelled` this
+                // task didn't ask for is an ordinary failure. Returning on it
+                // would leave the screen blank, without the stop to report.
+                if Task.isCancelled { return }
                 Logger.error("Failed to load arrivals for stop \(stopID) in Report a Problem: \(error)")
                 self?.state = .failed(error)
             }

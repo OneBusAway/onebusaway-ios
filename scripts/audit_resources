@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""
+scripts/audit_resources
+
+Audits asset catalogs (*.imageset, *.colorset), explicit Package.swift resources,
+and unreferenced asset names across OBAKit targets.
+
+Usage:
+  scripts/audit_resources [ROOT_DIR] [--strict] [--json]
+  scripts/audit_resources --self-test
+"""
+
+import argparse
+import json
+import re
+import sys
+import tempfile
+from pathlib import Path
+from typing import Dict, List, Set
+
+
+PACKAGE_RESOURCE_REGEX = re.compile(r'\.(?:process|copy)\(\s*"([^"]+)"\s*\)')
+SOURCE_EXTENSIONS = {".swift", ".storyboard", ".xib", ".plist", ".yml", ".strings"}
+
+
+def find_package_resources(root_dir: Path) -> List[str]:
+    """Extracts explicit resource paths declared inside Package.swift."""
+    pkg = root_dir / "Package.swift"
+    if not pkg.is_file():
+        return []
+    text = pkg.read_text(encoding="utf-8", errors="replace")
+    return PACKAGE_RESOURCE_REGEX.findall(text)
+
+
+def verify_package_resources(root_dir: Path) -> List[str]:
+    """Returns missing resource paths declared in Package.swift."""
+    missing: List[str] = []
+    for rel in find_package_resources(root_dir):
+        candidates = [
+            root_dir / "OBAKit" / rel,
+            root_dir / "OBAKitCore" / rel,
+            root_dir / "OBAKitWatch" / rel,
+            root_dir / rel,
+        ]
+        if not any(c.exists() for c in candidates):
+            missing.append(rel)
+    return missing
+
+
+def collect_asset_sets(root_dir: Path) -> Dict[str, List[str]]:
+    """Collects *.imageset and *.colorset names mapped to their catalog-relative paths."""
+    assets: Dict[str, List[str]] = {}
+    for catalog in sorted(root_dir.glob("**/Assets.xcassets")) + sorted(root_dir.glob("**/*.xcassets")):
+        if ".build" in catalog.parts or "DerivedData" in catalog.parts:
+            continue
+        for kind in ("*.imageset", "*.colorset"):
+            for entry in sorted(catalog.rglob(kind)):
+                name = entry.stem
+                rel = entry.relative_to(root_dir).as_posix()
+                assets.setdefault(name, []).append(rel)
+    return assets
+
+
+def collect_source_corpus(root_dir: Path) -> str:
+    """Concatenates searchable code/storyboard/config text for reference scanning."""
+    chunks: List[str] = []
+    search_dirs = ("OBAKitCore", "OBAKit", "OBAKitWatch", "OBAWidget", "WatchApp", "Apps")
+    for rel_dir in search_dirs:
+        base = root_dir / rel_dir
+        if not base.is_dir():
+            continue
+        for path in base.rglob("*"):
+            if not path.is_file():
+                continue
+            if ".xcassets" in path.parts or path.suffix not in SOURCE_EXTENSIONS:
+                continue
+            chunks.append(path.read_text(encoding="utf-8", errors="replace"))
+    return "\n".join(chunks)
+
+
+def audit_tree(root_dir: Path) -> Dict[str, object]:
+    missing_pkg_resources = verify_package_resources(root_dir)
+    assets = collect_asset_sets(root_dir)
+    corpus = collect_source_corpus(root_dir)
+
+    # Ignore AccentColor (referenced implicitly by Xcode/SwiftUI)
+    unused_assets: Dict[str, List[str]] = {}
+    for name, paths in sorted(assets.items()):
+        if name == "AccentColor":
+            continue
+        if name not in corpus:
+            unused_assets[name] = paths
+
+    return {
+        "missing_package_resources": missing_pkg_resources,
+        "total_asset_sets": len(assets),
+        "unused_assets": unused_assets,
+    }
+
+
+def run_self_tests() -> bool:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        root = Path(tmpdir)
+        (root / "OBAKit" / "Settings").mkdir(parents=True)
+        (root / "OBAKit" / "Settings" / "Credits.plist").write_text("<plist/>", encoding="utf-8")
+        (root / "Package.swift").write_text(
+            'resources: [.process("Settings/Credits.plist")]\n',
+            encoding="utf-8",
+        )
+
+        xcassets = root / "OBAKit" / "Theme" / "OBAKit.xcassets"
+        (xcassets / "used_icon.imageset").mkdir(parents=True)
+        (xcassets / "orphan_icon.imageset").mkdir(parents=True)
+        (root / "OBAKit" / "Sample.swift").write_text('let img = "used_icon"\n', encoding="utf-8")
+
+        report = audit_tree(root)
+        assert report["missing_package_resources"] == [], report
+        assert "orphan_icon" in report["unused_assets"], report
+        assert "used_icon" not in report["unused_assets"], report
+
+        # Missing Package.swift resource is caught
+        (root / "OBAKit" / "Settings" / "Credits.plist").unlink()
+        report_missing = audit_tree(root)
+        assert report_missing["missing_package_resources"] == ["Settings/Credits.plist"], report_missing
+
+    print("✔ Resource auditor self-tests passed.")
+    return True
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Audit xcassets and Package.swift resources.")
+    parser.add_argument("root_dir", nargs="?", default=None)
+    parser.add_argument("--strict", action="store_true", help="Fail if unused assets or missing resources are found")
+    parser.add_argument("--json", action="store_true", help="Print JSON report")
+    parser.add_argument("--self-test", action="store_true", help="Run built-in self-tests")
+    args = parser.parse_args()
+
+    if args.self_test:
+        sys.exit(0 if run_self_tests() else 1)
+
+    root_dir = Path(args.root_dir).resolve() if args.root_dir else Path(__file__).resolve().parent.parent
+    report = audit_tree(root_dir)
+
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        missing = report["missing_package_resources"]
+        unused = report["unused_assets"]
+        print(f"Scanned {report['total_asset_sets']} asset set(s).")
+        if missing:
+            print(f"Missing Package.swift resources: {missing}", file=sys.stderr)
+        if unused:
+            print(f"Potentially unreferenced asset sets ({len(unused)}): {', '.join(sorted(unused.keys()))}")
+        if not missing and not unused:
+            print("✔ All Package.swift resources and xcassets are referenced.")
+
+    if report["missing_package_resources"]:
+        sys.exit(1)
+    if args.strict and report["unused_assets"]:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

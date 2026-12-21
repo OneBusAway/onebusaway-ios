@@ -74,8 +74,7 @@ struct BookmarksSheetView: View {
     }
 
     /// Builds the handler the list is driven by. Static and fully injected so
-    /// the wiring is assertable without a `UIHostingController` — the same
-    /// reasoning as `MoreSheetHost.makeNavigationController`.
+    /// the wiring is assertable without a `UIHostingController`.
     ///
     /// Presentation stays with the caller: `onEdit` and `onTrackFailure` are how
     /// this view raises its own SwiftUI sheet and alert.
@@ -207,13 +206,13 @@ struct BookmarksSheetView: View {
             viewModel.rebuildSections()
         }
         .sheet(item: $editingBookmark) { bookmark in
-            BookmarkEditorHost(application: application, bookmark: bookmark) {
+            BookmarkEditorSheetView(application: application, bookmark: bookmark) {
                 editingBookmark = nil
                 viewModel.rebuildSections()
             }
         }
         .sheet(isPresented: $isManaging) {
-            ManageBookmarksHost(
+            ManageBookmarksSheetView(
                 application: application,
                 onChange: { viewModel.rebuildSections() },
                 onClose: { isManaging = false }

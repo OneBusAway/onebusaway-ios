@@ -815,12 +815,6 @@
 /* Vehicle occupancy is full */
 "occupancy_status.full" = "Pełny";
 
-/* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
-"occupancy_status.historical_fmt" = "Historyczny: %@";
-/* VoiceOver label for historical vehicle occupancy status */
-"occupancy_status.accessibility_historical_fmt" = "Zajętość: %@, historyczna";
-/* VoiceOver label for real-time vehicle occupancy status */
-"occupancy_status.accessibility_realtime_fmt" = "Zajętość: %@, w czasie rzeczywistym";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "Wiele dostępnych miejsc siedzących";
@@ -1151,9 +1145,6 @@
 
 /* Quick search prefix for Vehicle. */
 "search_interactor.quick_search.vehicle_prefix" = "Pojazd:";
-
-/* Title shown when a search query returns no results. %@ is the search query. */
-"search_results_controller.empty_set.title_fmt" = "Nie znaleziono wyników dla '%@'";
 
 /* Error shown when vehicle search is attempted with no API service configured (e.g. no region selected). */
 "search_results_controller.no_api_service_error" = "Brak dostępnej usługi danych transportowych. Wybierz region w Ustawieniach.";

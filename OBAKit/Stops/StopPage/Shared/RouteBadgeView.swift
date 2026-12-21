@@ -37,6 +37,10 @@ struct RouteBadgeView: View {
         RouteBadgeStyle.backgroundStyle(routeColor: routeColor, contrast: contrast)
     }
 
+    private var borderColor: Color? {
+        RouteBadgeStyle.borderColor(routeColor: routeColor, contrast: contrast)
+    }
+
     private var badgeFont: Font {
         .system(size: (routeShortName.count <= 2 ? 18 : 13) * scale, weight: .heavy)
     }
@@ -54,14 +58,20 @@ struct RouteBadgeView: View {
     }
 
     private var standardBody: some View {
-        Text(routeShortName)
+        let shape = RoundedRectangle(cornerRadius: size * scale * 0.28, style: .continuous)
+        return Text(routeShortName)
             .font(badgeFont)
             .monospacedDigit()
             .foregroundStyle(resolvedTextColor)
             .minimumScaleFactor(0.6)
             .lineLimit(1)
             .frame(width: size * scale, height: size * scale)
-            .background(backgroundStyle, in: RoundedRectangle(cornerRadius: size * scale * 0.28, style: .continuous))
+            .background(backgroundStyle, in: shape)
+            .overlay {
+                if let borderColor {
+                    shape.strokeBorder(borderColor, lineWidth: RouteBadgeStyle.borderWidth(for: contrast))
+                }
+            }
     }
 
     /// Same frame as the standard badge so departure rows keep their column

@@ -815,12 +815,6 @@
 /* Vehicle occupancy is full */
 "occupancy_status.full" = "客滿";
 
-/* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
-"occupancy_status.historical_fmt" = "歷史資料：%@";
-/* VoiceOver label for historical vehicle occupancy status */
-"occupancy_status.accessibility_historical_fmt" = "載客量：%@，歷史資料";
-/* VoiceOver label for real-time vehicle occupancy status */
-"occupancy_status.accessibility_realtime_fmt" = "載客量：%@，即時";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "座位充足";
@@ -1151,9 +1145,6 @@
 
 /* Quick search prefix for Vehicle. */
 "search_interactor.quick_search.vehicle_prefix" = "車輛：";
-
-/* Title shown when a search query returns no results. %@ is the search query. */
-"search_results_controller.empty_set.title_fmt" = "找不到「%@」的結果";
 
 /* Error shown when vehicle search is attempted with no API service configured (e.g. no region selected). */
 "search_results_controller.no_api_service_error" = "沒有可用的大眾運輸資料服務。請在「設定」中選擇區域。";
