@@ -12,6 +12,9 @@ import OBAKitCore
 
 struct StopArrivalsView: View {
     let model: StopArrivalsModel
+    /// A trip bookmark's route and headsign, e.g. "44 to Ballard", over its
+    /// departures.
+    var tripTitle: String?
     @Environment(WatchAppHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
@@ -119,6 +122,10 @@ struct StopArrivalsView: View {
                         action: { model.retry() }
                     )
                     updatedAtText(updatedAt)
+                    if model.tripKey != nil {
+                        // Other routes may still run here.
+                        allArrivalsLink
+                    }
                 }
             case .offline:
                 MessageView(
@@ -175,6 +182,11 @@ struct StopArrivalsView: View {
                         }
                         .watchCrownRow(id: arrival.id, scrollState: scrollState)
                     }
+                } header: {
+                    if let tripTitle {
+                        Text(tripTitle)
+                            .textCase(nil)
+                    }
                 }
             }
             if arrivals.isEmpty {
@@ -185,6 +197,11 @@ struct StopArrivalsView: View {
             } footer: {
                 updatedAtText(updatedAt)
                     .foregroundStyle(stale ? .orange : .secondary)
+            }
+            if model.tripKey != nil {
+                Section {
+                    allArrivalsLink
+                }
             }
         }
         .watchCrownList(
@@ -250,6 +267,13 @@ struct StopArrivalsView: View {
         .padding(.vertical, 2)
     }
 
+    /// On a trip bookmark's screen, opens every route's departures at the stop.
+    private var allArrivalsLink: some View {
+        NavigationLink(value: model.stop) {
+            Text(OBALoc("route.all_arrivals", value: "All arrivals at this stop", comment: "Opens every route's departures at the nearest stop"))
+                .font(.footnote)
+        }
+    }
     private func updatedAtText(_ date: Date) -> Text {
         Text(String(
             format: OBALoc("arrivals.updated_at_fmt", value: "Updated at %@", comment: "%@ is a short time, e.g. 3:42 PM"),

@@ -14,14 +14,10 @@ import OBAKitCore
 /// grouped modes: a crowding-meter bars glyph plus a short label
 /// ("Many seats", "Some seats", …).
 ///
-/// The existing `OccupancyStatusView` is a reuse-oriented UIKit `UIView` whose
-/// `configure`/`prepareForReuse` lifecycle doesn't map onto a SwiftUI List row,
-/// so rather than wrap it in a `UIViewRepresentable` this is a lightweight
-/// text-plus-icon label. Display text uses short `occupancy_status.short.*`
-/// strings sized for a one-line row; VoiceOver (via `localizedDescription`)
-/// keeps the full `occupancy_status.*` wording shared with
-/// `OccupancyStatusView`. Callers gate it on `DepartureStatus.showsOccupancy`
-/// (real-time only, §4.1).
+/// Display text uses short `occupancy_status.short.*` strings sized for a
+/// one-line row; VoiceOver (via `localizedDescription`) keeps the full
+/// `occupancy_status.*` wording. Callers gate it on
+/// `DepartureStatus.showsOccupancy` (real-time only, §4.1).
 struct OccupancyBadge: View {
     let occupancy: ArrivalDeparture.OccupancyStatus
 
@@ -58,7 +54,7 @@ struct OccupancyBadge: View {
 
     /// Short display wording sized for a single row line. Deliberately separate
     /// keys from the full `occupancy_status.*` strings, which stay untouched for
-    /// `OccupancyStatusView` and VoiceOver.
+    /// VoiceOver.
     static func shortLabel(_ occupancy: ArrivalDeparture.OccupancyStatus) -> String {
         switch occupancy {
         case .empty:
@@ -80,10 +76,9 @@ struct OccupancyBadge: View {
         }
     }
 
-    /// Human-readable occupancy string. Mirrors `OccupancyStatusView`'s mapping,
-    /// reusing the identical `occupancy_status.*` keys so both surfaces localize
-    /// from the same catalog entries. Used for VoiceOver, where the full wording
-    /// is clearer than the short display label.
+    /// Human-readable occupancy string, from the full `occupancy_status.*` keys.
+    /// Used for VoiceOver, where the full wording is clearer than the short
+    /// display label.
     static func localizedDescription(_ occupancy: ArrivalDeparture.OccupancyStatus) -> String {
         switch occupancy {
         case .empty:

@@ -184,8 +184,5 @@
 /* Trip map: the vehicle's position hasn't been updated for a while. %@ is a short time, e.g. 3:42 PM */
 "trip.map.last_reported_fmt" = "Última posición del vehículo a las %@";
 
-/* Section header for the stops recently opened on Apple Watch, shown on the search screen before a query is entered */
-"search.recent_stops" = "Paradas Recientes";
-
 /* Button that clears the stops recently opened on Apple Watch */
 "search.clear_recent_stops" = "Borrar Paradas Recientes";

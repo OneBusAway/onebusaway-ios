@@ -66,6 +66,13 @@ public struct BookmarkArrivalsLoader: Sendable {
         return calendar
     }
 
+    public static let watchDefault = BookmarkArrivalsLoader(
+        savedArrivals: .appDefault,
+        agencyTimeZoneProvider: .shared,
+        maxSavedArrivalsAge: SavedArrivalsStore.defaultMaxArrivalsAge,
+        maxSavedScheduleAge: SavedArrivalsStore.defaultMaxScheduleAge
+    )
+
     /// - Parameter savedArrivals: When set, each stop's successful response is
     ///   saved there, and a stop that can't be fetched for lack of a connection
     ///   fails with a `SavedArrivalsFallback` carrying its saved arrivals.
@@ -86,13 +93,6 @@ public struct BookmarkArrivalsLoader: Sendable {
     ///   against. Defaults to the real clock; tests pass a fixed instant so
     ///   the day-boundary fixtures don't depend on when they run. Same
     ///   pattern as `RegionStopSyncService`.
-    public static let watchDefault = BookmarkArrivalsLoader(
-        savedArrivals: .appDefault,
-        agencyTimeZoneProvider: .shared,
-        maxSavedArrivalsAge: SavedArrivalsStore.defaultMaxArrivalsAge,
-        maxSavedScheduleAge: SavedArrivalsStore.defaultMaxScheduleAge
-    )
-
     public init(
         minutesBefore: UInt = 0,
         minutesAfter: UInt = 60,

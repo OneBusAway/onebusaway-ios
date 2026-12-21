@@ -11,13 +11,21 @@ import Foundation
 import OBAKitCore
 
 extension WatchBookmarksModel {
-    public convenience init(host: WatchAppHost, loader: BookmarkArrivalsLoader = .watchDefault) {
+    /// The default loader shares the host's `SavedArrivalsStore` with background
+    /// refresh so arrivals prefetched in the background appear when offline.
+    public convenience init(host: WatchAppHost, loader: BookmarkArrivalsLoader? = nil) {
+        let resolvedLoader = loader ?? BookmarkArrivalsLoader(
+            savedArrivals: host.savedArrivalsStore,
+            agencyTimeZoneProvider: .shared,
+            maxSavedArrivalsAge: SavedArrivalsStore.defaultMaxArrivalsAge,
+            maxSavedScheduleAge: SavedArrivalsStore.defaultMaxScheduleAge
+        )
         self.init(
             bookmarksProvider: { [weak host] in host?.bookmarkStore.bookmarks ?? [] },
             groupsProvider: { [weak host] in host?.bookmarkStore.groups ?? [] },
             regionProvider: { [weak host] in host?.currentRegion },
             apiServiceProvider: { [weak host] in host?.apiService },
-            loader: loader
+            loader: resolvedLoader
         )
     }
 }

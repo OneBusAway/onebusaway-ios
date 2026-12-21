@@ -583,6 +583,24 @@ final class WatchOfflineTimetableTests: OBATestCase {
         #expect(model.lastErrorCategory == .server)
         #expect(!model.showsOfflineBanner)
     }
+
+    @Test func `bookmarks.title exists in all 13 OBAKitCore locales`() throws {
+        let locales = ["ar", "en", "es", "fil", "fr", "it", "ko", "pl", "pt-BR", "ru", "vi", "zh-Hans", "zh-Hant"]
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+
+        for locale in locales {
+            let corePath = repoRoot.appendingPathComponent("OBAKitCore/Strings/\(locale).lproj/Localizable.strings")
+            let watchPath = repoRoot.appendingPathComponent("OBAKitWatch/Strings/\(locale).lproj/Localizable.strings")
+            let coreDict = try #require(NSDictionary(contentsOf: corePath) as? [String: String])
+            let watchDict = try #require(NSDictionary(contentsOf: watchPath) as? [String: String])
+            let coreValue = try #require(coreDict["bookmarks.title"], "Missing bookmarks.title in Core \(locale)")
+            #expect(!coreValue.isEmpty)
+            #expect(coreValue == watchDict["bookmarks.title"])
+        }
+    }
 }
 
 private nonisolated final class SwitchableDataLoader: NSObject, URLDataLoader, @unchecked Sendable {

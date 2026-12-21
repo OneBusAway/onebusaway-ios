@@ -128,12 +128,12 @@ struct StopDeparturesSections: View {
             }
         }
 
-        // Inline donation request (parity with the legacy UIKit
-        // `DonationListItem`). Sits after the survey and before service alerts,
-        // matching the legacy section order.
+        // Inline donation request. Sits after the survey and before service
+        // alerts, as it did on the UIKit stop page.
         if showsDonation {
             Section {
-                DonationCardRepresentable(
+                // Learn More opens the same donation modal as Donate Now.
+                DonationCard(
                     onDonate: onDonate,
                     onLearnMore: onDonate,
                     onClose: onDonationClose

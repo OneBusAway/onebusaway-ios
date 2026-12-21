@@ -188,8 +188,8 @@ final class FormattersTests: OBATestCase {
     }
 
     /// The component overload exists for callers holding a view model rather than
-    /// the `ArrivalDeparture` it came from — `ArrivalDepartureItem` carries the
-    /// four values and not the model. Same gate, so `.unknown` must produce the
+    /// the `ArrivalDeparture` it came from — `DepartureTimeBadge.Configuration`
+    /// carries the four values and not the model. Same gate, so `.unknown` must produce the
     /// same string the model form does.
     @Test func `Deviation label component form says scheduled for unknown status`() {
         let formatters = Formatters(locale: usLocale, calendar: calendar, themeColors: ThemeColors())

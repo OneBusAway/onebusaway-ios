@@ -139,7 +139,7 @@ struct WatchSearchView: View {
     private var recentStopsSection: some View {
         let stops = recentStops
         if !stops.isEmpty {
-            Section(OBALoc("search.recent_stops", value: "Recent Stops", comment: "Section header for the stops recently opened on Apple Watch, shown on the search screen before a query is entered")) {
+            Section(Strings.recentStops) {
                 ForEach(stops) { recent in
                     let stop = recent.stop
                     NavigationLink(value: stop) {

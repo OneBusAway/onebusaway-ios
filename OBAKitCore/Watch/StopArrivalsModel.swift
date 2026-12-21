@@ -77,6 +77,9 @@ public final class StopArrivalsModel {
     public static let maxScheduledDepartures = 5
 
     public let stop: Stop
+    /// Set when the screen is a trip bookmark's: only that trip's departures
+    /// are shown. `nil` shows every departure at the stop.
+    public let tripKey: TripBookmarkKey?
     public private(set) var phase: Phase
     public private(set) var scheduledDepartures: [ScheduledDeparture] = []
     public private(set) var offlineSavedAt: Date?
@@ -122,6 +125,7 @@ public final class StopArrivalsModel {
 
     public init(
         stop: Stop,
+        tripKey: TripBookmarkKey? = nil,
         apiServiceProvider: @escaping APIServiceProvider,
         interval: Duration = .seconds(30),
         cadencePolicy: StopPollingCadencePolicy? = nil,
@@ -133,6 +137,7 @@ public final class StopArrivalsModel {
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.stop = stop
+        self.tripKey = tripKey
         self.apiServiceProvider = apiServiceProvider
         if let cadencePolicy {
             self.cadencePolicy = cadencePolicy
@@ -152,6 +157,7 @@ public final class StopArrivalsModel {
 
     public convenience init(
         stop: Stop,
+        tripKey: TripBookmarkKey? = nil,
         apiService: RESTAPIService?,
         interval: Duration = .seconds(30),
         cadencePolicy: StopPollingCadencePolicy? = nil,
@@ -164,6 +170,7 @@ public final class StopArrivalsModel {
     ) {
         self.init(
             stop: stop,
+            tripKey: tripKey,
             apiServiceProvider: { apiService },
             interval: interval,
             cadencePolicy: cadencePolicy,
@@ -302,10 +309,11 @@ public final class StopArrivalsModel {
         let currentNow = now()
         switch result {
         case .success(let arrivals):
+            let shown = shownArrivals(arrivals, at: currentNow)
             scheduledDepartures = []
             offlineSavedAt = nil
             lastErrorCategory = nil
-            phase = arrivals.isEmpty ? .empty(updatedAt: currentNow) : .loaded(arrivals, updatedAt: currentNow, stale: false)
+            phase = shown.isEmpty ? .empty(updatedAt: currentNow) : .loaded(shown, updatedAt: currentNow, stale: false)
             recordRefreshOutcome(succeeded: true)
         case .failure(let fallback as SavedArrivalsFallback):
             let errorCategory = ErrorClassifier.category(for: fallback.underlyingError)
@@ -368,6 +376,14 @@ public final class StopArrivalsModel {
             }
             recordRefreshOutcome(succeeded: false)
         }
+    }
+
+    /// A trip bookmark's screen keeps that trip's departures, matched the way
+    /// its bookmark row matches them, so the two can't disagree. A stop's
+    /// screen shows the answer as it came.
+    private func shownArrivals(_ arrivals: [ArrivalDeparture], at date: Date) -> [ArrivalDeparture] {
+        guard let tripKey else { return arrivals }
+        return BookmarkArrivalsRequest(stopID: stop.id, tripKey: tripKey).matching(arrivals, at: date)
     }
 
     private func recordRefreshOutcome(succeeded: Bool) {

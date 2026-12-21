@@ -9,6 +9,7 @@ The arrivals flow presents upcoming departures for a selected stop and refreshes
 ### Polling and Lifecycle
 
 - `StopArrivalsScreen` bridges `StopArrivalsModel` from `OBAKitCore` into SwiftUI using `WatchAppHost`'s current `RESTAPIService`.
+- A trip bookmark opens `StopArrivalsScreen` with its `TripBookmarkKey`. The model keeps only that trip's departures, matched as the bookmark row matches them, and the screen links to every route's departures at the stop.
 - Polling pauses when SwiftUI `scenePhase` leaves `.active` (such as wrist-down `.inactive` or `.background`) and resumes with an immediate fetch upon reactivation.
 - Manual Retry actions trigger an immediate poll without tearing down active streams.
 

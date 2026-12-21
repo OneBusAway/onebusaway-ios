@@ -71,7 +71,11 @@ public struct WatchRecentStop: Codable, Sendable, Equatable, Identifiable {
 public final class WatchRecentStopsStore {
     /// Holds a JSON array of ``WatchRecentStop``, newest first within each region.
     public nonisolated static let defaultsKey = "OBAWatchRecentStops"
+    /// How many of a region's recent stops Search lists.
     public nonisolated static let maxStopsPerRegion = 5
+    /// How many the store keeps per region: more than Search lists, so a stop
+    /// bookmarked after it was recorded doesn't take one of the listed places.
+    nonisolated static let keptStopsPerRegion = 2 * maxStopsPerRegion
 
     /// Every region's recent stops, newest first within each region.
     public private(set) var recentStops: [WatchRecentStop]
@@ -83,21 +87,23 @@ public final class WatchRecentStopsStore {
         self.recentStops = Self.load(from: userDefaults)
     }
 
-    /// The region's recent stops, newest first, without those bookmarked as
-    /// stops there. None when there is no region.
+    /// The region's newest recent stops, up to `maxStopsPerRegion`, without
+    /// those bookmarked as stops there. Bookmarked stops are left out before
+    /// the list is cut, so they don't take its places. None when there is no region.
     public func stops(in regionID: Int?, hiding bookmarks: [WatchBookmark]) -> [WatchRecentStop] {
         guard let regionID else { return [] }
-        return recentStops.filter {
+        let listed = recentStops.filter {
             $0.regionIdentifier == regionID && !Self.isStopBookmarked($0.stopID, in: regionID, bookmarks: bookmarks)
         }
+        return Array(listed.prefix(Self.maxStopsPerRegion))
     }
 
     /// Records the stop a stop screen shows, once that screen has an answer
     /// from the server.
     ///
     /// - Parameters:
-    ///   - phase: the stop screen's phase. Only `.loaded` and `.empty` record;
-    ///     a stop that is loading, offline, or failed may not exist.
+    ///   - phase: the stop screen's phase. Only a fresh `.loaded` and `.empty`
+    ///     record; a stop that is loading, offline, or failed may not exist.
     ///   - openedInRegion: the region when the screen opened. A screen left
     ///     over from another region polls the new region's server, so its
     ///     answer says nothing about this stop.
@@ -136,7 +142,7 @@ public final class WatchRecentStopsStore {
         var regionStops = recentStops.filter { $0.regionIdentifier == regionID && $0.stopID != stop.id }
         regionStops.insert(recent, at: 0)
         let otherRegions = recentStops.filter { $0.regionIdentifier != regionID }
-        recentStops = Array(regionStops.prefix(Self.maxStopsPerRegion)) + otherRegions
+        recentStops = Array(regionStops.prefix(Self.keptStopsPerRegion)) + otherRegions
         save()
         return true
     }
@@ -158,9 +164,18 @@ public final class WatchRecentStopsStore {
     // MARK: - Rules
 
     /// True when the server answered for the stop: arrivals, or none.
+    ///
+    /// A stale list isn't an answer: the latest poll failed, and the list is
+    /// one kept from an earlier answer. A screen opened in region A whose
+    /// first answer came from B's server, while the rider was in B, keeps
+    /// that list when the rider returns to A and A's first poll fails. A
+    /// fresh list in this region has already recorded the stop, so a stale
+    /// one never adds anything.
     static func isServerAnswer(_ phase: StopArrivalsModel.Phase) -> Bool {
         switch phase {
-        case .loaded, .empty:
+        case .loaded(_, _, let stale):
+            !stale
+        case .empty:
             true
         case .loading, .offline, .failed:
             false

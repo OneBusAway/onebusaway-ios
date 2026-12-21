@@ -405,7 +405,8 @@ final class StopSpotlightIndexer {
     }
 
     /// Pages through the region's cached stops, skipping any already indexed at
-    /// a higher priority, and checks for cancellation before each read. With
+    /// a higher priority, and checks for cancellation before each read. A read
+    /// that fails throws, so the run fails rather than ending early. With
     /// `wanted`, it indexes only those stops.
     nonisolated private static func indexCachedStops(
         of snapshot: Snapshot,
@@ -419,7 +420,7 @@ final class StopSpotlightIndexer {
             let neededIDs = Array(wanted.subtracting(indexedIDs))
             guard !neededIDs.isEmpty else { return }
             try Task.checkCancellation()
-            let stops = stopCache.stops(stopIDs: neededIDs, regionId: snapshot.regionID)
+            let stops = try stopCache.readStops(stopIDs: neededIDs, regionId: snapshot.regionID)
             let entities = stops.map { StopEntityMapping.entity(for: $0, regionID: snapshot.regionID) }
             try await Self.submit(entities, priority: 1, to: index)
             return
@@ -428,7 +429,7 @@ final class StopSpotlightIndexer {
         var cursor: StopID?
         repeat {
             try Task.checkCancellation()
-            let page = stopCache.stops(regionId: snapshot.regionID, after: cursor, limit: batchSize)
+            let page = try stopCache.readStops(regionId: snapshot.regionID, after: cursor, limit: batchSize)
             let entities = page.stops
                 .filter { !indexedIDs.contains($0.id) }
                 .map { StopEntityMapping.entity(for: $0, regionID: snapshot.regionID) }

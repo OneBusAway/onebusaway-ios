@@ -823,3 +823,6 @@
 
 /* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
 "widget.control.track_trip.no_bookmarks_error" = "請先在 App 中新增行程書籤，再開始即時動態追蹤。";
+
+/* Section title for ungrouped bookmarks on Apple Watch. */
+"bookmarks.title" = "書籤";

@@ -943,12 +943,6 @@
 /* Vehicle occupancy is full */
 "occupancy_status.full" = "Full";
 
-/* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
-"occupancy_status.historical_fmt" = "Historical: %@";
-/* VoiceOver label for historical vehicle occupancy status, e.g. 'Occupancy: Standing room only, historical' */
-"occupancy_status.accessibility_historical_fmt" = "Occupancy: %@, historical";
-/* VoiceOver label for real-time vehicle occupancy status, e.g. 'Occupancy: Many seats available, real-time' */
-"occupancy_status.accessibility_realtime_fmt" = "Occupancy: %@, real-time";
 
 /* Vehicle occupancy is low */
 "occupancy_status.many_seats_available" = "Many seats available";
@@ -1346,17 +1340,11 @@
 /* Quick search prefix for Vehicle. */
 "search_interactor.quick_search.vehicle_prefix" = "Vehicle:";
 
-/* Title shown when a search query returns no results. %@ is the search query. */
-"search_results_controller.empty_set.title_fmt" = "No results found for '%@'";
-
 /* Error shown when vehicle search is attempted with no API service configured (e.g. no region selected). */
 "search_results_controller.no_api_service_error" = "No transit data service is available. Please choose a region in Settings.";
 
 /* Error message shown when a vehicle has no trips available. */
 "search_results_controller.no_trips_available" = "This vehicle is not currently on any trips.";
-
-/* Title shown when a search found results but none of them can be displayed in the list. */
-"search_results_controller.results_unavailable.title" = "Results can't be shown";
 
 /* A format string for address searches. In English, this is just the address itself without any adornment. */
 "search_results_controller.subtitle.address_fmt" = "%@";

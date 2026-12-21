@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import AppIntents
 import Foundation
 import Synchronization
 import Testing
@@ -57,6 +58,24 @@ struct NextDeparturesStoreTests {
     private func store(_ fetch: FakeFetch) -> NextDeparturesStore {
         let clock = clock
         return NextDeparturesStore(fetch: { await fetch($0) }, now: { clock.now })
+    }
+
+    @MainActor
+    @Test(arguments: [false, true])
+    func `Opting in creates a bookmark card intent without changing the shortcut text`(optIn: Bool) throws {
+        let suite = "NextDeparturesStoreTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        if optIn {
+            defaults.set(true, forKey: FeatureFlags.nextDeparturesCardKey)
+        }
+
+        let result = NextDeparturesIntent.result(for: departures(5), bookmarkID: bookmarkID, now: clock.now, userDefaults: defaults)
+        #expect(result.value == "550 to Seattle departs in 5 minutes.")
+        if #available(iOS 26.0, *) {
+            let card = NextDeparturesIntent.cardIntent(bookmarkID: bookmarkID, userDefaults: defaults)
+            #expect(card?.cardKey == (optIn ? bookmarkID.uuidString : nil))
+        }
     }
 
     /// The intent fetches, then the card shows what it fetched.

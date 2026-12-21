@@ -116,6 +116,18 @@ final class StopCacheRepositoryRoutesTests {
         #expect(repository.route(id: "1_45", regionId: 1) == nil)
     }
 
+    /// Spotlight's re-index request names routes in its own order and can
+    /// repeat one or name one the app no longer has.
+    @Test func `Routes looked up by id come in the order asked, once each, from that region`() throws {
+        repository.saveStops([makeStop("1_s", routes: try ["1_a", "1_b", "1_c"].map { try makeRoute($0) })], regionId: 1)
+        repository.saveStops([makeStop("2_s", routes: [try makeRoute("1_d")])], regionId: 2)
+
+        let routes = repository.routes(routeIDs: ["1_c", "1_a", "1_c", "1_gone", "1_d"], regionId: 1)
+
+        #expect(routes.map(\.id) == ["1_c", "1_a"])
+        #expect(repository.routes(routeIDs: [], regionId: 1).isEmpty)
+    }
+
     @Test func `A route only a published sync wrote is read from it`() throws {
         let synced = Date(timeIntervalSince1970: 2_000)
         try repository.stageSyncedStops([makeStop("1_s", routes: [try makeRoute("1_44", shortName: "44")])], regionId: 1, syncID: "sync_1", syncedAt: synced)
