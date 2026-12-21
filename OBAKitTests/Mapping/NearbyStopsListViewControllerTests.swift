@@ -232,6 +232,21 @@ final class NearbyStopsListViewControllerTests: OBATestCase {
         #expect(delegate.previewRequestedStopIDs == ["1_99"])
     }
 
+    @Test func `A stop row's long-press menu has an Open item that selects the stop`() throws {
+        let delegate = MockDelegate()
+        let (vc, window) = try makeViewController(dataSource: MockDataSource(), delegate: delegate)
+        defer { tearDown(window) }
+
+        // SwiftUI drops a menu that has no items, and the long-press preview with it.
+        let items = vc.hostingController.rootView.stopMenuItems(for: "1_42")
+        #expect(items.count == 1)
+        let open = try #require(items.first)
+        open.action()
+
+        #expect(delegate.selectedStopIDs == ["1_42"])
+        #expect(delegate.previewRequestedStopIDs.isEmpty)
+    }
+
     // MARK: - Scroll View
 
     @Test func `The list's scroll view is found on layout and reported once`() throws {

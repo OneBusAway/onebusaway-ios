@@ -722,6 +722,9 @@
 /* Explanation about how this app is built and maintained by volunteers. */
 "more_header.support_us_label_text" = "這個 App 由志工打造與維護。";
 
+/* The verb 'to open'. An item in the long-press menu of a nearby stop, which opens the stop. */
+"nearby_controller.context_menu.open" = "開啟";
+
 /* Body for the empty set indicator on the Nearby controller. */
 "nearby_controller.empty_set.body" = "將地圖縮小或四處移動以尋找站牌。";
 

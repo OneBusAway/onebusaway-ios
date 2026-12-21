@@ -62,8 +62,30 @@ struct NearbyStopsListView: View {
         var previewStop: (Stop.ID) -> UIViewController?
     }
 
+    /// An item in a stop row's long-press menu.
+    struct StopMenuItem {
+        let title: String
+        let systemImage: String
+        let action: () -> Void
+    }
+
     let model: NearbyStopsListModel
     let actions: Actions
+
+    /// A stop row's long-press menu, shown with the stop page's preview.
+    ///
+    /// Never empty: SwiftUI drops a context menu that has no items, and its
+    /// preview with it. Open does what tapping the row does, since SwiftUI
+    /// can't commit a preview.
+    func stopMenuItems(for stopID: Stop.ID) -> [StopMenuItem] {
+        [
+            StopMenuItem(
+                title: OBALoc("nearby_controller.context_menu.open", value: "Open", comment: "The verb 'to open'. An item in the long-press menu of a nearby stop, which opens the stop."),
+                systemImage: "arrow.right.circle",
+                action: { actions.selectStop(stopID) }
+            )
+        ]
+    }
 
     var body: some View {
         // A list even when there's nothing in it: the floating panel tracks the
@@ -87,7 +109,11 @@ struct NearbyStopsListView: View {
                             actions.selectStop(row.id)
                         }
                         .contextMenu {
-                            // No actions: as before, the long press shows only the stop page.
+                            ForEach(stopMenuItems(for: row.id), id: \.title) { item in
+                                Button(action: item.action) {
+                                    Label(item.title, systemImage: item.systemImage)
+                                }
+                            }
                         } preview: {
                             NearbyStopPreview(makeController: { actions.previewStop(row.id) })
                                 .frame(width: 320, height: 400)

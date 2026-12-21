@@ -722,6 +722,9 @@
 /* Explanation about how this app is built and maintained by volunteers. */
 "more_header.support_us_label_text" = "Ang app na ito ay ginawa at sinusuportahan ng mga boluntaryo.";
 
+/* The verb 'to open'. An item in the long-press menu of a nearby stop, which opens the stop. */
+"nearby_controller.context_menu.open" = "Buksan";
+
 /* Body for the empty set indicator on the Nearby controller. */
 "nearby_controller.empty_set.body" = "Mag-zoom out o mag-ikot sa mapa para makahanap ng mga hintuan.";
 
