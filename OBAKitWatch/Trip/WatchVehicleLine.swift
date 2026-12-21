@@ -15,15 +15,17 @@ import OBAKitCore
 /// The age counts up on screen: a poll is 30 seconds away, or longer, so text
 /// worked out once per response would be wrong for most of that time.
 struct WatchVehicleLine: View {
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     let vehicle: WatchVehicleStatus
     /// When the response arrived, by the watch's clock.
     let receivedAt: Date
     let formatters: Formatters
 
     var body: some View {
+        let style = WatchAmbientStyle(isLuminanceReduced: isLuminanceReduced)
         TimelineView(.periodic(from: receivedAt, by: 1)) { context in
-            // With the wrist down the cadence drops to about a minute.
-            if let text = vehicle.provenance(at: context.date, receivedAt: receivedAt, showsSeconds: context.cadence <= .seconds) {
+            let showsSeconds = style.showsSeconds(refreshesEverySecond: context.cadence <= .seconds)
+            if let text = vehicle.provenance(at: context.date, receivedAt: receivedAt, showsSeconds: showsSeconds) {
                 Text(text)
                     .monospacedDigit()
                     .fixedSize(horizontal: false, vertical: true)

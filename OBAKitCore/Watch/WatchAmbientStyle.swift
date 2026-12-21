@@ -47,6 +47,12 @@ public struct WatchAmbientStyle: Equatable, Sendable {
         isLuminanceReduced
     }
 
+    /// Whether text may count in seconds. A timeline can still offer a one
+    /// second cadence with the wrist down, so its cadence alone doesn't say.
+    public func showsSeconds(refreshesEverySecond: Bool) -> Bool {
+        refreshesEverySecond && !isLuminanceReduced
+    }
+
     /// Returns whether active polling / periodic wrist-up timers should run.
     public static func shouldRunLiveUpdates(
         isVisible: Bool,

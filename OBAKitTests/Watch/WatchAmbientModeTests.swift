@@ -40,6 +40,15 @@ struct WatchAmbientModeTests {
         #expect(WatchAmbientStyle.shouldRunLiveUpdates(isVisible: true, isActiveScene: false, isLuminanceReduced: false) == false)
     }
 
+    @Test func `Seconds show only with the wrist up and a redraw every second`() {
+        let raised = WatchAmbientStyle(isLuminanceReduced: false)
+        let lowered = WatchAmbientStyle(isLuminanceReduced: true)
+        #expect(raised.showsSeconds(refreshesEverySecond: true))
+        #expect(!raised.showsSeconds(refreshesEverySecond: false))
+        #expect(!lowered.showsSeconds(refreshesEverySecond: true))
+        #expect(!lowered.showsSeconds(refreshesEverySecond: false))
+    }
+
     @Test func `CountdownView renders cleanly in normal and luminance-reduced environments`() throws {
         let departure = Date().addingTimeInterval(300)
         let normal = CountdownView(departure: departure, isRealTime: true, color: .green)
