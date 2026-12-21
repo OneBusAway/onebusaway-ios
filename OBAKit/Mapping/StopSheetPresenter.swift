@@ -80,6 +80,11 @@ final class StopSheetPresenter: NSObject {
     /// presentation's handler — assigning a new handler first would deselect the wrong
     /// annotation.
     private var dismissHandler: (() -> Void)?
+    private var scrollViewRetryTask: Task<Void, Never>?
+
+    isolated deinit {
+        scrollViewRetryTask?.cancel()
+    }
 
     var isPresenting: Bool {
         panel != nil
@@ -346,6 +351,8 @@ final class StopSheetPresenter: NSObject {
     /// the hierarchy. When the walk comes up empty — which a future SwiftUI layout change could
     /// cause — the sheet stays fully usable with grabber-only dragging.
     private func trackScrollView(in viewController: UIViewController, allowingRetry: Bool = true) {
+        scrollViewRetryTask?.cancel()
+        scrollViewRetryTask = nil
         guard let panel else { return }
 
         if let trackingScrollView = panel.trackingScrollView {
@@ -358,10 +365,11 @@ final class StopSheetPresenter: NSObject {
             // SwiftUI can defer building the list's scroll view past the first layout pass, so
             // give it one more runloop turn before settling for grabber-only dragging.
             guard allowingRetry else { return }
-            Task { @MainActor [weak self, weak viewController] in
+            scrollViewRetryTask = Task { @MainActor [weak self, weak viewController] in
                 await Task.yield()
-                guard let self, let viewController,
+                guard !Task.isCancelled, let self, let viewController,
                       viewController === self.navigation?.topViewController else { return }
+                self.scrollViewRetryTask = nil
                 self.trackScrollView(in: viewController, allowingRetry: false)
             }
             return

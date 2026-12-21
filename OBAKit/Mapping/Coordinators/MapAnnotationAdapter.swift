@@ -41,6 +41,7 @@ final class MapAnnotationAdapter {
     }
 
     private var recentHighSeverityAlertsCache: RecentHighSeverityAlertsCache?
+    private var alertsCacheInvalidationTask: Task<Void, Never>?
 
     // MARK: - Collaborator Callbacks
 
@@ -62,6 +63,10 @@ final class MapAnnotationAdapter {
     init(application: Application, mapView: MKMapView) {
         self.application = application
         self.mapView = mapView
+    }
+
+    isolated deinit {
+        alertsCacheInvalidationTask?.cancel()
     }
 
     // MARK: - Registration
@@ -309,7 +314,10 @@ final class MapAnnotationAdapter {
         let alerts = application.alertsStore.recentHighSeverityAlerts
         recentHighSeverityAlertsCache = RecentHighSeverityAlertsCache(revision: revision, alerts: alerts)
         if wasEmpty {
-            Task { @MainActor [weak self] in
+            alertsCacheInvalidationTask?.cancel()
+            alertsCacheInvalidationTask = Task { @MainActor [weak self] in
+                guard !Task.isCancelled else { return }
+                self?.alertsCacheInvalidationTask = nil
                 self?.recentHighSeverityAlertsCache = nil
             }
         }
