@@ -514,6 +514,11 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     /// the next `didUpdateLocations` / `didFailWithError`, whichever comes first.
     private var pendingOneShotEntries: [(id: UUID, continuation: CheckedContinuation<CLLocation, Error>)] = []
 
+    /// Tracks the previous `desiredAccuracy` when a one-shot request temporarily
+    /// tightened accuracy so it is restored once the request finishes, fails, or cancels.
+    private var savedOneShotDesiredAccuracy: CLLocationAccuracy?
+    private var oneShotAppliedDesiredAccuracy: CLLocationAccuracy?
+
     /// Internal read access so tests can wait until every caller is suspended.
     var pendingOneShotRequests: [CheckedContinuation<CLLocation, Error>] {
         pendingOneShotEntries.map(\.continuation)
@@ -528,6 +533,11 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     /// callers share one manager request. A stop while a request is pending
     /// (revocation, Location Services turned off, or `stopUpdatingLocation()`)
     /// fails the waiters with ``LocationServiceError/notAuthorized``.
+    ///
+    /// While continuous updates are running, a coarser one-shot request never
+    /// lowers `desiredAccuracy` (so background/alighting monitoring stays at high
+    /// accuracy). If a one-shot request does change `desiredAccuracy`, the
+    /// previous value is restored when the request resolves, fails, or cancels.
     ///
     /// - throws: ``LocationServiceError/notAuthorized`` when the app may not use
     ///   location, `CancellationError` when the calling task is cancelled before
@@ -547,7 +557,12 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
                 }
                 pendingOneShotEntries.append((id: requestID, continuation: continuation))
                 if pendingOneShotEntries.count == 1 {
-                    locationManager.desiredAccuracy = desiredAccuracy
+                    let currentAccuracy = locationManager.desiredAccuracy
+                    if !isUpdatingLocation || desiredAccuracy < currentAccuracy {
+                        savedOneShotDesiredAccuracy = currentAccuracy
+                        oneShotAppliedDesiredAccuracy = desiredAccuracy
+                        locationManager.desiredAccuracy = desiredAccuracy
+                    }
                     locationManager.requestLocation()
                 }
             }
@@ -558,9 +573,25 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
         }
     }
 
+    private func restoreOneShotDesiredAccuracyIfNeeded() {
+        defer {
+            savedOneShotDesiredAccuracy = nil
+            oneShotAppliedDesiredAccuracy = nil
+        }
+        guard let saved = savedOneShotDesiredAccuracy,
+              let applied = oneShotAppliedDesiredAccuracy,
+              locationManager.desiredAccuracy == applied else {
+            return
+        }
+        locationManager.desiredAccuracy = saved
+    }
+
     private func cancelOneShotRequest(id: UUID) {
         guard let index = pendingOneShotEntries.firstIndex(where: { $0.id == id }) else { return }
         let entry = pendingOneShotEntries.remove(at: index)
+        if pendingOneShotEntries.isEmpty {
+            restoreOneShotDesiredAccuracyIfNeeded()
+        }
         entry.continuation.resume(throwing: CancellationError())
         stopStreamUpdatesIfNoSubscribers()
     }
@@ -568,6 +599,7 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     private func resolveOneShotRequests(with location: CLLocation) {
         let waiters = pendingOneShotEntries
         pendingOneShotEntries.removeAll()
+        restoreOneShotDesiredAccuracyIfNeeded()
         for waiter in waiters {
             waiter.continuation.resume(returning: location)
         }
@@ -577,6 +609,7 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     private func failOneShotRequests(with error: Error) {
         let waiters = pendingOneShotEntries
         pendingOneShotEntries.removeAll()
+        restoreOneShotDesiredAccuracyIfNeeded()
         for waiter in waiters {
             waiter.continuation.resume(throwing: error)
         }

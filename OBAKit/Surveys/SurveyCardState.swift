@@ -20,7 +20,9 @@ struct SurveyCardState {
     /// The answer area under the question.
     enum Kind: Equatable {
         /// Option rows: radio buttons, or checkboxes when `allowsMultiple`.
-        case choices(options: [String], allowsMultiple: Bool)
+        /// Every option the question has, as on the full survey screen.
+        /// `isRequired` is the question's own flag.
+        case choices(options: [String], allowsMultiple: Bool, isRequired: Bool)
         /// A text field.
         case text(isRequired: Bool)
         /// Nothing to answer: the question is a statement.
@@ -31,10 +33,6 @@ struct SurveyCardState {
         /// and only Dismiss does anything.
         case noHero
     }
-
-    /// The most checkbox options the card shows. A checkbox hero with more
-    /// options shows only the first ones, to keep the card short.
-    static let maxCheckboxOptions = 3
 
     /// The question, or the default prompt when there's no hero question.
     let prompt: String
@@ -57,10 +55,9 @@ struct SurveyCardState {
 
         switch hero.content.type {
         case .radio:
-            kind = .choices(options: hero.content.options ?? [], allowsMultiple: false)
+            kind = .choices(options: hero.content.options ?? [], allowsMultiple: false, isRequired: hero.required)
         case .checkbox:
-            let options = Array((hero.content.options ?? []).prefix(Self.maxCheckboxOptions))
-            kind = .choices(options: options, allowsMultiple: true)
+            kind = .choices(options: hero.content.options ?? [], allowsMultiple: true, isRequired: hero.required)
         case .text:
             kind = .text(isRequired: hero.required)
         case .label:
@@ -77,7 +74,7 @@ struct SurveyCardState {
     /// A tap on the option at `index`. A radio option replaces the current
     /// pick; a checkbox option toggles.
     mutating func choose(_ index: Int) {
-        guard case let .choices(options, allowsMultiple) = kind, options.indices.contains(index) else { return }
+        guard case let .choices(options, allowsMultiple, _) = kind, options.indices.contains(index) else { return }
 
         if !allowsMultiple {
             selection = [index]
@@ -90,18 +87,22 @@ struct SurveyCardState {
 
     /// The answer Next sends, or `nil` while Next can't be tapped.
     ///
-    /// - A radio question answers with the option's title.
+    /// - A radio question answers with the option's title, so it always
+    ///   needs a pick: it has no answer meaning none.
     /// - A checkbox question answers with a JSON array of titles, in the order
     ///   the survey lists them, the same encoding as `SurveyViewModel`'s.
+    ///   An optional one can go on with none ticked, as on the full survey
+    ///   screen, and answers `[]`, which is what that screen stores for a
+    ///   checkbox question cleared again.
     /// - Blank text isn't an answer, but an optional text question can go on
     ///   without one, as in `SurveyViewModel`'s validation.
     /// - A label answers with an empty string, since it asks nothing.
     var pendingAnswer: String? {
         switch kind {
-        case let .choices(options, allowsMultiple):
+        case let .choices(options, allowsMultiple, isRequired):
             let titles = selection.sorted().map { options[$0] }
-            guard !titles.isEmpty else { return nil }
             guard allowsMultiple else { return titles.first }
+            guard !titles.isEmpty || !isRequired else { return nil }
             do {
                 return try SurveyService.formatCheckboxAnswer(titles)
             } catch {

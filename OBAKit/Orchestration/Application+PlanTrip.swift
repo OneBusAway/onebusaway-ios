@@ -34,7 +34,9 @@ extension Application {
 
     /// Opens the trip planner to `destination` now, or holds it until the root
     /// UI, a region and its API service exist. It replaces any destination
-    /// still held, which would otherwise open over it at the next drain.
+    /// still held, which would otherwise open over it at the next drain, and
+    /// stops an older one still looking its stop up, even when this one is
+    /// then refused: the rider asked for this trip, not that one.
     ///
     /// Held even when it is plainly from another region: that is dropped, and
     /// the rider told why, only once there is a window to say it in. Said
@@ -43,6 +45,7 @@ extension Application {
     /// - Parameter isUIReady: Whether the root UI can show the planner now. Nil
     ///   asks the window; tests, which have none, pass it.
     func queueOrPlanTrip(_ destination: TripDestination, isUIReady: Bool? = nil) {
+        tripPlannerOpening?.cancel()
         launchRouteGate.suppress()
         pendingTripPlannerDestination = destination
         drainPendingTripPlanner(isUIReady: isUIReady)
@@ -73,8 +76,8 @@ extension Application {
     }
 
     /// Opens the planner on whichever layout is showing, unless this region
-    /// can't plan trips, which the rider is told instead. A newer request
-    /// replaces one still looking its stop up.
+    /// can't plan trips, which the rider is told instead. Any older request
+    /// still looking its stop up was stopped by `queueOrPlanTrip(_:isUIReady:)`.
     func planTrip(to destination: TripDestination) {
         if let message = tripPlannerUnavailableMessage {
             Logger.warn("Plan Trip: the trip planner isn't available in region \(destination.regionID); not opening it.")
@@ -82,12 +85,23 @@ extension Application {
             return
         }
 
-        tripPlannerOpening?.cancel()
         tripPlannerOpening = Task { [weak self] in
             guard let self, let request = await self.tripPlannerRequest(for: destination) else { return }
             // The rider may have switched regions, or asked for another trip, meanwhile.
             guard !Task.isCancelled, self.currentRegion?.regionIdentifier == destination.regionID else { return }
-            self.viewRouter.navigate(to: .tripPlanner(request), from: self.topViewController, popToRootFirst: true)
+            let from = self.topViewController
+            guard self.viewRouter.mapPanelRootController(from: from) == nil else {
+                self.viewRouter.navigate(to: .tripPlanner(request), from: from, popToRootFirst: true)
+                return
+            }
+            // `navigate(to:)`'s classic path, which opens the planner only once a
+            // modal over the tabs has closed, so the request is checked again then.
+            StopTripPlannerAction.present(
+                request,
+                application: self,
+                from: from,
+                isStillWanted: self.isStillWanted(self.tripPlannerOpening, regionID: destination.regionID)
+            )
         }
     }
 

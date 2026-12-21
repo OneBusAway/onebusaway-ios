@@ -12,6 +12,9 @@ import OBAKitCore
 
 struct StopArrivalsView: View {
     let model: StopArrivalsModel
+    /// A trip bookmark's route and headsign, e.g. "44 to Ballard", over its
+    /// departures.
+    var tripTitle: String?
     @Environment(WatchAppHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
@@ -21,7 +24,6 @@ struct StopArrivalsView: View {
         content
             .navigationTitle(model.stop.nameWithLocalizedDirectionAbbreviation)
             .watchSensoryHaptics(trigger: haptics.lastTrigger)
-            .watchSensoryHaptics(trigger: host.alightingMonitor.lastHapticTrigger)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -39,6 +41,9 @@ struct StopArrivalsView: View {
             .onDisappear {
                 isVisible = false
                 model.stopPolling()
+                if host.alightingMonitor.displayState(for: model.stop).showsArrivedConfirmation {
+                    host.alightingMonitor.dismissArrivedConfirmation()
+                }
             }
             .onChange(of: model.phase) { _, phase in
                 if case .loaded(let arrivals, _, _) = phase {
@@ -125,6 +130,10 @@ struct StopArrivalsView: View {
                                 action: { model.retry() }
                             )
                             updatedAtText(updatedAt)
+                            if model.tripKey != nil {
+                                // Other routes may still run here.
+                                allArrivalsLink
+                            }
                         }
                     }
                     .listRowBackground(Color.clear)
@@ -163,9 +172,19 @@ struct StopArrivalsView: View {
                             }
                             .watchCrownRow(id: arrival.id, scrollState: scrollState)
                         }
+                    } header: {
+                        if let tripTitle {
+                            Text(tripTitle)
+                                .textCase(nil)
+                        }
                     } footer: {
                         updatedAtText(updatedAt)
                             .foregroundStyle(stale ? .orange : .secondary)
+                    }
+                    if model.tripKey != nil {
+                        Section {
+                            allArrivalsLink
+                        }
                     }
                 }
             }
@@ -256,6 +275,14 @@ struct StopArrivalsView: View {
         return Text(message)
             .font(.caption2)
             .foregroundStyle(.secondary)
+    }
+
+    /// On a trip bookmark's screen, opens every route's departures at the stop.
+    private var allArrivalsLink: some View {
+        NavigationLink(value: model.stop) {
+            Text(OBALoc("route.all_arrivals", value: "All arrivals at this stop", comment: "Opens every route's departures at the nearest stop"))
+                .font(.footnote)
+        }
     }
 
     private func updatedAtText(_ date: Date) -> Text {

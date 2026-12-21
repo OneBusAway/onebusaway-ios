@@ -471,6 +471,72 @@ final class WatchAlightingPolicyTests: OBATestCase {
         #expect(delegate.responds(to: #selector(UNUserNotificationCenterDelegate.userNotificationCenter(_:willPresent:withCompletionHandler:))))
     }
 
+    @Test func `One-shot 100 m request during monitoring preserves 10 m accuracy`() async throws {
+        let manager = DeferredOneShotLocationManagerMock()
+        manager._authorizationStatus = .authorizedWhenInUse
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+        let service = LocationService(
+            userDefaults: userDefaults,
+            locationManager: manager,
+            startsUpdatesOnAuthorization: false
+        )
+        let monitor = WatchAlightingMonitor(
+            locationService: service,
+            notificationClient: FakeWatchAlightingNotificationClient()
+        )
+
+        await monitor.startMonitoring(stop: makeStop())
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyNearestTenMeters)
+
+        // Simulate Nearby polling with a coarser 100 m one-shot request while monitoring is active.
+        let requestTask = Task {
+            try await service.requestLocation(desiredAccuracy: kCLLocationAccuracyHundredMeters)
+        }
+        await poll(until: { manager.requestLocationCount == 1 })
+        #expect(manager.accuraciesAtRequestLocation == [kCLLocationAccuracyNearestTenMeters])
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyNearestTenMeters)
+
+        deliver(location(northMeters: 900, offsetSeconds: 5, accuracy: 10), to: service)
+        _ = try await requestTask.value
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyNearestTenMeters)
+
+        // Stopping monitoring restores the original 100 m baseline.
+        monitor.stopMonitoring()
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyHundredMeters)
+    }
+
+    @Test func `One-shot accuracy change restores previous accuracy on resolve and cancel when idle`() async throws {
+        let manager = DeferredOneShotLocationManagerMock()
+        manager._authorizationStatus = .authorizedWhenInUse
+        manager.desiredAccuracy = kCLLocationAccuracyKilometer
+        let service = LocationService(
+            userDefaults: userDefaults,
+            locationManager: manager,
+            startsUpdatesOnAuthorization: false
+        )
+
+        let requestTask = Task {
+            try await service.requestLocation(desiredAccuracy: kCLLocationAccuracyNearestTenMeters)
+        }
+        await poll(until: { manager.requestLocationCount == 1 })
+        #expect(manager.accuraciesAtRequestLocation == [kCLLocationAccuracyNearestTenMeters])
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyNearestTenMeters)
+
+        deliver(location(northMeters: 900, offsetSeconds: 5, accuracy: 10), to: service)
+        _ = try await requestTask.value
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyKilometer)
+
+        // Cancellation also restores the prior accuracy.
+        let cancelledTask = Task {
+            try await service.requestLocation(desiredAccuracy: kCLLocationAccuracyNearestTenMeters)
+        }
+        await poll(until: { manager.requestLocationCount == 2 })
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyNearestTenMeters)
+        cancelledTask.cancel()
+        _ = try? await cancelledTask.value
+        await poll(until: { manager.desiredAccuracy == kCLLocationAccuracyKilometer })
+    }
+
     // MARK: - Helpers
 
     private func makeStop() -> Stop {
@@ -550,5 +616,23 @@ private final class MutableAccuracyLocationManagerMock: AuthorizableLocationMana
 
     init() {
         super.init(updateLocation: TestData.mockSeattleLocation, updateHeading: TestData.mockHeading)
+    }
+}
+
+private final class DeferredOneShotLocationManagerMock: AuthorizableLocationManagerMock {
+    var accuraciesAtRequestLocation: [CLLocationAccuracy] = []
+
+    init() {
+        super.init(updateLocation: TestData.mockSeattleLocation, updateHeading: TestData.mockHeading)
+    }
+
+    override func requestLocation() {
+        accuraciesAtRequestLocation.append(desiredAccuracy)
+        // Record count via superclass without synchronously delivering `updateLocation`,
+        // so tests can inspect in-flight `desiredAccuracy` before resolving or cancelling.
+        let savedUpdate = updateLocation
+        updateLocation = nil
+        super.requestLocation()
+        updateLocation = savedUpdate
     }
 }

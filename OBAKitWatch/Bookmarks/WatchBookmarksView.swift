@@ -217,7 +217,7 @@ public struct WatchBookmarksView: View {
         _ bookmarkArrival: WatchBookmarkArrival,
         scrollState: Binding<WatchListScrollState<UUID>>
     ) -> some View {
-        NavigationLink(value: bookmarkArrival.bookmark.stop) {
+        bookmarkLink(bookmarkArrival) {
             WatchBookmarkRow(bookmarkArrival: bookmarkArrival, formatters: host.formatters)
         }
         .watchCrownRow(id: bookmarkArrival.id, scrollState: scrollState)
@@ -226,6 +226,20 @@ public struct WatchBookmarksView: View {
                 ? Color.accentColor.opacity(0.18)
                 : nil
         )
+    }
+
+    /// A trip bookmark opens its own route's departures, the next of which its
+    /// row shows; a stop bookmark opens the stop.
+    @ViewBuilder
+    private func bookmarkLink<Label: View>(
+        _ bookmarkArrival: WatchBookmarkArrival,
+        @ViewBuilder label: () -> Label
+    ) -> some View {
+        if TripBookmarkKey(watchBookmark: bookmarkArrival.bookmark) != nil {
+            NavigationLink(value: bookmarkArrival.bookmark, label: label)
+        } else {
+            NavigationLink(value: bookmarkArrival.bookmark.stop, label: label)
+        }
     }
 }
 

@@ -46,6 +46,10 @@ public struct WatchRootView: View {
                     StopArrivalsScreen(stop: stop)
                         .id(stop.id)
                 }
+                .navigationDestination(for: WatchBookmark.self) { bookmark in
+                    StopArrivalsScreen(stop: bookmark.stop, tripBookmark: bookmark)
+                        .id(bookmark.id)
+                }
                 .navigationDestination(for: ArrivalDeparture.self) { departure in
                     WatchTripScreen(departure: departure)
                 }
@@ -172,6 +176,7 @@ public struct WatchRootView: View {
             WatchRegionPickerView()
                 .environment(host)
         }
+        .watchSensoryHaptics(trigger: host.alightingMonitor.lastHapticTrigger)
     }
 
     private func applyPendingStopRoute() {
