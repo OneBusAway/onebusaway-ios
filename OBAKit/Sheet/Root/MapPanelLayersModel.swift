@@ -80,6 +80,11 @@ import OTPKit
     private(set) var registrar: MapLayerRegistrar!
     private var cancellables = Set<AnyCancellable>()
 
+    /// Tracks the region whose per-region layer preset is currently applied.
+    private var currentRegionID: Int?
+    /// Guards against re-persisting presets while restoring a newly selected region's state.
+    private var isApplyingRegionPreset = false
+
     init(application: Application) {
         self.application = application
 
@@ -89,9 +94,28 @@ import OTPKit
         registrar.configure()
 
         let center = NotificationCenter.default
+        center.publisher(for: .mapLayerEnabledStateDidChange)
+            .sink { [weak self] notification in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if !self.isApplyingRegionPreset,
+                       let layerID = notification.object as? String,
+                       let regionID = self.currentRegionID ?? self.application.regionsService.currentRegion?.regionIdentifier {
+                        let isEnabled = self.mapRegionManager.isMapLayerEnabled(id: layerID)
+                        Self.saveLayerPreset(
+                            enabled: isEnabled,
+                            layerID: layerID,
+                            regionID: regionID,
+                            userDefaults: self.application.userDefaults
+                        )
+                    }
+                    self.refresh()
+                }
+            }
+            .store(in: &cancellables)
+
         for name in [
-            Notification.Name.mapLayerEnabledStateDidChange,
-            .mapLayerAvailabilityDidChange,
+            Notification.Name.mapLayerAvailabilityDidChange,
             .mapPointsOfInterestVisibilityDidChange,
             .rentalRangeFilterDidChange
         ] {
@@ -141,15 +165,17 @@ import OTPKit
     private var mapRegionManager: MapRegionManager { application.mapRegionManager }
 
     func refresh() {
+        applyRegionPresetIfNeeded()
         mapRegionManager.synchronizeLayerAvailability()
         visibilityState = mapRegionManager.visibilityState
+        let supportedIDs = Set(mapRegionManager.mapLayers.map(\.id))
         for layer in mapRegionManager.mapLayers {
             visibilityState.updateAvailability(layer.availability, id: layer.id)
         }
 
         isStopsLayerEnabled = mapRegionManager.isStopsLayerEnabled
         showsPointsOfInterest = visibilityState.showsPointsOfInterest
-        enabledLayerCount = mapRegionManager.enabledMapLayerCount
+        enabledLayerCount = visibilityState.effectiveEnabledLayerIDs(supporting: supportedIDs).count
         isOnDemandLayerEnabled = mapRegionManager.isMapLayerEnabled(id: OnDemandMapLayer.layerID)
         subscribeToRentalCoordinator()
         bindOnDemandLayer()
@@ -162,6 +188,31 @@ import OTPKit
         // same for the UIKit map. `RentalVisibility.setFilter` no-ops when the
         // value is unchanged, so running it on every refresh is free.
         registrar.rentalCoordinator?.setRangeFilter(mapRegionManager.rentalRangeFilter)
+    }
+
+    /// Restores saved per-region layer presets when the active region changes.
+    /// Falls back to the global `mapLayer.<id>.enabled` value the first time a
+    /// region is seen so existing users keep their settings.
+    private func applyRegionPresetIfNeeded() {
+        let activeRegionID = application.regionsService.currentRegion?.regionIdentifier
+        guard activeRegionID != currentRegionID else { return }
+        currentRegionID = activeRegionID
+        guard let activeRegionID else { return }
+
+        isApplyingRegionPreset = true
+        defer { isApplyingRegionPreset = false }
+
+        let defaults = application.userDefaults
+        for layer in mapRegionManager.mapLayers where layer.availability != .unsupported {
+            if let preset = Self.savedLayerPreset(layerID: layer.id, regionID: activeRegionID, userDefaults: defaults) {
+                mapRegionManager.setMapLayerEnabled(preset, id: layer.id)
+            } else {
+                let globalKey = MapRegionManager.mapLayerDefaultsKey(id: layer.id)
+                if defaults.object(forKey: globalKey) != nil {
+                    mapRegionManager.setMapLayerEnabled(defaults.bool(forKey: globalKey), id: layer.id)
+                }
+            }
+        }
     }
 
     /// (Re-)binds to the registrar's current coordinator. `MapLayerRegistrar`
