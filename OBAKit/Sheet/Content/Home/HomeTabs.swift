@@ -142,7 +142,7 @@ enum HomeTabs {
     /// floating sheet, collapsed or at `.medium` on iOS 26, stops short of the
     /// screen's edge, and the home indicator may cross it, as in Find My; a sheet
     /// reaching the edge needs the whole inset.
-    static func bottomClearance(sheetBottom: CGFloat, screen: ScreenBottom) -> CGFloat {
+    nonisolated static func bottomClearance(sheetBottom: CGFloat, screen: ScreenBottom) -> CGFloat {
         guard let edge = screen.edge, sheetBottom >= edge - 1 else { return 0 }
         return screen.inset
     }

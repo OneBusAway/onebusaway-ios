@@ -143,7 +143,7 @@ struct HomeSheetView: View {
             // A drag moves the sheet every frame; the action runs only when the
             // clearance or the floating gap changes, which away from the
             // screen's edge neither does.
-            .onGeometryChange(for: SheetBottom.self) { proxy in
+            .onGeometryChange(for: SheetBottom.self) { [screenBottom] proxy in
                 let sheetBottom = proxy.frame(in: .global).maxY.rounded()
                 return SheetBottom(
                     clearance: HomeTabs.bottomClearance(sheetBottom: sheetBottom, screen: screenBottom),
@@ -153,7 +153,11 @@ struct HomeSheetView: View {
                 learnFloatingGap(sheetBottom.floatingGap)
                 bottomClearance = sheetBottom.clearance
             }
-            .onChange(of: screenBottom.edge) { floatingGap = nil }
+            .onChange(of: screenBottom.edge) {
+                // A gap still being learned is the old screen's too.
+                floatingGapTask?.cancel()
+                floatingGap = nil
+            }
             .ignoresSafeArea(.container, edges: showsTabs ? [] : .bottom)
             .onReceive(application.notificationCenter.publisher(for: .donationsEligibilityDidChange)) { _ in
                 offersDonations = application.donationsManager.donationsEnabled
