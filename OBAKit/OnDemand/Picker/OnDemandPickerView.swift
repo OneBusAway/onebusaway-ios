@@ -135,6 +135,11 @@ struct OnDemandPickerView: View {
         .padding(.bottom, 8)
     }
 
+    /// VoiceOver hint matching the probe source (rider location, map center, or selected point).
+    func locationHint(for row: OnDemandPickerRow) -> String {
+        OnDemandServiceView.locationText(source: model.source, isInside: row.match.isInside)
+    }
+
     private func rowContent(_ row: OnDemandPickerRow) -> some View {
         HStack(spacing: 12) {
             ZStack {
@@ -156,6 +161,6 @@ struct OnDemandPickerView: View {
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
-        .accessibilityHint(row.match.isInside ? Strings.onDemandDetailLocationInside : Strings.onDemandDetailLocationOutside)
+        .accessibilityHint(locationHint(for: row))
     }
 }

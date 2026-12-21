@@ -600,6 +600,20 @@ final class OnDemandServiceViewTests: OBATestCase {
             #expect(dismissals.value == 1)
         }
     }
+
+    @Test func `Upcoming booking windows pair each rule with its own booking rule and render rows`() throws {
+        let service = try alexandria()
+        let view = makeView(service, now: now)
+        let rows = view.upcomingWindowRows
+        #expect(!rows.isEmpty)
+        #expect(rows.count <= 3)
+
+        // When time zone is unknown, windows cannot be placed on a timeline.
+        let noZoneService = try alexandriaWithUnknownTimeZone()
+        let noZoneView = makeView(noZoneService, timeZone: .some(nil), now: now)
+        #expect(noZoneView.upcomingServiceWindows(now: now).isEmpty)
+        #expect(noZoneView.upcomingWindowRows.isEmpty)
+    }
 }
 
 // swiftlint:enable force_cast
