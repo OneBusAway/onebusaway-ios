@@ -48,8 +48,21 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
 
     public let agencyID: String
 
+    /// Per GTFS Realtime `EntitySelector`, fields within a single selector combine
+    /// with logical AND. A selector scopes the alert to the whole agency (or
+    /// region when `agencyID` is empty) only when no narrower qualifier
+    /// (`routeID`, `routeType`, `trip`, `stopID`, `directionID`) restricts it.
+    private static func isAgencyWideSelector(_ selector: TransitRealtime_EntitySelector) -> Bool {
+        selector.hasAgencyID
+            && !selector.hasRouteID
+            && !selector.hasRouteType
+            && !selector.hasTrip
+            && !selector.hasStopID
+            && !selector.hasDirectionID
+    }
+
     private static func findAgencyInList(list: [TransitRealtime_EntitySelector]) -> TransitRealtime_EntitySelector? {
-        for sel in list where sel.hasAgencyID {
+        for sel in list where isAgencyWideSelector(sel) {
             return sel
         }
         return nil
@@ -448,15 +461,14 @@ extension AgencyAlert {
 
 extension AgencyAlert {
     public static func isAgencyWideAlert(alert: TransitRealtime_Alert) -> Bool {
-        for sel in alert.informedEntity where sel.hasAgencyID {
-            return true
-        }
-
-        return false
+        alert.informedEntity.contains(where: isAgencyWideSelector)
     }
 
     /// Whether this alert applies to the given stop.
     public func applies(to stop: Stop) -> Bool {
+        guard alert.informedEntity.contains(where: Self.isAgencyWideSelector) else {
+            return false
+        }
         if isRegionWide { return true }
         if let routes = stop.routes {
             return routes.contains { $0.agencyID == agencyID || $0.agency?.id == agencyID }

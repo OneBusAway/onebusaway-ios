@@ -221,4 +221,121 @@ final class RegionWideAgencyAlertTests: OBATestCase {
         let bulletin = AgencyAlertBulletin(agencyAlert: alert, locale: enUSLocale)
         #expect(bulletin != nil, "The bulletin must be constructible from a region-wide alert")
     }
+
+    // MARK: - Narrow Entity Selector Qualification
+
+    @Test func `Selectors narrowed to a route, stop, trip, routeType, or directionID are not agency-wide`() throws {
+        let agencies = try loadAgencies()
+        let firstAgency = try #require(agencies.first)
+
+        var routeSelector = TransitRealtime_EntitySelector()
+        routeSelector.agencyID = firstAgency.agencyID
+        routeSelector.routeID = "\(firstAgency.agencyID)_R1"
+
+        var stopSelector = TransitRealtime_EntitySelector()
+        stopSelector.agencyID = firstAgency.agencyID
+        stopSelector.stopID = "\(firstAgency.agencyID)_S1"
+
+        var tripSelector = TransitRealtime_EntitySelector()
+        tripSelector.agencyID = firstAgency.agencyID
+        tripSelector.trip.tripID = "trip_1"
+
+        var routeTypeSelector = TransitRealtime_EntitySelector()
+        routeTypeSelector.agencyID = firstAgency.agencyID
+        routeTypeSelector.routeType = 3
+
+        var directionSelector = TransitRealtime_EntitySelector()
+        directionSelector.agencyID = firstAgency.agencyID
+        directionSelector.directionID = 0
+
+        var regionRouteSelector = TransitRealtime_EntitySelector()
+        regionRouteSelector.agencyID = ""
+        regionRouteSelector.routeID = "\(firstAgency.agencyID)_R1"
+
+        for selector in [routeSelector, stopSelector, tripSelector, routeTypeSelector, directionSelector, regionRouteSelector] {
+            var entity = makeRegionWideFeedEntity()
+            entity.alert.informedEntity = [selector]
+
+            #expect(!AgencyAlert.isAgencyWideAlert(alert: entity.alert))
+            #expect(throws: AgencyAlert.AlertError.invalidAlert) {
+                try AgencyAlert(feedEntity: entity, agencies: agencies)
+            }
+        }
+    }
+
+    @Test func `Mixed selectors pick the unrestricted agency-wide selector`() throws {
+        let agencies = try loadAgencies()
+        let targetAgency = try #require(agencies.first)
+
+        var routeScopedOtherAgency = TransitRealtime_EntitySelector()
+        routeScopedOtherAgency.agencyID = "unrelated-other-agency"
+        routeScopedOtherAgency.routeID = "other_route"
+
+        var agencyWideTarget = TransitRealtime_EntitySelector()
+        agencyWideTarget.agencyID = targetAgency.agencyID
+
+        var entity = makeRegionWideFeedEntity()
+        entity.alert.informedEntity = [routeScopedOtherAgency, agencyWideTarget]
+
+        #expect(AgencyAlert.isAgencyWideAlert(alert: entity.alert))
+        let parsed = try AgencyAlert(feedEntity: entity, agencies: agencies)
+        #expect(parsed.agencyID == targetAgency.agencyID)
+    }
+
+    @Test @MainActor
+    func `Route-scoped severe alert does not qualify via feeds or flag an unrelated route stop`() async throws {
+        let agencies = try loadAgencies()
+        let agency = try #require(agencies.first { $0.agencyID == "1" } ?? agencies.first)
+
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+
+        var routeSelector = TransitRealtime_EntitySelector()
+        routeSelector.agencyID = agency.agencyID
+        routeSelector.routeID = "1_R1"
+
+        var routeAlertEntity = makeRegionWideFeedEntity()
+        routeAlertEntity.id = "Route_Only_Alert"
+        routeAlertEntity.alert.severityLevel = .severe
+        routeAlertEntity.alert.informedEntity = [routeSelector]
+
+        let feedData = try makeFeedData(entities: [routeAlertEntity])
+        dataLoader.mock(data: feedData) { request in
+            let url = request.url!.absoluteString
+            return url.contains("/api/gtfs_realtime/alerts-for-agency") || url.contains("alerts.pb")
+        }
+
+        let locManager = MockAuthorizedLocationManager(
+            updateLocation: TestData.mockSeattleLocation,
+            updateHeading: TestData.mockHeading
+        )
+        let locationService = LocationService(userDefaults: userDefaults, locationManager: locManager)
+        locationService.startUpdates()
+
+        let config = makeAppConfig(
+            regionsBaseURL: regionsURL,
+            apiKey: apiKey,
+            appVersion: appVersion,
+            userDefaults: userDefaults,
+            analytics: AnalyticsMock(),
+            queue: queue,
+            locationService: locationService,
+            bundledRegionsFilePath: bundledRegionsPath,
+            regionsAPIPath: regionsAPIPath,
+            dataLoader: dataLoader,
+            fixedRegionName: Fixtures.pugetSoundRegion.name
+        )
+        let app = Application(config: config)
+        let store = app.alertsStore
+
+        try await store.update()
+
+        let stopServedOnlyByR2 = try #require(try Fixtures.loadSomeStops().first { stop in
+            (stop.routes ?? []).contains { $0.agencyID == agency.agencyID && $0.id != "1_R1" }
+        })
+
+        #expect(store.recentHighSeverityAlerts.isEmpty)
+        #expect(!store.recentHighSeverityAlerts.contains { $0.applies(to: stopServedOnlyByR2) })
+    }
 }
