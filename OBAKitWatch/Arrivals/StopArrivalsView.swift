@@ -17,11 +17,13 @@ struct StopArrivalsView: View {
     var tripTitle: String?
     @Environment(WatchAppHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @State private var isVisible = false
     @State private var haptics = WatchHapticController()
 
     var body: some View {
         content
+            .obaWristDownAdapted()
             .navigationTitle(model.stop.nameWithLocalizedDirectionAbbreviation)
             .watchSensoryHaptics(trigger: haptics.lastTrigger)
             .toolbar {
@@ -52,14 +54,21 @@ struct StopArrivalsView: View {
                     haptics.completeManualRefresh(succeeded: outcome.succeeded, scenePhase: scenePhase)
                 }
             }
-            .task(id: isVisible && scenePhase == .active) {
-                guard isVisible, scenePhase == .active else { return }
+            .task(id: WatchAmbientStyle.shouldRunLiveUpdates(isVisible: isVisible, isActiveScene: scenePhase == .active, isLuminanceReduced: isLuminanceReduced)) {
+                guard WatchAmbientStyle.shouldRunLiveUpdates(isVisible: isVisible, isActiveScene: scenePhase == .active, isLuminanceReduced: isLuminanceReduced) else { return }
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(10))
                     guard !Task.isCancelled else { break }
                     if case .loaded(let arrivals, _, _) = model.phase {
                         evaluateThresholdHaptics(arrivals)
                     }
+                }
+            }
+            .onChange(of: isLuminanceReduced) { _, reduced in
+                let effectivePhase: PollerScenePhase = reduced ? .inactive : PollerScenePhase(scenePhase)
+                model.setScenePhase(effectivePhase)
+                if !reduced, scenePhase == .active, isVisible {
+                    model.startPolling()
                 }
             }
             .onChange(of: scenePhase) { _, phase in
@@ -69,8 +78,9 @@ struct StopArrivalsView: View {
                 // view in the stack active again, including this one when a
                 // pushed screen is covering it. Only the one on screen should
                 // poll, so a covered screen still never starts polling.
-                model.setScenePhase(PollerScenePhase(phase))
-                if phase == .active, isVisible {
+                let effectivePhase: PollerScenePhase = isLuminanceReduced ? .inactive : PollerScenePhase(phase)
+                model.setScenePhase(effectivePhase)
+                if phase == .active, isVisible, !isLuminanceReduced {
                     model.startPolling()
                 }
             }
