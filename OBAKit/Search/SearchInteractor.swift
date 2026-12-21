@@ -147,15 +147,15 @@ class SearchInteractor: NSObject {
         let codeMatches = repository.stops(codePrefix: query, regionId: regionID, limit: limit)
         guard codeMatches.count < limit else { return codeMatches }
 
-        let nameMatches = repository.stops(
-            matchingName: query,
+        let fuzzyMatches = repository.searchStopsMatching(
+            query,
             regionId: regionID,
-            near: referenceLocation,
+            around: referenceLocation?.coordinate,
             limit: limit
         )
         var seen = Set(codeMatches.map(\.id))
         var combined = codeMatches
-        for stop in nameMatches where seen.insert(stop.id).inserted {
+        for stop in fuzzyMatches where seen.insert(stop.id).inserted {
             combined.append(stop)
             if combined.count == limit { break }
         }

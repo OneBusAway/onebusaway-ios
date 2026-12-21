@@ -17,6 +17,15 @@ public struct StopSearchMatch: Sendable {
     public let distanceMeters: CLLocationDistance?
 }
 
+/// Lightweight projection of a cached stop row for ranking before hydrating full `Stop` models.
+struct StopSearchCandidate: Sendable {
+    let id: StopID
+    let name: String
+    let code: String
+    let latitude: Double
+    let longitude: Double
+}
+
 /// Normalizes transit queries (acronyms, intersections, diacritics) and ranks stops
 /// with bounded Damerau-Levenshtein typo tolerance.
 public enum StopSearchMatcher {
@@ -42,10 +51,20 @@ public enum StopSearchMatcher {
         "sw": ["southwest"]
     ]
 
+    /// Folds case, width, combining diacritics, and non-decomposing Latin letters
+    /// commonly used in transit stop names (`ł`, `ø`, `đ`, `ß`).
+    public static func fold(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+            .replacingOccurrences(of: "ł", with: "l")
+            .replacingOccurrences(of: "ø", with: "o")
+            .replacingOccurrences(of: "đ", with: "d")
+            .replacingOccurrences(of: "ß", with: "ss")
+    }
+
     /// Folds case and diacritics while normalizing intersection separators (`&`, `/`, `@`, `and`)
     /// into whitespace-delimited alphanumeric tokens.
     public static func normalizedTokens(_ text: String) -> [String] {
-        let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+        let folded = fold(text)
         let unified = folded
             .replacingOccurrences(of: "&", with: " ")
             .replacingOccurrences(of: "/", with: " ")
@@ -56,6 +75,27 @@ public enum StopSearchMatcher {
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty && $0 != "and" }
+    }
+
+    /// Returns deduplicated lowercase search terms (including acronym expansion words)
+    /// suitable for narrowing candidates in SQL `LIKE` queries before in-memory ranking.
+    static func sqlSearchTerms(for query: String) -> [String] {
+        var terms: [String] = []
+        var seen = Set<String>()
+
+        for token in normalizedTokens(query) {
+            if token.count >= 2 && seen.insert(token).inserted {
+                terms.append(token)
+            }
+            if let expansions = acronymExpansions[token] {
+                for expansion in expansions {
+                    for word in normalizedTokens(expansion) where word.count >= 3 && seen.insert(word).inserted {
+                        terms.append(word)
+                    }
+                }
+            }
+        }
+        return terms
     }
 
     /// Computes optimal string alignment (restricted Damerau-Levenshtein) edit distance
@@ -90,40 +130,24 @@ public enum StopSearchMatcher {
     }
 
     /// Evaluates how well `stop` matches `query`. Returns `nil` when all matching signals miss.
-    public static func score(stop: Stop, query: String, coordinate: CLLocationCoordinate2D? = nil) -> StopSearchMatch? {
-        let queryTokens = normalizedTokens(query)
-        guard !queryTokens.isEmpty else { return nil }
-
-        let foldedName = stop.name.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
-        let nameTokens = normalizedTokens(stop.name)
-        let codeNormalized = stop.code.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
-        let initialism = String(nameTokens.compactMap(\.first))
-
-        var score = 0
-        var matchedTokenCount = 0
-
-        if codeNormalized == queryTokens.joined(separator: " ") || codeNormalized == query.trimmingCharacters(in: .whitespacesAndNewlines) {
-            score += 1_000
-            matchedTokenCount = queryTokens.count
-        } else if !codeNormalized.isEmpty, queryTokens.count == 1, codeNormalized.contains(queryTokens[0]) {
-            score += 500
-            matchedTokenCount = 1
-        } else {
-            for token in queryTokens {
-                if let tokenScore = scoreToken(token, foldedName: foldedName, nameTokens: nameTokens, initialism: initialism) {
-                    score += tokenScore
-                    matchedTokenCount += 1
-                }
-            }
+    public static func score(
+        stop: Stop,
+        query: String,
+        coordinate: CLLocationCoordinate2D? = nil,
+        allowTypoTolerance: Bool = true
+    ) -> StopSearchMatch? {
+        guard let result = scoreFields(
+            name: stop.name,
+            code: stop.code,
+            latitude: stop.location.coordinate.latitude,
+            longitude: stop.location.coordinate.longitude,
+            query: query,
+            coordinate: coordinate,
+            allowTypoTolerance: allowTypoTolerance
+        ) else {
+            return nil
         }
-
-        guard matchedTokenCount == queryTokens.count, score > 0 else { return nil }
-
-        let distance = coordinate.map { center in
-            stop.location.distance(from: CLLocation(latitude: center.latitude, longitude: center.longitude))
-        }
-
-        return StopSearchMatch(stop: stop, score: score, distanceMeters: distance)
+        return StopSearchMatch(stop: stop, score: result.score, distanceMeters: result.distanceMeters)
     }
 
     /// Ranks stops matching `query` by descending match score then ascending distance.
@@ -131,10 +155,13 @@ public enum StopSearchMatcher {
         stops: [Stop],
         query: String,
         around coordinate: CLLocationCoordinate2D? = nil,
-        limit: Int = 50
+        limit: Int = 50,
+        allowTypoTolerance: Bool = true
     ) -> [Stop] {
         guard limit > 0 else { return [] }
-        let matches = stops.compactMap { score(stop: $0, query: query, coordinate: coordinate) }
+        let matches = stops.compactMap {
+            score(stop: $0, query: query, coordinate: coordinate, allowTypoTolerance: allowTypoTolerance)
+        }
         let sorted = matches.sorted { lhs, rhs in
             if lhs.score != rhs.score {
                 return lhs.score > rhs.score
@@ -147,11 +174,119 @@ public enum StopSearchMatcher {
         return sorted.prefix(limit).map(\.stop)
     }
 
+    private struct RankedCandidate {
+        let id: StopID
+        let name: String
+        let score: Int
+        let distanceMeters: CLLocationDistance?
+    }
+
+    /// Ranks lightweight SQL candidate rows and returns at most `limit` winning stop IDs.
+    static func rankCandidateIDs(
+        candidates: [StopSearchCandidate],
+        query: String,
+        around coordinate: CLLocationCoordinate2D? = nil,
+        limit: Int = 50,
+        allowTypoTolerance: Bool = true
+    ) -> [StopID] {
+        guard limit > 0 else { return [] }
+        let matches: [RankedCandidate] = candidates.compactMap { candidate in
+            guard let result = scoreFields(
+                name: candidate.name,
+                code: candidate.code,
+                latitude: candidate.latitude,
+                longitude: candidate.longitude,
+                query: query,
+                coordinate: coordinate,
+                allowTypoTolerance: allowTypoTolerance
+            ) else {
+                return nil
+            }
+            return RankedCandidate(
+                id: candidate.id,
+                name: candidate.name,
+                score: result.score,
+                distanceMeters: result.distanceMeters
+            )
+        }
+        let sorted = matches.sorted { lhs, rhs in
+            if lhs.score != rhs.score {
+                return lhs.score > rhs.score
+            }
+            if let ld = lhs.distanceMeters, let rd = rhs.distanceMeters, ld != rd {
+                return ld < rd
+            }
+            let cmp = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+            if cmp != .orderedSame {
+                return cmp == .orderedAscending
+            }
+            return lhs.id < rhs.id
+        }
+        return sorted.prefix(limit).map(\.id)
+    }
+
+    private static func scoreFields(
+        name: String,
+        code: String,
+        latitude: Double,
+        longitude: Double,
+        query: String,
+        coordinate: CLLocationCoordinate2D?,
+        allowTypoTolerance: Bool
+    ) -> (score: Int, distanceMeters: CLLocationDistance?)? {
+        let queryTokens = normalizedTokens(query)
+        guard !queryTokens.isEmpty else { return nil }
+
+        let foldedName = fold(name)
+        let nameTokens = normalizedTokens(name)
+        let codeNormalized = fold(code)
+        let trimmedQuery = fold(query.trimmingCharacters(in: .whitespacesAndNewlines))
+        let initialism = String(nameTokens.compactMap(\.first))
+
+        var score = 0
+        var matchedTokenCount = 0
+
+        if !codeNormalized.isEmpty, codeNormalized == queryTokens.joined(separator: " ") || codeNormalized == trimmedQuery {
+            score += 1_000
+            matchedTokenCount = queryTokens.count
+        } else if !codeNormalized.isEmpty, queryTokens.count == 1, codeNormalized.hasPrefix(queryTokens[0]) {
+            score += 650
+            matchedTokenCount = 1
+        } else if !codeNormalized.isEmpty, queryTokens.count == 1, codeNormalized.contains(queryTokens[0]) {
+            score += 500
+            matchedTokenCount = 1
+        } else {
+            for token in queryTokens {
+                if let tokenScore = scoreToken(
+                    token,
+                    foldedName: foldedName,
+                    nameTokens: nameTokens,
+                    initialism: initialism,
+                    allowTypoTolerance: allowTypoTolerance
+                ) {
+                    score += tokenScore
+                    matchedTokenCount += 1
+                }
+            }
+        }
+
+        guard matchedTokenCount == queryTokens.count, score > 0 else { return nil }
+
+        let distance = coordinate.flatMap { center -> CLLocationDistance? in
+            guard CLLocationCoordinate2DIsValid(center) else { return nil }
+            return CLLocation(latitude: latitude, longitude: longitude)
+                .distance(from: CLLocation(latitude: center.latitude, longitude: center.longitude))
+        }
+
+        return (score, distance)
+    }
+
     private static func scoreToken(
         _ token: String,
         foldedName: String,
         nameTokens: [String],
-        initialism: String
+        initialism: String,
+        allowTypoTolerance: Bool
     ) -> Int? {
         if nameTokens.contains(token) {
             return 200
@@ -169,7 +304,7 @@ public enum StopSearchMatcher {
         if token.count >= 3 && foldedName.contains(token) {
             return 90
         }
-        if token.count >= 4 {
+        if allowTypoTolerance && token.count >= 4 {
             let maxEdits = token.count >= 7 ? 2 : 1
             var bestDistance = Int.max
             for candidate in nameTokens where abs(candidate.count - token.count) <= maxEdits {

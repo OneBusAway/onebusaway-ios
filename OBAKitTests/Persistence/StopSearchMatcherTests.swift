@@ -12,16 +12,25 @@ import Foundation
 import Testing
 @testable import OBAKitCore
 
+@MainActor
 @Suite(.serialized)
-struct StopSearchMatcherTests {
+final class StopSearchMatcherTests: OBATestCase {
 
-    private func makeStop(id: String, name: String, code: String = "100", lat: Double = 47.6, lon: Double = -122.3) -> Stop {
+    private func makeStop(
+        id: String,
+        name: String,
+        code: String = "100",
+        lat: Double = 47.6,
+        lon: Double = -122.3,
+        regionId: Int = 1
+    ) -> Stop {
         Stop(
             id: id,
             name: name,
             code: code,
             direction: "N",
-            location: CLLocation(latitude: lat, longitude: lon)
+            location: CLLocation(latitude: lat, longitude: lon),
+            regionIdentifier: regionId
         )
     }
 
@@ -37,16 +46,23 @@ struct StopSearchMatcherTests {
         #expect(intResults.first?.id == "s2")
     }
 
-    @Test func `Typo tolerance and diacritic folding rank relevant stops first`() {
-        let belltown = makeStop(id: "b1", name: "3rd Ave & Belltown Commons", code: "501")
+    @Test func `Diacritic folding maps Polish L-stroke to ASCII with zero allowed edits`() throws {
+        #expect(StopSearchMatcher.fold("Łódź") == "lodz")
+        #expect(StopSearchMatcher.normalizedTokens("Plac Dąbrowskiego Łódź") == ["plac", "dabrowskiego", "lodz"])
+
         let lodz = makeStop(id: "p1", name: "Plac Dąbrowskiego Łódź", code: "902")
+        let exactFoldMatch = try #require(
+            StopSearchMatcher.score(stop: lodz, query: "lodz dabrowskiego", allowTypoTolerance: false)
+        )
+        #expect(exactFoldMatch.score == 400)
+    }
+
+    @Test func `Typo tolerance and code matching rank relevant stops first`() {
+        let belltown = makeStop(id: "b1", name: "3rd Ave & Belltown Commons", code: "501")
         let other = makeStop(id: "o1", name: "Beacon Hill Station", code: "300")
 
         let typoResults = StopSearchMatcher.rank(stops: [other, belltown], query: "Belltwn")
         #expect(typoResults.first?.id == "b1")
-
-        let polishResults = StopSearchMatcher.rank(stops: [other, lodz], query: "lodz dabrowskiego")
-        #expect(polishResults.first?.id == "p1")
 
         let codeResults = StopSearchMatcher.rank(stops: [other, belltown], query: "501")
         #expect(codeResults.first?.id == "b1")
@@ -59,5 +75,26 @@ struct StopSearchMatcherTests {
 
         let ranked = StopSearchMatcher.rank(stops: [far, near], query: "Pine", around: origin)
         #expect(ranked.map(\.id) == ["near", "far"])
+    }
+
+    @Test func `StopCacheRepository searchStopsMatching executes bounded SQL narrowing and ranking end to end`() {
+        let db = makeStopCacheDatabase(inMemory: true)
+        let repository = StopCacheRepository(database: db)
+
+        let uw = makeStop(id: "uw", name: "University of Washington Station", code: "10980")
+        let intersection = makeStop(id: "int", name: "15th Ave NW & NW Market St", code: "14010")
+        let lodz = makeStop(id: "lodz", name: "Plac Dąbrowskiego Łódź", code: "902")
+        let belltown = makeStop(id: "bell", name: "3rd Ave & Belltown Commons", code: "501")
+        let otherRegion = makeStop(id: "other", name: "University of Washington Annex", code: "10981", regionId: 2)
+
+        repository.saveStops([uw, intersection, lodz, belltown], regionId: 1)
+        repository.saveStops([otherRegion], regionId: 2)
+
+        #expect(repository.searchStopsMatching("UW", regionId: 1).first?.id == "uw")
+        #expect(repository.searchStopsMatching("15th and market", regionId: 1).first?.id == "int")
+        #expect(repository.searchStopsMatching("lodz", regionId: 1).first?.id == "lodz")
+        #expect(repository.searchStopsMatching("Belltwn", regionId: 1).first?.id == "bell")
+        #expect(repository.searchStopsMatching("1098", regionId: 1).map(\.id) == ["uw"])
+        #expect(repository.searchStopsMatching("   ", regionId: 1).isEmpty)
     }
 }
