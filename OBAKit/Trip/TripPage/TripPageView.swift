@@ -270,16 +270,10 @@ struct TripPageView: View {
             provenance: TripProvenanceLine.text(
                 routeName: route?.longName,
                 tripLabel: TripProvenanceLine.tripLabel(shortName: convertible.trip?.shortName),
-                vehicleLabel: vehicleLabel,
+                vehicleLabel: TripProvenanceLine.vehicleLabel(vehicleID: convertible.tripStatus?.vehicleID),
                 freshness: freshness
             )
         )
-    }
-
-    private var vehicleLabel: String? {
-        convertible.tripStatus?.vehicleID.map {
-            String(format: OBALoc("trip_page.vehicle_label_fmt", value: "Vehicle %@", comment: "Identifies a vehicle by its ID on the trip page, e.g. 'Vehicle 6821'."), $0)
-        }
     }
 
     private var freshness: String? {

@@ -300,8 +300,6 @@ final class TripSuggestionControllerTests {
     }
 
     @Test func `vehicle numbers drop the agency prefix`() {
-        #expect(TripSuggestionCopy.displayVehicleNumber("1_4521") == "4521")
-        #expect(TripSuggestionCopy.displayVehicleNumber("4521") == "4521")
         #expect(TripSuggestionCopy.vehicle(vehicle(id: "1_4521")) == "Bus 4521")
     }
 }

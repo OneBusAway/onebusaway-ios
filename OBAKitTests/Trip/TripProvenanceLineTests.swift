@@ -9,7 +9,7 @@
 
 import Foundation
 import Testing
-@testable import OBAKit
+@testable import OBAKitCore
 
 @Suite(.serialized)
 struct TripProvenanceLineTests {
@@ -72,7 +72,7 @@ struct TripProvenanceLineTests {
     /// The expected trip clause comes from the same localized key, so the test
     /// holds in any test-host language.
     @Test func `A trip short name shows between the route and the vehicle`() {
-        let format = Bundle.obaKit.localizedString(forKey: "trip_page.trip_short_name_fmt", value: "MISSING", table: nil)
+        let format = Bundle.obaKitCore.localizedString(forKey: "trip_page.trip_short_name_fmt", value: "MISSING", table: nil)
         #expect(format != "MISSING", "trip_page.trip_short_name_fmt is missing from the strings catalog")
         let line = TripProvenanceLine.text(
             routeName: "Sounder S Line",
@@ -90,5 +90,18 @@ struct TripProvenanceLineTests {
         #expect(TripProvenanceLine.tripLabel(shortName: "  ") == nil)
         #expect(TripProvenanceLine.text(routeName: "1 Line", tripLabel: TripProvenanceLine.tripLabel(shortName: nil), vehicleLabel: "Vehicle 140", freshness: nil)
                 == "1 Line · Vehicle 140")
+    }
+
+    // MARK: - Vehicle
+
+    @Test func `vehicle numbers drop the agency prefix`() {
+        #expect(TripProvenanceLine.displayVehicleNumber("1_4521") == "4521")
+        #expect(TripProvenanceLine.displayVehicleNumber("4521") == "4521")
+        #expect(TripProvenanceLine.displayVehicleNumber("1_") == "1_")
+    }
+
+    @Test func `A vehicle label shows the ID it is given`() {
+        #expect(TripProvenanceLine.vehicleLabel(vehicleID: "1_6821") == "Vehicle 1_6821")
+        #expect(TripProvenanceLine.vehicleLabel(vehicleID: nil) == nil)
     }
 }
