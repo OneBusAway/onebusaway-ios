@@ -17,6 +17,12 @@ import Testing
 @Suite
 struct NextDeparturesIntentTests {
 
+    /// iOS 26 traps if perform returns a card without declaring OpensIntent.
+    @Test func `Bookmark departures declare OpensIntent for the card`() {
+        func requireCardResult<I: AppIntent>(_: I.Type) where I.PerformResult: OpensIntent & ReturnsValue<String> & ProvidesDialog {}
+        requireCardResult(NextDeparturesIntent.self)
+    }
+
     // MARK: - Execution Modes (#1557)
 
     @Test func `App intents declare supportedModes matching their execution mode`() {
