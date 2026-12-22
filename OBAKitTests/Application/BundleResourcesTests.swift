@@ -22,8 +22,10 @@ struct BundleResourcesTests {
     }
 
     @Test func `OBAKitCore localization bundle resolves English table`() {
-        let localized = OBAKitCore.OBALoc("close", value: "Close", comment: "Close button")
-        #expect(!localized.isEmpty)
+        // A missing key returns `value`, so a sentinel proves the lookup found the table.
+        let missing = "<missing>"
+        let localized = Bundle.obaKitCore.localizedString(forKey: "common.close", value: missing, table: nil)
+        #expect(localized != missing)
         #expect(Bundle.obaKitCore.preferredLocalizations.contains("en") || Bundle.obaKitCore.localizations.contains("en"))
     }
 

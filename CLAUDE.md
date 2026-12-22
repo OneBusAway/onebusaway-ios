@@ -166,7 +166,8 @@ scripts/pre_pr_check --boundaries-only  # Run module boundary check and fixture 
 scripts/pre_pr_check --lint-only        # Run SwiftLint error and custom rules checks only
 scripts/pre_pr_check --localizations-only  # Run app and watch localization validation only
 scripts/pre_pr_check --docc-only        # Run DocC catalog structure and <doc:> link checks only
-scripts/pre_pr_check --skip-localizations  # Skip localization validation (also --skip-docc, --skip-lint, --skip-boundaries, --skip-project)
+scripts/pre_pr_check --resources-only   # Run bundle resource and asset catalog audit only
+scripts/pre_pr_check --skip-localizations  # Skip localization validation (also --skip-docc, --skip-lint, --skip-boundaries, --skip-resources, --skip-project)
 scripts/pre_pr_check --project-only     # Run project generation matrix & watch target assertions only
 scripts/pre_pr_check --targets-only     # Run target classification and working tree checks only
 scripts/swiftlint.sh                    # Run SwiftLint (skips in CI; supports args or --pre-pr)

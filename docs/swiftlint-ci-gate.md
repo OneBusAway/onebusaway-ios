@@ -12,7 +12,7 @@ scripts/pre_pr_check
 
 ## How CI Gates Map to `scripts/pre_pr_check`
 
-The unified pre-PR check mirrors the CI gate structure across six steps:
+The unified pre-PR check mirrors the CI gate structure across seven steps:
 
 ### 1. Module Boundaries & Invariants
 
@@ -50,7 +50,14 @@ The unified pre-PR check mirrors the CI gate structure across six steps:
   * Checks that `OBAKitCore.docc` and `OBAKit.docc` exist with their landing pages, and that every `<doc:...>` link points at an article in the same catalog. Qualified links like `<doc:OBAKit/Article>` are matched on the article name. Links inside fenced code blocks are ignored.
   * Skip it with `--skip-docc`.
 
-### 5. Project Generation Matrix Validation
+### 5. Bundle Resource & Asset Catalog Audit
+
+* **In CI (`lint` job):** Runs `scripts/audit_resources` and `scripts/test_audit_resources.py`. A missing `Package.swift` resource fails the job. Unreferenced asset sets are only reported.
+* **Locally (`scripts/pre_pr_check` or `scripts/pre_pr_check --resources-only`):**
+  * Runs the same audit and unit tests.
+  * Skip it with `--skip-resources`.
+
+### 6. Project Generation Matrix Validation
 
 * **In CI (`build` & `watch` jobs):**
   * Generates `OneBusAway --no-watch` for the main build and test job.
@@ -66,7 +73,7 @@ The unified pre-PR check mirrors the CI gate structure across six steps:
   * Verifies that the project generation matrix does not introduce unexpected modifications to tracked repository files or create untracked artifacts.
   * **Preserves developer configuration:** Backs up the active project and all derived `Info.plist` and `.entitlements` files across `Apps/`, `OBAWidget/`, and `WatchApp/` before validation. Restores the developer's exact prior configuration (re-running generation with detected app, watch, and `--healthkit` arguments, and falling back to file-level restore on failure or cancellation via an EXIT trap), so active watch, KiedyBus, HealthKit, or local override setups are never lost.
 
-### 6. Changed Targets & Working Copy Verification
+### 7. Changed Targets & Working Copy Verification
 
 * **Locally (`scripts/pre_pr_check` or `scripts/pre_pr_check --targets-only`):**
   * Analyzes changed files against the base branch (`upstream/main` or `origin/main`) and groups them by target/component (`OBAKitCore`, `OBAKit`, `OBAKitWatch`, `WatchApp`, `OBAWidget`, `Apps/*`, `Tests`, `Tooling`, `Documentation`).
@@ -77,12 +84,13 @@ The unified pre-PR check mirrors the CI gate structure across six steps:
 
 | Command | Description |
 |---|---|
-| `scripts/pre_pr_check` | Complete pre-PR gate: module boundaries + SwiftLint + localizations + DocC + project generation matrix + target/working copy checks |
+| `scripts/pre_pr_check` | Complete pre-PR gate: module boundaries + SwiftLint + localizations + DocC + resource audit + project generation matrix + target/working copy checks |
 | `scripts/pre_pr_check --boundaries-only` | Run only module boundary and architectural invariant checks |
 | `scripts/pre_pr_check --lint-only` | Run only SwiftLint errors and custom rules check |
 | `scripts/pre_pr_check --localizations-only` | Run only app and watch localization validation |
 | `scripts/pre_pr_check --docc-only` | Run only DocC catalog integrity checks |
-| `scripts/pre_pr_check --skip-boundaries`, `--skip-lint`, `--skip-localizations`, `--skip-docc`, `--skip-project` | Run everything except the named step |
+| `scripts/pre_pr_check --resources-only` | Run only bundle resource and asset catalog audit |
+| `scripts/pre_pr_check --skip-boundaries`, `--skip-lint`, `--skip-localizations`, `--skip-docc`, `--skip-resources`, `--skip-project` | Run everything except the named step |
 | `scripts/pre_pr_check --project-only` | Run only project generation matrix validation |
 | `scripts/pre_pr_check --targets-only` | Run only changed targets and working copy analysis |
 | `scripts/pre_pr_check --require-clean` | Enforce zero uncommitted changes in git working tree (honored across all modes) |
