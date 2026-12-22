@@ -118,12 +118,16 @@ class MapFloatingPanelController: VisualEffectViewController,
         newViewController.didMove(toParent: self)
 
         // Update the current scroll view, so FloatingPanel can track the newly installed view.
-        if let scrollableViewController = newViewController as? Scrollable {
-            currentScrollView = scrollableViewController.scrollView
-        } else {
-            currentScrollView = nil
-        }
+        currentScrollView = showingSearch ? nil : nearbyStopsListViewController.scrollView
 
+        mapPanelDelegate?.mapPanelControllerDidChangeChildViewController(self)
+    }
+
+    /// The nearby list's scroll view arrives on the list's first layout, after
+    /// `toggleSearch` has installed the list, so FloatingPanel is told again.
+    private func nearbyStopsScrollViewChanged() {
+        guard nearbyStopsListViewController.parent === self else { return }
+        currentScrollView = nearbyStopsListViewController.scrollView
         mapPanelDelegate?.mapPanelControllerDidChangeChildViewController(self)
     }
 
@@ -183,6 +187,9 @@ class MapFloatingPanelController: VisualEffectViewController,
         nearbyStopsListViewController.view.translatesAutoresizingMaskIntoConstraints = false
         nearbyStopsListViewController.dataSource = self
         nearbyStopsListViewController.delegate = self
+        nearbyStopsListViewController.onScrollViewChange = { [weak self] in
+            self?.nearbyStopsScrollViewChanged()
+        }
 
         nearbyStopsListViewController.onExpandSearchTapped = { [weak self] in
             guard let self else { return }
@@ -260,10 +267,6 @@ class MapFloatingPanelController: VisualEffectViewController,
 
     func previewViewController(for stopID: Stop.ID) -> UIViewController? {
         return application.viewRouter.makeStopController(stopID: stopID)
-    }
-
-    func commitPreviewViewController(_ viewController: UIViewController) {
-        self.application.viewRouter.navigate(to: viewController, from: self, animated: false)
     }
 
     // MARK: - Search UI and Data
