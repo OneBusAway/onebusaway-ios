@@ -36,12 +36,20 @@ extension Application {
     /// and a region exist: a cold launch, or onboarding. It replaces any text
     /// still held, which the rider no longer wants.
     ///
+    /// It also stops a trip Plan Trip or a route Open Route is still opening,
+    /// and drops one still held: the newest request of any kind wins, rather
+    /// than an older one opening over this search.
+    ///
     /// - Parameters:
     ///   - isUIReady: Whether the root UI can show search now. Nil asks the
     ///     window; tests, which have none, pass it.
     ///   - context: Where to find the root UI. Nil is the top of the window;
     ///     tests pass their own root, not the test host's.
     func queueOrShowSearch(_ text: String, isUIReady: Bool? = nil, from context: UIViewController? = nil) {
+        tripPlannerOpening?.cancel()
+        routeOpening?.cancel()
+        pendingTripPlannerDestination = nil
+        pendingRouteDestination = nil
         launchRouteGate.suppress()
         pendingSearchText = InAppSearchRequest.searchText(from: text)
         drainPendingSearch(isUIReady: isUIReady, from: context)

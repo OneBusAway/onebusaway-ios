@@ -434,6 +434,7 @@ public class Application: CoreApplication, PushServiceDelegate {
     var tripPlannerOpening: Task<Void, Never>?
     /// Text the Search intent asked search to show before the root UI or a
     /// region existed. Drained once both do, like `pendingTripPlannerDestination`.
+    /// A newer Plan Trip or Open Route request drops it.
     var pendingSearchText: String?
     private var presentDonationUIOnActive = false
     private var presentAddRegionAlertOnActive = false

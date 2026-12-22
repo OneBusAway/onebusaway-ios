@@ -115,6 +115,106 @@ final class SearchIntentTests: OBATestCase {
         #expect(try inbox(of: panel).take() == "Pike Place")
     }
 
+    // MARK: - The newest request wins
+
+    private static let pikePlace = TripDestination.place(regionID: 1, name: "Pike Place Market", coordinate: .init(latitude: 47.609421, longitude: -122.34219))
+
+    /// Of Plan Trip, Open Route and Search, the newest request wins. A trip
+    /// still looking its stop up when the rider asks for a search must not
+    /// open over that search once the stop loads.
+    @Test(.timeLimit(.minutes(1)))
+    func `A search after a trip still looking its stop up stops the trip, and opens`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(hangs: { $0.url?.path.contains("/api/where/stop/1_1121") ?? false })
+        let application = buildApplication(queue: OperationQueue(), dataLoader: dataLoader)
+        let panel = MapPanelRootController(application: application)
+        application.queueOrPlanTrip(.stop(regionID: 1, stopID: "1_1121", name: nil, coordinate: nil), isUIReady: true)
+        let trip = try #require(application.tripPlannerOpening)
+        await poll(until: { dataLoader.recordedRequestURLs.contains { $0.path.contains("/api/where/stop/1_1121") } }, "The trip's stop lookup never started")
+
+        application.queueOrShowSearch("Pike Place", isUIReady: true, from: panel)
+
+        let opened = isShowingSearch(panel)
+        #expect(opened)
+        #expect(try inbox(of: panel).take() == "Pike Place")
+        let tripCancelled = trip.isCancelled
+        try #require(tripCancelled, "The trip can still open over the search")
+        await trip.value
+    }
+
+    /// The same for a route still loading.
+    @Test(.timeLimit(.minutes(1)))
+    func `A search after a route still loading stops the route`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(hangs: { $0.url?.path.contains("/api/where/stops-for-route/1_44") ?? false })
+        let application = buildApplication(queue: OperationQueue(), dataLoader: dataLoader)
+        let panel = MapPanelRootController(application: application)
+        application.queueOrOpenRoute(RouteDestination(regionID: 1, routeID: "1_44"), isUIReady: true)
+        let route = try #require(application.routeOpening)
+        await poll(until: { dataLoader.recordedRequestURLs.contains { $0.path.contains("/api/where/stops-for-route/1_44") } }, "The route's lookup never started")
+
+        application.queueOrShowSearch("Pike Place", isUIReady: true, from: panel)
+
+        let routeCancelled = route.isCancelled
+        try #require(routeCancelled, "The route can still open over the search")
+        await route.value
+    }
+
+    /// Through a cold launch, a trip and a route held before the search are
+    /// dropped, so once the UI exists only the search opens.
+    @Test func `A search drops a trip and a route still held for the UI`() throws {
+        let application = makeApplication()
+        let panel = MapPanelRootController(application: application)
+        application.pendingTripPlannerDestination = Self.pikePlace
+        application.pendingRouteDestination = RouteDestination(regionID: 1, routeID: "1_44")
+
+        application.queueOrShowSearch("Pike Place", isUIReady: false, from: panel)
+
+        let heldTrip = application.pendingTripPlannerDestination
+        let heldRoute = application.pendingRouteDestination
+        let heldSearch = application.pendingSearchText
+        #expect(heldTrip == nil)
+        #expect(heldRoute == nil)
+        #expect(heldSearch == "Pike Place")
+
+        application.drainPendingTripPlanner(isUIReady: true)
+        application.drainPendingRoute(isUIReady: true)
+        application.drainPendingSearch(isUIReady: true, from: panel)
+
+        let tripOpening = application.tripPlannerOpening
+        let routeOpening = application.routeOpening
+        let opened = isShowingSearch(panel)
+        #expect(tripOpening == nil)
+        #expect(routeOpening == nil)
+        #expect(opened)
+    }
+
+    /// And the reverse: a Plan Trip or Open Route request after a held search
+    /// drops it, even a route refused for another region.
+    @Test func `A trip or a route after a held search drops the search`() {
+        let application = makeApplication()
+        let panel = MapPanelRootController(application: application)
+
+        application.queueOrShowSearch("Pike Place", isUIReady: false, from: panel)
+        application.queueOrPlanTrip(Self.pikePlace, isUIReady: false)
+        let afterTrip = application.pendingSearchText
+        #expect(afterTrip == nil)
+
+        application.queueOrShowSearch("Pike Place", isUIReady: false, from: panel)
+        application.queueOrOpenRoute(RouteDestination(regionID: 1, routeID: "1_44"), isUIReady: false)
+        let afterRoute = application.pendingSearchText
+        #expect(afterRoute == nil)
+
+        application.queueOrShowSearch("Pike Place", isUIReady: false, from: panel)
+        application.queueOrOpenRoute(RouteDestination(regionID: 999, routeID: "999_44"), isUIReady: false)
+        let afterRefusedRoute = application.pendingSearchText
+        #expect(afterRefusedRoute == nil)
+
+        application.drainPendingSearch(isUIReady: true, from: panel)
+        let opened = isShowingSearch(panel)
+        #expect(!opened)
+    }
+
     // MARK: - The text
 
     /// Asked to search for nothing, the rider still gets search, to type in.
