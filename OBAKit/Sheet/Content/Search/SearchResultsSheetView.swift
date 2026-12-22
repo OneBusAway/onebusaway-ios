@@ -102,12 +102,18 @@ struct SearchResultsList: View {
     let onSelectVehicle: (String) -> Void
 
     var body: some View {
-        if viewModel.results.isEmpty {
+        switch content {
+        case .noResults:
             EmptyStateView(
                 title: SearchResultsSheetView.noResultsTitle,
                 systemImage: AppSymbol.error
             )
-        } else {
+        case .resultsUnavailable:
+            EmptyStateView(
+                title: Self.resultsUnavailableTitle,
+                systemImage: AppSymbol.error
+            )
+        case .rows(let rows):
             List {
                 Section {
                     ForEach(rows) { row in
@@ -129,13 +135,33 @@ struct SearchResultsList: View {
         }
     }
 
+    enum Content {
+        case noResults
+        case resultsUnavailable
+        case rows([SearchListRow])
+    }
+
+    /// Checks the rows actually built, not just whether results arrived: when
+    /// every result is dropped (for example, vehicles with no id), the rider has
+    /// to be told the results can't be shown instead of seeing a header over
+    /// nothing.
+    var content: Content {
+        let builtRows = rows
+        if viewModel.results.isEmpty { return .noResults }
+        if builtRows.isEmpty { return .resultsUnavailable }
+        return .rows(builtRows)
+    }
+
+    static let resultsUnavailableTitle = OBALoc(
+        "search_results_controller.results_unavailable.title",
+        value: "Results can't be shown",
+        comment: "Title shown when a search found results but none of them can be displayed in the list."
+    )
+
     var errorRow: SearchListRow? {
         SearchResultRow.inlineErrorRow(
-            vehicleError: viewModel.vehicleError,
-            failedVehicleID: viewModel.failedVehicleID,
             selectionError: selectionError,
             failedResult: failedResult,
-            onRetryVehicle: onSelectVehicle,
             onRetrySelect: onSelect
         )
     }
@@ -157,6 +183,8 @@ struct SearchResultsList: View {
         SearchResultRow.rows(
             for: viewModel.results,
             loadingVehicleID: viewModel.loadingVehicleID,
+            failedVehicleID: viewModel.failedVehicleID,
+            vehicleError: viewModel.vehicleError,
             application: application,
             onSelectVehicle: onSelectVehicle,
             onSelect: onSelect

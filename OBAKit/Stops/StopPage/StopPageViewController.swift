@@ -598,13 +598,15 @@ private extension StopPageViewController {
         let allRoutesTitle = OBALoc("stops_controller.filter.all_routes", value: "All Routes", comment: "A menu item on a Stop page that toggles the visible list of transit vehicles from a filtered list to all of the list items. e.g. a stop serves routes 1, 2, and 3. The user has filtered the stop to only show route 3. Chooosing this item will show 1, 2, and 3 again.")
         let filteredRoutesTitle = OBALoc("stops_controller.filter.filtered_routes", value: "Filtered Routes", comment: "A menu item on a Stop page that toggles the visible list of transit vehicles from a list of all items to a filtered list. e.g. a stop serves routes 1, 2, and 3. The user wants to only view route 3. Choosing this item would show that subset of routes.")
 
-        let showAll = UIAction(title: allRoutesTitle) { [unowned self] _ in
+        let showAll = UIAction(title: allRoutesTitle) { [weak self] _ in
+            guard let self else { return }
             if self.viewModel.isListFiltered {
                 self.viewModel.isListFiltered = false
             }
         }
 
-        let showFiltered = UIAction(title: filteredRoutesTitle) { [unowned self] _ in
+        let showFiltered = UIAction(title: filteredRoutesTitle) { [weak self] _ in
+            guard let self else { return }
             self.viewModel.isListFiltered = true
             self.filter()
         }
@@ -635,8 +637,8 @@ private extension StopPageViewController {
     func departureFilterMenu() -> UIMenu {
         let currentFilter = StopPageContent.appliedDepartureFilter(for: viewModel)
         let actions = ArrivalDepartureFilter.allCases.map { filter -> UIAction in
-            let action = UIAction(title: filter.displayTitle) { [unowned self] _ in
-                self.viewModel.updateArrivalDepartureFilter(filter)
+            let action = UIAction(title: filter.displayTitle) { [weak self] _ in
+                self?.viewModel.updateArrivalDepartureFilter(filter)
             }
             action.state = filter == currentFilter ? .on : .off
             return action
@@ -647,12 +649,12 @@ private extension StopPageViewController {
     }
 
     func fileMenu() -> UIMenu {
-        let bookmarkAction = UIAction(title: Strings.addBookmark, image: UIImage(systemName: "bookmark")) { [unowned self] _ in
-            self.showBookmarkEditor(for: nil)
+        let bookmarkAction = UIAction(title: Strings.addBookmark, image: UIImage(systemName: "bookmark")) { [weak self] _ in
+            self?.showBookmarkEditor(for: nil)
         }
 
-        let alertsAction = UIAction(title: Strings.serviceAlerts, image: UIImage(systemName: "exclamationmark.circle")) { [unowned self] _ in
-            self.showServiceAlerts()
+        let alertsAction = UIAction(title: Strings.serviceAlerts, image: UIImage(systemName: "exclamationmark.circle")) { [weak self] _ in
+            self?.showServiceAlerts()
         }
 
         // Disable the alerts action if there are no service alerts.
@@ -664,8 +666,8 @@ private extension StopPageViewController {
     }
 
     func locationMenu() -> UIMenu {
-        let nearbyAction = UIAction(title: OBALoc("stops_controller.nearby_stops", value: "Nearby Stops", comment: "Title of the row that will show stops that are near this one."), image: UIImage(systemName: "location")) { [unowned self] _ in
-            self.showNearbyStops()
+        let nearbyAction = UIAction(title: OBALoc("stops_controller.nearby_stops", value: "Nearby Stops", comment: "Title of the row that will show stops that are near this one."), image: UIImage(systemName: "location")) { [weak self] _ in
+            self?.showNearbyStops()
         }
 
         let googleMapsAvailable = viewModel.stop.map { actionPresenter.googleMapsAvailable(coordinate: $0.coordinate) } ?? false
@@ -681,14 +683,14 @@ private extension StopPageViewController {
             let directionsToHere = UIAction(
                 title: StopTripPlannerAction.directionsToHereTitle,
                 image: UIImage(systemName: "arrow.triangle.turn.up.right.diamond")
-            ) { [unowned self] _ in
-                self.actionPresenter.showTripPlanner(action: .directionsToStop, stop: stop)
+            ) { [weak self] _ in
+                self?.actionPresenter.showTripPlanner(action: .directionsToStop, stop: stop)
             }
             let directionsFromHere = UIAction(
                 title: StopTripPlannerAction.directionsFromHereTitle,
                 image: UIImage(systemName: "arrow.triangle.turn.up.right.diamond.fill")
-            ) { [unowned self] _ in
-                self.actionPresenter.showTripPlanner(action: .directionsFromStop, stop: stop)
+            ) { [weak self] _ in
+                self?.actionPresenter.showTripPlanner(action: .directionsFromStop, stop: stop)
             }
             locationChildren.append(contentsOf: [directionsToHere, directionsFromHere])
         }
@@ -712,14 +714,15 @@ private extension StopPageViewController {
         return UIAction(
             title: ProximityAlertMenuItem.title(isActive: isActive),
             image: Icons.proximityAlert(isActive: isActive)
-        ) { [unowned self] _ in
+        ) { [weak self] _ in
+            guard let self else { return }
             self.actionPresenter.toggleProximityAlert(viewModel: self.viewModel)
         }
     }
 
     func helpMenu() -> UIMenu {
-        let reportButton = UIAction(title: OBALoc("stops_controller.report_problem", value: "Report a Problem", comment: "Button that launches the 'Report Problem' UI."), image: UIImage(systemName: "exclamationmark.bubble")) { [unowned self] _ in
-            self.showReportProblem()
+        let reportButton = UIAction(title: OBALoc("stops_controller.report_problem", value: "Report a Problem", comment: "Button that launches the 'Report Problem' UI."), image: UIImage(systemName: "exclamationmark.bubble")) { [weak self] _ in
+            self?.showReportProblem()
         }
 
         return UIMenu(title: StopMenuTitles.help, options: .displayInline, children: [reportButton])

@@ -722,6 +722,9 @@
 /* Explanation about how this app is built and maintained by volunteers. */
 "more_header.support_us_label_text" = "本App由志愿者开发并提供支持";
 
+/* The verb 'to open'. An item in the long-press menu of a nearby stop, which opens the stop. */
+"nearby_controller.context_menu.open" = "打开";
+
 /* Body for the empty set indicator on the Nearby controller. */
 "nearby_controller.empty_set.body" = "通过缩小或者左右移动地图发现公交车站";
 
@@ -1151,6 +1154,9 @@
 
 /* Error message shown when a vehicle has no trips available. */
 "search_results_controller.no_trips_available" = "该车辆当前没有行程。";
+
+/* Title shown when a search found results but none of them can be displayed in the list. */
+"search_results_controller.results_unavailable.title" = "无法显示结果";
 
 /* A format string for address searches. In English, this is just the address itself without any adornment. */
 "search_results_controller.subtitle.address_fmt" = "%@";

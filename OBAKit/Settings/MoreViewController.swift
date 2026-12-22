@@ -167,10 +167,10 @@ public class MoreViewController: UIViewController,
             guard let self else { return }
 
             let regionPicker = UIHostingController(
-                rootView: NavigationView {
+                rootView: NavigationStack {
                     RegionPickerView(regionProvider: RegionPickerCoordinator(regionsService: self.application.regionsService, userDataStore: self.application.userDataStore))
                         .interactiveDismissDisabled()
-                }.navigationViewStyle(.stack)
+                }
             )
 
             self.application.viewRouter.present(regionPicker, from: self)

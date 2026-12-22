@@ -54,6 +54,7 @@ struct ArrivalRow: View {
             }
         }
         .padding(.vertical, metrics.rowVerticalPadding)
+        .obaWristDownAdapted()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             String(
@@ -90,7 +91,7 @@ struct ArrivalRow: View {
     }
 
     private func badgeView(metrics: WatchRowLayoutMetrics) -> some View {
-        RouteBadgeView(
+        WatchAmbientRouteBadge(
             routeShortName: arrival.routeShortName,
             routeColor: routeColor,
             routeTextColor: routeTextColor,
