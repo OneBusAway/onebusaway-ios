@@ -47,7 +47,7 @@ final class SearchViewModelTests: OBATestCase {
 
     func makeKeyNotFoundLoader() -> MockDataLoader {
         // Returns a valid VehicleStatus envelope but with `tripId` omitted from `entry`,
-        // mirroring the real "vehicle isn't on any trip" payload — this is the specific
+        // one way a server reports a vehicle that isn't on any trip. This is the specific
         // keyNotFound case SearchViewModel maps to `noTripsAvailable`. Other missing
         // keys (envelope, tripStatus, etc.) deliberately do *not* map to that error.
         let loader = MockDataLoader(testName: name)
@@ -239,6 +239,26 @@ final class SearchViewModelTests: OBATestCase {
         )
 
         await vm.selectVehicle(vehicleID: vehicleID)
+
+        #expect((vm.vehicleError as? SearchError) == .noTripsAvailable)
+        #expect(vm.vehicleSearchResponse == nil)
+    }
+
+    /// The live server sends a vehicle that isn't on a trip with a blank `tripId`
+    /// and no `tripStatus`.
+    @Test @MainActor
+    func `Select vehicle the live server sends without a trip sets no trips available error`() async {
+        let loader = MockDataLoader(testName: name)
+        loader.mock(
+            URLString: "https://www.example.com/api/where/vehicle/1_7195.json",
+            with: Fixtures.loadData(file: "api_where_vehicle_1_7195_not_on_trip.json")
+        )
+        let vm = SearchViewModel(
+            searchResponse: makeSearchResponse(searchType: .vehicleID),
+            apiService: buildRESTService(dataLoader: loader)
+        )
+
+        await vm.selectVehicle(vehicleID: "1_7195")
 
         #expect((vm.vehicleError as? SearchError) == .noTripsAvailable)
         #expect(vm.vehicleSearchResponse == nil)
