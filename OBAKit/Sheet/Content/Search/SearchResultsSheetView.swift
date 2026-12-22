@@ -17,7 +17,7 @@ struct SearchResultsSheetView: View {
     let application: Application
     let router: SearchResultRouter
 
-    @StateObject private var viewModel: SearchViewModel
+    @State private var viewModel: SearchViewModel
     @StateObject private var selection: SearchResultsSelection
     @State private var selectionTask: Task<Void, Never>?
     @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
@@ -26,7 +26,7 @@ struct SearchResultsSheetView: View {
     init(application: Application, response: SearchResponse, router: SearchResultRouter) {
         self.application = application
         self.router = router
-        _viewModel = StateObject(wrappedValue: SearchViewModel(searchResponse: response, application: application))
+        _viewModel = State(initialValue: SearchViewModel(searchResponse: response, application: application))
         _selection = StateObject(wrappedValue: SearchResultsSelection(router: router))
     }
 
@@ -85,7 +85,7 @@ struct SearchResultsSheetView: View {
 /// and the query. Shared by the map panel's `SearchResultsSheetView` and the classic
 /// layout's `SearchResultsController`, each of which says what a tap does.
 struct SearchResultsList: View {
-    @ObservedObject var viewModel: SearchViewModel
+    let viewModel: SearchViewModel
     let application: Application
 
     /// Why the last tapped row could not be opened, and that row, so it can be
