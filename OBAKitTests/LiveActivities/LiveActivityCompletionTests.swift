@@ -184,4 +184,55 @@ struct LiveActivityCompletionTests {
         }
         #expect(cleanedUp, "Finished auto-end task was not removed")
     }
+
+    @Test func `Stale refresh while auto-end is armed restores completion state without resetting deadline`() async throws {
+        let clock = TestClock()
+        let policy = LiveActivityLifecyclePolicy(completionGraceInterval: 60, dismissalDelay: 300, maxStaleDuration: 1800)
+        let completion = policy.completionContentState()
+        let appliedStates = Mutex<[TripAttributes.ContentState]>([])
+        let endedIDs = Mutex<[String]>([])
+        let coalescer = LiveActivityUpdateCoalescer(clock: clock, lifecyclePolicy: policy) { _, state in
+            appliedStates.withLock { $0.append(state) }
+        }
+        let elapsed = TripAttributes.ContentState(arrivals: [arrival(offset: -120)])
+        let stale = TripAttributes.ContentState(arrivals: [arrival(offset: -30)])
+        let lastUpdate = baseTime.addingTimeInterval(-120)
+        let onEnd: LiveActivityUpdateCoalescer.EndActivity = { id in endedIDs.withLock { $0.append(id) } }
+
+        await coalescer.evaluateAndScheduleAutoEnd(activityID: "act-stale-reapply", contentState: elapsed, lastUpdateAt: lastUpdate, now: baseTime, onEnd: onEnd)
+        await poll(until: { appliedStates.withLock { $0 == [completion] } }, timeout: .seconds(5), "Initial completion state never applied")
+        await clock.waitForSleepers(count: 1)
+
+        // A stale refresh keeps the timer armed but overwrites the displayed content.
+        clock.advance(by: .seconds(60))
+        await coalescer.schedule(activityID: "act-stale-reapply", state: stale, now: baseTime)
+        await poll(until: { appliedStates.withLock { $0 == [completion, stale] } }, timeout: .seconds(5), "Stale state never applied")
+        #expect(await coalescer.hasScheduledAutoEnd(activityID: "act-stale-reapply"))
+
+        // Next completed evaluation restores completion content without resetting the deadline.
+        clock.advance(by: .seconds(40))
+        await coalescer.evaluateAndScheduleAutoEnd(activityID: "act-stale-reapply", contentState: elapsed, lastUpdateAt: lastUpdate, now: baseTime.addingTimeInterval(100), onEnd: onEnd)
+        await poll(until: { appliedStates.withLock { $0 == [completion, stale, completion] } }, timeout: .seconds(5), "Completion state was not restored")
+        await clock.waitForSleepers(count: 1)
+
+        // Another completed evaluation right after should not re-enqueue completion again.
+        clock.advance(by: .seconds(50))
+        await coalescer.evaluateAndScheduleAutoEnd(activityID: "act-stale-reapply", contentState: elapsed, lastUpdateAt: lastUpdate, now: baseTime.addingTimeInterval(150), onEnd: onEnd)
+        #expect(endedIDs.withLock { $0.isEmpty })
+
+        // Remaining 150s reaches the original 300s deadline from the first call.
+        clock.advance(by: .seconds(150))
+        await poll(until: { endedIDs.withLock { $0 == ["act-stale-reapply"] } }, timeout: .seconds(5), "Original auto-end deadline did not fire")
+        #expect(appliedStates.withLock { $0 == [completion, stale, completion] })
+
+        var cleanedUp = false
+        for _ in 0..<200 {
+            if !(await coalescer.hasScheduledAutoEnd(activityID: "act-stale-reapply")) {
+                cleanedUp = true
+                break
+            }
+            await Task.yield()
+        }
+        #expect(cleanedUp, "Finished auto-end task was not removed")
+    }
 }

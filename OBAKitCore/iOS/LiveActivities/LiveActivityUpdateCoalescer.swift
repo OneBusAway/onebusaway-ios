@@ -74,6 +74,7 @@ public actor LiveActivityUpdateCoalescer {
     private var draining: Set<String> = []
     private var scheduledAutoEnds: [String: Task<Void, Never>] = [:]
     private var autoEndGenerations: [String: UInt64] = [:]
+    private var completionStateQueued: Set<String> = []
     private let applyState: Apply
     private let clock: any Clock<Duration>
     public let lifecyclePolicy: LiveActivityLifecyclePolicy
@@ -103,6 +104,9 @@ public actor LiveActivityUpdateCoalescer {
         if !state.upcomingArrivals(now: now).isEmpty {
             cancelAutoEnd(activityID: activityID)
         }
+        if state != lifecyclePolicy.completionContentState() {
+            completionStateQueued.remove(activityID)
+        }
         enqueue(activityID: activityID, state: state)
     }
 
@@ -125,14 +129,20 @@ public actor LiveActivityUpdateCoalescer {
         case .stale:
             break
         case .completed(let dismissAt):
-            // Keep an already-armed auto-end timer and completion state so repeated
-            // refreshes for the same departed arrival do not push dismissal back.
-            guard scheduledAutoEnds[activityID] == nil else {
+            let completionState = lifecyclePolicy.completionContentState()
+            if scheduledAutoEnds[activityID] != nil {
+                // Keep the original deadline, but re-enqueue completion content if a
+                // later refresh (such as a stale update) replaced it.
+                if !completionStateQueued.contains(activityID) {
+                    enqueue(activityID: activityID, state: completionState)
+                    completionStateQueued.insert(activityID)
+                }
                 break
             }
             let delay = max(0, dismissAt.timeIntervalSince(now))
             let generation = nextAutoEndGeneration(for: activityID)
-            enqueue(activityID: activityID, state: lifecyclePolicy.completionContentState())
+            enqueue(activityID: activityID, state: completionState)
+            completionStateQueued.insert(activityID)
             scheduledAutoEnds[activityID] = Task { [weak self, clock] in
                 do {
                     try Task.checkCancellation()
@@ -155,6 +165,7 @@ public actor LiveActivityUpdateCoalescer {
     public func cancelAutoEnd(activityID: String) {
         autoEndGenerations[activityID, default: 0] &+= 1
         scheduledAutoEnds.removeValue(forKey: activityID)?.cancel()
+        completionStateQueued.remove(activityID)
     }
 
     func hasScheduledAutoEnd(activityID: String) -> Bool {
@@ -174,6 +185,7 @@ public actor LiveActivityUpdateCoalescer {
     private func finishAutoEnd(activityID: String, generation: UInt64) {
         guard autoEndGenerations[activityID] == generation else { return }
         scheduledAutoEnds.removeValue(forKey: activityID)
+        completionStateQueued.remove(activityID)
     }
 
     private func enqueue(activityID: String, state: TripAttributes.ContentState) {
