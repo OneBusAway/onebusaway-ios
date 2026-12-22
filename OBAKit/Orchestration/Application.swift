@@ -210,6 +210,9 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// See `startRouteSpotlightIndexing()`. Internal so a test can install one.
     var routeSpotlightIndexer: RouteSpotlightIndexer?
 
+    /// See `startQuickActionPublishing(on:)`.
+    var quickActionPublisher: QuickActionPublisher?
+
     // MARK: - Init
 
     /// Creates a new `Application` object.
@@ -519,7 +522,7 @@ public class Application: CoreApplication, PushServiceDelegate {
     }
 
     @objc public func application(_ application: UIApplication, didFinishLaunching options: [AnyHashable: Any]) {
-        application.shortcutItems = nil
+        startQuickActionPublishing(on: application)
 
         configurePushNotifications(launchOptions: options)
         reloadRootUserInterface()
@@ -972,6 +975,7 @@ public class Application: CoreApplication, PushServiceDelegate {
         // Region change does not post `.bookmarksDidChange`, so Shortcuts
         // would keep offering the previous region's trip bookmarks.
         appShortcutParametersRefresher?.refresh()
+        quickActionPublisher?.refresh()
 
         // Deletes the previous region's stops and routes from Spotlight, then indexes this one's.
         stopSpotlightIndexer?.replaceAll()
