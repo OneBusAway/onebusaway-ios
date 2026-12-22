@@ -160,7 +160,7 @@ struct WatchTripView: View {
                         ForEach(items) { item in
                             switch item {
                             case .stop(let row):
-                                WatchTripStopRow(row: row, routeColor: routeColor, routeTextColor: routeTextColor, formatters: host.formatters)
+                                stopRow(row, opening: stops.stopOpened(by: row))
                                     .watchCrownRow(id: item.id, scrollState: scrollState)
                             case .group(let group, let isExpanded):
                                 WatchTripRunRow(group: group, isExpanded: isExpanded) {
@@ -307,6 +307,20 @@ struct WatchTripView: View {
             if expandedGroups.remove(group.id) == nil {
                 expandedGroups.insert(group.id)
             }
+        }
+    }
+
+    /// A stop opens its departures, as a departure on the stop screen opens
+    /// its trip; `WatchTripStops.stopOpened(by:)` says which rows don't.
+    @ViewBuilder
+    private func stopRow(_ row: TripStopListModel.Row, opening stop: Stop?) -> some View {
+        let label = WatchTripStopRow(row: row, routeColor: routeColor, routeTextColor: routeTextColor, formatters: host.formatters)
+        if let stop {
+            NavigationLink(value: stop) {
+                label
+            }
+        } else {
+            label
         }
     }
 }

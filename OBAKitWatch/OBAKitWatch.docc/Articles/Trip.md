@@ -25,3 +25,8 @@ Tapping a departure on the stop screen or the route screen pushes the trip scree
 - A fix older than the phone's estimation horizon is faded and captioned with its time, measured against the server's clock.
 - The shape is fetched once per trip screen, the first time the map opens, from the trip's region. Without one the map draws no line.
 - The map never shows the rider's own location: that would need continuous location updates.
+
+### Opening a Stop
+
+- Tapping a stop pushes its departures, with the `Stop` destination every tab's stack already has. `WatchTripStops.stopOpened(by:)` in `OBAKitCore` says which rows open one.
+- The stop the trip was opened from opens nothing, at any of its rows: its departures are one Back away, and opening them again would let the same stop and trip screens pile up on each other. A stop missing from the response's references has nothing to open either.
