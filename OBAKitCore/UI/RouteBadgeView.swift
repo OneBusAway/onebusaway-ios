@@ -49,8 +49,13 @@ public struct RouteBadgeView: View {
         RouteBadgeStyle.backgroundStyle(routeColor: routeColor, contrast: contrast)
     }
 
+    private var borderColor: Color? {
+        RouteBadgeStyle.borderColor(routeColor: routeColor, contrast: contrast)
+    }
+
     public var body: some View {
         let clampedScale = effectiveScale
+        let shape = RoundedRectangle(cornerRadius: size * clampedScale * 0.28, style: .continuous)
         Text(routeShortName)
             .font(.system(size: (routeShortName.count <= 2 ? 18 : 13) * clampedScale, weight: .heavy))
             .monospacedDigit()
@@ -58,7 +63,12 @@ public struct RouteBadgeView: View {
             .minimumScaleFactor(0.6)
             .lineLimit(1)
             .frame(width: size * clampedScale, height: size * clampedScale)
-            .background(backgroundStyle, in: RoundedRectangle(cornerRadius: size * clampedScale * 0.28, style: .continuous))
+            .background(backgroundStyle, in: shape)
+            .overlay {
+                if let borderColor {
+                    shape.strokeBorder(borderColor, lineWidth: RouteBadgeStyle.borderWidth(for: contrast))
+                }
+            }
             .accessibilityHidden(true)
     }
 }

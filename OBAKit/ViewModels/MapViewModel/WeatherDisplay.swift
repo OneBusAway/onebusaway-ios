@@ -50,7 +50,7 @@ struct WeatherDisplay: Equatable {
         )
         self.header = Header(forecast: forecast, upcoming: upcoming, locale: locale, unit: unit)
         self.stats = Stats(forecast: forecast.currentForecast, locale: locale, unit: unit)
-        self.hourly = HourlyEntry.list(from: upcoming, locale: locale, unit: unit)
+        self.hourly = HourlyEntry.list(from: upcoming, locale: locale, unit: unit, now: now, calendar: calendar)
     }
 
     /// Spoken value for the map weather control: temperature plus condition.
@@ -159,23 +159,33 @@ struct HourlyEntry: Equatable, Identifiable {
 
     /// Builds the hourly strip from a pre-windowed forecast slice (typically
     /// the output of `WeatherFormatter.upcomingHourly`), labelling the first
-    /// entry "Now" instead of its formatted time.
+    /// entry "Now" instead of its formatted time only when it falls in `now`'s
+    /// hour bucket.
     ///
     /// Filtering, sorting, and de-duplication are the upstream window's job;
-    /// this helper only handles the "Now" label and the projection to a
+    /// this helper handles the "Now" label and the projection to a
     /// SwiftUI-friendly shape so the hourly strip and the header's hi/lo can't
     /// disagree on which hours they're describing.
     static func list(
         from upcoming: [WeatherForecast.HourlyForecast],
         locale: Locale,
-        unit: UnitTemperature
+        unit: UnitTemperature,
+        now: Date? = nil,
+        calendar: Calendar = .current
     ) -> [HourlyEntry] {
         let nowLabel = OBALoc(
             "weather.now",
             value: "Now",
             comment: "First column label in the hourly weather strip, indicating the current hour."
         )
-        let nowTimestamp = upcoming.first?.time
+        let nowTimestamp: Date?
+        if let now {
+            nowTimestamp = upcoming.first.flatMap { first in
+                calendar.isDate(first.time, equalTo: now, toGranularity: .hour) ? first.time : nil
+            }
+        } else {
+            nowTimestamp = upcoming.first?.time
+        }
 
         return upcoming.map { hour in
             let isNow = hour.time == nowTimestamp

@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Synchronization
 
 /// The region's dominant agency zone, resolved from agencies-with-coverage
 /// lazily on first use and cached per region.
@@ -27,16 +28,15 @@ import Foundation
 public final class AgencyTimeZoneProvider: Sendable {
     public static let shared = AgencyTimeZoneProvider()
 
-    private let lock = NSLock()
+    private struct State: Sendable {
+        // `resolved` maps a region to its resolved zone: a key present means
+        // a lookup has completed for the region and found a zone. Failures
+        // and empty results are not stored, so the next call retries them.
+        var resolved: [Int: TimeZone] = [:]
+        var inFlight: [Int: Task<TimeZone?, Never>] = [:]
+    }
 
-    // `nonisolated(unsafe)`: every access to these goes through `lock`;
-    // Swift 6 mode cannot see that, so the unsafety is declared here, as in
-    // `RegionsFileStorage`.
-    // `resolved` maps a region to its resolved zone: a key present means
-    // a lookup has completed for the region and found a zone. Failures
-    // and empty results are not stored, so the next call retries them.
-    nonisolated(unsafe) private var resolved: [Int: TimeZone] = [:]
-    nonisolated(unsafe) private var inFlight: [Int: Task<TimeZone?, Never>] = [:]
+    private let state = Mutex(State())
 
     public init() {}
 
@@ -44,7 +44,7 @@ public final class AgencyTimeZoneProvider: Sendable {
     /// completed for it and found one. `nil` when no zone has been resolved
     /// for the region yet — a failed or empty lookup is not stored.
     public func cachedZone(for regionID: Int) -> TimeZone? {
-        lock.withLock { resolved[regionID] }
+        state.withLock { $0.resolved[regionID] }
     }
 
     /// Resolves (or returns the cached) agency zone for the service's region.
@@ -56,12 +56,12 @@ public final class AgencyTimeZoneProvider: Sendable {
         guard let regionID = apiService.regionIdentifier else { return nil }
         if let cached = cachedZone(for: regionID) { return cached }
 
-        // Recheck inside the lock: a concurrent caller may have resolved
+        // Recheck inside the mutex: a concurrent caller may have resolved
         // the region since the unlocked fast path above, and only under
-        // this lock is a region resolved, in flight, or neither.
-        let task = lock.withLock { () -> Task<TimeZone?, Never> in
-            if let cached = resolved[regionID] { return Task<TimeZone?, Never> { cached } }
-            if let existing = inFlight[regionID] { return existing }
+        // this mutex is a region resolved, in flight, or neither.
+        let task = state.withLock { state -> Task<TimeZone?, Never> in
+            if let cached = state.resolved[regionID] { return Task<TimeZone?, Never> { cached } }
+            if let existing = state.inFlight[regionID] { return existing }
             let newTask = Task<TimeZone?, Never> {
                 do {
                     let agencies = try await apiService.getAgenciesWithCoverage().list
@@ -71,20 +71,20 @@ public final class AgencyTimeZoneProvider: Sendable {
                     return nil
                 }
             }
-            inFlight[regionID] = newTask
+            state.inFlight[regionID] = newTask
             return newTask
         }
 
         let zone = await task.value
-        lock.withLock {
+        state.withLock { state in
             // Only a resolved zone is stored: a failure or an empty result
             // is retried on the next call.
-            if let zone { resolved[regionID] = zone }
+            if let zone { state.resolved[regionID] = zone }
             // Clear only this lookup: a later retry may own the slot now.
             // (Several waiters share one failed task, and each runs this
             // cleanup — an unconditional clear would wipe a retry's entry
             // and let two lookups for the region run at once.)
-            if inFlight[regionID] == task { inFlight[regionID] = nil }
+            if state.inFlight[regionID] == task { state.inFlight[regionID] = nil }
         }
         return zone
     }

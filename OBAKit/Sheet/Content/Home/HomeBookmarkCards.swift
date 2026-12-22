@@ -59,7 +59,7 @@ struct HomeBookmarkCards: View {
         // wherever it is.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityLabel(base: formatters.accessibilityLabel(for: row)))
-        .accessibilityValue(formatters.accessibilityValue(for: row) ?? "")
+        .accessibilityValue(HomeBookmarkCard.accessibilityValue(for: row, formatters: formatters))
         .accessibilityAddTraits(row.isTripBookmark ? [.isButton, .updatesFrequently] : .isButton)
         .contextMenu {
             // Pinning is reachable from the card it affects, not only
@@ -156,24 +156,73 @@ struct HomeBookmarkCard: View {
         }
     }
 
+    /// Returns live occupancy to show on a home bookmark card when real-time data is present.
+    static func visibleOccupancy(
+        for arrivalDeparture: ArrivalDeparture?,
+        status: DepartureStatus,
+        isSavedOffline: Bool
+    ) -> ArrivalDeparture.OccupancyStatus? {
+        guard !isSavedOffline,
+              status.showsOccupancy,
+              let occupancy = arrivalDeparture?.occupancyStatus,
+              occupancy != .unknown,
+              occupancy != .noDataAvailable else {
+            return nil
+        }
+        return occupancy
+    }
+
+    /// Spoken value for a home bookmark card, appending the localized occupancy
+    /// description whenever the card shows an ``OccupancyBadge``.
+    static func accessibilityValue(
+        for row: BookmarkRowViewModel,
+        formatters: Formatters
+    ) -> String {
+        let base = formatters.accessibilityValue(for: row) ?? ""
+        guard let primary = row.upcomingArrivalDepartures.first else {
+            return base
+        }
+        let status = DepartureStatus(arrivalDeparture: primary)
+        guard let occupancy = visibleOccupancy(
+            for: primary,
+            status: status,
+            isSavedOffline: row.savedArrivalsDate != nil
+        ) else {
+            return base
+        }
+        let occupancyDescription = OccupancyBadge.localizedDescription(occupancy)
+        guard !base.isEmpty else { return occupancyDescription }
+        return base + " " + occupancyDescription + "."
+    }
+
     @ViewBuilder
     private var footer: some View {
         if let primary {
             let status = DepartureStatus(arrivalDeparture: primary)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                CountdownView(
-                    minutes: max(0, primary.arrivalDepartureMinutes),
-                    isRealTime: status.isRealTime && row.savedArrivalsDate == nil,
-                    color: Color(uiColor: status.color),
-                    // Saved arrivals aren't live, so they get no adherence glyph.
-                    status: row.savedArrivalsDate == nil ? status : nil
-                )
-                if let laterMinutes {
-                    Text(laterMinutes)
-                        .font(.footnote)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            let occupancy = Self.visibleOccupancy(
+                for: primary,
+                status: status,
+                isSavedOffline: row.savedArrivalsDate != nil
+            )
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    CountdownView(
+                        minutes: max(0, primary.arrivalDepartureMinutes),
+                        isRealTime: status.isRealTime && row.savedArrivalsDate == nil,
+                        color: Color(uiColor: status.color),
+                        // Saved arrivals aren't live, so they get no adherence glyph.
+                        status: row.savedArrivalsDate == nil ? status : nil
+                    )
+                    if let laterMinutes {
+                        Text(laterMinutes)
+                            .font(.footnote)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                if let occupancy {
+                    OccupancyBadge(occupancy: occupancy)
                 }
             }
         } else if let scheduledPrimary {

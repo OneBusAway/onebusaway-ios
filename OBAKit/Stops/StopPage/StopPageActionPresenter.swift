@@ -32,7 +32,7 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
 
     /// Not `private`: `AppSheetViewFactoryTests` asserts the factory forwards
     /// its own `Application` here rather than building a second one, the same
-    /// handoff it checks on `MoreSheetHost`.
+    /// handoff it checks on `MoreSheetView`.
     let application: Application
     let presentingController: () -> UIViewController?
 

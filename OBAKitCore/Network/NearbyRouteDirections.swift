@@ -155,8 +155,8 @@ public enum NearbyRouteDirections {
             counts[headsign, default: 0] += 1
         }
 
-        // `max(by:)` keeps the last of equal maxima; reversing makes it the earliest.
-        if let best = firstSeen.reversed().max(by: { counts[$0, default: 0] < counts[$1, default: 0] }) {
+        // `max(by:)` keeps the first of equal maxima, which in `firstSeen` is the earliest departure.
+        if let best = firstSeen.max(by: { counts[$0, default: 0] < counts[$1, default: 0] }) {
             return best
         }
         return route.longName ?? route.shortName

@@ -18,8 +18,7 @@ import OBAKitCore
 /// The parameter is optional so that, without one, Siri asks "Which stop?" and
 /// offers the query's suggestions, the bookmarked and recent stops.
 ///
-/// Isolation, the iOS 26 card and the strings follow `NextDeparturesIntent`:
-/// the card is the same one, opened through `NextDeparturesCardIntent`.
+/// On iOS 26 and later, opens the stop card through `NextDeparturesCardIntent`.
 public struct NextDeparturesAtStopIntent: AppIntent {
     public static let title = LocalizedStringResource("next_departures_at_stop_intent.title", defaultValue: "Next Departures at Stop", table: "AppIntents")
     public static let description = IntentDescription(LocalizedStringResource("next_departures_at_stop_intent.description", defaultValue: "Hear the next departures from a stop.", table: "AppIntents"))
@@ -43,7 +42,6 @@ public struct NextDeparturesAtStopIntent: AppIntent {
         let outcome = await NextDeparturesStore.shared.load(.stop(stop.id))
         let text = NextDeparturesSummary.text(for: outcome, now: Date())
 
-        // The same single result type as `NextDeparturesIntent`, for the same reason.
         if #available(iOS 26.0, *) {
             return .result(
                 value: text,

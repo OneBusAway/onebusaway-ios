@@ -1,0 +1,131 @@
+//
+//  LiveActivityCompletionTests.swift
+//  OBAKitTests
+//
+//  Copyright © Open Transit Software Foundation
+//  This source code is licensed under the Apache 2.0 license found in the
+//  LICENSE file in the root directory of this source tree.
+//
+
+import Foundation
+import Synchronization
+import Testing
+@testable import OBAKitCore
+
+@Suite(.serialized)
+struct LiveActivityCompletionTests {
+    private let baseTime = Date(timeIntervalSince1970: 1_700_000_000)
+
+    private func arrival(offset: Int) -> TripAttributes.ContentState.ArrivalInfo {
+        TripAttributes.ContentState.ArrivalInfo(
+            departureTime: Int(baseTime.timeIntervalSince1970) + offset,
+            scheduleStatus: .onTime,
+            scheduleDeviation: 0,
+            isArrival: false
+        )
+    }
+
+    @Test func `Lifecycle policy transitions active to stale to completed`() {
+        let policy = LiveActivityLifecyclePolicy(
+            completionGraceInterval: 120,
+            dismissalDelay: 300,
+            maxStaleDuration: 1800
+        )
+        let state = TripAttributes.ContentState(arrivals: [arrival(offset: 60)])
+
+        #expect(policy.evaluate(contentState: state, lastUpdateAt: baseTime, now: baseTime) == .active)
+
+        // 30s after departure: inside 120s grace -> stale
+        let at90 = baseTime.addingTimeInterval(90)
+        #expect(policy.evaluate(contentState: state, lastUpdateAt: baseTime, now: at90) == .stale(staleSince: baseTime.addingTimeInterval(60)))
+
+        // 120s after departure -> completed with dismissal delay
+        let at180 = baseTime.addingTimeInterval(180)
+        #expect(policy.evaluate(contentState: state, lastUpdateAt: baseTime, now: at180) == .completed(dismissAt: at180.addingTimeInterval(300)))
+    }
+
+    @Test func `Auto-end fires onEnd after dismissalDelay via TestClock and cancels on fresh arrival`() async throws {
+        let clock = TestClock()
+        let policy = LiveActivityLifecyclePolicy(completionGraceInterval: 60, dismissalDelay: 300, maxStaleDuration: 1800)
+
+        let appliedStates = Mutex<[TripAttributes.ContentState]>([])
+        let endedIDs = Mutex<[String]>([])
+
+        let coalescer = LiveActivityUpdateCoalescer(clock: clock, lifecyclePolicy: policy) { _, state in
+            appliedStates.withLock { $0.append(state) }
+        }
+
+        let elapsed = TripAttributes.ContentState(arrivals: [arrival(offset: -120)])
+        let decision = await coalescer.evaluateAndScheduleAutoEnd(
+            activityID: "act-1",
+            contentState: elapsed,
+            lastUpdateAt: baseTime.addingTimeInterval(-120),
+            now: baseTime
+        ) { id in
+            endedIDs.withLock { $0.append(id) }
+        }
+
+        #expect(decision == .completed(dismissAt: baseTime.addingTimeInterval(300)))
+        await poll(until: { !appliedStates.withLock { $0.isEmpty } }, timeout: .seconds(5), "Completion state never applied")
+        await clock.waitForSleepers(count: 1)
+        #expect(endedIDs.withLock { $0.isEmpty })
+
+        clock.advance(by: .seconds(300))
+        await poll(until: { endedIDs.withLock { $0 == ["act-1"] } }, timeout: .seconds(5), "Auto-end callback never fired")
+        var cleanedUp = false
+        for _ in 0..<200 {
+            if !(await coalescer.hasScheduledAutoEnd(activityID: "act-1")) {
+                cleanedUp = true
+                break
+            }
+            await Task.yield()
+        }
+        #expect(cleanedUp, "Finished auto-end task was not removed")
+
+        // Scheduling active arrival cancels pending auto-end.
+        let decision2 = await coalescer.evaluateAndScheduleAutoEnd(
+            activityID: "act-2",
+            contentState: elapsed,
+            lastUpdateAt: baseTime.addingTimeInterval(-120),
+            now: baseTime
+        ) { id in
+            endedIDs.withLock { $0.append(id) }
+        }
+        #expect(decision2 == .completed(dismissAt: baseTime.addingTimeInterval(300)))
+        await clock.waitForSleepers(count: 1)
+
+        let active = TripAttributes.ContentState(arrivals: [arrival(offset: 600)])
+        await coalescer.schedule(activityID: "act-2", state: active, now: baseTime)
+        #expect(!(await coalescer.hasScheduledAutoEnd(activityID: "act-2")))
+        await clock.waitForSleepers(count: 0)
+
+        clock.advance(by: .seconds(400))
+        // Let any erroneously resumed task execute before asserting.
+        await poll(until: { appliedStates.withLock { $0.last == active } }, timeout: .seconds(5), "Active state never applied")
+        #expect(endedIDs.withLock { $0 == ["act-1"] })
+    }
+
+    @Test func `Queued completion state is superseded by newer active state in same drain`() async {
+        let clock = TestClock()
+        let policy = LiveActivityLifecyclePolicy(completionGraceInterval: 60, dismissalDelay: 300, maxStaleDuration: 1800)
+        let appliedStates = Mutex<[TripAttributes.ContentState]>([])
+
+        let coalescer = LiveActivityUpdateCoalescer(clock: clock, lifecyclePolicy: policy) { _, state in
+            appliedStates.withLock { $0.append(state) }
+        }
+
+        let elapsed = TripAttributes.ContentState(arrivals: [arrival(offset: -120)])
+        let active = TripAttributes.ContentState(arrivals: [arrival(offset: 600)])
+
+        await coalescer.evaluateAndScheduleAutoEnd(
+            activityID: "act-serial",
+            contentState: elapsed,
+            lastUpdateAt: baseTime.addingTimeInterval(-120),
+            now: baseTime
+        ) { _ in }
+        await coalescer.schedule(activityID: "act-serial", state: active, now: baseTime)
+
+        await poll(until: { appliedStates.withLock { $0.last == active } }, timeout: .seconds(5), "Active state did not finish as latest applied state")
+        #expect(!(await coalescer.hasScheduledAutoEnd(activityID: "act-serial")))
+    }
+}

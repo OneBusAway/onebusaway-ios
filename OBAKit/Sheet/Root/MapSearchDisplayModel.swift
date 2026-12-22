@@ -30,6 +30,10 @@ final class MapSearchDisplayModel: ObservableObject {
         let stops: [Stop]
         let color: Color
         let mapRect: MKMapRect
+
+        /// The direction the route is narrowed to, or nil when the whole route is
+        /// drawn because it has no directions.
+        let directionID: StopsForRoute.Direction.ID?
     }
 
     enum Display {
@@ -97,24 +101,54 @@ final class MapSearchDisplayModel: ObservableObject {
         cameraTarget = .coordinate(stop.coordinate, animated: true)
     }
 
+    /// Draws the route's first direction, which is the one its stop list opens on,
+    /// or the whole route when it has no directions. Either way the camera frames
+    /// the whole route, so the other direction is in view when the rider picks it.
     func show(stopsForRoute: StopsForRoute, owner: AppSheetRoute) {
         self.owner = owner
+        display = .route(Self.routeDisplay(for: stopsForRoute, direction: stopsForRoute.directions.first))
+        cameraTarget = .rect(Self.framed(stopsForRoute.mapRect))
+    }
+
+    /// Narrows the drawn route to `direction`, the one the rider picked in its stop
+    /// list.
+    ///
+    /// The camera stays where the rider put it while any of the direction's stops
+    /// is inside `visibleMapRect`, and frames the direction otherwise. A nil
+    /// `visibleMapRect` leaves it alone.
+    func show(direction: StopsForRoute.Direction, of stopsForRoute: StopsForRoute, visibleMapRect: MKMapRect?) {
+        owner = .routeStops(stopsForRoute)
+        display = .route(Self.routeDisplay(for: stopsForRoute, direction: direction))
+        if let visibleMapRect, !direction.hasStop(in: visibleMapRect) {
+            cameraTarget = .rect(Self.framed(direction.mapRect))
+        }
+    }
+
+    /// The direction of `stopsForRoute` on the map, or nil when the map is drawing
+    /// the whole route or something else.
+    func directionID(of stopsForRoute: StopsForRoute) -> StopsForRoute.Direction.ID? {
+        guard owner == .routeStops(stopsForRoute), case .route(let route) = display else { return nil }
+        return route.directionID
+    }
+
+    private static func routeDisplay(for stopsForRoute: StopsForRoute, direction: StopsForRoute.Direction?) -> RouteDisplay {
         let color = stopsForRoute.route.map { Color(uiColor: $0.color ?? ThemeColors.shared.brand) }
             ?? Color(uiColor: ThemeColors.shared.brand)
 
-        display = .route(RouteDisplay(
-            polylines: stopsForRoute.polylines,
-            stops: stopsForRoute.stops ?? [],
+        return RouteDisplay(
+            polylines: direction?.polylines ?? stopsForRoute.polylines,
+            stops: direction?.stops ?? stopsForRoute.stops ?? [],
             color: color,
-            mapRect: stopsForRoute.mapRect
-        ))
-        // Expand the bounding rect so the route isn't flush against the screen
-        // edges, with extra room at the bottom for the sheet — the SwiftUI
-        // equivalent of the UIKit path's `mapRectThatFits(edgePadding:)`.
-        cameraTarget = .rect(stopsForRoute.mapRect.insetBy(
-            dx: -stopsForRoute.mapRect.size.width * 0.15,
-            dy: -stopsForRoute.mapRect.size.height * 0.30
-        ))
+            mapRect: direction?.mapRect ?? stopsForRoute.mapRect,
+            directionID: direction?.id
+        )
+    }
+
+    /// Expands a bounding rect so the route isn't flush against the screen edges,
+    /// with extra room at the bottom for the sheet. The SwiftUI equivalent of the
+    /// UIKit path's `mapRectThatFits(edgePadding:)`.
+    private static func framed(_ mapRect: MKMapRect) -> MKMapRect {
+        mapRect.insetBy(dx: -mapRect.size.width * 0.15, dy: -mapRect.size.height * 0.30)
     }
 
     /// Moves the camera without changing what's displayed — used when the user picks
