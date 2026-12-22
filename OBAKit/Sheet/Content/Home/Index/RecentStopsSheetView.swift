@@ -98,7 +98,7 @@ struct RecentStopsSheetView: View {
                         }
                         .recentStopSwipeActions(for: stop, viewModel: viewModel)
                     }
-                    .homeRowInsets()
+                    .homeRowStyle()
                 }
             } header: {
                 // Over the sheet, the navigation bar has the title.
