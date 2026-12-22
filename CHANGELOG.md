@@ -21,3 +21,5 @@ These model properties changed from `T!` to `T?`. They are `nil` when the server
 ### OBAKit source-breaking changes
 
 `AlarmBuilderErrors` is gone. `AlarmBuilderDelegate` now receives the error that actually stopped the alarm, such as `PushErrors.authorizationDenied` or an `APIError`.
+
+The unused `Animations` helper is gone, along with its public `AnimationHandler` and `AnimationCompletionCallback` typealiases.
