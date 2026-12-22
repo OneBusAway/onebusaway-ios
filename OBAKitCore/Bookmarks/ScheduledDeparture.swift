@@ -50,6 +50,51 @@ public struct ScheduledDeparture: Hashable, @unchecked Sendable {
     func matches(_ key: TripBookmarkKey, timetableHeadsigns: Set<String> = []) -> Bool {
         routeID == key.routeID && (tripHeadsign == key.tripHeadsign || timetableHeadsigns.contains(tripHeadsign))
     }
+
+    /// Maximum scheduled-time difference between a saved `ArrivalDeparture` and
+    /// its corresponding timetable entry in early-departure cases. Distinct loop
+    /// visits by the same trip at the same stop are further apart than this.
+    private static let sameVisitTimeTolerance: TimeInterval = 4 * 60
+
+    /// Drops only the timetable entry each saved `ArrivalDeparture` corresponds to,
+    /// rather than every entry sharing its `tripID`, so a later loop-route visit
+    /// on the same trip stays in the timetable.
+    public static func excludingSavedVisits(
+        matching arrivals: [ArrivalDeparture],
+        from scheduledDepartures: [ScheduledDeparture]
+    ) -> [ScheduledDeparture] {
+        guard !arrivals.isEmpty, !scheduledDepartures.isEmpty else {
+            return scheduledDepartures
+        }
+
+        var candidateIndicesByTrip = [TripIdentifier: [Int]]()
+        for (index, departure) in scheduledDepartures.enumerated() {
+            candidateIndicesByTrip[departure.tripID, default: []].append(index)
+        }
+
+        var excludedIndices = Set<Int>()
+        for arrival in arrivals {
+            guard let candidates = candidateIndicesByTrip[arrival.tripID] else { continue }
+            let visitDate = arrival.departureEnabled || !arrival.arrivalEnabled
+                ? arrival.scheduledDeparture
+                : arrival.scheduledArrival
+
+            let bestIndex = candidates
+                .filter { !excludedIndices.contains($0) }
+                .min { lhs, rhs in
+                    abs(scheduledDepartures[lhs].date.timeIntervalSince(visitDate))
+                        < abs(scheduledDepartures[rhs].date.timeIntervalSince(visitDate))
+                }
+
+            if let bestIndex, abs(scheduledDepartures[bestIndex].date.timeIntervalSince(visitDate)) <= sameVisitTimeTolerance {
+                excludedIndices.insert(bestIndex)
+            }
+        }
+
+        return scheduledDepartures.enumerated().compactMap { index, departure in
+            excludedIndices.contains(index) ? nil : departure
+        }
+    }
 }
 
 extension ScheduleForStop {

@@ -1042,4 +1042,108 @@ final class SavedArrivalsTests: OBATestCase {
         let sortedTripIDs = schedule.scheduledDepartures.map(\.tripID)
         #expect(sortedTripIDs == ["trip_A_100", "trip_B_200", "trip_A_300"])
     }
+
+    // MARK: - Loop-Route Multi-Visit Timetables
+
+    @Test @MainActor
+    func `Offline, caching an earlier loop visit keeps a later visit of the same trip in the timetable`() async throws {
+        var root = try #require(try JSONSerialization.jsonObject(with: Fixtures.loadData(file: "arrivals_and_departures_for_stop_hart_6497.json")) as? [String: Any])
+        var data = try #require(root["data"] as? [String: Any])
+        var entry = try #require(data["entry"] as? [String: Any])
+        let rawArrivals = try #require(entry["arrivalsAndDepartures"] as? [[String: Any]])
+
+        let hartTripID = "Hillsborough Area Regional Transit_99905"
+        let hartRouteID = "Hillsborough Area Regional Transit_18"
+        let hartHeadsign = "South to UATC/Downtown/MTC"
+        let hartStopID = "Hillsborough Area Regional Transit_6497"
+
+        let visit11Raw = try #require(rawArrivals.first {
+            ($0["tripId"] as? String) == hartTripID && ($0["stopSequence"] as? Int) == 11
+        })
+        let visit12Raw = try #require(rawArrivals.first {
+            ($0["tripId"] as? String) == hartTripID && ($0["stopSequence"] as? Int) == 12
+        })
+        let visit11OrigMs = try #require((visit11Raw["scheduledDepartureTime"] as? NSNumber)?.int64Value)
+        let visit12OrigMs = try #require((visit12Raw["scheduledDepartureTime"] as? NSNumber)?.int64Value)
+        let gapMinutes = Double(visit12OrigMs - visit11OrigMs) / 60_000.0
+        #expect(gapMinutes == 10.0)
+
+        // Shift both visits together so visit 11 has expired (-1 min) and visit 12 is upcoming (+9 min).
+        let nowMS = Date().timeIntervalSince1970 * 1000
+        let visit11OffsetMinutes = -1.0
+        let visit12OffsetMinutes = visit11OffsetMinutes + gapMinutes
+
+        var shiftedVisit11 = visit11Raw
+        let visit11ShiftedMs = Int64(nowMS + visit11OffsetMinutes * 60_000)
+        for key in ["predictedArrivalTime", "predictedDepartureTime", "scheduledArrivalTime", "scheduledDepartureTime"] {
+            shiftedVisit11[key] = visit11ShiftedMs
+        }
+        entry["arrivalsAndDepartures"] = [shiftedVisit11]
+        data["entry"] = entry
+        root["currentTime"] = Int64(nowMS)
+        root["data"] = data
+        let liveBodyExpiredVisit11 = try JSONSerialization.data(withJSONObject: root)
+
+        let schedule = try scheduleBody(
+            routeID: hartRouteID,
+            headsign: hartHeadsign,
+            departingInMinutes: [visit11OffsetMinutes, visit12OffsetMinutes],
+            tripIDs: [hartTripID, hartTripID]
+        )
+
+        store.save(liveBodyExpiredVisit11, stopID: hartStopID, regionID: pugetSoundRegionIdentifier)
+        store.save(schedule, kind: .schedule, stopID: hartStopID, regionID: pugetSoundRegionIdentifier)
+
+        let dataLoader = MockDataLoader(testName: name)
+        mockArrivalsError(dataLoader, URLError(.notConnectedToInternet))
+        let service = buildRESTService(dataLoader: dataLoader)
+
+        var delivered: Result<[ArrivalDeparture], Error>?
+        for await (_, result) in BookmarkArrivalsLoader(savedArrivals: store).arrivals(for: [BookmarkArrivalsRequest(stopID: hartStopID)], using: service) {
+            delivered = result
+        }
+        guard case .failure(let error) = delivered, let fallback = error as? SavedArrivalsFallback else {
+            Issue.record("Expected SavedArrivalsFallback, got \(String(describing: delivered))")
+            return
+        }
+
+        #expect(fallback.arrivals.isEmpty)
+        let loopTimetable = fallback.scheduledDepartures.filter { $0.tripID == hartTripID }
+        #expect(loopTimetable.count == 1)
+        let keptVisit12 = try #require(loopTimetable.first)
+        #expect(keptVisit12.minutes >= 7 && keptVisit12.minutes <= 9)
+
+        // When both loop visits are still upcoming and only visit 11 is cached as live,
+        // `BookmarkRowViewModel` must suppress only visit 11 and keep visit 12 in `scheduledDepartures`.
+        let upcomingOffset11 = 1.0
+        let upcomingOffset12 = upcomingOffset11 + gapMinutes
+        var upcomingVisit11Raw = visit11Raw
+        let upcoming11Ms = Int64(nowMS + upcomingOffset11 * 60_000)
+        for key in ["predictedArrivalTime", "predictedDepartureTime", "scheduledArrivalTime", "scheduledDepartureTime"] {
+            upcomingVisit11Raw[key] = upcoming11Ms
+        }
+        entry["arrivalsAndDepartures"] = [upcomingVisit11Raw]
+        data["entry"] = entry
+        root["data"] = data
+        let upcomingLiveData = try JSONSerialization.data(withJSONObject: root)
+        let decodedUpcoming11 = try #require(try service.decodeKeptBody(StopArrivals.self, from: upcomingLiveData).entry.arrivalsAndDepartures.first)
+
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let bookmark = Bookmark(name: "Loop Stop", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: decodedUpcoming11, stop: stop)
+        let upcomingSchedule = [
+            ScheduledDeparture(tripID: hartTripID, routeID: hartRouteID, tripHeadsign: hartHeadsign, route: nil, date: Date(timeIntervalSince1970: Double(upcoming11Ms) / 1000.0)),
+            ScheduledDeparture(tripID: hartTripID, routeID: hartRouteID, tripHeadsign: hartHeadsign, route: nil, date: Date(timeIntervalSince1970: (nowMS + upcomingOffset12 * 60_000) / 1000.0))
+        ]
+
+        let row = BookmarkRowViewModel(
+            bookmark: bookmark,
+            arrivalDepartures: [decodedUpcoming11],
+            highlightedTripIDs: [],
+            savedArrivalsDate: Date(),
+            scheduledDepartures: upcomingSchedule
+        )
+
+        #expect(row.scheduledDepartures.count == 1)
+        #expect(abs(row.scheduledDepartures[0].date.timeIntervalSince(upcomingSchedule[1].date)) < 1)
+    }
 }

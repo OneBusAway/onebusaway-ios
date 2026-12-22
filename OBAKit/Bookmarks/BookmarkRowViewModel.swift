@@ -168,8 +168,10 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
         self.hasLoadedArrivalData = bookmark.isTripBookmark && hasLoadedArrivalData
         self.savedArrivalsDate = bookmark.isTripBookmark ? savedArrivalsDate : nil
         if bookmark.isTripBookmark, savedArrivalsDate != nil {
-            let savedTripIDs = Set(self.arrivalDepartures.map(\.tripID))
-            self.scheduledDepartures = scheduledDepartures.filter { !savedTripIDs.contains($0.tripID) }
+            self.scheduledDepartures = ScheduledDeparture.excludingSavedVisits(
+                matching: self.arrivalDepartures,
+                from: scheduledDepartures
+            )
         } else {
             self.scheduledDepartures = []
         }

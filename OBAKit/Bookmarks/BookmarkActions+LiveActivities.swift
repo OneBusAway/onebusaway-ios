@@ -8,6 +8,7 @@
 //
 
 import ActivityKit
+import Foundation
 import OBAKitCore
 
 extension BookmarkActions {
@@ -74,9 +75,20 @@ extension BookmarkActions {
                 let activityID = activity.id
                 let coalescer = application.liveActivityUpdateCoalescer
                 Task {
+                    let now = Date()
+                    let decision = await coalescer.evaluateAndScheduleAutoEnd(
+                        activityID: activityID,
+                        contentState: contentState,
+                        lastUpdateAt: nil,
+                        now: now
+                    )
+                    if case .completed = decision {
+                        return
+                    }
                     await coalescer.schedule(
                         activityID: activityID,
-                        state: contentState
+                        state: contentState,
+                        now: now
                     )
                 }
             } else if !application.liveActivityTracker.isTracking(activityID: activity.id) {
