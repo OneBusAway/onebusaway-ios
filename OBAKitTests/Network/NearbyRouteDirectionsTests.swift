@@ -255,6 +255,48 @@ final class NearbyRouteDirectionsTests: OBATestCase {
         #expect(directions.map(\.headsign) == Array(repeating: "10", count: directions.count))
     }
 
+    @Test func `Equal headsign counts break ties in favor of the soonest departure regardless of input order`() async throws {
+        let stop = try #require(try stopsByDistance().first)
+        let baseMs: Int64 = 1_700_000_000_000
+
+        func makeArrivals(_ specs: [(headsign: String, offsetMinutes: Int64)], reverseInput: Bool) async throws -> [ArrivalDeparture] {
+            let ordered = reverseInput ? Array(specs.reversed()) : specs
+            return try await arrivals(fixture: galerFixture) { json in
+                try Self.editTrips(&json) { trip in
+                    trip["directionId"] = "0"
+                    trip["tripHeadsign"] = ""
+                }
+                var data = try #require(json["data"] as? [String: Any])
+                var entry = try #require(data["entry"] as? [String: Any])
+                let templateDict = try #require((entry["arrivalsAndDepartures"] as? [[String: Any]])?.first)
+                entry["arrivalsAndDepartures"] = ordered.enumerated().map { idx, spec in
+                    var dict = templateDict
+                    dict["stopSequence"] = idx + 1
+                    dict["tripHeadsign"] = spec.headsign
+                    let ts = baseMs + spec.offsetMinutes * 60_000
+                    for key in ["predictedArrivalTime", "predictedDepartureTime", "scheduledArrivalTime", "scheduledDepartureTime"] {
+                        dict[key] = ts
+                    }
+                    return dict
+                }
+                data["entry"] = entry
+                json["data"] = data
+            }
+        }
+
+        // 1 occurrence each: Downtown (earlier) vs Harbor (later), in forward and reversed input order.
+        let singleForward = try await makeArrivals([("Downtown", 0), ("Harbor", 10)], reverseInput: false)
+        let singleReversed = try await makeArrivals([("Downtown", 0), ("Harbor", 10)], reverseInput: true)
+        #expect(NearbyRouteDirections.group(stops: [stop], arrivalsByStop: [stop.id: singleForward], origin: origin).first?.headsign == "Downtown")
+        #expect(NearbyRouteDirections.group(stops: [stop], arrivalsByStop: [stop.id: singleReversed], origin: origin).first?.headsign == "Downtown")
+
+        // 2 occurrences each: Downtown (0m, 20m) vs Harbor (10m, 30m), in forward and reversed input order.
+        let pairForward = try await makeArrivals([("Downtown", 0), ("Harbor", 10), ("Downtown", 20), ("Harbor", 30)], reverseInput: false)
+        let pairReversed = try await makeArrivals([("Downtown", 0), ("Harbor", 10), ("Downtown", 20), ("Harbor", 30)], reverseInput: true)
+        #expect(NearbyRouteDirections.group(stops: [stop], arrivalsByStop: [stop.id: pairForward], origin: origin).first?.headsign == "Downtown")
+        #expect(NearbyRouteDirections.group(stops: [stop], arrivalsByStop: [stop.id: pairReversed], origin: origin).first?.headsign == "Downtown")
+    }
+
     // MARK: - Loader
 
     @Test func `Loader with empty stops returns empty directions without making network requests`() async throws {
