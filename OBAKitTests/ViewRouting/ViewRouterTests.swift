@@ -159,6 +159,8 @@ final class ViewRouterTests: OBATestCase {
         #expect(list.rows[20].stopID == "1_25900")
         #expect(list.rows.firstIndex { $0.isBoardingStop } == 5)
 
+        // The map focus follows the load on a later turn.
+        await poll(until: { host.tripPage.mapFocus.content?.stops.count == list.rows.count })
         let mapStops = try #require(host.tripPage.mapFocus.content?.stops)
         #expect(mapStops.firstIndex { $0.isUserStop } == 20)
         #expect(mapStops.firstIndex { $0.isBoardingStop } == 5)

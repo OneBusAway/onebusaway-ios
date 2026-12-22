@@ -85,6 +85,12 @@ final class SearchResultsControllerTests: OBATestCase {
         return false
     }
 
+    /// The controller hears about a fetched vehicle on a later main-actor turn, so
+    /// a check that the list stayed open waits for that turn first.
+    private func settle() async {
+        await Task.yield()
+    }
+
     private func place(named name: String) -> MKMapItem {
         let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.6097, longitude: -122.3422)))
         item.name = name
@@ -146,6 +152,7 @@ final class SearchResultsControllerTests: OBATestCase {
         let row = try #require(rows(controller).first)
         row.action?()
         await controller.activeVehicleTask?.value
+        await settle()
 
         let failedRow = try #require(rows(controller).first)
         #expect(failedRow.subtitle?.contains("No transit data service") == true)
@@ -153,6 +160,25 @@ final class SearchResultsControllerTests: OBATestCase {
         #expect(errorRow(controller) == nil)
         #expect(delegate.dismissed.isEmpty)
         #expect(application.mapRegionManager.searchResponse == nil)
+    }
+
+    /// The controller watches its view model from a task, which has to stop when
+    /// the controller goes away instead of keeping the view model alive.
+    @Test func `Closing the list for good stops watching for a fetched vehicle`() async throws {
+        let application = try applicationWithoutAPIService()
+        weak var weakController: SearchResultsController?
+        var observation: Task<Void, Never>?
+
+        try autoreleasepool {
+            let controller = controller(results: [try vehicle(id: "1_4351")], application: application, delegate: nil)
+            observation = try #require(controller.vehicleResponseObservation)
+            weakController = controller
+        }
+        // SwiftUI can hold the hosted list until the run loop turns.
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(weakController == nil)
+        #expect(observation?.isCancelled == true)
     }
 
     // MARK: - Taps
@@ -255,6 +281,7 @@ final class SearchResultsControllerTests: OBATestCase {
         // First tap fails: the controller remains open with the retry on that row.
         try #require(rows(controller).first).action?()
         await controller.activeVehicleTask?.value
+        await settle()
 
         #expect(requestCount.withLock { $0 } == 1)
         #expect(delegate.dismissed.isEmpty)

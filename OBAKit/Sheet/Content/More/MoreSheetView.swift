@@ -31,9 +31,8 @@ struct MoreSafariLink: Identifiable {
 
 /// Native SwiftUI destination for `AppSheetRoute.more`.
 ///
-/// Shares `MoreViewModel` with `MoreViewController` so configured links,
-/// donations eligibility, region updates, and analytics stay in sync without
-/// duplicating business logic.
+/// Shows `MoreListView`, the list `MoreViewController` hosts on the classic
+/// tab, so both layouts draw the same rows from one `MoreViewModel`.
 struct MoreSheetView: View {
     let application: Application
     var presentingController: (() -> UIViewController?)?
@@ -75,46 +74,10 @@ struct MoreSheetView: View {
 
     var body: some View {
         NavigationStack(path: $navigationPath) {
-            List {
-                headerSection
-                if viewModel.donationsEnabled {
-                    donateSection
-                }
-                updatesAndAlertsSection
-                myLocationSection
-                if !viewModel.agencyContactItems.isEmpty {
-                    linksSection(
-                        title: OBALoc(
-                            "more_controller.agency_contact.header",
-                            value: "Contact & Help",
-                            comment: "Header for More-tab rows that open tutorial, phone, or text links configured by the agency."
-                        ),
-                        items: viewModel.agencyContactItems
-                    )
-                }
-                if !viewModel.helpOutItems.isEmpty {
-                    linksSection(
-                        title: OBALoc(
-                            "more_controller.help_out",
-                            value: "Help make the app better",
-                            comment: "Header for the volunteer section."
-                        ),
-                        items: viewModel.helpOutItems
-                    )
-                }
-                if !viewModel.customLinkItems.isEmpty {
-                    linksSection(
-                        title: OBALoc(
-                            "more_controller.custom_links.header",
-                            value: "Resources",
-                            comment: "Header for the custom links section configured by the transit agency."
-                        ),
-                        items: viewModel.customLinkItems
-                    )
-                }
-                aboutSection
-            }
-            .searchListChrome()
+            MoreListView(
+                viewModel: viewModel,
+                onPresent: present
+            )
             .navigationTitle(Text(Strings.moreTabTitle))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -213,172 +176,6 @@ struct MoreSheetView: View {
         .errorAlert(error: $uiKitPresenter.presentedError)
     }
 
-    // MARK: - Sections
-
-    private var headerSection: some View {
-        Section {
-            VStack(spacing: 4) {
-                Image("header", bundle: .obaKit)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(height: 60)
-                    .padding(.bottom, ThemeMetrics.controllerMargin / 2)
-                    .accessibilityHidden(true)
-
-                Text(Bundle.main.appName)
-                    .font(.body.bold())
-                Text(Bundle.main.appVersion)
-                    .font(.footnote)
-                Text(Bundle.main.copyright)
-                    .font(.footnote)
-                Text(viewModel.headerSupportText)
-                    .font(.footnote)
-            }
-            .multilineTextAlignment(.center)
-            .foregroundStyle(Color(uiColor: ThemeColors.shared.lightText))
-            .frame(maxWidth: .infinity)
-            .padding(ThemeMetrics.controllerMargin)
-            .listRowBackground(Color(uiColor: ThemeColors.shared.brandAccent))
-            .listRowInsets(EdgeInsets())
-        }
-    }
-
-    private var donateSection: some View {
-        Section(OBALoc(
-            "more_controller.donate",
-            value: "Be a Supporter",
-            comment: "Header for the donate section."
-        )) {
-            Button(viewModel.donateTitle) {
-                isShowingDonations = true
-            }
-            .foregroundStyle(.primary)
-
-            Button(OBALoc(
-                "more_controller.manage_donations",
-                value: "Manage Donations",
-                comment: "A button that will open a web based donation portal."
-            )) {
-                viewModel.openManageDonations()
-            }
-            .foregroundStyle(.primary)
-        }
-    }
-
-    private var updatesAndAlertsSection: some View {
-        Section(OBALoc(
-            "more_controller.updates_and_alerts.header",
-            value: "Updates and Alerts",
-            comment: "Updates and Alerts header text"
-        )) {
-            NavigationLink(value: MoreDestination.alerts) {
-                Text(OBALoc(
-                    "more_controller.alerts_for_region",
-                    value: "Alerts",
-                    comment: "Alerts for region row in the More controller"
-                ))
-            }
-        }
-    }
-
-    private var myLocationSection: some View {
-        Section(OBALoc(
-            "more_controller.my_location.header",
-            value: "My Location",
-            comment: "'My Location' section header on the 'More' controller."
-        )) {
-            Button {
-                isShowingRegionPicker = true
-            } label: {
-                LabeledContent(
-                    OBALoc(
-                        "more_controller.my_location.region_row_title",
-                        value: "Region",
-                        comment: "Title of the row that lets the user choose their current region."
-                    ),
-                    value: viewModel.currentRegionName ?? ""
-                )
-            }
-            .foregroundStyle(.primary)
-
-            if viewModel.supportsMobileFarePayment {
-                Button(OBALoc(
-                    "more_controller.my_location.pay_fare",
-                    value: "Pay My Fare",
-                    comment: "Title of the mobile fare payment row"
-                )) {
-                    uiKitPresenter.beginFarePaymentsWorkflow()
-                }
-                .foregroundStyle(.primary)
-            }
-
-            NavigationLink(value: MoreDestination.agencies) {
-                Text(OBALoc(
-                    "more_controller.my_location.agencies",
-                    value: "Agencies",
-                    comment: "Title of the Agencies row in the My Location section"
-                ))
-            }
-        }
-    }
-
-    private func linksSection(title: String, items: [MoreViewModel.LinkItem]) -> some View {
-        Section(title) {
-            ForEach(items) { item in
-                Button(item.title) {
-                    viewModel.openExternalURL(item.url)
-                }
-                .foregroundStyle(.primary)
-            }
-        }
-    }
-
-    private var aboutSection: some View {
-        Section(OBALoc(
-            "more_controller.about_app",
-            value: "About this App",
-            comment: "Header for a section that shows the user information about this app."
-        )) {
-            if let rateTitle = viewModel.rateAppTitle {
-                Button(rateTitle) {
-                    viewModel.openRateApp()
-                }
-                .foregroundStyle(.primary)
-            }
-
-            NavigationLink(value: MoreDestination.credits) {
-                Text(OBALoc(
-                    "more_controller.credits_row_title",
-                    value: "Credits",
-                    comment: "Credits - like who should get credit for creating this."
-                ))
-            }
-
-            if let privacyURL = viewModel.privacyPolicyURL {
-                Button(OBALoc(
-                    "more_controller.privacy_row_title",
-                    value: "Privacy Policy",
-                    comment: "A link to the app's Privacy Policy"
-                )) {
-                    if privacyURL.isHTTPOrHTTPS {
-                        safariLink = MoreSafariLink(url: privacyURL)
-                    } else {
-                        viewModel.openExternalURL(privacyURL)
-                    }
-                }
-                .foregroundStyle(.primary)
-            }
-
-            NavigationLink(value: MoreDestination.logs) {
-                Text(OBALoc(
-                    "more_controller.view_logs_row_title",
-                    value: "View Logs",
-                    comment: "A link to view application logs"
-                ))
-            }
-        }
-    }
-
     // MARK: - Navigation Destinations
 
     @ViewBuilder
@@ -422,6 +219,23 @@ struct MoreSheetView: View {
     }
 
     // MARK: - Actions
+
+    private func present(_ presentation: MoreViewModel.Presentation) {
+        switch presentation {
+        case .donations:
+            isShowingDonations = true
+        case .regionPicker:
+            isShowingRegionPicker = true
+        case .farePayments:
+            uiKitPresenter.beginFarePaymentsWorkflow()
+        case .privacyPolicy(let url):
+            if url.isHTTPOrHTTPS {
+                safariLink = MoreSafariLink(url: url)
+            } else {
+                viewModel.openExternalURL(url)
+            }
+        }
+    }
 
     private func contact(target: EmailTarget) {
         viewModel.reportContactAnalytics(target: target)

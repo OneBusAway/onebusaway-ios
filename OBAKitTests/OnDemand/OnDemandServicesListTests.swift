@@ -185,28 +185,25 @@ final class OnDemandServicesListTests: OBATestCase {
 
     // MARK: - Agencies screen
 
-    private func buildAgenciesController(onDemandSupport: OnDemandSupport) -> (AgenciesViewController, Application) {
+    /// The Agencies screen's model, which decides the options an agency offers.
+    private func buildAgenciesModel(onDemandSupport: OnDemandSupport) -> (AgenciesViewModel, Application) {
         let loader = MockDataLoader(testName: name)
         Fixtures.stubAllAgencyAlerts(dataLoader: loader)
         let application = buildApplication(queue: OperationQueue(), dataLoader: loader, onDemandSupport: onDemandSupport)
-        return (AgenciesViewController(application: application), application)
-    }
-
-    private func actionTitles(_ alert: UIAlertController) -> [String?] {
-        alert.actions.map(\.title)
+        return (AgenciesViewModel(application: application), application)
     }
 
     @Test func `Agency options offer on-demand services unless the server is known-unsupported`() throws {
         let support = OnDemandSupport()
-        let (controller, application) = buildAgenciesController(onDemandSupport: support)
+        let (viewModel, application) = buildAgenciesModel(onDemandSupport: support)
         let agency = try #require(try Fixtures.loadRESTAPIPayload(type: [AgencyWithCoverage].self, fileName: "agencies_with_coverage.json").first)
 
-        #expect(controller.showsOnDemandAction)
-        #expect(actionTitles(controller.agencyOptionsAlert(agency)).contains(Strings.agenciesOnDemandServices))
+        #expect(viewModel.showsOnDemandAction)
+        #expect(viewModel.options(for: agency).map(\.title).contains(Strings.agenciesOnDemandServices))
 
         support.recordAbsent(baseURL: try #require(application.apiService).baseURL)
-        #expect(!controller.showsOnDemandAction)
-        #expect(!actionTitles(controller.agencyOptionsAlert(agency)).contains(Strings.agenciesOnDemandServices))
+        #expect(!viewModel.showsOnDemandAction)
+        #expect(!viewModel.options(for: agency).map(\.title).contains(Strings.agenciesOnDemandServices))
     }
 
     @Test func `Agencies screen without an API service offers no on-demand action`() {
@@ -220,12 +217,12 @@ final class OnDemandServicesListTests: OBATestCase {
         let application = Application(config: config)
         #expect(application.apiService == nil)
 
-        let controller = AgenciesViewController(application: application)
-        #expect(!controller.showsOnDemandAction)
+        let viewModel = AgenciesViewModel(application: application)
+        #expect(!viewModel.showsOnDemandAction)
     }
 
     @Test func `On-demand list host is titled for the list and pushes the service page`() throws {
-        let (_, application) = buildAgenciesController(onDemandSupport: OnDemandSupport())
+        let (_, application) = buildAgenciesModel(onDemandSupport: OnDemandSupport())
         let agency = try #require(try Fixtures.loadRESTAPIPayload(type: [AgencyWithCoverage].self, fileName: "agencies_with_coverage.json").first)
         let host = OnDemandServicesListViewController(application: application, agency: agency.agency)
         #expect(host.title == Strings.onDemandListTitle)

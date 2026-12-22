@@ -18,9 +18,9 @@ import OTPKit
 ///
 /// The `view(for:)` dispatcher provides compiler-enforced exhaustiveness for routing call sites.
 ///
-/// Sheet views own their VM via `@StateObject` + `@autoclosure`, so
-/// per-route view builders look eager but are evaluated lazily — SwiftUI
-/// invokes the underlying VM builder exactly once per view identity.
+/// Sheet views own their VM via `@StateObject` + `@autoclosure`, or an
+/// optional `@State` filled on first appear, so per-route view builders look
+/// eager but are evaluated lazily: the VM builder runs once per view identity.
 @MainActor
 final class AppSheetViewFactory {
 

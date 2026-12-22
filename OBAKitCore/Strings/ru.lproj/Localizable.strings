@@ -403,6 +403,54 @@
 /* Title for the tip pointing at the map toolbar's basemap button when a region gains bike and scooter rental map layers */
 "map_layers_tip.title" = "Новое: велосипеды и самокаты";
 
+/* Vehicle occupancy is very high */
+"occupancy_status.crushed_standing_room_only" = "Переполнен, только стоячие места";
+
+/* Vehicle occupancy is zero */
+"occupancy_status.empty" = "Пусто";
+
+/* Vehicle occupancy is medium */
+"occupancy_status.few_seats_available" = "Мало свободных мест";
+
+/* Vehicle occupancy is full */
+"occupancy_status.full" = "Заполнен";
+
+/* Vehicle occupancy is low */
+"occupancy_status.many_seats_available" = "Много свободных мест";
+
+/* Vehicle is not accepting any passengers */
+"occupancy_status.not_accepting_passengers" = "Не принимает пассажиров";
+
+/* Short occupancy label: crushed standing room only */
+"occupancy_status.short.crowded" = "Переполнен";
+
+/* Short occupancy label: vehicle is empty */
+"occupancy_status.short.empty" = "Пусто";
+
+/* Short occupancy label: vehicle is full */
+"occupancy_status.short.full" = "Заполнен";
+
+/* Short occupancy label: many seats available */
+"occupancy_status.short.many_seats" = "Много мест";
+
+/* Short occupancy label: vehicle is not accepting passengers */
+"occupancy_status.short.not_boarding" = "Без посадки";
+
+/* Short occupancy label: few seats available */
+"occupancy_status.short.some_seats" = "Мало мест";
+
+/* Short occupancy label: standing room only */
+"occupancy_status.short.standing_room" = "Стоячие места";
+
+/* Short occupancy label: occupancy is unknown */
+"occupancy_status.short.unknown" = "Неизвестно";
+
+/* Vehicle occupancy is high */
+"occupancy_status.standing_room_only" = "Только стоячие места";
+
+/* Vehicle occupancy status is unknown. */
+"occupancy_status.unknown" = "Неизвестно";
+
 /* Bus. Used for short- and long-distance bus routes. */
 "route_type.bus" = "Автобус";
 
@@ -540,6 +588,27 @@
 
 /* When a service alert that applies now stops applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
 "transit_alert.timeframe.until_fmt" = "Действует до %@";
+
+/* Trip card line shown in place of the vehicle's distance once its next stop is the rider's stop. */
+"trip_page.card.arriving_at_stop" = "Подъезжает к вашей остановке";
+
+/* VoiceOver version of the trip card's distance line. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"trip_page.card.distance_stops_a11y_fmt" = "ещё %1$@, остановок: %2$d";
+
+/* Trip card line: how far the vehicle is from the rider's stop. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"trip_page.card.distance_stops_fmt" = "ещё %1$@ · остановок: %2$d";
+
+/* How stale the vehicle's last reported position is, when the map shows where the vehicle is estimated to be now rather than where it last reported. %@ is a relative time like '12s ago'. */
+"trip_page.position_estimated_fmt" = "примерное местоположение, обновлено %@";
+
+/* How stale the vehicle's reported position is. %@ is a relative time like '12s ago'. */
+"trip_page.position_updated_fmt" = "местоположение обновлено %@";
+
+/* Identifies a trip by its public short name on the trip page, such as a commuter rail train number, e.g. 'Trip 1519'. */
+"trip_page.trip_short_name_fmt" = "Рейс %@";
+
+/* Identifies a vehicle by its ID on the trip page, e.g. 'Vehicle 6821'. */
+"trip_page.vehicle_label_fmt" = "Транспорт %@";
 
 /* Message for the trip planner tip */
 "trip_planner_tip.message" = "Нажмите здесь, чтобы искать места и планировать поездку на общественном транспорте.";

@@ -72,7 +72,13 @@ enum HomeNearbyDepartures {
     /// push every other stop out of the section.
     static let perStopLimit = 2
 
-    /// The section's rows for `stops`, nearest first.
+    /// The section's rows for `stops`: departures soonest first, then the stops
+    /// that haven't loaded.
+    ///
+    /// The nearest stops pick which departures are listed, up to `perStopLimit`
+    /// each, but not their order: sorted by stop, the rows would reshuffle
+    /// whenever the map's center moved, as raising or lowering the sheet moves
+    /// it, and a later bus could be listed above a sooner one.
     ///
     /// - Parameters:
     ///   - arrivals: Arrivals by stop, for the stops whose fetch has finished.
@@ -85,23 +91,35 @@ enum HomeNearbyDepartures {
         limit: Int = HomeSheetSection.itemLimit,
         perStopLimit: Int = HomeNearbyDepartures.perStopLimit
     ) -> [HomeNearbyRow] {
-        var rows: [HomeNearbyRow] = []
+        var picked: [HomeNearbyRow] = []
 
         for stop in stops {
             guard let loaded = arrivals[stop.id] else {
-                rows.append(.stop(stop))
+                picked.append(.stop(stop))
                 continue
             }
             let departures = nextDepartures(from: loaded, excluding: excluding).prefix(perStopLimit)
-            rows += departures.map { .departure(HomeNearbyDeparture(stop: stop, arrivalDeparture: $0)) }
+            picked += departures.map { .departure(HomeNearbyDeparture(stop: stop, arrivalDeparture: $0)) }
         }
 
         // Nothing leaving anywhere nearby, or all of it bookmarked: the stops
         // themselves, so the section still leads somewhere.
-        guard !rows.isEmpty else {
+        guard !picked.isEmpty else {
             return stops.prefix(limit).map { .stop($0) }
         }
-        return Array(rows.prefix(limit))
+        let rows = picked.prefix(limit)
+        let departures = rows.compactMap(\.departure).sorted(by: isSooner)
+        let unloaded = rows.filter { $0.departure == nil }
+        return departures.map { .departure($0) } + unloaded
+    }
+
+    /// Soonest first; at the same time, by stop and then trip, so the order
+    /// doesn't flip between rebuilds.
+    private static func isSooner(_ lhs: HomeNearbyDeparture, _ rhs: HomeNearbyDeparture) -> Bool {
+        let (lhsDate, rhsDate) = (lhs.arrivalDeparture.arrivalDepartureDate, rhs.arrivalDeparture.arrivalDepartureDate)
+        if lhsDate != rhsDate { return lhsDate < rhsDate }
+        if lhs.stop.id != rhs.stop.id { return lhs.stop.id < rhs.stop.id }
+        return lhs.arrivalDeparture.tripID < rhs.arrivalDeparture.tripID
     }
 
     /// The soonest upcoming departure of each route and headsign, soonest first.
@@ -144,7 +162,9 @@ final class HomeNearbyDeparturesSectionModel: ObservableObject {
     var stops: [Stop] = [] {
         didSet {
             let nearest = Array(stops.prefix(HomeNearbyDepartures.stopLimit))
-            guard nearest.map(\.id) != self.nearest.map(\.id) else { return }
+            // The same stops in a new order change nothing worth redrawing: the
+            // map's center moves with the sheet, which reorders them by distance.
+            guard Set(nearest.map(\.id)) != Set(self.nearest.map(\.id)) else { return }
             self.nearest = nearest
             // Kept for a stop the map has moved off, while they're fresh: a pan
             // away and back shouldn't fetch it again. Past that they would only

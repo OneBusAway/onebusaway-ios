@@ -31,6 +31,9 @@
 /* Title of the Agencies controller */
 "agencies_controller.title" = "營運機構";
 
+/* The verb 'to open'. An item in the long-press menu of a service alert, which opens the alert. */
+"agency_alerts_controller.context_menu.open" = "開啟";
+
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "警示";
 
@@ -805,55 +808,6 @@
 
 /* Siri response when the requested stop belongs to a different region than the one the app is using. */
 "next_departures_intent.stop_unavailable" = "該站牌不在你目前的區域。";
-
-/* Vehicle occupancy is very high */
-"occupancy_status.crushed_standing_room_only" = "極為擁擠，僅剩站位";
-
-/* Vehicle occupancy is zero */
-"occupancy_status.empty" = "空車";
-
-/* Vehicle occupancy is medium */
-"occupancy_status.few_seats_available" = "剩餘少量座位";
-
-/* Vehicle occupancy is full */
-"occupancy_status.full" = "客滿";
-
-
-/* Vehicle occupancy is low */
-"occupancy_status.many_seats_available" = "座位充足";
-
-/* Vehicle is not accepting any passengers */
-"occupancy_status.not_accepting_passengers" = "目前不載客";
-
-/* Short occupancy label: crushed standing room only */
-"occupancy_status.short.crowded" = "擁擠";
-
-/* Short occupancy label: vehicle is empty */
-"occupancy_status.short.empty" = "空車";
-
-/* Short occupancy label: vehicle is full */
-"occupancy_status.short.full" = "客滿";
-
-/* Short occupancy label: many seats available */
-"occupancy_status.short.many_seats" = "座位多";
-
-/* Short occupancy label: vehicle is not accepting passengers */
-"occupancy_status.short.not_boarding" = "不載客";
-
-/* Short occupancy label: few seats available */
-"occupancy_status.short.some_seats" = "座位少";
-
-/* Short occupancy label: standing room only */
-"occupancy_status.short.standing_room" = "僅站位";
-
-/* Short occupancy label: occupancy is unknown */
-"occupancy_status.short.unknown" = "未知";
-
-/* Vehicle occupancy is high */
-"occupancy_status.standing_room_only" = "僅剩站位";
-
-/* Vehicle occupancy status is unknown. */
-"occupancy_status.unknown" = "未知";
 
 /* Recap row label for notification permission */
 "onboarding.done.alerts_row" = "提醒";
@@ -1760,9 +1714,6 @@
 /* A notice when a transit alert doesn't have body text. */
 "transit_alert.no_additional_details.body" = "沒有其他詳細資訊。";
 
-/* How stale the vehicle's last reported position is, when the map shows where the vehicle is estimated to be now rather than where it last reported. %@ is a relative time like '12s ago'. */
-"trip_page.position_estimated_fmt" = "估算位置，更新於 %@";
-
 /* Shown beside a Retry button when loading the trip's stop list failed. */
 "trip_page.stops_failed" = "無法載入此行程的站牌。";
 
@@ -2063,12 +2014,6 @@
 "trip_page.card.a11y_fmt" = "路線 %1$@ 往 %2$@，將於 %3$d 分鐘後到站，%4$@";
 /* VoiceOver label for the trip page's header card when the trip was reached without a stop, so there is no arrival time. */
 "trip_page.card.a11y_no_arrival_fmt" = "路線 %1$@ 往 %2$@";
-/* Trip card line shown in place of the vehicle's distance once its next stop is the rider's stop. */
-"trip_page.card.arriving_at_stop" = "即將抵達您的站牌";
-/* VoiceOver version of the trip card's distance line. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
-"trip_page.card.distance_stops_a11y_fmt" = "距離 %1$@，還有 %2$d 站";
-/* Trip card line: how far the vehicle is from the rider's stop. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
-"trip_page.card.distance_stops_fmt" = "距離 %1$@ · %2$d 站";
 /* Row on the trip page naming the trip the same vehicle runs next, which a rider who stays on board rides into. %@ is that trip's route and headsign, e.g. 'Continues as 10 - Downtown Seattle'. */
 "trip_page.continues_as_fmt" = "接續行駛 %@";
 /* Confirmation shown after a ghost bus report (a scheduled bus that never came) is submitted. */
@@ -2079,8 +2024,6 @@
 "trip_page.live_activity_start" = "在鎖定畫面上追蹤";
 /* Shown in place of the trip page's Track on Lock Screen button once a Live Activity is running for this trip. */
 "trip_page.live_activity_tracking" = "正在鎖定畫面上追蹤";
-/* How stale the vehicle's reported position is. %@ is a relative time like '12s ago'. */
-"trip_page.position_updated_fmt" = "位置更新於 %@";
 /* Trip page button cancelling this trip's arrival alarm. */
 "trip_page.remove_alarm" = "移除提醒";
 /* Trip page menu item for reporting a scheduled vehicle that never arrived. */
@@ -2115,10 +2058,6 @@
 "trip_page.stops_loading" = "正在載入此班次的站牌…";
 /* Shown when the trip's details came back with no stops in them. */
 "trip_page.stops_unavailable" = "目前無法取得此班次的站牌列表。";
-/* Identifies a trip by its public short name on the trip page, such as a commuter rail train number, e.g. 'Trip 1519'. */
-"trip_page.trip_short_name_fmt" = "車次 %@";
-/* Identifies a vehicle by its ID on the trip page, e.g. 'Vehicle 6821'. */
-"trip_page.vehicle_label_fmt" = "車輛 %@";
 /* VoiceOver label for the trip page button opening the route's schedule. */
 "trip_page.view_schedule" = "檢視時刻表";
 
