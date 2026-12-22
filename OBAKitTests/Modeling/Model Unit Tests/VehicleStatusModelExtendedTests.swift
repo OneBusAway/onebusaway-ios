@@ -135,4 +135,42 @@ final class VehicleStatusModelExtendedTests: OBATestCase {
         #expect(status.trip?.id == "1_trip_ref")
         #expect(status.trip?.headsign == "Downtown")
     }
+
+    // MARK: - Not on a Trip
+
+    /// The entry of a live Puget Sound response for a vehicle that isn't on a
+    /// trip: a blank `tripId` and no `tripStatus`.
+    private func notOnTripEntry() throws -> [String: Any] {
+        let data = Fixtures.loadData(file: "api_where_vehicle_1_7195_not_on_trip.json")
+        let envelope = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        return try #require((envelope["data"] as? [String: Any])?["entry"] as? [String: Any])
+    }
+
+    /// The key a `keyNotFound` names when `entry` is decoded, or nil if it decodes.
+    private func missingKey(decoding entry: [String: Any]) throws -> String? {
+        do {
+            _ = try JSONDecoder.RESTDecoder().decode(VehicleStatus.self, from: JSONSerialization.data(withJSONObject: entry))
+            return nil
+        } catch let DecodingError.keyNotFound(key, _) {
+            return key.stringValue
+        }
+    }
+
+    @Test func `A blank tripId with no tripStatus is reported as a missing tripId`() throws {
+        #expect(try missingKey(decoding: notOnTripEntry()) == "tripId")
+    }
+
+    @Test func `A real tripId with no tripStatus is still reported as a missing tripStatus`() throws {
+        var entry = try notOnTripEntry()
+        entry["tripId"] = "1_40984902"
+        #expect(try missingKey(decoding: entry) == "tripStatus")
+    }
+
+    @Test func `A blank tripId with a tripStatus still decodes`() throws {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+
+        let status = try decoder.decode(VehicleStatus.self, from: makeVehicleStatusJSON(tripID: ""))
+        #expect(status.vehicleID == "1_4321")
+    }
 }

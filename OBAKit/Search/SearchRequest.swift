@@ -27,7 +27,8 @@ public enum SearchError: Error, LocalizedError, Equatable {
 
 extension DecodingError {
     /// True when a vehicle response is missing `tripId` on its own entry: the
-    /// vehicle is in the region but isn't on any trip right now.
+    /// vehicle is in the region but isn't on any trip right now. `VehicleStatus`
+    /// reports a blank `tripId` with no `tripStatus` the same way.
     ///
     /// Checks the coding path, so a `tripId` missing from some other object in
     /// the payload still surfaces as the decode failure it is.

@@ -523,6 +523,29 @@ final class SearchManagerTests: OBATestCase {
         }
     }
 
+    /// The live Puget Sound server sends a vehicle that isn't on a trip with a
+    /// blank `tripId` and no `tripStatus`, not without `tripId`.
+    @Test @MainActor
+    func `Single-match vehicle search for a vehicle the live server sends without a trip throws noTripsAvailable`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+
+        let vehicles = #"[{"id": "1", "name": "Metro Transit", "vehicle_id": "1_7195"}]"#
+        dataLoader.mock(data: Data(vehicles.utf8)) { request in
+            request.url?.path.contains("/vehicles") ?? false
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: "api_where_vehicle_1_7195_not_on_trip.json")) { request in
+            request.url?.path.contains("/api/where/vehicle/") ?? false
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let manager = SearchManager(application: application)
+
+        await #expect(throws: SearchError.noTripsAvailable) {
+            _ = try await manager.fetchResults(for: SearchRequest(query: "7195", type: .vehicleID))
+        }
+    }
+
     @Test
     func `Only a tripId missing from the vehicle entry counts as a vehicle with no trip`() throws {
         func decodingError(_ json: String) -> DecodingError? {
