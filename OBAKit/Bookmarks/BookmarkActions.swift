@@ -204,11 +204,15 @@ final class BookmarkActions {
         if let existing = Activity<TripAttributes>.running(matching: staticData) {
             Logger.info("Live Activity already running for stop \(staticData.stopID) route \(staticData.routeShortName); promoting instead of duplicating.")
             let existingID = existing.id
+            let coalescer = application.liveActivityUpdateCoalescer
             Task {
                 await Activity<TripAttributes>.promoteToDynamicIsland(
                     activityID: existingID,
                     state: freshContentState
                 )
+                if let freshContentState {
+                    await coalescer.recordContentWrite(activityID: existingID, state: freshContentState)
+                }
             }
             showLiveActivityStartedToast()
             return .promotedExisting

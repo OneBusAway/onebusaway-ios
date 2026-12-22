@@ -101,13 +101,19 @@ public actor LiveActivityUpdateCoalescer {
     /// Enqueue a content refresh. Only the latest state per `activityID` is kept.
     /// Any pending auto-end timer for `activityID` is cancelled when active arrivals arrive.
     public func schedule(activityID: String, state: TripAttributes.ContentState, now: Date = Date()) {
+        recordContentWrite(activityID: activityID, state: state, now: now)
+        enqueue(activityID: activityID, state: state)
+    }
+
+    /// Updates auto-end tracking after content is written directly to ActivityKit
+    /// (bypassing `schedule`), so stale writes are replaced on the next `.completed`
+    /// evaluation without resetting an armed deadline and active writes cancel auto-end.
+    public func recordContentWrite(activityID: String, state: TripAttributes.ContentState, now: Date = Date()) {
         if !state.upcomingArrivals(now: now).isEmpty {
             cancelAutoEnd(activityID: activityID)
-        }
-        if state != lifecyclePolicy.completionContentState() {
+        } else if state != lifecyclePolicy.completionContentState() {
             completionStateQueued.remove(activityID)
         }
-        enqueue(activityID: activityID, state: state)
     }
 
     /// Schedules automatic completion and dismissal when `lifecyclePolicy` evaluates

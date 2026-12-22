@@ -235,4 +235,41 @@ struct LiveActivityCompletionTests {
         }
         #expect(cleanedUp, "Finished auto-end task was not removed")
     }
+
+    @Test func `Direct content write clears completion marker for stale writes and cancels for active writes`() async throws {
+        let clock = TestClock()
+        let policy = LiveActivityLifecyclePolicy(completionGraceInterval: 60, dismissalDelay: 300, maxStaleDuration: 1800)
+        let completion = policy.completionContentState()
+        let appliedStates = Mutex<[TripAttributes.ContentState]>([])
+        let endedIDs = Mutex<[String]>([])
+        let coalescer = LiveActivityUpdateCoalescer(clock: clock, lifecyclePolicy: policy) { _, state in
+            appliedStates.withLock { $0.append(state) }
+        }
+        let elapsed = TripAttributes.ContentState(arrivals: [arrival(offset: -120)])
+        let stale = TripAttributes.ContentState(arrivals: [arrival(offset: -30)])
+        let active = TripAttributes.ContentState(arrivals: [arrival(offset: 600)])
+        let lastUpdate = baseTime.addingTimeInterval(-120)
+        let onEnd: LiveActivityUpdateCoalescer.EndActivity = { id in endedIDs.withLock { $0.append(id) } }
+
+        await coalescer.evaluateAndScheduleAutoEnd(activityID: "act-ext", contentState: elapsed, lastUpdateAt: lastUpdate, now: baseTime, onEnd: onEnd)
+        await poll(until: { appliedStates.withLock { $0 == [completion] } }, timeout: .seconds(5), "Initial completion state never applied")
+        await clock.waitForSleepers(count: 1)
+
+        // Direct stale write does not enqueue itself, keeps the timer armed, and forces the next .completed check to re-enqueue completion.
+        clock.advance(by: .seconds(60))
+        await coalescer.recordContentWrite(activityID: "act-ext", state: stale, now: baseTime)
+        #expect(await coalescer.hasScheduledAutoEnd(activityID: "act-ext"))
+        await coalescer.evaluateAndScheduleAutoEnd(activityID: "act-ext", contentState: elapsed, lastUpdateAt: lastUpdate, now: baseTime.addingTimeInterval(60), onEnd: onEnd)
+        await poll(until: { appliedStates.withLock { $0 == [completion, completion] } }, timeout: .seconds(5), "Completion state was not re-enqueued after direct write")
+
+        // Original 300s deadline still fires.
+        clock.advance(by: .seconds(240))
+        await poll(until: { endedIDs.withLock { $0 == ["act-ext"] } }, timeout: .seconds(5), "Original auto-end deadline did not fire")
+
+        // Direct active write cancels an armed auto-end.
+        await coalescer.evaluateAndScheduleAutoEnd(activityID: "act-ext-active", contentState: elapsed, lastUpdateAt: lastUpdate, now: baseTime, onEnd: onEnd)
+        await clock.waitForSleepers(count: 1)
+        await coalescer.recordContentWrite(activityID: "act-ext-active", state: active, now: baseTime)
+        #expect(!(await coalescer.hasScheduledAutoEnd(activityID: "act-ext-active")))
+    }
 }
