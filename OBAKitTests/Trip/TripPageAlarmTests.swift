@@ -20,6 +20,12 @@ final class TripPageAlarmTests: OBATestCase {
 
     private var queue: OperationQueue!
     private var window: UIWindow?
+    /// Each test's own presenter for the alarm picker, so no card outlives it.
+    private let presenter = PromptCardPresenter()
+
+    /// How long to wait for an error alert. The page waits up to two seconds for the picker
+    /// to leave before it presents one, so a shorter wait here would race it on a slow run.
+    private static let alertTimeout: Duration = .seconds(5)
 
     override init() async throws {
         try await super.init()
@@ -28,6 +34,7 @@ final class TripPageAlarmTests: OBATestCase {
     }
 
     isolated deinit {
+        presenter.dismiss(animated: false)
         window?.rootViewController?.dismiss(animated: false)
         window?.rootViewController = nil
         window?.isHidden = true
@@ -124,12 +131,11 @@ final class TripPageAlarmTests: OBATestCase {
         )
     }
 
-    private func showBulletin(_ builder: AlarmBuilder, above page: TripPageViewController) async {
-        await withCheckedContinuation { continuation in
-            builder.bulletinManager.showBulletin(above: page, animated: false) {
-                continuation.resume()
-            }
-        }
+    private func makeBuilder(for departure: ArrivalDeparture, app: Application, page: TripPageViewController) throws -> AlarmBuilder {
+        let builder = AlarmBuilder(arrivalDeparture: departure, application: app, delegate: page, presenter: presenter)
+        builder.showPicker(in: try testWindowScene())
+        try #require(builder.isShowingPicker)
+        return builder
     }
 
     private func addAlarm(for departure: ArrivalDeparture, in app: Application) throws {
@@ -163,41 +169,37 @@ final class TripPageAlarmTests: OBATestCase {
         #expect(!page.rootView.hasAlarm)
     }
 
-    @Test func `Alarm creation error waits for bulletin dismissal before presenting error alert`() async throws {
+    @Test func `Alarm creation error waits for the picker to leave before presenting error alert`() async throws {
         let (app, page, departure) = try makePresentedPage(alarmStatusCode: 500)
-        let builder = AlarmBuilder(arrivalDeparture: departure, application: app, delegate: page)
-
-        await showBulletin(builder, above: page)
-        try #require(builder.bulletinManager.isShowingBulletin)
+        let builder = try makeBuilder(for: departure, app: app, page: page)
 
         await builder.createAlarm(minutes: 5)
 
         await poll(
-            until: { !builder.bulletinManager.isShowingBulletin && page.presentedViewController is UIAlertController },
-            "Expected alarm error alert on TripPageViewController after bulletin dismissed"
+            until: { !builder.isShowingPicker && page.presentedViewController is UIAlertController },
+            timeout: Self.alertTimeout,
+            "Expected alarm error alert on TripPageViewController after the picker left"
         )
         let alert = try #require(page.presentedViewController as? UIAlertController)
         #expect(alert.title == Strings.error)
     }
 
-    @Test func `Live Activity failure after alarm creation waits for bulletin dismissal before presenting error alert`() async throws {
+    @Test func `Live Activity failure after alarm creation waits for the picker to leave before presenting error alert`() async throws {
         struct LiveActivityFailure: Error {}
 
         let (app, page, departure) = try makePresentedPage(alarmStatusCode: 200)
         page.liveActivitiesEnabled = { true }
         page.startProminentLiveActivity = { _, _ in throw LiveActivityFailure() }
 
-        let builder = AlarmBuilder(arrivalDeparture: departure, application: app, delegate: page)
+        let builder = try makeBuilder(for: departure, app: app, page: page)
         try #require(builder.trackOnLockScreen)
-
-        await showBulletin(builder, above: page)
-        try #require(builder.bulletinManager.isShowingBulletin)
 
         await builder.createAlarm(minutes: 5)
 
         await poll(
-            until: { !builder.bulletinManager.isShowingBulletin && page.presentedViewController is UIAlertController },
-            "Expected Live Activity error alert on TripPageViewController after bulletin dismissed"
+            until: { !builder.isShowingPicker && page.presentedViewController is UIAlertController },
+            timeout: Self.alertTimeout,
+            "Expected Live Activity error alert on TripPageViewController after the picker left"
         )
         #expect(app.userDataStore.alarms.count == 1)
         let alert = try #require(page.presentedViewController as? UIAlertController)

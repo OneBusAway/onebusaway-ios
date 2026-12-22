@@ -289,7 +289,6 @@ scripts/app_store_screenshots         # App Store slides: capture, frame, captio
 ## Third-Party Dependencies
 
 **UI Libraries**: FloatingPanel
-**Vendored**: BulletinBoard 5.0.0 (`e8ba81d`) lives in `OBAKit/ThirdParty/BulletinBoard/`, compiled into OBAKit with internal access, so there is no `import BLTNBoard`. It has been modified for Swift 6 and fixes; changes are marked `OBA:` in comments. Its MIT license is in that directory and on the Credits screen (`OBAKit/Settings/OBAKit_Credits.plist`).
 **Networking**: CocoaLumberjack, SwiftProtobuf
 **Testing**: Swift Testing (first-party; Nimble was removed)
 

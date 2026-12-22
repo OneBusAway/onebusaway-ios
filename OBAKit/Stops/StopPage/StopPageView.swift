@@ -44,8 +44,8 @@ struct StopPageNavigationHandler {
     /// Starts the trip-sharing flow for a departure (row context menu):
     /// destination stop picker, then the system share sheet.
     let shareTrip: (ArrivalDeparture) -> Void
-    /// Presents the alarm lead-time picker bulletin for a departure (the trip
-    /// panel's Set-an-alarm button), using `AlarmBuilder`.
+    /// Shows the alarm lead time picker for a departure (the trip panel's
+    /// Set an alarm button), using `AlarmBuilder`.
     let showAlarmPicker: (ArrivalDeparture) -> Void
     /// Starts a Live Activity for a departure (the trip panel's Track button).
     let startLiveActivity: (ArrivalDeparture) -> Void

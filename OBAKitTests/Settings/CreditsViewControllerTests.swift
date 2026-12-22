@@ -104,13 +104,14 @@ final class CreditsViewControllerTests: OBATestCase {
     }
 
     /// A library copied into OBAKit/ThirdParty ships inside the app, so its license must be on this screen.
+    /// Nothing is vendored today, so the folder may not exist; the check is for the next library copied in.
     @Test func `Every library vendored under OBAKit/ThirdParty is credited on the screen`() throws {
         let thirdParty = Self.repoRoot.appendingPathComponent("OBAKit/ThirdParty")
+        guard FileManager.default.fileExists(atPath: thirdParty.path) else { return }
         let vendored = try FileManager.default
             .contentsOfDirectory(at: thirdParty, includingPropertiesForKeys: [.isDirectoryKey])
             .filter { try $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true }
             .map(\.lastPathComponent)
-        #expect(!vendored.isEmpty, "Found no vendored libraries at \(thirdParty.path)")
 
         let credits = try plistCredits()
         let (controller, delegate) = buildController()
@@ -178,10 +179,10 @@ final class CreditsViewControllerTests: OBATestCase {
     @Test func `Tapping a library opens its license under its name`() throws {
         let (controller, delegate) = buildController()
 
-        let viewer = try withExtendedLifetime(delegate) { try open("BulletinBoard", in: controller) }
+        let viewer = try withExtendedLifetime(delegate) { try open("GRDB", in: controller) }
 
-        #expect(viewer.title == "BulletinBoard")
-        #expect(licenseText(viewer) == (try plistCredits()["BulletinBoard"]))
+        #expect(viewer.title == "GRDB")
+        #expect(licenseText(viewer) == (try plistCredits()["GRDB"]))
     }
 
     @Test func `An app credit with the same name replaces the framework's`() throws {
