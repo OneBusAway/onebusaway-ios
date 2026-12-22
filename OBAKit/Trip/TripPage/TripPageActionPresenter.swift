@@ -457,11 +457,7 @@ final class TripPageActionPresenter: NSObject,
                 let existingID = existing.id
                 let coalescer = application.liveActivityUpdateCoalescer
                 Task {
-                    await Activity<TripAttributes>.promoteToDynamicIsland(
-                        activityID: existingID,
-                        state: contentState
-                    )
-                    await coalescer.recordContentWrite(activityID: existingID, state: contentState)
+                    await coalescer.promote(activityID: existingID, state: contentState)
                 }
             } else {
                 let activity = try Activity<TripAttributes>.requestProminent(

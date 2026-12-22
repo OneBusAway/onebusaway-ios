@@ -236,7 +236,75 @@ struct LiveActivityCompletionTests {
         #expect(cleanedUp, "Finished auto-end task was not removed")
     }
 
-    @Test func `Direct content write clears completion marker for stale writes and cancels for active writes`() async throws {
+    @Test func `Stale promote keeps armed auto-end and clears completion marker`() async throws {
+        let clock = TestClock()
+        let policy = LiveActivityLifecyclePolicy(completionGraceInterval: 60, dismissalDelay: 300, maxStaleDuration: 1800)
+        let completion = policy.completionContentState()
+        let appliedStates = Mutex<[TripAttributes.ContentState]>([])
+        let promotedStates = Mutex<[TripAttributes.ContentState]>([])
+        let endedIDs = Mutex<[String]>([])
+        let coalescer = LiveActivityUpdateCoalescer(
+            clock: clock,
+            lifecyclePolicy: policy,
+            promote: { _, state in promotedStates.withLock { $0.append(state) } },
+            apply: { _, state in appliedStates.withLock { $0.append(state) } }
+        )
+        let elapsed = TripAttributes.ContentState(arrivals: [arrival(offset: -120)])
+        let stale = TripAttributes.ContentState(arrivals: [arrival(offset: -30)])
+        let lastUpdate = baseTime.addingTimeInterval(-120)
+        let onEnd: LiveActivityUpdateCoalescer.EndActivity = { id in endedIDs.withLock { $0.append(id) } }
+
+        await coalescer.evaluateAndScheduleAutoEnd(activityID: "act-promo", contentState: elapsed, lastUpdateAt: lastUpdate, now: baseTime, onEnd: onEnd)
+        await poll(until: { appliedStates.withLock { $0 == [completion] } }, timeout: .seconds(5), "Initial completion state never applied")
+        await clock.waitForSleepers(count: 1)
+
+        clock.advance(by: .seconds(60))
+        await coalescer.promote(activityID: "act-promo", state: stale, now: baseTime)
+        await poll(until: { promotedStates.withLock { $0 == [stale] } }, timeout: .seconds(5), "Stale promote never applied")
+        #expect(await coalescer.hasScheduledAutoEnd(activityID: "act-promo"))
+
+        await coalescer.evaluateAndScheduleAutoEnd(activityID: "act-promo", contentState: elapsed, lastUpdateAt: lastUpdate, now: baseTime.addingTimeInterval(60), onEnd: onEnd)
+        await poll(until: { appliedStates.withLock { $0 == [completion, completion] } }, timeout: .seconds(5), "Completion state was not restored after stale promote")
+
+        clock.advance(by: .seconds(240))
+        await poll(until: { endedIDs.withLock { $0 == ["act-promo"] } }, timeout: .seconds(5), "Original auto-end deadline did not fire")
+    }
+
+    @Test(.timeLimit(.minutes(1))) func `Active promote cancels auto-end and supersedes queued completion in same drain`() async throws {
+        let clock = TestClock()
+        let policy = LiveActivityLifecyclePolicy(completionGraceInterval: 60, dismissalDelay: 300, maxStaleDuration: 1800)
+        let appliedStates = Mutex<[TripAttributes.ContentState]>([])
+        let promotedStates = Mutex<[TripAttributes.ContentState]>([])
+        let gate = AsyncStream<Void>.makeStream()
+        let started = AsyncStream<Void>.makeStream()
+        let coalescer = LiveActivityUpdateCoalescer(
+            clock: clock,
+            lifecyclePolicy: policy,
+            promote: { _, state in promotedStates.withLock { $0.append(state) } },
+            apply: { _, state in
+                appliedStates.withLock { $0.append(state) }
+                started.continuation.yield()
+                for await _ in gate.stream { break }
+            }
+        )
+        let stale = TripAttributes.ContentState(arrivals: [arrival(offset: -30)])
+        let elapsed = TripAttributes.ContentState(arrivals: [arrival(offset: -120)])
+        let active = TripAttributes.ContentState(arrivals: [arrival(offset: 600)])
+
+        await coalescer.schedule(activityID: "act-promo-active", state: stale, now: baseTime)
+        for await _ in started.stream { break }
+
+        await coalescer.evaluateAndScheduleAutoEnd(activityID: "act-promo-active", contentState: elapsed, lastUpdateAt: baseTime.addingTimeInterval(-120), now: baseTime) { _ in }
+        await coalescer.promote(activityID: "act-promo-active", state: active, now: baseTime)
+        gate.continuation.yield()
+        gate.continuation.finish()
+
+        await poll(until: { promotedStates.withLock { $0 == [active] } }, timeout: .seconds(5), "Active promote never applied")
+        #expect(appliedStates.withLock { $0 == [stale] })
+        #expect(!(await coalescer.hasScheduledAutoEnd(activityID: "act-promo-active")))
+    }
+
+    @Test func `Scheduled completion state while auto-end is armed prevents duplicate enqueue`() async throws {
         let clock = TestClock()
         let policy = LiveActivityLifecyclePolicy(completionGraceInterval: 60, dismissalDelay: 300, maxStaleDuration: 1800)
         let completion = policy.completionContentState()
@@ -247,29 +315,23 @@ struct LiveActivityCompletionTests {
         }
         let elapsed = TripAttributes.ContentState(arrivals: [arrival(offset: -120)])
         let stale = TripAttributes.ContentState(arrivals: [arrival(offset: -30)])
-        let active = TripAttributes.ContentState(arrivals: [arrival(offset: 600)])
         let lastUpdate = baseTime.addingTimeInterval(-120)
         let onEnd: LiveActivityUpdateCoalescer.EndActivity = { id in endedIDs.withLock { $0.append(id) } }
 
-        await coalescer.evaluateAndScheduleAutoEnd(activityID: "act-ext", contentState: elapsed, lastUpdateAt: lastUpdate, now: baseTime, onEnd: onEnd)
+        await coalescer.evaluateAndScheduleAutoEnd(activityID: "act-empty", contentState: elapsed, lastUpdateAt: lastUpdate, now: baseTime, onEnd: onEnd)
         await poll(until: { appliedStates.withLock { $0 == [completion] } }, timeout: .seconds(5), "Initial completion state never applied")
         await clock.waitForSleepers(count: 1)
 
-        // Direct stale write does not enqueue itself, keeps the timer armed, and forces the next .completed check to re-enqueue completion.
-        clock.advance(by: .seconds(60))
-        await coalescer.recordContentWrite(activityID: "act-ext", state: stale, now: baseTime)
-        #expect(await coalescer.hasScheduledAutoEnd(activityID: "act-ext"))
-        await coalescer.evaluateAndScheduleAutoEnd(activityID: "act-ext", contentState: elapsed, lastUpdateAt: lastUpdate, now: baseTime.addingTimeInterval(60), onEnd: onEnd)
-        await poll(until: { appliedStates.withLock { $0 == [completion, completion] } }, timeout: .seconds(5), "Completion state was not re-enqueued after direct write")
+        await coalescer.schedule(activityID: "act-empty", state: stale, now: baseTime)
+        await poll(until: { appliedStates.withLock { $0 == [completion, stale] } }, timeout: .seconds(5), "Stale state never applied")
 
-        // Original 300s deadline still fires.
-        clock.advance(by: .seconds(240))
-        await poll(until: { endedIDs.withLock { $0 == ["act-ext"] } }, timeout: .seconds(5), "Original auto-end deadline did not fire")
+        // Scheduling empty completion state sets the marker so the next .completed check skips re-enqueue.
+        await coalescer.schedule(activityID: "act-empty", state: completion, now: baseTime)
+        await poll(until: { appliedStates.withLock { $0 == [completion, stale, completion] } }, timeout: .seconds(5), "Scheduled completion state never applied")
 
-        // Direct active write cancels an armed auto-end.
-        await coalescer.evaluateAndScheduleAutoEnd(activityID: "act-ext-active", contentState: elapsed, lastUpdateAt: lastUpdate, now: baseTime, onEnd: onEnd)
-        await clock.waitForSleepers(count: 1)
-        await coalescer.recordContentWrite(activityID: "act-ext-active", state: active, now: baseTime)
-        #expect(!(await coalescer.hasScheduledAutoEnd(activityID: "act-ext-active")))
+        await coalescer.evaluateAndScheduleAutoEnd(activityID: "act-empty", contentState: elapsed, lastUpdateAt: lastUpdate, now: baseTime.addingTimeInterval(60), onEnd: onEnd)
+        clock.advance(by: .seconds(300))
+        await poll(until: { endedIDs.withLock { $0 == ["act-empty"] } }, timeout: .seconds(5), "Auto-end deadline did not fire")
+        #expect(appliedStates.withLock { $0 == [completion, stale, completion] })
     }
 }

@@ -72,10 +72,12 @@ public actor LiveActivityUpdateCoalescer {
 
     private var mailbox = LiveActivityUpdateMailbox()
     private var draining: Set<String> = []
+    private var pendingPromotions: Set<String> = []
     private var scheduledAutoEnds: [String: Task<Void, Never>] = [:]
     private var autoEndGenerations: [String: UInt64] = [:]
     private var completionStateQueued: Set<String> = []
     private let applyState: Apply
+    private let applyPromotion: Apply
     private let clock: any Clock<Duration>
     public let lifecyclePolicy: LiveActivityLifecyclePolicy
 
@@ -86,32 +88,55 @@ public actor LiveActivityUpdateCoalescer {
         self.clock = clock
         self.lifecyclePolicy = lifecyclePolicy
         self.applyState = Self.applyToActivity
+        self.applyPromotion = Self.promoteActivity
     }
 
     public init(
         clock: any Clock<Duration> = ContinuousClock(),
         lifecyclePolicy: LiveActivityLifecyclePolicy = LiveActivityLifecyclePolicy(),
+        promote: Apply? = nil,
         apply: @escaping Apply
     ) {
         self.clock = clock
         self.lifecyclePolicy = lifecyclePolicy
         self.applyState = apply
+        self.applyPromotion = promote ?? apply
     }
 
     /// Enqueue a content refresh. Only the latest state per `activityID` is kept.
     /// Any pending auto-end timer for `activityID` is cancelled when active arrivals arrive.
     public func schedule(activityID: String, state: TripAttributes.ContentState, now: Date = Date()) {
-        recordContentWrite(activityID: activityID, state: state, now: now)
+        if !state.upcomingArrivals(now: now).isEmpty {
+            cancelAutoEnd(activityID: activityID)
+        }
+        updateCompletionStateMarker(activityID: activityID, for: state)
         enqueue(activityID: activityID, state: state)
     }
 
-    /// Updates auto-end tracking after content is written directly to ActivityKit
-    /// (bypassing `schedule`), so stale writes are replaced on the next `.completed`
-    /// evaluation without resetting an armed deadline and active writes cancel auto-end.
-    public func recordContentWrite(activityID: String, state: TripAttributes.ContentState, now: Date = Date()) {
+    /// Promotes an existing Live Activity to the Dynamic Island and installs `state`
+    /// through the same per-activity mailbox and drain as `schedule()`, so a pending
+    /// completion update cannot overwrite promoted content after auto-end is cancelled.
+    public func promote(activityID: String, state: TripAttributes.ContentState?, now: Date = Date()) {
+        guard let state else {
+            Task {
+                await Activity<TripAttributes>.promoteToDynamicIsland(activityID: activityID)
+            }
+            return
+        }
         if !state.upcomingArrivals(now: now).isEmpty {
             cancelAutoEnd(activityID: activityID)
-        } else if state != lifecyclePolicy.completionContentState() {
+        }
+        updateCompletionStateMarker(activityID: activityID, for: state)
+        pendingPromotions.insert(activityID)
+        enqueue(activityID: activityID, state: state)
+    }
+
+    private func updateCompletionStateMarker(activityID: String, for state: TripAttributes.ContentState) {
+        if state == lifecyclePolicy.completionContentState() {
+            if scheduledAutoEnds[activityID] != nil {
+                completionStateQueued.insert(activityID)
+            }
+        } else {
             completionStateQueued.remove(activityID)
         }
     }
@@ -205,8 +230,20 @@ public actor LiveActivityUpdateCoalescer {
         defer { draining.remove(activityID) }
 
         while let state = mailbox.take(activityID: activityID) {
-            await applyState(activityID, state)
+            if pendingPromotions.remove(activityID) != nil {
+                await applyPromotion(activityID, state)
+            } else {
+                await applyState(activityID, state)
+            }
         }
+    }
+
+    /// Promotes the activity through ActivityKit on the serial per-activity drain.
+    nonisolated private static func promoteActivity(
+        activityID: String,
+        state: TripAttributes.ContentState
+    ) async {
+        await Activity<TripAttributes>.promoteToDynamicIsland(activityID: activityID, state: state)
     }
 
     /// Ends the matching Live Activity immediately when auto-end dismissal fires.

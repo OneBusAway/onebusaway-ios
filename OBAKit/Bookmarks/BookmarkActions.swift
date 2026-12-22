@@ -206,13 +206,7 @@ final class BookmarkActions {
             let existingID = existing.id
             let coalescer = application.liveActivityUpdateCoalescer
             Task {
-                await Activity<TripAttributes>.promoteToDynamicIsland(
-                    activityID: existingID,
-                    state: freshContentState
-                )
-                if let freshContentState {
-                    await coalescer.recordContentWrite(activityID: existingID, state: freshContentState)
-                }
+                await coalescer.promote(activityID: existingID, state: freshContentState)
             }
             showLiveActivityStartedToast()
             return .promotedExisting
