@@ -8,6 +8,8 @@
 //
 
 import Foundation
+import MapKit
+import SwiftUI
 import Testing
 import UIKit
 @testable import OBAKit
@@ -63,6 +65,15 @@ final class RouteStopsViewControllerTests: OBATestCase {
         )
     }
 
+    /// Route 44 with its second direction cut down to five stops, so the two
+    /// directions can be told apart by counting rows.
+    private func loadRoute44WithShortReturn() throws -> StopsForRoute {
+        try Fixtures.loadStopsForRoute { groups in
+            let ids = groups[1]["stopIds"] as? [String] ?? []
+            groups[1]["stopIds"] = Array(ids.prefix(5))
+        }
+    }
+
     /// Puts `controller` on screen, where SwiftUI builds the list.
     private func host(_ controller: UIViewController) {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
@@ -83,14 +94,13 @@ final class RouteStopsViewControllerTests: OBATestCase {
 
     // MARK: - Schedule
 
-    @Test func `Schedule comes first, above the stops`() async throws {
-        let stopsForRoute = try loadRoute44()
-        let stopCount = try #require(stopsForRoute.stops?.count)
-        let controller = RouteStopsViewController(application: makeApplication(), stopsForRoute: stopsForRoute, delegate: nil)
+    /// Route 44 has two directions of 32 stops, so the picker leads the list.
+    @Test func `Schedule comes above the stops, under the direction picker`() async throws {
+        let controller = RouteStopsViewController(application: makeApplication(), stopsForRoute: try loadRoute44(), delegate: nil)
         host(controller)
 
-        await poll(until: { self.listRows(in: controller) == [1, stopCount] }, "The list never showed a Schedule row above the stops")
-        #expect(listRows(in: controller) == [1, stopCount])
+        await poll(until: { self.listRows(in: controller) == [1, 1, 32] }, "The list never showed the picker, Schedule, and one direction's stops")
+        #expect(listRows(in: controller) == [1, 1, 32])
     }
 
     /// OBA 2.0.x has no schedule-for-route, and a route sheet has no stop to fall
@@ -98,13 +108,11 @@ final class RouteStopsViewControllerTests: OBATestCase {
     @Test func `Schedule is hidden on a server without route schedules`() async throws {
         let application = makeApplication()
         application.regionsService.currentRegion = try #require(application.regionsService.find(id: 11))
-        let stopsForRoute = try loadRoute44()
-        let stopCount = try #require(stopsForRoute.stops?.count)
-        let controller = RouteStopsViewController(application: application, stopsForRoute: stopsForRoute, delegate: nil)
+        let controller = RouteStopsViewController(application: application, stopsForRoute: try loadRoute44(), delegate: nil)
         host(controller)
 
-        await poll(until: { self.listRows(in: controller) == [stopCount] }, "The list never showed the stops alone")
-        #expect(listRows(in: controller) == [stopCount])
+        await poll(until: { self.listRows(in: controller) == [1, 32] }, "The list never showed the picker and the stops alone")
+        #expect(listRows(in: controller) == [1, 32])
     }
 
     /// An empty state takes the list's place, Schedule row and all, as in the panel.
@@ -135,7 +143,7 @@ final class RouteStopsViewControllerTests: OBATestCase {
         let stopsForRoute = try loadRoute44()
         let controller = RouteStopsViewController(application: makeApplication(), stopsForRoute: stopsForRoute, delegate: nil)
         let navigation = UINavigationController(rootViewController: controller)
-        let row = try #require(RouteStopsRow.rows(from: stopsForRoute).last)
+        let row = try #require(RouteStopsRow.rows(from: stopsForRoute, directionID: nil).last)
 
         controller.hostingController.rootView.onSelectStop(row)
 
@@ -154,6 +162,137 @@ final class RouteStopsViewControllerTests: OBATestCase {
         #expect(delegate.dismissed.first === controller)
     }
 
+    // MARK: - Directions
+
+    @Test func `The list opens on the route's first direction`() throws {
+        let controller = RouteStopsViewController(application: makeApplication(), stopsForRoute: try loadRoute44(), delegate: nil)
+
+        #expect(controller.selectedDirectionID == 0)
+        #expect(controller.hostingController.rootView.selectedDirectionID == 0)
+    }
+
+    @Test func `Picking a direction lists its stops`() async throws {
+        let stopsForRoute = try loadRoute44WithShortReturn()
+        let inbound = try #require(stopsForRoute.directions.last)
+        let controller = RouteStopsViewController(application: makeApplication(), stopsForRoute: stopsForRoute, delegate: nil)
+        host(controller)
+        await poll(until: { self.listRows(in: controller) == [1, 1, 32] }, "The list never showed the first direction")
+
+        controller.hostingController.rootView.onSelectDirection(inbound)
+
+        #expect(controller.selectedDirectionID == 1)
+        await poll(until: { self.listRows(in: controller) == [1, 1, 5] }, "The list never showed the direction that was picked")
+        #expect(listRows(in: controller) == [1, 1, 5])
+    }
+
+    /// The classic map draws the searched route; the list tells it which direction.
+    @Test func `Picking a direction draws it on the classic map`() throws {
+        let application = makeApplication()
+        let stopsForRoute = try loadRoute44()
+        let inbound = try #require(stopsForRoute.directions.last)
+        let inboundStopIDs = Set(inbound.stops.map(\.id))
+        let inboundPolylines = inbound.polylines
+        let manager = application.mapRegionManager
+        manager.mapView.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        manager.searchResponse = SearchResponse(
+            request: SearchRequest(query: "44", type: .route),
+            results: [stopsForRoute],
+            boundingRegion: nil,
+            error: nil
+        )
+        let controller = RouteStopsViewController(application: application, stopsForRoute: stopsForRoute, delegate: nil)
+
+        controller.hostingController.rootView.onSelectDirection(inbound)
+
+        let plottedStopIDs = Set(manager.mapView.annotations.compactMap { ($0 as? Stop)?.id })
+        #expect(plottedStopIDs == inboundStopIDs)
+        let overlays = manager.mapView.overlays
+        #expect(overlays.count == inboundPolylines.count)
+        let drawsInbound = overlays.allSatisfy { overlay in inboundPolylines.contains { $0 === overlay } }
+        #expect(drawsInbound)
+    }
+
+    @Test func `A route with one direction has no picker`() async throws {
+        let stopsForRoute = try Fixtures.loadStopsForRoute { groups in
+            groups.removeLast()
+        }
+        let controller = RouteStopsViewController(application: makeApplication(), stopsForRoute: stopsForRoute, delegate: nil)
+        host(controller)
+
+        await poll(until: { self.listRows(in: controller) == [1, 32] }, "The list never showed Schedule and the one direction's stops")
+        #expect(listRows(in: controller) == [1, 32])
+    }
+
+    /// Three directions do not fit a segmented control, so the picker is a menu
+    /// behind a row of its own. It is still one row, above Schedule.
+    @Test func `A route with three directions keeps its picker to one row`() async throws {
+        let stopsForRoute = try Fixtures.loadStopsForRoute { groups in
+            groups.append(groups[0])
+        }
+        let controller = RouteStopsViewController(application: makeApplication(), stopsForRoute: stopsForRoute, delegate: nil)
+        host(controller)
+
+        #expect(stopsForRoute.directions.count == 3)
+        await poll(until: { self.listRows(in: controller) == [1, 1, 32] }, "The list never showed the picker, Schedule, and one direction's stops")
+        #expect(listRows(in: controller) == [1, 1, 32])
+    }
+
+    @Test func `A route with no groupings lists every stop, with no picker`() async throws {
+        let stopsForRoute = try Fixtures.loadRESTAPIPayload(type: StopsForRoute.self, fileName: "stops_for_route_1_44.json") { entry in
+            entry["stopGroupings"] = [[String: Any]]()
+        }
+        let controller = RouteStopsViewController(application: makeApplication(), stopsForRoute: stopsForRoute, delegate: nil)
+        host(controller)
+
+        #expect(controller.selectedDirectionID == nil)
+        await poll(until: { self.listRows(in: controller) == [1, 63] }, "The list never showed Schedule and every stop")
+        #expect(listRows(in: controller) == [1, 63])
+    }
+
+    // MARK: - The panel sheet
+
+    /// Puts the map panel's sheet for a route on screen, in a window of its own
+    /// that the caller keeps and hides.
+    private func hostPanelSheet(_ sheet: RouteStopsSheetView) -> (host: UIViewController, window: UIWindow) {
+        let coordinator = SheetCoordinatorReference(SheetCoordinator<AppSheetRoute>(root: .home))
+        let host = UIHostingController(rootView: sheet.environmentObject(coordinator))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = host
+        window.isHidden = false
+        host.view.layoutIfNeeded()
+        return (host, window)
+    }
+
+    /// Both layouts show `RouteStopsView`, each holding the direction for its own
+    /// map. They have to open on the same direction and follow a pick the same way.
+    @Test func `The classic list and the panel sheet show the same direction`() async throws {
+        let application = makeApplication()
+        let stopsForRoute = try loadRoute44WithShortReturn()
+        let inbound = try #require(stopsForRoute.directions.last)
+
+        let displayModel = MapSearchDisplayModel()
+        displayModel.show(stopsForRoute: stopsForRoute, owner: .routeStops(stopsForRoute))
+        let sheet = RouteStopsSheetView(stopsForRoute: stopsForRoute, displayModel: displayModel, application: application)
+        let panel = hostPanelSheet(sheet)
+        defer { panel.window.isHidden = true }
+        let controller = RouteStopsViewController(application: application, stopsForRoute: stopsForRoute, delegate: nil)
+        host(controller)
+
+        #expect(sheet.selectedDirectionID == controller.selectedDirectionID)
+        await poll(until: { self.listRows(in: controller) == [1, 1, 32] }, "The classic list never showed the first direction")
+        await poll(until: { self.listRows(in: panel.host) == [1, 1, 32] }, "The panel sheet never showed the first direction")
+        #expect(listRows(in: panel.host) == listRows(in: controller))
+
+        controller.hostingController.rootView.onSelectDirection(inbound)
+        sheet.select(inbound)
+
+        #expect(controller.selectedDirectionID == 1)
+        #expect(sheet.selectedDirectionID == 1)
+        await poll(until: { self.listRows(in: controller) == [1, 1, 5] }, "The classic list never showed the picked direction")
+        await poll(until: { self.listRows(in: panel.host) == [1, 1, 5] }, "The panel sheet never showed the picked direction")
+        #expect(listRows(in: panel.host) == listRows(in: controller))
+    }
+
     // MARK: - Header and stops
 
     /// `StopsForRoute.route` and `.stops` are filled in by `HasReferences`; an
@@ -163,7 +302,7 @@ final class RouteStopsViewControllerTests: OBATestCase {
 
         #expect(RouteStopsView.title(for: stopsForRoute) == "")
         #expect(RouteStopsView.subtitle(for: stopsForRoute) == nil)
-        #expect(RouteStopsRow.rows(from: stopsForRoute).isEmpty)
+        #expect(RouteStopsRow.rows(from: stopsForRoute, directionID: nil).isEmpty)
     }
 
     @Test func `Resolved route renders its short name, agency, and stops`() throws {
@@ -175,9 +314,8 @@ final class RouteStopsViewControllerTests: OBATestCase {
         #expect(RouteStopsView.title(for: stopsForRoute) == "44")
         #expect(RouteStopsView.subtitle(for: stopsForRoute) == "Metro Transit")
 
-        let rows = RouteStopsRow.rows(from: stopsForRoute)
-        #expect(rows.count == (stopsForRoute.stops ?? []).count)
-        #expect(!rows.isEmpty)
+        let rows = RouteStopsRow.rows(from: stopsForRoute, directionID: nil)
+        #expect(rows.count == 32)
     }
 
     /// A resolved route whose agency reference is missing has no subtitle. Reading

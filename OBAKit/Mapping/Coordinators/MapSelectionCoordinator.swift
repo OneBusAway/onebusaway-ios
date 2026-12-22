@@ -199,16 +199,50 @@ final class MapSelectionCoordinator {
         }
     }
 
+    /// Draws the route's first direction, which is the one its stop list opens on,
+    /// or the whole route when it has no directions. Either way the map frames the
+    /// whole route, so the other direction is in view when the rider picks it.
     private func displaySearchResult(stopsForRoute: StopsForRoute) {
         guard let mapView else { return }
         mapView.removeAllAnnotations()
         onNotifyLayersAnnotationsCleared()
 
-        mapView.addOverlays(stopsForRoute.polylines)
-        mapView.addAnnotations(stopsForRoute.stops ?? [])
+        let direction = stopsForRoute.directions.first
+        mapView.addOverlays(direction?.polylines ?? stopsForRoute.polylines)
+        mapView.addAnnotations(direction?.stops ?? stopsForRoute.stops ?? [])
         onNotifyLayersStopMarkersChanged()
 
-        let mapRect = stopsForRoute.mapRect
+        frame(stopsForRoute.mapRect, in: mapView)
+    }
+
+    /// Narrows the searched route on the map to `direction`, the one the rider
+    /// picked in its stop list. Does nothing once another search has taken the
+    /// route's place.
+    ///
+    /// The map stays where the rider put it while any of the direction's stops is
+    /// in view, and frames the direction otherwise.
+    func show(direction: StopsForRoute.Direction, of stopsForRoute: StopsForRoute) {
+        guard let mapView, (searchResponse?.results.first as? StopsForRoute) === stopsForRoute else { return }
+        removeRouteContent(of: stopsForRoute)
+        mapView.addOverlays(direction.polylines)
+        mapView.addAnnotations(direction.stops)
+        onNotifyLayersStopMarkersChanged()
+
+        if !direction.hasStop(in: mapView.visibleMapRect) {
+            frame(direction.mapRect, in: mapView)
+        }
+    }
+
+    /// Takes a searched route's lines and stops off the map, whichever of its
+    /// directions is drawn. Everything else on the map stays.
+    func removeRouteContent(of stopsForRoute: StopsForRoute) {
+        guard let mapView else { return }
+        let directions = stopsForRoute.directions
+        mapView.removeOverlays(stopsForRoute.polylines + directions.flatMap(\.polylines))
+        mapView.removeAnnotations((stopsForRoute.stops ?? []) + directions.flatMap(\.stops))
+    }
+
+    private func frame(_ mapRect: MKMapRect, in mapView: MKMapView) {
         guard !mapRect.isNull else { return }
 
         let inset: CGFloat = 40.0
