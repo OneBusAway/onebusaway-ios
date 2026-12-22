@@ -36,6 +36,7 @@ final class MapSelectionCoordinator {
     }
 
     private var routeSearchTask: Task<Void, Never>?
+    private var clearSearchResponseTask: Task<Void, Never>?
 
     private(set) var userAnnotations: [UserDroppedPin] = []
     private var userMapItems: [UserDroppedPin: MKMapItem] = [:]
@@ -72,6 +73,8 @@ final class MapSelectionCoordinator {
     func tearDown() {
         routeSearchTask?.cancel()
         routeSearchTask = nil
+        clearSearchResponseTask?.cancel()
+        clearSearchResponseTask = nil
 
         for geocoder in activeGeocoders.values {
             geocoder.cancelGeocode()
@@ -131,6 +134,8 @@ final class MapSelectionCoordinator {
     func cancelSearch() {
         routeSearchTask?.cancel()
         routeSearchTask = nil
+        clearSearchResponseTask?.cancel()
+        clearSearchResponseTask = nil
         searchResponse = nil
         if let mapView {
             mapView.removeAllAnnotations()
@@ -145,6 +150,8 @@ final class MapSelectionCoordinator {
     private func handleSearchResponseChanged() {
         routeSearchTask?.cancel()
         routeSearchTask = nil
+        clearSearchResponseTask?.cancel()
+        clearSearchResponseTask = nil
         if searchResponseOverridesStopLoading() {
             onCancelUIKitStopsRequest()
         }
@@ -194,7 +201,10 @@ final class MapSelectionCoordinator {
             }
         }
 
-        DispatchQueue.main.async { [weak self] in
+        clearSearchResponseTask?.cancel()
+        clearSearchResponseTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
+            self?.clearSearchResponseTask = nil
             self?.searchResponse = nil
         }
     }
@@ -260,7 +270,10 @@ final class MapSelectionCoordinator {
             mapView.selectAnnotation(stop, animated: false)
         }
 
-        DispatchQueue.main.async { [weak self] in
+        clearSearchResponseTask?.cancel()
+        clearSearchResponseTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
+            self?.clearSearchResponseTask = nil
             self?.searchResponse = nil
         }
     }
@@ -502,7 +515,10 @@ final class MapSelectionCoordinator {
         let response = SearchResponse(request: request, results: [mapItem], boundingRegion: nil, error: nil)
         searchResponse = response
 
-        DispatchQueue.main.async { [weak self] in
+        clearSearchResponseTask?.cancel()
+        clearSearchResponseTask = Task { @MainActor [weak self] in
+            guard !Task.isCancelled else { return }
+            self?.clearSearchResponseTask = nil
             self?.searchResponse = nil
         }
     }
