@@ -70,7 +70,11 @@ struct BookmarkEntry: TimelineEntry {
     /// arrivals for exactly this many bookmarks, so a reload never pays for a
     /// stop nobody will see.
     static func maximumBookmarks(for family: WidgetFamily) -> Int {
-        family == .systemLarge ? 7 : WidgetBookmarkPaginator.mediumPageSize
+        switch family {
+        case .systemSmall: 1
+        case .systemLarge: 7
+        default: WidgetBookmarkPaginator.mediumPageSize
+        }
     }
 
     /// Returns a formatted string representing the last updated time.

@@ -22,6 +22,14 @@ struct OBAWidgetEntryView: View {
     }
 
     var body: some View {
+        if widgetFamily == .systemSmall {
+            SmallBookmarkView(entry: entry, formatters: formatters)
+        } else {
+            bookmarkList
+        }
+    }
+
+    private var bookmarkList: some View {
         VStack(alignment: .leading) {
             // MARK: Header View
             HStack(spacing: 6) {
