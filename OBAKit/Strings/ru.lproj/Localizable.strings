@@ -1488,9 +1488,6 @@
 "stop_page.row.a11y_fmt" = "Маршрут %1$@ до %2$@, отправление через %3$d мин., %4$@";
 "stop_page.row.a11y_arrives_fmt" = "Маршрут %1$@ до %2$@, прибытие через %3$d мин., %4$@";
 
-/* VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves. */
-"stop_page.row.a11y_missed" = "скорее всего, не успеете — отправляется раньше, чем вы дойдёте до остановки";
-
 /* VoiceOver label for a departure row that has already departed: route, headsign, minutes ago, status. */
 "stop_page.row.a11y_past_fmt" = "Маршрут %1$@ до %2$@, отправился %3$d мин. назад, %4$@";
 
@@ -1965,8 +1962,6 @@
 "rental_detail.stale_warning" = "Эти данные могут быть устаревшими.";
 /* Feed freshness line; the argument is a relative time like '12 seconds ago' */
 "rental_detail.updated_fmt" = "Обновлено %@";
-/* Estimated walking time to a rental vehicle */
-"rental_detail.walk_time_fmt" = "%d мин. пешком";
 /* Settings > Debug section > Name identifying this device for test push notifications */
 "settings_controller.debug_section.test_device_description" = "Имя тестового устройства";
 /* Placeholder example for the test device name field */

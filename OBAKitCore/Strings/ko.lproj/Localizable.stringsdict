@@ -114,5 +114,19 @@
 			<string>%1$d분</string>
 		</dict>
 	</dict>
+	<key>walk_time.minutes_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>other</key>
+			<string>도보 %d분</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

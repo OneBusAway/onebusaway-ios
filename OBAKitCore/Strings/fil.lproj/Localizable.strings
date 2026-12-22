@@ -499,6 +499,9 @@
 /* Shown in place of the minutes countdown when the vehicle is departing now */
 "stop_page.countdown.now" = "NGAYON";
 
+/* VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves. */
+"stop_page.row.a11y_missed" = "malamang na hindi maaabutan — mas maaga itong aalis kaysa sa lakad mo papunta sa hintuan";
+
 /* User-facing string that means the location of the stop on the map is wrong. */
 "stop_problem_code.user_description.location_wrong" = "Mali ang lokasyon";
 
@@ -880,6 +883,9 @@
 
 /* VoiceOver accessibility label for the End button on a Live Activity card. */
 "live_activity.a11y_end" = "Tapusin ang Live Activity";
+
+/* How long the walk to a stop or a rental vehicle takes, e.g. '4 min walk'. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"walk_time.minutes_fmt" = "%d min lakad";
 
 /* Title of the Track Trip Control Center toggle when no trip bookmarks are saved. */
 "widget.control.track_trip.empty_title" = "Subaybayan ang Biyahe";

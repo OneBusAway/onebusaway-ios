@@ -162,5 +162,25 @@
 			<string>%1$d minuty</string>
 		</dict>
 	</dict>
+	<key>walk_time.minutes_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%d minuty pieszo</string>
+			<key>many</key>
+			<string>%d minut pieszo</string>
+			<key>one</key>
+			<string>%d minuta pieszo</string>
+			<key>other</key>
+			<string>%d minuty pieszo</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

@@ -130,5 +130,21 @@
 			<string>%1$d minutes</string>
 		</dict>
 	</dict>
+	<key>walk_time.minutes_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d min à pied</string>
+			<key>other</key>
+			<string>%d min à pied</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

@@ -1488,9 +1488,6 @@
 "stop_page.row.a11y_fmt" = "路線 %1$@ 往 %2$@，將於 %3$d 分鐘後離站，%4$@";
 "stop_page.row.a11y_arrives_fmt" = "路線 %1$@ 往 %2$@，將於 %3$d 分鐘後到站，%4$@";
 
-/* VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves. */
-"stop_page.row.a11y_missed" = "可能趕不上——離站時間早於您步行至站牌所需的時間";
-
 /* VoiceOver label for a departure row that has already departed: route, headsign, minutes ago, status. */
 "stop_page.row.a11y_past_fmt" = "路線 %1$@ 往 %2$@，已於 %3$d 分鐘前離站，%4$@";
 
@@ -1965,8 +1962,6 @@
 "rental_detail.stale_warning" = "此資料可能已過時。";
 /* Feed freshness line; the argument is a relative time like '12 seconds ago' */
 "rental_detail.updated_fmt" = "更新於 %@";
-/* Estimated walking time to a rental vehicle */
-"rental_detail.walk_time_fmt" = "步行 %d 分鐘";
 /* Settings > Debug section > Name identifying this device for test push notifications */
 "settings_controller.debug_section.test_device_description" = "測試裝置名稱";
 /* Placeholder example for the test device name field */

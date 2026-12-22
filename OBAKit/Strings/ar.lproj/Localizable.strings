@@ -1488,9 +1488,6 @@
 "stop_page.row.a11y_fmt" = "الخط %1$@ إلى %2$@، تغادر خلال %3$d دقائق، %4$@";
 "stop_page.row.a11y_arrives_fmt" = "الخط %1$@ إلى %2$@، تصل خلال %3$d دقائق، %4$@";
 
-/* VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves. */
-"stop_page.row.a11y_missed" = "قد تفوتك — تغادر قبل أن تصل إلى الموقف سيرًا";
-
 /* VoiceOver label for a departure row that has already departed: route, headsign, minutes ago, status. */
 "stop_page.row.a11y_past_fmt" = "الخط %1$@ إلى %2$@، غادرت قبل %3$d دقائق، %4$@";
 
@@ -1965,8 +1962,6 @@
 "rental_detail.stale_warning" = "قد تكون هذه البيانات غير حديثة.";
 /* Feed freshness line; the argument is a relative time like '12 seconds ago' */
 "rental_detail.updated_fmt" = "آخر تحديث %@";
-/* Estimated walking time to a rental vehicle */
-"rental_detail.walk_time_fmt" = "%d د مشيًا";
 /* Settings > Debug section > Name identifying this device for test push notifications */
 "settings_controller.debug_section.test_device_description" = "اسم جهاز الاختبار";
 /* Placeholder example for the test device name field */

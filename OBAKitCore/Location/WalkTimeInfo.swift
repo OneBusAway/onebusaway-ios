@@ -16,15 +16,22 @@ import CoreLocation
 /// chips and the divider do NOT necessarily share one instance anymore; they only
 /// have to agree when Bike Mode is off, or the header and the divider would show
 /// different rounded minutes for what should read as the same walk-speed estimate.
-struct WalkTimeInfo: Equatable {
+///
+/// The watch's route screen uses it too, through `RouteDirectionModel`.
+public struct WalkTimeInfo: Equatable, Sendable {
     /// Rounded up — never promise a shorter walk (or bike ride) than reality.
-    let walkMinutes: Int
-    let distance: CLLocationDistance
+    public let walkMinutes: Int
+    public let distance: CLLocationDistance
+
+    public init(walkMinutes: Int, distance: CLLocationDistance) {
+        self.walkMinutes = walkMinutes
+        self.distance = distance
+    }
 
     /// Straight-line walk estimate, matching `WalkingDirections.travelTime`.
     /// Returns nil with no user location, an invalid speed, or when the user
     /// is effectively at the stop (<= 40 m).
-    static func compute(from userLocation: CLLocation?, to stopLocation: CLLocation?, speedMetersPerSecond: Double) -> WalkTimeInfo? {
+    public static func compute(from userLocation: CLLocation?, to stopLocation: CLLocation?, speedMetersPerSecond: Double) -> WalkTimeInfo? {
         guard let userLocation, let stopLocation else { return nil }
         let distance = userLocation.distance(from: stopLocation)
         // Suppress when effectively at the stop; the speed/velocity guard and the
@@ -33,5 +40,13 @@ struct WalkTimeInfo: Equatable {
               let seconds = WalkingDirections.travelTime(from: userLocation, to: stopLocation, velocity: speedMetersPerSecond)
         else { return nil }
         return WalkTimeInfo(walkMinutes: Int(ceil(seconds / 60.0)), distance: distance)
+    }
+
+    /// Whether a departure leaves before the walk to its stop ends (§4.5). One
+    /// that leaves as the rider gets there can be caught.
+    /// - Parameter minutesAway: Whole minutes left, rounded down, as
+    ///   `ArrivalDeparture.arrivalDepartureMinutes` counts them.
+    public static func isMissed(minutesAway: Int, walkMinutes: Int) -> Bool {
+        minutesAway < walkMinutes
     }
 }

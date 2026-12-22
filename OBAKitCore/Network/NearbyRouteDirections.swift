@@ -46,6 +46,10 @@ public struct RouteDirectionStop: Equatable, Identifiable {
         self.distance = distance
         self.departures = departures
     }
+
+    func measured(from origin: CLLocation) -> RouteDirectionStop {
+        RouteDirectionStop(stop: stop, distance: stop.location.distance(from: origin), departures: departures)
+    }
 }
 
 /// A card on the watch's Nearby screen: a route, the way it is heading, and
@@ -67,6 +71,11 @@ public struct NearbyRouteDirection: Equatable, Identifiable {
         self.route = route
         self.headsign = headsign
         self.stops = stops
+    }
+
+    /// The stops stay in this order, even if another one is now nearest.
+    func measured(from origin: CLLocation) -> NearbyRouteDirection {
+        NearbyRouteDirection(key: key, route: route, headsign: headsign, stops: stops.map { $0.measured(from: origin) })
     }
 }
 
