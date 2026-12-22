@@ -125,8 +125,12 @@ public actor LiveActivityUpdateCoalescer {
         case .stale:
             break
         case .completed(let dismissAt):
+            // Keep an already-armed auto-end timer and completion state so repeated
+            // refreshes for the same departed arrival do not push dismissal back.
+            guard scheduledAutoEnds[activityID] == nil else {
+                break
+            }
             let delay = max(0, dismissAt.timeIntervalSince(now))
-            scheduledAutoEnds.removeValue(forKey: activityID)?.cancel()
             let generation = nextAutoEndGeneration(for: activityID)
             enqueue(activityID: activityID, state: lifecyclePolicy.completionContentState())
             scheduledAutoEnds[activityID] = Task { [weak self, clock] in

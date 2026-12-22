@@ -128,4 +128,60 @@ struct LiveActivityCompletionTests {
         await poll(until: { appliedStates.withLock { $0.last == active } }, timeout: .seconds(5), "Active state did not finish as latest applied state")
         #expect(!(await coalescer.hasScheduledAutoEnd(activityID: "act-serial")))
     }
+
+    @Test func `Repeated completed evaluation keeps original auto-end deadline and completion state`() async throws {
+        let clock = TestClock()
+        let policy = LiveActivityLifecyclePolicy(completionGraceInterval: 60, dismissalDelay: 300, maxStaleDuration: 1800)
+
+        let appliedStates = Mutex<[TripAttributes.ContentState]>([])
+        let endedIDs = Mutex<[String]>([])
+
+        let coalescer = LiveActivityUpdateCoalescer(clock: clock, lifecyclePolicy: policy) { _, state in
+            appliedStates.withLock { $0.append(state) }
+        }
+
+        let elapsed = TripAttributes.ContentState(arrivals: [arrival(offset: -120)])
+        let firstDecision = await coalescer.evaluateAndScheduleAutoEnd(
+            activityID: "act-repeat",
+            contentState: elapsed,
+            lastUpdateAt: baseTime.addingTimeInterval(-120),
+            now: baseTime
+        ) { id in
+            endedIDs.withLock { $0.append(id) }
+        }
+
+        #expect(firstDecision == .completed(dismissAt: baseTime.addingTimeInterval(300)))
+        await poll(until: { !appliedStates.withLock { $0.isEmpty } }, timeout: .seconds(5), "Completion state never applied")
+        await clock.waitForSleepers(count: 1)
+
+        clock.advance(by: .seconds(100))
+
+        let secondDecision = await coalescer.evaluateAndScheduleAutoEnd(
+            activityID: "act-repeat",
+            contentState: elapsed,
+            lastUpdateAt: baseTime.addingTimeInterval(-120),
+            now: baseTime.addingTimeInterval(100)
+        ) { id in
+            endedIDs.withLock { $0.append(id) }
+        }
+
+        #expect(secondDecision == .completed(dismissAt: baseTime.addingTimeInterval(400)))
+        await clock.waitForSleepers(count: 1)
+        #expect(endedIDs.withLock { $0.isEmpty })
+
+        // Advance the remaining 200s (300s total from the first call, 200s from the second).
+        clock.advance(by: .seconds(200))
+        await poll(until: { endedIDs.withLock { $0 == ["act-repeat"] } }, timeout: .seconds(5), "Original auto-end deadline did not fire")
+        #expect(appliedStates.withLock { $0 == [policy.completionContentState()] })
+
+        var cleanedUp = false
+        for _ in 0..<200 {
+            if !(await coalescer.hasScheduledAutoEnd(activityID: "act-repeat")) {
+                cleanedUp = true
+                break
+            }
+            await Task.yield()
+        }
+        #expect(cleanedUp, "Finished auto-end task was not removed")
+    }
 }
