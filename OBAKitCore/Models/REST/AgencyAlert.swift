@@ -62,10 +62,10 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
     }
 
     private static func findAgencyInList(list: [TransitRealtime_EntitySelector]) -> TransitRealtime_EntitySelector? {
-        for sel in list where isAgencyWideSelector(sel) {
-            return sel
+        if let unrestricted = list.first(where: isAgencyWideSelector) {
+            return unrestricted
         }
-        return nil
+        return list.first { $0.hasAgencyID }
     }
 
     /// The agency this alert applies to, or `nil` for a region-wide alert.
@@ -461,18 +461,89 @@ extension AgencyAlert {
 
 extension AgencyAlert {
     public static func isAgencyWideAlert(alert: TransitRealtime_Alert) -> Bool {
-        alert.informedEntity.contains(where: isAgencyWideSelector)
+        for sel in alert.informedEntity where sel.hasAgencyID {
+            return true
+        }
+
+        return false
     }
 
     /// Whether this alert applies to the given stop.
+    ///
+    /// Per GTFS Realtime `EntitySelector`, multiple selectors in `informedEntity`
+    /// combine with logical OR, while fields within a single selector combine
+    /// with logical AND. An unrestricted selector applies agency-wide (or
+    /// region-wide when `agencyID` is empty), whereas narrowed selectors must
+    /// match every specifier they carry against the stop.
     public func applies(to stop: Stop) -> Bool {
-        guard alert.informedEntity.contains(where: Self.isAgencyWideSelector) else {
+        alert.informedEntity.contains { selectorApplies($0, to: stop) }
+    }
+
+    private func selectorApplies(_ selector: TransitRealtime_EntitySelector, to stop: Stop) -> Bool {
+        guard selector.hasAgencyID
+            || selector.hasRouteID
+            || selector.hasRouteType
+            || selector.hasTrip
+            || selector.hasStopID
+            || selector.hasDirectionID
+        else {
             return false
         }
-        if isRegionWide { return true }
-        if let routes = stop.routes {
-            return routes.contains { $0.agencyID == agencyID || $0.agency?.id == agencyID }
+
+        if Self.isAgencyWideSelector(selector) {
+            return matchesAgency(selector.agencyID, stop: stop)
         }
-        return stop.id.hasPrefix("\(agencyID)_")
+
+        // Stop doesn't expose trip membership or GTFS direction_id, so a selector
+        // narrowed by trip or directionID cannot match a stop generically.
+        if selector.hasTrip || selector.hasDirectionID {
+            return false
+        }
+
+        if selector.hasAgencyID && !matchesAgency(selector.agencyID, stop: stop) {
+            return false
+        }
+
+        if selector.hasStopID && selector.stopID != stop.id {
+            return false
+        }
+
+        if selector.hasRouteID || selector.hasRouteType {
+            return matchesRouteSpecifiers(selector, stop: stop)
+        }
+
+        return true
+    }
+
+    private func matchesAgency(_ candidateAgencyID: String, stop: Stop) -> Bool {
+        if candidateAgencyID.isEmpty { return true }
+        if let routes = stop.routes, !routes.isEmpty {
+            return routes.contains { $0.agencyID == candidateAgencyID || $0.agency?.id == candidateAgencyID }
+        }
+        return stop.id.hasPrefix("\(candidateAgencyID)_")
+    }
+
+    private func matchesRouteSpecifiers(_ selector: TransitRealtime_EntitySelector, stop: Stop) -> Bool {
+        if let routes = stop.routes, !routes.isEmpty {
+            return routes.contains { route in
+                if selector.hasAgencyID && !selector.agencyID.isEmpty {
+                    let agencyMatches = route.agencyID == selector.agencyID || route.agency?.id == selector.agencyID
+                    if !agencyMatches { return false }
+                }
+                if selector.hasRouteID && route.id != selector.routeID {
+                    return false
+                }
+                if selector.hasRouteType && Int32(route.routeType.rawValue) != selector.routeType {
+                    return false
+                }
+                return true
+            }
+        }
+
+        if selector.hasRouteID && !selector.hasRouteType {
+            return stop.routeIDs.contains(selector.routeID)
+        }
+
+        return false
     }
 }

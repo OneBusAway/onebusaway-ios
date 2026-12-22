@@ -224,7 +224,7 @@ final class RegionWideAgencyAlertTests: OBATestCase {
 
     // MARK: - Narrow Entity Selector Qualification
 
-    @Test func `Selectors narrowed to a route, stop, trip, routeType, or directionID are not agency-wide`() throws {
+    @Test func `Selectors narrowed to a route, stop, trip, routeType, or directionID remain valid alerts`() throws {
         let agencies = try loadAgencies()
         let firstAgency = try #require(agencies.first)
 
@@ -252,14 +252,21 @@ final class RegionWideAgencyAlertTests: OBATestCase {
         regionRouteSelector.agencyID = ""
         regionRouteSelector.routeID = "\(firstAgency.agencyID)_R1"
 
-        for selector in [routeSelector, stopSelector, tripSelector, routeTypeSelector, directionSelector, regionRouteSelector] {
+        let selectors = [
+            routeSelector,
+            stopSelector,
+            tripSelector,
+            routeTypeSelector,
+            directionSelector,
+            regionRouteSelector
+        ]
+        for selector in selectors {
             var entity = makeRegionWideFeedEntity()
             entity.alert.informedEntity = [selector]
 
-            #expect(!AgencyAlert.isAgencyWideAlert(alert: entity.alert))
-            #expect(throws: AgencyAlert.AlertError.invalidAlert) {
-                try AgencyAlert(feedEntity: entity, agencies: agencies)
-            }
+            #expect(AgencyAlert.isAgencyWideAlert(alert: entity.alert))
+            let parsed = try AgencyAlert(feedEntity: entity, agencies: agencies)
+            #expect(parsed.agencyID == selector.agencyID)
         }
     }
 
@@ -282,8 +289,83 @@ final class RegionWideAgencyAlertTests: OBATestCase {
         #expect(parsed.agencyID == targetAgency.agencyID)
     }
 
+    @Test func `Narrowed selectors match stops using GTFS-RT AND semantics`() throws {
+        let agencies = try loadAgencies()
+        let agency = try #require(agencies.first { $0.agencyID == "1" } ?? agencies.first)
+        let stops = try Fixtures.loadSomeStops()
+
+        let targetRouteID = "1_100223"
+        let stopOnTargetRoute = try #require(stops.first { stop in
+            (stop.routes ?? []).contains { $0.id == targetRouteID }
+        })
+        let stopOnlyOtherRoutes = try #require(stops.first { stop in
+            let routes = stop.routes ?? []
+            return routes.contains { $0.agencyID == agency.agencyID } && !routes.contains { $0.id == targetRouteID }
+        })
+
+        var routeSelector = TransitRealtime_EntitySelector()
+        routeSelector.agencyID = agency.agencyID
+        routeSelector.routeID = targetRouteID
+        var routeEntity = makeRegionWideFeedEntity()
+        routeEntity.alert.informedEntity = [routeSelector]
+        let routeAlert = try AgencyAlert(feedEntity: routeEntity, agencies: agencies)
+        #expect(routeAlert.applies(to: stopOnTargetRoute))
+        #expect(!routeAlert.applies(to: stopOnlyOtherRoutes))
+
+        var stopSelector = TransitRealtime_EntitySelector()
+        stopSelector.agencyID = agency.agencyID
+        stopSelector.stopID = stopOnTargetRoute.id
+        var stopEntity = makeRegionWideFeedEntity()
+        stopEntity.alert.informedEntity = [stopSelector]
+        let stopAlert = try AgencyAlert(feedEntity: stopEntity, agencies: agencies)
+        #expect(stopAlert.applies(to: stopOnTargetRoute))
+        #expect(!stopAlert.applies(to: stopOnlyOtherRoutes))
+
+        var combinedSelector = TransitRealtime_EntitySelector()
+        combinedSelector.agencyID = agency.agencyID
+        combinedSelector.stopID = stopOnlyOtherRoutes.id
+        combinedSelector.routeID = targetRouteID
+        var combinedEntity = makeRegionWideFeedEntity()
+        combinedEntity.alert.informedEntity = [combinedSelector]
+        let combinedAlert = try AgencyAlert(feedEntity: combinedEntity, agencies: agencies)
+        #expect(!combinedAlert.applies(to: stopOnTargetRoute))
+        #expect(!combinedAlert.applies(to: stopOnlyOtherRoutes))
+
+        var ferrySelector = TransitRealtime_EntitySelector()
+        ferrySelector.agencyID = agency.agencyID
+        ferrySelector.routeType = Int32(Route.RouteType.ferry.rawValue)
+        var ferryEntity = makeRegionWideFeedEntity()
+        ferryEntity.alert.informedEntity = [ferrySelector]
+        let ferryAlert = try AgencyAlert(feedEntity: ferryEntity, agencies: agencies)
+        #expect(!ferryAlert.applies(to: stopOnlyOtherRoutes))
+
+        var busSelector = TransitRealtime_EntitySelector()
+        busSelector.agencyID = agency.agencyID
+        busSelector.routeType = Int32(Route.RouteType.bus.rawValue)
+        var busEntity = makeRegionWideFeedEntity()
+        busEntity.alert.informedEntity = [busSelector]
+        let busAlert = try AgencyAlert(feedEntity: busEntity, agencies: agencies)
+        #expect(busAlert.applies(to: stopOnTargetRoute))
+
+        var tripSelector = TransitRealtime_EntitySelector()
+        tripSelector.agencyID = agency.agencyID
+        tripSelector.trip.tripID = "trip_1"
+        var tripEntity = makeRegionWideFeedEntity()
+        tripEntity.alert.informedEntity = [tripSelector]
+        let tripAlert = try AgencyAlert(feedEntity: tripEntity, agencies: agencies)
+        #expect(!tripAlert.applies(to: stopOnTargetRoute))
+
+        var directionSelector = TransitRealtime_EntitySelector()
+        directionSelector.agencyID = agency.agencyID
+        directionSelector.directionID = 0
+        var directionEntity = makeRegionWideFeedEntity()
+        directionEntity.alert.informedEntity = [directionSelector]
+        let directionAlert = try AgencyAlert(feedEntity: directionEntity, agencies: agencies)
+        #expect(!directionAlert.applies(to: stopOnTargetRoute))
+    }
+
     @Test @MainActor
-    func `Route-scoped severe alert does not qualify via feeds or flag an unrelated route stop`() async throws {
+    func `Route-scoped severe alert stays in agencyAlerts without flagging an unrelated route stop`() async throws {
         let agencies = try loadAgencies()
         let agency = try #require(agencies.first { $0.agencyID == "1" } ?? agencies.first)
 
@@ -291,9 +373,10 @@ final class RegionWideAgencyAlertTests: OBATestCase {
         stubRegions(dataLoader: dataLoader)
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
 
+        let targetRouteID = "1_100223"
         var routeSelector = TransitRealtime_EntitySelector()
         routeSelector.agencyID = agency.agencyID
-        routeSelector.routeID = "1_R1"
+        routeSelector.routeID = targetRouteID
 
         var routeAlertEntity = makeRegionWideFeedEntity()
         routeAlertEntity.id = "Route_Only_Alert"
@@ -331,11 +414,17 @@ final class RegionWideAgencyAlertTests: OBATestCase {
 
         try await store.update()
 
-        let stopServedOnlyByR2 = try #require(try Fixtures.loadSomeStops().first { stop in
-            (stop.routes ?? []).contains { $0.agencyID == agency.agencyID && $0.id != "1_R1" }
+        let stops = try Fixtures.loadSomeStops()
+        let stopServedByTargetRoute = try #require(stops.first { stop in
+            (stop.routes ?? []).contains { $0.id == targetRouteID }
+        })
+        let stopServedOnlyByOtherRoutes = try #require(stops.first { stop in
+            let routes = stop.routes ?? []
+            return routes.contains { $0.agencyID == agency.agencyID } && !routes.contains { $0.id == targetRouteID }
         })
 
-        #expect(store.recentHighSeverityAlerts.isEmpty)
-        #expect(!store.recentHighSeverityAlerts.contains { $0.applies(to: stopServedOnlyByR2) })
+        #expect(store.agencyAlerts.contains { $0.id == "Route_Only_Alert" })
+        #expect(!store.recentHighSeverityAlerts.contains { $0.applies(to: stopServedOnlyByOtherRoutes) })
+        #expect(store.recentHighSeverityAlerts.contains { $0.applies(to: stopServedByTargetRoute) })
     }
 }
