@@ -403,6 +403,54 @@
 /* Title for the tip pointing at the map toolbar's basemap button when a region gains bike and scooter rental map layers */
 "map_layers_tip.title" = "Novità: bici e monopattini";
 
+/* Vehicle occupancy is very high */
+"occupancy_status.crushed_standing_room_only" = "Solo posti in piedi stretti";
+
+/* Vehicle occupancy is zero */
+"occupancy_status.empty" = "Vuoto";
+
+/* Vehicle occupancy is medium */
+"occupancy_status.few_seats_available" = "Pochi posti a sedere";
+
+/* Vehicle occupancy is full */
+"occupancy_status.full" = "Pieno";
+
+/* Vehicle occupancy is low */
+"occupancy_status.many_seats_available" = "Molti posti a sedere";
+
+/* Vehicle is not accepting any passengers */
+"occupancy_status.not_accepting_passengers" = "Non accetta altri passeggeri";
+
+/* Short occupancy label: crushed standing room only */
+"occupancy_status.short.crowded" = "Affollato";
+
+/* Short occupancy label: vehicle is empty */
+"occupancy_status.short.empty" = "Vuoto";
+
+/* Short occupancy label: vehicle is full */
+"occupancy_status.short.full" = "Pieno";
+
+/* Short occupancy label: many seats available */
+"occupancy_status.short.many_seats" = "Molti posti";
+
+/* Short occupancy label: vehicle is not accepting passengers */
+"occupancy_status.short.not_boarding" = "Salita chiusa";
+
+/* Short occupancy label: few seats available */
+"occupancy_status.short.some_seats" = "Pochi posti";
+
+/* Short occupancy label: standing room only */
+"occupancy_status.short.standing_room" = "Posti in piedi";
+
+/* Short occupancy label: occupancy is unknown */
+"occupancy_status.short.unknown" = "Sconosciuta";
+
+/* Vehicle occupancy is high */
+"occupancy_status.standing_room_only" = "Solo posti in piedi";
+
+/* Vehicle occupancy status is unknown. */
+"occupancy_status.unknown" = "Sconosciuta";
+
 /* Bus. Used for short- and long-distance bus routes. */
 "route_type.bus" = "Autobus";
 
@@ -528,6 +576,27 @@
 
 /* GMT offset with hours and minutes, e.g. GMT+5:30. Arguments are sign, hours, and the two-digit minutes. */
 "timezone.gmt_offset_hours_minutes_fmt" = "GMT%1$@%2$d:%3$@";
+
+/* Trip card line shown in place of the vehicle's distance once its next stop is the rider's stop. */
+"trip_page.card.arriving_at_stop" = "In arrivo alla tua fermata";
+
+/* VoiceOver version of the trip card's distance line. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"trip_page.card.distance_stops_a11y_fmt" = "a %1$@, a %2$d fermate di distanza";
+
+/* Trip card line: how far the vehicle is from the rider's stop. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"trip_page.card.distance_stops_fmt" = "a %1$@ · %2$d fermate";
+
+/* How stale the vehicle's last reported position is, when the map shows where the vehicle is estimated to be now rather than where it last reported. %@ is a relative time like '12s ago'. */
+"trip_page.position_estimated_fmt" = "posizione stimata, aggiornata %@";
+
+/* How stale the vehicle's reported position is. %@ is a relative time like '12s ago'. */
+"trip_page.position_updated_fmt" = "posizione aggiornata %@";
+
+/* Identifies a trip by its public short name on the trip page, such as a commuter rail train number, e.g. 'Trip 1519'. */
+"trip_page.trip_short_name_fmt" = "Corsa %@";
+
+/* Identifies a vehicle by its ID on the trip page, e.g. 'Vehicle 6821'. */
+"trip_page.vehicle_label_fmt" = "Veicolo %@";
 
 /* Message for the trip planner tip */
 "trip_planner_tip.message" = "Tocca qui per cercare luoghi e pianificare il tuo viaggio con le indicazioni del trasporto pubblico.";
