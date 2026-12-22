@@ -34,6 +34,41 @@ enum ScheduleContentState {
             self = .empty
         }
     }
+
+    /// Whether loaded schedule rows/pickers are active. False when a load error
+    /// supersedes stale prior-date data, even if `scheduleData` is non-nil.
+    var isContent: Bool {
+        if case .content = self { return true }
+        return false
+    }
+
+    /// Whether a stop schedule screen should show its header (stop name and
+    /// date picker). Kept visible on `.failed` and `.empty` so changing the
+    /// date recovers without dismissing the sheet.
+    var showsDateHeader: Bool {
+        switch self {
+        case .loading:
+            return false
+        case .content, .failed, .empty:
+            return true
+        }
+    }
+
+    /// Whether a route schedule screen should show its header bar.
+    /// Standalone screens keep the date picker visible on `.failed` and `.empty`
+    /// so riders can pick another date; embedded instances inside
+    /// `ScheduleForStopView` (`showDatePicker == false`) hide the header when
+    /// no direction controls apply so they do not render an empty bar.
+    func showsRouteHeader(showDatePicker: Bool, hasDirectionControls: Bool) -> Bool {
+        switch self {
+        case .loading:
+            return false
+        case .failed, .empty:
+            return showDatePicker
+        case .content:
+            return showDatePicker || hasDirectionControls
+        }
+    }
 }
 
 /// Identity for a schedule fetch: the selected date and the formatter time
