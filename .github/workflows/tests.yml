@@ -105,6 +105,13 @@ jobs:
         scripts/check_module_boundaries
         scripts/check_module_boundaries --test
 
+    - name: Audit bundle resources
+      if: always()
+      run: |
+        scripts/audit_resources
+        scripts/audit_resources --self-test
+        python3 scripts/test_audit_resources.py
+
     - name: Self-test the test slice parsers
       if: always()
       run: scripts/run_test_slice self-test

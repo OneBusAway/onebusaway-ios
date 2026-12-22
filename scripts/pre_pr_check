@@ -223,7 +223,7 @@ done
 
 # Step 1: Module boundary checks
 run_boundary_checks() {
-  log_info "[1/7] Checking module boundaries and architectural invariants..."
+  log_info "[1/7] Checking module boundaries, bundle resources and architectural invariants..."
 
   if [ ! -x "scripts/check_module_boundaries" ]; then
     log_error "scripts/check_module_boundaries not found or not executable."
@@ -233,7 +233,12 @@ run_boundary_checks() {
   scripts/check_module_boundaries
   echo "Validating module boundary fixtures..."
   scripts/check_module_boundaries --test
-  log_success "Module boundary and self-test checks passed."
+
+  echo "Auditing bundle resources..."
+  scripts/audit_resources
+  scripts/audit_resources --self-test
+  python3 scripts/test_audit_resources.py
+  log_success "Module boundary, bundle resource and self-test checks passed."
 }
 
 # Step 2: SwiftLint checks

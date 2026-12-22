@@ -50,7 +50,9 @@ def verify_package_resources(root_dir: Path) -> List[str]:
 def collect_asset_sets(root_dir: Path) -> Dict[str, List[str]]:
     """Collects *.imageset and *.colorset names mapped to their catalog-relative paths."""
     assets: Dict[str, List[str]] = {}
-    for catalog in sorted(root_dir.glob("**/Assets.xcassets")) + sorted(root_dir.glob("**/*.xcassets")):
+    # "**/*.xcassets" already matches every Assets.xcassets; globbing that name too
+    # walked those catalogs twice.
+    for catalog in sorted(root_dir.glob("**/*.xcassets")):
         if ".build" in catalog.parts or "DerivedData" in catalog.parts:
             continue
         for kind in ("*.imageset", "*.colorset"):
@@ -112,11 +114,16 @@ def run_self_tests() -> bool:
         (xcassets / "used_icon.imageset").mkdir(parents=True)
         (xcassets / "orphan_icon.imageset").mkdir(parents=True)
         (root / "OBAKit" / "Sample.swift").write_text('let img = "used_icon"\n', encoding="utf-8")
+        (root / "Apps" / "Demo" / "Assets.xcassets" / "orphan_app_icon.imageset").mkdir(parents=True)
 
         report = audit_tree(root)
         assert report["missing_package_resources"] == [], report
         assert "orphan_icon" in report["unused_assets"], report
         assert "used_icon" not in report["unused_assets"], report
+        # An Assets.xcassets catalog is scanned once, so its sets are listed once.
+        assert report["unused_assets"]["orphan_app_icon"] == [
+            "Apps/Demo/Assets.xcassets/orphan_app_icon.imageset"
+        ], report
 
         # Missing Package.swift resource is caught
         (root / "OBAKit" / "Settings" / "Credits.plist").unlink()
