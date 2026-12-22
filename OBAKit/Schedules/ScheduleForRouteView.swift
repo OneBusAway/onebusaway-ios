@@ -33,7 +33,7 @@ enum ScheduleStrings {
 /// Internal content view that can be embedded without NavigationStack
 /// Use this when embedding the route schedule inside another view (e.g., ScheduleForStopView)
 struct RouteScheduleContentView: View {
-    @ObservedObject var viewModel: ScheduleForRouteViewModel
+    @Bindable var viewModel: ScheduleForRouteViewModel
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
 
     /// Whether to show the date picker (false when embedded in ScheduleForStopView which has its own)
@@ -137,10 +137,10 @@ struct RouteScheduleContentView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if dynamicTypeSize.isAccessibilitySize {
             AccessibilityTimetable()
-                .environmentObject(viewModel)
+                .environment(viewModel)
         } else {
             GridTimetable()
-                .environmentObject(viewModel)
+                .environment(viewModel)
         }
     }
 }
@@ -148,14 +148,14 @@ struct RouteScheduleContentView: View {
 /// A SwiftUI view that displays the schedule for a specific route
 /// This is the standalone version with NavigationStack for direct presentation
 struct ScheduleForRouteView: View {
-    @StateObject private var viewModel: ScheduleForRouteViewModel
+    @State private var viewModel: ScheduleForRouteViewModel
     @Environment(\.dismiss) private var dismiss
 
     private let application: Application
 
     init(routeID: RouteID, application: Application) {
         self.application = application
-        _viewModel = StateObject(wrappedValue: ScheduleForRouteViewModel(routeID: routeID, application: application))
+        _viewModel = State(initialValue: ScheduleForRouteViewModel(routeID: routeID, application: application))
     }
 
     var body: some View {

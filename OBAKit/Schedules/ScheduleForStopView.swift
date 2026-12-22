@@ -27,7 +27,7 @@ private enum StopScheduleStrings {
 /// A SwiftUI view that displays the schedule for a specific stop
 /// When a route is selected, embeds the full route timetable (RouteScheduleContentView)
 struct ScheduleForStopView: View {
-    @StateObject private var stopViewModel: ScheduleForStopViewModel
+    @State private var stopViewModel: ScheduleForStopViewModel
     @State private var routeViewModel: ScheduleForRouteViewModel?
     @State private var isShowingFullRouteSchedule = false
     @Environment(\.dismiss) private var dismiss
@@ -42,8 +42,8 @@ struct ScheduleForStopView: View {
     ///   - application: The application context providing network and service access.
     init(stopID: StopID, routeID: RouteID? = nil, application: Application) {
         self.application = application
-        _stopViewModel = StateObject(
-            wrappedValue: ScheduleForStopViewModel(stopID: stopID, routeID: routeID, application: application)
+        _stopViewModel = State(
+            initialValue: ScheduleForStopViewModel(stopID: stopID, routeID: routeID, application: application)
         )
     }
 
