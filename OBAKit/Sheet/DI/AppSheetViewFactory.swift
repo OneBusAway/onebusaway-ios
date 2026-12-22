@@ -232,11 +232,11 @@ final class AppSheetViewFactory {
         }
     }
 
-    /// Builds the `TransitAlertSheetHost` for the given alert ID if found in
-    /// `application.alertsStore`.
-    func transitAlertHost(alertID: String) -> TransitAlertSheetHost? {
+    /// The alert page for the given alert ID if found in `application.alertsStore`,
+    /// with a Close button that pops it.
+    func transitAlertPage(alertID: String) -> TransitAlertDetailView? {
         guard let alert = findTransitAlert(alertID: alertID) else { return nil }
-        return TransitAlertSheetHost(alert: alert) { [coordinator] in
+        return TransitAlertDetailView(model: TransitAlertDetailModel(alert: alert, application: application)) { [coordinator] in
             coordinator.pop()
         }
     }
@@ -245,8 +245,8 @@ final class AppSheetViewFactory {
     /// `application.alertsStore`, or a fallback notice if absent.
     @ViewBuilder
     func transitAlertView(alertID: String) -> some View {
-        if let host = transitAlertHost(alertID: alertID) {
-            host
+        if let page = transitAlertPage(alertID: alertID) {
+            page
         } else {
             alertNotFoundView
         }

@@ -126,7 +126,7 @@ class AgencyAlertsViewController: UIViewController,
         if let url = alert.localizedURL, url.isHTTPOrHTTPS {
             viewController = SFSafariViewController(url: url)
         } else {
-            viewController = TransitAlertDetailViewController(alert.transitAlert)
+            viewController = TransitAlertDetailView.makePushedController(alert: alert.transitAlert, application: application)
         }
 
         self.previewingVC = (alert.id, viewController)
@@ -136,10 +136,10 @@ class AgencyAlertsViewController: UIViewController,
     func performPreviewActionAlert(_ alert: TransitAlertDataListViewModel) {
         if let previewingVC = self.previewingVC, previewingVC.identifier == alert.id {
             self.previewingVC = nil
-            if previewingVC.vc is TransitAlertDetailViewController {
-                application.viewRouter.navigate(to: previewingVC.vc, from: self)
-            } else {
+            if previewingVC.vc is SFSafariViewController {
                 application.viewRouter.present(previewingVC.vc, from: self, isModal: true)
+            } else {
+                application.viewRouter.navigate(to: previewingVC.vc, from: self)
             }
         } else {
             presentAlert(alert)

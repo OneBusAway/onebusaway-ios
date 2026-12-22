@@ -531,10 +531,10 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
 
     public func navigateTo(alert: TransitAlertViewModel, locale: Locale = .current, from fromController: UIViewController) {
         guard shouldNavigate(from: fromController, to: .transitAlert(alert)) else { return }
-
-        let view = TransitAlertDetailViewController(alert, locale: locale)
-        let navigationController = UINavigationController(rootViewController: view)
-        present(navigationController, from: fromController)
+        present(
+            TransitAlertDetailView.makePresentedController(alert: alert, application: application, locale: locale),
+            from: fromController
+        )
     }
 
     /// Pushes the on-demand service page.

@@ -529,6 +529,18 @@
 /* GMT offset with hours and minutes, e.g. GMT+5:30. Arguments are sign, hours, and the two-digit minutes. */
 "timezone.gmt_offset_hours_minutes_fmt" = "GMT%1$@%2$d:%3$@";
 
+/* When a service alert that no longer applies stopped applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.ended_fmt" = "Encerrado em %@";
+
+/* When a service alert with no end date started applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.since_fmt" = "Em vigor desde %@";
+
+/* When a future service alert with no end date starts applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.starts_fmt" = "Começa em %@";
+
+/* When a service alert that applies now stops applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.until_fmt" = "Em vigor até %@";
+
 /* Message for the trip planner tip */
 "trip_planner_tip.message" = "Toque aqui para buscar lugares e planejar seu trajeto com rotas de transporte público.";
 

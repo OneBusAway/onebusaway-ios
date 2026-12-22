@@ -1081,14 +1081,12 @@ final class AppSheetViewFactoryTests: OBATestCase {
         let factory = makeFactory(application: application, coordinator: coordinator)
         _ = factory.view(for: .transitAlert(alertID: alertID))
 
-        let host = try #require(factory.transitAlertHost(alertID: alertID))
-        #expect((host.alert as? AgencyAlert)?.id == alertID)
-        #expect(host.alert.title(forLocale: .current) == agencyAlert.title(forLocale: .current))
+        let page = try #require(factory.transitAlertPage(alertID: alertID))
+        let expectedTitle = agencyAlert.title(forLocale: .current) ?? Strings.serviceAlert
+        #expect(page.modelForTesting.content.title == expectedTitle)
 
-        let nav = TransitAlertSheetHost.makeNavigationController(alert: host.alert, onClose: host.onClose)
-        let detailVC = try #require(nav.viewControllers.first as? TransitAlertDetailViewController)
-
-        detailVC.close()
+        let onClose = try #require(page.onClose)
+        onClose()
         #expect(coordinator.stackedRoutes.isEmpty)
     }
 
@@ -1100,32 +1098,8 @@ final class AppSheetViewFactoryTests: OBATestCase {
 
         _ = factory.view(for: .transitAlert(alertID: "nonexistent-alert"))
 
-        #expect(factory.transitAlertHost(alertID: "nonexistent-alert") == nil)
+        #expect(factory.transitAlertPage(alertID: "nonexistent-alert") == nil)
         #expect(AppSheetRoute.transitAlert(alertID: "nonexistent-alert").id == "transitAlert-nonexistent-alert")
         #expect(AppSheetRoute.transitAlert(alertID: "nonexistent-alert").prefersStacking == true)
-    }
-
-    @Test @MainActor
-    func `Transit alert detail view controller close invokes onClose callback`() throws {
-        var period = TransitRealtime_TimeRange()
-        period.start = UInt64(Date().timeIntervalSince1970)
-        var entitySelector = TransitRealtime_EntitySelector()
-        entitySelector.agencyID = ""
-        var alertProto = TransitRealtime_Alert()
-        alertProto.severityLevel = .warning
-        alertProto.activePeriod = [period]
-        alertProto.informedEntity = [entitySelector]
-        var feedEntity = TransitRealtime_FeedEntity()
-        feedEntity.id = "alert-close-test"
-        feedEntity.alert = alertProto
-        let agencyAlert = try AgencyAlert(feedEntity: feedEntity, agency: nil)
-
-        var didClose = false
-        let vc = TransitAlertDetailViewController(agencyAlert, onClose: {
-            didClose = true
-        })
-
-        vc.close()
-        #expect(didClose)
     }
 }

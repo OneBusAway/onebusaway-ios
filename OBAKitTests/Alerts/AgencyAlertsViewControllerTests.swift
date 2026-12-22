@@ -9,6 +9,7 @@
 
 import Foundation
 import SafariServices
+import SwiftUI
 import Testing
 import UIKit
 @testable import OBAKit
@@ -89,7 +90,7 @@ final class AgencyAlertsViewControllerTests: OBATestCase {
         #expect(controller.previewingVC?.vc === previewController)
     }
 
-    @Test func testPreviewAlertReturnsTransitAlertDetailViewControllerWhenNoURL() {
+    @Test func testPreviewAlertReturnsAlertPageWhenNoURL() {
         let controller = AgencyAlertsViewController(application: app)
         let alertWithoutURL = MockAlert(
             titleText: "Alert without Link",
@@ -100,7 +101,7 @@ final class AgencyAlertsViewControllerTests: OBATestCase {
 
         let previewController = controller.previewAlert(item)
 
-        #expect(previewController is TransitAlertDetailViewController)
+        #expect(previewController is UIHostingController<TransitAlertDetailView>)
         #expect(controller.previewingVC?.identifier == item.id)
         #expect(controller.previewingVC?.vc === previewController)
     }
@@ -111,7 +112,7 @@ final class AgencyAlertsViewControllerTests: OBATestCase {
         "javascript:alert(1)",
         "ftp://files.example.com/detour.pdf"
     ])
-    func `Preview alert falls back to detail controller for non HTTP(S) URLs`(urlString: String) throws {
+    func `Preview alert falls back to the alert page for non HTTP(S) URLs`(urlString: String) throws {
         let controller = AgencyAlertsViewController(application: app)
         let alert = MockAlert(
             titleText: "Alert with Non-Web Link",
@@ -122,9 +123,24 @@ final class AgencyAlertsViewControllerTests: OBATestCase {
 
         let previewController = controller.previewAlert(item)
 
-        #expect(previewController is TransitAlertDetailViewController)
+        #expect(previewController is UIHostingController<TransitAlertDetailView>)
         #expect(controller.previewingVC?.identifier == item.id)
         #expect(controller.previewingVC?.vc === previewController)
+    }
+
+    @Test func `Committing an alert page preview pushes the page`() {
+        let controller = AgencyAlertsViewController(application: app)
+        let navigation = UINavigationController(rootViewController: controller)
+        let item = TransitAlertDataListViewModel(
+            MockAlert(titleText: "Alert without Link", bodyText: "Body only", urlValue: nil),
+            forLocale: Locale(identifier: "en")
+        )
+
+        let previewController = controller.previewAlert(item)
+        controller.performPreviewActionAlert(item)
+
+        #expect(navigation.viewControllers.last === previewController)
+        #expect(controller.presentedViewController == nil)
     }
 
     @Test func testContextMenuConfigurationForAlertItem() {

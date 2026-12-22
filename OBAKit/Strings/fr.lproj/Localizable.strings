@@ -1754,6 +1754,9 @@
 /* Title for incomplete survey alert */
 "survey_vc.validation_error.title" = "Enquête incomplète";
 
+/* Heading above the routes a service alert is about, on the alert's page. */
+"transit_alert.affected_routes" = "Lignes concernées";
+
 /* A notice when a transit alert doesn't have body text. */
 "transit_alert.no_additional_details.body" = "Aucun détail supplémentaire disponible.";
 

@@ -138,6 +138,17 @@ public class Formatters: NSObject {
     }
 
     public func appendingScheduleBadge(to clock: String, at date: Date, deviceTimeZone: TimeZone = .current) -> String {
+        Self.appendingScheduleBadge(to: clock, at: date, timeZone: timeZone, deviceTimeZone: deviceTimeZone, locale: locale)
+    }
+
+    /// The badge for a time formatted in `timeZone` by something other than a `Formatters`.
+    static func appendingScheduleBadge(
+        to clock: String,
+        at date: Date,
+        timeZone: TimeZone,
+        deviceTimeZone: TimeZone,
+        locale: Locale
+    ) -> String {
         guard let badge = timeZone.scheduleBadge(at: date, versus: deviceTimeZone) else {
             return Self.isolateRTLString(clock, locale: locale)
         }

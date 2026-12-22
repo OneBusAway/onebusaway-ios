@@ -387,7 +387,7 @@ struct MoreSheetView: View {
         case .alerts:
             MoreAlertsView(application: application)
         case .alertDetail(let alert):
-            MoreAlertDetailView(alert: alert)
+            TransitAlertDetailView(model: TransitAlertDetailModel(alert: alert, application: application))
         case .agencies:
             MoreAgenciesView(
                 application: application,

@@ -1754,6 +1754,9 @@
 /* Title for incomplete survey alert */
 "survey_vc.validation_error.title" = "問卷未完成";
 
+/* Heading above the routes a service alert is about, on the alert's page. */
+"transit_alert.affected_routes" = "受影響的路線";
+
 /* A notice when a transit alert doesn't have body text. */
 "transit_alert.no_additional_details.body" = "沒有其他詳細資訊。";
 
