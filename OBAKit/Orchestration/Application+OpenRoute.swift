@@ -37,12 +37,16 @@ extension Application {
     /// and the rider told why, here or when the held route is drained.
     ///
     /// An older route still loading stops either way, so it can't open after
-    /// this one is refused.
+    /// this one is refused. So does a trip Plan Trip is still opening or
+    /// holding: the newest request of either kind wins, rather than an older
+    /// one opening over it once a modal has closed.
     ///
     /// - Parameter isUIReady: Whether the root UI can show a route now. Nil
     ///   asks the window; tests, which have none, pass it.
     func queueOrOpenRoute(_ destination: RouteDestination, isUIReady: Bool? = nil) {
         routeOpening?.cancel()
+        tripPlannerOpening?.cancel()
+        pendingTripPlannerDestination = nil
         if let current = currentRegion?.regionIdentifier, current != destination.regionID {
             Logger.warn("Route \(destination.routeID) belongs to region \(destination.regionID) but region \(current) is selected; dropping it.")
             showRouteInOtherRegion()
