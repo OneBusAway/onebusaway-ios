@@ -9,7 +9,6 @@
 
 import SwiftUI
 import UIKit
-import Combine
 import OBAKitCore
 
 /// The classic layout's list for a search that matched several things. The list is
@@ -22,7 +21,7 @@ public class SearchResultsController: UIViewController, AppContext {
 
     private let viewModel: SearchViewModel
 
-    private var cancellables = Set<AnyCancellable>()
+    private(set) var vehicleResponseObservation: Task<Void, Never>?
     private(set) var activeVehicleTask: Task<Void, Never>?
 
     private(set) lazy var hostingController = UIHostingController(rootView: SearchResultsList(
@@ -66,19 +65,20 @@ public class SearchResultsController: UIViewController, AppContext {
     }
 
     private func bindViewModel() {
-        viewModel.$vehicleSearchResponse
-            .compactMap { $0 }
-            .sink { [weak self] response in
-                guard let self else { return }
+        vehicleResponseObservation = observeTracking(
+            track: { [viewModel] in viewModel.vehicleSearchResponse },
+            apply: { [weak self] response in
+                guard let self, let response else { return }
                 self.application.mapRegionManager.searchResponse = response
                 self.delegate?.dismissModalController(self)
             }
-            .store(in: &cancellables)
+        )
     }
 
     // MARK: - Actions
 
     isolated deinit {
+        vehicleResponseObservation?.cancel()
         activeVehicleTask?.cancel()
         viewModel.cancelVehicleLookup()
     }
