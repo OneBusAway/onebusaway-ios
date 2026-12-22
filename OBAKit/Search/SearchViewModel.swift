@@ -19,7 +19,7 @@ final class SearchViewModel: ObservableObject {
     /// the results lists can show progress on the tapped row.
     @Published private(set) var loadingVehicleID: String?
 
-    /// The vehicle whose lookup produced `vehicleError`, so the inline error row can
+    /// The vehicle whose lookup produced `vehicleError`, so that vehicle's row can
     /// offer a retry rather than dead-ending the user.
     @Published private(set) var failedVehicleID: String?
 

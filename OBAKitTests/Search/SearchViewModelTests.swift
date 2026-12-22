@@ -167,7 +167,7 @@ final class SearchViewModelTests: OBATestCase {
     @Test @MainActor
     func `Select vehicle nil api service sets vehicle error`() async {
         // Without an API service, the call would otherwise silently no-op. Surface the
-        // misconfiguration through `vehicleError` so the inline retry row can show it.
+        // misconfiguration through `vehicleError` so the vehicle's retry row can show it.
         let vm = SearchViewModel(searchResponse: makeSearchResponse(searchType: .vehicleID), apiService: nil)
         await vm.selectVehicle(vehicleID: vehicleID)
         #expect(vm.vehicleError != nil)
@@ -369,7 +369,7 @@ final class SearchViewModelTests: OBATestCase {
     }
 
     /// `failedVehicleID` is the user's only escape from a failed lookup: it's what
-    /// lets the inline error row offer a retry rather than dead-ending them.
+    /// lets the vehicle's row offer a retry rather than dead-ending them.
     @Test @MainActor
     func `Failed vehicle id names the vehicle whose lookup failed`() async {
         let vm = SearchViewModel(
@@ -397,7 +397,7 @@ final class SearchViewModelTests: OBATestCase {
     }
 
     /// The misconfiguration path bails before `loadingVehicleID` is ever set, so it
-    /// has to name the vehicle on its own or the error row loses its retry.
+    /// has to name the vehicle on its own or the row loses its retry.
     @Test @MainActor
     func `Failed vehicle id is set when there is no api service`() async {
         let vm = SearchViewModel(searchResponse: makeSearchResponse(searchType: .vehicleID), apiService: nil)
@@ -407,7 +407,7 @@ final class SearchViewModelTests: OBATestCase {
         #expect(vm.failedVehicleID == vehicleID)
     }
 
-    /// A retry that succeeds has to clear it, or the error row outlives the error.
+    /// A retry that succeeds has to clear it, or the row outlives the error.
     @Test @MainActor
     func `Failed vehicle id is cleared by a successful retry`() async {
         let loader = makeNetworkErrorLoader()

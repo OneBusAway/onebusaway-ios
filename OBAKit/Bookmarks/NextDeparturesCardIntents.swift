@@ -14,13 +14,10 @@ import OBAKitCore
 
 // The intents behind the Next Departures card on iOS 26 (#1554).
 //
-// `NextDeparturesIntent` answers as it always has, and on iOS 26 also opens
-// `NextDeparturesCardIntent`, which hands the system the snippet.
-// `NextDeparturesAtStopIntent` opens the same card for a stop. Opening a
-// second intent, rather than returning the snippet itself, keeps
-// `NextDeparturesIntent`'s result type the same on every OS, so its phrases
-// and the shortcuts people have saved keep working and keep outputting a
-// `String`.
+// `NextDeparturesAtStopIntent` opens the card for a stop. Bookmark requests
+// default to a text dialog until the card renders reliably (#1676).
+// Opening the card through a separate intent keeps both departure actions'
+// result types stable across OS versions so saved shortcuts still receive a `String`.
 //
 // None of these are Shortcuts actions of their own (`isDiscoverable`), and
 // each takes a plain `NextDeparturesCardKey` string rather than an entity, so

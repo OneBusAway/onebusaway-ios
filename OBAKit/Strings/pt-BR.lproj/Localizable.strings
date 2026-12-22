@@ -722,6 +722,9 @@
 /* Explanation about how this app is built and maintained by volunteers. */
 "more_header.support_us_label_text" = "Este app é feito e mantido por voluntários.";
 
+/* The verb 'to open'. An item in the long-press menu of a nearby stop, which opens the stop. */
+"nearby_controller.context_menu.open" = "Abrir";
+
 /* Body for the empty set indicator on the Nearby controller. */
 "nearby_controller.empty_set.body" = "Diminua o zoom ou navegue pelo mapa para encontrar paradas.";
 
@@ -1150,6 +1153,9 @@
 
 /* Error message shown when a vehicle has no trips available. */
 "search_results_controller.no_trips_available" = "Este veículo não está em nenhuma viagem no momento.";
+
+/* Title shown when a search found results but none of them can be displayed in the list. */
+"search_results_controller.results_unavailable.title" = "Não é possível mostrar os resultados";
 
 /* A format string for address searches. In English, this is just the address itself without any adornment. */
 "search_results_controller.subtitle.address_fmt" = "%@";

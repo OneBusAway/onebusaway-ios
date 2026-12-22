@@ -805,6 +805,7 @@ final class SurveyViewModelTests: OBATestCase {
             return gate
         }
         let gate = try #require(heroGate)
+        defer { gate.releaseRequest() }
         let hero = Self.makeQuestion(id: 1, position: 1, type: .text)
         let vm = SurveyViewModel(survey: Self.makeSurvey(questions: [hero]), surveyService: liveService)
         vm.updateAnswer(for: hero, answer: "yes")
@@ -838,5 +839,146 @@ final class SurveyViewModelTests: OBATestCase {
 
         // Only one of the two reached the network leg.
         #expect(counter.posts == 1)
+    }
+
+    // MARK: - Partial Retry & Mid-Submission Lock
+
+    @Test @MainActor
+    func `Retry after partial submit locks hero question and retries additional answers cleanly`() async throws {
+        let counter = HitCounter()
+        let shouldFailPut = OSAllocatedUnfairLock(initialState: true)
+        let cannedData = try Data(contentsOf: Bundle(for: SurveyViewModelTests.self)
+            .url(forResource: "survey_submission_response", withExtension: "json")!)
+
+        let mockLoader = MockDataLoader(testName: name)
+        mockLoader.mock(data: cannedData) { request in
+            guard request.httpMethod == "POST",
+                  let path = request.url?.path,
+                  path.hasSuffix("/api/v1/survey_responses/") || path.hasSuffix("/api/v1/survey_responses")
+            else { return false }
+            counter.posts += 1
+            return true
+        }
+        mockLoader.mock(data: Data(), statusCode: 500) { request in
+            guard request.httpMethod == "PUT",
+                  request.url?.path.contains("/api/v1/survey_responses/") ?? false,
+                  shouldFailPut.withLock({ $0 })
+            else { return false }
+            counter.puts += 1
+            return true
+        }
+        mockLoader.mock(data: cannedData) { request in
+            guard request.httpMethod == "PUT",
+                  request.url?.path.contains("/api/v1/survey_responses/") ?? false,
+                  shouldFailPut.withLock({ !$0 })
+            else { return false }
+            counter.puts += 1
+            counter.lastPutBody = request.httpBody ?? request.httpBodyStream.flatMap { stream in
+                stream.open()
+                defer { stream.close() }
+                var buffer = Data()
+                let bufSize = 1024
+                let bytes = UnsafeMutablePointer<UInt8>.allocate(capacity: bufSize)
+                defer { bytes.deallocate() }
+                while stream.hasBytesAvailable {
+                    let read = stream.read(bytes, maxLength: bufSize)
+                    if read <= 0 { break }
+                    buffer.append(bytes, count: read)
+                }
+                return buffer
+            }
+            return true
+        }
+
+        let config = APIServiceConfiguration(
+            baseURL: URL(string: "https://api.pugetsound.onebusaway.org/")!,
+            apiKey: "org.onebusaway.iphone.test",
+            uuid: "test-uuid",
+            appVersion: "2018.12.31",
+            regionIdentifier: 1,
+            surveyBaseURL: URL(string: "https://onebusaway.co")!
+        )
+        let service = SurveyService(apiService: RESTAPIService(config, dataLoader: mockLoader), userDataStore: dataStore)
+
+        let hero = Self.makeQuestion(id: 1, position: 1, required: true, type: .text)
+        let follow = Self.makeQuestion(id: 2, position: 2, required: true, type: .text)
+        let vm = SurveyViewModel(survey: Self.makeSurvey(questions: [hero, follow]), surveyService: service)
+        vm.updateAnswer(for: hero, answer: "A")
+        vm.updateAnswer(for: follow, answer: "B")
+
+        let firstResult = await firstSubmissionResult(vm: vm)
+        #expect(self.isNetworkFailure(firstResult))
+        #expect(vm.heroResponseID == "808d3a515daa39f4c15a")
+        #expect(vm.isQuestionLocked(hero))
+        #expect(!vm.isQuestionLocked(follow))
+
+        // Attempt to edit the already-submitted hero answer and update follow-up for retry.
+        vm.updateAnswer(for: hero, answer: "C")
+        vm.updateAnswer(for: follow, answer: "B-updated")
+        #expect(vm.text(for: hero) == "A")
+        #expect(vm.storedAnswer(for: hero) == "A")
+
+        shouldFailPut.withLock { $0 = false }
+        let retryResult = await firstSubmissionResult(vm: vm)
+        guard case .success = retryResult else {
+            Issue.record("Expected retry .success; got \(retryResult)")
+            return
+        }
+
+        #expect(counter.posts == 1)
+        #expect(counter.puts == 2)
+        let body = try #require(counter.lastPutBody)
+        let outer = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let inner = try #require(outer["responses"] as? String)
+        let responses = try #require(try JSONSerialization.jsonObject(with: Data(inner.utf8)) as? [[String: Any]])
+        #expect(responses.count == 1)
+        #expect(responses.first?["question_id"] as? Int == follow.id)
+        #expect(responses.first?["answer"] as? String == "B-updated")
+    }
+
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func `Edits while submit is in flight are blocked and cannot bypass required follow-up answers`() async throws {
+        let counter = HitCounter()
+        var heroGate: GatedDataLoader?
+        let liveService = buildLiveSurveyService(counter: counter) { loader in
+            let gate = GatedDataLoader(loader, gating: { $0.httpMethod == "POST" })
+            heroGate = gate
+            return gate
+        }
+        let gate = try #require(heroGate)
+        defer { gate.releaseRequest() }
+
+        let hero = Self.makeQuestion(id: 1, position: 1, required: true, type: .text)
+        let followText = Self.makeQuestion(id: 2, position: 2, required: true, type: .text)
+        let followBox = Self.makeQuestion(id: 3, position: 3, required: true, type: .checkbox, options: ["Bus", "Rail"])
+        let vm = SurveyViewModel(survey: Self.makeSurvey(questions: [hero, followText, followBox]), surveyService: liveService)
+        vm.updateAnswer(for: hero, answer: "yes")
+        vm.updateAnswer(for: followText, answer: "needed")
+        vm.toggleCheckbox(option: "Bus", selected: true, for: followBox)
+
+        let submit = Task { await vm.submit() }
+        await gate.waitForRequest()
+        #expect(vm.isSubmitting)
+        #expect(vm.isQuestionLocked(hero))
+        #expect(vm.isQuestionLocked(followText))
+        #expect(vm.isQuestionLocked(followBox))
+
+        // Attempt to clear required text and toggle checkbox during in-flight hero POST.
+        vm.updateAnswer(for: followText, answer: "")
+        vm.toggleCheckbox(option: "Bus", selected: false, for: followBox)
+        #expect(vm.text(for: followText) == "needed")
+        #expect(vm.isChecked("Bus", for: followBox))
+
+        gate.releaseRequest()
+        await submit.value
+
+        #expect(counter.posts == 1)
+        #expect(counter.puts == 1)
+        let body = try #require(counter.lastPutBody)
+        let outer = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let inner = try #require(outer["responses"] as? String)
+        let responses = try #require(try JSONSerialization.jsonObject(with: Data(inner.utf8)) as? [[String: Any]])
+        let questionIDs = Set(responses.compactMap { $0["question_id"] as? Int })
+        #expect(questionIDs == [followText.id, followBox.id])
     }
 }
