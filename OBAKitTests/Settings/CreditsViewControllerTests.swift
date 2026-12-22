@@ -29,11 +29,15 @@ private final class CreditsApplicationDelegate: NSObject, ApplicationDelegate {
     func open(_ url: URL, options: [UIApplication.OpenExternalURLOptionsKey: Any], completionHandler completion: ((Bool) -> Void)?) {}
 }
 
-/// Settings > Credits: the framework's `OBAKit_Credits.plist`, plus whatever the app adds.
+/// More > Credits on the classic tabs: the framework's `OBAKit_Credits.plist`,
+/// plus whatever the app adds. The screen hosts the map panel's credits list, so
+/// its entries are read from that list and taps are driven through the closure
+/// the controller hands it.
 @Suite(.serialized)
 final class CreditsViewControllerTests: OBATestCase {
 
     private var queue: OperationQueue!
+    private var window: UIWindow?
 
     override init() async throws {
         try await super.init()
@@ -42,6 +46,8 @@ final class CreditsViewControllerTests: OBATestCase {
     }
 
     isolated deinit {
+        window?.rootViewController = nil
+        window?.isHidden = true
         queue.cancelAllOperations()
     }
 
@@ -62,29 +68,28 @@ final class CreditsViewControllerTests: OBATestCase {
         return plist
     }
 
-    private func rows(_ controller: CreditsViewController) -> [OBAListRowView.DefaultViewModel] {
-        controller.items(for: controller.listView).flatMap(\.contents).compactMap { $0.as(OBAListRowView.DefaultViewModel.self) }
-    }
-
     private func titles(_ controller: CreditsViewController) -> [String] {
-        rows(controller).compactMap { row in
-            guard case .string(let title) = row.title else { return nil }
-            return title
-        }
+        controller.rootView.entries.map(\.title)
     }
 
     /// Taps the row titled `title` and returns the license viewer it pushed.
     private func open(_ title: String, in controller: CreditsViewController) throws -> CreditViewerController {
         let navigation = UINavigationController(rootViewController: controller)
-        let row = try #require(rows(controller).first { row in
-            if case .string(title) = row.title { return true }
-            return false
-        })
+        let entry = try #require(controller.rootView.entries.first { $0.title == title })
         withExtendedLifetime(controller) {
-            row.onSelectAction?(row)
+            controller.rootView.onSelect?(entry)
         }
         #expect(navigation.viewControllers.count == 2)
         return try #require(navigation.topViewController as? CreditViewerController)
+    }
+
+    /// Rows per section of the hosted `List`. Read from its collection view:
+    /// SwiftUI's accessibility elements only exist while the simulator's
+    /// accessibility runtime is on.
+    private func listRows(in controller: UIViewController) -> [Int] {
+        guard let collectionView = controller.view.nearestDescendantScrollView() as? UICollectionView else { return [] }
+        collectionView.layoutIfNeeded()
+        return (0..<collectionView.numberOfSections).map { collectionView.numberOfItems(inSection: $0) }
     }
 
     private func licenseText(_ viewer: CreditViewerController) -> String? {
@@ -152,6 +157,22 @@ final class CreditsViewControllerTests: OBATestCase {
         for (earlier, later) in zip(listed, listed.dropFirst()) {
             #expect(earlier.localizedCaseInsensitiveCompare(later) == .orderedAscending, "\(earlier) is listed before \(later)")
         }
+    }
+
+    @Test func `The list has a row for each credit`() async throws {
+        let (controller, delegate) = buildController(appCredits: ["abseil": "Apache License"])
+        let expected = try plistCredits().count + 1
+
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = controller
+        window.isHidden = false
+        self.window = window
+        controller.view.layoutIfNeeded()
+
+        await poll(until: { self.listRows(in: controller) == [expected] }, "The list never showed \(expected) credits")
+        #expect(listRows(in: controller) == [expected])
+        // The application holds its delegate weakly.
+        withExtendedLifetime(delegate) {}
     }
 
     @Test func `Tapping a library opens its license under its name`() throws {
