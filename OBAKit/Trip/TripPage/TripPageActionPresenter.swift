@@ -199,6 +199,9 @@ final class TripPageActionPresenter: NSObject,
 
     private func showAlarmPicker(for departure: ArrivalDeparture?) {
         guard let departure, canCreateAlarm(for: departure) else { return }
+        // Add Alarm closes the card before the server answers, and until it does the
+        // button still offers a new alarm: a second picker would post a second one.
+        guard alarmBuilder?.isCreatingAlarm != true else { return }
 
         alarmBuilderDeparture = departure
         alarmBuilder = AlarmBuilder(arrivalDeparture: departure, application: application, delegate: self)

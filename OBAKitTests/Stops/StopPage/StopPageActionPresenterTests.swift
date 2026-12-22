@@ -496,4 +496,49 @@ final class StopPageActionPresenterTests: OBATestCase {
         #expect(opened.first?.1 == stop.id)
         #expect(opened.first?.2 == .walk)
     }
+
+    // MARK: - Alarms
+
+    /// Add Alarm closes the picker before the server answers, and the spinner lets touches
+    /// through, so a rider can open another departure's picker meanwhile. That second flow
+    /// used to take the first one's place, and the first alarm was then recorded on the
+    /// second departure.
+    @Test(.timeLimit(.minutes(1)))
+    func `Another departure's alarm picker stays shut while an alarm is being created`() async throws {
+        let host = makeHost()
+        let dataLoader = MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+        stubArrivalsAndDepartures(dataLoader: dataLoader)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "create_alarm.json")) { request in
+            request.httpMethod == "POST" && (request.url?.path.hasSuffix("/alarms") ?? false)
+        }
+        let gate = GatedDataLoader(dataLoader, gating: { $0.httpMethod == "POST" })
+        let application = buildApplication(queue: queue, dataLoader: dataLoader, transport: gate)
+        application.regionsService.currentRegion = Fixtures.pugetSoundRegion
+        application.pushService = PushService(serviceProvider: MockPushServiceProvider(), delegate: application)
+        let presenter = StopPageActionPresenter(application: application, presentingController: { host })
+        let viewModel = StopViewModel(application: application, stopID: "1_10914")
+        defer { PromptCardPresenter.shared.dismiss(animated: false) }
+
+        // Seconds since the 2001 reference date, 30 minutes out. No references, so the
+        // departures stay out of `#expect`, whose failure output would trap on their nil trip.
+        let time = Int(Date().timeIntervalSinceReferenceDate) + 30 * 60
+        let first = try Fixtures.arrivalDeparture(predicted: false, scheduledArrival: time, scheduledDeparture: time, tripID: "trip_first")
+        let second = try Fixtures.arrivalDeparture(predicted: false, scheduledArrival: time, scheduledDeparture: time, tripID: "trip_second")
+        try #require(viewModel.canCreateAlarm(for: first))
+
+        presenter.showAlarmPicker(for: first, viewModel: viewModel)
+        let addAlarm = try #require(PromptCardPresenter.shared.card?.primary)
+        PromptCardPresenter.shared.press(addAlarm)
+        await gate.waitForRequest()
+
+        presenter.showAlarmPicker(for: second, viewModel: viewModel)
+        let secondPickerOpened = PromptCardPresenter.shared.card != nil
+        #expect(!secondPickerOpened)
+
+        gate.releaseRequest()
+        await poll(until: { viewModel.alarm(for: first) != nil }, "The first departure's alarm was never recorded on it")
+        let secondHasAlarm = viewModel.alarm(for: second) != nil
+        #expect(!secondHasAlarm)
+    }
 }

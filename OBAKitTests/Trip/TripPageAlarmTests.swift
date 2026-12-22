@@ -138,6 +138,23 @@ final class TripPageAlarmTests: OBATestCase {
         return builder
     }
 
+    /// Whether the picker was still up when an alert first showed on `page`, or nil if none
+    /// did. Read at that moment, not after waiting for both: an alert that went up under the
+    /// picker would pass a wait for "picker gone and alert up" once the picker left.
+    private func pickerVisibilityWhenAlertAppears(on page: UIViewController, builder: AlarmBuilder) async -> Bool? {
+        var pickerShowing: Bool?
+        await poll(
+            until: {
+                guard page.presentedViewController is UIAlertController else { return false }
+                pickerShowing = builder.isShowingPicker
+                return true
+            },
+            timeout: Self.alertTimeout,
+            "Expected an error alert on TripPageViewController"
+        )
+        return pickerShowing
+    }
+
     private func addAlarm(for departure: ArrivalDeparture, in app: Application) throws {
         let region = try #require(app.currentRegion)
         let alarm = try Fixtures.loadAlarm()
@@ -175,11 +192,8 @@ final class TripPageAlarmTests: OBATestCase {
 
         await builder.createAlarm(minutes: 5)
 
-        await poll(
-            until: { !builder.isShowingPicker && page.presentedViewController is UIAlertController },
-            timeout: Self.alertTimeout,
-            "Expected alarm error alert on TripPageViewController after the picker left"
-        )
+        let pickerShowingAtAlert = await pickerVisibilityWhenAlertAppears(on: page, builder: builder)
+        #expect(pickerShowingAtAlert == false, "The error alert went up under the picker")
         let alert = try #require(page.presentedViewController as? UIAlertController)
         #expect(alert.title == Strings.error)
     }
@@ -196,13 +210,60 @@ final class TripPageAlarmTests: OBATestCase {
 
         await builder.createAlarm(minutes: 5)
 
-        await poll(
-            until: { !builder.isShowingPicker && page.presentedViewController is UIAlertController },
-            timeout: Self.alertTimeout,
-            "Expected Live Activity error alert on TripPageViewController after the picker left"
-        )
+        let pickerShowingAtAlert = await pickerVisibilityWhenAlertAppears(on: page, builder: builder)
+        #expect(pickerShowingAtAlert == false, "The Live Activity error alert went up under the picker")
         #expect(app.userDataStore.alarms.count == 1)
         let alert = try #require(page.presentedViewController as? UIAlertController)
         #expect(alert.title == OBAKit.OBALoc("live_activity.error.title", value: "Unable to Start Tracking", comment: "Alert title when Live Activity fails to start"))
+    }
+
+    /// Add Alarm closes the picker before the server answers, and until it does the alarm
+    /// button still offers a new alarm, through a spinner that lets touches by. A second
+    /// picker had a guard of its own, so both requests went through: two alarms.
+    @Test(.timeLimit(.minutes(1)))
+    func `The alarm button opens no second picker while an alarm is being created`() async throws {
+        let loader = MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+        Fixtures.stubAllAgencyAlerts(dataLoader: loader)
+        loader.mock(data: Fixtures.loadData(file: "create_alarm.json")) { request in
+            request.httpMethod == "POST" && (request.url?.path.hasSuffix("/alarms") ?? false)
+        }
+        let gate = GatedDataLoader(loader, gating: { $0.httpMethod == "POST" })
+        let app = buildApplication(queue: queue, dataLoader: loader, transport: gate)
+        app.pushService = PushService(serviceProvider: MockPushServiceProvider(), delegate: app)
+        app.regionsService.currentRegion = Fixtures.pugetSoundRegion
+        let host = UIViewController()
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.rootViewController = host
+        window.isHidden = false
+        self.window = window
+        let presenter = TripPageActionPresenter(application: app, presentingController: { host })
+        defer { PromptCardPresenter.shared.dismiss(animated: false) }
+
+        let stopArrivals = try Fixtures.loadRESTAPIPayload(
+            type: StopArrivals.self,
+            fileName: "arrivals-and-departures-for-stop-1_10914.json"
+        )
+        let departure = Self.futureDeparture(from: try #require(stopArrivals.arrivalsAndDepartures.first))
+        try #require(presenter.canCreateAlarm(for: departure))
+
+        presenter.toggleAlarm(for: departure)
+        let addAlarm = try #require(PromptCardPresenter.shared.card?.primary)
+        PromptCardPresenter.shared.press(addAlarm)
+        await gate.waitForRequest()
+
+        presenter.toggleAlarm(for: departure)
+        // A Bool, not the card: a failing `#expect` would reflect the card's action and
+        // the departure it holds, whose failure output traps.
+        let secondPicker = PromptCardPresenter.shared.card?.primary
+        let secondPickerOpened = secondPicker != nil
+        #expect(!secondPickerOpened, "A second picker opened while the first alarm was pending")
+        // Do what the rider would with a second picker, so the test shows the outcome too.
+        if let secondPicker {
+            PromptCardPresenter.shared.press(secondPicker)
+        }
+
+        gate.releaseRequest()
+        await poll(until: { presenter.existingAlarm != nil }, "The alarm was never created")
+        #expect(app.userDataStore.alarms.count == 1)
     }
 }

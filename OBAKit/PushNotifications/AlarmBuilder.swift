@@ -161,8 +161,9 @@ class AlarmBuilder: NSObject {
 
     /// `true` from the moment a request starts until it finishes. A second call
     /// meanwhile returns at once, so a repeated Add Alarm can't post a duplicate
-    /// alarm.
-    private var isCreatingAlarm = false
+    /// alarm. The pages read it too: the card is gone by then, and the spinner lets
+    /// touches through, so they must not open another picker until it's done.
+    private(set) var isCreatingAlarm = false
 
     /// Internal, not private, so tests can post a lead time without the card.
     func createAlarm(minutes: Int) async {
