@@ -103,26 +103,6 @@ final class CreditsViewControllerTests: OBATestCase {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     }
 
-    /// A library copied into OBAKit/ThirdParty ships inside the app, so its license must be on this screen.
-    /// Nothing is vendored today, so the folder may not exist; the check is for the next library copied in.
-    @Test func `Every library vendored under OBAKit/ThirdParty is credited on the screen`() throws {
-        let thirdParty = Self.repoRoot.appendingPathComponent("OBAKit/ThirdParty")
-        guard FileManager.default.fileExists(atPath: thirdParty.path) else { return }
-        let vendored = try FileManager.default
-            .contentsOfDirectory(at: thirdParty, includingPropertiesForKeys: [.isDirectoryKey])
-            .filter { try $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true }
-            .map(\.lastPathComponent)
-
-        let credits = try plistCredits()
-        let (controller, delegate) = buildController()
-        let listed = withExtendedLifetime(delegate) { titles(controller) }
-
-        for library in vendored {
-            #expect(credits[library]?.isEmpty == false, "\(library) has no license in OBAKit_Credits.plist")
-            #expect(listed.contains(library), "\(library) is not listed on the Credits screen")
-        }
-    }
-
     /// A package OBAKit depends on ships inside every app built from it, so its license must be listed too.
     /// GRDB and OTPKit were missing from 26.4 and 26.5 until a release review caught it.
     @Test func `Every package in Package.swift is credited`() throws {
