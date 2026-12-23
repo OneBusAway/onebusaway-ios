@@ -1,25 +1,25 @@
 //
 //  TripETADistance.swift
-//  OBAKit
+//  OBAKitCore
 //
 //  Copyright © Open Transit Software Foundation
 //  This source code is licensed under the Apache 2.0 license found in the
 //  LICENSE file in the root directory of this source tree.
 //
 
+import Foundation
 import MapKit
-import OBAKitCore
 
 /// The trip card's "1.2 mi away · 3 stops" line: how far the tracked vehicle
-/// still is from the rider's stop.
+/// still is from the rider's stop. The watch's trip header shows it too.
 ///
 /// The feed keeps counting after the vehicle reaches the stop —
 /// `distanceFromStop` and `numberOfStopsAway` go to zero and then negative
 /// (fixtures carry -1833.69 m with -9 stops) — so neither value can be
 /// formatted as-is.
-nonisolated struct TripETADistance: Equatable {
-    let text: String
-    let accessibilityText: String
+public struct TripETADistance: Equatable, Sendable {
+    public let text: String
+    public let accessibilityText: String
 
     /// - Parameter isPredicted: The feed's `predicted` flag. Without it the
     ///   distance is the server's schedule-based guess at a vehicle position,
@@ -68,7 +68,7 @@ nonisolated struct TripETADistance: Equatable {
         )
     }
 
-    static func make(departure: ArrivalDeparture, formatter: MKDistanceFormatter) -> TripETADistance? {
+    public static func make(departure: ArrivalDeparture, formatter: MKDistanceFormatter) -> TripETADistance? {
         make(
             distanceMeters: departure.distanceFromStop,
             stopsAway: departure.numberOfStopsAway,

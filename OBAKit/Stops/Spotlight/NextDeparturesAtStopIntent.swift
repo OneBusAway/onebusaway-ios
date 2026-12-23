@@ -32,7 +32,7 @@ public struct NextDeparturesAtStopIntent: AppIntent {
     public var stop: StopEntity?
 
     @MainActor
-    public func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+    public func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog & OpensIntent {
         guard let stop else {
             let prompt = OBALoc("next_departures_at_stop_intent.choose_stop", value: "Which stop?", comment: "Siri asks which stop to report departures for when the user didn't name one.")
             throw $stop.needsValueError("\(prompt)")

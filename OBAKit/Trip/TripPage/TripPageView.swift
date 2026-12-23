@@ -83,7 +83,7 @@ struct TripPageRootView: View {
 /// standalone host's — is told what to focus through `TripMapFocus`, which is
 /// what lets this one view serve both. See `TripPageViewController`.
 struct TripPageView: View {
-    @ObservedObject var viewModel: TripViewModel
+    let viewModel: TripViewModel
 
     /// The name of the screen this was pushed from, shown beside the back
     /// button. `nil` where there isn't one to name — a trip opened from vehicle
@@ -153,6 +153,7 @@ struct TripPageView: View {
                     isRefreshing: viewModel.isLoading,
                     lastUpdated: viewModel.lastUpdated,
                     showsLastUpdated: !isCollapsed,
+                    titleWrapsWhenStill: !isCollapsed,
                     onBack: actions.onBack,
                     onRefresh: viewModel.refresh
                 )
@@ -270,16 +271,10 @@ struct TripPageView: View {
             provenance: TripProvenanceLine.text(
                 routeName: route?.longName,
                 tripLabel: TripProvenanceLine.tripLabel(shortName: convertible.trip?.shortName),
-                vehicleLabel: vehicleLabel,
+                vehicleLabel: TripProvenanceLine.vehicleLabel(vehicleID: convertible.tripStatus?.vehicleID),
                 freshness: freshness
             )
         )
-    }
-
-    private var vehicleLabel: String? {
-        convertible.tripStatus?.vehicleID.map {
-            String(format: OBALoc("trip_page.vehicle_label_fmt", value: "Vehicle %@", comment: "Identifies a vehicle by its ID on the trip page, e.g. 'Vehicle 6821'."), $0)
-        }
     }
 
     private var freshness: String? {
@@ -344,6 +339,9 @@ private struct TripPageBackRow: View {
     let lastUpdated: Date?
     /// `false` at the sheet's `.tip` detent, which has room for one line only.
     let showsLastUpdated: Bool
+    /// `false` at the `.tip` detent as well. With Reduce Motion on the title wraps rather than
+    /// scrolling, and there a second line would be clipped, so it truncates instead.
+    let titleWrapsWhenStill: Bool
     let onBack: () -> Void
     let onRefresh: () -> Void
 
@@ -370,7 +368,7 @@ private struct TripPageBackRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 // Stop names routinely outrun the row, so the title scrolls rather than truncating.
                 if let title {
-                    MarqueeText(text: title, textStyle: .headline)
+                    MarqueeText(text: title, textStyle: .headline, wrapsWhenStill: titleWrapsWhenStill)
                 }
                 if showsLastUpdated, let lastUpdated {
                     // Re-evaluated on a timer, so "Just Now" ages without a refresh.
@@ -387,9 +385,8 @@ private struct TripPageBackRow: View {
             Spacer(minLength: 0)
         }
         // One element for the back button and its title, so VoiceOver says "Back to
-        // <title>" once instead of the button and then the title again. The title is
-        // a UIKit label in a representable, which `.accessibilityHidden` doesn't
-        // reach. The update time is left out of it: refresh speaks it as its value.
+        // <title>" once instead of the button and then the title again. The update
+        // time is left out of it: refresh speaks it as its value.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(behavior.accessibilityLabel(originTitle: title))
         .accessibilityAddTraits(.isButton)

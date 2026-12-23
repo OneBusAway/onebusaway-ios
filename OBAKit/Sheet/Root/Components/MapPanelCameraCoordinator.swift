@@ -165,7 +165,7 @@ struct MapPanelCameraCoordinator: ViewModifier {
     @ObservedObject var searchDisplay: MapSearchDisplayModel
     @ObservedObject var stopsObserver: MapStopsObserver
     @ObservedObject var tripPlannerDisplay: TripPlannerMapDisplayModel
-    @ObservedObject var tripFocusDisplay: TripFocusMapDisplayModel
+    let tripFocusDisplay: TripFocusMapDisplayModel
     @ObservedObject var stopFocusDisplay: StopFocusMapDisplayModel
     let driver: MapPanelCameraDriver
 
@@ -207,7 +207,7 @@ struct MapPanelCameraCoordinator: ViewModifier {
         _searchDisplay = ObservedObject(wrappedValue: searchDisplay)
         _stopsObserver = ObservedObject(wrappedValue: stopsObserver)
         _tripPlannerDisplay = ObservedObject(wrappedValue: tripPlannerDisplay)
-        _tripFocusDisplay = ObservedObject(wrappedValue: tripFocusDisplay)
+        self.tripFocusDisplay = tripFocusDisplay
         _stopFocusDisplay = ObservedObject(wrappedValue: stopFocusDisplay)
         self.driver = driver
         // A returning user already has a fix here, so `.onChange(of: didReceiveInitialLocation)`

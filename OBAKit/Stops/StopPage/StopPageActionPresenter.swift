@@ -465,8 +465,8 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
     /// Done button it would otherwise lack — pushed controllers rely on the
     /// navigation stack's back button, which a modal has no equivalent of.
     private func presentWrappedInNavigation(_ controller: UIViewController, from host: UIViewController) {
-        controller.navigationItem.leftBarButtonItem = UIBarButtonItem(
-            systemItem: .done,
+        controller.navigationItem.leftBarButtonItem = UIBarButtonItem.confirm(
+            title: Strings.done,
             primaryAction: UIAction { [weak self, weak controller] _ in
                 controller?.dismiss(animated: true) {
                     self?.notifyModalDismissed()

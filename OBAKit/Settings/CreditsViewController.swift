@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import SwiftUI
 import UIKit
 import WebKit
 import OBAKitCore
@@ -29,38 +30,33 @@ struct CreditEntry: Identifiable, Hashable {
     }
 }
 
-/// Displays the app's third party credits.
-class CreditsViewController: UIViewController, AppContext, OBAListViewDataSource {
-
-    let listView = OBAListView()
+/// The classic layout's list of third party credits.
+///
+/// The list is `MoreCreditsView`, the screen the map panel's More sheet shows.
+/// This controller pushes a tapped library's license.
+final class CreditsViewController: UIHostingController<MoreCreditsView>, AppContext {
     let application: Application
-
-    private let entries: [CreditEntry]
 
     init(application: Application) {
         self.application = application
-        self.entries = CreditEntry.loadEntries(application: application)
-
-        super.init(nibName: nil, bundle: nil)
+        weak var weakSelf: CreditsViewController?
+        super.init(rootView: MoreCreditsView(application: application, onSelect: { entry in
+            weakSelf?.navigateTo(entry: entry)
+        }))
+        weakSelf = self
 
         title = OBALoc("credits_controller.title", value: "Credits", comment: "Title of the Credits controller")
     }
 
-    required init?(coder aDecoder: NSCoder) {
+    @MainActor required dynamic init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
-
-    // MARK: - UIViewController
 
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        view.backgroundColor = ThemeColors.shared.systemBackground
-
-        view.addSubview(listView)
-        listView.pinToSuperview(.edges)
-        listView.obaDataSource = self
-        listView.applyData()
+        // The grouped colour, so the list's cards keep their edges.
+        view.backgroundColor = .systemGroupedBackground
     }
 
     // MARK: - Actions
@@ -68,16 +64,6 @@ class CreditsViewController: UIViewController, AppContext, OBAListViewDataSource
     private func navigateTo(entry: CreditEntry) {
         let viewer = CreditViewerController(title: entry.title, licenseText: entry.licenseText)
         application.viewRouter.navigate(to: viewer, from: self)
-    }
-
-    func items(for listView: OBAListView) -> [OBAListViewSection] {
-        let items = entries.map { entry in
-            OBAListRowView.DefaultViewModel(title: entry.title, onSelectAction: { [weak self] _ in
-                self?.navigateTo(entry: entry)
-            })
-        }
-
-        return [OBAListViewSection(id: "credits", contents: items)]
     }
 }
 
