@@ -386,7 +386,8 @@ final class MapSelectionCoordinator {
         let requestID = requestEntry?.id
 
         let task = Task { @MainActor [weak self] in
-            await self?.performMapFeatureSelection(
+            guard let self else { return }
+            await self.performMapFeatureSelection(
                 generation: generation,
                 coordinate: coordinate,
                 fallbackTitle: fallbackTitle,
