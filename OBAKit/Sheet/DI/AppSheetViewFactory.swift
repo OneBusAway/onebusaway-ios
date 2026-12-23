@@ -317,6 +317,9 @@ final class AppSheetViewFactory {
                 presenter.onShowOnDemandServiceInSheet = { [coordinator = self.coordinator] service in
                     coordinator.open(.onDemandService(service), from: .stopDetails(stopID: stopID))
                 }
+                presenter.onShowStopInSheet = { [coordinator = self.coordinator] stop in
+                    coordinator.open(.stopDetails(stopID: stop.id), from: .stopDetails(stopID: stopID))
+                }
                 presenter.onShowTripPlannerInSheet = { [coordinator = self.coordinator] action, stop, mode in
                     coordinator.open(.tripPlanner(action.request(stop: stop, mode: mode)), from: .stopDetails(stopID: stopID))
                 }

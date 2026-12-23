@@ -79,6 +79,8 @@ struct StopPageNavigationHandler {
     /// Dismisses the sheet (its header's close button). No-op in the pushed presentation, which
     /// leaves instead through the navigation bar's back button.
     let closeSheet: () -> Void
+    /// Opens another stop's page: a row of the "Also at this station" card.
+    var showStop: (Stop) -> Void = { _ in }
 }
 
 /// Thin hosting wrapper for `StopPageView`. Its only job is to apply
