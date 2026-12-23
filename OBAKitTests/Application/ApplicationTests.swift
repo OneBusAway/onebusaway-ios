@@ -447,13 +447,16 @@ final class ApplicationTests: OBATestCase {
         app.delegate = delegate
 
         let uiApp = UIApplication.shared
+        // Left in the Home Screen menu by an older version (#182).
+        uiApp.shortcutItems = [UIApplicationShortcutItem(type: "org.onebusaway.iphone.stop", localizedTitle: "Old stop")]
 
         // Reset the delegate flag
         delegate.called_applicationReloadRootInterface = false
 
         app.application(uiApp, didFinishLaunching: [:])
 
-        // Should clear shortcut items and reload root interface
+        // Should replace the old shortcut items with this region's stops (none here) and reload root interface
+        #expect(app.quickActionPublisher?.published == [])
         #expect((uiApp.shortcutItems == nil || uiApp.shortcutItems?.isEmpty == true))
         #expect(delegate.called_applicationReloadRootInterface)
     }
