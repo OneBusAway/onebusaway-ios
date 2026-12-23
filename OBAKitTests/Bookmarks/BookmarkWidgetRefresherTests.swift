@@ -183,6 +183,7 @@ final class BookmarkWidgetRefresherTests: OBATestCase {
     /// orphan them (#2006).
     @Test @MainActor func `Widget kind matches the registered extension kind`() {
         #expect(WidgetKinds.bookmarksWidget == "OBAWidget")
+        #expect(WidgetKinds.nearbyStopsWidget == "OBANearbyStopsWidget")
         #expect(WidgetKinds.timelineKinds == ["OBAWidget"])
     }
 
@@ -320,8 +321,8 @@ final class BookmarkWidgetRefresherTests: OBATestCase {
 
         application.regionsService.currentRegion = otherRegion
 
-        #expect(reloadedKinds == WidgetKinds.timelineKinds)
-        let expectedIDs = [Int?](repeating: otherRegion.regionIdentifier, count: WidgetKinds.timelineKinds.count)
+        #expect(reloadedKinds == WidgetKinds.timelineKinds + [WidgetKinds.nearbyStopsWidget])
+        let expectedIDs = [Int?](repeating: otherRegion.regionIdentifier, count: WidgetKinds.timelineKinds.count + 1)
         #expect(persistedIDsAtReload == expectedIDs)
     }
 }

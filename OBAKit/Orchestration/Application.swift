@@ -237,6 +237,7 @@ public class Application: CoreApplication, PushServiceDelegate {
                 // The widget timeline shows bookmarks filtered to the resolved
                 // region, not just the control, so both must reload (#2372).
                 bookmarkWidgetRefresher.reloadTimelines()
+                bookmarkWidgetRefresher.reloadNearbyStopsTimeline()
                 bookmarkWidgetRefresher.reloadBookmarkControls()
             }
         )

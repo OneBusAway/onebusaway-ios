@@ -17,8 +17,14 @@ public enum WidgetKinds {
     /// Registered `kind` of the Home Screen bookmarks widget (`OBAWidget`).
     public static let bookmarksWidget = "OBAWidget"
 
-    /// Every Home Screen widget timeline kind registered by the widget extension.
+    /// Every Home Screen widget timeline kind that shows bookmarks, which the
+    /// app reloads when they or their arrivals change.
     public static let timelineKinds = [bookmarksWidget]
+
+    /// Registered `kind` of the Home Screen nearby stops widget (`NearbyStopsWidget`).
+    /// Not in `timelineKinds`: it shows no bookmarks, so the app reloads it only
+    /// when the region changes.
+    public static let nearbyStopsWidget = "OBANearbyStopsWidget"
 
     /// Registered `kind` of the Control Center / Lock Screen / Action button
     /// Bookmark control (`BookmarkControl`).

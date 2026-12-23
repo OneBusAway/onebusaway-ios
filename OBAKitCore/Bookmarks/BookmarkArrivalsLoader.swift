@@ -51,6 +51,7 @@ public struct BookmarkArrivalsLoader: Sendable {
     private let timeZone: TimeZone
     private let agencyTimeZoneProvider: AgencyTimeZoneProvider?
     private let cachePolicy: URLRequest.CachePolicy
+    private let savesTimetables: Bool
     private let now: @Sendable () -> Date
 
     /// Days are judged in the effective zone: a timetable saved for a service
@@ -80,17 +81,21 @@ public struct BookmarkArrivalsLoader: Sendable {
     /// - Parameter cachePolicy: For the arrivals requests. A caller whose
     ///   departures carry vehicle positions on to an estimate passes
     ///   `FeatureFlags.realtimeCachePolicy(userDefaults:)`.
+    /// - Parameter savesTimetables: Whether `arrivals(for:using:)` also saves
+    ///   each stop's timetable for today. A caller that never reads them, such
+    ///   as the nearby stops widget, saves the request.
     /// - Parameter now: The current instant the day checks judge "today"
     ///   against. Defaults to the real clock; tests pass a fixed instant so
     ///   the day-boundary fixtures don't depend on when they run. Same
     ///   pattern as `RegionStopSyncService`.
-    public init(minutesBefore: UInt = 0, minutesAfter: UInt = 60, savedArrivals: SavedArrivalsStore? = nil, timeZone: TimeZone = .autoupdatingCurrent, agencyTimeZoneProvider: AgencyTimeZoneProvider? = nil, cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(minutesBefore: UInt = 0, minutesAfter: UInt = 60, savedArrivals: SavedArrivalsStore? = nil, timeZone: TimeZone = .autoupdatingCurrent, agencyTimeZoneProvider: AgencyTimeZoneProvider? = nil, cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy, savesTimetables: Bool = true, now: @escaping @Sendable () -> Date = { Date() }) {
         self.minutesBefore = minutesBefore
         self.minutesAfter = minutesAfter
         self.savedArrivals = savedArrivals
         self.timeZone = timeZone
         self.agencyTimeZoneProvider = agencyTimeZoneProvider
         self.cachePolicy = cachePolicy
+        self.savesTimetables = savesTimetables
         self.now = now
     }
 
@@ -117,7 +122,9 @@ public struct BookmarkArrivalsLoader: Sendable {
                             continuation.yield((stopID, .success(arrivals)))
                             // After the yield, so the departures on screen
                             // don't wait on it.
-                            await saveTodaysScheduleIfNeeded(stopID: stopID, using: apiService)
+                            if savesTimetables {
+                                await saveTodaysScheduleIfNeeded(stopID: stopID, using: apiService)
+                            }
                         } catch {
                             let fallback = savedArrivalsFallback(stopID: stopID, error: error, using: apiService)
                             continuation.yield((stopID, .failure(fallback ?? error)))

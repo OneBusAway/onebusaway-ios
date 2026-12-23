@@ -121,6 +121,12 @@ final class BookmarkWidgetRefresher {
         Self.reloadAllTimelines()
     }
 
+    /// The nearby stops widget shows no bookmarks, so bookmark changes leave it
+    /// alone, but it reads the region: reloaded when the persisted region changes.
+    func reloadNearbyStopsTimeline() {
+        (reloadKind ?? Self.defaultReloadKind)(WidgetKinds.nearbyStopsWidget)
+    }
+
     /// Reloads the Control Center / Lock Screen / Action button Bookmark control.
     /// Called on bookmark edits and when the persisted region changes (#2006).
     func reloadBookmarkControls() {
