@@ -535,9 +535,9 @@ public final class AgencyAlertsStore: NSObject, Sendable {
 // Conformance lives in an extension so the @MainActor protocol's isolation applies
 // to this witness only, not (via inference) to the whole class.
 extension AgencyAlertsStore: RegionsServiceDelegate {
-    public func regionsService(_ service: RegionsService, updatedRegionsList regions: [Region]) {
-        guard !regions.isEmpty else { return }
-        pruneCachedRegions(retaining: Set(regions.map(\.regionIdentifier)))
+    public func regionsService(_ service: RegionsService, updatedRegionsList _: [Region]) {
+        guard let knownIDs = service.trustedKnownRegionIDs else { return }
+        pruneCachedRegions(retaining: knownIDs)
     }
 
     public func regionsService(_ service: RegionsService, updatedRegion region: Region) {

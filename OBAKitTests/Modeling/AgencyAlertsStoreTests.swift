@@ -947,7 +947,7 @@ final class AgencyAlertsStoreTests: OBATestCase {
     }
 
     @Test @MainActor
-    func `updatedRegionsList prunes cached alerts for retired regions and ignores empty list`() async throws {
+    func `updatedRegionsList skips pruning when regions list is untrusted or custom regions fail completeness`() async throws {
         stubAgenciesWithCoverage(dataLoader: dataLoader)
         try stubAlertFeeds()
         regionsService.currentRegion = Fixtures.pugetSoundRegion
@@ -955,12 +955,107 @@ final class AgencyAlertsStoreTests: OBATestCase {
         try await store.update()
         #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) != nil)
 
-        // Empty list must not wipe persisted caches.
-        store.regionsService(regionsService, updatedRegionsList: [])
+        // Default regionsService has not completed a network refresh (untrusted list).
+        #expect(regionsService.trustedKnownRegionIDs == nil)
+        store.regionsService(regionsService, updatedRegionsList: [Fixtures.tampaRegion])
         #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) != nil)
 
-        // Updated list excluding Puget Sound prunes its cache.
-        store.regionsService(regionsService, updatedRegionsList: [Fixtures.tampaRegion])
-        #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) == nil)
+        // Trusted server list, but partial custom-regions read -> trustedKnownRegionIDs is nil -> skip prune.
+        let fileStorage = MockRegionsFileStorage()
+        stubRegionsJustPugetSound(dataLoader: dataLoader)
+        let partialService = RegionsService(
+            apiService: buildRegionsAPIService(dataLoader: dataLoader),
+            locationService: LocationService(userDefaults: userDefaults, locationManager: LocationManagerMock()),
+            userDefaults: userDefaults,
+            bundledRegionsFilePath: bundledRegionsPath,
+            apiPath: regionsAPIPath,
+            fileStorage: fileStorage
+        )
+        await partialService.updateRegionsList(forceUpdate: true)
+        #expect(partialService.trustedKnownRegionIDs != nil)
+
+        let customRegion = Fixtures.customMinneapolisRegion
+        try await partialService.add(customRegion: customRegion)
+        partialService.currentRegion = customRegion
+        let partialStore = AgencyAlertsStore(userDefaults: userDefaults, regionsService: partialService)
+        let customConfig = APIServiceConfiguration(
+            baseURL: baseURL,
+            apiKey: apiKey,
+            uuid: uuid,
+            appVersion: appVersion,
+            regionIdentifier: customRegion.regionIdentifier,
+            surveyBaseURL: surveyBaseURL
+        )
+        partialStore.apiService = RESTAPIService(customConfig, dataLoader: dataLoader)
+        partialStore.obacoService = buildObacoService(dataLoader: dataLoader)
+        try await partialStore.update()
+
+        fileStorage.partialCustomRegionsLoad = true
+        #expect(partialService.trustedKnownRegionIDs == nil)
+
+        partialStore.regionsService(partialService, updatedRegionsList: [Fixtures.pugetSoundRegion])
+        let relaunchedCustom = AgencyAlertsStore(userDefaults: userDefaults, regionsService: partialService)
+        #expect(!relaunchedCustom.agencyAlerts.isEmpty)
+    }
+
+    @Test @MainActor
+    func `updatedRegionsList prunes retired regions while preserving custom regions`() async throws {
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+        try stubAlertFeeds()
+        stubRegionsJustPugetSound(dataLoader: dataLoader)
+
+        let fileStorage = MockRegionsFileStorage()
+        let customService = RegionsService(
+            apiService: buildRegionsAPIService(dataLoader: dataLoader),
+            locationService: LocationService(userDefaults: userDefaults, locationManager: LocationManagerMock()),
+            userDefaults: userDefaults,
+            bundledRegionsFilePath: bundledRegionsPath,
+            apiPath: regionsAPIPath,
+            fileStorage: fileStorage
+        )
+        let customRegion = Fixtures.customMinneapolisRegion
+        try await customService.add(customRegion: customRegion)
+
+        let managedStore = AgencyAlertsStore(userDefaults: userDefaults, regionsService: customService)
+        managedStore.obacoService = buildObacoService(dataLoader: dataLoader)
+
+        // Populate cache for Tampa (will be absent from regions-just-puget-sound.json).
+        customService.currentRegion = Fixtures.tampaRegion
+        let tampaConfig = APIServiceConfiguration(
+            baseURL: baseURL,
+            apiKey: apiKey,
+            uuid: uuid,
+            appVersion: appVersion,
+            regionIdentifier: Fixtures.tampaRegion.regionIdentifier,
+            surveyBaseURL: surveyBaseURL
+        )
+        managedStore.apiService = RESTAPIService(tampaConfig, dataLoader: dataLoader)
+        try await managedStore.update()
+
+        // Populate cache for the custom region.
+        customService.currentRegion = customRegion
+        let customConfig = APIServiceConfiguration(
+            baseURL: baseURL,
+            apiKey: apiKey,
+            uuid: uuid,
+            appVersion: appVersion,
+            regionIdentifier: customRegion.regionIdentifier,
+            surveyBaseURL: surveyBaseURL
+        )
+        managedStore.apiService = RESTAPIService(customConfig, dataLoader: dataLoader)
+        try await managedStore.update()
+
+        // Refresh regions list from network -> notifies updatedRegionsList with Puget Sound only.
+        await customService.updateRegionsList(forceUpdate: true)
+
+        // Custom region's cached alerts must survive the regions-list refresh.
+        customService.currentRegion = customRegion
+        let relaunchedCustom = AgencyAlertsStore(userDefaults: userDefaults, regionsService: customService)
+        #expect(Set(relaunchedCustom.agencyAlerts.map(\.id)) == ["regional-alert", "obaco-alert"])
+
+        // Retired region (Tampa, omitted from regions-just-puget-sound.json) must be pruned.
+        customService.currentRegion = Fixtures.tampaRegion
+        let relaunchedTampa = AgencyAlertsStore(userDefaults: userDefaults, regionsService: customService)
+        #expect(relaunchedTampa.agencyAlerts.isEmpty)
     }
 }
