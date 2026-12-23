@@ -82,12 +82,6 @@ let package = Package(
                 .product(name: "OTPKit", package: "otpkit"),
             ],
             path: "OBAKit",
-            // The vendored BulletinBoard license is shown on the Credits screen
-            // (Settings/OBAKit_Credits.plist); keep the raw file out of the
-            // bundle.
-            exclude: [
-                "ThirdParty/BulletinBoard/LICENSE",
-            ],
             // String tables, the asset catalog and the privacy manifest are
             // picked up automatically; these two are not, and both are
             // force-unwrapped where they're loaded.
