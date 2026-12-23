@@ -10,6 +10,7 @@
 import Foundation
 import MapKit
 import SafariServices
+import SwiftUI
 import Testing
 import UIKit
 @testable import OBAKit
@@ -30,6 +31,12 @@ private final class ViewRouterURLDelegate: NSObject, ApplicationDelegate {
         openedURLs.append(url)
         completion?(true)
     }
+}
+
+private struct AlertWithoutLink: TransitAlertViewModel {
+    func title(forLocale locale: Locale) -> String? { "Elevator outage" }
+    func body(forLocale locale: Locale) -> String? { "Use the inclined walking paths." }
+    func url(forLocale locale: Locale) -> URL? { nil }
 }
 
 @Suite(.serialized)
@@ -187,6 +194,28 @@ final class ViewRouterTests: OBATestCase {
         application.viewRouter.present(viewSheet, from: presenter, isPopover: false, popoverSourceView: presenter.view, popoverSourceFrame: frame)
         #expect(viewPopover.sourceView === presenter.view)
         #expect(viewPopover.sourceRect == frame)
+    }
+
+    // MARK: - Alerts
+
+    /// Stop and trip pages, the classic map panel and the classic alerts list all
+    /// open an alert here.
+    @Test func `Navigate to an alert presents the alert page with a Close button`() throws {
+        let application = buildApplication(queue: OperationQueue(), dataLoader: MockDataLoader(testName: "ViewRouterTests"))
+        let host = UIViewController()
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            host.dismiss(animated: false)
+            window.isHidden = true
+        }
+
+        application.viewRouter.navigateTo(alert: AlertWithoutLink(), from: host)
+
+        let page = try #require(host.presentedViewController as? UIHostingController<TransitAlertDetailView>)
+        #expect(page.rootView.modelForTesting.content.title == "Elevator outage")
+        #expect(page.rootView.onClose != nil)
     }
 
     // MARK: - Trip entry points

@@ -1705,6 +1705,9 @@
 /* Title for incomplete survey alert */
 "survey_vc.validation_error.title" = "설문조사 미완료";
 
+/* Heading above the routes a service alert is about, on the alert's page. */
+"transit_alert.affected_routes" = "영향을 받는 노선";
+
 /* A notice when a transit alert doesn't have body text. */
 "transit_alert.no_additional_details.body" = "추가 세부 정보가 없습니다.";
 

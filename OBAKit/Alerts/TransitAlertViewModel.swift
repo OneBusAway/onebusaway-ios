@@ -7,6 +7,7 @@
 
 import OBAKitCore
 import Foundation
+import SwiftUI
 import UIKit
 
 /// Resolved, sanitized content model for rendering a `TransitAlertViewModel` natively.
@@ -34,29 +35,15 @@ struct TransitAlertDetailContent {
         url.isHTTPOrHTTPS
     }
 
-    /// Builds an attributed string for the alert body using inline Markdown parsing
-    /// and plain-text link detection, while stripping any non-HTTP/HTTPS links and
-    /// scaling fonts for the given `traitCollection`.
-    func attributedBody(
-        compatibleWith traitCollection: UITraitCollection = .current,
-        textColor: UIColor = .label,
-        linkColor: UIColor = .accentColor
-    ) -> NSAttributedString {
-        let baseFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traitCollection)
-        return Self.attributedBody(
-            from: body,
-            baseFont: baseFont,
-            textColor: textColor,
-            linkColor: linkColor
-        )
+    /// The body for SwiftUI `Text`: inline Markdown, then every plain `http` or
+    /// `https` address made a link. HTML stays literal text, and a link with any
+    /// other scheme is dropped. No font is set, so the text follows Dynamic Type.
+    /// Links are underlined, so they don't rely on color alone.
+    var attributedBody: AttributedString {
+        Self.attributedBody(from: body)
     }
 
-    static func attributedBody(
-        from rawBody: String,
-        baseFont: UIFont,
-        textColor: UIColor = .label,
-        linkColor: UIColor = .accentColor
-    ) -> NSAttributedString {
+    static func attributedBody(from rawBody: String) -> AttributedString {
         var parsed = (try? AttributedString(
             markdown: rawBody,
             options: AttributedString.MarkdownParsingOptions(
@@ -68,76 +55,30 @@ struct TransitAlertDetailContent {
             parsed[run.range].link = nil
         }
 
-        let mutable = NSMutableAttributedString(string: String(parsed.characters))
-        let fullRange = NSRange(location: 0, length: mutable.length)
-        mutable.addAttributes([
-            .font: baseFont,
-            .foregroundColor: textColor
-        ], range: fullRange)
+        addDetectedHTTPLinks(to: &parsed)
 
-        applyMarkdownAttributes(from: parsed, to: mutable, baseFont: baseFont, linkColor: linkColor)
-        applyDetectedHTTPLinks(to: mutable, linkColor: linkColor)
-        return mutable
+        for run in parsed.runs where run.link != nil {
+            parsed[run.range].swiftUI.underlineStyle = .single
+        }
+        return parsed
     }
 
-    private static func applyMarkdownAttributes(
-        from parsed: AttributedString,
-        to mutable: NSMutableAttributedString,
-        baseFont: UIFont,
-        linkColor: UIColor
-    ) {
-        for run in parsed.runs {
-            let range = NSRange(run.range, in: parsed)
-            guard range.location != NSNotFound, range.length > 0 else { continue }
-
-            let traits = symbolicTraits(for: run.inlinePresentationIntent)
-            if !traits.isEmpty {
-                mutable.addAttribute(.font, value: baseFont.withTraits(traits: traits), range: range)
-            }
-
-            if let link = run.link, isValidAlertURL(link) {
-                mutable.addAttributes([
-                    .link: link,
-                    .foregroundColor: linkColor,
-                    .underlineStyle: NSUnderlineStyle.single.rawValue
-                ], range: range)
-            }
-        }
-    }
-
-    private static func symbolicTraits(for intent: InlinePresentationIntent?) -> UIFontDescriptor.SymbolicTraits {
-        guard let intent else { return [] }
-        var traits: UIFontDescriptor.SymbolicTraits = []
-        if intent.contains(.stronglyEmphasized) {
-            traits.insert(.traitBold)
-        }
-        if intent.contains(.emphasized) {
-            traits.insert(.traitItalic)
-        }
-        return traits
-    }
-
-    private static func applyDetectedHTTPLinks(to mutable: NSMutableAttributedString, linkColor: UIColor) {
+    private static func addDetectedHTTPLinks(to text: inout AttributedString) {
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else {
             return
         }
-        let matches = detector.matches(in: mutable.string, options: [], range: NSRange(location: 0, length: mutable.length))
+        let string = String(text.characters)
+        let matches = detector.matches(in: string, options: [], range: NSRange(string.startIndex..., in: string))
         for match in matches {
-            guard let url = match.url,
-                  isValidAlertURL(url),
-                  match.range.location != NSNotFound,
-                  match.range.length > 0 else {
+            guard
+                let url = match.url,
+                isValidAlertURL(url),
+                let range = Range(match.range, in: text),
+                !text[range].runs.contains(where: { $0.link != nil })
+            else {
                 continue
             }
-            var effectiveRange = NSRange(location: 0, length: 0)
-            guard mutable.attribute(.link, at: match.range.location, effectiveRange: &effectiveRange) == nil else {
-                continue
-            }
-            mutable.addAttributes([
-                .link: url,
-                .foregroundColor: linkColor,
-                .underlineStyle: NSUnderlineStyle.single.rawValue
-            ], range: match.range)
+            text[range].link = url
         }
     }
 }

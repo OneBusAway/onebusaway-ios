@@ -59,6 +59,6 @@ final class AgencyAlertsViewController: UIHostingController<MoreAlertsView>, App
         if let url = alert.url(forLocale: .current), url.isHTTPOrHTTPS {
             return SFSafariViewController(url: url)
         }
-        return TransitAlertDetailViewController(alert)
+        return TransitAlertDetailView.makePushedController(alert: alert, application: application)
     }
 }
