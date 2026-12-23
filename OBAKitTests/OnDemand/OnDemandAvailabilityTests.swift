@@ -1086,15 +1086,17 @@ final class OnDemandAvailabilityTests: OBATestCase {
     }
 
     @Test func `Abutting window past cutoff does not extend openNow or hide noon refresh`() throws {
+        // Same-day priorNoticeDurationMin counts back from endPickupTime,
+        // so 16:00 minus 360 min puts the second window's cutoff at 10:00 UTC.
         let noticeRule: [String: Any] = [
-            "id": "same_day_120m",
+            "id": "same_day_360m",
             "bookingType": 1,
-            "priorNoticeDurationMin": 120
+            "priorNoticeDurationMin": 360
         ]
         let service = try singleDayUTCService(
             rulesSpecification: [
                 ("08:00:00", "12:00:00", nil),
-                ("12:00:00", "16:00:00", "same_day_120m") // cutoff 10:00 UTC
+                ("12:00:00", "16:00:00", "same_day_360m") // cutoff 10:00 UTC
             ],
             bookingRules: [noticeRule]
         )
