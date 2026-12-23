@@ -19,6 +19,8 @@ struct HomeStopRow: View {
     let stop: Stop
     let onSelect: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     /// Name, direction, routes, and stop ID — the same label the map pins use.
     ///
     /// Not `stop.name` joined with `stop.subtitle`: `subtitle` comes from `Stop`'s
@@ -37,15 +39,17 @@ struct HomeStopRow: View {
 
                 // Title and subtitle stack
                 VStack(alignment: .leading, spacing: 0) {
+                    // No limit at accessibility sizes, as `HomeNearbyDepartureRow`
+                    // has none: two lines there hold a word or two.
                     Text(stop.name)
                         .font(.stopRowTitle)
                         .foregroundStyle(.primary)
-                        .lineLimit(2)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
 
                     Text(stop.subtitle(separator: " · "))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 }
 
                 Spacer()
@@ -69,6 +73,8 @@ struct HomeAlarmRow: View {
     let isLoading: Bool
     let onSelect: () -> Void
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     /// The darker brand green, as Explore's tiles use it on a pale fill.
     private let brand = Color(uiColor: ThemeColors.shared.brandAccent)
 
@@ -85,7 +91,7 @@ struct HomeAlarmRow: View {
                 Text(title)
                     .font(.stopRowTitle)
                     .foregroundStyle(.primary)
-                    .lineLimit(2)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
 
                 Spacer()
 
@@ -107,7 +113,24 @@ struct HomeRowChevron: View {
         Image(systemName: "chevron.forward")
             .font(.footnote)
             .fontWeight(.semibold)
-            .foregroundStyle(Color(uiColor: ThemeColors.shared.brand))
+            // Not the lighter brand green, which is 2.8:1 on white: on a section
+            // header the chevron is the only sign that the header opens a list.
+            .foregroundStyle(Color.homeAccent)
             .accessibilityHidden(true)
     }
+}
+
+extension Color {
+    /// The brand green for the home sheet's small marks and accent text: the
+    /// darker brand accent (`#486621`) in light mode, which the lighter brand
+    /// green can't stand in for on white. In dark mode the dark brand accent
+    /// falls short of 4.5:1 on the sheet, so the lighter brand green takes over
+    /// there.
+    ///
+    /// `@Sendable`, so the closure isn't tied to the main actor: UIKit and SwiftUI
+    /// may resolve a dynamic color on a rendering thread, where a main-actor
+    /// closure traps. Static, so a redraw doesn't make a new color.
+    static let homeAccent = Color(uiColor: UIColor { @Sendable traits in
+        traits.userInterfaceStyle == .dark ? ThemeColors.shared.brand : ThemeColors.shared.brandAccent
+    })
 }
