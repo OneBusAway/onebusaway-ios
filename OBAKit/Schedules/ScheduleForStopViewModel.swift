@@ -53,7 +53,7 @@ class ScheduleForStopViewModel: ObservableObject {
         guard let scheduleData = scheduleData else { return [] }
         return scheduleData.stopRouteSchedules.compactMap { routeSchedule in
             if let route = routeSchedule.route {
-                return (id: routeSchedule.routeID, name: route.shortName)
+                return (id: routeSchedule.routeID, name: route.displayName)
             }
             return (id: routeSchedule.routeID, name: routeSchedule.routeID)
         }
