@@ -37,6 +37,9 @@ final class MapSelectionCoordinator {
 
     private var routeSearchTask: Task<Void, Never>?
     private var clearSearchResponseTask: Task<Void, Never>?
+    private var mapFeatureSelectionTask: Task<Void, Never>?
+    private var mapFeatureSelectionGeneration: UInt = 0
+    private var activeMapFeatureRequest: (id: UUID, request: MKMapItemRequest)?
 
     private(set) var userAnnotations: [UserDroppedPin] = []
     private var userMapItems: [UserDroppedPin: MKMapItem] = [:]
@@ -75,6 +78,7 @@ final class MapSelectionCoordinator {
         routeSearchTask = nil
         clearSearchResponseTask?.cancel()
         clearSearchResponseTask = nil
+        cancelMapFeatureSelection()
 
         for geocoder in activeGeocoders.values {
             geocoder.cancelGeocode()
@@ -136,6 +140,7 @@ final class MapSelectionCoordinator {
         routeSearchTask = nil
         clearSearchResponseTask?.cancel()
         clearSearchResponseTask = nil
+        cancelMapFeatureSelection()
         searchResponse = nil
         if let mapView {
             mapView.removeAllAnnotations()
@@ -152,6 +157,7 @@ final class MapSelectionCoordinator {
         routeSearchTask = nil
         clearSearchResponseTask?.cancel()
         clearSearchResponseTask = nil
+        cancelMapFeatureSelection()
         if searchResponseOverridesStopLoading() {
             onCancelUIKitStopsRequest()
         }
@@ -328,9 +334,35 @@ final class MapSelectionCoordinator {
     func handleDidSelectAnnotation(_ annotation: any MKAnnotation) {
         guard let feature = annotation as? MKMapFeatureAnnotation else { return }
 
-        Task { [weak self] in
-            await self?.handleMapFeatureSelection(feature)
+        let request = MKMapItemRequest(mapFeatureAnnotation: feature)
+        let requestID = UUID()
+        scheduleMapFeatureSelection(
+            coordinate: feature.coordinate,
+            fallbackTitle: feature.title,
+            requestEntry: (id: requestID, request: request)
+        ) {
+            try await withTaskCancellationHandler {
+                try await request.mapItem
+            } onCancel: {
+                Task { @MainActor [weak self] in
+                    self?.cancelMapItemRequest(id: requestID)
+                }
+            }
         }
+    }
+
+    @discardableResult
+    func handleMapFeatureSelection(
+        coordinate: CLLocationCoordinate2D,
+        fallbackTitle: String?,
+        resolve: @escaping @MainActor () async throws -> MKMapItem
+    ) -> Task<Void, Never> {
+        scheduleMapFeatureSelection(
+            coordinate: coordinate,
+            fallbackTitle: fallbackTitle,
+            requestEntry: nil,
+            resolve: resolve
+        )
     }
 
     func handleDidSelectView(_ view: MKAnnotationView, in mapView: MKMapView) {
@@ -341,46 +373,101 @@ final class MapSelectionCoordinator {
         onDidDeselectView(mapView, view)
     }
 
-    private func handleMapFeatureSelection(_ feature: MKMapFeatureAnnotation) async {
-        let request = MKMapItemRequest(mapFeatureAnnotation: feature)
+    @discardableResult
+    private func scheduleMapFeatureSelection(
+        coordinate: CLLocationCoordinate2D,
+        fallbackTitle: String?,
+        requestEntry: (id: UUID, request: MKMapItemRequest)?,
+        resolve: @escaping @MainActor () async throws -> MKMapItem
+    ) -> Task<Void, Never> {
+        cancelMapFeatureSelection()
+        let generation = mapFeatureSelectionGeneration
+        activeMapFeatureRequest = requestEntry
+        let requestID = requestEntry?.id
+
+        let task = Task { @MainActor [weak self] in
+            await self?.performMapFeatureSelection(
+                generation: generation,
+                coordinate: coordinate,
+                fallbackTitle: fallbackTitle,
+                requestID: requestID,
+                resolve: resolve
+            )
+        }
+        mapFeatureSelectionTask = task
+        return task
+    }
+
+    private func cancelMapFeatureSelection() {
+        mapFeatureSelectionTask?.cancel()
+        mapFeatureSelectionTask = nil
+        activeMapFeatureRequest?.request.cancel()
+        activeMapFeatureRequest = nil
+        mapFeatureSelectionGeneration &+= 1
+    }
+
+    private func cancelMapItemRequest(id: UUID) {
+        guard activeMapFeatureRequest?.id == id else { return }
+        activeMapFeatureRequest?.request.cancel()
+        activeMapFeatureRequest = nil
+    }
+
+    private func performMapFeatureSelection(
+        generation: UInt,
+        coordinate: CLLocationCoordinate2D,
+        fallbackTitle: String?,
+        requestID: UUID?,
+        resolve: @escaping @MainActor () async throws -> MKMapItem
+    ) async {
+        defer {
+            if let requestID, activeMapFeatureRequest?.id == requestID {
+                activeMapFeatureRequest = nil
+            }
+            if generation == mapFeatureSelectionGeneration {
+                mapFeatureSelectionTask = nil
+            }
+        }
+
+        guard !Task.isCancelled, generation == mapFeatureSelectionGeneration else { return }
 
         do {
-            let mapItem = try await request.mapItem
-
-            let searchRequest = SearchRequest(
+            let mapItem = try await resolve()
+            presentMapFeatureResult(
+                mapItem: mapItem,
                 query: mapItem.name ?? UserDroppedPin.defaultTitle,
-                type: .address
+                generation: generation
             )
-            let response = SearchResponse(
-                request: searchRequest,
-                results: [mapItem],
-                boundingRegion: nil,
-                error: nil
-            )
-
-            mapView?.setCenter(mapItem.placemark.coordinate, animated: true)
-            onShowSearchResult(response)
         } catch {
+            guard !Task.isCancelled, !error.isCancellation, generation == mapFeatureSelectionGeneration else {
+                return
+            }
+
             Logger.error("Failed to fetch map item: \(error)")
 
-            let placemark = MKPlacemark(coordinate: feature.coordinate)
+            let placemark = MKPlacemark(coordinate: coordinate)
             let mapItem = MKMapItem(placemark: placemark)
-            mapItem.name = feature.title ?? UserDroppedPin.defaultTitle
-
-            let searchRequest = SearchRequest(
-                query: feature.title ?? UserDroppedPin.defaultTitle,
-                type: .address
-            )
-            let response = SearchResponse(
-                request: searchRequest,
-                results: [mapItem],
-                boundingRegion: nil,
-                error: nil
-            )
-
-            mapView?.setCenter(mapItem.placemark.coordinate, animated: true)
-            onShowSearchResult(response)
+            let title = fallbackTitle ?? UserDroppedPin.defaultTitle
+            mapItem.name = title
+            presentMapFeatureResult(mapItem: mapItem, query: title, generation: generation)
         }
+    }
+
+    private func presentMapFeatureResult(mapItem: MKMapItem, query: String, generation: UInt) {
+        guard !Task.isCancelled, generation == mapFeatureSelectionGeneration else { return }
+
+        let searchRequest = SearchRequest(
+            query: query,
+            type: .address
+        )
+        let response = SearchResponse(
+            request: searchRequest,
+            results: [mapItem],
+            boundingRegion: nil,
+            error: nil
+        )
+
+        mapView?.setCenter(mapItem.placemark.coordinate, animated: true)
+        onShowSearchResult(response)
     }
 
     // MARK: - User-Dropped Pins
