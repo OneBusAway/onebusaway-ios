@@ -543,6 +543,9 @@ struct StopPageFooterSection: View {
     let attribution: String
     let onLoadMore: () -> Void
 
+    /// The glyph's slot grows with the glyph, so it never overflows the slot.
+    @ScaledMetric(relativeTo: .footnote) private var glyphSlotSize: CGFloat = 16
+
     var body: some View {
         Section {
             if showLoadMore {
@@ -559,7 +562,7 @@ struct StopPageFooterSection: View {
                                     .font(.footnote.weight(.bold))
                             }
                         }
-                        .frame(width: 16, height: 16)
+                        .frame(width: glyphSlotSize, height: glyphSlotSize)
                         Text(OBALoc("stop_page.load_more", value: "Load more", comment: "Extends the departure time window"))
                             .font(.subheadline.weight(.semibold))
                     }
