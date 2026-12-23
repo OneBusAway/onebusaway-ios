@@ -17,6 +17,7 @@ struct StopArrivalsView: View {
     var tripTitle: String?
     @Environment(WatchAppHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @State private var isVisible = false
     @State private var haptics = WatchHapticController()
     @State private var isAlertsSheetPresented = false
@@ -49,6 +50,7 @@ struct StopArrivalsView: View {
 
     var body: some View {
         content
+            .obaWristDownAdapted()
             .navigationTitle(model.stop.nameWithLocalizedDirectionAbbreviation)
             .watchSensoryHaptics(trigger: haptics.lastTrigger)
             .toolbar {
@@ -83,14 +85,21 @@ struct StopArrivalsView: View {
                     haptics.completeManualRefresh(succeeded: outcome.succeeded, scenePhase: scenePhase)
                 }
             }
-            .task(id: isVisible && scenePhase == .active) {
-                guard isVisible, scenePhase == .active else { return }
+            .task(id: WatchAmbientStyle.shouldRunLiveUpdates(isVisible: isVisible, isActiveScene: scenePhase == .active, isLuminanceReduced: isLuminanceReduced)) {
+                guard WatchAmbientStyle.shouldRunLiveUpdates(isVisible: isVisible, isActiveScene: scenePhase == .active, isLuminanceReduced: isLuminanceReduced) else { return }
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(10))
                     guard !Task.isCancelled else { break }
                     if case .loaded(let arrivals, _, _) = model.phase {
                         evaluateThresholdHaptics(arrivals)
                     }
+                }
+            }
+            .onChange(of: isLuminanceReduced) { _, reduced in
+                let effectivePhase: PollerScenePhase = reduced ? .inactive : PollerScenePhase(scenePhase)
+                model.setScenePhase(effectivePhase)
+                if !reduced, scenePhase == .active, isVisible {
+                    model.startPolling()
                 }
             }
             .onChange(of: scenePhase) { _, phase in
@@ -100,8 +109,9 @@ struct StopArrivalsView: View {
                 // view in the stack active again, including this one when a
                 // pushed screen is covering it. Only the one on screen should
                 // poll, so a covered screen still never starts polling.
-                model.setScenePhase(PollerScenePhase(phase))
-                if phase == .active, isVisible {
+                let effectivePhase: PollerScenePhase = isLuminanceReduced ? .inactive : PollerScenePhase(phase)
+                model.setScenePhase(effectivePhase)
+                if phase == .active, isVisible, !isLuminanceReduced {
                     model.startPolling()
                 }
             }
@@ -140,22 +150,33 @@ struct StopArrivalsView: View {
             case .loading:
                 ProgressView(OBALoc("arrivals.loading", value: "Loading departures…", comment: "Progress text"))
             case .empty(let updatedAt):
-                VStack(spacing: 8) {
-                    if !activeAlerts.isEmpty {
-                        WatchAlertBannerButton(alerts: activeAlerts) {
-                            isAlertsSheetPresented = true
+                // Scrolls so Retry, the time and the link stay reachable with
+                // the Crown on a 40 mm watch at large text sizes.
+                ScrollView {
+                    VStack(spacing: 8) {
+                        if !activeAlerts.isEmpty {
+                            WatchAlertBannerButton(alerts: activeAlerts) {
+                                isAlertsSheetPresented = true
+                            }
                         }
-                    }
-                    MessageView(
-                        text: OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"),
-                        systemImage: "bus",
-                        actionTitle: Strings.retry,
-                        action: { model.retry() }
-                    )
-                    updatedAtText(updatedAt)
-                    if model.tripKey != nil {
-                        // Other routes may still run here.
-                        allArrivalsLink
+                        if let tripTitle {
+                            // Names the route, so the message isn't read as
+                            // the whole stop having no service.
+                            Text(tripTitle)
+                                .font(.headline)
+                                .multilineTextAlignment(.center)
+                        }
+                        MessageView(
+                            text: OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"),
+                            systemImage: "bus",
+                            actionTitle: Strings.retry,
+                            action: { model.retry() }
+                        )
+                        updatedAtText(updatedAt)
+                        if model.tripKey != nil {
+                            // Other routes may still run here.
+                            allArrivalsLink
+                        }
                     }
                 }
             case .offline:

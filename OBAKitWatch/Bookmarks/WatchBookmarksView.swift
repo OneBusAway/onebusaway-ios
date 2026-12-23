@@ -15,6 +15,7 @@ public struct WatchBookmarksView: View {
     private let onSelectRegion: () -> Void
     @Environment(WatchAppHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @State private var haptics = WatchHapticController()
     @State private var isVisible = false
     @State private var isAlertsSheetPresented = false
@@ -31,6 +32,7 @@ public struct WatchBookmarksView: View {
 
     public var body: some View {
         content
+            .obaWristDownAdapted()
             .navigationTitle(OBALoc("bookmarks.title", value: "Bookmarks", comment: "Bookmarks navigation title"))
             .watchSensoryHaptics(trigger: haptics.lastTrigger)
             .toolbar {
@@ -69,8 +71,8 @@ public struct WatchBookmarksView: View {
                     haptics.completeManualRefresh(succeeded: outcome.succeeded, scenePhase: hapticPhase)
                 }
             }
-            .task(id: scenePhase == .active) {
-                guard scenePhase == .active else { return }
+            .task(id: WatchAmbientStyle.shouldRunLiveUpdates(isVisible: isVisible, isActiveScene: scenePhase == .active, isLuminanceReduced: isLuminanceReduced)) {
+                guard WatchAmbientStyle.shouldRunLiveUpdates(isVisible: isVisible, isActiveScene: scenePhase == .active, isLuminanceReduced: isLuminanceReduced) else { return }
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(10))
                     guard !Task.isCancelled else { break }

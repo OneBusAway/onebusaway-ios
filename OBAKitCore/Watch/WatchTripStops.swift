@@ -43,6 +43,11 @@ public struct WatchTripStops: Sendable {
     public let stopList: TripStopListModel
     public let progress: Progress
 
+    /// What the header says about the vehicle; `nil` unless it is live on this
+    /// trip. One still on an earlier trip of its block has a distance and an
+    /// age too, but this screen shows that trip as scheduled only.
+    public let vehicleStatus: WatchVehicleStatus?
+
     /// The vehicle's last reported position, under `VehicleFix`'s rule: only
     /// while it is live on this trip.
     public let vehicleFix: VehicleFix?
@@ -54,6 +59,11 @@ public struct WatchTripStops: Sendable {
     public let shapeID: String?
     /// The server's clock when it answered, so a fix's age needs no device clock.
     public let serverTime: Date?
+
+    /// The rows' stops as the response's references resolved them, by ID.
+    private let stopsByID: [StopID: Stop]
+    /// The stop of the departure the trip was opened from.
+    private let userStopID: StopID
 
     /// `nil` when the trip has no stop times to list.
     ///
@@ -101,17 +111,44 @@ public struct WatchTripStops: Sendable {
         self.stopList = stopList
         self.progress = Self.progress(vehicle: vehicle, vehicleIndex: stopList.vehicleIndex, userIndex: stopList.userIndex)
         if case .onTrip = vehicle, let status {
-            self.vehicleFix = VehicleFix(tripStatus: status, tripID: tripID)
+            let vehicleFix = VehicleFix(tripStatus: status, tripID: tripID)
+            self.vehicleFix = vehicleFix
+            self.vehicleStatus = WatchVehicleStatus(
+                status: status,
+                stopTimes: stopTimes,
+                stopList: stopList,
+                vehicleFix: vehicleFix,
+                serverTime: serverTime
+            )
             self.lineProgress = TripShapeSplit.fraction(
                 distanceAlongTrip: status.distanceAlongTrip,
                 totalDistanceAlongTrip: status.totalDistanceAlongTrip
             )
         } else {
             self.vehicleFix = nil
+            self.vehicleStatus = nil
             self.lineProgress = nil
         }
         self.shapeID = shapeID
         self.serverTime = serverTime
+        // A loop calls at some stops twice; both rows open the same stop.
+        self.stopsByID = Dictionary(
+            stopTimes.compactMap(\.stop).map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        self.userStopID = userStopID
+    }
+
+    /// The stop whose departures a tap on `row` opens, or `nil` for a row that
+    /// opens nothing.
+    ///
+    /// Nothing for a stop the response's references left out: there is no
+    /// `Stop` to open. Nothing for the stop the trip was opened from, either,
+    /// at any of its rows: its departures are one Back away, and opening them
+    /// again would let the same stop and trip screens pile up on each other.
+    public func stopOpened(by row: TripStopListModel.Row) -> Stop? {
+        guard row.stopID != userStopID else { return nil }
+        return stopsByID[row.stopID]
     }
 
     /// The closest stop counts only under the rule `VehicleFix` applies: a

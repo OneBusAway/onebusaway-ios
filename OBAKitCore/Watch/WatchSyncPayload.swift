@@ -151,8 +151,10 @@ public struct WatchServiceAlertPeriod: Codable, Sendable, Equatable, Hashable {
 
 /// One informed-entity selector scoped to a route, a stop, or both.
 ///
-/// When both `routeID` and `stopID` are present, matching requires **both** to
-/// match so a route+stop alert doesn't badge the same route at a different stop.
+/// When both `routeID` and `stopID` are present, trip bookmarks (`routeID != nil`)
+/// require both to match so a route+stop alert doesn't badge the same route at a
+/// different stop or a different route at the same stop. Stop bookmarks (`routeID == nil`)
+/// cover every route at that stop, so matching `stopID` suffices.
 public struct WatchServiceAlertSelector: Codable, Sendable, Equatable, Hashable {
     public let routeID: RouteID?
     public let stopID: StopID?
@@ -164,7 +166,11 @@ public struct WatchServiceAlertSelector: Codable, Sendable, Equatable, Hashable 
 
     public func matches(bookmark: WatchBookmark) -> Bool {
         if let routeID, let stopID {
-            return bookmark.routeID == routeID && bookmark.stopID == stopID
+            guard bookmark.stopID == stopID else { return false }
+            if let bookmarkRouteID = bookmark.routeID {
+                return bookmarkRouteID == routeID
+            }
+            return true
         }
         if let stopID {
             return bookmark.stopID == stopID

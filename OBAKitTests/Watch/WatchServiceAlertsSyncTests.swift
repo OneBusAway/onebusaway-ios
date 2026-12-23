@@ -652,17 +652,20 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
         let wrongStop = makeBookmark(stopID: "1_999", routeID: "1_40")
         let wrongRoute = makeBookmark(stopID: "1_100", routeID: "1_99")
         let stopOnly = makeBookmark(stopID: "1_100", routeID: nil)
+        let wrongStopOnly = makeBookmark(stopID: "1_999", routeID: nil)
 
         let summary = try #require(WatchServiceAlert(
             agencyAlert: agencyAlert,
-            matching: [exactMatch, wrongStop, wrongRoute, stopOnly],
+            matching: [exactMatch, wrongStop, wrongRoute, stopOnly, wrongStopOnly],
             now: now
         ))
 
         #expect(summary.matches(bookmark: exactMatch))
         #expect(!summary.matches(bookmark: wrongStop))
         #expect(!summary.matches(bookmark: wrongRoute))
-        #expect(!summary.matches(bookmark: stopOnly))
+        #expect(summary.matches(bookmark: stopOnly))
+        #expect(!summary.matches(bookmark: wrongStopOnly))
+        #expect(WatchServiceAlert(agencyAlert: agencyAlert, matching: [stopOnly], now: now) != nil)
         #expect(WatchServiceAlert(agencyAlert: agencyAlert, matching: [wrongStop], now: now) == nil)
         #expect(WatchServiceAlert(agencyAlert: agencyAlert, matching: [wrongRoute], now: now) == nil)
     }

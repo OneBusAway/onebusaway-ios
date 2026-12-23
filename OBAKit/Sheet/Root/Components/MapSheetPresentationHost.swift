@@ -124,7 +124,7 @@ struct MapSheetPresentationHost: ViewModifier {
     @ObservedObject var layersModel: MapPanelLayersModel
     @ObservedObject var searchDisplay: MapSearchDisplayModel
     @ObservedObject var tripPlannerDisplay: TripPlannerMapDisplayModel
-    @ObservedObject var tripFocusDisplay: TripFocusMapDisplayModel
+    let tripFocusDisplay: TripFocusMapDisplayModel
     @ObservedObject var stopFocusDisplay: StopFocusMapDisplayModel
     @ObservedObject var probeController: OnDemandProbeController
     let tripPlanEmptyFallback: TripPlanEmptyFallback

@@ -106,6 +106,13 @@ final class SurveyViewModel {
         self.heroResponseID = heroResponseID
     }
 
+    /// Whether edits to `question` must be blocked — either while any submission
+    /// is in flight, or for the hero question once it has already been submitted
+    /// on a previous partial attempt.
+    func isQuestionLocked(_ question: SurveyQuestion) -> Bool {
+        isSubmitting || (heroResponseID != nil && question.id == survey.heroQuestion?.id)
+    }
+
     // MARK: - Intent
 
     /// Replaces any prior response for `question` with the given answer, and for a
@@ -114,6 +121,7 @@ final class SurveyViewModel {
     /// the rider emptied fails validation instead of submitting nothing.
     /// Checkbox questions go through `toggleCheckbox`, which keeps their selections.
     func updateAnswer(for question: SurveyQuestion, answer: String) {
+        guard !isQuestionLocked(question) else { return }
         if question.content.type == .text {
             typedText[question.id] = answer
         }
@@ -130,6 +138,7 @@ final class SurveyViewModel {
     /// answer never landed in `responses`, and the user would submit a half-empty survey
     /// without knowing.
     func toggleCheckbox(option: String, selected: Bool, for question: SurveyQuestion) {
+        guard !isQuestionLocked(question) else { return }
         if selected {
             checkboxSelections[question.id, default: []].insert(option)
         } else {
@@ -190,19 +199,20 @@ final class SurveyViewModel {
             return
         }
 
+        let validatedResponses = responses
         isSubmitting = true
         defer { isSubmitting = false }
 
         do {
             if let heroResponseID = heroResponseID {
-                let additional = responses.filter { $0.questionId != survey.heroQuestion?.id }
+                let additional = validatedResponses.filter { $0.questionId != survey.heroQuestion?.id }
                 _ = try await surveyService.submitAdditionalQuestions(
                     responseID: heroResponseID,
                     additionalResponses: additional
                 )
             } else {
                 guard let heroQuestion = survey.heroQuestion,
-                      let heroResponse = responses.first(where: { $0.questionId == heroQuestion.id }) else {
+                      let heroResponse = validatedResponses.first(where: { $0.questionId == heroQuestion.id }) else {
                     submissionResultSubject.send(.failure(.malformedSurveyData))
                     return
                 }
@@ -217,7 +227,7 @@ final class SurveyViewModel {
                 // Save so a retry skips the hero submit.
                 self.heroResponseID = submissionResponse.id
 
-                let remainingResponses = responses.filter { $0.questionId != heroQuestion.id }
+                let remainingResponses = validatedResponses.filter { $0.questionId != heroQuestion.id }
                 if !remainingResponses.isEmpty {
                     _ = try await surveyService.submitAdditionalQuestions(
                         responseID: submissionResponse.id,

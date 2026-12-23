@@ -21,10 +21,15 @@ struct RouteStopsRow: Identifiable {
 
     var id: Stop.ID { stopID }
 
+    /// The rows for one direction of the route, in travel order: the direction
+    /// `RouteStopsView.direction(withID:in:)` picks for `directionID`.
+    ///
+    /// A route with no directions lists every stop, in the server's order.
     /// `StopsForRoute.stops` is an implicitly-unwrapped optional filled in by
     /// `HasReferences`; an unresolved payload yields no rows rather than a crash.
-    static func rows(from stopsForRoute: StopsForRoute) -> [RouteStopsRow] {
-        (stopsForRoute.stops ?? []).map { stop in
+    static func rows(from stopsForRoute: StopsForRoute, directionID: StopsForRoute.Direction.ID?) -> [RouteStopsRow] {
+        let direction = RouteStopsView.direction(withID: directionID, in: stopsForRoute)
+        return (direction?.stops ?? stopsForRoute.stops ?? []).map { stop in
             RouteStopsRow(
                 stopID: stop.id,
                 title: stop.name,
@@ -45,9 +50,12 @@ struct RouteStopsRow: Identifiable {
 struct RouteStopsSheetView: View {
     let stopsForRoute: StopsForRoute
 
-    /// Only used to pan the map alongside the list; the drawn route's lifetime is
-    /// not this view's business.
-    let displayModel: MapSearchDisplayModel
+    /// Pans the map alongside the list and holds the direction both show; the
+    /// drawn route's lifetime is not this view's business. Observed, so the list
+    /// follows the direction on the map: the sheet system rebuilds this view
+    /// without the rider leaving, and a direction kept in view state would fall
+    /// back to the first one while the map still drew the other.
+    @ObservedObject var displayModel: MapSearchDisplayModel
 
     let application: Application
 
@@ -55,10 +63,26 @@ struct RouteStopsSheetView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var schedule: ScheduleSheetItem?
 
+    /// The direction the map is drawing for this route, which the list shows too.
+    var selectedDirectionID: StopsForRoute.Direction.ID? {
+        displayModel.directionID(of: stopsForRoute)
+    }
+
+    /// Draws `direction` on the map. The camera only moves when the direction is
+    /// off screen; `lastVisibleMapRect` is the panel map's settled viewport.
+    func select(_ direction: StopsForRoute.Direction) {
+        displayModel.show(
+            direction: direction,
+            of: stopsForRoute,
+            visibleMapRect: application.mapRegionManager.lastVisibleMapRect
+        )
+    }
+
     var body: some View {
         RouteStopsView(
             stopsForRoute: stopsForRoute,
             application: application,
+            selectedDirectionID: selectedDirectionID,
             onClose: { dismiss() },
             onSelectStop: { row in
                 // Keep the map in step with the list — something the UIKit
@@ -68,7 +92,8 @@ struct RouteStopsSheetView: View {
             },
             onShowSchedule: { routeID in
                 schedule = ScheduleSheetItem(id: routeID)
-            }
+            },
+            onSelectDirection: { select($0) }
         )
         .sheet(item: $schedule) { item in
             ScheduleForRouteView(routeID: item.id, application: application)
@@ -76,19 +101,54 @@ struct RouteStopsSheetView: View {
     }
 }
 
-/// A route's stops under a title bar with its name and a Close button. Shared by the
-/// map panel's `RouteStopsSheetView` and the classic layout's
-/// `RouteStopsViewController`, each of which says what a tap does.
+/// A route's stops under a title bar with its name and a Close button: one
+/// direction at a time, in travel order, with a picker when the route has more than
+/// one. Shared by the map panel's `RouteStopsSheetView` and the classic layout's
+/// `RouteStopsViewController`, each of which says what a tap does and holds the
+/// direction, since each draws it on its own map.
 struct RouteStopsView: View {
     let stopsForRoute: StopsForRoute
     let application: Application
+
+    /// The direction the host is showing. See `direction(withID:in:)` for what the
+    /// list shows when this names none.
+    let selectedDirectionID: StopsForRoute.Direction.ID?
+
     let onClose: () -> Void
     let onSelectStop: (RouteStopsRow) -> Void
 
     /// Opens the route's schedule. Its row is left out when there is none to show.
     let onShowSchedule: (RouteID) -> Void
 
-    private var rows: [RouteStopsRow] { RouteStopsRow.rows(from: stopsForRoute) }
+    /// The rider picked another direction. The host draws it on its map and hands
+    /// its id back as `selectedDirectionID`.
+    let onSelectDirection: (StopsForRoute.Direction) -> Void
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var rows: [RouteStopsRow] {
+        RouteStopsRow.rows(from: stopsForRoute, directionID: selectedDirectionID)
+    }
+
+    /// The direction to show for `id`: the one with that id, or the route's first
+    /// when `id` is nil or names none. Nil for a route with no directions.
+    static func direction(withID id: StopsForRoute.Direction.ID?, in stopsForRoute: StopsForRoute) -> StopsForRoute.Direction? {
+        stopsForRoute.directions.first { $0.id == id } ?? stopsForRoute.directions.first
+    }
+
+    /// What the picker calls a direction: the server's name for it, or
+    /// "Direction 2" for one the server left unnamed.
+    static func name(for direction: StopsForRoute.Direction) -> String {
+        let name = direction.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? ScheduleStrings.directionNumber(direction.id + 1) : name
+    }
+
+    /// Two directions sit side by side in a segmented control. More than two, or
+    /// two at an accessibility text size, go in a menu: a segmented control keeps
+    /// its small text however large the rider's is set.
+    static func usesSegmentedPicker(directionCount: Int, dynamicTypeSize: DynamicTypeSize) -> Bool {
+        directionCount == 2 && !dynamicTypeSize.isAccessibilitySize
+    }
 
     /// The route the Schedule row opens, or nil to leave the row out. A route sheet
     /// has no stop to fall back to, so there is none when the server has no
@@ -155,6 +215,12 @@ struct RouteStopsView: View {
             )
         } else {
             List {
+                if stopsForRoute.directions.count > 1,
+                   let selected = Self.direction(withID: selectedDirectionID, in: stopsForRoute) {
+                    Section {
+                        directionPicker(selected: selected)
+                    }
+                }
                 if let routeID = Self.scheduleRouteID(for: stopsForRoute, application: application) {
                     Section {
                         Button {
@@ -194,6 +260,61 @@ struct RouteStopsView: View {
                 }
             }
             .searchListChrome()
+        }
+    }
+
+    /// Chooses the direction the list and the map show. Left out for a route with
+    /// one direction or none.
+    @ViewBuilder
+    private func directionPicker(selected: StopsForRoute.Direction) -> some View {
+        let directions = stopsForRoute.directions
+        let picker = Picker(ScheduleStrings.direction, selection: Binding(
+            get: { selected.id },
+            set: { id in
+                guard let direction = directions.first(where: { $0.id == id }) else { return }
+                onSelectDirection(direction)
+            }
+        )) {
+            ForEach(directions) { direction in
+                Text(Self.name(for: direction)).tag(direction.id)
+            }
+        }
+
+        if Self.usesSegmentedPicker(directionCount: directions.count, dynamicTypeSize: dynamicTypeSize) {
+            // The control stands on its own above the cards, the way it does in
+            // the schedule. Its title is not drawn, so VoiceOver is given it.
+            picker
+                .pickerStyle(.segmented)
+                .accessibilityLabel(ScheduleStrings.direction)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+        } else {
+            // A menu behind a row laid out like the stop rows, so a long name wraps
+            // at any text size. A menu picker's own row does not grow with its
+            // text at the accessibility sizes.
+            Menu {
+                picker.pickerStyle(.inline)
+            } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ScheduleStrings.direction)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        Text(Self.name(for: selected))
+                            .foregroundStyle(.primary)
+                    }
+                    .multilineTextAlignment(.leading)
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.footnote)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Color(uiColor: ThemeColors.shared.brand))
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(ScheduleStrings.direction)
+            .accessibilityValue(Self.name(for: selected))
         }
     }
 

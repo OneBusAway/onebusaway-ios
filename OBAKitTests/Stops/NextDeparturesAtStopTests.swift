@@ -320,6 +320,12 @@ struct NextDeparturesAtStopTests {
         #expect(!NextDeparturesCardKey("garbage").isRefreshable)
     }
 
+    /// iOS 26 traps if perform returns a card without declaring OpensIntent.
+    @Test func `Stop departures declare the intent that opens the card`() {
+        func requireCardResult<I: AppIntent>(_: I.Type) where I.PerformResult: OpensIntent & ReturnsValue<String> & ProvidesDialog {}
+        requireCardResult(NextDeparturesAtStopIntent.self)
+    }
+
     /// Without a stop, Siri asks for one rather than the intent guessing.
     @Test func `Without a stop the intent asks for one`() async {
         let intent = NextDeparturesAtStopIntent()

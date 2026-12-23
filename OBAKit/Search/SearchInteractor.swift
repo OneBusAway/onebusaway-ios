@@ -442,7 +442,7 @@ class SearchInteractor: NSObject {
             let search = MKLocalSearch(request: searchRequest)
             self.localSearch = search
             search.start { [weak self, weak search] response, error in
-                DispatchQueue.main.async {
+                Task { @MainActor [weak self, weak search] in
                     guard let self, let search, self.localSearch === search else { return }
                     if let error {
                         if (error as? URLError)?.code == .cancelled {
@@ -466,7 +466,6 @@ class SearchInteractor: NSObject {
                         self.cachedPlacemarks = filteredItems
                         self.placemarkSearchState = .success
                     }
-
                 }
             }
         }

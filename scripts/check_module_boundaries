@@ -61,6 +61,63 @@ ALLOWED_UIKIT_PORTABLE_FILES: Set[str] = {
     "OBAKitCore/Theme/ThemeColors.swift",
 }
 
+# Audited Swift 6 concurrency escape hatches (`@unchecked Sendable`, `nonisolated(unsafe)`).
+# New files or unapproved targets introducing escape hatches fail CI until audited here
+# and documented in docs/swift6-escape-hatches.md. Removing a hatch from an allowlisted
+# file is always allowed and encouraged.
+ALLOWED_ESCAPE_HATCH_FILES: Set[str] = {
+    "OBAKit/Controls/ListView/ViewModels/OBAListViewItem.swift",
+    "OBAKit/Controls/ListView/ViewModels/OBAListViewSection.swift",
+    "OBAKit/Mapping/NearbyStopsListViewController.swift",
+    "OBAKit/OnDemand/Picker/OnDemandLocalityResolver.swift",
+    "OBAKitCore/Bookmarks/AgencyTimeZoneProvider.swift",
+    "OBAKitCore/Bookmarks/ScheduledDeparture.swift",
+    "OBAKitCore/Bookmarks/WidgetBookmarkPaginator.swift",
+    "OBAKitCore/DataMigration/DataMigrator.swift",
+    "OBAKitCore/DataMigration/MigrationBookmark.swift",
+    "OBAKitCore/DataMigration/MigrationDataExtractor.swift",
+    "OBAKitCore/DataMigration/MigrationRecentStop.swift",
+    "OBAKitCore/Location/Regions/RegionsFileStorage.swift",
+    "OBAKitCore/Models/AgencyAlertsStore.swift",
+    "OBAKitCore/Models/REST/AgencyAlert.swift",
+    "OBAKitCore/Models/REST/AgencyWithCoverage.swift",
+    "OBAKitCore/Models/REST/ArrivalDeparture.swift",
+    "OBAKitCore/Models/REST/OnDemand/OnDemandService.swift",
+    "OBAKitCore/Models/REST/PolylineEntity.swift",
+    "OBAKitCore/Models/REST/References/References.swift",
+    "OBAKitCore/Models/REST/References/Route.swift",
+    "OBAKitCore/Models/REST/References/ServiceAlert.swift",
+    "OBAKitCore/Models/REST/References/Stop.swift",
+    "OBAKitCore/Models/REST/ScheduleForRoute.swift",
+    "OBAKitCore/Models/REST/ScheduleForStop.swift",
+    "OBAKitCore/Models/REST/StopArrivals.swift",
+    "OBAKitCore/Models/REST/StopsForRoute.swift",
+    "OBAKitCore/Models/REST/TripDetails.swift",
+    "OBAKitCore/Models/REST/VehicleStatus.swift",
+    "OBAKitCore/Models/UserData/Bookmarks/Bookmark.swift",
+    "OBAKitCore/Models/UserData/Bookmarks/BookmarkGroup.swift",
+    "OBAKitCore/Models/ViewModels/TripConvertible.swift",
+    "OBAKitCore/Orchestration/CoreApplication.swift",
+    "OBAKitCore/Persistence/StopCacheDatabase.swift",
+    "OBAKitCore/SwiftUI/Environment/OBAFormattersKey.swift",
+    "OBAKitCore/Theme/ThemeColors.swift",
+    "OBAKitCore/Utilities/DecodingErrorReporter.swift",
+    "OBAKitCore/Utilities/Logger.swift",
+    "OBAKitCore/Watch/WatchBackgroundRefreshCoordinator.swift",
+    "OBAKitCore/Watch/WatchSessionBridge.swift",
+    "OBAKitCore/iOS/BackgroundTasks/BackgroundMaintenanceHandler.swift",
+    "OBAKitCore/iOS/BackgroundTasks/BackgroundTaskScheduling.swift",
+    "OBAKitCore/iOS/UIKit/ThemeColors+Tint.swift",
+    "OBAKitWatch/ScreenshotHooks.swift",
+}
+
+GENERATED_ESCAPE_HATCH_EXCLUSIONS: Set[str] = {
+    "OBAKitCore/Models/Protobuf/gtfs-realtime.pb.swift",
+}
+
+UNCHECKED_SENDABLE_REGEX = re.compile(r"@unchecked\s+Sendable\b")
+NONISOLATED_UNSAFE_REGEX = re.compile(r"\bnonisolated\s*\(\s*unsafe\s*\)")
+
 # Regex patterns for imports, tokens, and APIs
 IMPORT_KIND_KEYWORDS = r"(?:typealias|struct|class|enum|protocol|let|var|func)"
 # `@preconcurrency`, `public`, `internal` and the like may come before `import`.
@@ -599,6 +656,34 @@ WIDGET_SOURCES_KEY_REGEX = re.compile(r"^([ \t]*)sources:[ \t]*\n", re.MULTILINE
 SCANNED_TARGET_PREFIXES = ("OBAKitCore/", "OBAKitWatch/", "OBAKit/", "OBAWidget/")
 
 
+def check_escape_hatches(rel_path: str, raw_content: str, sanitized: str) -> List[Violation]:
+    """Enforces that `@unchecked Sendable` and `nonisolated(unsafe)` only appear in audited allowlisted files."""
+    norm_path = rel_path.replace("\\", "/")
+    if norm_path in GENERATED_ESCAPE_HATCH_EXCLUSIONS or norm_path in ALLOWED_ESCAPE_HATCH_FILES:
+        return []
+
+    violations: List[Violation] = []
+    for regex, hatch in (
+        (UNCHECKED_SENDABLE_REGEX, "@unchecked Sendable"),
+        (NONISOLATED_UNSAFE_REGEX, "nonisolated(unsafe)"),
+    ):
+        for match in regex.finditer(sanitized):
+            line, col = get_line_and_col(sanitized, match.start())
+            violations.append(Violation(
+                file_path=rel_path,
+                line=line,
+                column=col,
+                rule_id="CONCURRENCY_UNAPPROVED_ESCAPE_HATCH",
+                message=f"Unapproved Swift 6 concurrency escape hatch '{hatch}' in '{norm_path}'.",
+                remediation=(
+                    "Prefer Synchronization.Mutex, actor isolation, or immutable Sendable value types. "
+                    "If truly required for an Apple SDK boundary, document the rationale in docs/swift6-escape-hatches.md "
+                    "and register the file in ALLOWED_ESCAPE_HATCH_FILES inside scripts/check_module_boundaries."
+                ),
+            ))
+    return violations
+
+
 def widget_item_excludes(item: str) -> List[str]:
     """Returns the `excludes:` entries of one `sources:` item, in flow (`["a"]`) or block (`- a`) style."""
     flow = re.search(r"excludes:[ \t]*\[([^\]]*)\]", item)
@@ -743,6 +828,7 @@ def scan_tree(root_dir: Path, verbose: bool = False) -> List[Violation]:
                     v = []
 
                 all_violations.extend(v)
+                all_violations.extend(check_escape_hatches(rel_file, content, sanitized))
 
     for abs_file in widget_external_sources(root_dir):
         rel_file = str(abs_file.relative_to(root_dir.resolve())).replace("\\", "/")
@@ -752,7 +838,9 @@ def scan_tree(root_dir: Path, verbose: bool = False) -> List[Violation]:
         except Exception as e:
             print(f"Error reading {rel_file}: {e}", file=sys.stderr)
             continue
-        all_violations.extend(check_widget_file(rel_file, content, sanitize_code(content)))
+        sanitized_ext = sanitize_code(content)
+        all_violations.extend(check_widget_file(rel_file, content, sanitized_ext))
+        all_violations.extend(check_escape_hatches(rel_file, content, sanitized_ext))
 
     if verbose:
         # stderr, so `--json --verbose` still prints only JSON on stdout.
@@ -1048,6 +1136,18 @@ def run_self_tests(repo_root: Path) -> bool:
             "WIDGET_FORBIDDEN_IMPORT_WATCHKIT",
             "import WatchKit in OBAWidget"
         ),
+        (
+            "OBAKitCore/Models/UnapprovedUnchecked.swift",
+            "final class BadUnchecked: @unchecked Sendable {}",
+            "CONCURRENCY_UNAPPROVED_ESCAPE_HATCH",
+            "unapproved @unchecked Sendable in OBAKitCore"
+        ),
+        (
+            "OBAKit/Utilities/UnapprovedUnsafe.swift",
+            "nonisolated(unsafe) var globalState = 0",
+            "CONCURRENCY_UNAPPROVED_ESCAPE_HATCH",
+            "unapproved nonisolated(unsafe) in OBAKit"
+        ),
     ]
 
     # Also verify that comments, strings, and spaced guards do NOT produce false positives
@@ -1147,6 +1247,7 @@ def run_self_tests(repo_root: Path) -> bool:
                 violations = check_widget_file(rel_path, code, sanitized)
             else:
                 violations = []
+            violations.extend(check_escape_hatches(rel_path, code, sanitized))
 
             found_rules = {v.rule_id for v in violations}
             if expected_rule in found_rules:

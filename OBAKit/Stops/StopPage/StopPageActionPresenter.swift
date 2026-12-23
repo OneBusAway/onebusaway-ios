@@ -465,8 +465,8 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
     /// Done button it would otherwise lack — pushed controllers rely on the
     /// navigation stack's back button, which a modal has no equivalent of.
     private func presentWrappedInNavigation(_ controller: UIViewController, from host: UIViewController) {
-        controller.navigationItem.leftBarButtonItem = UIBarButtonItem(
-            systemItem: .done,
+        controller.navigationItem.leftBarButtonItem = UIBarButtonItem.confirm(
+            title: Strings.done,
             primaryAction: UIAction { [weak self, weak controller] _ in
                 controller?.dismiss(animated: true) {
                     self?.notifyModalDismissed()
@@ -666,11 +666,9 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
         if let existing = Activity<TripAttributes>.running(matching: staticData) {
             Logger.info("Live Activity already running for stop \(staticData.stopID) route \(staticData.routeShortName); promoting instead of duplicating.")
             let existingID = existing.id
+            let coalescer = application.liveActivityUpdateCoalescer
             Task {
-                await Activity<TripAttributes>.promoteToDynamicIsland(
-                    activityID: existingID,
-                    state: contentState
-                )
+                await coalescer.promote(activityID: existingID, state: contentState)
             }
             // Re-show the confirmation rather than appearing to do nothing.
             viewModel.signalToast(Self.liveActivityStartedText)

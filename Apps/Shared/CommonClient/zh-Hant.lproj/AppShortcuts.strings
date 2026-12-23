@@ -28,3 +28,7 @@
 "Get directions to ${destination} with ${applicationName}" = "用${applicationName}查看去${destination}的路線";
 
 "Plan a trip with ${applicationName}" = "用${applicationName}規劃行程";
+
+"Search ${applicationName}" = "在${applicationName}中搜尋";
+
+"Search in ${applicationName}" = "用${applicationName}搜尋";

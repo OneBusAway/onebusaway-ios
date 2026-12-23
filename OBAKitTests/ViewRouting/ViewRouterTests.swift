@@ -10,6 +10,7 @@
 import Foundation
 import MapKit
 import SafariServices
+import SwiftUI
 import Testing
 import UIKit
 @testable import OBAKit
@@ -30,6 +31,12 @@ private final class ViewRouterURLDelegate: NSObject, ApplicationDelegate {
         openedURLs.append(url)
         completion?(true)
     }
+}
+
+private struct AlertWithoutLink: TransitAlertViewModel {
+    func title(forLocale locale: Locale) -> String? { "Elevator outage" }
+    func body(forLocale locale: Locale) -> String? { "Use the inclined walking paths." }
+    func url(forLocale locale: Locale) -> URL? { nil }
 }
 
 @Suite(.serialized)
@@ -152,6 +159,8 @@ final class ViewRouterTests: OBATestCase {
         #expect(list.rows[20].stopID == "1_25900")
         #expect(list.rows.firstIndex { $0.isBoardingStop } == 5)
 
+        // The map focus follows the load on a later turn.
+        await poll(until: { host.tripPage.mapFocus.content?.stops.count == list.rows.count })
         let mapStops = try #require(host.tripPage.mapFocus.content?.stops)
         #expect(mapStops.firstIndex { $0.isUserStop } == 20)
         #expect(mapStops.firstIndex { $0.isBoardingStop } == 5)
@@ -185,6 +194,28 @@ final class ViewRouterTests: OBATestCase {
         application.viewRouter.present(viewSheet, from: presenter, isPopover: false, popoverSourceView: presenter.view, popoverSourceFrame: frame)
         #expect(viewPopover.sourceView === presenter.view)
         #expect(viewPopover.sourceRect == frame)
+    }
+
+    // MARK: - Alerts
+
+    /// Stop and trip pages, the classic map panel and the classic alerts list all
+    /// open an alert here.
+    @Test func `Navigate to an alert presents the alert page with a Close button`() throws {
+        let application = buildApplication(queue: OperationQueue(), dataLoader: MockDataLoader(testName: "ViewRouterTests"))
+        let host = UIViewController()
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            host.dismiss(animated: false)
+            window.isHidden = true
+        }
+
+        application.viewRouter.navigateTo(alert: AlertWithoutLink(), from: host)
+
+        let page = try #require(host.presentedViewController as? UIHostingController<TransitAlertDetailView>)
+        #expect(page.rootView.modelForTesting.content.title == "Elevator outage")
+        #expect(page.rootView.onClose != nil)
     }
 
     // MARK: - Trip entry points
@@ -574,9 +605,17 @@ final class ViewRouterTests: OBATestCase {
             // The route would open from the dismissal's completion, just after.
             try await Task.sleep(for: .milliseconds(300))
         }
-        let opened = classicRoot.selectedIndex == ClassicApplicationRootController.Page.map.rawValue
-            && application.mapRegionManager.searchResponse != nil
-        #expect(opened == (interruption == .nothing))
+        // Checked apart: a route dropped only after the switch to the Map tab
+        // would still have moved the rider.
+        let selectedPage = classicRoot.selectedIndex
+        let routeShown = application.mapRegionManager.searchResponse != nil
+        if interruption == .nothing {
+            #expect(selectedPage == ClassicApplicationRootController.Page.map.rawValue)
+            #expect(routeShown)
+        } else {
+            #expect(selectedPage == ClassicApplicationRootController.Page.more.rawValue, "The rider was moved off the More tab")
+            #expect(!routeShown, "The older route opened")
+        }
         withExtendedLifetime(delegate) {}
     }
 

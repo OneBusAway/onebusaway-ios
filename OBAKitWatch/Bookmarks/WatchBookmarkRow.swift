@@ -104,7 +104,7 @@ struct WatchBookmarkRow: View {
     @ViewBuilder
     private func badgeView(metrics: WatchRowLayoutMetrics) -> some View {
         if !routeShortName.isEmpty {
-            RouteBadgeView(
+            WatchAmbientRouteBadge(
                 routeShortName: routeShortName,
                 routeColor: routeColor,
                 routeTextColor: routeTextColor,

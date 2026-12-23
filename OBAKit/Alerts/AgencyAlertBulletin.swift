@@ -13,9 +13,9 @@ import UIKit
 
 /// Displays a modal card UI that informs the user about high severity `AgencyAlert`s.
 class AgencyAlertBulletin: NSObject {
-    private let bulletinManager: BLTNItemManager
-
-    private let alertPage: ThemedBulletinPage
+    private let title: String
+    private let message: String?
+    private let url: URL?
 
     public var showMoreInformationHandler: ((URL) -> Void)?
 
@@ -24,32 +24,33 @@ class AgencyAlertBulletin: NSObject {
             return nil
         }
 
-        alertPage = ThemedBulletinPage(title: title)
-        alertPage.descriptionText = agencyAlert.body(forLocale: locale)
-
-        let squircleRenderer = ImageBadgeRenderer(fillColor: .white, backgroundColor: ThemeColors.shared.errorColor)
-        alertPage.image = squircleRenderer.drawImageOnRoundedRect(Icons.errorOutline)
-
-        bulletinManager = BLTNItemManager(rootItem: alertPage)
+        self.title = title
+        message = agencyAlert.body(forLocale: locale)
+        url = agencyAlert.url(forLocale: locale)
 
         super.init()
+    }
 
-        if let url = agencyAlert.url(forLocale: locale) {
-            alertPage.actionButtonTitle = Strings.learnMore
-            alertPage.actionHandler = { [weak self] _ in
-                guard let self = self else { return }
-                self.showMoreInformationHandler?(url)
-            }
-        }
+    /// What the card shows. Learn More, there when the alert has a link, hands the link to
+    /// `showMoreInformationHandler`; like Dismiss, it then closes the card.
+    var card: PromptCard {
+        let squircleRenderer = ImageBadgeRenderer(fillColor: .white, backgroundColor: ThemeColors.shared.errorColor)
 
-        alertPage.alternativeButtonTitle = Strings.dismiss
-        alertPage.alternativeHandler = { [weak self] _ in
-            self?.bulletinManager.dismissBulletin()
-        }
+        return PromptCard(
+            badge: squircleRenderer.drawImageOnRoundedRect(Icons.errorOutline),
+            title: title,
+            message: message,
+            primary: url.map { url in
+                PromptCard.Action(title: Strings.learnMore) { [weak self] in
+                    self?.showMoreInformationHandler?(url)
+                }
+            },
+            secondary: PromptCard.Action(title: Strings.dismiss) {}
+        )
     }
 
     @MainActor
     func show(in application: UIApplication) {
-        bulletinManager.show(in: application, rootItem: alertPage)
+        PromptCardPresenter.shared.show(card, in: application)
     }
 }

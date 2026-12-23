@@ -105,6 +105,16 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
     /// `true` when this alert applies to the whole region rather than a single agency.
     public var isRegionWide: Bool { agency == nil }
 
+    /// The feed's route IDs come without their agency (`2LINE` for the 2 Line), so
+    /// each gets its entity's agency, or the alert's, to make the full OBA ID.
+    public var informedRouteIDs: Set<RouteID> {
+        Set(alert.informedEntity.compactMap { entity -> RouteID? in
+            guard entity.hasRouteID, !entity.routeID.isEmpty else { return nil }
+            let entityAgencyID = entity.hasAgencyID && !entity.agencyID.isEmpty ? entity.agencyID : agencyID
+            return entityAgencyID.isEmpty ? entity.routeID : "\(entityAgencyID)_\(entity.routeID)"
+        })
+    }
+
     // MARK: - Localized Content Accessors
 
     public func title(preferredLanguages: [String] = Locale.preferredLanguages) -> String? {
@@ -393,6 +403,16 @@ extension AgencyAlert {
             return date < end
         }
         return true
+    }
+
+    /// Every valid period, read the way `isActive(at:)` reads them: a missing or
+    /// zero start or end is open, and an inverted period is left out.
+    public var activePeriods: [TransitAlertActivePeriod] {
+        alert.activePeriod.compactMap { period in
+            guard let bounds = normalizedBounds(for: period, logCorrupt: false) else { return nil }
+            let start = bounds.start.timeIntervalSince1970 > 0 ? bounds.start : nil
+            return TransitAlertActivePeriod(start: start, end: bounds.end)
+        }
     }
 }
 

@@ -22,6 +22,8 @@ public struct TripLiveActivityCardView<Controls: View>: View {
     public let isStale: Bool
     /// From `TripAttributes.showsDismissHint`.
     public let showsDismissHint: Bool
+    /// Optional fixed clock used by unit tests; production callers leave this `nil`.
+    public let now: Date?
 
     private let controls: Controls
     private let presenter = TripActivityPresenter()
@@ -31,12 +33,14 @@ public struct TripLiveActivityCardView<Controls: View>: View {
         contentState: TripAttributes.ContentState,
         isStale: Bool = false,
         showsDismissHint: Bool = false,
+        now: Date? = nil,
         @ViewBuilder controls: () -> Controls
     ) {
         self.staticData = staticData
         self.contentState = contentState
         self.isStale = isStale
         self.showsDismissHint = showsDismissHint
+        self.now = now
         self.controls = controls()
     }
 
@@ -45,7 +49,7 @@ public struct TripLiveActivityCardView<Controls: View>: View {
     }
 
     public var body: some View {
-        let now = Date()
+        let now = self.now ?? Date()
         let upcoming = contentState.upcomingArrivals(now: now)
         let primary = upcoming.first
         let chips = Array(upcoming.dropFirst())
@@ -241,13 +245,15 @@ extension TripLiveActivityCardView where Controls == EmptyView {
         staticData: TripAttributes.StaticData,
         contentState: TripAttributes.ContentState,
         isStale: Bool = false,
-        showsDismissHint: Bool = false
+        showsDismissHint: Bool = false,
+        now: Date? = nil
     ) {
         self.init(
             staticData: staticData,
             contentState: contentState,
             isStale: isStale,
-            showsDismissHint: showsDismissHint
+            showsDismissHint: showsDismissHint,
+            now: now
         ) {
             EmptyView()
         }
