@@ -119,17 +119,28 @@ struct StopArrivalsView: View {
             case .loading:
                 ProgressView(OBALoc("arrivals.loading", value: "Loading departures…", comment: "Progress text"))
             case .empty(let updatedAt):
-                VStack(spacing: 8) {
-                    MessageView(
-                        text: OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"),
-                        systemImage: "bus",
-                        actionTitle: Strings.retry,
-                        action: { model.retry() }
-                    )
-                    updatedAtText(updatedAt)
-                    if model.tripKey != nil {
-                        // Other routes may still run here.
-                        allArrivalsLink
+                // Scrolls so Retry, the time and the link stay reachable with
+                // the Crown on a 40 mm watch at large text sizes.
+                ScrollView {
+                    VStack(spacing: 8) {
+                        if let tripTitle {
+                            // Names the route, so the message isn't read as
+                            // the whole stop having no service.
+                            Text(tripTitle)
+                                .font(.headline)
+                                .multilineTextAlignment(.center)
+                        }
+                        MessageView(
+                            text: OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"),
+                            systemImage: "bus",
+                            actionTitle: Strings.retry,
+                            action: { model.retry() }
+                        )
+                        updatedAtText(updatedAt)
+                        if model.tripKey != nil {
+                            // Other routes may still run here.
+                            allArrivalsLink
+                        }
                     }
                 }
             case .offline:
