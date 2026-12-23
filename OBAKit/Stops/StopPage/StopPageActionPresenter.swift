@@ -132,6 +132,11 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
     /// one of its sheets. Without it the card pushes, which needs a stack.
     var onShowOnDemandServiceInSheet: ((OnDemandService) -> Void)?
 
+    /// Set by a host with a sheet stack, so another stop of the station opens
+    /// as one of its sheets. Without it the stop's page pushes, or presents
+    /// where there is no stack.
+    var onShowStopInSheet: ((Stop) -> Void)?
+
     /// Set by a host with its own trip planner, so Directions to and from Here,
     /// and the walk and bike pills, open it. Without it they need classic's map
     /// tab, and are hidden where there is none.
@@ -182,7 +187,8 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
             showNearbyStops: stop.showNearbyStops,
             showReportProblem: stop.showReportProblem,
             toggleProximityAlert: stop.toggleProximityAlert,
-            closeSheet: closeSheet
+            closeSheet: closeSheet,
+            showStop: { [weak self] stop in self?.showStop(stop) }
         )
     }
 
@@ -427,6 +433,15 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
             return
         }
         pushOrPresent(NearbyStopsViewController(coordinate: coordinate, application: application))
+    }
+
+    /// Opens another stop of the station, from the "Also at this station" card.
+    func showStop(_ stop: Stop) {
+        if let onShowStopInSheet {
+            onShowStopInSheet(stop)
+            return
+        }
+        pushOrPresent(application.viewRouter.makeStopController(stop: stop))
     }
 
     func showOnDemandService(_ service: OnDemandService) {

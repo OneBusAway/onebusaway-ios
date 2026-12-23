@@ -1518,6 +1518,9 @@
 /* Title of the card shown above a stop's departures when refreshing them failed, so the times on screen are from the last successful update. */
 "stop_page.stale.title" = "No se pudieron actualizar las salidas";
 
+/* Title of the stop page card listing the other platforms or bays of the station the stop is in. */
+"stop_page.station_siblings.title" = "También en esta estación";
+
 /* VoiceOver status suffix for a live departure. %@ is the adherence label. */
 "stop_page.status.a11y_live_fmt" = "seguimiento en tiempo real, %@";
 

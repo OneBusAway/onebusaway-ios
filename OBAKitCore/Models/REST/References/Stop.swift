@@ -143,6 +143,12 @@ public final class Stop: NSObject, Identifiable, Codable, HasReferences, @unchec
     /// Route IDs correspond to values in References.
     public let routeIDs: [String]
 
+    /// The station this stop is one platform or bay of: GTFS `parent_station`,
+    /// which the REST API calls `parent`. Both Westlake platforms in Seattle
+    /// have `40_C03`. Nil for a stop outside any station; the API sends an
+    /// empty string for those.
+    public let parentStationID: StopID?
+
     /// IDs of `/api/ondemand` services that reference this stop — a
     /// location-group member, or a deviated route's timed stop (wiki §3.1).
     /// Empty for servers and feeds without flex data; the key is omitted on the
@@ -187,6 +193,7 @@ public final class Stop: NSObject, Identifiable, Codable, HasReferences, @unchec
         case locationType
         case name
         case onDemandServiceIDs = "onDemandServiceIds"
+        case parentStationID = "parent"
         case regionIdentifier
         case routes
         case routeIDs = "routeIds"
@@ -202,6 +209,7 @@ public final class Stop: NSObject, Identifiable, Codable, HasReferences, @unchec
         locationType: StopLocationType = .stop,
         routeIDs: [String] = [],
         onDemandServiceIDs: [String] = [],
+        parentStationID: StopID? = nil,
         regionIdentifier: Int? = nil,
         wheelchairBoarding: WheelchairBoarding = .unknown
     ) {
@@ -213,6 +221,7 @@ public final class Stop: NSObject, Identifiable, Codable, HasReferences, @unchec
         self.locationType = locationType
         self.routeIDs = routeIDs
         self.onDemandServiceIDs = onDemandServiceIDs
+        self.parentStationID = parentStationID
         self.routes = []
         self.regionIdentifier = regionIdentifier
         self.wheelchairBoarding = wheelchairBoarding
@@ -245,6 +254,7 @@ public final class Stop: NSObject, Identifiable, Codable, HasReferences, @unchec
 
         routeIDs = try container.decode([String].self, forKey: .routeIDs)
         onDemandServiceIDs = try container.decodeIfPresent([String].self, forKey: .onDemandServiceIDs) ?? []
+        parentStationID = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .parentStationID))
 
         if let encodedRoutes = try container.decodeIfPresent([Route].self, forKey: .routes) {
             // If we are decoding a Stop that has been serialized internally (e.g. as
@@ -273,6 +283,8 @@ public final class Stop: NSObject, Identifiable, Codable, HasReferences, @unchec
         if !onDemandServiceIDs.isEmpty {
             try container.encode(onDemandServiceIDs, forKey: .onDemandServiceIDs)
         }
+        // Only for a stop in a station, so a saved stop outside one encodes as before.
+        try container.encodeIfPresent(parentStationID, forKey: .parentStationID)
         try container.encodeIfPresent(regionIdentifier, forKey: .regionIdentifier)
         if encoder.userInfo[Self.omitsRoutesUserInfoKey] as? Bool != true {
             try container.encodeIfPresent(routes, forKey: .routes)
@@ -317,6 +329,7 @@ public final class Stop: NSObject, Identifiable, Codable, HasReferences, @unchec
             locationType == rhs.locationType &&
             name == rhs.name &&
             onDemandServiceIDs == rhs.onDemandServiceIDs &&
+            parentStationID == rhs.parentStationID &&
             regionIdentifier == rhs.regionIdentifier &&
             routeIDs == rhs.routeIDs &&
             wheelchairBoarding == rhs.wheelchairBoarding
@@ -332,6 +345,7 @@ public final class Stop: NSObject, Identifiable, Codable, HasReferences, @unchec
         hasher.combine(locationType)
         hasher.combine(name)
         hasher.combine(onDemandServiceIDs)
+        hasher.combine(parentStationID)
         hasher.combine(regionIdentifier)
         hasher.combine(routeIDs)
         hasher.combine(wheelchairBoarding)
