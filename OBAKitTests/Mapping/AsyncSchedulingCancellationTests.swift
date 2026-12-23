@@ -168,7 +168,7 @@ final class AsyncSchedulingCancellationTests: OBATestCase {
         await drainMainActor()
 
         #expect(recorder.responses.count == 1)
-        #expect(recorder.responses.first?.results.first?.name == "Second POI")
+        #expect((recorder.responses.first?.results.first as? MKMapItem)?.name == "Second POI")
     }
 
     @Test func `MapSelectionCoordinator does not fall back on cancellation errors`() async {
@@ -205,7 +205,7 @@ final class AsyncSchedulingCancellationTests: OBATestCase {
         }
         await drainMainActor()
         #expect(recorder.responses.count == 1)
-        #expect(recorder.responses.first?.results.first?.name == "Fallback POI")
+        #expect((recorder.responses.first?.results.first as? MKMapItem)?.name == "Fallback POI")
     }
 
     @Test func `MapSelectionCoordinator cancelSearch, searchResponse replacement, and tearDown discard in-flight feature selection`() async {
@@ -257,7 +257,12 @@ final class AsyncSchedulingCancellationTests: OBATestCase {
         )
         searchReplacementBox.continuation?.resume(returning: lateItem)
         await drainMainActor()
-        #expect(recorder.responses.isEmpty)
+        #expect(recorder.responses.count == 1)
+        #expect(recorder.responses.first?.request.query == "Route 10")
+        #expect(recorder.responses.allSatisfy { response in
+            !response.results.contains { ($0 as? MKMapItem)?.name == "Late Item" }
+        })
+        recorder.responses.removeAll()
 
         let teardownBox = MapFeatureContinuationBox()
         await withCheckedContinuation { (started: CheckedContinuation<Void, Never>) in
