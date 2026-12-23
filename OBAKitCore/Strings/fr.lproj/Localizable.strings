@@ -691,6 +691,9 @@
 /* Weather condition label for windy conditions. */
 "weather.condition.wind" = "Venteux";
 
+/* Bookmarks widget message when the bookmark group chosen in its settings was deleted. Riders change the group with Edit Widget. */
+"widget.choose_bookmark_group" = "Modifiez le widget pour choisir un groupe de favoris.";
+
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "Choisir un favori";
 
