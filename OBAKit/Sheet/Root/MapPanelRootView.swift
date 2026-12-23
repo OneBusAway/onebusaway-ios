@@ -22,7 +22,7 @@ struct MapPanelRootView: View {
     @StateObject private var layersModel: MapPanelLayersModel
     @ObservedObject private var stopsObserver: MapStopsObserver
     @ObservedObject private var tripPlannerDisplay: TripPlannerMapDisplayModel
-    @ObservedObject private var tripFocusDisplay: TripFocusMapDisplayModel
+    private let tripFocusDisplay: TripFocusMapDisplayModel
     @ObservedObject private var stopFocusDisplay: StopFocusMapDisplayModel
     @ObservedObject private var probeController: OnDemandProbeController
 
@@ -90,7 +90,7 @@ struct MapPanelRootView: View {
         _searchDisplay = ObservedObject(wrappedValue: searchDisplayModel)
         _stopsObserver = ObservedObject(wrappedValue: stopsObserver)
         _tripPlannerDisplay = ObservedObject(wrappedValue: tripPlannerMapDisplayModel)
-        _tripFocusDisplay = ObservedObject(wrappedValue: tripFocusMapDisplayModel)
+        self.tripFocusDisplay = tripFocusMapDisplayModel
         _stopFocusDisplay = ObservedObject(wrappedValue: stopFocusMapDisplayModel)
         _probeController = ObservedObject(wrappedValue: probeController)
         _mapViewModel = StateObject(wrappedValue: mapViewModel)

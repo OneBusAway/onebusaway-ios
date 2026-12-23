@@ -24,6 +24,9 @@ enum StopDirectionsPill {
     case walk
     case bike
 
+    /// Minimum hit target edge length recommended by Apple Human Interface Guidelines.
+    static let minimumHitTargetDimension: CGFloat = 44
+
     enum Behavior: Equatable {
         /// A sheet that leads with directions in the app's trip planner, in this
         /// mode, then (walking only) the maps-app hand-off.

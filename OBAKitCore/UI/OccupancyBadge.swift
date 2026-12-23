@@ -1,6 +1,6 @@
 //
 //  OccupancyBadge.swift
-//  OBAKit
+//  OBAKitCore
 //
 //  Copyright © Open Transit Software Foundation
 //  This source code is licensed under the Apache 2.0 license found in the
@@ -8,25 +8,31 @@
 //
 
 import SwiftUI
-import OBAKitCore
 
 /// Compact occupancy indicator for departure rows in both chronological and
 /// grouped modes: a crowding-meter bars glyph plus a short label
-/// ("Many seats", "Some seats", …).
+/// ("Many seats", "Some seats", …). The watch's trip header shows it in a smaller
+/// font.
 ///
 /// Display text uses short `occupancy_status.short.*` strings sized for a
 /// one-line row; VoiceOver (via `localizedDescription`) keeps the full
 /// `occupancy_status.*` wording. Callers gate it on
 /// `DepartureStatus.showsOccupancy` (real-time only, §4.1).
-struct OccupancyBadge: View {
+public struct OccupancyBadge: View {
     let occupancy: ArrivalDeparture.OccupancyStatus
+    let font: Font
 
-    var body: some View {
+    public init(occupancy: ArrivalDeparture.OccupancyStatus, font: Font = .caption) {
+        self.occupancy = occupancy
+        self.font = font
+    }
+
+    public var body: some View {
         HStack(spacing: 5) {
             Image(systemName: "cellularbars", variableValue: Self.fillLevel(occupancy))
             Text(Self.shortLabel(occupancy))
         }
-        .font(.caption.weight(.medium))
+        .font(font.weight(.medium))
         .foregroundStyle(.secondary)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Self.localizedDescription(occupancy))
@@ -79,7 +85,7 @@ struct OccupancyBadge: View {
     /// Human-readable occupancy string, from the full `occupancy_status.*` keys.
     /// Used for VoiceOver, where the full wording is clearer than the short
     /// display label.
-    static func localizedDescription(_ occupancy: ArrivalDeparture.OccupancyStatus) -> String {
+    public static func localizedDescription(_ occupancy: ArrivalDeparture.OccupancyStatus) -> String {
         switch occupancy {
         case .empty:
             return OBALoc("occupancy_status.empty", value: "Empty", comment: "Vehicle occupancy is zero")
