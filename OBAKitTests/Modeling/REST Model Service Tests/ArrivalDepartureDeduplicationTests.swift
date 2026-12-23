@@ -231,8 +231,8 @@ final class ArrivalDepartureDeduplicationTests: OBATestCase {
     /// same (tripID, stopID, routeID) at different stop sequences. Both are
     /// real, distinct visits and must survive the filter.
     @Test func `Filtering terminal duplicates preserves loop-route double visits`() throws {
-        let firstVisit = try Fixtures.arrivalDeparture(predictedArrival: 1_700_000_600, stopSequence: 5)
-        let secondVisit = try Fixtures.arrivalDeparture(scheduledArrival: 1_700_002_400, predictedArrival: 1_700_003_000, stopSequence: 20)
+        let firstVisit = try Fixtures.arrivalDeparture(predictedArrival: 1_700_000_600, stopSequence: 5, serviceDate: 1_700_000_000)
+        let secondVisit = try Fixtures.arrivalDeparture(scheduledArrival: 1_700_002_400, predictedArrival: 1_700_003_000, stopSequence: 20, serviceDate: 1_700_000_000)
 
         let filtered = [firstVisit, secondVisit].filteringTerminalDuplicates()
 
@@ -271,9 +271,9 @@ final class ArrivalDepartureDeduplicationTests: OBATestCase {
     /// non-zero sequence, not the first slot waiting for a terminal partner.
     @Test func `Filtering terminal duplicates prefers exact sequence over terminal fallback`() throws {
         let scheduledFirstVisit = try Fixtures.arrivalDeparture(predicted: false, stopSequence: 5)
-        let scheduledSecondVisit = try Fixtures.arrivalDeparture(predicted: false, scheduledArrival: 1_700_002_400, stopSequence: 20)
+        let scheduledSecondVisit = try Fixtures.arrivalDeparture(predicted: false, scheduledArrival: 1_700_002_400, stopSequence: 20, serviceDate: 1_700_000_000)
         let predictedDeparture = try Fixtures.arrivalDeparture(predictedDeparture: 1_700_000_900, stopSequence: 0)
-        let predictedSecondVisit = try Fixtures.arrivalDeparture(predictedArrival: 1_700_003_000, stopSequence: 20)
+        let predictedSecondVisit = try Fixtures.arrivalDeparture(predictedArrival: 1_700_003_000, stopSequence: 20, serviceDate: 1_700_000_000)
 
         let filtered = [scheduledFirstVisit, scheduledSecondVisit, predictedDeparture, predictedSecondVisit].filteringTerminalDuplicates()
 
