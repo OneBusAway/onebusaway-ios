@@ -81,16 +81,27 @@ public struct WatchVehicleStatus: Sendable {
     private static let standingDistance: Double = 50
 
     /// The visit to the next stop that is still ahead of the vehicle: a loop
-    /// route lists a stop more than once. The vehicle's row can be a later lap
-    /// than the one it is on, so that is the starting point only when the
-    /// stops' distances can't say.
+    /// route lists a stop more than once. Every visit up to the last stop the
+    /// vehicle is known to be past is behind it, so a visit the server sends no
+    /// distance for is placed by the stops around it. The vehicle's row can be
+    /// a later lap than the one it is on, so that is the starting point only
+    /// when the distances can't tell two visits apart.
     private static func nextStopIndex(status: TripStatus, stopTimes: [TripStopTime], vehicleIndex: Int) -> Int? {
-        let visits = stopTimes.indices.filter { stopTimes[$0].stopID == status.nextStopID }
-        let ahead = visits.first { index in
-            guard let distance = stopTimes[index].distanceAlongTrip else { return false }
-            return distance >= status.distanceAlongTrip - standingDistance
+        let lastPassed = stopTimes.lastIndex { stopTime in
+            guard let distance = stopTime.distanceAlongTrip else { return false }
+            let allowance = stopTime.stopID == status.nextStopID ? standingDistance : 0
+            return distance < status.distanceAlongTrip - allowance
         }
-        return ahead ?? visits.first { $0 >= vehicleIndex }
+        let start = lastPassed.map { $0 + 1 } ?? stopTimes.startIndex
+        let nextMeasured = stopTimes[start...].firstIndex { $0.distanceAlongTrip != nil } ?? stopTimes.endIndex
+
+        let visits = stopTimes.indices.filter { stopTimes[$0].stopID == status.nextStopID }
+        let ahead = visits.filter { $0 >= start }
+        let isAmbiguous = ahead.count > 1 && ahead[1] <= nextMeasured
+        if let next = ahead.first, !isAmbiguous {
+            return next
+        }
+        return visits.first { $0 >= vehicleIndex }
     }
 
     // MARK: - Distance
