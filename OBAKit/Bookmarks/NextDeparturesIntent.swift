@@ -35,7 +35,7 @@ public struct NextDeparturesIntent: AppIntent {
     public var bookmark: BookmarkEntity?
 
     @MainActor
-    public func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+    public func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog & OpensIntent {
         let bookmarkID = try await resolveBookmarkID()
         // Through the store, so the card can show this outcome without fetching it again.
         let outcome = await NextDeparturesStore.shared.load(NextDeparturesCardKey(bookmarkID: bookmarkID))
@@ -55,7 +55,7 @@ public struct NextDeparturesIntent: AppIntent {
         bookmarkID: UUID?,
         now: Date,
         userDefaults: UserDefaults
-    ) -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+    ) -> some IntentResult & ReturnsValue<String> & ProvidesDialog & OpensIntent {
         let text = NextDeparturesSummary.text(for: outcome, now: now)
 
         // Both branches return `IntentResultContainer<String, Never, Never,
