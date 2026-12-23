@@ -813,7 +813,8 @@ final class EditBookmarkViewModelTests: OBATestCase {
         let vm = EditBookmarkViewModel(application: app, source: .arrivalDeparture(arrival), bookmark: nil)
         vm.setDestination(destination)
 
-        #expect(vm.dataObjectName(destination: destination) == "\(boardingStop.name) → \(destination.name) (Seattle - Bainbridge Island)")
-        #expect(!vm.name.hasSuffix("()"))
+        let expectedName = "\(boardingStop.name) → \(destination.name) (Seattle - Bainbridge Island)"
+        #expect(BookmarkSource.arrivalDeparture(arrival).dataObjectName(destination: destination) == expectedName)
+        #expect(vm.name == expectedName)
     }
 }

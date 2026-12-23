@@ -19,8 +19,8 @@ import OBAKitCore
 /// A plain-value view: it never touches `StopViewModel`.
 struct StopSavedTimetableSection: View {
     static func routeName(for departure: ScheduledDeparture) -> String {
-        String.nilifyBlankValue(departure.route?.displayName)
-            ?? String.nilifyBlankValue(departure.routeID)
+        String.nilifyBlankValue(departure.route?.displayName.trimmingCharacters(in: .whitespacesAndNewlines))
+            ?? String.nilifyBlankValue(departure.routeID.trimmingCharacters(in: .whitespacesAndNewlines))
             ?? departure.routeID
     }
     let departures: [ScheduledDeparture]

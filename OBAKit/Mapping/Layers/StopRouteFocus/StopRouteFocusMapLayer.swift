@@ -649,7 +649,7 @@ final class StopRouteFocusMapLayer: NSObject, MapLayer {
         // as the callout above.
         view.accessibilityLabel = Self.accessibilityLabel(
             routeShortName: departure.map(Self.displayRouteName(for:)),
-            headsign: departure?.tripHeadsign,
+            headsign: departure.flatMap { Self.nonBlank($0.tripHeadsign) },
             vehicleID: annotation.id,
             formatters: formatters
         )
@@ -677,12 +677,16 @@ final class StopRouteFocusMapLayer: NSObject, MapLayer {
         comment: "Label identifying a vehicle by its ID in the map's vehicle callout, e.g. 'Vehicle 1234'."
     )
 
+    private static func nonBlank(_ value: String?) -> String? {
+        String.nilifyBlankValue(value?.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     /// Best rider-facing route name for a stop/route focus vehicle: prefers any
     /// non-blank short name, then long name, then `Route.displayName` (including
     /// `routeDescription` and route ID), then `ArrivalDeparture.routeDisplayName`.
     static func displayRouteName(for departure: ArrivalDeparture) -> String {
-        String.nilifyBlankValue(departure.routeShortName)
-            ?? String.nilifyBlankValue(departure.routeLongName)
+        nonBlank(departure.routeShortName)
+            ?? nonBlank(departure.routeLongName)
             ?? departure.route?.displayName
             ?? departure.routeDisplayName
     }
@@ -692,7 +696,7 @@ final class StopRouteFocusMapLayer: NSObject, MapLayer {
         // statusColor. Verified at DepartureStatus.swift:52 and :35.
         let status = DepartureStatus(arrivalDeparture: departure)
         let routeName = Self.displayRouteName(for: departure)
-        let headsign = String.nilifyBlankValue(departure.tripHeadsign) ?? routeName
+        let headsign = Self.nonBlank(departure.tripHeadsign) ?? routeName
         return VehicleCalloutView(
             routeShortName: routeName,
             headsign: headsign,

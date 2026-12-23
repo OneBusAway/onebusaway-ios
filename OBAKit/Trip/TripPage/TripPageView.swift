@@ -269,21 +269,25 @@ struct TripPageView: View {
         )
     }
 
+    private static func nonBlank(_ value: String?) -> String? {
+        String.nilifyBlankValue(value?.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     static func displayRouteName(
         activeDeparture: ArrivalDeparture?,
         departure: ArrivalDeparture?,
         route: Route?
     ) -> String {
-        String.nilifyBlankValue(activeDeparture?.routeShortName)
-            ?? String.nilifyBlankValue(departure?.routeShortName)
-            ?? String.nilifyBlankValue(route?.shortName)
-            ?? String.nilifyBlankValue(activeDeparture?.routeLongName)
-            ?? String.nilifyBlankValue(departure?.routeLongName)
-            ?? String.nilifyBlankValue(route?.longName)
-            ?? String.nilifyBlankValue(route?.routeDescription)
-            ?? activeDeparture?.routeDisplayName
-            ?? departure?.routeDisplayName
-            ?? route?.displayName
+        nonBlank(activeDeparture?.routeShortName)
+            ?? nonBlank(departure?.routeShortName)
+            ?? nonBlank(route?.shortName)
+            ?? nonBlank(activeDeparture?.routeLongName)
+            ?? nonBlank(departure?.routeLongName)
+            ?? nonBlank(route?.longName)
+            ?? nonBlank(route?.routeDescription)
+            ?? nonBlank(activeDeparture?.routeDisplayName)
+            ?? nonBlank(departure?.routeDisplayName)
+            ?? nonBlank(route?.displayName)
             ?? ""
     }
 
@@ -292,8 +296,8 @@ struct TripPageView: View {
         trip: Trip?,
         fallbackRouteName: String
     ) -> String {
-        String.nilifyBlankValue(departure?.tripHeadsign)
-            ?? String.nilifyBlankValue(trip?.headsign)
+        nonBlank(departure?.tripHeadsign)
+            ?? nonBlank(trip?.headsign)
             ?? fallbackRouteName
     }
 

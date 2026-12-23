@@ -201,16 +201,21 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
     /// `routeShortName`, then falls back through the first upcoming live or saved
     /// departure's route name before using `name` so long-name-only routes don't
     /// render a blank badge.
+    private static func nonBlank(_ value: String?) -> String? {
+        String.nilifyBlankValue(value?.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     var routeBadgeName: String {
-        if let shortName = String.nilifyBlankValue(routeShortName) {
+        if let shortName = Self.nonBlank(routeShortName) {
             return shortName
         }
-        if let arrivalName = upcomingArrivalDepartures.first?.routeDisplayName ?? arrivalDepartures.first?.routeDisplayName {
+        if let arrivalName = Self.nonBlank(upcomingArrivalDepartures.first?.routeDisplayName)
+            ?? Self.nonBlank(arrivalDepartures.first?.routeDisplayName) {
             return arrivalName
         }
         if let scheduled = upcomingScheduledDepartures.first {
-            return String.nilifyBlankValue(scheduled.route?.displayName)
-                ?? String.nilifyBlankValue(scheduled.routeID)
+            return Self.nonBlank(scheduled.route?.displayName)
+                ?? Self.nonBlank(scheduled.routeID)
                 ?? name
         }
         return name
