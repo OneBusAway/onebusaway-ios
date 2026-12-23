@@ -49,8 +49,8 @@ enum StopPageListBuilder {
             return ChronologicalPartition(past: past, missed: [], reachable: upcoming)
         }
 
-        let missed = upcoming.filter { $0.arrivalDepartureMinutes < walkMinutes }
-        let reachable = upcoming.filter { $0.arrivalDepartureMinutes >= walkMinutes }
+        let missed = upcoming.filter { WalkTimeInfo.isMissed(minutesAway: $0.arrivalDepartureMinutes, walkMinutes: walkMinutes) }
+        let reachable = upcoming.filter { !WalkTimeInfo.isMissed(minutesAway: $0.arrivalDepartureMinutes, walkMinutes: walkMinutes) }
         return ChronologicalPartition(past: past, missed: missed, reachable: reachable)
     }
 

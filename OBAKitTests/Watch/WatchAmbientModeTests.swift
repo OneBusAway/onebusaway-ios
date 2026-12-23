@@ -33,6 +33,15 @@ struct WatchAmbientModeTests {
         #expect(style.pausesLiveUpdates == true)
     }
 
+    @Test func `A departure out of walking reach is not faded with increased contrast or the wrist down`() {
+        let raised = WatchAmbientStyle(isLuminanceReduced: false)
+        #expect(raised.missedDepartureOpacity(increasedContrast: false) == 0.85)
+        #expect(raised.missedDepartureOpacity(increasedContrast: true) == 1.0)
+        let lowered = WatchAmbientStyle(isLuminanceReduced: true)
+        #expect(lowered.missedDepartureOpacity(increasedContrast: false) == 1.0)
+        #expect(lowered.missedDepartureOpacity(increasedContrast: true) == 1.0)
+    }
+
     @Test func `Live updates run only when visible, active, and wrist is raised`() {
         #expect(WatchAmbientStyle.shouldRunLiveUpdates(isVisible: true, isActiveScene: true, isLuminanceReduced: false) == true)
         #expect(WatchAmbientStyle.shouldRunLiveUpdates(isVisible: true, isActiveScene: true, isLuminanceReduced: true) == false)

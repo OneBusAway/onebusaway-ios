@@ -2,6 +2,46 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>trip_page.card.distance_stops_a11y_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>jeszcze %1$@, %2$#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%2$d przystanki</string>
+			<key>many</key>
+			<string>%2$d przystanków</string>
+			<key>one</key>
+			<string>%2$d przystanek</string>
+			<key>other</key>
+			<string>%2$d przystanku</string>
+		</dict>
+	</dict>
+	<key>trip_page.card.distance_stops_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>jeszcze %1$@ · %2$#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%2$d przystanki</string>
+			<key>many</key>
+			<string>%2$d przystanków</string>
+			<key>one</key>
+			<string>%2$d przystanek</string>
+			<key>other</key>
+			<string>%2$d przystanku</string>
+		</dict>
+	</dict>
 	<key>voiceover.arrivaldeparture_arrived_x_minutes_ago_fmt</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -120,6 +160,26 @@
 			<string>%1$d minutę</string>
 			<key>other</key>
 			<string>%1$d minuty</string>
+		</dict>
+	</dict>
+	<key>walk_time.minutes_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%d minuty pieszo</string>
+			<key>many</key>
+			<string>%d minut pieszo</string>
+			<key>one</key>
+			<string>%d minuta pieszo</string>
+			<key>other</key>
+			<string>%d minuty pieszo</string>
 		</dict>
 	</dict>
 </dict>
