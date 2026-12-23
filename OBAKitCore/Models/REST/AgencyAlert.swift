@@ -534,9 +534,8 @@ extension AgencyAlert {
     private func matchesAgency(_ candidateAgencyID: String, stop: Stop) -> Bool {
         if candidateAgencyID.isEmpty { return true }
         if let routes = stop.routes, !routes.isEmpty {
-            if routes.contains(where: { $0.agencyID == candidateAgencyID || $0.agency?.id == candidateAgencyID }) {
-                return true
-            }
+            return routes.contains { $0.agencyID == candidateAgencyID || $0.agency?.id == candidateAgencyID }
+                || stop.routeIDs.contains { $0.hasPrefix("\(candidateAgencyID)_") }
         }
         return stop.id.hasPrefix("\(candidateAgencyID)_")
             || stop.routeIDs.contains { $0.hasPrefix("\(candidateAgencyID)_") }
@@ -580,6 +579,9 @@ extension AgencyAlert {
 
     /// Matches an OBA-prefixed app identifier (e.g. `"1_100223"`) against a
     /// GTFS-RT selector identifier that the server often sends unprefixed (`"100223"`).
+    /// When the selector omits `agency_id`, matching falls back to the local ID
+    /// segment after the first `_`, so an unprefixed ID like `"100479"` matches
+    /// across agencies (e.g. both `"1_100479"` and `"40_100479"`).
     private static func matchesEntityID(_ appID: String, selectorID: String, agencyID: String?) -> Bool {
         if appID == selectorID { return true }
         if let agencyID, !agencyID.isEmpty {

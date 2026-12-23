@@ -527,4 +527,38 @@ final class RegionWideAgencyAlertTests: OBATestCase {
         let subsetAlert = try AgencyAlert(feedEntity: entity, agencies: [agency])
         #expect(subsetAlert.agencyID == agency.agencyID)
     }
+
+    @Test func `Loaded non-matching routes prevent stop ID prefix fallback from matching agency-wide alerts`() throws {
+        let agencies = try loadAgencies()
+        let metroAgency = try #require(agencies.first { $0.agencyID == "1" } ?? agencies.first)
+
+        let soundTransitRoute = try Fixtures.dictionaryToModel(type: Route.self, dictionary: [
+            "id": "40_100479",
+            "agencyId": "40",
+            "shortName": "550",
+            "type": 3
+        ])
+        let soundTransitOnlyStop = Stop(
+            id: "1_99604",
+            name: "Bellevue TC",
+            routeIDs: ["40_100479"]
+        )
+        soundTransitOnlyStop.routes = [soundTransitRoute]
+
+        var metroSelector = TransitRealtime_EntitySelector()
+        metroSelector.agencyID = metroAgency.agencyID
+        var entity = makeRegionWideFeedEntity()
+        entity.alert.informedEntity = [metroSelector]
+
+        let metroAlert = try AgencyAlert(feedEntity: entity, agencies: agencies)
+        #expect(!metroAlert.applies(to: soundTransitOnlyStop))
+
+        let unloadedStop = Stop(
+            id: "1_unloaded",
+            name: "Unloaded Stop",
+            routeIDs: []
+        )
+        unloadedStop.routes = nil
+        #expect(metroAlert.applies(to: unloadedStop))
+    }
 }
