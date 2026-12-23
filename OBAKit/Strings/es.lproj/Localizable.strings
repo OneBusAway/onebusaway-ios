@@ -1037,6 +1037,12 @@
 /* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
 "route_entity.fallback_title_fmt" = "Ruta %@";
 
+/* Where a vehicle is in a route's stop list. %@ is the name of the next stop it will reach. */
+"route_stops.vehicle.approaching_fmt" = "Llegando a %@";
+
+/* Where a vehicle is in a route's stop list. %@ is the name of the stop it is at. */
+"route_stops.vehicle.at_fmt" = "En %@";
+
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "Sin paradas";
 

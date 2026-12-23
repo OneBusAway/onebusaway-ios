@@ -286,9 +286,9 @@ public final class WatchTripModel {
             case .offline:
                 phase = .offline
             case .decoding:
-                // Trip-details without a schedule can't be read as a stop list.
-                // Logged, so a real decoding bug doesn't pass as a trip the
-                // server simply has no stops for.
+                // Trip-details that can't be read are shown like one without
+                // stops. Logged, so a real decoding bug doesn't pass as a trip
+                // the server simply has no stops for.
                 Logger.error("WatchTripModel: trip \(departure.tripID) could not be decoded; showing it as unavailable: \(error)")
                 phase = .unavailable
             case .timeout, .server, .authentication, .unknown:

@@ -40,6 +40,38 @@ struct RouteStopsRow: Identifiable {
     }
 }
 
+extension RouteStopsRow {
+    /// A row of the list: a stop, or a vehicle between or at the stops.
+    enum Item: Identifiable {
+        case stop(RouteStopsRow)
+        case vehicle(RouteVehicle)
+
+        var id: String {
+            switch self {
+            case .stop(let row): "stop-\(row.stopID)"
+            case .vehicle(let vehicle): "vehicle-\(vehicle.id)"
+            }
+        }
+    }
+
+    /// `rows` with each vehicle where it is: before the stop it is approaching,
+    /// after the one it is at. One the list can't place is left to the map.
+    static func items(rows: [RouteStopsRow], vehicles: [RouteVehicle]) -> [Item] {
+        var approaching: [StopID: [RouteVehicle]] = [:]
+        var arrived: [StopID: [RouteVehicle]] = [:]
+        for vehicle in vehicles {
+            switch vehicle.place {
+            case .approaching(let stopID): approaching[stopID, default: []].append(vehicle)
+            case .at(let stopID): arrived[stopID, default: []].append(vehicle)
+            case nil: break
+            }
+        }
+        return rows.flatMap { row in
+            (approaching[row.stopID] ?? []).map(Item.vehicle) + [.stop(row)] + (arrived[row.stopID] ?? []).map(Item.vehicle)
+        }
+    }
+}
+
 /// `AppSheetRoute.routeStops` — the stop list for a searched route, opening at the
 /// medium detent so the polyline stays on screen. The list is `RouteStopsView`,
 /// which the classic layout's `RouteStopsViewController` shows as well.
@@ -83,6 +115,7 @@ struct RouteStopsSheetView: View {
             stopsForRoute: stopsForRoute,
             application: application,
             selectedDirectionID: selectedDirectionID,
+            routeVehicles: displayModel.routeVehicles(of: stopsForRoute),
             onClose: { dismiss() },
             onSelectStop: { row in
                 // Keep the map in step with the list — something the UIKit
@@ -93,7 +126,10 @@ struct RouteStopsSheetView: View {
             onShowSchedule: { routeID in
                 schedule = ScheduleSheetItem(id: routeID)
             },
-            onSelectDirection: { select($0) }
+            onSelectDirection: { select($0) },
+            onSelectVehicle: { vehicle in
+                coordinator.push(.tripDetails(TripConvertible(tripDetails: vehicle.trip)))
+            }
         )
         .sheet(item: $schedule) { item in
             ScheduleForRouteView(routeID: item.id, application: application)
@@ -114,6 +150,9 @@ struct RouteStopsView: View {
     /// list shows when this names none.
     let selectedDirectionID: StopsForRoute.Direction.ID?
 
+    /// The route's running vehicles, placed among the stops of the direction shown.
+    let routeVehicles: RouteVehiclesModel?
+
     let onClose: () -> Void
     let onSelectStop: (RouteStopsRow) -> Void
 
@@ -124,7 +163,12 @@ struct RouteStopsView: View {
     /// its id back as `selectedDirectionID`.
     let onSelectDirection: (StopsForRoute.Direction) -> Void
 
+    /// Opens the trip a vehicle is running.
+    let onSelectVehicle: (RouteVehicle) -> Void
+
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.colorSchemeContrast) private var contrast
+    @ScaledMetric(relativeTo: .body) private var vehicleBadgeSize: CGFloat = 28
 
     private var rows: [RouteStopsRow] {
         RouteStopsRow.rows(from: stopsForRoute, directionID: selectedDirectionID)
@@ -237,25 +281,12 @@ struct RouteStopsView: View {
                     }
                 }
                 Section {
-                    ForEach(rows) { row in
-                        Button {
-                            onSelectStop(row)
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(row.title)
-                                    if !row.subtitle.isEmpty {
-                                        Text(row.subtitle)
-                                            .font(.callout)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                Spacer()
-                                disclosureChevron
-                            }
-                            .contentShape(.rect)
+                    let vehicles = routeVehicles?.vehicles(in: selectedDirectionID) ?? []
+                    ForEach(RouteStopsRow.items(rows: rows, vehicles: vehicles)) { item in
+                        switch item {
+                        case .stop(let row): stopRow(row)
+                        case .vehicle(let vehicle): vehicleRow(vehicle)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -316,6 +347,77 @@ struct RouteStopsView: View {
             .accessibilityLabel(ScheduleStrings.direction)
             .accessibilityValue(Self.name(for: selected))
         }
+    }
+
+    private func stopRow(_ row: RouteStopsRow) -> some View {
+        Button {
+            onSelectStop(row)
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(row.title)
+                    if !row.subtitle.isEmpty {
+                        Text(row.subtitle)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                disclosureChevron
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Whether a vehicle row puts its badge above its words rather than beside
+    /// them. At accessibility sizes the badge beside them leaves the words too
+    /// narrow a column, and they break mid-word.
+    static func stacksVehicleBadge(dynamicTypeSize: DynamicTypeSize) -> Bool {
+        dynamicTypeSize.isAccessibilitySize
+    }
+
+    /// A vehicle among the stops: where it is, and how late, in the stop page's
+    /// words and colors. The words carry the lateness; the color only repeats it.
+    /// The badge takes the route list's colors, legible on any route color.
+    private func vehicleRow(_ vehicle: RouteVehicle) -> some View {
+        let routeColor = Color(uiColor: stopsForRoute.route?.color ?? ThemeColors.shared.brand)
+        let routeTextColor = stopsForRoute.route?.textColor.map { Color(uiColor: $0) }
+        let layout = Self.stacksVehicleBadge(dynamicTypeSize: dynamicTypeSize)
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return Button {
+            onSelectVehicle(vehicle)
+        } label: {
+            HStack {
+                layout {
+                    Image(uiImage: Icons.transportIcon(from: vehicle.routeType))
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(vehicleBadgeSize / 5)
+                        .frame(width: vehicleBadgeSize, height: vehicleBadgeSize)
+                        .foregroundStyle(RouteBadgeStyle.textColor(routeColor: routeColor, routeTextColor: routeTextColor, contrast: contrast))
+                        .background(RouteBadgeStyle.backgroundStyle(routeColor: routeColor, contrast: contrast), in: Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let place = vehicle.placeDescription {
+                            Text(place)
+                                .font(.subheadline)
+                        }
+                        Text(vehicle.status.label)
+                            .font(.subheadline)
+                            .foregroundStyle(Color(uiColor: vehicle.status.color))
+                    }
+                }
+                Spacer()
+                disclosureChevron
+            }
+            .contentShape(.rect)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(vehicle.accessibilityLabel)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(PanelVehicleMarker.opensTripHint)
     }
 
     private var disclosureChevron: some View {

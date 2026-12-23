@@ -39,6 +39,7 @@ final class MapViewControllerSemiModalTests: OBATestCase {
         dataLoader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
             request.url?.path.hasSuffix("/stops-for-location.json") ?? false
         }
+        Fixtures.stubTripsForRoute(dataLoader: dataLoader)
         application = buildApplication(queue: queue, dataLoader: dataLoader)
     }
 

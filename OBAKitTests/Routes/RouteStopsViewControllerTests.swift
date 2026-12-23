@@ -46,6 +46,7 @@ final class RouteStopsViewControllerTests: OBATestCase {
         dataLoader.mock(data: Fixtures.loadData(file: "schedule-for-route_1_100223.json")) { request in
             request.url?.path.contains("/schedule-for-route/") ?? false
         }
+        Fixtures.stubTripsForRoute(dataLoader: dataLoader)
         return buildApplication(queue: queue, dataLoader: dataLoader)
     }
 

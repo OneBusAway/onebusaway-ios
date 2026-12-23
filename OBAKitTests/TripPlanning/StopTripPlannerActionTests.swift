@@ -313,6 +313,7 @@ final class StopTripPlannerActionTests: OBATestCase {
         dataLoader.mock(data: Fixtures.loadData(file: "stops_for_route_1_44.json")) { request in
             request.url?.path.contains("/api/where/stops-for-route/") ?? false
         }
+        Fixtures.stubTripsForRoute(dataLoader: dataLoader)
         let application = buildApplication(queue: queue, dataLoader: dataLoader)
         _ = try #require(await waitForRegion(application))
         // `topViewController` reads the key window through the delegate.

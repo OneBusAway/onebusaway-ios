@@ -403,6 +403,7 @@ final class ViewRouterTests: OBATestCase {
         dataLoader.mock(data: data) { request in
             request.url?.path.contains("/api/where/stops-for-route/") ?? false
         }
+        Fixtures.stubTripsForRoute(dataLoader: dataLoader)
     }
 
     /// An agency's route list lives in the More sheet. Picking a route closes that

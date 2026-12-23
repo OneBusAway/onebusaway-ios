@@ -152,6 +152,13 @@ final class RouteStopsSheetViewTests: OBATestCase {
         #expect(!RouteStopsView.usesSegmentedPicker(directionCount: 3, dynamicTypeSize: .large))
     }
 
+    @Test func `A vehicle row puts its badge above its words from an accessibility size`() {
+        #expect(!RouteStopsView.stacksVehicleBadge(dynamicTypeSize: .large))
+        #expect(!RouteStopsView.stacksVehicleBadge(dynamicTypeSize: .xxxLarge))
+        #expect(RouteStopsView.stacksVehicleBadge(dynamicTypeSize: .accessibility1))
+        #expect(RouteStopsView.stacksVehicleBadge(dynamicTypeSize: .accessibility5))
+    }
+
     // MARK: - Direction on the map
 
     private func makeSheet(_ stopsForRoute: StopsForRoute, displayModel: MapSearchDisplayModel) -> RouteStopsSheetView {

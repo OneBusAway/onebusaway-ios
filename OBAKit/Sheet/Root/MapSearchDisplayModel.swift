@@ -66,6 +66,25 @@ final class MapSearchDisplayModel: ObservableObject {
     @Published private(set) var display: Display = .none
     @Published private(set) var cameraTarget: CameraTarget?
 
+    /// Whether the camera is in as far as ambient stops need. Published only when
+    /// that threshold is crossed, not on every camera settle.
+    @Published private(set) var isZoomedInForStops = false
+
+    /// Whether the drawn route's stops are on the map. Only from the zoom ambient
+    /// stops appear at: further out, where pins would bury the line and its
+    /// vehicles, the route draws just those, as the "Zoom in for stops" pill says.
+    /// The list keeps every stop.
+    var showsRouteStops: Bool {
+        guard case .route = display else { return false }
+        return isZoomedInForStops
+    }
+
+    /// Called on each camera settle with the visible map rect's height.
+    func updateZoom(visibleMapRectHeight: Double) {
+        let isZoomedIn = visibleMapRectHeight <= MapRegionManager.requiredHeightToShowStops
+        if isZoomedIn != isZoomedInForStops { isZoomedInForStops = isZoomedIn }
+    }
+
     /// The sheet route this display belongs to, and the thing that decides how long
     /// it stays on the map.
     ///
@@ -80,6 +99,28 @@ final class MapSearchDisplayModel: ObservableObject {
     /// The route stack is the actual record of what's on screen, so ask it.
     @Published private(set) var owner: AppSheetRoute?
 
+    /// The vehicles of the drawn route, for as long as its line is drawn.
+    private var vehiclesModel: RouteVehiclesModel?
+    private let makeRouteVehicles: (StopsForRoute) -> RouteVehiclesModel?
+
+    /// - Parameter makeRouteVehicles: Builds the vehicles for a route as it is drawn.
+    init(makeRouteVehicles: @escaping (StopsForRoute) -> RouteVehiclesModel? = { _ in nil }) {
+        self.makeRouteVehicles = makeRouteVehicles
+    }
+
+    /// The vehicles running `stopsForRoute`, while it is the drawn route.
+    func routeVehicles(of stopsForRoute: StopsForRoute) -> RouteVehiclesModel? {
+        vehiclesModel?.stopsForRoute === stopsForRoute ? vehiclesModel : nil
+    }
+
+    /// The vehicles the map draws with the route's line: the drawn direction's,
+    /// while the route's page is on top. A page opened over it takes the map, and
+    /// a trip opened from a vehicle draws that vehicle itself.
+    var drawnRouteVehicles: [RouteVehicle] {
+        guard case .route(let route) = display, let vehiclesModel, vehiclesModel.isOnScreen else { return [] }
+        return vehiclesModel.vehicles(in: route.directionID)
+    }
+
     /// While a route is drawn, the ambient stop pins are hidden and stop loading is
     /// skipped so the route's own stops are the only ones on the map — the SwiftUI
     /// counterpart of the UIKit path's `removeAllAnnotations()` plus
@@ -90,12 +131,14 @@ final class MapSearchDisplayModel: ObservableObject {
     }
 
     func show(mapItem: MKMapItem, animated: Bool, owner: AppSheetRoute) {
+        replaceRouteVehicles(with: nil)
         self.owner = owner
         display = .mapItem(mapItem)
         cameraTarget = .coordinate(mapItem.placemark.coordinate, animated: animated)
     }
 
     func show(stop: Stop, owner: AppSheetRoute) {
+        replaceRouteVehicles(with: nil)
         self.owner = owner
         display = .stop(stop)
         cameraTarget = .coordinate(stop.coordinate, animated: true)
@@ -105,6 +148,7 @@ final class MapSearchDisplayModel: ObservableObject {
     /// or the whole route when it has no directions. Either way the camera frames
     /// the whole route, so the other direction is in view when the rider picks it.
     func show(stopsForRoute: StopsForRoute, owner: AppSheetRoute) {
+        replaceRouteVehicles(with: makeRouteVehicles(stopsForRoute))
         self.owner = owner
         display = .route(Self.routeDisplay(for: stopsForRoute, direction: stopsForRoute.directions.first))
         cameraTarget = .rect(Self.framed(stopsForRoute.mapRect))
@@ -158,6 +202,11 @@ final class MapSearchDisplayModel: ObservableObject {
         cameraTarget = .coordinate(coordinate, animated: true)
     }
 
+    private func replaceRouteVehicles(with model: RouteVehiclesModel?) {
+        vehiclesModel?.stop()
+        vehiclesModel = model
+    }
+
     /// Applies-and-forgets the pending camera move. Called by the view once it has
     /// moved the camera.
     func consumeCameraTarget() {
@@ -174,11 +223,17 @@ final class MapSearchDisplayModel: ObservableObject {
     ///
     /// - Parameter routes: Every route currently on screen — both sheet layers.
     func clearIfOwnerAbsent(from routes: [AppSheetRoute]) {
-        guard let owner, !routes.contains(owner) else { return }
-        clear()
+        guard let owner else { return }
+        guard routes.contains(owner) else {
+            clear()
+            return
+        }
+        // Polls only while its page is the one on top.
+        vehiclesModel?.isOnScreen = routes.last == owner
     }
 
     func clear() {
+        replaceRouteVehicles(with: nil)
         owner = nil
         display = .none
         cameraTarget = nil

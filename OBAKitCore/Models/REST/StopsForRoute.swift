@@ -106,6 +106,16 @@ public final class StopsForRoute: NSObject, Identifiable, Decodable, HasReferenc
         /// Bounds everything the direction draws: `polylines` and `stops`.
         public let mapRect: MKMapRect
 
+        /// The `Trip.direction` of the trips running this way, when the server
+        /// grouped the route's stops by direction. Not `id`: the server can list
+        /// direction 1 first.
+        public let tripDirection: String?
+
+        /// Stops the group lists more than once, as a loop that ends where it began
+        /// does. `stops` keeps only the first visit, so a vehicle headed for one of
+        /// these can't be placed among them.
+        public let revisitedStopIDs: Set<StopID>
+
         /// Whether any of the direction's stops is inside `mapRect`. A map asks
         /// before it moves its camera to a direction the rider switched to, so
         /// one that is already on screen stays where the rider put it.
@@ -115,10 +125,20 @@ public final class StopsForRoute: NSObject, Identifiable, Decodable, HasReferenc
     }
 
     private func makeDirections() -> [Direction] {
-        let groups = stopGroupings.flatMap(\.stopGroups).filter { !$0.stops.isEmpty }
-        return groups.enumerated().map { index, group in
+        let groups = stopGroupings.flatMap { grouping in
+            grouping.stopGroups.map { (group: $0, byDirection: grouping.groupingType == "direction") }
+        }.filter { !$0.group.stops.isEmpty }
+        return groups.enumerated().map { index, entry in
+            let group = entry.group
             var seen = Set<StopID>()
-            let stops = group.stops.filter { seen.insert($0.id).inserted }
+            var revisited = Set<StopID>()
+            let stops = group.stops.filter {
+                guard seen.insert($0.id).inserted else {
+                    revisited.insert($0.id)
+                    return false
+                }
+                return true
+            }
 
             let decoded = group.polylines.compactMap { Polyline(encodedPolyline: $0).mkPolyline }
             let polylines = decoded.isEmpty ? self.polylines : decoded
@@ -128,7 +148,15 @@ public final class StopsForRoute: NSObject, Identifiable, Decodable, HasReferenc
                 rect.union(MKMapRect(origin: MKMapPoint(stop.location.coordinate), size: MKMapSize()))
             }
 
-            return Direction(id: index, name: group.name, stops: stops, polylines: polylines, mapRect: mapRect)
+            return Direction(
+                id: index,
+                name: group.name,
+                stops: stops,
+                polylines: polylines,
+                mapRect: mapRect,
+                tripDirection: entry.byDirection ? group.id : nil,
+                revisitedStopIDs: revisited
+            )
         }
     }
 

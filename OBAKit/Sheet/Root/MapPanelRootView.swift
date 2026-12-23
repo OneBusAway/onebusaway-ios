@@ -133,7 +133,8 @@ struct MapPanelRootView: View {
             mapBottomPadding: mapBottomPadding,
             stopTakesMap: stopTakesMap,
             onDropPin: selectionHandler.dropPin(at:),
-            onFollowStopVehicle: selectionHandler.followStopVehicle(_:)
+            onFollowStopVehicle: selectionHandler.followStopVehicle(_:),
+            onFollowRouteVehicle: selectionHandler.followRouteVehicle(_:)
         )
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.height / 2
