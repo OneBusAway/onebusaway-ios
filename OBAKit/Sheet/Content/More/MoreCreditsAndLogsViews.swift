@@ -11,18 +11,36 @@ import SwiftUI
 import UniformTypeIdentifiers
 import OBAKitCore
 
-/// Displays third-party credits inside `MoreSheetView`'s `NavigationStack`.
+/// Displays third-party credits: inside `MoreSheetView`'s `NavigationStack` on
+/// the map panel, and hosted by `CreditsViewController` on the classic tabs.
 struct MoreCreditsView: View {
     let application: Application
 
-    private var entries: [CreditEntry] {
+    /// Opens a tapped library's license. Nil inside a `NavigationStack`, where
+    /// the rows are navigation links to `MoreDestination.creditDetail` instead.
+    var onSelect: ((CreditEntry) -> Void)?
+
+    var entries: [CreditEntry] {
         CreditEntry.loadEntries(application: application)
     }
 
     var body: some View {
         List(entries) { entry in
-            NavigationLink(value: MoreDestination.creditDetail(entry)) {
-                Text(entry.title)
+            if let onSelect {
+                Button {
+                    onSelect(entry)
+                } label: {
+                    HStack {
+                        Text(entry.title)
+                        Spacer()
+                        HomeRowChevron()
+                    }
+                }
+                .foregroundStyle(.primary)
+            } else {
+                NavigationLink(value: MoreDestination.creditDetail(entry)) {
+                    Text(entry.title)
+                }
             }
         }
         .searchListChrome()

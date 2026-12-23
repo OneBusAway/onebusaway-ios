@@ -38,12 +38,7 @@ enum RentalFormat {
         guard meters.isFinite, meters < 10_000 else { return nil }
 
         let minutes = max(1, Int((meters / WalkingSpeed.defaultMetersPerSecond / 60).rounded()))
-        // `localizedStringWithFormat`: plural forms live in Localizable.stringsdict,
-        // and `String(format:)` only ever reaches the root rule's one/other.
-        return String.localizedStringWithFormat(
-            OBALoc("rental_detail.walk_time_fmt", value: "%d min walk", comment: "Estimated walking time to a rental vehicle. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback."),
-            minutes
-        )
+        return Strings.minutesWalk(minutes)
     }
 
     /// "%d available" beneath a station marker's title and in its VoiceOver label.

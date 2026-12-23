@@ -69,15 +69,12 @@ final class LocalizationTests {
         "search_results_sheet.result_count_fmt",
         "rental_cluster.title_fmt",
         "rental_annotation.vehicles_available_fmt",
-        "rental_detail.walk_time_fmt",
         // VoiceOver strings that interpolate a minute count. Slavic locales need
         // one/few/many agreement, so a single plain form is wrong at some counts —
         // Polish "minut" is right for 5+ and wrong for 1 and 2-4.
         "stop_page.row.a11y_arrives_fmt",
         "stop_page.row.a11y_past_fmt",
         "trip_page.card.a11y_fmt",
-        "trip_page.card.distance_stops_fmt",
-        "trip_page.card.distance_stops_a11y_fmt",
         "alarm_builder_controller.minutes_fmt",
         "next_departures_intent.in_minutes_fmt",
         // Two counts: the minute countdown (bound to "count", which the well-formedness
@@ -109,14 +106,19 @@ final class LocalizationTests {
     ]
 
     /// OBAKitCore's plural keys: `Formatters.accessibilityValueForArrivalDeparture`, which
-    /// VoiceOver speaks on every Home nearby row and bookmark card ("arriving in 1 minutes").
+    /// VoiceOver speaks on every Home nearby row and bookmark card ("arriving in 1 minutes"),
+    /// and `TripETADistance`, which the phone's trip card and the watch's trip header share.
     nonisolated private static let corePluralKeys: Set<String> = [
+        "trip_page.card.distance_stops_fmt",
+        "trip_page.card.distance_stops_a11y_fmt",
         "voiceover.arrivaldeparture_arrived_x_minutes_ago_fmt",
         "voiceover.arrivaldeparture_departed_x_minutes_ago_fmt",
         "voiceover.arrivaldeparture_arriving_in_x_minutes",
         "voiceover.arrivaldeparture_departing_in_x_minutes_fmt",
         "voiceover.arrivaldeparture_scheduled_arrives_in_x_minutes_fmt",
-        "voiceover.arrivaldeparture_scheduled_departs_in_x_minutes_fmt"
+        "voiceover.arrivaldeparture_scheduled_departs_in_x_minutes_fmt",
+        // `Strings.minutesWalk`
+        "walk_time.minutes_fmt"
     ]
 
     /// `%@`, `%d`, `%1$@`, `%2$d`, … and the escaped `%%`.
@@ -699,7 +701,7 @@ final class LocalizationTests {
     @Test func `Polish rental counts reach their few and many forms`() throws {
         let polish = Locale(identifier: "pl")
 
-        let walk = try #require(localizedFormat(forKey: "rental_detail.walk_time_fmt", localization: "pl"))
+        let walk = try #require(localizedFormat(forKey: "walk_time.minutes_fmt", localization: "pl", in: .obaKitCore))
         #expect(String(format: walk, locale: polish, 1) == "1 minuta pieszo")
         #expect(String(format: walk, locale: polish, 3) == "3 minuty pieszo")
         #expect(String(format: walk, locale: polish, 5) == "5 minut pieszo")
@@ -772,7 +774,8 @@ final class LocalizationTests {
     @Test func `Polish trip card stop count reaches its few and many forms`() throws {
         let format = try #require(localizedFormat(
             forKey: "trip_page.card.distance_stops_fmt",
-            localization: "pl"
+            localization: "pl",
+            in: .obaKitCore
         ))
         let polish = Locale(identifier: "pl")
 

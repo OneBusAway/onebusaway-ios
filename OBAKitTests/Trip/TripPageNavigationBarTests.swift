@@ -184,6 +184,38 @@ final class TripPageNavigationBarTests: OBATestCase {
         #expect(item.accessibilityLabel == Strings.refresh)
     }
 
+    /// The page's own controls follow the load through the SwiftUI page, so a load
+    /// starting changes nothing the controller builds the page from: only the bar's
+    /// button, which the controller owns, has to follow it.
+    @Test(.timeLimit(.minutes(1)))
+    func `A load starting turns off the bar's refresh button without rebuilding the page`() async throws {
+        let dataLoader = PathGatedMockDataLoader(testName: name, gating: "/api/where/trip-details", gateInitially: true)
+        dataLoader.onUnmatchedRequest = MockDataLoader.throwOnUnmatchedRequest
+        dataLoader.mock(data: Fixtures.loadData(file: "trip_details_1_18196913.json")) { request in
+            request.url?.path.contains("/trip-details") ?? false
+        }
+        let page = try TripPageFixture.makeOnScreenPage(application: buildApplication(queue: queue, dataLoader: dataLoader))
+        page.presentsBarsVerticallyOverride = true
+        let navigation = UINavigationController(rootViewController: UIViewController())
+        let window = try show(navigation)
+
+        // Appearing starts the load, which holds at the trip's details.
+        push(page, onto: navigation, in: window)
+        let renders = page.renderCount
+        let item = try #require(page.navigationItem.rightBarButtonItem)
+        await dataLoader.gate.waitUntilEntered()
+
+        await poll(until: { !item.isEnabled })
+        #expect(page.renderCount == renders)
+
+        dataLoader.gate.release()
+        await page.viewModel.loadDataTask?.value
+
+        await poll(until: { item.isEnabled })
+        // The details did change what the page is built from.
+        await poll(until: { page.renderCount > renders })
+    }
+
     @Test func `With the back row, the bar has no second refresh button`() throws {
         let navigation = UINavigationController(rootViewController: UIViewController())
         let window = try show(navigation)

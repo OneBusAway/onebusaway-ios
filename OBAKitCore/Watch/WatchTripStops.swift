@@ -43,6 +43,11 @@ public struct WatchTripStops: Sendable {
     public let stopList: TripStopListModel
     public let progress: Progress
 
+    /// What the header says about the vehicle; `nil` unless it is live on this
+    /// trip. One still on an earlier trip of its block has a distance and an
+    /// age too, but this screen shows that trip as scheduled only.
+    public let vehicleStatus: WatchVehicleStatus?
+
     /// The vehicle's last reported position, under `VehicleFix`'s rule: only
     /// while it is live on this trip.
     public let vehicleFix: VehicleFix?
@@ -101,13 +106,22 @@ public struct WatchTripStops: Sendable {
         self.stopList = stopList
         self.progress = Self.progress(vehicle: vehicle, vehicleIndex: stopList.vehicleIndex, userIndex: stopList.userIndex)
         if case .onTrip = vehicle, let status {
-            self.vehicleFix = VehicleFix(tripStatus: status, tripID: tripID)
+            let vehicleFix = VehicleFix(tripStatus: status, tripID: tripID)
+            self.vehicleFix = vehicleFix
+            self.vehicleStatus = WatchVehicleStatus(
+                status: status,
+                stopTimes: stopTimes,
+                stopList: stopList,
+                vehicleFix: vehicleFix,
+                serverTime: serverTime
+            )
             self.lineProgress = TripShapeSplit.fraction(
                 distanceAlongTrip: status.distanceAlongTrip,
                 totalDistanceAlongTrip: status.totalDistanceAlongTrip
             )
         } else {
             self.vehicleFix = nil
+            self.vehicleStatus = nil
             self.lineProgress = nil
         }
         self.shapeID = shapeID

@@ -8,8 +8,7 @@
 //
 
 import Testing
-import OBAKitCore
-@testable import OBAKit
+@testable import OBAKitCore
 
 @Suite(.serialized)
 struct OccupancyBadgeTests {

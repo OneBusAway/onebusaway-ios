@@ -10,7 +10,7 @@
 import CoreLocation
 import Foundation
 import Testing
-@testable import OBAKit
+import OBAKitCore
 
 /// Extended boundary tests for `WalkTimeInfo` distance thresholds,
 /// negative speeds, and rounding behavior.

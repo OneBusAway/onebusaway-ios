@@ -1,6 +1,6 @@
 import Testing
 import CoreLocation
-@testable import OBAKit
+@testable import OBAKitCore
 
 @MainActor
 @Suite(.serialized)
@@ -29,5 +29,16 @@ final class WalkTimeInfoTests {
     @Test func `Nil when speed invalid`() {
         let user = CLLocation(latitude: 47.6142, longitude: -122.3331)
         #expect(WalkTimeInfo.compute(from: user, to: stopLocation, speedMetersPerSecond: 0) == nil)
+    }
+
+    @Test(arguments: [(-1, true), (3, true), (4, false), (5, false)])
+    func `Missed only with fewer minutes left than the walk takes`(minutesAway: Int, expected: Bool) {
+        let isMissed = WalkTimeInfo.isMissed(minutesAway: minutesAway, walkMinutes: 4)
+        #expect(isMissed == expected)
+    }
+
+    @Test func `Walk text names the minutes`() {
+        #expect(Strings.minutesWalk(1) == "1 min walk")
+        #expect(Strings.minutesWalk(12) == "12 min walk")
     }
 }

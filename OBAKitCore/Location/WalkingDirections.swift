@@ -1,6 +1,6 @@
 //
 //  WalkingDirections.swift
-//  OBAKit
+//  OBAKitCore
 //
 //  Copyright © Open Transit Software Foundation
 //  This source code is licensed under the Apache 2.0 license found in the
@@ -9,10 +9,9 @@
 
 import Foundation
 import CoreLocation
-import OBAKitCore
 
 /// Provides facilities for calculating walking directions and travel times.
-class WalkingDirections: NSObject {
+public class WalkingDirections: NSObject {
 
     /// Calculates travel time, optionally using a custom walking velocity.
     /// - Parameter location: Starting location
