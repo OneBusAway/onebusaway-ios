@@ -144,6 +144,52 @@ struct WatchVehicleStatusTests {
         #expect(vehicle.approach?.stops == 5)
     }
 
+    /// A trip that calls at A, B, A, B, C, a kilometer apart, with the rider at C.
+    /// B is always the next stop, so only the distances tell the laps apart.
+    private func loopApproach(vehicleAt distance: Double, sendsStopDistances: Bool = true) throws -> WatchVehicleStatus.Approach {
+        let (a, b, c) = ("1_10911", "1_10912", "1_10914")
+        let details = try Fixtures.loadRESTAPIPayload(type: TripDetails.self, fileName: "trip_details_1_801199401.json") { entry in
+            var schedule = entry["schedule"] as? [String: Any] ?? [:]
+            let stopTimes = schedule["stopTimes"] as? [[String: Any]] ?? []
+            schedule["stopTimes"] = zip(stopTimes, [a, b, a, b, c]).enumerated().map { index, pair in
+                var stopTime = pair.0
+                stopTime["stopId"] = pair.1
+                // The rider's own is needed for the distance in any case.
+                stopTime["distanceAlongTrip"] = sendsStopDistances || index == 4 ? Double(index) * 1000 : nil
+                return stopTime
+            }
+            entry["schedule"] = schedule
+
+            var status = entry["status"] as? [String: Any] ?? [:]
+            status.merge(["closestStop": a, "nextStop": b, "distanceAlongTrip": distance]) { $1 }
+            entry["status"] = status
+        }
+        return try #require(try stops(details, riderStop: 4).vehicleStatus?.approach)
+    }
+
+    /// The stop list puts the vehicle at the last A before the rider's stop,
+    /// which is a lap too far on the first one.
+    @Test func `on a loop the count is from the lap the vehicle is on`() throws {
+        let firstLap = try loopApproach(vehicleAt: 100)
+        #expect(firstLap == .init(meters: 3900, stops: 3))
+
+        let secondLap = try loopApproach(vehicleAt: 2100)
+        #expect(secondLap == .init(meters: 1900, stops: 1))
+    }
+
+    /// The second argument puts it a few meters past the stop, as a long
+    /// vehicle or an inexact position does.
+    @Test(arguments: [1000, 1020] as [Double])
+    func `a vehicle standing at its next stop isn't counted from the next lap`(distance: Double) throws {
+        let standing = try loopApproach(vehicleAt: distance)
+        #expect(standing == .init(meters: 4000 - distance, stops: 3))
+    }
+
+    @Test func `without the stops' distances the count is from the vehicle's row`() throws {
+        let approach = try loopApproach(vehicleAt: 2100, sendsStopDistances: false)
+        #expect(approach == .init(meters: 1900, stops: 1))
+    }
+
     @Test func `no next stop, no distance`() throws {
         let vehicle = try vehicle(status: ["nextStop": NSNull()])
         #expect(vehicle.distance(formatter: formatter) == nil)

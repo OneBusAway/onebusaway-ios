@@ -72,10 +72,25 @@ public struct WatchVehicleStatus: Sendable {
             let userIndex = stopList.userIndex,
             let vehicleIndex = stopList.vehicleIndex,
             let stopDistance = stopTimes[userIndex].distanceAlongTrip,
-            // From the vehicle's row on: a loop route can list the stop twice.
-            let nextIndex = stopTimes[vehicleIndex...].firstIndex(where: { $0.stopID == status.nextStopID })
+            let nextIndex = nextStopIndex(status: status, stopTimes: stopTimes, vehicleIndex: vehicleIndex)
         else { return nil }
         return Approach(meters: stopDistance - status.distanceAlongTrip, stops: userIndex - nextIndex)
+    }
+
+    /// How far past a stop, in meters, a vehicle still counts as standing at it.
+    private static let standingDistance: Double = 50
+
+    /// The visit to the next stop that is still ahead of the vehicle: a loop
+    /// route lists a stop more than once. The vehicle's row can be a later lap
+    /// than the one it is on, so that is the starting point only when the
+    /// stops' distances can't say.
+    private static func nextStopIndex(status: TripStatus, stopTimes: [TripStopTime], vehicleIndex: Int) -> Int? {
+        let visits = stopTimes.indices.filter { stopTimes[$0].stopID == status.nextStopID }
+        let ahead = visits.first { index in
+            guard let distance = stopTimes[index].distanceAlongTrip else { return false }
+            return distance >= status.distanceAlongTrip - standingDistance
+        }
+        return ahead ?? visits.first { $0 >= vehicleIndex }
     }
 
     // MARK: - Distance

@@ -21,7 +21,7 @@ Tapping a departure on the stop screen or the route screen pushes the trip scree
 - The header shows what the phone's trip card does: "1.2 mi away · 3 stops", how full the vehicle is, and "Vehicle 1402 · position updated 12s ago". `TripETADistance`, `OccupancyBadge` and `TripProvenanceLine` in `OBAKitCore` hold the wording for both.
 - `WatchVehicleStatus` works the numbers out from the same trip details as the stops, with no request of its own. It exists only for a vehicle that is live on this trip, so a scheduled, canceled or ended trip, or one whose vehicle is still finishing an earlier trip of its block, shows the status line alone.
 - Each line appears only when it has something to say. Past the rider's stop, "Already past your stop" stands in for the distance.
-- `WatchVehicleLine` counts the position's age up every second, by the server's clock. With the wrist down the screen redraws about once a minute, so the age shows only once it is a minute or more. VoiceOver gets the time of day instead of an age.
+- `WatchVehicleLine` counts the position's age up every second, by the server's clock. With the wrist down the screen can redraw as rarely as once a minute, so the age shows only once it is a minute or more. VoiceOver gets the time of day instead of an age.
 - On 40 and 41 mm watches, and at accessibility text sizes on any watch, the vehicle line moves from the header to the end of the list, above the update time. In the header it would leave no room for a stop on the first screen.
 
 ### Map
