@@ -241,4 +241,51 @@ final class TripTests: OBATestCase {
         #expect(tripNull.shortName == nil)
         #expect(tripNull.timeZone == nil)
     }
+
+    @Test func `Blank or whitespace tripHeadsign decodes to nil and routeHeadsign falls back cleanly`() throws {
+        let tripData: [String: Any] = [
+            "id": "blank_headsign_trip",
+            "blockId": "test_block",
+            "routeId": "95_73",
+            "serviceId": "test_service",
+            "tripHeadsign": "   ",
+            "routeShortName": ""
+        ]
+        let trip = try Fixtures.dictionaryToModel(type: Trip.self, dictionary: tripData)
+        #expect(trip.headsign == nil)
+        #expect(trip.routeShortName == nil)
+        #expect(trip.routeHeadsign == "")
+
+        let ferryRoute = try Fixtures.dictionaryToModel(type: Route.self, dictionary: [
+            "id": "95_73",
+            "agencyId": "95",
+            "shortName": "",
+            "longName": "Seattle - Bainbridge Island",
+            "type": 4
+        ])
+        trip.route = ferryRoute
+        #expect(trip.routeHeadsign == "Seattle - Bainbridge Island")
+
+        let namedHeadsignTrip = try Fixtures.dictionaryToModel(type: Trip.self, dictionary: [
+            "id": "ferry_trip_with_headsign",
+            "blockId": "test_block",
+            "routeId": "95_73",
+            "serviceId": "test_service",
+            "tripHeadsign": "Bainbridge Terminal",
+            "routeShortName": ""
+        ])
+        namedHeadsignTrip.route = ferryRoute
+        #expect(namedHeadsignTrip.routeHeadsign == "Seattle - Bainbridge Island - Bainbridge Terminal")
+
+        let shortRouteBlankHeadsign = try Fixtures.dictionaryToModel(type: Trip.self, dictionary: [
+            "id": "short_route_blank_headsign",
+            "blockId": "test_block",
+            "routeId": "1_10",
+            "serviceId": "test_service",
+            "tripHeadsign": "",
+            "routeShortName": "10"
+        ])
+        #expect(shortRouteBlankHeadsign.headsign == nil)
+        #expect(shortRouteBlankHeadsign.routeHeadsign == "10")
+    }
 }

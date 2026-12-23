@@ -84,7 +84,7 @@ public class Trip: NSObject, Identifiable, Decodable, HasReferences {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         blockID = try container.decode(String.self, forKey: .blockID)
         direction = try? container.decodeIfPresent(String.self, forKey: .direction)
-        headsign = try? container.decodeIfPresent(String.self, forKey: .headsign)
+        headsign = String.nilifyBlankValue(try? container.decodeIfPresent(String.self, forKey: .headsign))
         id = try container.decode(String.self, forKey: .id)
         routeID = try container.decode(String.self, forKey: .routeID)
         routeShortName = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .routeShortName))
@@ -105,10 +105,10 @@ public class Trip: NSObject, Identifiable, Decodable, HasReferences {
 
     /// A 'best effort' determination of the headsign for this `Trip`'s route.
     public var routeHeadsign: String {
-        let bestShortName = routeShortName ?? route?.shortName
-        let headsign = self.headsign
+        let bestRouteName = String.nilifyBlankValue(routeShortName) ?? route?.displayName
+        let headsign = String.nilifyBlankValue(self.headsign)
 
-        return [bestShortName, headsign].compactMap { $0 }.joined(separator: " - ")
+        return [bestRouteName, headsign].compactMap { String.nilifyBlankValue($0) }.joined(separator: " - ")
     }
 
     // MARK: - Equality
