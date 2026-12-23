@@ -951,6 +951,15 @@ public class Application: CoreApplication, PushServiceDelegate {
         analytics?.reportEvent(pageURL: "app://localhost/regions", label: label, value: nil)
     }
 
+    public override func regionsService(_ service: RegionsService, willUpdateToRegion region: Region) {
+        // Before super rebuilds obacoService, while it still belongs to the region being
+        // left. Saving an edit to the current custom region doesn't leave it.
+        if pushService != nil, !service.isEditingCurrentRegion {
+            pushRegistrationManager.regionWillChange(to: region.regionIdentifier, leaving: obacoService)
+        }
+        super.regionsService(service, willUpdateToRegion: region)
+    }
+
     public override func regionsService(_ service: RegionsService, updatedRegion region: Region) {
         super.regionsService(service, updatedRegion: region)
 
@@ -969,7 +978,8 @@ public class Application: CoreApplication, PushServiceDelegate {
         }
 
         // By the time updatedRegion fires, willUpdateToRegion has already rebuilt
-        // obacoService for the new region, so this registers the token there.
+        // obacoService for the new region, so this registers the token there, after
+        // removing it from the region left.
         Task { await pushRegistrationManager.registerIfNeeded() }
 
         // A donated stop shortcut that arrived before `currentRegion` was set
