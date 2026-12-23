@@ -418,6 +418,10 @@ run_whitelabel_checks() {
 
   scripts/validate_whitelabel_config
   scripts/validate_whitelabel_config --self-test
+  if [ -x "scripts/validate_privacy_manifests" ]; then
+    scripts/validate_privacy_manifests
+    scripts/validate_privacy_manifests --self-test
+  fi
   log_success "White-label configuration checks passed."
 }
 
