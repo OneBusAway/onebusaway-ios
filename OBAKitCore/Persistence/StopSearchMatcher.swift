@@ -77,27 +77,6 @@ public enum StopSearchMatcher {
             .filter { !$0.isEmpty && $0 != "and" }
     }
 
-    /// Returns deduplicated lowercase search terms (including acronym expansion words)
-    /// suitable for narrowing candidates in SQL `LIKE` queries before in-memory ranking.
-    static func sqlSearchTerms(for query: String) -> [String] {
-        var terms: [String] = []
-        var seen = Set<String>()
-
-        for token in normalizedTokens(query) {
-            if token.count >= 2 && seen.insert(token).inserted {
-                terms.append(token)
-            }
-            if let expansions = acronymExpansions[token] {
-                for expansion in expansions {
-                    for word in normalizedTokens(expansion) where word.count >= 3 && seen.insert(word).inserted {
-                        terms.append(word)
-                    }
-                }
-            }
-        }
-        return terms
-    }
-
     /// Computes optimal string alignment (restricted Damerau-Levenshtein) edit distance
     /// between two normalized strings.
     public static func damerauLevenshteinDistance(_ lhs: String, _ rhs: String) -> Int {

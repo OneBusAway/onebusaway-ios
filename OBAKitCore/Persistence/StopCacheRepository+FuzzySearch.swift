@@ -12,9 +12,9 @@ import Foundation
 import GRDB
 
 extension StopCacheRepository {
-    /// Maximum lightweight candidate rows pulled into memory per fuzzy search call
-    /// so each read lock on the shared database queue stays brief.
-    private static let maxFuzzyCandidateRows = 250
+    /// Page size for lightweight candidate scans so each hold on `dbQueue` stays
+    /// brief and never starves map reads while still scanning the full region.
+    private static let fuzzyCandidatePageSize = 1_000
 
     private struct FuzzyCandidateRow: FetchableRecord, Decodable {
         let id: String
@@ -28,9 +28,10 @@ extension StopCacheRepository {
     /// Fetches cached stops matching `query` using acronym, intersection,
     /// diacritic folding, and bounded typo tolerance via ``StopSearchMatcher``.
     ///
-    /// Narrows lightweight candidate projections in SQL first (using the code prefix
-    /// indexes, name `LIKE` terms including acronym expansions, and a bounded fallback),
-    /// ranks them outside the database read lock, and hydrates only the winning `limit` stops.
+    /// Reads only lightweight `(id, name, code, latitude, longitude, lastUpdated)` columns
+    /// across short paged transactions (starting with the code-prefix index so exact code
+    /// hits stay ordered first), ranks in memory outside the database lock, and hydrates
+    /// only the winning `limit` stops with their routes.
     public func searchStopsMatching(
         _ query: String,
         regionId: Int,
@@ -41,21 +42,13 @@ extension StopCacheRepository {
         guard !trimmed.isEmpty, limit > 0 else { return [] }
 
         let validCoordinate = coordinate.flatMap { CLLocationCoordinate2DIsValid($0) ? $0 : nil }
-        let candidateLimit = min(max(limit * 6, 120), Self.maxFuzzyCandidateRows)
-        let searchTerms = StopSearchMatcher.sqlSearchTerms(for: trimmed)
 
         do {
-            // Brief read #1: fetch lightweight candidate rows without decoding stopData blobs or routes.
-            let candidates = try database.dbQueue.read { db in
-                try fetchFuzzySearchCandidates(
-                    query: trimmed,
-                    searchTerms: searchTerms,
-                    regionId: regionId,
-                    around: validCoordinate,
-                    candidateLimit: candidateLimit,
-                    in: db
-                )
-            }
+            let candidates = try fetchAllFuzzySearchCandidates(
+                query: trimmed,
+                regionId: regionId,
+                codePrefixLimit: max(limit * 2, 100)
+            )
             guard !candidates.isEmpty else { return [] }
 
             // Score and rank strictly in memory outside the SQLite queue lock.
@@ -67,7 +60,7 @@ extension StopCacheRepository {
             )
             guard !rankedIDs.isEmpty else { return [] }
 
-            // Brief read #2: hydrate only the winning stop IDs (<= limit) with routes.
+            // Hydrate only the winning stop IDs (<= limit) with routes.
             return try database.dbQueue.read { db in
                 let cachedStops = try visibleStops(stopIDs: rankedIDs, regionId: regionId, in: db)
                 let decodedStops = try stops(from: cachedStops, regionId: regionId, in: db)
@@ -80,44 +73,73 @@ extension StopCacheRepository {
         }
     }
 
-    private func fetchFuzzySearchCandidates(
+    private func fetchAllFuzzySearchCandidates(
         query: String,
-        searchTerms: [String],
         regionId: Int,
-        around coordinate: CLLocationCoordinate2D?,
-        candidateLimit: Int,
-        in db: Database
+        codePrefixLimit: Int
     ) throws -> [StopSearchCandidate] {
-        let publishedSyncID = try RegionStopSyncState.fetchOne(db, key: regionId)?.publishedSyncID
-        var byID: [StopID: FuzzyCandidateRow] = [:]
+        var orderedRows: [FuzzyCandidateRow] = []
+        var indexByID: [StopID: Int] = [:]
 
-        // Pass A: indexed case-insensitive code prefix lookup.
+        func appendOrUpdate(_ rows: [FuzzyCandidateRow]) {
+            for row in rows {
+                if let existingIndex = indexByID[row.id] {
+                    if row.lastUpdated >= orderedRows[existingIndex].lastUpdated {
+                        orderedRows[existingIndex] = row
+                    }
+                } else {
+                    indexByID[row.id] = orderedRows.count
+                    orderedRows.append(row)
+                }
+            }
+        }
+
+        // Pass 1: indexed case-insensitive code-prefix hits stay at the front of the ordered array.
         let codePattern = Self.likePrefixPattern(for: query)
-        Self.mergeFuzzyCandidates(
-            try fetchFuzzyCodePrefixRows(regionId: regionId, publishedSyncID: publishedSyncID, pattern: codePattern, limit: candidateLimit, in: db),
-            into: &byID
-        )
-
-        // Pass B: bounded name LIKE lookup for normalized tokens and acronym expansions.
-        if !searchTerms.isEmpty, byID.count < candidateLimit {
-            let remaining = candidateLimit - byID.count
-            Self.mergeFuzzyCandidates(
-                try fetchFuzzyNameRows(regionId: regionId, publishedSyncID: publishedSyncID, searchTerms: searchTerms, limit: remaining, in: db),
-                into: &byID
+        let publishedSyncID = try database.dbQueue.read { db -> String? in
+            let syncID = try RegionStopSyncState.fetchOne(db, key: regionId)?.publishedSyncID
+            let codeRows = try fetchFuzzyCodePrefixRows(
+                regionId: regionId,
+                publishedSyncID: syncID,
+                pattern: codePattern,
+                limit: codePrefixLimit,
+                in: db
             )
+            appendOrUpdate(codeRows)
+            return syncID
         }
 
-        // Pass C: bounded lightweight fallback for non-ASCII diacritics or typo-tolerant matches
-        // that SQL ASCII LIKE cannot match (e.g. "lodz" -> "Łódź" or "Belltwn" -> "Belltown").
-        if byID.count < candidateLimit {
-            let remaining = candidateLimit - byID.count
-            Self.mergeFuzzyCandidates(
-                try fetchFuzzyFallbackRows(regionId: regionId, publishedSyncID: publishedSyncID, around: coordinate, limit: remaining, in: db),
-                into: &byID
-            )
+        // Pass 2: brief primary-key-paged lightweight scan across the whole region
+        // so diacritic folding, intersections, acronyms, and multi-token queries never lose recall.
+        var mainCursor: StopID?
+        while true {
+            let page = try database.dbQueue.read { db in
+                try fetchMainCandidatePage(regionId: regionId, after: mainCursor, limit: Self.fuzzyCandidatePageSize, in: db)
+            }
+            appendOrUpdate(page)
+            if page.count < Self.fuzzyCandidatePageSize { break }
+            mainCursor = page.last?.id
         }
 
-        return byID.values.prefix(candidateLimit).map { row in
+        if let publishedSyncID {
+            var stagedCursor: StopID?
+            while true {
+                let page = try database.dbQueue.read { db in
+                    try fetchStagedCandidatePage(
+                        syncID: publishedSyncID,
+                        regionId: regionId,
+                        after: stagedCursor,
+                        limit: Self.fuzzyCandidatePageSize,
+                        in: db
+                    )
+                }
+                appendOrUpdate(page)
+                if page.count < Self.fuzzyCandidatePageSize { break }
+                stagedCursor = page.last?.id
+            }
+        }
+
+        return orderedRows.map { row in
             StopSearchCandidate(
                 id: row.id,
                 name: row.name ?? "",
@@ -162,114 +184,68 @@ extension StopCacheRepository {
         return rows
     }
 
-    private func fetchFuzzyNameRows(
+    private func fetchMainCandidatePage(
         regionId: Int,
-        publishedSyncID: String?,
-        searchTerms: [String],
+        after cursor: StopID?,
         limit: Int,
         in db: Database
     ) throws -> [FuzzyCandidateRow] {
-        let likeClauses = searchTerms.map { _ in "name LIKE ? ESCAPE '\\'" }.joined(separator: " OR ")
-        let likePatterns = searchTerms.map { "%\(Self.escapeLikePattern($0))%" }
-
-        var mainArgs: [any DatabaseValueConvertible] = [regionId]
-        mainArgs.append(contentsOf: likePatterns)
-        mainArgs.append(limit)
-        var rows = try FuzzyCandidateRow.fetchAll(
-            db,
-            sql: """
-                SELECT id, name, code, latitude, longitude, lastUpdated
-                FROM cachedStop
-                WHERE regionId = ? AND (\(likeClauses))
-                LIMIT ?
-                """,
-            arguments: StatementArguments(mainArgs)
-        )
-        if let publishedSyncID {
-            var stagedArgs: [any DatabaseValueConvertible] = [publishedSyncID, regionId]
-            stagedArgs.append(contentsOf: likePatterns)
-            stagedArgs.append(limit)
-            rows += try FuzzyCandidateRow.fetchAll(
+        if let cursor {
+            return try FuzzyCandidateRow.fetchAll(
                 db,
                 sql: """
                     SELECT id, name, code, latitude, longitude, lastUpdated
-                    FROM cachedStopSync
-                    WHERE syncID = ? AND regionId = ? AND (\(likeClauses))
+                    FROM cachedStop
+                    WHERE regionId = ? AND id > ?
+                    ORDER BY id ASC
                     LIMIT ?
                     """,
-                arguments: StatementArguments(stagedArgs)
+                arguments: [regionId, cursor, limit]
             )
         }
-        return rows
-    }
-
-    private func fetchFuzzyFallbackRows(
-        regionId: Int,
-        publishedSyncID: String?,
-        around coordinate: CLLocationCoordinate2D?,
-        limit: Int,
-        in db: Database
-    ) throws -> [FuzzyCandidateRow] {
-        let orderClause: String
-        let orderArgs: [any DatabaseValueConvertible]
-        if let coordinate {
-            let scale = cos(coordinate.latitude * .pi / 180)
-            orderClause = "(latitude - ?) * (latitude - ?) + ((longitude - ?) * ?) * ((longitude - ?) * ?) ASC"
-            orderArgs = [coordinate.latitude, coordinate.latitude, coordinate.longitude, scale, coordinate.longitude, scale]
-        } else {
-            orderClause = "id ASC"
-            orderArgs = []
-        }
-
-        var mainArgs: [any DatabaseValueConvertible] = [regionId]
-        mainArgs.append(contentsOf: orderArgs)
-        mainArgs.append(limit)
-        var rows = try FuzzyCandidateRow.fetchAll(
+        return try FuzzyCandidateRow.fetchAll(
             db,
             sql: """
                 SELECT id, name, code, latitude, longitude, lastUpdated
                 FROM cachedStop
                 WHERE regionId = ?
-                ORDER BY \(orderClause)
+                ORDER BY id ASC
                 LIMIT ?
                 """,
-            arguments: StatementArguments(mainArgs)
+            arguments: [regionId, limit]
         )
-        if let publishedSyncID {
-            var stagedArgs: [any DatabaseValueConvertible] = [publishedSyncID, regionId]
-            stagedArgs.append(contentsOf: orderArgs)
-            stagedArgs.append(limit)
-            rows += try FuzzyCandidateRow.fetchAll(
+    }
+
+    private func fetchStagedCandidatePage(
+        syncID: String,
+        regionId: Int,
+        after cursor: StopID?,
+        limit: Int,
+        in db: Database
+    ) throws -> [FuzzyCandidateRow] {
+        if let cursor {
+            return try FuzzyCandidateRow.fetchAll(
                 db,
                 sql: """
                     SELECT id, name, code, latitude, longitude, lastUpdated
                     FROM cachedStopSync
-                    WHERE syncID = ? AND regionId = ?
-                    ORDER BY \(orderClause)
+                    WHERE syncID = ? AND regionId = ? AND id > ?
+                    ORDER BY id ASC
                     LIMIT ?
                     """,
-                arguments: StatementArguments(stagedArgs)
+                arguments: [syncID, regionId, cursor, limit]
             )
         }
-        return rows
-    }
-
-    private static func mergeFuzzyCandidates(_ rows: [FuzzyCandidateRow], into byID: inout [StopID: FuzzyCandidateRow]) {
-        for row in rows {
-            if let existing = byID[row.id] {
-                if row.lastUpdated >= existing.lastUpdated {
-                    byID[row.id] = row
-                }
-            } else {
-                byID[row.id] = row
-            }
-        }
-    }
-
-    private static func escapeLikePattern(_ text: String) -> String {
-        text
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "%", with: "\\%")
-            .replacingOccurrences(of: "_", with: "\\_")
+        return try FuzzyCandidateRow.fetchAll(
+            db,
+            sql: """
+                SELECT id, name, code, latitude, longitude, lastUpdated
+                FROM cachedStopSync
+                WHERE syncID = ? AND regionId = ?
+                ORDER BY id ASC
+                LIMIT ?
+                """,
+            arguments: [syncID, regionId, limit]
+        )
     }
 }

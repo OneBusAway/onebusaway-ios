@@ -97,4 +97,47 @@ final class StopSearchMatcherTests: OBATestCase {
         #expect(repository.searchStopsMatching("1098", regionId: 1).map(\.id) == ["uw"])
         #expect(repository.searchStopsMatching("   ", regionId: 1).isEmpty)
     }
+
+    @Test func `StopCacheRepository searchStopsMatching preserves recall past 250 common-token stops and for distant diacritics`() {
+        let db = makeStopCacheDatabase(inMemory: true)
+        let repository = StopCacheRepository(database: db)
+
+        // 300 nearby stops all containing "St" near Seattle center so any fixed candidate cap
+        // on "St" or nearest-N fallback would miss stops inserted later or farther away.
+        var decoyStops: [Stop] = []
+        for i in 0..<300 {
+            decoyStops.append(
+                makeStop(
+                    id: String(format: "decoy_%04d", i),
+                    name: "\(i)th St & Oak Ave",
+                    code: String(format: "20%03d", i),
+                    lat: 47.610 + Double(i) * 0.0001,
+                    lon: -122.330
+                )
+            )
+        }
+        let targetPineSt = makeStop(
+            id: "zz_pine_st",
+            name: "Pine St & 3rd Ave",
+            code: "99100",
+            lat: 47.611,
+            lon: -122.331
+        )
+        let distantDiacritic = makeStop(
+            id: "zz_distant_lodz",
+            name: "Plac Dąbrowskiego Łódź",
+            code: "99200",
+            lat: 48.200,
+            lon: -122.900
+        )
+
+        repository.saveStops(decoyStops + [targetPineSt, distantDiacritic], regionId: 1)
+
+        let center = CLLocationCoordinate2D(latitude: 47.610, longitude: -122.330)
+        let pineResults = repository.searchStopsMatching("Pine St", regionId: 1, around: center, limit: 20)
+        #expect(pineResults.first?.id == targetPineSt.id)
+
+        let diacriticResults = repository.searchStopsMatching("lodz dabrowskiego", regionId: 1, around: center, limit: 20)
+        #expect(diacriticResults.first?.id == distantDiacritic.id)
+    }
 }
