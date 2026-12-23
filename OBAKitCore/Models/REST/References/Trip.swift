@@ -84,7 +84,8 @@ public class Trip: NSObject, Identifiable, Decodable, HasReferences {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         blockID = try container.decode(String.self, forKey: .blockID)
         direction = try? container.decodeIfPresent(String.self, forKey: .direction)
-        headsign = String.nilifyBlankValue(try? container.decodeIfPresent(String.self, forKey: .headsign))
+        let rawHeadsign = try? container.decodeIfPresent(String.self, forKey: .headsign)
+        headsign = Self.trimmedNonBlank(rawHeadsign)
         id = try container.decode(String.self, forKey: .id)
         routeID = try container.decode(String.self, forKey: .routeID)
         routeShortName = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .routeShortName))
@@ -103,12 +104,16 @@ public class Trip: NSObject, Identifiable, Decodable, HasReferences {
 
     // MARK: - Route Descriptions
 
+    private static func trimmedNonBlank(_ value: String?) -> String? {
+        String.nilifyBlankValue(value?.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     /// A 'best effort' determination of the headsign for this `Trip`'s route.
     public var routeHeadsign: String {
-        let bestRouteName = String.nilifyBlankValue(routeShortName) ?? route?.displayName
-        let headsign = String.nilifyBlankValue(self.headsign)
+        let bestRouteName = Self.trimmedNonBlank(routeShortName) ?? Self.trimmedNonBlank(route?.displayName)
+        let headsign = Self.trimmedNonBlank(self.headsign)
 
-        return [bestRouteName, headsign].compactMap { String.nilifyBlankValue($0) }.joined(separator: " - ")
+        return [bestRouteName, headsign].compactMap { $0 }.joined(separator: " - ")
     }
 
     // MARK: - Equality

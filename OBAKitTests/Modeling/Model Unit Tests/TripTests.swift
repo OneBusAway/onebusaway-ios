@@ -287,5 +287,16 @@ final class TripTests: OBATestCase {
         ])
         #expect(shortRouteBlankHeadsign.headsign == nil)
         #expect(shortRouteBlankHeadsign.routeHeadsign == "10")
+
+        let shortRouteWhitespaceHeadsign = try Fixtures.dictionaryToModel(type: Trip.self, dictionary: [
+            "id": "short_route_whitespace_headsign",
+            "blockId": "test_block",
+            "routeId": "1_10",
+            "serviceId": "test_service",
+            "tripHeadsign": "  \n ",
+            "routeShortName": " 10 "
+        ])
+        #expect(shortRouteWhitespaceHeadsign.headsign == nil)
+        #expect(shortRouteWhitespaceHeadsign.routeHeadsign == "10")
     }
 }
