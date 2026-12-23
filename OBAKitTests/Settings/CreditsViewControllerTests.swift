@@ -103,25 +103,6 @@ final class CreditsViewControllerTests: OBATestCase {
         URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     }
 
-    /// A library copied into OBAKit/ThirdParty ships inside the app, so its license must be on this screen.
-    @Test func `Every library vendored under OBAKit/ThirdParty is credited on the screen`() throws {
-        let thirdParty = Self.repoRoot.appendingPathComponent("OBAKit/ThirdParty")
-        let vendored = try FileManager.default
-            .contentsOfDirectory(at: thirdParty, includingPropertiesForKeys: [.isDirectoryKey])
-            .filter { try $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true }
-            .map(\.lastPathComponent)
-        #expect(!vendored.isEmpty, "Found no vendored libraries at \(thirdParty.path)")
-
-        let credits = try plistCredits()
-        let (controller, delegate) = buildController()
-        let listed = withExtendedLifetime(delegate) { titles(controller) }
-
-        for library in vendored {
-            #expect(credits[library]?.isEmpty == false, "\(library) has no license in OBAKit_Credits.plist")
-            #expect(listed.contains(library), "\(library) is not listed on the Credits screen")
-        }
-    }
-
     /// A package OBAKit depends on ships inside every app built from it, so its license must be listed too.
     /// GRDB and OTPKit were missing from 26.4 and 26.5 until a release review caught it.
     @Test func `Every package in Package.swift is credited`() throws {
@@ -178,10 +159,10 @@ final class CreditsViewControllerTests: OBATestCase {
     @Test func `Tapping a library opens its license under its name`() throws {
         let (controller, delegate) = buildController()
 
-        let viewer = try withExtendedLifetime(delegate) { try open("BulletinBoard", in: controller) }
+        let viewer = try withExtendedLifetime(delegate) { try open("GRDB", in: controller) }
 
-        #expect(viewer.title == "BulletinBoard")
-        #expect(licenseText(viewer) == (try plistCredits()["BulletinBoard"]))
+        #expect(viewer.title == "GRDB")
+        #expect(licenseText(viewer) == (try plistCredits()["GRDB"]))
     }
 
     @Test func `An app credit with the same name replaces the framework's`() throws {
