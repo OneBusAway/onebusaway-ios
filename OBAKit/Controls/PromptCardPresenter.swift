@@ -13,9 +13,9 @@ import OBAKitCore
 
 /// Puts one `PromptCard` at a time on screen, above everything, in a window of its own.
 ///
-/// The window has the level and scene `BulletinOverlayWindow` uses, for the same reason:
-/// presenting from `topViewController` lands inside the map panel's home sheet, which holds
-/// whatever it presents to its current detent.
+/// The window is at alert level on the scene `promptTargetScene` picks: presenting from
+/// `topViewController` lands inside the map panel's home sheet, which holds whatever it
+/// presents to its current detent.
 @MainActor
 final class PromptCardPresenter {
 
@@ -34,21 +34,25 @@ final class PromptCardPresenter {
     /// and every later card, stuck.
     private var sceneDisconnectObserver: NSObjectProtocol?
 
-    /// Shows `card` on the scene a rider is using; see `bulletinTargetScene`.
-    func show(_ card: PromptCard, in application: UIApplication) {
-        guard let scene = application.bulletinTargetScene else {
+    /// Shows `card` on the scene a rider is using; see `promptTargetScene`.
+    /// - Returns: Whether `card` went up.
+    @discardableResult
+    func show(_ card: PromptCard, in application: UIApplication) -> Bool {
+        guard let scene = application.promptTargetScene else {
             Logger.error("Prompt dropped: no foreground-active window scene available to host it.")
-            return
+            return false
         }
-        show(card, in: scene)
+        return show(card, in: scene)
     }
 
     /// Shows `card` in a new window on `scene`. Does nothing while another card is up: the
-    /// first one stays, as a bulletin did when shown again.
-    func show(_ card: PromptCard, in scene: UIWindowScene) {
+    /// first one stays, so a prompt shown again doesn't stack a second copy.
+    /// - Returns: Whether `card` went up.
+    @discardableResult
+    func show(_ card: PromptCard, in scene: UIWindowScene) -> Bool {
         guard self.card == nil else {
             Logger.info("Prompt '\(card.title)' dropped: another prompt is on screen.")
-            return
+            return false
         }
         // A card still on its way out goes now, so the new one has the window level to itself.
         teardown()
@@ -66,8 +70,8 @@ final class PromptCardPresenter {
         window.windowLevel = .alert
         window.backgroundColor = .clear
         window.rootViewController = host
-        // Not key, as BulletinOverlayWindow isn't: windows are hit-tested by level, so the
-        // card's buttons get their touches without taking key status from the app.
+        // Not key: windows are hit-tested by level, so the card's buttons get their touches
+        // without taking key status from the app.
         window.isHidden = false
 
         self.card = card
@@ -76,6 +80,7 @@ final class PromptCardPresenter {
         observeDisconnect(of: scene)
 
         UIAccessibility.post(notification: .screenChanged, argument: host.view)
+        return true
     }
 
     /// What a button on the card does: its own action, then close. A second tap while the
@@ -139,11 +144,33 @@ final class PromptCardPresenter {
         window.windowScene = nil
         self.window = nil
 
-        // As BulletinOverlayWindow found, iOS doesn't always give key status back when an
-        // alert level window hides, so the app's own window takes it back here.
+        // iOS doesn't always give key status back when an alert level window hides, so the
+        // app's own window takes it back here.
         scene?.windows
             .first(where: { !$0.isHidden && $0.windowLevel == .normal })?
             .makeKey()
+    }
+}
+
+extension UIApplication {
+    /// The `UIWindowScene` a prompt card should go to.
+    ///
+    /// Prefers the scene whose key window is actually key, which is where the rider is
+    /// working on a multi-window iPad. Leaves out external displays
+    /// (`.windowExternalDisplayNonInteractive`), so a card never lands on a secondary screen
+    /// no one is touching. Falls back to the first foreground-active app scene when no key
+    /// window can be found.
+    var promptTargetScene: UIWindowScene? {
+        let activeAppScenes = connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive && $0.session.role == .windowApplication }
+
+        if let interactiveScene = activeAppScenes.first(where: { scene in
+            scene.windows.contains(where: \.isKeyWindow)
+        }) {
+            return interactiveScene
+        }
+        return activeAppScenes.first
     }
 }
 
@@ -166,9 +193,9 @@ struct PromptCardOverlay: View {
 
     /// How far down a swipe has to go, or be flung, to close the card.
     private static let swipeDistance: CGFloat = 100
-    /// The bulletin's margin around the card.
+    /// The margin around the card.
     private static let edgeSpacing: CGFloat = 12
-    /// The bulletin's card width on a regular width screen, where it sits in the middle.
+    /// The card's width on a regular width screen, where it sits in the middle.
     private static let regularWidth: CGFloat = 444
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

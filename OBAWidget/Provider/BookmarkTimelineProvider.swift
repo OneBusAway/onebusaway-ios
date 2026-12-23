@@ -52,20 +52,24 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
     /// widget drops a bus as it leaves without asking for a reload, and sets the
     /// reload 30 minutes out (60 when nothing is coming). Never reload on the
     /// next departure: WidgetKit budgets 40–70 reloads a day.
+    ///
+    /// The small widget's countdown is drawn as it reads at each entry's date
+    /// when the screen is dimmed, so `CountdownTimelinePlanner` gives it an
+    /// entry every time that changes, on the same reload interval.
     func timeline(for configuration: ConfigurationAppIntent, in context: Context) async -> Timeline<BookmarkEntry> {
         let content = await dataProvider.load(for: context.family)
         let now = Date()
 
-        let plan = WidgetTimelinePlanner().plan(
-            // Offline, timetable departures count too once a bookmark's saved arrivals pass,
-            // so each one drops off the widget as it leaves without hiding or boosting saved rows.
-            departureDates: WidgetTimelinePlanner.plannedDepartureDates(
-                departures: content.departures,
-                scheduledDepartures: content.scheduledDepartures,
-                after: now
-            ),
-            now: now
+        // Offline, timetable departures count too once a bookmark's saved arrivals pass,
+        // so each one drops off the widget as it leaves without hiding or boosting saved rows.
+        let departureDates = WidgetTimelinePlanner.plannedDepartureDates(
+            departures: content.departures,
+            scheduledDepartures: content.scheduledDepartures,
+            after: now
         )
+        let plan = context.family == .systemSmall
+            ? CountdownTimelinePlanner().plan(departureDates: departureDates, now: now)
+            : WidgetTimelinePlanner().plan(departureDates: departureDates, now: now)
 
         let entries = plan.entryDates.map { date in
             let visibleDepartures = content.departures.mapValues { departures in

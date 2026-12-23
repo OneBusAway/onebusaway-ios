@@ -211,8 +211,20 @@ final class SurveyViewModel {
                     additionalResponses: additional
                 )
             } else {
-                guard let heroQuestion = survey.heroQuestion,
-                      let heroResponse = validatedResponses.first(where: { $0.questionId == heroQuestion.id }) else {
+                guard let heroQuestion = survey.heroQuestion else {
+                    submissionResultSubject.send(.failure(.malformedSurveyData))
+                    return
+                }
+
+                // Match `SurveyCardState.pendingAnswer`: an unanswered (or whitespace-only)
+                // optional opening `.text` question submits an empty string instead of
+                // tripping `.malformedSurveyData` after validation already passed.
+                let heroResponse: SurveyQuestionResponse
+                if let explicitResponse = validatedResponses.first(where: { $0.questionId == heroQuestion.id }) {
+                    heroResponse = explicitResponse
+                } else if heroQuestion.content.type == .text && !heroQuestion.required {
+                    heroResponse = SurveyService.createQuestionResponse(question: heroQuestion, answer: "")
+                } else {
                     submissionResultSubject.send(.failure(.malformedSurveyData))
                     return
                 }

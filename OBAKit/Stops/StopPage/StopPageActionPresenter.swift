@@ -569,26 +569,31 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
 
     // MARK: - Alarms
 
-    /// The in-flight alarm flow: the builder driving the bulletin, the departure
+    /// The in-flight alarm flow: the builder driving the picker, the departure
     /// it was opened for, and the view model to record the result on. Set
     /// together in `showAlarmPicker` and cleared together when the flow ends, so
-    /// a finished flow stops holding the bulletin manager and its
-    /// `ArrivalDeparture` alive for the rest of the presenter's life.
-    private struct AlarmFlow {
+    /// a finished flow stops holding the builder and its `ArrivalDeparture`
+    /// alive for the rest of the presenter's life.
+    struct AlarmFlow {
         let builder: AlarmBuilder
         let departure: ArrivalDeparture
         weak var viewModel: StopViewModel?
     }
 
-    private var alarmFlow: AlarmFlow?
+    /// Readable by tests, which start the alarm through its builder: the picker's card
+    /// needs a foreground-active scene, which a CI runner's test host doesn't have.
+    private(set) var alarmFlow: AlarmFlow?
 
     func showAlarmPicker(for arrivalDeparture: ArrivalDeparture, viewModel: StopViewModel) {
         // The SwiftUI alarm affordances are gated on `canCreateAlarm`, but that
         // gate is only re-evaluated on the refresh tick — a departure can slip
         // inside the one-minute floor while the row still offers the button.
-        guard viewModel.canCreateAlarm(for: arrivalDeparture),
-              let host = presentationHost(for: "alarm picker")
-        else { return }
+        guard viewModel.canCreateAlarm(for: arrivalDeparture) else { return }
+
+        // Add Alarm closes the card before the server answers, and the spinner lets
+        // touches through. A picker opened now would take the pending flow's place,
+        // and its answer would be recorded on this departure instead.
+        guard alarmFlow?.builder.isCreatingAlarm != true else { return }
 
         let existingAlarm = viewModel.alarm(for: arrivalDeparture)
         let builder = AlarmBuilder(
@@ -598,7 +603,7 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
             delegate: self
         )
         alarmFlow = AlarmFlow(builder: builder, departure: arrivalDeparture, viewModel: viewModel)
-        builder.showBulletin(above: host)
+        builder.showPicker()
     }
 
     /// - Parameter onPresented: runs as soon as the alert is on its way up, not
@@ -782,18 +787,13 @@ extension StopPageActionPresenter: AlarmBuilderDelegate {
 
             if alarmBuilder.trackOnLockScreen {
                 // Deferred for the same reason the failure path below is.
-                // `AlarmBuilder.createAlarm` calls this delegate method *before*
-                // the `defer` that dismisses its bulletin, so the bulletin is
-                // still the topmost controller and `presentationHost` resolves to
-                // it. `startLiveActivity` presents an error alert when
-                // `Activity.request` throws — activities disabled mid-flow, quota,
-                // a push-token failure — and an alert raised on a controller that
-                // is about to be dismissed either flashes away with it or collides
-                // with its transition, leaving the bulletin's view on screen and
-                // unresponsive.
+                // `startLiveActivity` presents an error alert when
+                // `Activity.request` throws (activities disabled mid flow, quota,
+                // a push token failure), and until the picker's card has left,
+                // that alert would sit under the card's window.
                 let departure = flow.departure
                 Task { @MainActor in
-                    await alarmBuilder.waitForBulletinDismissal()
+                    await alarmBuilder.waitForPickerDismissal()
                     startLiveActivity(for: departure, viewModel: viewModel)
                 }
             }
@@ -807,17 +807,14 @@ extension StopPageActionPresenter: AlarmBuilderDelegate {
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, error: Error) {
         LoadingOverlayPresenter.dismiss()
 
-        // Report only once the bulletin is gone.
+        // Report only once the picker is gone.
         //
-        // `AlarmBuilder.createAlarm` calls this delegate method *before* the
-        // `defer` that dismisses its bulletin, and `showBulletin(above:)` is a
-        // plain modal presentation — so right now the bulletin is the topmost
-        // controller and `presentingController()` resolves to it. Presenting the
-        // alert there puts two modal transitions in flight at once: the alert
-        // appears on a controller that is about to be dismissed, goes away with
-        // it, and the bulletin's view is left on screen and unresponsive.
+        // The picker's card is in a window of its own above the app, which
+        // stays until the card has finished leaving. A failure that comes back
+        // quickly, such as notifications being off, would otherwise put its
+        // alert under the card.
         Task { @MainActor in
-            await alarmBuilder.waitForBulletinDismissal()
+            await alarmBuilder.waitForPickerDismissal()
             if error as? PushErrors == .authorizationDenied {
                 showAlarmPermissionDeniedAlert()
             } else {
