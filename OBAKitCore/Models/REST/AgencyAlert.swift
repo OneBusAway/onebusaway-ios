@@ -61,9 +61,18 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
             && !selector.hasDirectionID
     }
 
-    private static func findAgencyInList(list: [TransitRealtime_EntitySelector]) -> TransitRealtime_EntitySelector? {
-        if let unrestricted = list.first(where: isAgencyWideSelector) {
-            return unrestricted
+    private static func findAgencyInList(
+        list: [TransitRealtime_EntitySelector],
+        matching predicate: (String) -> Bool = { _ in true }
+    ) -> TransitRealtime_EntitySelector? {
+        if let unrestrictedMatch = list.first(where: { isAgencyWideSelector($0) && predicate($0.agencyID) }) {
+            return unrestrictedMatch
+        }
+        if let scopedMatch = list.first(where: { $0.hasAgencyID && predicate($0.agencyID) }) {
+            return scopedMatch
+        }
+        if let unrestrictedAny = list.first(where: isAgencyWideSelector) {
+            return unrestrictedAny
         }
         return list.first { $0.hasAgencyID }
     }
@@ -137,8 +146,12 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
     // MARK: - Initialization
 
     public convenience init(feedEntity: TransitRealtime_FeedEntity, agencies: [AgencyWithCoverage]) throws {
+        let entity = feedEntity.alert.informedEntity
+        let knownAgencyIDs = Set(agencies.map(\.agencyID))
         guard
-            let gtfsAgency = AgencyAlert.findAgencyInList(list: feedEntity.alert.informedEntity),
+            let gtfsAgency = AgencyAlert.findAgencyInList(list: entity, matching: {
+                $0.isEmpty || knownAgencyIDs.contains($0)
+            }),
             gtfsAgency.hasAgencyID
         else {
             throw AlertError.invalidAlert
@@ -156,10 +169,12 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
     }
 
     public init(feedEntity: TransitRealtime_FeedEntity, agency: AgencyWithCoverage?) throws {
+        let entity = feedEntity.alert.informedEntity
+        let targetAgencyID = agency?.agencyID ?? ""
         guard
             feedEntity.hasAlert,
             AgencyAlert.isAgencyWideAlert(alert: feedEntity.alert),
-            let gtfsAgency = AgencyAlert.findAgencyInList(list: feedEntity.alert.informedEntity),
+            let gtfsAgency = AgencyAlert.findAgencyInList(list: entity, matching: { $0 == targetAgencyID }),
             gtfsAgency.hasAgencyID,
             // A region-wide alert (no agency) must carry the empty agency ID Obaco
             // uses to mark it; an agency-specific alert's ID must match its agency.
@@ -504,7 +519,8 @@ extension AgencyAlert {
             return false
         }
 
-        if selector.hasStopID && selector.stopID != stop.id {
+        let selectorAgency = selector.hasAgencyID ? selector.agencyID : nil
+        if selector.hasStopID && !Self.matchesEntityID(stop.id, selectorID: selector.stopID, agencyID: selectorAgency) {
             return false
         }
 
@@ -518,19 +534,24 @@ extension AgencyAlert {
     private func matchesAgency(_ candidateAgencyID: String, stop: Stop) -> Bool {
         if candidateAgencyID.isEmpty { return true }
         if let routes = stop.routes, !routes.isEmpty {
-            return routes.contains { $0.agencyID == candidateAgencyID || $0.agency?.id == candidateAgencyID }
+            if routes.contains(where: { $0.agencyID == candidateAgencyID || $0.agency?.id == candidateAgencyID }) {
+                return true
+            }
         }
         return stop.id.hasPrefix("\(candidateAgencyID)_")
+            || stop.routeIDs.contains { $0.hasPrefix("\(candidateAgencyID)_") }
     }
 
     private func matchesRouteSpecifiers(_ selector: TransitRealtime_EntitySelector, stop: Stop) -> Bool {
+        let selectorAgency = selector.hasAgencyID ? selector.agencyID : nil
+
         if let routes = stop.routes, !routes.isEmpty {
-            return routes.contains { route in
-                if selector.hasAgencyID && !selector.agencyID.isEmpty {
-                    let agencyMatches = route.agencyID == selector.agencyID || route.agency?.id == selector.agencyID
+            let matchedLoadedRoute = routes.contains { route in
+                if let selectorAgency, !selectorAgency.isEmpty {
+                    let agencyMatches = route.agencyID == selectorAgency || route.agency?.id == selectorAgency
                     if !agencyMatches { return false }
                 }
-                if selector.hasRouteID && route.id != selector.routeID {
+                if selector.hasRouteID && !Self.matchesEntityID(route.id, selectorID: selector.routeID, agencyID: selectorAgency) {
                     return false
                 }
                 if selector.hasRouteType && Int32(route.routeType.rawValue) != selector.routeType {
@@ -538,12 +559,33 @@ extension AgencyAlert {
                 }
                 return true
             }
+            if matchedLoadedRoute { return true }
         }
 
+        // Also check `stop.routeIDs` when `routeType` isn't constrained, because
+        // `references.routes` may be absent or only partially loaded for the stop.
         if selector.hasRouteID && !selector.hasRouteType {
-            return stop.routeIDs.contains(selector.routeID)
+            return stop.routeIDs.contains { routeID in
+                if let selectorAgency, !selectorAgency.isEmpty,
+                   routeID.contains("_"),
+                   !routeID.hasPrefix("\(selectorAgency)_") {
+                    return false
+                }
+                return Self.matchesEntityID(routeID, selectorID: selector.routeID, agencyID: selectorAgency)
+            }
         }
 
         return false
+    }
+
+    /// Matches an OBA-prefixed app identifier (e.g. `"1_100223"`) against a
+    /// GTFS-RT selector identifier that the server often sends unprefixed (`"100223"`).
+    private static func matchesEntityID(_ appID: String, selectorID: String, agencyID: String?) -> Bool {
+        if appID == selectorID { return true }
+        if let agencyID, !agencyID.isEmpty {
+            return appID == "\(agencyID)_\(selectorID)"
+        }
+        guard let underscore = appID.firstIndex(of: "_") else { return false }
+        return appID[appID.index(after: underscore)...] == selectorID
     }
 }

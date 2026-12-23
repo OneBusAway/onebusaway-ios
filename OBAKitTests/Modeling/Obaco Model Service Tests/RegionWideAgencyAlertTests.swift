@@ -427,4 +427,104 @@ final class RegionWideAgencyAlertTests: OBATestCase {
         #expect(!store.recentHighSeverityAlerts.contains { $0.applies(to: stopServedOnlyByOtherRoutes) })
         #expect(store.recentHighSeverityAlerts.contains { $0.applies(to: stopServedByTargetRoute) })
     }
+
+    @Test func `Unprefixed server route and stop IDs match stops accurately`() throws {
+        let agencies = try loadAgencies()
+        let agency = try #require(agencies.first { $0.agencyID == "1" } ?? agencies.first)
+        let stops = try Fixtures.loadSomeStops()
+
+        let prefixedRouteID = "1_100223"
+        let unprefixedRouteID = "100223"
+        let stopOnTargetRoute = try #require(stops.first { stop in
+            (stop.routes ?? []).contains { $0.id == prefixedRouteID }
+        })
+        let stopOnlyOtherRoutes = try #require(stops.first { stop in
+            let routes = stop.routes ?? []
+            return routes.contains { $0.agencyID == agency.agencyID } && !routes.contains { $0.id == prefixedRouteID }
+        })
+
+        let unprefixedStopID: String = {
+            if let idx = stopOnTargetRoute.id.firstIndex(of: "_") {
+                return String(stopOnTargetRoute.id[stopOnTargetRoute.id.index(after: idx)...])
+            }
+            return stopOnTargetRoute.id
+        }()
+
+        // Server-style route selector with agency_id + unprefixed route_id
+        var unprefixedRouteSel = TransitRealtime_EntitySelector()
+        unprefixedRouteSel.agencyID = agency.agencyID
+        unprefixedRouteSel.routeID = unprefixedRouteID
+        var routeEntity = makeRegionWideFeedEntity()
+        routeEntity.alert.informedEntity = [unprefixedRouteSel]
+        let routeAlert = try AgencyAlert(feedEntity: routeEntity, agencies: agencies)
+        #expect(routeAlert.applies(to: stopOnTargetRoute))
+        #expect(!routeAlert.applies(to: stopOnlyOtherRoutes))
+
+        // Server-style stop selector with agency_id + unprefixed stop_id
+        var unprefixedStopSel = TransitRealtime_EntitySelector()
+        unprefixedStopSel.agencyID = agency.agencyID
+        unprefixedStopSel.stopID = unprefixedStopID
+        var stopEntity = makeRegionWideFeedEntity()
+        stopEntity.alert.informedEntity = [unprefixedStopSel]
+        let stopAlert = try AgencyAlert(feedEntity: stopEntity, agencies: agencies)
+        #expect(stopAlert.applies(to: stopOnTargetRoute))
+        #expect(!stopAlert.applies(to: stopOnlyOtherRoutes))
+
+        // Selector without agency_id (empty agencyID) + unprefixed route_id
+        var regionRouteSel = TransitRealtime_EntitySelector()
+        regionRouteSel.agencyID = ""
+        regionRouteSel.routeID = unprefixedRouteID
+        var regionRouteEntity = makeRegionWideFeedEntity()
+        regionRouteEntity.alert.informedEntity = [regionRouteSel]
+        let regionRouteAlert = try AgencyAlert(feedEntity: regionRouteEntity, agencies: agencies)
+        #expect(regionRouteAlert.applies(to: stopOnTargetRoute))
+        #expect(!regionRouteAlert.applies(to: stopOnlyOtherRoutes))
+    }
+
+    @Test func `Partial stop routes still fall back to stop routeIDs for route matching`() throws {
+        let agencies = try loadAgencies()
+        let agency = try #require(agencies.first { $0.agencyID == "1" } ?? agencies.first)
+        let stops = try Fixtures.loadSomeStops()
+        let sampleRoute = try #require(stops.compactMap(\.routes).flatMap { $0 }.first {
+            $0.id != "1_999999" && $0.agencyID == agency.agencyID
+        })
+
+        let partialStop = Stop(
+            id: "1_partial_stop",
+            name: "Partial Routes Stop",
+            routeIDs: [sampleRoute.id, "1_999999"]
+        )
+        partialStop.routes = [sampleRoute]
+
+        var selector = TransitRealtime_EntitySelector()
+        selector.agencyID = agency.agencyID
+        selector.routeID = "999999"
+
+        var entity = makeRegionWideFeedEntity()
+        entity.alert.informedEntity = [selector]
+        let alert = try AgencyAlert(feedEntity: entity, agencies: agencies)
+
+        #expect(alert.applies(to: partialStop))
+    }
+
+    @Test func `Mixed selectors resolve compatible agency for per-agency feed`() throws {
+        let agencies = try loadAgencies()
+        let agency = try #require(agencies.first { $0.agencyID == "1" } ?? agencies.first)
+
+        var scopedForTarget = TransitRealtime_EntitySelector()
+        scopedForTarget.agencyID = agency.agencyID
+        scopedForTarget.routeID = "100223"
+
+        var unrestrictedOther = TransitRealtime_EntitySelector()
+        unrestrictedOther.agencyID = "999_other_agency"
+
+        var entity = makeRegionWideFeedEntity()
+        entity.alert.informedEntity = [scopedForTarget, unrestrictedOther]
+
+        let perAgencyAlert = try AgencyAlert(feedEntity: entity, agency: agency)
+        #expect(perAgencyAlert.agencyID == agency.agencyID)
+
+        let subsetAlert = try AgencyAlert(feedEntity: entity, agencies: [agency])
+        #expect(subsetAlert.agencyID == agency.agencyID)
+    }
 }
