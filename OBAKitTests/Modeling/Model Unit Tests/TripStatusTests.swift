@@ -136,6 +136,25 @@ final class TripStatusTests: OBATestCase {
         #expect(status.lastKnownDistanceAlongTrip == nil)
     }
 
+    /// `ArrivalDeparture.OccupancyStatus` throws on a value it doesn't know, and
+    /// a status that fails to decode takes the vehicle with it, as above.
+    @Test func `Occupancy decodes, and an unknown value costs only itself`() throws {
+        var data = Self.lastKnownDistanceData
+        let missing = try Fixtures.dictionaryToModel(type: TripStatus.self, dictionary: data)
+        #expect(missing.occupancyStatus == nil)
+
+        data["occupancyStatus"] = "FEW_SEATS_AVAILABLE"
+        let status = try Fixtures.dictionaryToModel(type: TripStatus.self, dictionary: data)
+        #expect(status.occupancyStatus == .fewSeatsAvailable)
+        #expect(status.updating(isRealTime: false).occupancyStatus == .fewSeatsAvailable)
+
+        data["occupancyStatus"] = "ROOF_RACK_ONLY"
+        let unknown = try Fixtures.dictionaryToModel(type: TripStatus.self, dictionary: data)
+        #expect(unknown.occupancyStatus == nil)
+        #expect(unknown.vehicleID == "v")
+        #expect(!unknown.isEqual(status))
+    }
+
     private static let lastKnownDistanceData: [String: Any] = [
         "activeTripId": "trip", "blockTripSequence": 0, "closestStop": "stop",
         "closestStopTimeOffset": 0, "distanceAlongTrip": 1240.0, "lastLocationUpdateTime": 0,

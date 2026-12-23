@@ -15,27 +15,11 @@ import SafariServices
 @MainActor
 protocol AgencyAlertListViewConverters {
     var application: Application { get }
-    func listSections(agencyAlerts: [AgencyAlert]) -> [OBAListViewSection]
     func listSection(serviceAlerts: [ServiceAlert], showSectionTitle: Bool, sectionID: String) -> OBAListViewSection
     func presentAlert(_ alert: TransitAlertDataListViewModel)
 }
 
 extension AgencyAlertListViewConverters where Self: UIViewController {
-    /// Converts an array of `AgencyAlert`s into `[OBAListViewSection]`, sorted by agency, which can be displayed by OBAListView.
-    ///
-    /// - Parameter agencyAlerts: An array of `AgencyAlert`s.
-    /// - Returns: A sorted array of `[OBAListViewSection]` representing the array of `AgencyAlert`s for use with OBAListView.  The sections provided will have a `agency_alert` prefix for its section ID.
-    func listSections(agencyAlerts: [AgencyAlert]) -> [OBAListViewSection] {
-        let presentAlertAction: OBAListViewAction<TransitAlertDataListViewModel> = { [weak self] item in self?.presentAlert(item) }
-        return AgencyAlertsViewModel.groupedAlertSections(from: agencyAlerts, locale: Locale.current).map { section in
-            let viewModels = section.alerts.map { alert -> TransitAlertDataListViewModel in
-                let isUnread = application.alertsStore.isAlertUnread(alert)
-                return TransitAlertDataListViewModel(alert, isUnread: isUnread, forLocale: Locale.current, onSelectAction: presentAlertAction)
-            }
-            return OBAListViewSection(id: section.id, title: section.title, contents: viewModels)
-        }
-    }
-
     /// Converts an array of `ServiceAlert`s into `OBAListViewSection`,  which can be displayed by OBAListView.
     ///
     /// - Parameters:

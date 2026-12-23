@@ -27,6 +27,14 @@ public struct WatchAmbientStyle: Equatable, Sendable {
         isLuminanceReduced ? 0.72 : 1.0
     }
 
+    /// Opacity of a departure that leaves before the rider could walk to its
+    /// stop. The row is gray too, so this is less than the phone's stop page
+    /// fades one: small gray text any fainter is hard to read. With the wrist
+    /// down the list is already at `contentOpacity`, so it isn't faded twice.
+    public func missedDepartureOpacity(increasedContrast: Bool) -> Double {
+        isLuminanceReduced || increasedContrast ? 1.0 : 0.85
+    }
+
     /// Fill opacity for route badges; switches from solid fill to subtle tint on wrist-down.
     public var badgeFillOpacity: Double {
         isLuminanceReduced ? 0.14 : 1.0
