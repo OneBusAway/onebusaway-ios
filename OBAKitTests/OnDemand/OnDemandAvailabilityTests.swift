@@ -1084,4 +1084,55 @@ final class OnDemandAvailabilityTests: OBATestCase {
         #expect(gapResult.runningUntil == noon)
         #expect(gapResult.status == .openNow(until: noon))
     }
+
+    @Test func `Abutting window past cutoff does not extend openNow or hide noon refresh`() throws {
+        let noticeRule: [String: Any] = [
+            "id": "same_day_120m",
+            "bookingType": 1,
+            "priorNoticeDurationMin": 120
+        ]
+        let service = try singleDayUTCService(
+            rulesSpecification: [
+                ("08:00:00", "12:00:00", nil),
+                ("12:00:00", "16:00:00", "same_day_120m") // cutoff 10:00 UTC
+            ],
+            bookingRules: [noticeRule]
+        )
+
+        let nineAM = instant("2026-03-10T09:00:00Z")
+        let tenAM = instant("2026-03-10T10:00:00Z")
+        let elevenAM = instant("2026-03-10T11:00:00Z")
+        let noon = instant("2026-03-10T12:00:00Z")
+        let fourPM = instant("2026-03-10T16:00:00Z")
+
+        // Before the second window's 10:00 cutoff, service chains to 16:00 and refreshes at cutoff.
+        let beforeCutoff = availability(service, at: nineAM)
+        #expect(beforeCutoff.status == .openNow(until: fourPM))
+        #expect(beforeCutoff.nextChangeInstant == tenAM)
+
+        // At 11:00, the 12:00–16:00 window is already past its 10:00 cutoff, so openNow ends at 12:00
+        // and nextChangeInstant refreshes at 12:00 rather than staying stale until 16:00.
+        let afterCutoff = availability(service, at: elevenAM)
+        #expect(afterCutoff.runningUntil == noon)
+        #expect(afterCutoff.status == .openNow(until: noon))
+        #expect(afterCutoff.nextChangeInstant == noon)
+    }
+
+    @Test func `Running past cutoff with unresolved future booking rule reports opensAt rather than closed`() throws {
+        let noticeRule: [String: Any] = [
+            "id": "same_day_120m",
+            "bookingType": 1,
+            "priorNoticeDurationMin": 120
+        ]
+        let service = try singleDayUTCService(
+            rulesSpecification: [
+                ("08:00:00", "18:00:00", "same_day_120m"), // cutoff 16:00 UTC
+                ("17:00:00", "19:00:00", "missing_booking_rule")
+            ],
+            bookingRules: [noticeRule]
+        )
+
+        let result = availability(service, at: instant("2026-03-10T16:30:00Z"))
+        #expect(result.status == .opensAt(instant("2026-03-10T17:00:00Z")))
+    }
 }

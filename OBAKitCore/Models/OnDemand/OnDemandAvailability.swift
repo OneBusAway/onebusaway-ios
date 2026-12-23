@@ -124,11 +124,20 @@ public struct OnDemandAvailability: Equatable, Sendable {
         // Windows pass 24:00, so the previous service day is checked too.
         let containing = windows(of: service, on: [yesterday, today], evaluator: evaluator).filter { $0.start <= now && now < $0.end }
         let runningNow = !containing.isEmpty
-        let runningUntil = runningNow ? runningUntilInstant(containing, service: service, evaluator: evaluator) : nil
+        let openContaining = containing.filter { isOpen(rule: $0.rule, on: $0.date, service: service, evaluator: evaluator, now: now) }
+        let bookableNow = !openContaining.isEmpty
+        let runningUntil = runningNow
+            ? runningUntilInstant(
+                openContaining.isEmpty ? containing : openContaining,
+                requireOpen: bookableNow,
+                service: service,
+                evaluator: evaluator,
+                now: now
+            )
+            : nil
         let nextRunStart = runningNow ? nil : nextWindowStart(after: now, service: service, evaluator: evaluator, today: today)
         let firstActiveDate = firstDateWithService(service: service, evaluator: evaluator, from: today)
         let bookingTier = bookingTier(service: service, evaluator: evaluator, on: firstActiveDate)
-        let bookableNow = containing.contains { window in isOpen(rule: window.rule, on: window.date, service: service, evaluator: evaluator, now: now) }
         let bookable = service.rules.compactMap { rule in
             nextBookableServiceDate(rule: rule, service: service, evaluator: evaluator, yesterday: yesterday, now: now)
         }
@@ -264,8 +273,22 @@ public struct OnDemandAvailability: Equatable, Sendable {
     /// abutting windows on their service day(s), or nil when that extended end
     /// touches or overlaps the start of a window on the next service day, so a
     /// continuous service reads "Open" rather than "until 12:00 AM".
-    private static func runningUntilInstant(_ containing: [Window], service: OnDemandService, evaluator: BookingDeadlineEvaluator) -> Date? {
+    ///
+    /// When `requireOpen` is true (service is currently bookable), only windows
+    /// that are open for booking at `now` participate in the chain so an
+    /// already-expired later rule cannot extend the displayed closing time past
+    /// when `nextChangeInstant` actually needs to refresh.
+    private static func runningUntilInstant(
+        _ containing: [Window],
+        requireOpen: Bool,
+        service: OnDemandService,
+        evaluator: BookingDeadlineEvaluator,
+        now: Date
+    ) -> Date? {
         guard let initial = containing.max(by: { $0.end < $1.end }) else { return nil }
+        func isChainable(_ window: Window) -> Bool {
+            !requireOpen || isOpen(rule: window.rule, on: window.date, service: service, evaluator: evaluator, now: now)
+        }
         let serviceDates = Set(containing.map(\.date))
         let intraDayWindows = windows(of: service, on: Array(serviceDates), evaluator: evaluator)
         var latestEnd = initial.end
@@ -273,7 +296,7 @@ public struct OnDemandAvailability: Equatable, Sendable {
         var extended = true
         while extended {
             extended = false
-            for window in intraDayWindows where window.start <= latestEnd && window.end > latestEnd {
+            for window in intraDayWindows where window.start <= latestEnd && window.end > latestEnd && isChainable(window) {
                 latestEnd = window.end
                 if window.date > chainDate {
                     chainDate = window.date
@@ -282,7 +305,9 @@ public struct OnDemandAvailability: Equatable, Sendable {
             }
         }
         let nextDay = evaluator.adding(days: 1, to: chainDate)
-        let abuts = windows(of: service, on: [nextDay], evaluator: evaluator).contains { $0.start <= latestEnd }
+        let abuts = windows(of: service, on: [nextDay], evaluator: evaluator).contains {
+            $0.start <= latestEnd && isChainable($0)
+        }
         return abuts ? nil : latestEnd
     }
 
@@ -316,12 +341,10 @@ public struct OnDemandAvailability: Equatable, Sendable {
         evaluator: BookingDeadlineEvaluator,
         now: Date
     ) -> Bool {
-        let bookingRule = service.bookingRule(id: window.rule.pickupBookingRuleID)
-        if window.rule.pickupBookingRuleID != nil, bookingRule == nil { return false }
-        switch evaluator.evaluate(rule: window.rule, bookingRule: bookingRule, travelDate: window.date, now: now).state {
-        case .open, .notYetOpen:
+        switch bookingState(for: window.rule, on: window.date, service: service, evaluator: evaluator, now: now) {
+        case .open, .notYetOpen, .unknown:
             return true
-        case .closedForDate, .unknown:
+        case .closedForDate:
             return false
         }
     }
@@ -388,10 +411,20 @@ public struct OnDemandAvailability: Equatable, Sendable {
             .min()
     }
 
-    private static func isOpen(rule: AvailabilityRule, on date: ServiceDate, service: OnDemandService, evaluator: BookingDeadlineEvaluator, now: Date) -> Bool {
+    private static func bookingState(
+        for rule: AvailabilityRule,
+        on date: ServiceDate,
+        service: OnDemandService,
+        evaluator: BookingDeadlineEvaluator,
+        now: Date
+    ) -> BookingState {
         let bookingRule = service.bookingRule(id: rule.pickupBookingRuleID)
-        if rule.pickupBookingRuleID != nil, bookingRule == nil { return false }
-        return evaluator.evaluate(rule: rule, bookingRule: bookingRule, travelDate: date, now: now).state == .open
+        if rule.pickupBookingRuleID != nil, bookingRule == nil { return .unknown }
+        return evaluator.evaluate(rule: rule, bookingRule: bookingRule, travelDate: date, now: now).state
+    }
+
+    private static func isOpen(rule: AvailabilityRule, on date: ServiceDate, service: OnDemandService, evaluator: BookingDeadlineEvaluator, now: Date) -> Bool {
+        bookingState(for: rule, on: date, service: service, evaluator: evaluator, now: now) == .open
     }
 
     private static func status(
