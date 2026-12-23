@@ -356,16 +356,9 @@ struct HomeTabBar: View {
         .fill(tint)
     }
 
-    /// `#486621` in light mode: legible as text on the light tint below, which
-    /// the lighter brand green is not. In dark mode the dark brand accent falls
-    /// short of 4.5:1 on the sheet, so the lighter brand green takes over there.
-    ///
-    /// `@Sendable`, so the closure isn't tied to the main actor: UIKit and SwiftUI
-    /// may resolve a dynamic color on a rendering thread, where a main-actor
-    /// closure traps. Static, so a redraw doesn't make a new color.
-    private static let accent = Color(uiColor: UIColor { @Sendable traits in
-        traits.userInterfaceStyle == .dark ? ThemeColors.shared.brand : ThemeColors.shared.brandAccent
-    })
+    /// Legible as text on the light tint below, which the lighter brand green
+    /// is not; see `Color.homeAccent`.
+    private static let accent = Color.homeAccent
     private let tint = Color(uiColor: ThemeColors.shared.brand).opacity(0.16)
 
     /// The largest text size the tab labels grow to; see `tabButton(_:)`.
