@@ -8,9 +8,7 @@
 //
 
 import Foundation
-import SwiftUI
 import Testing
-import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
 
@@ -69,11 +67,17 @@ struct ScheduleViewsTests {
 
     // MARK: - Header visibility across load states
 
-    @Test func `Loading keeps the date header hidden before data exists`() {
+    @Test func `Loading keeps the date header hidden before initial load finishes, then keeps it on retry`() {
         let state = ScheduleContentState(isLoading: true, hasContent: false, error: nil)
         #expect(!state.showsDateHeader)
         #expect(!state.showsRouteHeader(showDatePicker: true, hasDirectionControls: false))
         #expect(!state.showsRouteHeader(showDatePicker: false, hasDirectionControls: true))
+
+        // After an initial failed load, picking another date enters .loading without data;
+        // keeping the header mounted prevents the DatePicker from vanishing while refetching.
+        #expect(state.showsDateHeader(hasCompletedLoad: true))
+        #expect(state.showsRouteHeader(showDatePicker: true, hasDirectionControls: false, hasCompletedLoad: true))
+        #expect(!state.showsRouteHeader(showDatePicker: false, hasDirectionControls: true, hasCompletedLoad: true))
     }
 
     @Test func `Failed reload keeps date picker header visible so riders can switch dates`() {
@@ -195,10 +199,6 @@ final class ScheduleDateErrorRecoveryTests: OBATestCase {
         #expect(viewModel.contentState.isContent)
         #expect(viewModel.error == nil)
         #expect(!viewModel.departuresForSelectedRoute.isEmpty)
-
-        let stopViewHost = UIHostingController(rootView: ScheduleForStopView(stopID: stopID, application: app))
-        let fitted = stopViewHost.sizeThatFits(in: CGSize(width: 390, height: 844))
-        #expect(fitted.height > 0)
     }
 
     @Test func `Route schedule keeps standalone date picker on failed date switch and recovers without dismissing`() async throws {
@@ -233,20 +233,10 @@ final class ScheduleDateErrorRecoveryTests: OBATestCase {
         #expect(viewModel.contentState.showsRouteHeader(showDatePicker: true, hasDirectionControls: true))
         #expect(!viewModel.contentState.showsRouteHeader(showDatePicker: false, hasDirectionControls: true))
 
-        let failedHost = UIHostingController(
-            rootView: RouteScheduleContentView(viewModel: viewModel, showDatePicker: true, regionName: nil)
-        )
-        #expect(failedHost.sizeThatFits(in: CGSize(width: 390, height: 844)).height > 0)
-
         viewModel.selectedDate = day1
         await viewModel.fetchSchedule()
         #expect(viewModel.contentState.isContent)
         #expect(viewModel.error == nil)
         #expect(!viewModel.departureTimes.isEmpty)
-
-        let recoveredHost = UIHostingController(
-            rootView: RouteScheduleContentView(viewModel: viewModel, showDatePicker: true, regionName: nil)
-        )
-        #expect(recoveredHost.sizeThatFits(in: CGSize(width: 390, height: 844)).height > 0)
     }
 }

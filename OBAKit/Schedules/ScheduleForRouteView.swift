@@ -34,6 +34,7 @@ enum ScheduleStrings {
 /// Use this when embedding the route schedule inside another view (e.g., ScheduleForStopView)
 struct RouteScheduleContentView: View {
     @ObservedObject var viewModel: ScheduleForRouteViewModel
+    @State private var hasLoadedOnce = false
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
 
     /// Whether to show the date picker (false when embedded in ScheduleForStopView which has its own)
@@ -48,6 +49,9 @@ struct RouteScheduleContentView: View {
             // zone change refetches the schedule in the new zone (#1978).
             .task(id: ScheduleFetchIdentity(selectedDate: viewModel.selectedDate, formattersTimeZoneGeneration: viewModel.formattersTimeZoneGeneration)) {
                 await viewModel.fetchSchedule()
+                if !Task.isCancelled {
+                    hasLoadedOnce = true
+                }
             }
     }
 
@@ -62,7 +66,11 @@ struct RouteScheduleContentView: View {
         let state = viewModel.contentState
         let showsDirections = state.isContent && hasDirectionHeaderControls
         VStack(spacing: 0) {
-            if state.showsRouteHeader(showDatePicker: showDatePicker, hasDirectionControls: hasDirectionHeaderControls) {
+            if state.showsRouteHeader(
+                showDatePicker: showDatePicker,
+                hasDirectionControls: hasDirectionHeaderControls,
+                hasCompletedLoad: hasLoadedOnce
+            ) {
                 headerSection(showsDirectionControls: showsDirections)
                 Divider()
             }

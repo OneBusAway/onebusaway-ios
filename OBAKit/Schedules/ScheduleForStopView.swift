@@ -30,6 +30,7 @@ struct ScheduleForStopView: View {
     @StateObject private var stopViewModel: ScheduleForStopViewModel
     @State private var routeViewModel: ScheduleForRouteViewModel?
     @State private var isShowingFullRouteSchedule = false
+    @State private var hasLoadedOnce = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -63,6 +64,9 @@ struct ScheduleForStopView: View {
                 // zone change refetches the schedule in the new zone (#1978).
                 .task(id: ScheduleFetchIdentity(selectedDate: stopViewModel.selectedDate, formattersTimeZoneGeneration: stopViewModel.formattersTimeZoneGeneration)) {
                     await stopViewModel.fetchSchedule()
+                    if !Task.isCancelled {
+                        hasLoadedOnce = true
+                    }
                     if routeViewModel?.routeID != stopViewModel.selectedRouteID {
                         updateRouteViewModel(for: stopViewModel.selectedRouteID)
                     }
@@ -85,7 +89,7 @@ struct ScheduleForStopView: View {
     private var content: some View {
         let state = stopViewModel.contentState
         VStack(spacing: 0) {
-            if state.showsDateHeader {
+            if state.showsDateHeader(hasCompletedLoad: hasLoadedOnce) {
                 headerSection(showsRouteControls: state.isContent)
                 Divider()
             }
