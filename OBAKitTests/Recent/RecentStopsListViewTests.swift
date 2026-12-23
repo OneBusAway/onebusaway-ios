@@ -154,4 +154,18 @@ final class RecentStopsListViewTests: OBATestCase {
         populatedHost.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         populatedHost.view.layoutIfNeeded()
     }
+
+    /// The bell and chevron need 3:1 on the list; the swipe action's white label
+    /// needs 4.5:1 on its tint. `brand` is 2.8:1 for both.
+    @Test func `The alarm glyphs and the bookmark swipe action pass contrast in light and dark`() {
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            let list = UIColor.systemBackground.resolvedColor(with: traits)
+            let accent = UIColor(RecentStopsListView.alarmAccent).resolvedColor(with: traits)
+            let tint = UIColor(RecentStopsListView.bookmarkSwipeTint).resolvedColor(with: traits)
+
+            #expect(accent.wcagContrastRatio(against: list) >= 3, "\(style.rawValue)")
+            #expect(UIColor.white.wcagContrastRatio(against: tint) >= 4.5, "\(style.rawValue)")
+        }
+    }
 }

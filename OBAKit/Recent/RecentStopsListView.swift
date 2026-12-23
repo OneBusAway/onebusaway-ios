@@ -27,6 +27,12 @@ struct RecentStopsListView: View {
     @ObservedObject var viewModel: RecentStopsViewModel
     let navigation: RecentStopsNavigationHandler
 
+    /// The alarm rows' bell and chevron. Not `brand`, which is 2.8:1 on white.
+    static let alarmAccent = Color.homeAccent
+
+    /// Behind the bookmark swipe action's white label. On `brand` it is 2.8:1.
+    static let bookmarkSwipeTint = Color(uiColor: ThemeColors.shared.brandAccent)
+
     var alarmRows: [RecentStopsViewController.AlarmViewModel] {
         viewModel.alarms.compactMap { alarm in
             RecentStopsViewController.AlarmViewModel(
@@ -103,7 +109,7 @@ struct RecentStopsListView: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "bell.fill")
-                    .foregroundStyle(Color(uiColor: ThemeColors.shared.brand))
+                    .foregroundStyle(Self.alarmAccent)
                     .accessibilityHidden(true)
 
                 Text(alarmRow.title)
@@ -116,7 +122,7 @@ struct RecentStopsListView: View {
                 Image(systemName: "chevron.forward")
                     .font(.footnote)
                     .fontWeight(.semibold)
-                    .foregroundStyle(Color(uiColor: ThemeColors.shared.brand))
+                    .foregroundStyle(Self.alarmAccent)
                     .accessibilityHidden(true)
             }
             .contentShape(.rect)
@@ -224,7 +230,7 @@ extension View {
                 } label: {
                     RecentStopBookmarkLabel(isBookmarked: isBookmarked)
                 }
-                .tint(isBookmarked ? .orange : Color(uiColor: ThemeColors.shared.brand))
+                .tint(isBookmarked ? .orange : RecentStopsListView.bookmarkSwipeTint)
             }
             .swipeActions(edge: .trailing) {
                 Button(Strings.delete, role: .destructive) {

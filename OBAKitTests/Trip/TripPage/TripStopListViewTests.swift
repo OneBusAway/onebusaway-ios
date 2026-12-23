@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import CoreLocation
 import Foundation
 import SwiftUI
 import Testing
@@ -123,5 +124,45 @@ final class TripStopListViewTests: OBATestCase {
             .sizeThatFits(in: CGSize(width: 390, height: 4000))
 
         #expect(compactFitted.height < normalFitted.height)
+    }
+
+    private struct NamedStop: TripStopListEntry {
+        let stopID: StopID
+        let stopName: String
+        let scheduledArrival: Date?
+        var stopCoordinate: CLLocationCoordinate2D?
+    }
+
+    /// The height of a one-stop list whose stop is named `name`, with a time unless `timed` is false.
+    private func oneStopListHeight(name: String, timed: Bool = true, dynamicTypeSize: DynamicTypeSize) -> CGFloat {
+        let time = timed ? Date(timeIntervalSince1970: 1_800_000_000) : nil
+        let stop = NamedStop(stopID: "1_1", stopName: name, scheduledArrival: time)
+        let model = TripStopListModel.make(
+            stopTimes: [stop],
+            userStopID: nil,
+            userStopSequence: nil,
+            closestStopID: nil
+        )
+        return hostList(model: model, dynamicTypeSize: dynamicTypeSize)
+            .sizeThatFits(in: CGSize(width: 390, height: 4000)).height
+    }
+
+    /// Both names run past two lines at every size. Below the accessibility sizes
+    /// two lines is all either gets; at them, the longer one is taller.
+    @Test func `A stop's name stops at two lines below the accessibility sizes and wraps at them`() {
+        let long = "Northeast 45th Street and Roosevelt Way Northeast, Bay 3, by the Light Rail"
+        let longer = long + ", across from the University District Farmers Market and the library"
+
+        #expect(oneStopListHeight(name: longer, dynamicTypeSize: .large) == oneStopListHeight(name: long, dynamicTypeSize: .large))
+        #expect(oneStopListHeight(name: longer, dynamicTypeSize: .accessibility3) > oneStopListHeight(name: long, dynamicTypeSize: .accessibility3))
+    }
+
+    /// Below the accessibility sizes the time sits beside a short name and adds no
+    /// height; at them it goes under the name, which then has the row's width.
+    @Test func `A stop's time moves under its name at accessibility sizes`() {
+        let name = "Pine St"
+
+        #expect(oneStopListHeight(name: name, dynamicTypeSize: .large) == oneStopListHeight(name: name, timed: false, dynamicTypeSize: .large))
+        #expect(oneStopListHeight(name: name, dynamicTypeSize: .accessibility3) > oneStopListHeight(name: name, timed: false, dynamicTypeSize: .accessibility3))
     }
 }

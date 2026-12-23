@@ -104,6 +104,31 @@ final class BookmarkCardViewTests: OBATestCase {
         #expect(a11yFitted.height > largeFitted.height)
     }
 
+    /// A stop bookmark row's height, for a stop bookmark named `name`.
+    private func stopRowHeight(name: String, dynamicTypeSize: DynamicTypeSize) throws -> CGFloat {
+        let stopArrivals = try Fixtures.loadRESTAPIPayload(
+            type: StopArrivals.self,
+            fileName: "arrivals-and-departures-for-stop-1_10914.json"
+        )
+        let stop = try #require(stopArrivals.arrivalsAndDepartures.first?.stop)
+        let bookmark = Bookmark(name: name, regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
+        let row = BookmarkRowViewModel(bookmark: bookmark, arrivalDepartures: [], highlightedTripIDs: [])
+        let view = StopBookmarkRow(row: row)
+            .environment(\.obaFormatters, formatters)
+            .environment(\.dynamicTypeSize, dynamicTypeSize)
+        return UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: 390, height: 2000)).height
+    }
+
+    /// Both names run past two lines at every size. Below the accessibility sizes
+    /// two lines is all either gets; at them, the longer one is taller.
+    @Test func `A stop bookmark's name stops at two lines below the accessibility sizes and wraps at them`() throws {
+        let long = "Northeast 45th Street and Roosevelt Way Northeast, Bay 3, by the Light Rail"
+        let longer = long + ", across from the University District Farmers Market and the library"
+
+        #expect(try stopRowHeight(name: longer, dynamicTypeSize: .large) == stopRowHeight(name: long, dynamicTypeSize: .large))
+        #expect(try stopRowHeight(name: longer, dynamicTypeSize: .accessibility3) > stopRowHeight(name: long, dynamicTypeSize: .accessibility3))
+    }
+
     @Test func `BookmarkCardView renders live, offline saved, and offline timetable states`() throws {
         let bookmark = try makeTripBookmark(isFavorite: true)
         let now = Date()

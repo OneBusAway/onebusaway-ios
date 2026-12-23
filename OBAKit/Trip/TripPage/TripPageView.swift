@@ -376,6 +376,8 @@ private struct TripPageBackRow: View {
                         Text(formatters.updatedText(since: lastUpdated))
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            // Two lines at every size: the row is pinned above the scroll
+                            // view, and two hold "Updated: 15 sec ago" at the largest size.
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
