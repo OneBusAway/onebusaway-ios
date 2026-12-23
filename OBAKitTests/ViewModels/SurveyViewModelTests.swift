@@ -993,7 +993,7 @@ final class SurveyViewModelTests: OBATestCase {
     private func submitOptionalTextHero(
         initialHeroInput: String?
     ) async throws -> (
-        result: SurveyViewModel.SubmissionResult,
+        result: Result<Void, SurveyViewModel.SubmissionError>,
         counter: HitCounter,
         postBody: Data,
         putBody: Data,
