@@ -163,4 +163,110 @@ final class BookmarkCardViewTests: OBATestCase {
 
         #expect(destFitted.height > plainFitted.height)
     }
+
+    @Test func `routeBadgeName falls back to route display name when routeShortName is blank`() throws {
+        let ferryRouteDict: [String: Any] = [
+            "id": "95_73",
+            "agencyId": "95",
+            "shortName": "",
+            "longName": "Seattle - Bainbridge Island",
+            "type": 4
+        ]
+        let referencesDict: [String: Any] = [
+            "agencies": [[
+                "id": "95",
+                "name": "Washington State Ferries",
+                "url": "https://example.com",
+                "timezone": "America/Los_Angeles",
+                "lang": "en",
+                "phone": "555-0195",
+                "privateService": false
+            ]],
+            "routes": [ferryRouteDict],
+            "stops": [[
+                "id": "95_pier52",
+                "code": "52",
+                "name": "Pier 52",
+                "lat": 47.602,
+                "lon": -122.338,
+                "locationType": 0,
+                "routeIds": ["95_73"]
+            ]]
+        ]
+        let references = try Fixtures.dictionaryToModel(type: References.self, dictionary: referencesDict)
+        let ferryRoute = try #require(references.routeWithID("95_73"))
+
+        let nowMs = Int64(Date().addingTimeInterval(300).timeIntervalSince1970 * 1000)
+        let depDict: [String: Any] = [
+            "arrivalEnabled": true,
+            "blockTripSequence": 1,
+            "departureEnabled": true,
+            "distanceFromStop": 100.0,
+            "lastUpdateTime": nowMs,
+            "numberOfStopsAway": 1,
+            "predicted": true,
+            "routeId": "95_73",
+            "routeShortName": "",
+            "scheduledArrivalTime": nowMs,
+            "scheduledDepartureTime": nowMs,
+            "serviceDate": nowMs,
+            "situationIds": [],
+            "status": "SCHEDULED",
+            "stopId": "95_pier52",
+            "stopSequence": 1,
+            "tripHeadsign": "Bainbridge Island",
+            "tripId": "95_trip_1",
+            "vehicleId": "95_vessel_1"
+        ]
+        let ferryDep = try Fixtures.dictionaryToModel(type: ArrivalDeparture.self, dictionary: depDict)
+        ferryDep.loadReferences(references, regionIdentifier: pugetSoundRegionIdentifier)
+
+        let bookmark = try #require(Bookmark(
+            name: "Bainbridge Ferry",
+            regionIdentifier: pugetSoundRegionIdentifier,
+            arrivalDeparture: ferryDep,
+            destinationStop: nil
+        ))
+
+        let liveRow = BookmarkRowViewModel(
+            bookmark: bookmark,
+            arrivalDepartures: [ferryDep],
+            highlightedTripIDs: []
+        )
+        #expect(liveRow.routeBadgeName == "Seattle - Bainbridge Island")
+        let renderedLive = hostCard(row: liveRow).sizeThatFits(in: CGSize(width: 390, height: 400))
+        #expect(renderedLive.height > 0)
+
+        let scheduled = ScheduledDeparture(
+            tripID: "95_trip_1",
+            routeID: "95_73",
+            tripHeadsign: "Bainbridge Island",
+            route: ferryRoute,
+            date: Date().addingTimeInterval(600)
+        )
+        let offlineRow = BookmarkRowViewModel(
+            bookmark: bookmark,
+            arrivalDepartures: [],
+            highlightedTripIDs: [],
+            savedArrivalsDate: Date(),
+            scheduledDepartures: [scheduled]
+        )
+        #expect(offlineRow.routeBadgeName == "Seattle - Bainbridge Island")
+
+        let emptyRow = BookmarkRowViewModel(
+            bookmark: bookmark,
+            arrivalDepartures: [],
+            highlightedTripIDs: []
+        )
+        #expect(emptyRow.routeBadgeName == "Bainbridge Ferry")
+
+        let shortBookmark = try makeTripBookmark(name: "Route 40")
+        let expectedShortName = try #require(String.nilifyBlankValue(shortBookmark.routeShortName))
+        let normalRow = BookmarkRowViewModel(
+            bookmark: shortBookmark,
+            arrivalDepartures: [],
+            highlightedTripIDs: []
+        )
+        #expect(normalRow.routeBadgeName == expectedShortName)
+    }
 }

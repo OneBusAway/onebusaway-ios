@@ -261,11 +261,51 @@ struct TripPageView: View {
         viewModel.destinationArrivalDeparture ?? departure
     }
 
+    private var fallbackRouteName: String {
+        Self.displayRouteName(
+            activeDeparture: activeDeparture,
+            departure: departure,
+            route: route
+        )
+    }
+
+    static func displayRouteName(
+        activeDeparture: ArrivalDeparture?,
+        departure: ArrivalDeparture?,
+        route: Route?
+    ) -> String {
+        String.nilifyBlankValue(activeDeparture?.routeShortName)
+            ?? String.nilifyBlankValue(departure?.routeShortName)
+            ?? String.nilifyBlankValue(route?.shortName)
+            ?? String.nilifyBlankValue(activeDeparture?.routeLongName)
+            ?? String.nilifyBlankValue(departure?.routeLongName)
+            ?? String.nilifyBlankValue(route?.longName)
+            ?? String.nilifyBlankValue(route?.routeDescription)
+            ?? activeDeparture?.routeDisplayName
+            ?? departure?.routeDisplayName
+            ?? route?.displayName
+            ?? ""
+    }
+
+    static func displayHeadsign(
+        departure: ArrivalDeparture?,
+        trip: Trip?,
+        fallbackRouteName: String
+    ) -> String {
+        String.nilifyBlankValue(departure?.tripHeadsign)
+            ?? String.nilifyBlankValue(trip?.headsign)
+            ?? fallbackRouteName
+    }
+
     private var card: some View {
         TripCardView(
             departure: activeDeparture,
-            routeShortName: route?.shortName ?? "",
-            headsign: departure?.tripHeadsign ?? convertible.trip?.headsign ?? route?.shortName ?? "",
+            routeShortName: fallbackRouteName,
+            headsign: Self.displayHeadsign(
+                departure: departure,
+                trip: convertible.trip,
+                fallbackRouteName: fallbackRouteName
+            ),
             routeColor: routeColor,
             routeTextColor: route?.textColor.map { Color(uiColor: $0) },
             provenance: TripProvenanceLine.text(

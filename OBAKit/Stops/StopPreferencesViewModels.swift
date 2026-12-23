@@ -21,7 +21,7 @@ struct StopPreferencesRouteViewModel: Identifiable, Hashable, Equatable {
 
     init(_ route: Route) {
         self.id = route.id
-        self.displayName = route.longName ?? route.shortName
+        self.displayName = String.nilifyBlankValue(route.longName) ?? route.displayName
         self.agencyName = route.agency?.name ?? ""
     }
 }

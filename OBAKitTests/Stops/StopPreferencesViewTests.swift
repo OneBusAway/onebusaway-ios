@@ -296,6 +296,33 @@ final class StopPreferencesViewTests: OBATestCase {
 
         #expect(recorder.updates.isEmpty)
     }
+
+    @Test func `StopPreferencesRouteViewModel falls back through Route displayName when shortName and longName are blank`() throws {
+        let blankLongRoute = try Fixtures.dictionaryToModel(type: Route.self, dictionary: [
+            "id": "1_10",
+            "agencyId": "1",
+            "shortName": "10",
+            "longName": "",
+            "type": 3
+        ])
+        let descriptionOnlyRoute = try Fixtures.dictionaryToModel(type: Route.self, dictionary: [
+            "id": "95_73",
+            "agencyId": "95",
+            "shortName": "",
+            "description": "Seattle - Bainbridge Ferry",
+            "type": 4
+        ])
+        let idOnlyRoute = try Fixtures.dictionaryToModel(type: Route.self, dictionary: [
+            "id": "95_74",
+            "agencyId": "95",
+            "shortName": "",
+            "type": 4
+        ])
+
+        #expect(StopPreferencesRouteViewModel(blankLongRoute).displayName == "10")
+        #expect(StopPreferencesRouteViewModel(descriptionOnlyRoute).displayName == "Seattle - Bainbridge Ferry")
+        #expect(StopPreferencesRouteViewModel(idOnlyRoute).displayName == "95_74")
+    }
 }
 
 // swiftlint:enable force_cast

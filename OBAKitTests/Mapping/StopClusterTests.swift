@@ -841,6 +841,49 @@ final class StopClusterPresentationTests: OBATestCase {
         #expect(presenterAtCallback == nil)
         #expect(controller.presentedViewController == nil)
     }
+
+    @Test func `Cluster routeIdentifiers, primaryRouteBadge, and routeSearchRequest use displayName when shortName is blank`() throws {
+        let references = try Fixtures.dictionaryToModel(type: References.self, dictionary: [
+            "agencies": [[
+                "id": "95",
+                "name": "Washington State Ferries",
+                "url": "https://example.com",
+                "timezone": "America/Los_Angeles",
+                "lang": "en",
+                "phone": "555-0195",
+                "privateService": false
+            ]],
+            "routes": [
+                [
+                    "id": "95_73",
+                    "agencyId": "95",
+                    "shortName": "",
+                    "longName": "Seattle - Bainbridge",
+                    "type": 4
+                ],
+                [
+                    "id": "95_74",
+                    "agencyId": "95",
+                    "shortName": "",
+                    "longName": "Edmonds - Kingston",
+                    "type": 4
+                ]
+            ]
+        ])
+        let ferryStop = try makeStop(
+            id: "95_pier",
+            code: "52",
+            name: "Ferry Terminal",
+            routeIDs: ["95_73", "95_74"]
+        )
+        ferryStop.loadReferences(references, regionIdentifier: nil)
+
+        #expect(StopClusterPickerViewController.routeIdentifiers(for: ferryStop) == ["Edmonds - Kingston", "Seattle - Bainbridge"])
+        #expect(StopClusterPickerViewController.primaryRouteBadge(for: ferryStop)?.text == "Edmonds - Kingston")
+
+        let bainbridgeRoute = try #require(references.routeWithID("95_73"))
+        #expect(MapViewController.routeSearchRequest(for: bainbridgeRoute).query == "Seattle - Bainbridge")
+    }
 }
 
 /// Stop clustering is opt-in (#1600); `MapRegionManager` answers from the Settings flag.

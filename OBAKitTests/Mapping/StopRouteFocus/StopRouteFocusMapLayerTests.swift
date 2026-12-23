@@ -870,4 +870,65 @@ final class StopRouteFocusMapLayerTests {
 
         #expect(!mapView.overlays.isEmpty, "a fresh presentation must not inherit suppression")
     }
+
+    @Test func `Vehicle accessibilityLabel and callout use longName when route shortName is blank`() throws {
+        let references = try Fixtures.dictionaryToModel(type: References.self, dictionary: [
+            "agencies": [[
+                "id": "95",
+                "name": "Washington State Ferries",
+                "url": "https://example.com",
+                "timezone": "America/Los_Angeles",
+                "lang": "en",
+                "phone": "555-0195",
+                "privateService": false
+            ]],
+            "routes": [[
+                "id": "95_73",
+                "agencyId": "95",
+                "shortName": "",
+                "longName": "Seattle - Bainbridge Island",
+                "type": 4
+            ]]
+        ])
+        let nowMs = Int64(Date().addingTimeInterval(300).timeIntervalSince1970 * 1000)
+        let arrival = try Fixtures.dictionaryToModel(type: ArrivalDeparture.self, dictionary: [
+            "arrivalEnabled": true,
+            "blockTripSequence": 1,
+            "departureEnabled": true,
+            "distanceFromStop": 100.0,
+            "lastUpdateTime": nowMs,
+            "numberOfStopsAway": 1,
+            "predicted": true,
+            "routeId": "95_73",
+            "routeShortName": "",
+            "scheduledArrivalTime": nowMs,
+            "scheduledDepartureTime": nowMs,
+            "serviceDate": nowMs,
+            "situationIds": [],
+            "status": "SCHEDULED",
+            "stopId": "95_pier52",
+            "stopSequence": 1,
+            "tripHeadsign": "",
+            "tripId": "95_trip_1",
+            "vehicleId": "95_vessel_1"
+        ])
+        arrival.loadReferences(references, regionIdentifier: nil)
+
+        #expect(StopRouteFocusMapLayer.displayRouteName(for: arrival) == "Seattle - Bainbridge Island")
+
+        let mapView = MKMapView()
+        mapView.registerAnnotationView(PulsingVehicleAnnotationView.self)
+        let layer = makeLayer(mapView: mapView)
+        layer.departureProvider = { _ in arrival }
+        layer.begin(focus: StopMapFocus())
+        layer.update(model: model(routeIDs: ["95_73"], vehicleRouteIDs: ["95_73"]))
+
+        let annotation = try #require(vehicles(on: mapView).first)
+        let annotationView = PulsingVehicleAnnotationView(annotation: nil, reuseIdentifier: nil)
+        layer.configure(annotationView, for: annotation)
+        #expect(annotationView.accessibilityLabel?.contains("Seattle - Bainbridge Island") == true)
+
+        let callout = try #require(layer.annotationView(for: annotation, in: mapView)?.detailCalloutAccessoryView as? VehicleCalloutView)
+        #expect(callout.accessibilityLabel?.contains("Seattle - Bainbridge Island") == true)
+    }
 }
