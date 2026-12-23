@@ -28,3 +28,7 @@
 "Get directions to ${destination} with ${applicationName}" = "Itinéraire vers ${destination} avec ${applicationName}";
 
 "Plan a trip with ${applicationName}" = "Planifier un trajet avec ${applicationName}";
+
+"Search ${applicationName}" = "Rechercher dans ${applicationName}";
+
+"Search in ${applicationName}" = "Faire une recherche dans ${applicationName}";

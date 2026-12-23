@@ -109,6 +109,9 @@ final class AppSheetViewFactory {
         onPresentVehicleTrip: onPresentVehicleTrip
     )
 
+    /// Text the Search intent asked the search sheet to show; see `SearchQueryInbox`.
+    let searchQueryInbox = SearchQueryInbox()
+
     // MARK: - Dispatcher
 
     @ViewBuilder
@@ -712,7 +715,8 @@ final class AppSheetViewFactory {
             viewModel: SearchSheetViewModel(
                 application: self.application,
                 coordinator: self.coordinator,
-                router: self.searchResultRouter
+                router: self.searchResultRouter,
+                queryInbox: self.searchQueryInbox
             ),
             placeholder: SearchPlaceholder.text(for: self.application)
         )
