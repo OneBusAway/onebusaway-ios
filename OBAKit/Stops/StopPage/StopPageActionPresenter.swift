@@ -592,8 +592,9 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
 
         // Add Alarm closes the card before the server answers, and the spinner lets
         // touches through. A picker opened now would take the pending flow's place,
-        // and its answer would be recorded on this departure instead.
-        guard alarmFlow?.builder.isCreatingAlarm != true else { return }
+        // and its answer would be recorded on this departure instead. A card still
+        // waiting for the rider keeps its flow too.
+        guard alarmFlow?.builder.isInProgress != true else { return }
 
         let existingAlarm = viewModel.alarm(for: arrivalDeparture)
         let builder = AlarmBuilder(
