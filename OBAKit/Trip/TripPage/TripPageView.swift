@@ -122,6 +122,7 @@ struct TripPageView: View {
     /// The page's laid-out height, which is the sheet detent's — not the screen's. Feeds the
     /// action bar's ceiling at accessibility sizes; see `TripActionBar.maxHeight`.
     @State private var pageHeight: CGFloat = 0
+    @Environment(\.displayScale) private var displayScale
     @AppStorage(UserDefaultsStore.stopTripCompactModeKey) private var compactMode = false
 
     /// The largest share of the page the pinned action bar may take before it starts scrolling.
@@ -248,13 +249,23 @@ struct TripPageView: View {
                 )
             }
         }
-        // The page's height is imposed by the host (the sheet detent), not derived from this
-        // content, so feeding it back in to bound the bar converges instead of looping.
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.height
+        // The host imposes the page's height, but what comes back here is the laid-out sum of
+        // the page's parts, the bar included, and the bar's cap is worked out from it. At
+        // accessibility sizes, dragging the sheet, that sum came back one floating-point step
+        // either side of the sheet's height (471.3333333333333, then 471.33333333333326), each
+        // write moved the cap, and the render pass never settled: the app froze. On the pixel
+        // grid the two readings are one value, so the second write never happens.
+        .onGeometryChange(for: CGFloat.self) { [displayScale] proxy in
+            Self.pixelAligned(proxy.size.height, scale: displayScale)
         } action: { newHeight in
             pageHeight = newHeight
         }
+    }
+
+    /// `height` on the pixel grid of a screen with `scale` pixels to the point.
+    nonisolated static func pixelAligned(_ height: CGFloat, scale: CGFloat) -> CGFloat {
+        let scale = max(scale, 1)
+        return (height * scale).rounded() / scale
     }
 
     private var activeDeparture: ArrivalDeparture? {
