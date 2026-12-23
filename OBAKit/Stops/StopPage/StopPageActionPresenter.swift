@@ -574,13 +574,15 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
     /// together in `showAlarmPicker` and cleared together when the flow ends, so
     /// a finished flow stops holding the builder and its `ArrivalDeparture`
     /// alive for the rest of the presenter's life.
-    private struct AlarmFlow {
+    struct AlarmFlow {
         let builder: AlarmBuilder
         let departure: ArrivalDeparture
         weak var viewModel: StopViewModel?
     }
 
-    private var alarmFlow: AlarmFlow?
+    /// Readable by tests, which start the alarm through its builder: the picker's card
+    /// needs a foreground-active scene, which a CI runner's test host doesn't have.
+    private(set) var alarmFlow: AlarmFlow?
 
     func showAlarmPicker(for arrivalDeparture: ArrivalDeparture, viewModel: StopViewModel) {
         // The SwiftUI alarm affordances are gated on `canCreateAlarm`, but that

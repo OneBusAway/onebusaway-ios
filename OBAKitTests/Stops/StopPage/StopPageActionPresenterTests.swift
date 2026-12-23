@@ -527,16 +527,19 @@ final class StopPageActionPresenterTests: OBATestCase {
         let second = try Fixtures.arrivalDeparture(predicted: false, scheduledArrival: time, scheduledDeparture: time, tripID: "trip_second")
         try #require(viewModel.canCreateAlarm(for: first))
 
+        // Through the builder, as Add Alarm does: the card itself needs a foreground-active
+        // scene, which a CI runner's test host doesn't have.
         presenter.showAlarmPicker(for: first, viewModel: viewModel)
-        let addAlarm = try #require(PromptCardPresenter.shared.card?.primary)
-        PromptCardPresenter.shared.press(addAlarm)
+        let builder = try #require(presenter.alarmFlow?.builder)
+        let creating = Task { await builder.createAlarm(minutes: 5) }
         await gate.waitForRequest()
 
         presenter.showAlarmPicker(for: second, viewModel: viewModel)
-        let secondPickerOpened = PromptCardPresenter.shared.card != nil
-        #expect(!secondPickerOpened)
+        let firstFlowKept = presenter.alarmFlow?.builder === builder
+        #expect(firstFlowKept, "Another departure's picker took the pending alarm's place")
 
         gate.releaseRequest()
+        await creating.value
         await poll(until: { viewModel.alarm(for: first) != nil }, "The first departure's alarm was never recorded on it")
         let secondHasAlarm = viewModel.alarm(for: second) != nil
         #expect(!secondHasAlarm)

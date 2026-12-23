@@ -48,7 +48,9 @@ final class TripPageActionPresenter: NSObject,
     /// when `showAlarmPicker` was bypassed in tests.
     var currentDeparture: (() -> ArrivalDeparture?)?
 
-    private var alarmBuilder: AlarmBuilder?
+    /// Readable by tests, which start the alarm through it: the picker's card needs a
+    /// foreground-active scene, which a CI runner's test host doesn't have.
+    private(set) var alarmBuilder: AlarmBuilder?
     private var alarmBuilderDeparture: ArrivalDeparture?
     private var isRemovingAlarm = false
     private var tripSharingCoordinator: TripSharingCoordinator?

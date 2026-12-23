@@ -246,23 +246,26 @@ final class TripPageAlarmTests: OBATestCase {
         let departure = Self.futureDeparture(from: try #require(stopArrivals.arrivalsAndDepartures.first))
         try #require(presenter.canCreateAlarm(for: departure))
 
+        // Through the builder, as Add Alarm does: the card itself needs a foreground-active
+        // scene, which a CI runner's test host doesn't have.
         presenter.toggleAlarm(for: departure)
-        let addAlarm = try #require(PromptCardPresenter.shared.card?.primary)
-        PromptCardPresenter.shared.press(addAlarm)
+        let builder = try #require(presenter.alarmBuilder)
+        let creating = Task { await builder.createAlarm(minutes: 5) }
         await gate.waitForRequest()
 
         presenter.toggleAlarm(for: departure)
-        // A Bool, not the card: a failing `#expect` would reflect the card's action and
-        // the departure it holds, whose failure output traps.
-        let secondPicker = PromptCardPresenter.shared.card?.primary
-        let secondPickerOpened = secondPicker != nil
+        // A Bool, not the builders: a failing `#expect` would reflect the departure they
+        // hold, whose failure output traps.
+        let secondBuilder = presenter.alarmBuilder
+        let secondPickerOpened = secondBuilder !== builder
         #expect(!secondPickerOpened, "A second picker opened while the first alarm was pending")
         // Do what the rider would with a second picker, so the test shows the outcome too.
-        if let secondPicker {
-            PromptCardPresenter.shared.press(secondPicker)
+        if secondPickerOpened, let secondBuilder {
+            Task { await secondBuilder.createAlarm(minutes: 5) }
         }
 
         gate.releaseRequest()
+        await creating.value
         await poll(until: { presenter.existingAlarm != nil }, "The alarm was never created")
         #expect(app.userDataStore.alarms.count == 1)
     }
