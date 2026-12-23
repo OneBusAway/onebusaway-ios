@@ -151,7 +151,9 @@ final class StopViewModel {
     var hasServiceAlerts: Bool { arrivalsStore.hasServiceAlerts }
     var hasSavedArrivals: Bool { arrivalsStore.hasSavedArrivals }
     var onDemandServices: [OnDemandService] { arrivalsStore.onDemandServices }
+    var stationSiblings: [Stop] { arrivalsStore.stationSiblings }
     var onDemandLoader: StopOnDemandServicesLoader { arrivalsStore.onDemandLoader }
+    var stationSiblingsLoader: StopStationSiblingsLoader { arrivalsStore.stationSiblingsLoader }
     var isLoading: Bool { arrivalsStore.isLoading }
     var lastUpdated: Date? { arrivalsStore.lastUpdated }
     var statusText: String { arrivalsStore.statusText }

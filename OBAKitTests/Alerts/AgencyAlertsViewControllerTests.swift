@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import SwiftUI
 import Testing
 import UIKit
 import SafariServices
@@ -154,8 +155,7 @@ final class AgencyAlertsViewControllerTests: OBATestCase {
         controller.rootView.host?.open(alert)
 
         await poll(until: { controller.presentedViewController != nil }, "Tapping the alert presented nothing")
-        let navigation = try #require(controller.presentedViewController as? UINavigationController)
-        #expect(navigation.topViewController is TransitAlertDetailViewController)
+        #expect(controller.presentedViewController is UIHostingController<TransitAlertDetailView>)
     }
 
     // MARK: - Long-press preview
@@ -179,7 +179,7 @@ final class AgencyAlertsViewControllerTests: OBATestCase {
             urlValue: nil
         )
 
-        #expect(controller.previewController(for: alertWithoutURL) is TransitAlertDetailViewController)
+        #expect(controller.previewController(for: alertWithoutURL) is UIHostingController<TransitAlertDetailView>)
     }
 
     @Test(arguments: [
@@ -188,7 +188,7 @@ final class AgencyAlertsViewControllerTests: OBATestCase {
         "javascript:alert(1)",
         "ftp://files.example.com/detour.pdf"
     ])
-    func `Preview alert falls back to detail controller for non HTTP(S) URLs`(urlString: String) throws {
+    func `Preview alert falls back to the alert page for non HTTP(S) URLs`(urlString: String) throws {
         let controller = AgencyAlertsViewController(application: app)
         let alert = MockAlert(
             titleText: "Alert with Non-Web Link",
@@ -196,7 +196,7 @@ final class AgencyAlertsViewControllerTests: OBATestCase {
             urlValue: try #require(URL(string: urlString))
         )
 
-        #expect(controller.previewController(for: alert) is TransitAlertDetailViewController)
+        #expect(controller.previewController(for: alert) is UIHostingController<TransitAlertDetailView>)
     }
 
     /// The preview the list's long-press menu shows is the controller's.
@@ -205,7 +205,7 @@ final class AgencyAlertsViewControllerTests: OBATestCase {
         let host = try #require(controller.rootView.host)
 
         #expect(host.preview(try makeAgencyAlert(urlString: "https://example.com/detour")) is SFSafariViewController)
-        #expect(host.preview(try makeAgencyAlert()) is TransitAlertDetailViewController)
+        #expect(host.preview(try makeAgencyAlert()) is UIHostingController<TransitAlertDetailView>)
     }
 
     // MARK: - Lifetime

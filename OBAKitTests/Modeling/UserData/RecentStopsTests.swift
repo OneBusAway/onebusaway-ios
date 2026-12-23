@@ -41,7 +41,8 @@ final class RecentStopsTests: OBATestCase {
     /// instances that differ in, say, their route list can only be produced by
     /// decoding them separately — which is exactly what happens in production
     /// when the same stop comes back from two different API responses.
-    private static func makeStop(id: String, routeIDs: [String], regionIdentifier: Int) throws -> Stop {
+    private static func makeStop(id: String, routeIDs: [String], regionIdentifier: Int?) throws -> Stop {
+        let regionField = regionIdentifier.map { ",\n            \"regionIdentifier\": \($0)" } ?? ""
         let json = """
         {
             "code": "660",
@@ -51,8 +52,7 @@ final class RecentStopsTests: OBATestCase {
             "lon": -122.3378,
             "locationType": 0,
             "name": "3rd Ave & Pike St",
-            "routeIds": \(String(data: try JSONSerialization.data(withJSONObject: routeIDs), encoding: .utf8)!),
-            "regionIdentifier": \(regionIdentifier)
+            "routeIds": \(String(data: try JSONSerialization.data(withJSONObject: routeIDs), encoding: .utf8)!)\(regionField)
         }
         """
         return try JSONDecoder().decode(Stop.self, from: Data(json.utf8))
@@ -153,5 +153,64 @@ final class RecentStopsTests: OBATestCase {
         // deleteAllRecentStops clears everything
         store.deleteAllRecentStops()
         #expect(store.recentStops.isEmpty)
+    }
+
+    /// Stop IDs are only unique within a region (e.g. agency "1" stops exist in
+    /// multiple OBA regions). Viewing a stop in one region must not evict a
+    /// recent stop with the same ID from another region.
+    @Test func `Adding a recent stop preserves a colliding stop ID in another region`() throws {
+        let store = UserDefaultsStore(userDefaults: userDefaults)
+        let puget = Fixtures.pugetSoundRegion
+        let tampa = Fixtures.tampaRegion
+
+        let pugetStop = try Self.makeStop(id: "1_660", routeIDs: ["1_100479"], regionIdentifier: puget.regionIdentifier)
+        let tampaStop = try Self.makeStop(id: "1_660", routeIDs: ["tampa_route"], regionIdentifier: tampa.regionIdentifier)
+
+        store.addRecentStop(pugetStop, region: puget)
+        store.addRecentStop(tampaStop, region: tampa)
+
+        let pugetRecents = store.recentStops(in: puget)
+        let tampaRecents = store.recentStops(in: tampa)
+
+        #expect(pugetRecents.map(\.id) == ["1_660"])
+        #expect(pugetRecents.first?.routeIDs == ["1_100479"])
+        #expect(tampaRecents.map(\.id) == ["1_660"])
+        #expect(tampaRecents.first?.routeIDs == ["tampa_route"])
+    }
+
+    /// Swipe-deleting a recent stop in one region must leave a colliding stop ID
+    /// in another region intact.
+    @Test func `Deleting a recent stop preserves a colliding stop ID in another region`() throws {
+        let store = UserDefaultsStore(userDefaults: userDefaults)
+        let puget = Fixtures.pugetSoundRegion
+        let tampa = Fixtures.tampaRegion
+
+        let pugetStop = try Self.makeStop(id: "1_660", routeIDs: ["1_100479"], regionIdentifier: puget.regionIdentifier)
+        let tampaStop = try Self.makeStop(id: "1_660", routeIDs: ["tampa_route"], regionIdentifier: tampa.regionIdentifier)
+
+        // Seed both directly so this test isolates `delete(recentStop:)` even
+        // independently of `addRecentStop(_:region:)`.
+        store.recentStops = [tampaStop, pugetStop]
+
+        store.delete(recentStop: tampaStop)
+
+        #expect(store.recentStops(in: tampa).isEmpty)
+        #expect(store.recentStops(in: puget).map(\.id) == ["1_660"])
+        #expect(store.recentStops(in: puget).first?.routeIDs == ["1_100479"])
+    }
+
+    /// When a caller passes a Stop without a regionIdentifier, deletion falls
+    /// back to matching by stop ID so legacy/untagged callers still work.
+    @Test func `Deleting a recent stop with nil regionIdentifier falls back to matching by ID`() throws {
+        let store = UserDefaultsStore(userDefaults: userDefaults)
+        let puget = Fixtures.pugetSoundRegion
+
+        let stored = try Self.makeStop(id: "1_660", routeIDs: ["1_100479"], regionIdentifier: puget.regionIdentifier)
+        let untagged = try Self.makeStop(id: "1_660", routeIDs: [], regionIdentifier: nil)
+
+        store.addRecentStop(stored, region: puget)
+        store.delete(recentStop: untagged)
+
+        #expect(store.recentStops(in: puget).isEmpty)
     }
 }

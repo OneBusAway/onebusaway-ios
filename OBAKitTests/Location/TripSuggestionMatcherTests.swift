@@ -203,4 +203,32 @@ struct TripSuggestionMatcherTests {
         // Despite travel opposite the rider's heading, since travel distance < 25m, the bearing check is bypassed
         #expect(TripSuggestionMatcher.confirmedDistance(of: later, earlier: earlier, rider: rider()) != nil)
     }
+
+    // MARK: - Future fix rejection
+
+    @Test func `far-future GPS fixes are rejected by estimation, candidate, and confirmation checks`() {
+        let movingRider = rider(speed: 5, course: 0)
+        // 600 m ahead at 5 m/s * 120 s clamped back-projection would falsely align with `origin`.
+        let ahead = point(600, bearing: 0)
+
+        let oneDayFuture = VehicleSighting(coordinate: ahead, fixTime: now.addingTimeInterval(86_400), heading: 0)
+        #expect(TripSuggestionMatcher.estimatedCoordinate(of: oneDayFuture, rider: movingRider) == nil)
+        #expect(TripSuggestionMatcher.candidateDistance(of: oneDayFuture, rider: movingRider) == nil)
+        #expect(TripSuggestionMatcher.confirmedDistance(of: oneDayFuture, earlier: nil, rider: movingRider) == nil)
+
+        let justPastLimit = VehicleSighting(coordinate: ahead, fixTime: now.addingTimeInterval(121), heading: 0)
+        #expect(TripSuggestionMatcher.estimatedCoordinate(of: justPastLimit, rider: movingRider) == nil)
+    }
+
+    @Test func `fixes within maximumFutureFixAge are still projected back`() throws {
+        let movingRider = rider(speed: 5, course: 0)
+        let boundaryFix = VehicleSighting(coordinate: point(600, bearing: 0), fixTime: now.addingTimeInterval(120), heading: 0)
+        let estimate = try #require(TripSuggestionMatcher.estimatedCoordinate(of: boundaryFix, rider: movingRider))
+        #expect(origin.distance(from: estimate) < 5)
+
+        var custom = TripSuggestionMatcher.Thresholds()
+        custom.maximumFutureFixAge = 30
+        let thirtyOneSeconds = VehicleSighting(coordinate: point(155, bearing: 0), fixTime: now.addingTimeInterval(31), heading: 0)
+        #expect(TripSuggestionMatcher.candidateDistance(of: thirtyOneSeconds, rider: movingRider, thresholds: custom) == nil)
+    }
 }

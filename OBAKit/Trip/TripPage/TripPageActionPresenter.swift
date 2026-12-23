@@ -48,7 +48,9 @@ final class TripPageActionPresenter: NSObject,
     /// when `showAlarmPicker` was bypassed in tests.
     var currentDeparture: (() -> ArrivalDeparture?)?
 
-    private var alarmBuilder: AlarmBuilder?
+    /// Readable by tests, which start the alarm through it: the picker's card needs a
+    /// foreground-active scene, which a CI runner's test host doesn't have.
+    private(set) var alarmBuilder: AlarmBuilder?
     private var alarmBuilderDeparture: ArrivalDeparture?
     private var isRemovingAlarm = false
     private var tripSharingCoordinator: TripSharingCoordinator?
@@ -198,12 +200,14 @@ final class TripPageActionPresenter: NSObject,
     }
 
     private func showAlarmPicker(for departure: ArrivalDeparture?) {
-        guard let departure, canCreateAlarm(for: departure),
-              let host = presentationHost(for: "alarm picker") else { return }
+        guard let departure, canCreateAlarm(for: departure) else { return }
+        // Add Alarm closes the card before the server answers, and until it does the
+        // button still offers a new alarm: a second picker would post a second one.
+        guard alarmBuilder?.isCreatingAlarm != true else { return }
 
         alarmBuilderDeparture = departure
         alarmBuilder = AlarmBuilder(arrivalDeparture: departure, application: application, delegate: self)
-        alarmBuilder?.showBulletin(above: host)
+        alarmBuilder?.showPicker()
     }
 
     private func removeAlarm(_ alarm: Alarm, departure: ArrivalDeparture?) {
@@ -455,11 +459,9 @@ final class TripPageActionPresenter: NSObject,
             } else if let existing = Activity<TripAttributes>.running(matching: staticData) {
                 Logger.info("Live Activity already running for stop \(staticData.stopID) route \(staticData.routeShortName); promoting instead of duplicating.")
                 let existingID = existing.id
+                let coalescer = application.liveActivityUpdateCoalescer
                 Task {
-                    await Activity<TripAttributes>.promoteToDynamicIsland(
-                        activityID: existingID,
-                        state: contentState
-                    )
+                    await coalescer.promote(activityID: existingID, state: contentState)
                 }
             } else {
                 let activity = try Activity<TripAttributes>.requestProminent(
@@ -499,10 +501,6 @@ final class TripPageActionPresenter: NSObject,
 
     // MARK: - AlarmBuilderDelegate
 
-    func alarmBuilderStartedRequest(_ alarmBuilder: AlarmBuilder) {
-        LoadingOverlayPresenter.show()
-    }
-
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, alarmCreated alarm: Alarm) {
         // `AlarmBuilder` doesn't persist what it creates. Without this the page
         // can't find the alarm it just set, so the button kept saying "Add alarm".
@@ -511,15 +509,15 @@ final class TripPageActionPresenter: NSObject,
         onStateChanged?()
 
         if alarmBuilder.trackOnLockScreen {
-            // Wait until the alarm bulletin finishes dismissing before starting the
-            // Live Activity, because a failed request presents an error alert on
-            // the presenting controller that UIKit drops if the bulletin is still
-            // presented. The activity starts after the bulletin goes away, not
+            // Wait until the alarm picker has left before starting the Live
+            // Activity, because a failed request presents an error alert on the
+            // presenting controller, under the picker's window while it's still
+            // up. The activity starts after the picker goes away, not
             // immediately; `self` is weak, so if it's released in that window no
             // activity starts.
             let departure = alarmBuilderDeparture ?? currentDeparture?()
             Task { @MainActor [weak self] in
-                await alarmBuilder.waitForBulletinDismissal()
+                await alarmBuilder.waitForPickerDismissal()
                 self?.startLiveActivity(for: departure)
             }
         }
@@ -530,11 +528,10 @@ final class TripPageActionPresenter: NSObject,
 
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, error: Error) {
         LoadingOverlayPresenter.dismiss()
-        // Wait until the alarm bulletin finishes dismissing (`defer` runs after
-        // calling this delegate) so presenting the error alert on the host does
-        // not collide with the bulletin's modal dismissal.
+        // Wait until the alarm picker has left, so the error alert isn't
+        // presented under the picker's window.
         Task { @MainActor [weak self] in
-            await alarmBuilder.waitForBulletinDismissal()
+            await alarmBuilder.waitForPickerDismissal()
             guard let self, let host = presentationHost(for: "alarm error") else { return }
             if error as? PushErrors == .authorizationDenied {
                 host.present(UIAlertController.alarmPermissionDenied(application: application), animated: true)

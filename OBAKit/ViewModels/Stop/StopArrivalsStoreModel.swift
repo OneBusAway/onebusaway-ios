@@ -13,7 +13,8 @@ import Observation
 import OBAKitCore
 
 /// Owns stop data loading, auto-refresh, offline saved-arrivals fallback,
-/// time-window extension, and on-demand service pointers for `StopViewModel`.
+/// time-window extension, on-demand service pointers and station siblings for
+/// `StopViewModel`.
 @MainActor
 @Observable
 final class StopArrivalsStoreModel {
@@ -28,6 +29,8 @@ final class StopArrivalsStoreModel {
     private(set) var hasServiceAlerts = false
     private(set) var hasSavedArrivals = false
     private(set) var onDemandServices: [OnDemandService] = []
+    /// The other platforms or bays of this stop's station; see `StopStationSiblingsLoader`.
+    private(set) var stationSiblings: [Stop] = []
     private(set) var isLoading = false
     private(set) var statusText: String = ""
     private(set) var operationError: Error?
@@ -51,6 +54,10 @@ final class StopArrivalsStoreModel {
     @ObservationIgnored
     private(set) lazy var onDemandLoader = StopOnDemandServicesLoader { [weak self] in
         self?.onDemandServices = $0
+    }
+    @ObservationIgnored
+    private(set) lazy var stationSiblingsLoader = StopStationSiblingsLoader { [weak self] in
+        self?.stationSiblings = $0
     }
     @ObservationIgnored var onFetchApplied: (() -> Void)?
     @ObservationIgnored var onInitialStopSetup: ((Stop) -> Void)?
@@ -283,6 +290,7 @@ final class StopArrivalsStoreModel {
         lastUpdated = nil
         updateStatus()
         onDemandLoader.clear()
+        stationSiblingsLoader.clear()
         if bookmarkContext == nil { environment.noteStopLoadFailed() }
     }
 
@@ -308,6 +316,7 @@ final class StopArrivalsStoreModel {
         if hasServiceAlerts != alertsPresent { hasServiceAlerts = alertsPresent }
 
         onDemandLoader.refresh(for: stop, apiService: environment.apiService)
+        stationSiblingsLoader.refresh(for: stop, apiService: environment.apiService)
         onFetchApplied?()
         recordReviewSuccessIfNeeded(arrivals: arrivals)
     }

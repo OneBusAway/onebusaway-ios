@@ -24,4 +24,6 @@ These model properties changed from `T!` to `T?`. They are `nil` when the server
 
 `AlarmBuilderErrors` is gone. `AlarmBuilderDelegate` now receives the error that actually stopped the alarm, such as `PushErrors.authorizationDenied` or an `APIError`.
 
+The unused `Animations` helper is gone, along with its public `AnimationHandler` and `AnimationCompletionCallback` typealiases.
+
 `RegionPickerCoordinator.init(regionsService:)` is gone. It fell back to a `UserDefaultsStore` over `UserDefaults.standard`. Use `RegionPickerCoordinator(regionsService:userDataStore:)` and pass the app's store.
