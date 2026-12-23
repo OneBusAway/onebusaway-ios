@@ -109,6 +109,13 @@ jobs:
       if: always()
       run: scripts/run_test_slice self-test
 
+    # Non-strict: fails on a missing Package.swift resource, only reports unused assets.
+    - name: Audit bundle resources and asset catalogs
+      if: always()
+      run: |
+        scripts/audit_resources
+        python3 scripts/test_audit_resources.py
+
   # Builds the shipping iOS app and its tests, generated with --no-watch, and
   # hands the test products to the `test` job. The release lane
   # (fastlane/Fastfile) embeds the watch app; the watch stack is checked by its

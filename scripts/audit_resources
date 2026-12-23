@@ -50,7 +50,7 @@ def verify_package_resources(root_dir: Path) -> List[str]:
 def collect_asset_sets(root_dir: Path) -> Dict[str, List[str]]:
     """Collects *.imageset and *.colorset names mapped to their catalog-relative paths."""
     assets: Dict[str, List[str]] = {}
-    for catalog in sorted(root_dir.glob("**/Assets.xcassets")) + sorted(root_dir.glob("**/*.xcassets")):
+    for catalog in sorted(root_dir.glob("**/*.xcassets")):
         if ".build" in catalog.parts or "DerivedData" in catalog.parts:
             continue
         for kind in ("*.imageset", "*.colorset"):
