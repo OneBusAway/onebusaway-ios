@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import SwiftUI
 import Testing
 import UIKit
 @testable import OBAKit
@@ -101,9 +102,9 @@ final class ServiceAlertListTests: OBATestCase {
         controller.rootView.onSelect(alert)
 
         await poll(until: {
-            (controller.presentedViewController as? UINavigationController)?.topViewController is TransitAlertDetailViewController
-        }, "Selecting the alert didn't open TransitAlertDetailViewController")
-        #expect((controller.presentedViewController as? UINavigationController)?.topViewController is TransitAlertDetailViewController)
+            controller.presentedViewController is UIHostingController<TransitAlertDetailView>
+        }, "Selecting the alert didn't open TransitAlertDetailView")
+        #expect(controller.presentedViewController is UIHostingController<TransitAlertDetailView>)
         controller.dismiss(animated: false)
     }
 }
