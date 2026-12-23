@@ -209,8 +209,19 @@ final class TripPageActionPresenterTests: OBATestCase {
 
     // MARK: - Classic Controller Vehicle Estimation & Presenter Alarm State
 
+    private let estimatedPosition = VehicleEstimate(
+        coordinate: CLLocationCoordinate2D(latitude: 47.65, longitude: -122.31),
+        distanceAlongShape: 100,
+        progress: 0.25,
+        bearingDegrees: 90,
+        fixTime: Date(),
+        fixAge: 5,
+        mode: .estimated,
+        shouldSnap: false
+    )
+
     @Test
-    func `Classic TripPageViewController reflects new isVehiclePositionEstimated immediately without willSet lag`() throws {
+    func `Classic TripPageViewController renders the new isVehiclePositionEstimated without willSet lag`() async throws {
         let app = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
         app.regionsService.currentRegion = Fixtures.pugetSoundRegion
         let departure = try makeDeparture()
@@ -219,18 +230,8 @@ final class TripPageActionPresenterTests: OBATestCase {
 
         #expect(controller.rootView.isVehiclePositionEstimated == false)
 
-        let estimated = VehicleEstimate(
-            coordinate: CLLocationCoordinate2D(latitude: 47.65, longitude: -122.31),
-            distanceAlongShape: 100,
-            progress: 0.25,
-            bearingDegrees: 90,
-            fixTime: Date(),
-            fixAge: 5,
-            mode: .estimated,
-            shouldSnap: false
-        )
-        controller.focusDriver.applyVehicleEstimate(estimated)
-        #expect(controller.rootView.isVehiclePositionEstimated == true)
+        controller.focusDriver.applyVehicleEstimate(estimatedPosition)
+        await poll(until: { controller.rootView.isVehiclePositionEstimated })
 
         let raw = VehicleEstimate(
             coordinate: CLLocationCoordinate2D(latitude: 47.65, longitude: -122.31),
@@ -243,7 +244,33 @@ final class TripPageActionPresenterTests: OBATestCase {
             shouldSnap: false
         )
         controller.focusDriver.applyVehicleEstimate(raw)
-        #expect(controller.rootView.isVehiclePositionEstimated == false)
+        await poll(until: { !controller.rootView.isVehiclePositionEstimated })
+    }
+
+    /// The #2581 bug: a render read state from before the change that caused it.
+    /// One change now means one render, and that render reads everything as it
+    /// stands, the alarm set since the last one included.
+    @Test
+    func `Classic TripPageViewController renders the new estimate and the new alarm state in one pass`() async throws {
+        let app = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        app.regionsService.currentRegion = Fixtures.pugetSoundRegion
+        let departure = try makeDeparture()
+        let controller = TripPageViewController(application: app, arrivalDeparture: departure)
+        controller.loadViewIfNeeded()
+        #expect(!controller.rootView.hasAlarm)
+        #expect(!controller.rootView.isVehiclePositionEstimated)
+        let renders = controller.renderCount
+
+        let alarm = try Fixtures.loadAlarm()
+        alarm.deepLink = ArrivalDepartureDeepLink(arrivalDeparture: departure, regionID: Fixtures.pugetSoundRegion.regionIdentifier)
+        alarm.set(tripDate: Date(timeIntervalSinceNow: 900), alarmOffset: 5)
+        app.userDataStore.add(alarm: alarm)
+        controller.focusDriver.applyVehicleEstimate(estimatedPosition)
+        await poll(until: { controller.renderCount > renders })
+
+        #expect(controller.renderCount == renders + 1)
+        #expect(controller.rootView.isVehiclePositionEstimated)
+        #expect(controller.rootView.hasAlarm)
     }
 
     @Test

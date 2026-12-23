@@ -7,7 +7,6 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import Combine
 import MapKit
 import OBAKitCore
 import UIKit
@@ -71,7 +70,7 @@ final class TripFocusMapLayer: NSObject, MapLayer {
     private let mapView: MKMapView
 
     private var focus: TripMapFocus?
-    private var cancellables = Set<AnyCancellable>()
+    private var observationTasks: [Task<Void, Never>] = []
 
     private var shapeOverlays: [TripShapeOverlay] = []
     /// Where the line is cut while an estimate runs, as MapKit's unit distance.
@@ -113,6 +112,10 @@ final class TripFocusMapLayer: NSObject, MapLayer {
         )
     }
 
+    isolated deinit {
+        observationTasks.forEach { $0.cancel() }
+    }
+
     // MARK: - Presentation lifecycle
 
     /// Called when the trip page is pushed.
@@ -120,26 +123,29 @@ final class TripFocusMapLayer: NSObject, MapLayer {
         reset()
         self.focus = focus
         // Read before the first render: a focus already estimating when it is
-        // shown places its vehicle at the current estimate, and
-        // `$vehicleEstimate` drops its initial replay.
+        // shown places its vehicle at the current estimate, so the estimate and
+        // the split apply only their changes.
         estimate = focus.vehicleEstimate
 
-        focus.$content
-            .sink { [weak self] content in self?.render(content) }
-            .store(in: &cancellables)
-
-        // `@Published` emits in `willSet`, so the value comes from the closure,
-        // not `focus.vehicleEstimate`.
-        focus.$vehicleEstimate
-            .dropFirst()
-            .sink { [weak self] estimate in self?.apply(estimate) }
-            .store(in: &cancellables)
-
-        focus.$estimatedSplitProgress
-            .dropFirst()
-            .removeDuplicates()
-            .sink { [weak self] progress in self?.redrawShape(estimatedProgress: progress) }
-            .store(in: &cancellables)
+        // Three observations because the three change at different rates: a
+        // refresh redraws the trip, an estimate tick only moves the marker and
+        // the line's cut.
+        observationTasks = [
+            observeTracking(
+                track: { [weak focus] in focus?.content },
+                apply: { [weak self] content in self?.render(content) }
+            ),
+            observeTracking(
+                appliesInitial: false,
+                track: { [weak focus] in focus?.vehicleEstimate },
+                apply: { [weak self] estimate in self?.apply(estimate) }
+            ),
+            observeTracking(
+                appliesInitial: false,
+                track: { [weak focus] in focus?.estimatedSplitProgress },
+                apply: { [weak self] progress in self?.redrawShape(estimatedProgress: progress) }
+            )
+        ]
     }
 
     /// Called when the trip page goes away.
@@ -148,7 +154,8 @@ final class TripFocusMapLayer: NSObject, MapLayer {
     }
 
     private func reset() {
-        cancellables.removeAll()
+        observationTasks.forEach { $0.cancel() }
+        observationTasks = []
         focus = nil
         framedTripID = nil
         estimate = nil
@@ -177,7 +184,6 @@ final class TripFocusMapLayer: NSObject, MapLayer {
         refreshArrowMarkers()
         drawShape(content, estimatedProgress: focus?.estimatedSplitProgress)
         drawVehicle(content)
-        // `content`, not `focus.content`: this runs in `$content`'s `willSet`.
         drawReportedPositions(content)
         frameCameraIfNeeded(content, split: split)
     }
