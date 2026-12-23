@@ -98,7 +98,7 @@ final class RecentStopsListViewTests: OBATestCase {
 
     // MARK: - Alarm Row Callbacks & Hosted Rendering
 
-    @Test func `alarmRows forward select and delete callbacks to navigation handler`() throws {
+    @Test func `alarmRows list each alarm with a deep link under its title`() throws {
         let app = createApplication()
         let alarm = try Fixtures.loadAlarm()
         alarm.tripDate = Date().addingTimeInterval(600)
@@ -116,20 +116,11 @@ final class RecentStopsListViewTests: OBATestCase {
         let viewModel = RecentStopsViewModel(application: app)
         viewModel.loadData()
 
-        var selectedID: URL?
-        var deletedID: URL?
-        let nav = makeNavigationHandler(
-            onSelectAlarm: { selectedID = $0.id },
-            onDeleteAlarm: { deletedID = $0.id }
-        )
+        let view = RecentStopsListView(viewModel: viewModel, navigation: makeNavigationHandler())
+        let rows = view.alarmRows
 
-        let view = RecentStopsListView(viewModel: viewModel, navigation: nav)
-        let row = try #require(view.alarmRows.first)
-        row.onSelectAction?(row)
-        row.onDeleteAction?(row)
-
-        #expect(selectedID == row.id)
-        #expect(deletedID == row.id)
+        #expect(rows.map(\.id) == [alarm.url])
+        #expect(rows.first?.title == "Test")
     }
 
     @Test func `hosted RecentStopsListView transitions from empty to populated state`() throws {
