@@ -666,11 +666,9 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
         if let existing = Activity<TripAttributes>.running(matching: staticData) {
             Logger.info("Live Activity already running for stop \(staticData.stopID) route \(staticData.routeShortName); promoting instead of duplicating.")
             let existingID = existing.id
+            let coalescer = application.liveActivityUpdateCoalescer
             Task {
-                await Activity<TripAttributes>.promoteToDynamicIsland(
-                    activityID: existingID,
-                    state: contentState
-                )
+                await coalescer.promote(activityID: existingID, state: contentState)
             }
             // Re-show the confirmation rather than appearing to do nothing.
             viewModel.signalToast(Self.liveActivityStartedText)
