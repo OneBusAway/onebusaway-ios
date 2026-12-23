@@ -196,12 +196,11 @@ final class MoreSheetViewTests: OBATestCase {
     // MARK: - Agency Options & Routes
 
     @Test @MainActor
-    func `AgenciesViewModel options include Routes and match AgenciesViewController`() throws {
+    func `AgenciesViewModel options start with Routes and drop on-demand services once the server lacks them`() throws {
         let dataLoader = MockDataLoader(testName: name)
         Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
         let application = buildApplication(queue: queue, dataLoader: dataLoader)
         let viewModel = AgenciesViewModel(application: application)
-        let controller = AgenciesViewController(application: application)
 
         let decoded = try JSONDecoder.RESTDecoder().decode(
             RESTAPIResponse<[AgencyWithCoverage]>.self,
@@ -210,10 +209,10 @@ final class MoreSheetViewTests: OBATestCase {
         let agency = try #require(decoded.first)
 
         let options = viewModel.options(for: agency)
-        let alertTitles = controller.agencyOptionsAlert(agency).actions.dropLast().compactMap(\.title)
 
         #expect(options.first == AgenciesViewModel.AgencyOption(action: .routes, title: Strings.agenciesRoutes))
-        #expect(options.map(\.title) == alertTitles)
+        // The fixture's first agency has no phone number, so no Call Agency.
+        #expect(options.map(\.action) == [.routes, .openWebsite, .onDemandServices])
 
         if let baseURL = application.apiService?.baseURL {
             application.apiService?.onDemandSupport.recordAbsent(baseURL: baseURL)

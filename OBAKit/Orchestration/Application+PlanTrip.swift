@@ -36,18 +36,26 @@ extension Application {
     /// UI, a region and its API service exist. It replaces any destination
     /// still held, which would otherwise open over it at the next drain, and
     /// stops an older one still looking its stop up, even when this one is
-    /// then refused: the rider asked for this trip, not that one.
+    /// then refused: the rider asked for this trip, not that one. A route Open
+    /// Route is still opening or holding stops the same way: the newest
+    /// request of either kind wins.
     ///
     /// Held even when it is plainly from another region: that is dropped, and
     /// the rider told why, only once there is a window to say it in. Said
     /// before then, the message would only be logged.
     ///
+    /// A search still held is dropped too: the newest request of any kind
+    /// wins, Search included.
+    ///
     /// - Parameter isUIReady: Whether the root UI can show the planner now. Nil
     ///   asks the window; tests, which have none, pass it.
     func queueOrPlanTrip(_ destination: TripDestination, isUIReady: Bool? = nil) {
         tripPlannerOpening?.cancel()
+        routeOpening?.cancel()
+        pendingRouteDestination = nil
         launchRouteGate.suppress()
         pendingTripPlannerDestination = destination
+        pendingSearchText = nil
         drainPendingTripPlanner(isUIReady: isUIReady)
     }
 

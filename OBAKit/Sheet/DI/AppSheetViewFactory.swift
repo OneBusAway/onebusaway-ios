@@ -18,9 +18,9 @@ import OTPKit
 ///
 /// The `view(for:)` dispatcher provides compiler-enforced exhaustiveness for routing call sites.
 ///
-/// Sheet views own their VM via `@StateObject` + `@autoclosure`, so
-/// per-route view builders look eager but are evaluated lazily — SwiftUI
-/// invokes the underlying VM builder exactly once per view identity.
+/// Sheet views own their VM via `@StateObject` + `@autoclosure`, or an
+/// optional `@State` filled on first appear, so per-route view builders look
+/// eager but are evaluated lazily: the VM builder runs once per view identity.
 @MainActor
 final class AppSheetViewFactory {
 
@@ -108,6 +108,9 @@ final class AppSheetViewFactory {
         displayModel: searchDisplayModel,
         onPresentVehicleTrip: onPresentVehicleTrip
     )
+
+    /// Text the Search intent asked the search sheet to show; see `SearchQueryInbox`.
+    let searchQueryInbox = SearchQueryInbox()
 
     // MARK: - Dispatcher
 
@@ -712,7 +715,8 @@ final class AppSheetViewFactory {
             viewModel: SearchSheetViewModel(
                 application: self.application,
                 coordinator: self.coordinator,
-                router: self.searchResultRouter
+                router: self.searchResultRouter,
+                queryInbox: self.searchQueryInbox
             ),
             placeholder: SearchPlaceholder.text(for: self.application)
         )

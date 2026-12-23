@@ -313,4 +313,46 @@ final class WeatherDisplayTests {
         // Two spaces between the two halves — the format is deliberately wide.
         #expect(highLowText.components(separatedBy: "  ").count == 2)
     }
+
+    @Test func `Future forecast hours are not marked Now when current hour is missing`() throws {
+        let tenFifteen = try #require(utcCalendar.date(from: DateComponents(year: 2026, month: 6, day: 23, hour: 10, minute: 15)))
+        let tenZeroZero = try #require(utcCalendar.date(from: DateComponents(year: 2026, month: 6, day: 23, hour: 10, minute: 0)))
+        let twelveZeroZero = try #require(utcCalendar.date(from: DateComponents(year: 2026, month: 6, day: 23, hour: 12, minute: 0)))
+        let thirteenZeroZero = try #require(utcCalendar.date(from: DateComponents(year: 2026, month: 6, day: 23, hour: 13, minute: 0)))
+
+        func forecast(epochs: [TimeInterval]) throws -> WeatherForecast {
+            var json = try #require(try JSONSerialization.jsonObject(with: Fixtures.loadData(file: "pugetsound-weather.json")) as? [String: Any])
+            json["hourly_forecast"] = epochs.map { ts in
+                [
+                    "icon": "clear-day",
+                    "precip_per_hour": 0.0,
+                    "precip_probability": 0.0,
+                    "summary": "Clear",
+                    "temperature": 62.0,
+                    "temperature_feels_like": 62.0,
+                    "time": ts,
+                    "wind_speed": 4.0
+                ] as [String: Any]
+            }
+            let data = try JSONSerialization.data(withJSONObject: json)
+            return try JSONDecoder.obacoServiceDecoder.decode(WeatherForecast.self, from: data)
+        }
+
+        // Current 10:00 bucket missing: first entry (12:00) must display its real hour, not "Now".
+        let futureOnlyForecast = try forecast(epochs: [twelveZeroZero.timeIntervalSince1970, thirteenZeroZero.timeIntervalSince1970])
+        let futureOnlyDisplay = WeatherDisplay(forecast: futureOnlyForecast, locale: usLocale, unit: .fahrenheit, now: tenFifteen, calendar: utcCalendar)
+        #expect(futureOnlyDisplay.hourly.count == 2)
+        #expect(futureOnlyDisplay.hourly.allSatisfy { !$0.isNow })
+        #expect(futureOnlyDisplay.hourly.first?.timeLabel == WeatherFormatter.formatTime(twelveZeroZero, locale: usLocale))
+        #expect(futureOnlyDisplay.hourly.first?.timeLabel != "Now")
+
+        // When 10:00 bucket is present, 10:00 is still labelled "Now" and 12:00 is not.
+        let withCurrentForecast = try forecast(epochs: [tenZeroZero.timeIntervalSince1970, twelveZeroZero.timeIntervalSince1970])
+        let withCurrentDisplay = WeatherDisplay(forecast: withCurrentForecast, locale: usLocale, unit: .fahrenheit, now: tenFifteen, calendar: utcCalendar)
+        #expect(withCurrentDisplay.hourly.count == 2)
+        #expect(withCurrentDisplay.hourly[0].isNow == true)
+        #expect(withCurrentDisplay.hourly[0].timeLabel == "Now")
+        #expect(withCurrentDisplay.hourly[1].isNow == false)
+        #expect(withCurrentDisplay.hourly[1].timeLabel == WeatherFormatter.formatTime(twelveZeroZero, locale: usLocale))
+    }
 }

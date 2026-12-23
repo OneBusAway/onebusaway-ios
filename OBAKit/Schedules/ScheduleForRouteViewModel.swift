@@ -53,7 +53,7 @@ class ScheduleForRouteViewModel: ObservableObject {
     /// The route name, if available from schedule data
     var routeName: String {
         if let route = scheduleData?.route {
-            return route.shortName
+            return route.displayName
         }
         return routeID
     }

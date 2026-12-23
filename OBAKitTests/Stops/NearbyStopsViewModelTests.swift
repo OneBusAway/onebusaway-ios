@@ -155,6 +155,23 @@ final class NearbyStopsViewModelTests: OBATestCase {
         #expect(!viewModel.isLoading)
     }
 
+    /// A stray `URLError.cancelled` from the request is not the task's own
+    /// cancellation, so it has to surface with Retry rather than leave the screen
+    /// silently empty.
+    @Test @MainActor
+    func `Load stops treats a stray cancelled request as a failure`() async {
+        let loader = MockDataLoader(testName: name)
+        let response = MockDataResponse(data: nil, urlResponse: nil, error: URLError(.cancelled)) { request in
+            request.url?.path.hasSuffix("/api/where/stops-for-location.json") ?? false
+        }
+        loader.mock(response: response)
+        let viewModel = NearbyStopsViewModel(coordinate: coordinate, apiService: makeRESTService(dataLoader: loader))
+
+        await viewModel.loadStops()
+
+        #expect(viewModel.operationError != nil)
+    }
+
     // MARK: - Error message
 
     @Test @MainActor

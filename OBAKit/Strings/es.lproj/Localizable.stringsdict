@@ -226,22 +226,6 @@
 			<string>%d vehículos aquí</string>
 		</dict>
 	</dict>
-	<key>rental_detail.walk_time_fmt</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d min a pie</string>
-			<key>other</key>
-			<string>%d min a pie</string>
-		</dict>
-	</dict>
 	<key>search_results_sheet.result_count_fmt</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -486,38 +470,6 @@
 			<string>%3$d minuto</string>
 			<key>other</key>
 			<string>%3$d minutos</string>
-		</dict>
-	</dict>
-	<key>trip_page.card.distance_stops_a11y_fmt</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>a %1$@, a %2$#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%2$d parada</string>
-			<key>other</key>
-			<string>%2$d paradas</string>
-		</dict>
-	</dict>
-	<key>trip_page.card.distance_stops_fmt</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>a %1$@ · %2$#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%2$d parada</string>
-			<key>other</key>
-			<string>%2$d paradas</string>
 		</dict>
 	</dict>
 	<key>trip_page.stop_list.a11y_run_approaching_fmt</key>

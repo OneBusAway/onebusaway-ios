@@ -260,4 +260,77 @@ struct WatchTripStopsTests {
         let isUnavailable = stops == nil
         #expect(isUnavailable)
     }
+
+    // MARK: - Opening a stop
+
+    /// The captured trip with some of its calls moved to other stop IDs, by
+    /// row: a loop, or a stop the references leave out.
+    private func details(callingAt stopIDs: [Int: StopID]) throws -> TripDetails {
+        try Fixtures.loadRESTAPIPayload(type: TripDetails.self, fileName: "trip_details_1_801199401.json") { entry in
+            var schedule = entry["schedule"] as? [String: Any] ?? [:]
+            var stopTimes = schedule["stopTimes"] as? [[String: Any]] ?? []
+            for (index, stopID) in stopIDs {
+                stopTimes[index]["stopId"] = stopID
+            }
+            schedule["stopTimes"] = stopTimes
+            entry["schedule"] = schedule
+        }
+    }
+
+    @Test func `every stop but the rider's opens its own departures`() throws {
+        // Passed stops (0 to 16) and the vehicle's (17) included.
+        let stops = try #require(WatchTripStops(details: try capturedDetails(), departure: try capturedDeparture(), serverTime: nil))
+        let rows = stops.stopList.rows
+        try #require(rows.count == 23)
+
+        let opened: [StopID?] = rows.map { stops.stopOpened(by: $0)?.id }
+        let expected: [StopID?] = rows.map { $0.stopID == "1_1120" ? nil : $0.stopID }
+        #expect(opened == expected)
+    }
+
+    @Test func `the opened stop is the one the references resolved`() throws {
+        let stops = try #require(WatchTripStops(details: try capturedDetails(), departure: try capturedDeparture(), serverTime: nil))
+        let row = stops.stopList.rows[6]
+
+        let stop = try #require(stops.stopOpened(by: row))
+        let stopID = stop.id
+        #expect(stopID == "1_10920")
+        let name = stop.name
+        #expect(name == row.name)
+    }
+
+    @Test func `a loop opens a stop at every visit, and the rider's stop at none`() throws {
+        // Row 5 calls at the rider's stop before row 22 does, and row 10 at
+        // row 1's stop again.
+        let details = try details(callingAt: [5: "1_1120", 10: "1_10912"])
+        let stops = try #require(WatchTripStops(details: details, departure: try capturedDeparture(), serverTime: nil))
+        let rows = stops.stopList.rows
+        let riderRowIsTheLastVisit = rows[22].isUserStop && !rows[5].isUserStop
+        try #require(riderRowIsTheLastVisit)
+
+        let earlierVisitToRiderStop = stops.stopOpened(by: rows[5])?.id
+        #expect(earlierVisitToRiderStop == nil)
+        let riderStop = stops.stopOpened(by: rows[22])?.id
+        #expect(riderStop == nil)
+        let firstVisit = stops.stopOpened(by: rows[1])?.id
+        #expect(firstVisit == "1_10912")
+        let secondVisit = stops.stopOpened(by: rows[10])?.id
+        #expect(secondVisit == "1_10912")
+    }
+
+    @Test func `a stop missing from the references opens nothing`() throws {
+        let details = try details(callingAt: [6: "1_not_in_references"])
+        let stops = try #require(WatchTripStops(details: details, departure: try capturedDeparture(), serverTime: nil))
+        let rows = stops.stopList.rows
+        let rowStopID = rows[6].stopID
+        try #require(rowStopID == "1_not_in_references")
+
+        let missing = stops.stopOpened(by: rows[6])?.id
+        #expect(missing == nil)
+        // Its neighbors still open.
+        let before = stops.stopOpened(by: rows[5])?.id
+        #expect(before == "1_10916")
+        let after = stops.stopOpened(by: rows[7])?.id
+        #expect(after == "1_10940")
+    }
 }

@@ -12,7 +12,7 @@ import OBAKitCore
 
 // MARK: - Localized Strings
 
-private enum ScheduleStrings {
+enum ScheduleStrings {
     static let noScheduleData = OBALoc("schedule_view.no_schedule_data", value: "No schedule data available", comment: "Message shown when schedule data is not available")
     static let unableToLoad = OBALoc("schedule_view.unable_to_load", value: "Unable to load schedule", comment: "Error message when schedule fails to load")
     static let date = OBALoc("schedule_view.date", value: "Date", comment: "Label for date picker in schedule view")

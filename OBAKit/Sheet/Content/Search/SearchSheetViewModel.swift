@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import Combine
 import Foundation
 import MapKit
 import OBAKitCore
@@ -76,6 +77,7 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
     private let voiceSearch: VoiceSearchControlling
     private(set) var searchTask: Task<Void, Never>?
     private var voiceTask: Task<Void, Never>?
+    private var queryInboxSubscription: AnyCancellable?
 
     /// `true` while the mic is open and partial transcripts may rewrite `query`.
     @Published private(set) var isListening = false
@@ -84,13 +86,25 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
         application: Application,
         coordinator: SheetCoordinator<AppSheetRoute>,
         router: SearchResultRouter,
-        voiceSearch: VoiceSearchControlling = SpeechVoiceSearchController()
+        voiceSearch: VoiceSearchControlling = SpeechVoiceSearchController(),
+        queryInbox: SearchQueryInbox? = nil
     ) {
         self.application = application
         self.coordinator = coordinator
         self.router = router
         self.voiceSearch = voiceSearch
         super.init()
+
+        // Text the Search intent sent before this sheet existed opens it, and
+        // text sent while it's open replaces what's typed, as typing would.
+        guard let queryInbox else { return }
+        if let text = queryInbox.take() {
+            query = text
+        }
+        queryInboxSubscription = queryInbox.arrivals.sink { [weak self, weak queryInbox] in
+            guard let text = queryInbox?.take() else { return }
+            self?.updateQuery(text)
+        }
     }
 
     isolated deinit {
@@ -444,5 +458,30 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
 
     var isVehicleSearchAvailable: Bool {
         application.features.obaco == .running
+    }
+}
+
+/// Text the Search intent asked the map panel's search to show.
+///
+/// The panel opens the search sheet, but SwiftUI builds its view model later,
+/// so the text waits here: the next search sheet built takes it, and one
+/// already open takes it at once.
+@MainActor
+final class SearchQueryInbox {
+    private var pending: String?
+    private let subject = PassthroughSubject<Void, Never>()
+
+    /// Fires on each delivery, for a search sheet already open.
+    var arrivals: AnyPublisher<Void, Never> { subject.eraseToAnyPublisher() }
+
+    func deliver(_ text: String) {
+        pending = text
+        subject.send()
+    }
+
+    /// The text waiting, once: taking it empties the inbox.
+    func take() -> String? {
+        defer { pending = nil }
+        return pending
     }
 }

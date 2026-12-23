@@ -152,6 +152,8 @@ final class ViewRouterTests: OBATestCase {
         #expect(list.rows[20].stopID == "1_25900")
         #expect(list.rows.firstIndex { $0.isBoardingStop } == 5)
 
+        // The map focus follows the load on a later turn.
+        await poll(until: { host.tripPage.mapFocus.content?.stops.count == list.rows.count })
         let mapStops = try #require(host.tripPage.mapFocus.content?.stops)
         #expect(mapStops.firstIndex { $0.isUserStop } == 20)
         #expect(mapStops.firstIndex { $0.isBoardingStop } == 5)
@@ -574,9 +576,17 @@ final class ViewRouterTests: OBATestCase {
             // The route would open from the dismissal's completion, just after.
             try await Task.sleep(for: .milliseconds(300))
         }
-        let opened = classicRoot.selectedIndex == ClassicApplicationRootController.Page.map.rawValue
-            && application.mapRegionManager.searchResponse != nil
-        #expect(opened == (interruption == .nothing))
+        // Checked apart: a route dropped only after the switch to the Map tab
+        // would still have moved the rider.
+        let selectedPage = classicRoot.selectedIndex
+        let routeShown = application.mapRegionManager.searchResponse != nil
+        if interruption == .nothing {
+            #expect(selectedPage == ClassicApplicationRootController.Page.map.rawValue)
+            #expect(routeShown)
+        } else {
+            #expect(selectedPage == ClassicApplicationRootController.Page.more.rawValue, "The rider was moved off the More tab")
+            #expect(!routeShown, "The older route opened")
+        }
         withExtendedLifetime(delegate) {}
     }
 

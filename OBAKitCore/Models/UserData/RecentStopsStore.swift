@@ -9,6 +9,11 @@
 
 import Foundation
 
+public extension Notification.Name {
+    /// Posted whenever the recent stops list changes in the UserDataStore.
+    static let recentStopsDidChange = Notification.Name("UserDataStore.recentStopsDidChange")
+}
+
 /// Repository protocol for managing recently-viewed stops.
 @objc(OBARecentStopsStoreProtocol)
 public protocol RecentStopsStoreProtocol: NSObjectProtocol {
@@ -51,6 +56,7 @@ extension UserDefaultsStore {
         }
         set {
             persistUserDefaultsObjects(newValue, key: UserDefaultsKeys.recentStops, label: "recentStops")
+            NotificationCenter.default.post(name: .recentStopsDidChange, object: self)
         }
     }
 

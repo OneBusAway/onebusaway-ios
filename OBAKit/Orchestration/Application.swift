@@ -210,6 +210,9 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// See `startRouteSpotlightIndexing()`. Internal so a test can install one.
     var routeSpotlightIndexer: RouteSpotlightIndexer?
 
+    /// See `startQuickActionPublishing(on:)`.
+    var quickActionPublisher: QuickActionPublisher?
+
     // MARK: - Init
 
     /// Creates a new `Application` object.
@@ -432,6 +435,10 @@ public class Application: CoreApplication, PushServiceDelegate {
     var pendingTripPlannerDestination: TripDestination?
     /// The planner `planTrip(to:)` is opening. Internal so tests can await it.
     var tripPlannerOpening: Task<Void, Never>?
+    /// Text the Search intent asked search to show before the root UI or a
+    /// region existed. Drained once both do, like `pendingTripPlannerDestination`.
+    /// A newer Plan Trip or Open Route request drops it.
+    var pendingSearchText: String?
     private var presentDonationUIOnActive = false
     private var presentAddRegionAlertOnActive = false
     private var donationPromptID: String?
@@ -519,7 +526,7 @@ public class Application: CoreApplication, PushServiceDelegate {
     }
 
     @objc public func application(_ application: UIApplication, didFinishLaunching options: [AnyHashable: Any]) {
-        application.shortcutItems = nil
+        startQuickActionPublishing(on: application)
 
         configurePushNotifications(launchOptions: options)
         reloadRootUserInterface()
@@ -691,6 +698,8 @@ public class Application: CoreApplication, PushServiceDelegate {
 
         drainPendingTripPlanner()
 
+        drainPendingSearch()
+
         if presentDonationUIOnActive, let topViewController {
             presentDonationUI(topViewController, id: donationPromptID)
             presentDonationUIOnActive = false
@@ -774,6 +783,7 @@ public class Application: CoreApplication, PushServiceDelegate {
         }
 
         observePlanTripRequests()
+        observeInAppSearchRequests()
     }
 
     @objc public func applicationWillResignActive(_ application: UIApplication) {
@@ -972,6 +982,7 @@ public class Application: CoreApplication, PushServiceDelegate {
         // Region change does not post `.bookmarksDidChange`, so Shortcuts
         // would keep offering the previous region's trip bookmarks.
         appShortcutParametersRefresher?.refresh()
+        quickActionPublisher?.refresh()
 
         // Deletes the previous region's stops and routes from Spotlight, then indexes this one's.
         stopSpotlightIndexer?.replaceAll()
