@@ -828,7 +828,7 @@
 "watch_complication.display_name" = "Chuyến khởi hành tiếp theo";
 
 /* Description for the watchOS Next Departure complication in the complication gallery. */
-"watch_complication.description" = "Hiển thị chuyến khởi hành tiếp theo cho dấu trang yêu thích đầu tiên của bạn.";
+"watch_complication.description" = "Hiển thị chuyến khởi hành tiếp theo cho dấu trang đã chọn.";
 
 /* Placeholder stop name shown in watchOS complication gallery previews. */
 "watch_complication.placeholder.stop_name" = "Điểm dừng tiếp theo";

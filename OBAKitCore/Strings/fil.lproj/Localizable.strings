@@ -828,7 +828,7 @@
 "watch_complication.display_name" = "Susunod na Pag-alis";
 
 /* Description for the watchOS Next Departure complication in the complication gallery. */
-"watch_complication.description" = "Ipinapakita ang susunod na pag-alis para sa iyong unang paboritong bookmark.";
+"watch_complication.description" = "Ipinapakita ang susunod na pag-alis para sa napiling bookmark.";
 
 /* Placeholder stop name shown in watchOS complication gallery previews. */
 "watch_complication.placeholder.stop_name" = "Susunod na Hintoan";

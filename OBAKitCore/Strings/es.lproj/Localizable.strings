@@ -828,7 +828,7 @@
 "watch_complication.display_name" = "Próxima salida";
 
 /* Description for the watchOS Next Departure complication in the complication gallery. */
-"watch_complication.description" = "Muestra la próxima salida de tu marcador favorito principal.";
+"watch_complication.description" = "Muestra la próxima salida del marcador seleccionado.";
 
 /* Placeholder stop name shown in watchOS complication gallery previews. */
 "watch_complication.placeholder.stop_name" = "Próxima parada";

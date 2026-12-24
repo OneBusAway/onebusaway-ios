@@ -195,7 +195,7 @@ public final class WatchComplicationDataProvider {
         public static var description: String {
             OBALoc(
                 "watch_complication.description",
-                value: "Shows the next departure for a bookmarked stop.",
+                value: "Shows the next departure for a selected bookmark.",
                 comment: "Description for the watchOS Next Departure complication in the complication gallery."
             )
         }
@@ -219,13 +219,20 @@ public final class WatchComplicationDataProvider {
     private let slotCacheTTL: TimeInterval
     private let now: @Sendable () -> Date
 
+    static func resolvedSavedArrivalsStore(
+        appGroupIdentifier: String?,
+        containerURLProvider: (String) -> URL? = { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
+    ) -> SavedArrivalsStore {
+        SavedArrivalsStore.appGroup(identifier: appGroupIdentifier, containerURLProvider: containerURLProvider) ?? .appDefault
+    }
+
     public init(
         userDefaults: UserDefaults,
         bundledRegionsFilePath: String?,
         restServerAPIKey: String?,
         appVersion: String,
         dataLoader: URLDataLoader = URLSession.shared,
-        savedArrivals: SavedArrivalsStore? = .appDefault,
+        savedArrivals: SavedArrivalsStore?,
         slotCache: WatchComplicationSlotCache = WatchComplicationSlotCache(),
         slotCacheTTL: TimeInterval = WatchComplicationSlotCache.defaultTTL,
         now: @escaping @Sendable () -> Date = Date.init
@@ -241,6 +248,30 @@ public final class WatchComplicationDataProvider {
         self.now = now
     }
 
+    public convenience init(
+        userDefaults: UserDefaults,
+        bundledRegionsFilePath: String?,
+        restServerAPIKey: String?,
+        appVersion: String,
+        appGroupIdentifier: String? = Bundle.main.appGroup,
+        dataLoader: URLDataLoader = URLSession.shared,
+        slotCache: WatchComplicationSlotCache = WatchComplicationSlotCache(),
+        slotCacheTTL: TimeInterval = WatchComplicationSlotCache.defaultTTL,
+        now: @escaping @Sendable () -> Date = Date.init
+    ) {
+        self.init(
+            userDefaults: userDefaults,
+            bundledRegionsFilePath: bundledRegionsFilePath,
+            restServerAPIKey: restServerAPIKey,
+            appVersion: appVersion,
+            dataLoader: dataLoader,
+            savedArrivals: Self.resolvedSavedArrivalsStore(appGroupIdentifier: appGroupIdentifier),
+            slotCache: slotCache,
+            slotCacheTTL: slotCacheTTL,
+            now: now
+        )
+    }
+
     /// Creates a provider configured from the watch widget bundle's `OBAKitConfig`.
     public static func fromMainBundle(bundle: Bundle = .main) -> WatchComplicationDataProvider? {
         guard let appGroup = bundle.appGroup,
@@ -253,8 +284,8 @@ public final class WatchComplicationDataProvider {
             bundledRegionsFilePath: bundle.bundledRegionsFilePath,
             restServerAPIKey: bundle.restServerAPIKey,
             appVersion: bundle.appVersion,
-            dataLoader: URLSession.shared,
-            savedArrivals: .appDefault
+            appGroupIdentifier: appGroup,
+            dataLoader: URLSession.shared
         )
     }
 

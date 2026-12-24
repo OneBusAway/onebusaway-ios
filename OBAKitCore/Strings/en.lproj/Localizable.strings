@@ -837,7 +837,7 @@
 "watch_complication.display_name" = "Next Departure";
 
 /* Description for the watchOS Next Departure complication in the complication gallery. */
-"watch_complication.description" = "Shows the next departure for your top favorite bookmark.";
+"watch_complication.description" = "Shows the next departure for a selected bookmark.";
 
 /* Placeholder stop name shown in watchOS complication gallery previews. */
 "watch_complication.placeholder.stop_name" = "Next Stop";

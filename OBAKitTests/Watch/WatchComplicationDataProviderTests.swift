@@ -426,4 +426,67 @@ final class WatchComplicationDataProviderTests: OBATestCase {
             }
         }
     }
+
+    @Test func `loadTimeline reads saved arrivals written through app-group SavedArrivalsStore`() async throws {
+        let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
+        let region = Fixtures.pugetSoundRegion
+        let appGroupID = "group.org.onebusaway.watch.test"
+        let fakeAppGroupContainer = temporaryDirectory.appending(path: "AppGroupContainer", directoryHint: .isDirectory)
+
+        let writerStore = try #require(
+            SavedArrivalsStore.appGroup(identifier: appGroupID) { identifier in
+                #expect(identifier == appGroupID)
+                return fakeAppGroupContainer
+            }
+        )
+        let readerStore = WatchComplicationDataProvider.resolvedSavedArrivalsStore(
+            appGroupIdentifier: appGroupID
+        ) { identifier in
+            #expect(identifier == appGroupID)
+            return fakeAppGroupContainer
+        }
+
+        // Nil or unavailable container falls back cleanly to .appDefault.
+        _ = WatchComplicationDataProvider.resolvedSavedArrivalsStore(appGroupIdentifier: appGroupID) { _ in nil }
+
+        let store = WatchBookmarkStore(userDefaults: userDefaults)
+        let favorite = makeBookmark(
+            name: "75 Favorite",
+            stopID: "1_75414",
+            regionIdentifier: Int32(region.regionIdentifier),
+            isFavorite: true
+        )
+        #expect(try store.update(payload: WatchSyncPayload(
+            bookmarks: [favorite],
+            groups: [],
+            region: region
+        )))
+
+        let cachedBody = try arrivalsBody(departingInMinutes: [10], referenceNow: fixedNow)
+        writerStore.save(cachedBody, stopID: "1_75414", regionID: region.regionIdentifier)
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.notConnectedToInternet)) { _ in true })
+
+        let provider = WatchComplicationDataProvider(
+            userDefaults: userDefaults,
+            bundledRegionsFilePath: nil,
+            restServerAPIKey: "TEST",
+            appVersion: "26.5.0",
+            dataLoader: dataLoader,
+            savedArrivals: readerStore,
+            now: { fixedNow }
+        )
+
+        let snapshot = await provider.loadTimeline()
+        #expect(snapshot.entries.first?.minutesUntilDeparture() == 10)
+        #expect(snapshot.entries.first?.isSavedFallback == true)
+        #expect(snapshot.entries.first?.isRealTime == false)
+    }
+
+    @Test func `Watch complication English description describes configurable bookmark selection`() {
+        let description = WatchComplicationDataProvider.WatchComplicationStrings.description
+        #expect(description == "Shows the next departure for a selected bookmark.")
+        #expect(!description.localizedCaseInsensitiveContains("top favorite"))
+    }
 }

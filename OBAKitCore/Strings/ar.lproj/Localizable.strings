@@ -828,7 +828,7 @@
 "watch_complication.display_name" = "المغادرة التالية";
 
 /* Description for the watchOS Next Departure complication in the complication gallery. */
-"watch_complication.description" = "يعرض المغادرة التالية لأول إشارة مرجعية مفضلة لديك.";
+"watch_complication.description" = "يعرض المغادرة التالية للإشارة المرجعية المحددة.";
 
 /* Placeholder stop name shown in watchOS complication gallery previews. */
 "watch_complication.placeholder.stop_name" = "المحطة التالية";

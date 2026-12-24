@@ -49,9 +49,18 @@ public struct SavedArrivalsStore: Sendable {
     /// Returns a store inside the shared App Group container's `Library/Caches/SavedArrivals`
     /// directory when `identifier` is valid and its container exists, or `nil` otherwise.
     public static func appGroup(identifier: String?) -> SavedArrivalsStore? {
+        appGroup(identifier: identifier) {
+            FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0)
+        }
+    }
+
+    static func appGroup(
+        identifier: String?,
+        containerURLProvider: (String) -> URL?
+    ) -> SavedArrivalsStore? {
         guard let identifier,
               !identifier.isEmpty,
-              let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) else {
+              let containerURL = containerURLProvider(identifier) else {
             return nil
         }
         return SavedArrivalsStore(
