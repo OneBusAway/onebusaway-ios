@@ -248,6 +248,55 @@ final class StopBookmarkDeparturesTests: OBATestCase {
         #expect(gate.maxInFlight == BookmarkDataLoader.savedStopLoadLimit)
     }
 
+    /// What retires a batch while saved stops still wait their turn.
+    enum BatchRetirement: CaseIterable, Sendable {
+        /// The rider leaves the screen.
+        case updatesCancelled
+        /// The next refresh starts.
+        case newerBatch
+    }
+
+    /// Once a batch is retired its results are thrown away, so the saved stops
+    /// still waiting their turn must not load for it.
+    @Test(.timeLimit(.minutes(1)), arguments: BatchRetirement.allCases) @MainActor
+    func `Saved stops still waiting when a batch is retired never load for it`(_ retirement: BatchRetirement) async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let stops = Array(try Fixtures.loadSomeStops().prefix(10))
+        let gate = GatedDataLoader(dataLoader, gating: requestMatcher(forAnyOf: stops))
+        let application = buildSpyApplication(dataLoader: dataLoader, transport: gate)
+        mockArrivals(dataLoader, try arrivalsBody([Departure(routeID: route49, minutes: 4.5)]))
+
+        let delegate = Delegate()
+        let loader = makeLoader(application, stops.map { stopBookmark($0.name, stop: $0) }, delegate: delegate)
+        let limit = BookmarkDataLoader.savedStopLoadLimit
+        loader.loadData()
+        await poll(until: { gate.inFlightCount == limit }, "Saved stops never started")
+
+        // The gate holds a request even after its task is cancelled, so the
+        // retired batch's own four stay counted. A stop starting late joins them.
+        let expectedAtGate: Int
+        switch retirement {
+        case .updatesCancelled:
+            loader.cancelUpdates()
+            await poll(until: { !loader.isLoading }, "The batch was never retired")
+            expectedAtGate = limit
+        case .newerBatch:
+            loader.loadData()
+            await poll(until: { gate.inFlightCount >= limit * 2 }, "The newer batch never started")
+            expectedAtGate = limit * 2
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(gate.inFlightCount == expectedAtGate)
+
+        gate.releaseRequest()
+        await poll(until: { !loader.isLoading && gate.inFlightCount == 0 }, "The held requests never finished")
+        try await Task.sleep(for: .milliseconds(200))
+
+        // Only the newer batch's requests run to the end, one for each stop.
+        #expect(arrivalsRequestCount(dataLoader) == (retirement == .newerBatch ? stops.count : 0))
+        #expect(stops.allSatisfy { loader.hasFetchedData(forStopID: $0.id) } == (retirement == .newerBatch))
+    }
+
     /// Saved stops waiting their turn don't hold back a trip bookmark's stop.
     @Test(.timeLimit(.minutes(1))) @MainActor
     func `A trip bookmark's stop loads while saved stops wait their turn`() async throws {

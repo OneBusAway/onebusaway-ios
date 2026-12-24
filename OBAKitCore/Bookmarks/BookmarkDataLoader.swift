@@ -39,6 +39,11 @@ public class BookmarkDataLoader: NSObject {
     /// as stale and skip the count decrement.
     @MainActor private var currentBatchID: UInt64 = 0
 
+    /// The current batch's fetches. Cancelled when the batch is retired, so the
+    /// saved stops still waiting their turn never load for results that would
+    /// be thrown away.
+    @MainActor private var batchTask: Task<Void, Never>?
+
     /// `true` while any per-bookmark fetch in the current batch is in flight.
     /// Drives spinner UI in consumers.
     @MainActor public private(set) var isLoading: Bool = false
@@ -210,6 +215,8 @@ public class BookmarkDataLoader: NSObject {
         // owner released us, or suspended loadDataAndWait() callers would leak.
         Task { @MainActor in
             self.currentBatchID &+= 1
+            self.batchTask?.cancel()
+            self.batchTask = nil
             // Retired fetches will never call taskFinished, so close out the
             // batch here — otherwise `isLoading` stays true forever and anyone
             // awaiting the batch boundary (e.g. pull-to-refresh) hangs.
@@ -278,6 +285,8 @@ public class BookmarkDataLoader: NSObject {
     @MainActor private func startBatch(bookmarks: [Bookmark], continuation: CheckedContinuation<Bool, Never>?) {
         currentBatchID &+= 1
         let batchID = currentBatchID
+        batchTask?.cancel()
+        batchTask = nil
         drainPendingContinuations(completed: false)
         beginBatch(count: bookmarks.count)
         if let continuation {
@@ -320,7 +329,7 @@ public class BookmarkDataLoader: NSObject {
         let tripStops = requests.filter { tripBookmarkStopsSnapshot.contains($0.stopID) }
         let savedStops = requests.filter { !tripBookmarkStopsSnapshot.contains($0.stopID) }
         let arrivalsLoader = BookmarkArrivalsLoader(savedArrivals: savedArrivals, agencyTimeZoneProvider: .shared)
-        Task(priority: .userInitiated) {
+        batchTask = Task(priority: .userInitiated) {
             let results = BookmarkDataLoader.arrivals(atOnce: tripStops, inTurn: savedStops, limit: BookmarkDataLoader.savedStopLoadLimit, loader: arrivalsLoader, apiService: apiService)
             for await (stopID, result) in results {
                 // The loader only ever reports stops it was asked about, so a
@@ -385,7 +394,8 @@ public class BookmarkDataLoader: NSObject {
                 }
                 for await heldTurn in group where heldTurn {
                     guard let request = waiting.popFirst() else { continue }
-                    group.addTask { await relay([request]); return true }
+                    // Once cancelled, the stops still waiting are skipped.
+                    _ = group.addTaskUnlessCancelled { await relay([request]); return true }
                 }
             }
             continuation.finish()
