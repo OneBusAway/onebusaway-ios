@@ -544,4 +544,67 @@ final class StopPageActionPresenterTests: OBATestCase {
         let secondHasAlarm = viewModel.alarm(for: second) != nil
         #expect(!secondHasAlarm)
     }
+
+    /// The card sits in one window, so on an iPad with two the rider can still ask for another
+    /// departure's picker in the other. That used to replace the open card's builder, and the
+    /// card's Add Alarm then did nothing.
+    @Test(.timeLimit(.minutes(1)))
+    func `Another departure's alarm picker stays shut while one is open`() async throws {
+        let host = makeHost()
+        let dataLoader = MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+        stubArrivalsAndDepartures(dataLoader: dataLoader)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "create_alarm.json")) { request in
+            request.httpMethod == "POST" && (request.url?.path.hasSuffix("/alarms") ?? false)
+        }
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        application.regionsService.currentRegion = Fixtures.pugetSoundRegion
+        application.pushService = PushService(serviceProvider: MockPushServiceProvider(), delegate: application)
+        let presenter = StopPageActionPresenter(application: application, presentingController: { host })
+        let viewModel = StopViewModel(application: application, stopID: "1_10914")
+        let cards = PromptCardPresenter.shared
+        defer { cards.dismiss(animated: false) }
+
+        let time = Int(Date().timeIntervalSinceReferenceDate) + 30 * 60
+        let first = try Fixtures.arrivalDeparture(predicted: false, scheduledArrival: time, scheduledDeparture: time, tripID: "trip_first")
+        let second = try Fixtures.arrivalDeparture(predicted: false, scheduledArrival: time, scheduledDeparture: time, tripID: "trip_second")
+        try #require(viewModel.canCreateAlarm(for: first))
+
+        presenter.showAlarmPicker(for: first, viewModel: viewModel)
+        // On any scene: a CI runner's test host has no foreground-active one, so there the
+        // card isn't up yet. Where it is, this does nothing.
+        presenter.alarmFlow?.builder.showPicker(in: try testWindowScene())
+        let addAlarm = try #require(cards.card?.primary)
+
+        presenter.showAlarmPicker(for: second, viewModel: viewModel)
+        cards.press(addAlarm)
+
+        await poll(until: { viewModel.alarm(for: first) != nil }, "Add Alarm on the first card created no alarm")
+        let secondHasAlarm = viewModel.alarm(for: second) != nil
+        #expect(!secondHasAlarm)
+    }
+
+    /// A picker the rider closed is over, even while its card is still leaving the screen.
+    @Test func `Closing the alarm picker lets another departure's open`() async throws {
+        let host = makeHost()
+        let (presenter, application) = makePresenter(host: host)
+        application.regionsService.currentRegion = Fixtures.pugetSoundRegion
+        application.pushService = PushService(serviceProvider: MockPushServiceProvider(), delegate: application)
+        let viewModel = StopViewModel(application: application, stopID: "1_10914")
+        let cards = PromptCardPresenter.shared
+        defer { cards.dismiss(animated: false) }
+
+        let time = Int(Date().timeIntervalSinceReferenceDate) + 30 * 60
+        let first = try Fixtures.arrivalDeparture(predicted: false, scheduledArrival: time, scheduledDeparture: time, tripID: "trip_first")
+        let second = try Fixtures.arrivalDeparture(predicted: false, scheduledArrival: time, scheduledDeparture: time, tripID: "trip_second")
+        presenter.showAlarmPicker(for: first, viewModel: viewModel)
+        presenter.alarmFlow?.builder.showPicker(in: try testWindowScene())
+        try #require(cards.card != nil)
+
+        cards.dismiss()
+        presenter.showAlarmPicker(for: second, viewModel: viewModel)
+
+        let openedTripID = presenter.alarmFlow?.departure.tripID
+        #expect(openedTripID == "trip_second")
+    }
 }
