@@ -577,7 +577,9 @@ final class SearchInteractorTests: OBATestCase {
     }
 
     /// The tests run inside the OneBusAway app, so `Bundle.main` has its real `OBAKitConfig`.
-    @Test @MainActor
+    /// Checked by the app's identity, not by whether it has acronyms, so that losing
+    /// them from the config still fails here.
+    @Test(.enabled(if: Bundle.main.bundleIdentifier == "org.onebusaway.iphone", "This app sets no acronyms")) @MainActor
     func `The app's own acronyms find Seattle stops in Puget Sound and nowhere else`() throws {
         let application = buildApplication(
             queue: queue,
