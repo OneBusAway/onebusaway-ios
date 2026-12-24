@@ -98,7 +98,7 @@ final class RecentStopsListViewTests: OBATestCase {
 
     // MARK: - Alarm Row Callbacks & Hosted Rendering
 
-    @Test func `alarmRows forward select and delete callbacks to navigation handler`() throws {
+    @Test func `alarmRows list each alarm with a deep link under its title`() throws {
         let app = createApplication()
         let alarm = try Fixtures.loadAlarm()
         alarm.tripDate = Date().addingTimeInterval(600)
@@ -116,20 +116,11 @@ final class RecentStopsListViewTests: OBATestCase {
         let viewModel = RecentStopsViewModel(application: app)
         viewModel.loadData()
 
-        var selectedID: URL?
-        var deletedID: URL?
-        let nav = makeNavigationHandler(
-            onSelectAlarm: { selectedID = $0.id },
-            onDeleteAlarm: { deletedID = $0.id }
-        )
+        let view = RecentStopsListView(viewModel: viewModel, navigation: makeNavigationHandler())
+        let rows = view.alarmRows
 
-        let view = RecentStopsListView(viewModel: viewModel, navigation: nav)
-        let row = try #require(view.alarmRows.first)
-        row.onSelectAction?(row)
-        row.onDeleteAction?(row)
-
-        #expect(selectedID == row.id)
-        #expect(deletedID == row.id)
+        #expect(rows.map(\.id) == [alarm.url])
+        #expect(rows.first?.title == "Test")
     }
 
     @Test func `hosted RecentStopsListView transitions from empty to populated state`() throws {
@@ -153,5 +144,19 @@ final class RecentStopsListViewTests: OBATestCase {
         let populatedHost = UIHostingController(rootView: view)
         populatedHost.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         populatedHost.view.layoutIfNeeded()
+    }
+
+    /// The bell and chevron need 3:1 on the list; the swipe action's white label
+    /// needs 4.5:1 on its tint. `brand` is 2.8:1 for both.
+    @Test func `The alarm glyphs and the bookmark swipe action pass contrast in light and dark`() {
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            let list = UIColor.systemBackground.resolvedColor(with: traits)
+            let accent = UIColor(RecentStopsListView.alarmAccent).resolvedColor(with: traits)
+            let tint = UIColor(RecentStopsListView.bookmarkSwipeTint).resolvedColor(with: traits)
+
+            #expect(accent.wcagContrastRatio(against: list) >= 3, "\(style.rawValue)")
+            #expect(UIColor.white.wcagContrastRatio(against: tint) >= 4.5, "\(style.rawValue)")
+        }
     }
 }

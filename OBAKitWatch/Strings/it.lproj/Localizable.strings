@@ -175,6 +175,21 @@
 /* VoiceOver value of a folded run of stops whose stops are hidden */
 "trip.a11y_collapsed" = "compresso";
 
+/* Label for a severe transit service alert on Apple Watch */
+"alerts.severity.severe" = "Avviso grave";
+
+/* Label for a warning-level transit service alert on Apple Watch */
+"alerts.severity.warning" = "Avviso di servizio";
+
+/* Label for an informational transit service alert on Apple Watch */
+"alerts.severity.info" = "Info sul servizio";
+
+/* Banner title showing how many active service alerts affect a stop on Apple Watch */
+"alerts.banner_count_fmt" = "%d avvisi di servizio";
+
+/* Empty state when viewing service alerts on Apple Watch */
+"alerts.detail.empty" = "Nessun avviso di servizio attivo.";
+
 /* Trip screen: the button that opens the trip's map, and that screen's title */
 "trip.map" = "Mappa";
 

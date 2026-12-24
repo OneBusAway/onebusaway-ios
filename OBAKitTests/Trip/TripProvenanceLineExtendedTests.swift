@@ -9,7 +9,7 @@
 
 import Foundation
 import Testing
-@testable import OBAKit
+@testable import OBAKitCore
 
 /// Extended tests for `TripProvenanceLine` edge cases, whitespace padding,
 /// and multiple missing clause configurations.

@@ -157,6 +157,7 @@ struct TripStopRow: View {
     let onSelect: () -> Void
 
     @Environment(\.obaFormatters) private var formatters
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @ScaledMetric(relativeTo: .body) private var stopDotSize: CGFloat = 10
     @ScaledMetric(relativeTo: .body) private var userDotSize: CGFloat = 14
@@ -208,25 +209,41 @@ struct TripStopRow: View {
         .accessibilityAction { onSelect() }
     }
 
+    /// The stop's name, with the time under it at accessibility sizes. Beside the
+    /// name, the time's fixed width left the name two letters a line at AX5.
     private var name: some View {
-        Text(row.name)
-            .font(.subheadline.weight((row.isUserStop || row.isBoardingStop) ? .heavy : .regular))
-            .foregroundStyle(isBehind ? Color(uiColor: .tertiaryLabel) : .primary)
-            .lineLimit(2)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(row.name)
+                .font(.subheadline.weight((row.isUserStop || row.isBoardingStop) ? .heavy : .regular))
+                .foregroundStyle(isBehind ? Color(uiColor: .tertiaryLabel) : .primary)
+                // No limit at accessibility sizes, where the name has the row's width.
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+            if dynamicTypeSize.isAccessibilitySize {
+                timeText
+            }
+        }
+    }
+
+    /// The time beside the name, below the accessibility sizes; see `name`.
+    @ViewBuilder
+    private var time: some View {
+        if !dynamicTypeSize.isAccessibilitySize {
+            timeText
+        }
     }
 
     @ViewBuilder
-    private var time: some View {
+    private var timeText: some View {
         if let date = row.date {
             Text(formatters.timeFormatter.string(from: date))
                 .font(.subheadline)
                 .foregroundStyle(isBehind ? Color(uiColor: .tertiaryLabel) : .secondary)
                 .monospacedDigit()
-                // At accessibility sizes the row runs out of width and the HStack
-                // was breaking this column mid-token — "6:04 PM" set as "6:04 P"
-                // over "M". A clock time is one indivisible glyph run, so it takes
-                // its intrinsic width and the stop name (which has two lines and
-                // wraps on word boundaries) absorbs the shortfall instead.
+                // When the row runs out of width the HStack was breaking this
+                // column mid-token: "6:04 PM" set as "6:04 P" over "M". A clock
+                // time is one indivisible glyph run, so it takes its intrinsic
+                // width and the stop name (which wraps on word boundaries) absorbs
+                // the shortfall instead.
                 .fixedSize(horizontal: true, vertical: false)
         }
     }

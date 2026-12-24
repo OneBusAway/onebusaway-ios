@@ -32,7 +32,7 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
 
     /// Not `private`: `AppSheetViewFactoryTests` asserts the factory forwards
     /// its own `Application` here rather than building a second one, the same
-    /// handoff it checks on `MoreSheetHost`.
+    /// handoff it checks on `MoreSheetView`.
     let application: Application
     let presentingController: () -> UIViewController?
 
@@ -132,6 +132,11 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
     /// one of its sheets. Without it the card pushes, which needs a stack.
     var onShowOnDemandServiceInSheet: ((OnDemandService) -> Void)?
 
+    /// Set by a host with a sheet stack, so another stop of the station opens
+    /// as one of its sheets. Without it the stop's page pushes, or presents
+    /// where there is no stack.
+    var onShowStopInSheet: ((Stop) -> Void)?
+
     /// Set by a host with its own trip planner, so Directions to and from Here,
     /// and the walk and bike pills, open it. Without it they need classic's map
     /// tab, and are hidden where there is none.
@@ -182,7 +187,8 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
             showNearbyStops: stop.showNearbyStops,
             showReportProblem: stop.showReportProblem,
             toggleProximityAlert: stop.toggleProximityAlert,
-            closeSheet: closeSheet
+            closeSheet: closeSheet,
+            showStop: { [weak self] stop in self?.showStop(stop) }
         )
     }
 
@@ -430,6 +436,15 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
         pushOrPresent(NearbyStopsViewController(coordinate: coordinate, application: application))
     }
 
+    /// Opens another stop of the station, from the "Also at this station" card.
+    func showStop(_ stop: Stop) {
+        if let onShowStopInSheet {
+            onShowStopInSheet(stop)
+            return
+        }
+        pushOrPresent(application.viewRouter.makeStopController(stop: stop))
+    }
+
     func showOnDemandService(_ service: OnDemandService) {
         if let onShowOnDemandServiceInSheet {
             onShowOnDemandServiceInSheet(service)
@@ -466,8 +481,8 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
     /// Done button it would otherwise lack — pushed controllers rely on the
     /// navigation stack's back button, which a modal has no equivalent of.
     private func presentWrappedInNavigation(_ controller: UIViewController, from host: UIViewController) {
-        controller.navigationItem.leftBarButtonItem = UIBarButtonItem(
-            systemItem: .done,
+        controller.navigationItem.leftBarButtonItem = UIBarButtonItem.confirm(
+            title: Strings.done,
             primaryAction: UIAction { [weak self, weak controller] _ in
                 controller?.dismiss(animated: true) {
                     self?.notifyModalDismissed()
@@ -570,26 +585,32 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
 
     // MARK: - Alarms
 
-    /// The in-flight alarm flow: the builder driving the bulletin, the departure
+    /// The in-flight alarm flow: the builder driving the picker, the departure
     /// it was opened for, and the view model to record the result on. Set
     /// together in `showAlarmPicker` and cleared together when the flow ends, so
-    /// a finished flow stops holding the bulletin manager and its
-    /// `ArrivalDeparture` alive for the rest of the presenter's life.
-    private struct AlarmFlow {
+    /// a finished flow stops holding the builder and its `ArrivalDeparture`
+    /// alive for the rest of the presenter's life.
+    struct AlarmFlow {
         let builder: AlarmBuilder
         let departure: ArrivalDeparture
         weak var viewModel: StopViewModel?
     }
 
-    private var alarmFlow: AlarmFlow?
+    /// Readable by tests, which start the alarm through its builder: the picker's card
+    /// needs a foreground-active scene, which a CI runner's test host doesn't have.
+    private(set) var alarmFlow: AlarmFlow?
 
     func showAlarmPicker(for arrivalDeparture: ArrivalDeparture, viewModel: StopViewModel) {
         // The SwiftUI alarm affordances are gated on `canCreateAlarm`, but that
         // gate is only re-evaluated on the refresh tick — a departure can slip
         // inside the one-minute floor while the row still offers the button.
-        guard viewModel.canCreateAlarm(for: arrivalDeparture),
-              let host = presentationHost(for: "alarm picker")
-        else { return }
+        guard viewModel.canCreateAlarm(for: arrivalDeparture) else { return }
+
+        // Add Alarm closes the card before the server answers, and the spinner lets
+        // touches through. A picker opened now would take the pending flow's place,
+        // and its answer would be recorded on this departure instead. A card still
+        // waiting for the rider keeps its flow too.
+        guard alarmFlow?.builder.isInProgress != true else { return }
 
         let existingAlarm = viewModel.alarm(for: arrivalDeparture)
         let builder = AlarmBuilder(
@@ -599,7 +620,7 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
             delegate: self
         )
         alarmFlow = AlarmFlow(builder: builder, departure: arrivalDeparture, viewModel: viewModel)
-        builder.showBulletin(above: host)
+        builder.showPicker()
     }
 
     /// - Parameter onPresented: runs as soon as the alert is on its way up, not
@@ -667,11 +688,9 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
         if let existing = Activity<TripAttributes>.running(matching: staticData) {
             Logger.info("Live Activity already running for stop \(staticData.stopID) route \(staticData.routeShortName); promoting instead of duplicating.")
             let existingID = existing.id
+            let coalescer = application.liveActivityUpdateCoalescer
             Task {
-                await Activity<TripAttributes>.promoteToDynamicIsland(
-                    activityID: existingID,
-                    state: contentState
-                )
+                await coalescer.promote(activityID: existingID, state: contentState)
             }
             // Re-show the confirmation rather than appearing to do nothing.
             viewModel.signalToast(Self.liveActivityStartedText)
@@ -785,18 +804,13 @@ extension StopPageActionPresenter: AlarmBuilderDelegate {
 
             if alarmBuilder.trackOnLockScreen {
                 // Deferred for the same reason the failure path below is.
-                // `AlarmBuilder.createAlarm` calls this delegate method *before*
-                // the `defer` that dismisses its bulletin, so the bulletin is
-                // still the topmost controller and `presentationHost` resolves to
-                // it. `startLiveActivity` presents an error alert when
-                // `Activity.request` throws — activities disabled mid-flow, quota,
-                // a push-token failure — and an alert raised on a controller that
-                // is about to be dismissed either flashes away with it or collides
-                // with its transition, leaving the bulletin's view on screen and
-                // unresponsive.
+                // `startLiveActivity` presents an error alert when
+                // `Activity.request` throws (activities disabled mid flow, quota,
+                // a push token failure), and until the picker's card has left,
+                // that alert would sit under the card's window.
                 let departure = flow.departure
                 Task { @MainActor in
-                    await alarmBuilder.waitForBulletinDismissal()
+                    await alarmBuilder.waitForPickerDismissal()
                     startLiveActivity(for: departure, viewModel: viewModel)
                 }
             }
@@ -810,17 +824,14 @@ extension StopPageActionPresenter: AlarmBuilderDelegate {
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, error: Error) {
         LoadingOverlayPresenter.dismiss()
 
-        // Report only once the bulletin is gone.
+        // Report only once the picker is gone.
         //
-        // `AlarmBuilder.createAlarm` calls this delegate method *before* the
-        // `defer` that dismisses its bulletin, and `showBulletin(above:)` is a
-        // plain modal presentation — so right now the bulletin is the topmost
-        // controller and `presentingController()` resolves to it. Presenting the
-        // alert there puts two modal transitions in flight at once: the alert
-        // appears on a controller that is about to be dismissed, goes away with
-        // it, and the bulletin's view is left on screen and unresponsive.
+        // The picker's card is in a window of its own above the app, which
+        // stays until the card has finished leaving. A failure that comes back
+        // quickly, such as notifications being off, would otherwise put its
+        // alert under the card.
         Task { @MainActor in
-            await alarmBuilder.waitForBulletinDismissal()
+            await alarmBuilder.waitForPickerDismissal()
             if error as? PushErrors == .authorizationDenied {
                 showAlarmPermissionDeniedAlert()
             } else {

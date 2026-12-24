@@ -8,17 +8,18 @@
 //
 
 import Foundation
-import Combine
+import Observation
 import SwiftUI
 import OBAKitCore
 
 /// View model that manages schedule data for a specific route
 @MainActor
-class ScheduleForRouteViewModel: ObservableObject {
+@Observable
+class ScheduleForRouteViewModel {
 
-    // MARK: - Published Properties
+    // MARK: - Observed Properties
 
-    @Published var scheduleData: ScheduleForRoute? {
+    var scheduleData: ScheduleForRoute? {
         didSet {
             let resolvedIndex = resolvedDirectionIndex(afterReplacing: oldValue?.stopTripGroupings ?? [])
             if selectedDirectionIndex != resolvedIndex {
@@ -26,15 +27,16 @@ class ScheduleForRouteViewModel: ObservableObject {
             }
         }
     }
-    @Published var selectedDate: Date
-    @Published var selectedDirectionIndex: Int = 0
-    @Published var isLoading: Bool = false
-    @Published var error: Error?
+    var selectedDate: Date
+    var selectedDirectionIndex: Int = 0
+    var isLoading: Bool = false
+    var error: Error?
 
     /// Bumped when `formatters.timeZone` lands so timetable cells redraw.
-    @Published private(set) var formattersTimeZoneGeneration = 0
+    private(set) var formattersTimeZoneGeneration = 0
 
-    private var formattersTimeZoneCancellable: AnyCancellable?
+    /// Listens for `formatters.timeZone` changes until this model goes away.
+    @ObservationIgnored private(set) var timeZoneTask: Task<Void, Never>?
 
     // MARK: - Public Properties
 
@@ -43,7 +45,7 @@ class ScheduleForRouteViewModel: ObservableObject {
 
     /// Bumped at the start of each fetch so a cancelled request cannot clear
     /// `isLoading` or set `error` after a newer fetch has begun.
-    private var fetchGeneration = 0
+    @ObservationIgnored private var fetchGeneration = 0
 
     /// What the route schedule screen shows.
     var contentState: ScheduleContentState {
@@ -53,7 +55,7 @@ class ScheduleForRouteViewModel: ObservableObject {
     /// The route name, if available from schedule data
     var routeName: String {
         if let route = scheduleData?.route {
-            return route.shortName
+            return route.displayName
         }
         return routeID
     }
@@ -211,7 +213,7 @@ class ScheduleForRouteViewModel: ObservableObject {
     // MARK: - Time Formatters
 
     /// Follows the user's 12/24-hour setting. Internal, not private, so tests can pin a locale.
-    lazy var timeFormatter: DateFormatter = {
+    @ObservationIgnored lazy var timeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .none
         formatter.timeStyle = .short
@@ -219,7 +221,7 @@ class ScheduleForRouteViewModel: ObservableObject {
         return formatter
     }()
 
-    private lazy var accessibilityTimeFormatter: DateFormatter = {
+    @ObservationIgnored private lazy var accessibilityTimeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .none
         formatter.timeStyle = .short
@@ -235,15 +237,19 @@ class ScheduleForRouteViewModel: ObservableObject {
         self.application = application
         self.selectedDate = initialDate
 
-        formattersTimeZoneCancellable = NotificationCenter.default
-            .publisher(for: .formattersTimeZoneDidChange, object: application.formatters)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
+        let timeZoneChanges = NotificationCenter.default.notifications(named: .formattersTimeZoneDidChange, object: application.formatters)
+        timeZoneTask = Task { [weak self] in
+            for await _ in timeZoneChanges {
+                guard !Task.isCancelled, let self else { return }
                 self.timeFormatter.timeZone = self.application.formatters.timeZone
                 self.accessibilityTimeFormatter.timeZone = self.application.formatters.timeZone
                 self.formattersTimeZoneGeneration += 1
             }
+        }
+    }
+
+    isolated deinit {
+        timeZoneTask?.cancel()
     }
 
     // MARK: - Public Methods
@@ -292,7 +298,10 @@ class ScheduleForRouteViewModel: ObservableObject {
             }
         } catch {
             guard generation == fetchGeneration else { return }
-            guard !Task.isCancelled, !error.isCancellation else { return }
+            // The task's flag, not the error: a `URLError.cancelled` this task
+            // didn't ask for is an ordinary failure. Returning on it would show
+            // "no schedule" with no Retry, or keep the last date's timetable.
+            guard !Task.isCancelled else { return }
             self.error = error
         }
     }

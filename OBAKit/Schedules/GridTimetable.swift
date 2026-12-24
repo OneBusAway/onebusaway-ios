@@ -9,7 +9,7 @@ import SwiftUI
 
 /// A 2D timetable for ScheduleForRouteView used when the system font size is set to be smaller than Accessibility1.
 struct GridTimetable: View {
-    @EnvironmentObject var viewModel: ScheduleForRouteViewModel
+    @Environment(ScheduleForRouteViewModel.self) var viewModel
 
     /// Column width for each stop in the timetable. Scales with Dynamic Type so the
     /// monospaced times and the stop names keep fitting at larger text sizes. Wide

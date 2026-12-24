@@ -18,6 +18,11 @@ import OBAKitCore
 ///
 /// A plain-value view: it never touches `StopViewModel`.
 struct StopSavedTimetableSection: View {
+    static func routeName(for departure: ScheduledDeparture) -> String {
+        String.nilifyBlankValue(departure.route?.displayName.trimmingCharacters(in: .whitespacesAndNewlines))
+            ?? String.nilifyBlankValue(departure.routeID.trimmingCharacters(in: .whitespacesAndNewlines))
+            ?? departure.routeID
+    }
     let departures: [ScheduledDeparture]
 
     /// A timetable time has no prediction, so it reads as schedule data.
@@ -58,7 +63,7 @@ private struct StopSavedTimetableRow: View {
     @AppStorage(UserDefaultsStore.stopTripCompactModeKey) private var compactMode = false
 
     private var routeName: String {
-        departure.route?.shortName ?? departure.routeID
+        StopSavedTimetableSection.routeName(for: departure)
     }
 
     var body: some View {

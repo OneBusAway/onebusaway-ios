@@ -66,7 +66,7 @@ struct MapCanvasView: View {
     @ObservedObject var searchDisplay: MapSearchDisplayModel
     @ObservedObject var stopsObserver: MapStopsObserver
     @ObservedObject var tripPlannerDisplay: TripPlannerMapDisplayModel
-    @ObservedObject var tripFocusDisplay: TripFocusMapDisplayModel
+    let tripFocusDisplay: TripFocusMapDisplayModel
     @ObservedObject var stopFocusDisplay: StopFocusMapDisplayModel
     @ObservedObject var probeController: OnDemandProbeController
     let headingObserver: MapPanelHeadingObserver
@@ -82,6 +82,7 @@ struct MapCanvasView: View {
     let stopTakesMap: Bool
     let onDropPin: (CLLocationCoordinate2D) -> Void
     let onFollowStopVehicle: (StopFocusMapDisplayModel.Vehicle) -> Void
+    let onFollowRouteVehicle: (RouteVehicle) -> Void
 
     /// Whether the map is zoomed in far enough to load and show stops. Mirrors the
     /// UIKit path's `requiredHeightToShowStops` gate so both surfaces suppress
@@ -179,7 +180,12 @@ struct MapCanvasView: View {
                     rentalAnnotations
                 }
 
-                searchResultMapContent(for: drawnSearchDisplay) { stop in
+                searchResultMapContent(
+                    for: drawnSearchDisplay,
+                    showsRouteStops: searchDisplay.showsRouteStops,
+                    vehicles: searchDisplay.drawnRouteVehicles,
+                    onSelectVehicle: onFollowRouteVehicle
+                ) { stop in
                     application.stopIconFactory.buildSquircleIcon(
                         for: stop,
                         isBookmarked: false,
@@ -292,6 +298,7 @@ struct MapCanvasView: View {
 
         // Same stop-loading zoom gate as the UIKit region-change path.
         isZoomedInForStops = context.rect.height <= MapRegionManager.requiredHeightToShowStops
+        searchDisplay.updateZoom(visibleMapRectHeight: context.rect.height)
         guard isZoomedInForStops else {
             // Zoomed out: clear stops, drop labels (so bookmark pins don't
             // keep theirs painted over the map), and cancel any pending

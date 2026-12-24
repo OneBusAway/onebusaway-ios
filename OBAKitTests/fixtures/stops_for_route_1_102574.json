@@ -1,0 +1,259 @@
+{
+  "code": 200,
+  "currentTime": 1798032304519,
+  "data": {
+    "entry": {
+      "polylines": [],
+      "routeId": "1_102574",
+      "stopGroupings": [
+        {
+          "ordered": true,
+          "stopGroups": [
+            {
+              "id": "1",
+              "name": {
+                "name": "Downtown Seattle Ballard",
+                "names": [
+                  "Downtown Seattle Ballard"
+                ],
+                "type": "destination"
+              },
+              "polylines": [],
+              "stopIds": [
+                "1_35318",
+                "1_40032",
+                "1_40035",
+                "1_26510"
+              ],
+              "subGroups": []
+            },
+            {
+              "id": "0",
+              "name": {
+                "name": "Northgate Station Fremont",
+                "names": [
+                  "Northgate Station Fremont"
+                ],
+                "type": "destination"
+              },
+              "polylines": [],
+              "stopIds": [
+                "1_619",
+                "1_600",
+                "1_18440"
+              ],
+              "subGroups": []
+            }
+          ],
+          "type": "direction"
+        }
+      ],
+      "stopIds": [
+        "1_18440",
+        "1_26510",
+        "1_35318",
+        "1_40032",
+        "1_40035",
+        "1_600",
+        "1_619"
+      ]
+    },
+    "references": {
+      "agencies": [
+        {
+          "disclaimer": "",
+          "email": "",
+          "fareUrl": "https://kingcounty.gov/en/dept/metro/fares-and-payment/prices",
+          "id": "1",
+          "lang": "EN",
+          "name": "Metro Transit",
+          "phone": "206-553-3000",
+          "privateService": false,
+          "timezone": "America/Los_Angeles",
+          "url": "https://kingcounty.gov/en/dept/metro"
+        }
+      ],
+      "routes": [
+        {
+          "agencyId": "1",
+          "color": "FDB71A",
+          "description": "Northgte-Ballard-Fremont-Westlake-Downtown Seattle",
+          "id": "1_102574",
+          "longName": "",
+          "nullSafeShortName": "40",
+          "shortName": "40",
+          "textColor": "000000",
+          "type": 3,
+          "url": "https://kingcounty.gov/en/dept/metro/routes-and-service/schedules-and-maps/schedule?route=040"
+        }
+      ],
+      "situations": [],
+      "stopTimes": [],
+      "stops": [
+        {
+          "code": "18440",
+          "direction": "NE",
+          "id": "1_18440",
+          "lat": 47.615856,
+          "locationType": 0,
+          "lon": -122.340881,
+          "name": "Blanchard St & 6th Ave",
+          "parent": "",
+          "routeIds": [
+            "1_102574"
+          ],
+          "staticRouteIds": [
+            "1_102574",
+            "1_102576"
+          ],
+          "wheelchairBoarding": "ACCESSIBLE"
+        },
+        {
+          "code": "26510",
+          "direction": "S",
+          "id": "1_26510",
+          "lat": 47.649735,
+          "locationType": 0,
+          "lon": -122.349869,
+          "name": "Fremont Ave N & N 34th St",
+          "parent": "",
+          "routeIds": [
+            "1_102574"
+          ],
+          "staticRouteIds": [
+            "1_100184",
+            "1_100193",
+            "1_102574",
+            "1_100252"
+          ],
+          "wheelchairBoarding": "ACCESSIBLE"
+        },
+        {
+          "code": "35318",
+          "direction": "S",
+          "id": "1_35318",
+          "lat": 47.702309,
+          "locationType": 0,
+          "lon": -122.328026,
+          "name": "Northgate Station - Bay 4",
+          "parent": "",
+          "routeIds": [
+            "1_102574"
+          ],
+          "staticRouteIds": [
+            "1_102574",
+            "1_102747",
+            "1_102729",
+            "1_100202",
+            "1_100205",
+            "1_102744"
+          ],
+          "wheelchairBoarding": "ACCESSIBLE"
+        },
+        {
+          "code": "40032",
+          "direction": "W",
+          "id": "1_40032",
+          "lat": 47.705124,
+          "locationType": 0,
+          "lon": -122.345596,
+          "name": "N 105th St & Aurora Ave N",
+          "parent": "",
+          "routeIds": [
+            "1_102574"
+          ],
+          "staticRouteIds": [
+            "1_102574"
+          ],
+          "wheelchairBoarding": "ACCESSIBLE"
+        },
+        {
+          "code": "40035",
+          "direction": "W",
+          "id": "1_40035",
+          "lat": 47.705139,
+          "locationType": 0,
+          "lon": -122.350388,
+          "name": "N 105th St & Fremont Ave N",
+          "parent": "",
+          "routeIds": [
+            "1_102574"
+          ],
+          "staticRouteIds": [
+            "1_102574"
+          ],
+          "wheelchairBoarding": "ACCESSIBLE"
+        },
+        {
+          "code": "600",
+          "direction": "NW",
+          "id": "1_600",
+          "lat": 47.612995,
+          "locationType": 0,
+          "lon": -122.341743,
+          "name": "3rd Ave & Virginia St",
+          "parent": "",
+          "routeIds": [
+            "1_102574"
+          ],
+          "staticRouteIds": [
+            "1_100001",
+            "1_100089",
+            "1_100173",
+            "1_100219",
+            "1_100229",
+            "1_100028",
+            "1_100039",
+            "1_100062",
+            "1_100101",
+            "1_100132",
+            "1_100169",
+            "1_100194",
+            "1_102574",
+            "1_100252",
+            "1_100020",
+            "1_100023",
+            "1_100030",
+            "1_100031",
+            "1_102576",
+            "1_102581",
+            "1_102615",
+            "1_102736"
+          ],
+          "wheelchairBoarding": "ACCESSIBLE"
+        },
+        {
+          "code": "619",
+          "direction": "N",
+          "id": "1_619",
+          "lat": 47.599827,
+          "locationType": 0,
+          "lon": -122.328972,
+          "name": "4th Ave S & S Jackson St",
+          "parent": "",
+          "routeIds": [
+            "1_102574"
+          ],
+          "staticRouteIds": [
+            "1_100229",
+            "1_100062",
+            "1_100101",
+            "1_100132",
+            "1_100169",
+            "1_100194",
+            "1_102574",
+            "1_100023",
+            "1_100030",
+            "1_100031",
+            "40_102767",
+            "40_597"
+          ],
+          "wheelchairBoarding": "ACCESSIBLE"
+        }
+      ],
+      "trips": []
+    }
+  },
+  "text": "OK",
+  "version": 2
+}

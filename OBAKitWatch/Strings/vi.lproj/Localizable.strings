@@ -175,6 +175,21 @@
 /* VoiceOver value of a folded run of stops whose stops are hidden */
 "trip.a11y_collapsed" = "đã thu gọn";
 
+/* Label for a severe transit service alert on Apple Watch */
+"alerts.severity.severe" = "Cảnh báo nghiêm trọng";
+
+/* Label for a warning-level transit service alert on Apple Watch */
+"alerts.severity.warning" = "Cảnh báo dịch vụ";
+
+/* Label for an informational transit service alert on Apple Watch */
+"alerts.severity.info" = "Thông tin dịch vụ";
+
+/* Banner title showing how many active service alerts affect a stop on Apple Watch */
+"alerts.banner_count_fmt" = "%d cảnh báo dịch vụ";
+
+/* Empty state when viewing service alerts on Apple Watch */
+"alerts.detail.empty" = "Không có cảnh báo dịch vụ nào đang hoạt động.";
+
 /* Trip screen: the button that opens the trip's map, and that screen's title */
 "trip.map" = "Bản đồ";
 

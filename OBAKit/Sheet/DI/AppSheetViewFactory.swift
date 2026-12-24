@@ -18,9 +18,9 @@ import OTPKit
 ///
 /// The `view(for:)` dispatcher provides compiler-enforced exhaustiveness for routing call sites.
 ///
-/// Sheet views own their VM via `@StateObject` + `@autoclosure`, so
-/// per-route view builders look eager but are evaluated lazily — SwiftUI
-/// invokes the underlying VM builder exactly once per view identity.
+/// Sheet views own their VM via `@StateObject` + `@autoclosure`, or an
+/// optional `@State` filled on first appear, so per-route view builders look
+/// eager but are evaluated lazily: the VM builder runs once per view identity.
 @MainActor
 final class AppSheetViewFactory {
 
@@ -109,6 +109,9 @@ final class AppSheetViewFactory {
         onPresentVehicleTrip: onPresentVehicleTrip
     )
 
+    /// Text the Search intent asked the search sheet to show; see `SearchQueryInbox`.
+    let searchQueryInbox = SearchQueryInbox()
+
     // MARK: - Dispatcher
 
     @ViewBuilder
@@ -118,8 +121,6 @@ final class AppSheetViewFactory {
             homeView()
 
         case .more:
-            // MoreViewController clears its backgrounds for the sheet's, which
-            // `FloatingSheetContainer` sets from `AppSheetRoute.sheetBackground`.
             moreView()
 
         case .search:
@@ -205,28 +206,40 @@ final class AppSheetViewFactory {
         )
     }
 
-    /// Bridges `AppSheetRoute.more` to the existing UIKit `MoreViewController`
-    /// via `MoreSheetHost`. Swap this branch's return type once the SwiftUI
-    /// `MoreView` lands.
-    func moreView() -> MoreSheetHost {
-        MoreSheetHost(application: application) { [coordinator] in
-            coordinator.truncateStacked(toDepth: coordinator.stackedRoutes.lastIndex(of: .more) ?? coordinator.stackedRoutes.count)
-        }
+    /// Native SwiftUI destination for `AppSheetRoute.more`.
+    func moreView() -> MoreSheetView {
+        MoreSheetView(
+            application: application,
+            presentingController: presentingController,
+            onOpenSettings: { [coordinator] in
+                guard coordinator.stackedRoutes.last != .settings else { return }
+                coordinator.push(.settings)
+            },
+            onSelectRoute: { [weak self] route in
+                await self?.showRouteOnMap(route)
+            },
+            onSelectOnDemandService: { [coordinator] service in
+                coordinator.push(.onDemandService(service))
+            },
+            onClose: { [coordinator] in
+                coordinator.truncateStacked(toDepth: coordinator.stackedRoutes.lastIndex(of: .more) ?? coordinator.stackedRoutes.count)
+            }
+        )
     }
 
-    /// Hosts `SettingsViewController` as a stacked sheet over the panel,
+    /// Native SwiftUI destination for `AppSheetRoute.settings`,
     /// wiring Done to popping the route from the coordinator.
-    func settingsView() -> SettingsSheetHost {
-        SettingsSheetHost(application: application) { [coordinator] in
+    func settingsView() -> SettingsSheetView {
+        SettingsSheetView(application: application) { [coordinator] in
             coordinator.pop()
         }
     }
 
-    /// Builds the `TransitAlertSheetHost` for the given alert ID if found in
-    /// `application.alertsStore`.
-    func transitAlertHost(alertID: String) -> TransitAlertSheetHost? {
+    /// The alert page for the given alert ID if found in `application.alertsStore`,
+    /// with a Close button that pops it.
+    func transitAlertPage(alertID: String) -> TransitAlertDetailView? {
         guard let alert = findTransitAlert(alertID: alertID) else { return nil }
-        return TransitAlertSheetHost(alert: alert) { [coordinator] in
+        return TransitAlertDetailView(model: TransitAlertDetailModel(alert: alert, application: application)) { [coordinator] in
             coordinator.pop()
         }
     }
@@ -235,8 +248,8 @@ final class AppSheetViewFactory {
     /// `application.alertsStore`, or a fallback notice if absent.
     @ViewBuilder
     func transitAlertView(alertID: String) -> some View {
-        if let host = transitAlertHost(alertID: alertID) {
-            host
+        if let page = transitAlertPage(alertID: alertID) {
+            page
         } else {
             alertNotFoundView
         }
@@ -303,6 +316,9 @@ final class AppSheetViewFactory {
                 }
                 presenter.onShowOnDemandServiceInSheet = { [coordinator = self.coordinator] service in
                     coordinator.open(.onDemandService(service), from: .stopDetails(stopID: stopID))
+                }
+                presenter.onShowStopInSheet = { [coordinator = self.coordinator] stop in
+                    coordinator.open(.stopDetails(stopID: stop.id), from: .stopDetails(stopID: stopID))
                 }
                 presenter.onShowTripPlannerInSheet = { [coordinator = self.coordinator] action, stop, mode in
                     coordinator.open(.tripPlanner(action.request(stop: stop, mode: mode)), from: .stopDetails(stopID: stopID))
@@ -707,7 +723,8 @@ final class AppSheetViewFactory {
             viewModel: SearchSheetViewModel(
                 application: self.application,
                 coordinator: self.coordinator,
-                router: self.searchResultRouter
+                router: self.searchResultRouter,
+                queryInbox: self.searchQueryInbox
             ),
             placeholder: SearchPlaceholder.text(for: self.application)
         )

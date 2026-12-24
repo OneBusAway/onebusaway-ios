@@ -31,6 +31,9 @@
 /* Title of the Agencies controller */
 "agencies_controller.title" = "Đơn vị vận tải";
 
+/* The verb 'to open'. An item in the long-press menu of a service alert, which opens the alert. */
+"agency_alerts_controller.context_menu.open" = "Mở";
+
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Cảnh báo";
 
@@ -722,6 +725,9 @@
 /* Explanation about how this app is built and maintained by volunteers. */
 "more_header.support_us_label_text" = "Ứng dụng này được tạo ra và duy trì bởi các tình nguyện viên.";
 
+/* The verb 'to open'. An item in the long-press menu of a nearby stop, which opens the stop. */
+"nearby_controller.context_menu.open" = "Mở";
+
 /* Body for the empty set indicator on the Nearby controller. */
 "nearby_controller.empty_set.body" = "Thu nhỏ hoặc di chuyển bản đồ để tìm điểm dừng.";
 
@@ -802,61 +808,6 @@
 
 /* Siri response when the requested stop belongs to a different region than the one the app is using. */
 "next_departures_intent.stop_unavailable" = "Điểm dừng đó không nằm trong khu vực hiện tại của bạn.";
-
-/* Vehicle occupancy is very high */
-"occupancy_status.crushed_standing_room_only" = "Chen chúc, chỉ còn chỗ đứng";
-
-/* Vehicle occupancy is zero */
-"occupancy_status.empty" = "Trống";
-
-/* Vehicle occupancy is medium */
-"occupancy_status.few_seats_available" = "Còn ít chỗ ngồi";
-
-/* Vehicle occupancy is full */
-"occupancy_status.full" = "Đầy";
-
-/* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
-"occupancy_status.historical_fmt" = "Dữ liệu lịch sử: %@";
-/* VoiceOver label for historical vehicle occupancy status */
-"occupancy_status.accessibility_historical_fmt" = "Mức độ đông: %@, dữ liệu lịch sử";
-/* VoiceOver label for real-time vehicle occupancy status */
-"occupancy_status.accessibility_realtime_fmt" = "Mức độ đông: %@, theo thời gian thực";
-
-/* Vehicle occupancy is low */
-"occupancy_status.many_seats_available" = "Còn nhiều chỗ ngồi";
-
-/* Vehicle is not accepting any passengers */
-"occupancy_status.not_accepting_passengers" = "Không nhận khách";
-
-/* Short occupancy label: crushed standing room only */
-"occupancy_status.short.crowded" = "Chen chúc";
-
-/* Short occupancy label: vehicle is empty */
-"occupancy_status.short.empty" = "Trống";
-
-/* Short occupancy label: vehicle is full */
-"occupancy_status.short.full" = "Đầy";
-
-/* Short occupancy label: many seats available */
-"occupancy_status.short.many_seats" = "Nhiều chỗ";
-
-/* Short occupancy label: vehicle is not accepting passengers */
-"occupancy_status.short.not_boarding" = "Không nhận khách";
-
-/* Short occupancy label: few seats available */
-"occupancy_status.short.some_seats" = "Ít chỗ";
-
-/* Short occupancy label: standing room only */
-"occupancy_status.short.standing_room" = "Chỗ đứng";
-
-/* Short occupancy label: occupancy is unknown */
-"occupancy_status.short.unknown" = "Không rõ";
-
-/* Vehicle occupancy is high */
-"occupancy_status.standing_room_only" = "Chỉ còn chỗ đứng";
-
-/* Vehicle occupancy status is unknown. */
-"occupancy_status.unknown" = "Không rõ";
 
 /* Recap row label for notification permission */
 "onboarding.done.alerts_row" = "Cảnh báo";
@@ -1086,6 +1037,12 @@
 /* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
 "route_entity.fallback_title_fmt" = "Tuyến %@";
 
+/* Where a vehicle is in a route's stop list. %@ is the name of the next stop it will reach. */
+"route_stops.vehicle.approaching_fmt" = "Sắp đến %@";
+
+/* Where a vehicle is in a route's stop list. %@ is the name of the stop it is at. */
+"route_stops.vehicle.at_fmt" = "Đang ở %@";
+
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "Không có điểm dừng";
 
@@ -1151,9 +1108,6 @@
 
 /* Quick search prefix for Vehicle. */
 "search_interactor.quick_search.vehicle_prefix" = "Phương tiện:";
-
-/* Title shown when a search query returns no results. %@ is the search query. */
-"search_results_controller.empty_set.title_fmt" = "Không tìm thấy kết quả cho '%@'";
 
 /* Error shown when vehicle search is attempted with no API service configured (e.g. no region selected). */
 "search_results_controller.no_api_service_error" = "Không có dịch vụ dữ liệu vận tải nào khả dụng. Vui lòng chọn khu vực trong Cài đặt.";
@@ -1540,9 +1494,6 @@
 "stop_page.row.a11y_fmt" = "Tuyến %1$@ đi %2$@, khởi hành sau %3$d phút, %4$@";
 "stop_page.row.a11y_arrives_fmt" = "Tuyến %1$@ đi %2$@, đến sau %3$d phút, %4$@";
 
-/* VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves. */
-"stop_page.row.a11y_missed" = "có thể lỡ — xe khởi hành trước khi bạn kịp đi bộ đến điểm dừng";
-
 /* VoiceOver label for a departure row that has already departed: route, headsign, minutes ago, status. */
 "stop_page.row.a11y_past_fmt" = "Tuyến %1$@ đi %2$@, đã khởi hành %3$d phút trước, %4$@";
 
@@ -1572,6 +1523,9 @@
 
 /* Title of the card shown above a stop's departures when refreshing them failed, so the times on screen are from the last successful update. */
 "stop_page.stale.title" = "Không thể cập nhật các chuyến khởi hành";
+
+/* Title of the stop page card listing the other platforms or bays of the station the stop is in. */
+"stop_page.station_siblings.title" = "Cũng tại nhà ga này";
 
 /* VoiceOver status suffix for a live departure. %@ is the adherence label. */
 "stop_page.status.a11y_live_fmt" = "theo dõi trực tiếp, %@";
@@ -1760,11 +1714,11 @@
 /* Title for incomplete survey alert */
 "survey_vc.validation_error.title" = "Khảo sát chưa hoàn tất";
 
+/* Heading above the routes a service alert is about, on the alert's page. */
+"transit_alert.affected_routes" = "Các tuyến bị ảnh hưởng";
+
 /* A notice when a transit alert doesn't have body text. */
 "transit_alert.no_additional_details.body" = "Không có thông tin chi tiết bổ sung.";
-
-/* How stale the vehicle's last reported position is, when the map shows where the vehicle is estimated to be now rather than where it last reported. %@ is a relative time like '12s ago'. */
-"trip_page.position_estimated_fmt" = "vị trí ước tính, đã cập nhật %@";
 
 /* Shown beside a Retry button when loading the trip's stop list failed. */
 "trip_page.stops_failed" = "Không thể tải các điểm dừng của chuyến này.";
@@ -2020,8 +1974,6 @@
 "rental_detail.stale_warning" = "Dữ liệu này có thể đã cũ.";
 /* Feed freshness line; the argument is a relative time like '12 seconds ago' */
 "rental_detail.updated_fmt" = "Đã cập nhật %@";
-/* Estimated walking time to a rental vehicle */
-"rental_detail.walk_time_fmt" = "Đi bộ %d phút";
 /* Settings > Debug section > Name identifying this device for test push notifications */
 "settings_controller.debug_section.test_device_description" = "Tên thiết bị thử nghiệm";
 /* Placeholder example for the test device name field */
@@ -2066,12 +2018,6 @@
 "trip_page.card.a11y_fmt" = "Tuyến %1$@ đi %2$@, đến sau %3$d phút, %4$@";
 /* VoiceOver label for the trip page's header card when the trip was reached without a stop, so there is no arrival time. */
 "trip_page.card.a11y_no_arrival_fmt" = "Tuyến %1$@ đi %2$@";
-/* Trip card line shown in place of the vehicle's distance once its next stop is the rider's stop. */
-"trip_page.card.arriving_at_stop" = "Sắp đến điểm dừng của bạn";
-/* VoiceOver version of the trip card's distance line. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
-"trip_page.card.distance_stops_a11y_fmt" = "cách %1$@, còn %2$d điểm dừng";
-/* Trip card line: how far the vehicle is from the rider's stop. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
-"trip_page.card.distance_stops_fmt" = "cách %1$@ · %2$d điểm dừng";
 /* Row on the trip page naming the trip the same vehicle runs next, which a rider who stays on board rides into. %@ is that trip's route and headsign, e.g. 'Continues as 10 - Downtown Seattle'. */
 "trip_page.continues_as_fmt" = "Tiếp tục thành %@";
 /* Confirmation shown after a ghost bus report (a scheduled bus that never came) is submitted. */
@@ -2082,8 +2028,6 @@
 "trip_page.live_activity_start" = "Theo dõi trên Màn hình khóa";
 /* Shown in place of the trip page's Track on Lock Screen button once a Live Activity is running for this trip. */
 "trip_page.live_activity_tracking" = "Đang theo dõi trên Màn hình khóa";
-/* How stale the vehicle's reported position is. %@ is a relative time like '12s ago'. */
-"trip_page.position_updated_fmt" = "vị trí đã cập nhật %@";
 /* Trip page button cancelling this trip's arrival alarm. */
 "trip_page.remove_alarm" = "Xóa lời nhắc";
 /* Trip page menu item for reporting a scheduled vehicle that never arrived. */
@@ -2118,10 +2062,6 @@
 "trip_page.stops_loading" = "Đang tải điểm dừng của chuyến đi này…";
 /* Shown when the trip's details came back with no stops in them. */
 "trip_page.stops_unavailable" = "Danh sách điểm dừng của chuyến đi này hiện không khả dụng.";
-/* Identifies a trip by its public short name on the trip page, such as a commuter rail train number, e.g. 'Trip 1519'. */
-"trip_page.trip_short_name_fmt" = "Chuyến %@";
-/* Identifies a vehicle by its ID on the trip page, e.g. 'Vehicle 6821'. */
-"trip_page.vehicle_label_fmt" = "Xe %@";
 /* VoiceOver label for the trip page button opening the route's schedule. */
 "trip_page.view_schedule" = "Xem lịch trình";
 

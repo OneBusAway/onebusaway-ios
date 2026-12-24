@@ -32,15 +32,16 @@ public final class MapPanelRootController: UIViewController {
     let stopsObserver: MapStopsObserver
     let probeController: OnDemandProbeController
     let layersModel: MapPanelLayersModel
-    /// For `showRouteOnMap(_:)`. Weak because the root view owns the factory.
-    private weak var factory: AppSheetViewFactory?
+    /// For `showRouteOnMap(_:)` and `showSearch(_:)`. Weak because the root
+    /// view owns the factory.
+    private(set) weak var factory: AppSheetViewFactory?
 
     public init(application: Application) {
         self.application = application
         let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
         self.coordinator = coordinator
         let bridge = TripPresentationBridge(coordinator: coordinator)
-        let displayModel = MapSearchDisplayModel()
+        let displayModel = MapSearchDisplayModel(makeRouteVehicles: RouteVehiclesModel.maker(application: application))
         // Built here, not inside `MapPanelRootView`, because the factory is
         // constructed first and the home sheet's nearby section must observe
         // the same instance the map renders from. Same reasoning as
@@ -216,6 +217,14 @@ public final class MapPanelRootController: UIViewController {
     /// load shows an error and leaves the sheets as they were.
     func showRouteOnMap(_ route: Route) async {
         await factory?.showRouteOnMap(route)
+    }
+
+    /// Opens search with `text` typed in; see `ViewRouter.showSearch(_:from:)`.
+    /// `navigate(to:)` keeps a search already open rather than building a new
+    /// one, and the text reaches either through the factory's inbox.
+    func showSearch(_ text: String) {
+        factory?.searchQueryInbox.deliver(text)
+        navigate(to: .search)
     }
 
     /// Navigates to the specified route within the sheet coordinator.

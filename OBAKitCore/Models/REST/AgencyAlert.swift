@@ -36,6 +36,50 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
     }
     #endif
 
+    public var affectedRouteIDs: [RouteID] {
+        Array(Set(alert.informedEntity.compactMap { $0.hasRouteID && !$0.routeID.isEmpty ? $0.routeID : nil })).sorted()
+    }
+
+    public var affectedStopIDs: [StopID] {
+        Array(Set(alert.informedEntity.compactMap { $0.hasStopID && !$0.stopID.isEmpty ? $0.stopID : nil })).sorted()
+    }
+
+    /// Entity selectors with agency prefixes restored from the selector's `agencyID`
+    /// (or the alert's `agencyID` if the selector omits one). The OneBusAway server's
+    /// alerts feed strips agency prefixes via `ServiceAlertBuilderHelper.normalizeId`,
+    /// and raw IDs may contain underscores, so no underscore heuristic is used.
+    var watchEntitySelectors: [WatchServiceAlertSelector] {
+        var seen = Set<WatchServiceAlertSelector>()
+        var result: [WatchServiceAlertSelector] = []
+        for entity in alert.informedEntity {
+            let effectiveAgency = (entity.hasAgencyID && !entity.agencyID.isEmpty) ? entity.agencyID : agencyID
+            let routeID: RouteID? = (entity.hasRouteID && !entity.routeID.isEmpty)
+                ? (effectiveAgency.isEmpty ? entity.routeID : "\(effectiveAgency)_\(entity.routeID)")
+                : nil
+            let stopID: StopID? = (entity.hasStopID && !entity.stopID.isEmpty)
+                ? (effectiveAgency.isEmpty ? entity.stopID : "\(effectiveAgency)_\(entity.stopID)")
+                : nil
+            guard routeID != nil || stopID != nil else { continue }
+            let selector = WatchServiceAlertSelector(routeID: routeID, stopID: stopID)
+            if seen.insert(selector).inserted {
+                result.append(selector)
+            }
+        }
+        return result
+    }
+
+    public var watchSeverity: WatchServiceAlertSeverity {
+        guard alert.hasSeverityLevel else { return .info }
+        switch alert.severityLevel {
+        case .severe:
+            return .severe
+        case .warning:
+            return .warning
+        default:
+            return .info
+        }
+    }
+
     public var isHighSeverity: Bool {
         guard alert.hasSeverityLevel else {
             return false
@@ -48,11 +92,33 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
 
     public let agencyID: String
 
-    private static func findAgencyInList(list: [TransitRealtime_EntitySelector]) -> TransitRealtime_EntitySelector? {
-        for sel in list where sel.hasAgencyID {
-            return sel
+    /// Per GTFS Realtime `EntitySelector`, fields within a single selector combine
+    /// with logical AND. A selector scopes the alert to the whole agency (or
+    /// region when `agencyID` is empty) only when no narrower qualifier
+    /// (`routeID`, `routeType`, `trip`, `stopID`, `directionID`) restricts it.
+    private static func isAgencyWideSelector(_ selector: TransitRealtime_EntitySelector) -> Bool {
+        selector.hasAgencyID
+            && !selector.hasRouteID
+            && !selector.hasRouteType
+            && !selector.hasTrip
+            && !selector.hasStopID
+            && !selector.hasDirectionID
+    }
+
+    private static func findAgencyInList(
+        list: [TransitRealtime_EntitySelector],
+        matching predicate: (String) -> Bool = { _ in true }
+    ) -> TransitRealtime_EntitySelector? {
+        if let unrestrictedMatch = list.first(where: { isAgencyWideSelector($0) && predicate($0.agencyID) }) {
+            return unrestrictedMatch
         }
-        return nil
+        if let scopedMatch = list.first(where: { $0.hasAgencyID && predicate($0.agencyID) }) {
+            return scopedMatch
+        }
+        if let unrestrictedAny = list.first(where: isAgencyWideSelector) {
+            return unrestrictedAny
+        }
+        return list.first { $0.hasAgencyID }
     }
 
     /// The agency this alert applies to, or `nil` for a region-wide alert.
@@ -60,6 +126,16 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
 
     /// `true` when this alert applies to the whole region rather than a single agency.
     public var isRegionWide: Bool { agency == nil }
+
+    /// The feed's route IDs come without their agency (`2LINE` for the 2 Line), so
+    /// each gets its entity's agency, or the alert's, to make the full OBA ID.
+    public var informedRouteIDs: Set<RouteID> {
+        Set(alert.informedEntity.compactMap { entity -> RouteID? in
+            guard entity.hasRouteID, !entity.routeID.isEmpty else { return nil }
+            let entityAgencyID = entity.hasAgencyID && !entity.agencyID.isEmpty ? entity.agencyID : agencyID
+            return entityAgencyID.isEmpty ? entity.routeID : "\(entityAgencyID)_\(entity.routeID)"
+        })
+    }
 
     // MARK: - Localized Content Accessors
 
@@ -124,8 +200,12 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
     // MARK: - Initialization
 
     public convenience init(feedEntity: TransitRealtime_FeedEntity, agencies: [AgencyWithCoverage]) throws {
+        let entity = feedEntity.alert.informedEntity
+        let knownAgencyIDs = Set(agencies.map(\.agencyID))
         guard
-            let gtfsAgency = AgencyAlert.findAgencyInList(list: feedEntity.alert.informedEntity),
+            let gtfsAgency = AgencyAlert.findAgencyInList(list: entity, matching: {
+                $0.isEmpty || knownAgencyIDs.contains($0)
+            }),
             gtfsAgency.hasAgencyID
         else {
             throw AlertError.invalidAlert
@@ -143,10 +223,12 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
     }
 
     public init(feedEntity: TransitRealtime_FeedEntity, agency: AgencyWithCoverage?) throws {
+        let entity = feedEntity.alert.informedEntity
+        let targetAgencyID = agency?.agencyID ?? ""
         guard
             feedEntity.hasAlert,
             AgencyAlert.isAgencyWideAlert(alert: feedEntity.alert),
-            let gtfsAgency = AgencyAlert.findAgencyInList(list: feedEntity.alert.informedEntity),
+            let gtfsAgency = AgencyAlert.findAgencyInList(list: entity, matching: { $0 == targetAgencyID }),
             gtfsAgency.hasAgencyID,
             // A region-wide alert (no agency) must carry the empty agency ID Obaco
             // uses to mark it; an agency-specific alert's ID must match its agency.
@@ -158,6 +240,14 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
         id = feedEntity.id
         agencyID = gtfsAgency.agencyID
         self.agency = agency
+    }
+
+    /// Serializes the underlying GTFS-RT `FeedEntity` to protobuf bytes for local caching.
+    func serializedFeedEntityData() throws -> Data {
+        var entity = TransitRealtime_FeedEntity()
+        entity.id = id
+        entity.alert = alert
+        return try entity.serializedData()
     }
 
     // MARK: - Equality and Hashing
@@ -258,6 +348,23 @@ extension AgencyAlert {
         latestStartDate { Self.isDate(date, within: $0) }
     }
 
+    /// All valid normalized active periods in GTFS-RT order, treating `start <= 0`
+    /// and `end <= 0` as unbounded and dropping inverted intervals.
+    var normalizedActivePeriods: [(start: Date?, end: Date?)] {
+        alert.activePeriod.compactMap { period in
+            let start: Date? = (period.hasStart && period.start > 0)
+                ? Date(timeIntervalSince1970: TimeInterval(period.start))
+                : nil
+            let end: Date? = (period.hasEnd && period.end > 0)
+                ? Date(timeIntervalSince1970: TimeInterval(period.end))
+                : nil
+            if let start, let end, start > end {
+                return nil
+            }
+            return (start, end)
+        }
+    }
+
     /// Returns the start date used to order this alert chronologically.
     ///
     /// Prefers the latest start date among periods currently active at `date`,
@@ -332,6 +439,16 @@ extension AgencyAlert {
             return date < end
         }
         return true
+    }
+
+    /// Every valid period, read the way `isActive(at:)` reads them: a missing or
+    /// zero start or end is open, and an inverted period is left out.
+    public var activePeriods: [TransitAlertActivePeriod] {
+        alert.activePeriod.compactMap { period in
+            guard let bounds = normalizedBounds(for: period, logCorrupt: false) else { return nil }
+            let start = bounds.start.timeIntervalSince1970 > 0 ? bounds.start : nil
+            return TransitAlertActivePeriod(start: start, end: bounds.end)
+        }
     }
 }
 
@@ -456,11 +573,110 @@ extension AgencyAlert {
     }
 
     /// Whether this alert applies to the given stop.
+    ///
+    /// Per GTFS Realtime `EntitySelector`, multiple selectors in `informedEntity`
+    /// combine with logical OR, while fields within a single selector combine
+    /// with logical AND. An unrestricted selector applies agency-wide (or
+    /// region-wide when `agencyID` is empty), whereas narrowed selectors must
+    /// match every specifier they carry against the stop.
     public func applies(to stop: Stop) -> Bool {
-        if isRegionWide { return true }
-        if let routes = stop.routes {
-            return routes.contains { $0.agencyID == agencyID || $0.agency?.id == agencyID }
+        alert.informedEntity.contains { selectorApplies($0, to: stop) }
+    }
+
+    private func selectorApplies(_ selector: TransitRealtime_EntitySelector, to stop: Stop) -> Bool {
+        guard selector.hasAgencyID
+            || selector.hasRouteID
+            || selector.hasRouteType
+            || selector.hasTrip
+            || selector.hasStopID
+            || selector.hasDirectionID
+        else {
+            return false
         }
-        return stop.id.hasPrefix("\(agencyID)_")
+
+        if Self.isAgencyWideSelector(selector) {
+            return matchesAgency(selector.agencyID, stop: stop)
+        }
+
+        // Stop doesn't expose trip membership or GTFS direction_id, so a selector
+        // narrowed by trip or directionID cannot match a stop generically.
+        if selector.hasTrip || selector.hasDirectionID {
+            return false
+        }
+
+        if selector.hasAgencyID && !matchesAgency(selector.agencyID, stop: stop) {
+            return false
+        }
+
+        let selectorAgency = selector.hasAgencyID ? selector.agencyID : nil
+        if selector.hasStopID && !Self.matchesEntityID(stop.id, selectorID: selector.stopID, agencyID: selectorAgency) {
+            return false
+        }
+
+        if selector.hasRouteID || selector.hasRouteType {
+            return matchesRouteSpecifiers(selector, stop: stop)
+        }
+
+        return true
+    }
+
+    private func matchesAgency(_ candidateAgencyID: String, stop: Stop) -> Bool {
+        if candidateAgencyID.isEmpty { return true }
+        if let routes = stop.routes, !routes.isEmpty {
+            return routes.contains { $0.agencyID == candidateAgencyID || $0.agency?.id == candidateAgencyID }
+                || stop.routeIDs.contains { $0.hasPrefix("\(candidateAgencyID)_") }
+        }
+        return stop.id.hasPrefix("\(candidateAgencyID)_")
+            || stop.routeIDs.contains { $0.hasPrefix("\(candidateAgencyID)_") }
+    }
+
+    private func matchesRouteSpecifiers(_ selector: TransitRealtime_EntitySelector, stop: Stop) -> Bool {
+        let selectorAgency = selector.hasAgencyID ? selector.agencyID : nil
+
+        if let routes = stop.routes, !routes.isEmpty {
+            let matchedLoadedRoute = routes.contains { route in
+                if let selectorAgency, !selectorAgency.isEmpty {
+                    let agencyMatches = route.agencyID == selectorAgency || route.agency?.id == selectorAgency
+                    if !agencyMatches { return false }
+                }
+                if selector.hasRouteID && !Self.matchesEntityID(route.id, selectorID: selector.routeID, agencyID: selectorAgency) {
+                    return false
+                }
+                if selector.hasRouteType && Int32(route.routeType.rawValue) != selector.routeType {
+                    return false
+                }
+                return true
+            }
+            if matchedLoadedRoute { return true }
+        }
+
+        // Also check `stop.routeIDs` when `routeType` isn't constrained, because
+        // `references.routes` may be absent or only partially loaded for the stop.
+        if selector.hasRouteID && !selector.hasRouteType {
+            return stop.routeIDs.contains { routeID in
+                if let selectorAgency, !selectorAgency.isEmpty,
+                   routeID.contains("_"),
+                   !routeID.hasPrefix("\(selectorAgency)_") {
+                    return false
+                }
+                return Self.matchesEntityID(routeID, selectorID: selector.routeID, agencyID: selectorAgency)
+            }
+        }
+
+        return false
+    }
+
+    /// Matches an OBA-prefixed app identifier (e.g. `"1_100223"`) against a
+    /// GTFS-RT selector identifier that the server often sends unprefixed (`"100223"`).
+    /// When the selector omits `agency_id`, matching falls back to the local ID
+    /// segment after the first `_`, so an unprefixed ID like `"100479"` matches
+    /// across agencies (e.g. both `"1_100479"` and `"40_100479"`).
+    private static func matchesEntityID(_ appID: String, selectorID: String, agencyID: String?) -> Bool {
+        if appID == selectorID { return true }
+        if let agencyID, !agencyID.isEmpty {
+            return appID == "\(agencyID)_\(selectorID)"
+        }
+        guard let underscore = appID.firstIndex(of: "_") else { return false }
+        return appID[appID.index(after: underscore)...] == selectorID
     }
 }

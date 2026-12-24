@@ -429,7 +429,7 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
     /// of the vehicle represented by this ArrivalDeparture object.
     public let historicalOccupancyStatus: OccupancyStatus?
 
-    public enum OccupancyStatus: String, Codable {
+    public enum OccupancyStatus: String, Codable, Sendable {
         case unknown = ""
         case empty = "EMPTY"
         case manySeatsAvailable = "MANY_SEATS_AVAILABLE"

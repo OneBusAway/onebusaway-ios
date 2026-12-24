@@ -1,0 +1,328 @@
+{
+  "code": 200,
+  "currentTime": 1797997922448,
+  "data": {
+    "limitExceeded": false,
+    "list": [
+      {
+        "code": "1108",
+        "direction": "SW",
+        "id": "40_1108",
+        "lat": 47.61145,
+        "locationType": 0,
+        "lon": -122.337532,
+        "name": "Westlake",
+        "parent": "40_C03",
+        "routeIds": [
+          "40_100479",
+          "40_2LINE"
+        ],
+        "staticRouteIds": [
+          "40_100479",
+          "40_2LINE"
+        ],
+        "wheelchairBoarding": "ACCESSIBLE"
+      },
+      {
+        "code": "1121",
+        "direction": "NE",
+        "id": "40_1121",
+        "lat": 47.611759,
+        "locationType": 0,
+        "lon": -122.335785,
+        "name": "Westlake",
+        "parent": "40_C03",
+        "routeIds": [
+          "40_100479",
+          "40_2LINE"
+        ],
+        "staticRouteIds": [
+          "40_100479",
+          "40_2LINE"
+        ],
+        "wheelchairBoarding": "ACCESSIBLE"
+      },
+      {
+        "code": "565",
+        "direction": "NW",
+        "id": "40_565",
+        "lat": 47.608246,
+        "locationType": 0,
+        "lon": -122.336166,
+        "name": "Symphony",
+        "parent": "40_C05",
+        "routeIds": [
+          "40_100479",
+          "40_2LINE"
+        ],
+        "staticRouteIds": [
+          "40_100479",
+          "40_2LINE"
+        ],
+        "wheelchairBoarding": "ACCESSIBLE"
+      },
+      {
+        "code": "1040",
+        "direction": "NE",
+        "id": "1_1040",
+        "lat": 47.613026,
+        "locationType": 0,
+        "lon": -122.336334,
+        "name": "Olive Way & 6th Ave",
+        "parent": "",
+        "routeIds": [
+          "1_100003",
+          "1_100487",
+          "1_100045",
+          "40_510",
+          "40_577",
+          "40_578",
+          "40_590",
+          "40_592",
+          "40_594",
+          "40_595"
+        ],
+        "staticRouteIds": [
+          "1_100003",
+          "1_100487",
+          "1_100045",
+          "40_510",
+          "40_577",
+          "40_578",
+          "40_590",
+          "40_592",
+          "40_594",
+          "40_595"
+        ],
+        "wheelchairBoarding": "ACCESSIBLE"
+      },
+      {
+        "code": "1050",
+        "direction": "NE",
+        "id": "1_1050",
+        "lat": 47.613937,
+        "locationType": 0,
+        "lon": -122.33416,
+        "name": "Olive Way & 8th Ave",
+        "parent": "",
+        "routeIds": [
+          "40_100236"
+        ],
+        "staticRouteIds": [
+          "40_100236"
+        ],
+        "wheelchairBoarding": "ACCESSIBLE"
+      },
+      {
+        "code": "1070",
+        "direction": "NE",
+        "id": "1_1070",
+        "lat": 47.614883,
+        "locationType": 0,
+        "lon": -122.331894,
+        "name": "Olive Way & Terry Ave",
+        "parent": "",
+        "routeIds": [
+          "40_100236"
+        ],
+        "staticRouteIds": [
+          "40_100236"
+        ],
+        "wheelchairBoarding": "ACCESSIBLE"
+      }
+    ],
+    "outOfRange": false,
+    "references": {
+      "agencies": [
+        {
+          "disclaimer": "",
+          "email": "",
+          "fareUrl": "https://kingcounty.gov/en/dept/metro/fares-and-payment/prices",
+          "id": "1",
+          "lang": "EN",
+          "name": "Metro Transit",
+          "phone": "206-553-3000",
+          "privateService": false,
+          "timezone": "America/Los_Angeles",
+          "url": "https://kingcounty.gov/en/dept/metro"
+        },
+        {
+          "disclaimer": "",
+          "email": "main@soundtransit.org",
+          "fareUrl": "https://www.soundtransit.org/ride-with-us/how-to-pay/fares",
+          "id": "40",
+          "lang": "en",
+          "name": "Sound Transit",
+          "phone": "1-888-889-6368",
+          "privateService": false,
+          "timezone": "America/Los_Angeles",
+          "url": "https://www.soundtransit.org"
+        }
+      ],
+      "routes": [
+        {
+          "agencyId": "1",
+          "color": "FDB71A",
+          "description": "Renton Transit Center - Downtown Seattle",
+          "id": "1_100003",
+          "longName": "",
+          "nullSafeShortName": "101",
+          "shortName": "101",
+          "textColor": "000000",
+          "type": 3,
+          "url": "https://kingcounty.gov/en/dept/metro/routes-and-service/schedules-and-maps/schedule?route=101"
+        },
+        {
+          "agencyId": "1",
+          "color": "FDB71A",
+          "description": "Fairwood - Downtown Seattle",
+          "id": "1_100487",
+          "longName": "",
+          "nullSafeShortName": "102",
+          "shortName": "102",
+          "textColor": "000000",
+          "type": 3,
+          "url": "https://kingcounty.gov/en/dept/metro/routes-and-service/schedules-and-maps/schedule?route=102"
+        },
+        {
+          "agencyId": "1",
+          "color": "FDB71A",
+          "description": "Kent Station - Southcenter - Downtown Seattle",
+          "id": "1_100045",
+          "longName": "",
+          "nullSafeShortName": "150",
+          "shortName": "150",
+          "textColor": "000000",
+          "type": 3,
+          "url": "https://kingcounty.gov/en/dept/metro/routes-and-service/schedules-and-maps/schedule?route=150"
+        },
+        {
+          "agencyId": "40",
+          "color": "2B376E",
+          "description": "",
+          "id": "40_510",
+          "longName": "Everett Station - Seattle",
+          "nullSafeShortName": "510",
+          "shortName": "510",
+          "textColor": "FFFFFF",
+          "type": 3,
+          "url": "https://www.soundtransit.org/ride-with-us/routes-schedules/510"
+        },
+        {
+          "agencyId": "40",
+          "color": "2b376e",
+          "description": "",
+          "id": "40_577",
+          "longName": "Federal Way - Seattle",
+          "nullSafeShortName": "577",
+          "shortName": "577",
+          "textColor": "ffffff",
+          "type": 3,
+          "url": "https://www.soundtransit.org/577"
+        },
+        {
+          "agencyId": "40",
+          "color": "2b376e",
+          "description": "",
+          "id": "40_578",
+          "longName": "Puyallup - Seattle",
+          "nullSafeShortName": "578",
+          "shortName": "578",
+          "textColor": "ffffff",
+          "type": 3,
+          "url": "https://www.soundtransit.org/578"
+        },
+        {
+          "agencyId": "40",
+          "color": "2b376e",
+          "description": "",
+          "id": "40_590",
+          "longName": "Tacoma - Seattle",
+          "nullSafeShortName": "590",
+          "shortName": "590",
+          "textColor": "ffffff",
+          "type": 3,
+          "url": "https://www.soundtransit.org/590"
+        },
+        {
+          "agencyId": "40",
+          "color": "2b376e",
+          "description": "",
+          "id": "40_592",
+          "longName": "Olympia/DuPont - Seattle",
+          "nullSafeShortName": "592",
+          "shortName": "592",
+          "textColor": "ffffff",
+          "type": 3,
+          "url": "https://www.soundtransit.org/592"
+        },
+        {
+          "agencyId": "40",
+          "color": "2b376e",
+          "description": "",
+          "id": "40_594",
+          "longName": "Lakewood - Seattle",
+          "nullSafeShortName": "594",
+          "shortName": "594",
+          "textColor": "ffffff",
+          "type": 3,
+          "url": "https://www.soundtransit.org/594"
+        },
+        {
+          "agencyId": "40",
+          "color": "2b376e",
+          "description": "",
+          "id": "40_595",
+          "longName": "Gig Harbor - Seattle",
+          "nullSafeShortName": "595",
+          "shortName": "595",
+          "textColor": "ffffff",
+          "type": 3,
+          "url": "https://www.soundtransit.org/595"
+        },
+        {
+          "agencyId": "40",
+          "color": "2B376E",
+          "description": "Redmond - Seattle",
+          "id": "40_100236",
+          "longName": "",
+          "nullSafeShortName": "545",
+          "shortName": "545",
+          "textColor": "FFFFFF",
+          "type": 3,
+          "url": "https://www.soundtransit.org/545"
+        },
+        {
+          "agencyId": "40",
+          "color": "28813F",
+          "description": "1 Line runs between Lynnwood City Center Station and Federal Way Downtown Station seven days a week",
+          "id": "40_100479",
+          "longName": "Lynnwood - Federal Way",
+          "nullSafeShortName": "1 Line",
+          "shortName": "1 Line",
+          "textColor": "FFFFFF",
+          "type": 0,
+          "url": "https://www.soundtransit.org/1"
+        },
+        {
+          "agencyId": "40",
+          "color": "007CAD",
+          "description": "2 Line runs between Lynnwood City Center Station and Downtown Redmond Station seven days a week",
+          "id": "40_2LINE",
+          "longName": "Lynnwood - Downtown Redmond",
+          "nullSafeShortName": "2 Line",
+          "shortName": "2 Line",
+          "textColor": "FFFFFF",
+          "type": 0,
+          "url": "https://www.soundtransit.org/2"
+        }
+      ],
+      "situations": [],
+      "stopTimes": [],
+      "stops": [],
+      "trips": []
+    }
+  },
+  "text": "OK",
+  "version": 2
+}
