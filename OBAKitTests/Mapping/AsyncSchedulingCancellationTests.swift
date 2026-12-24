@@ -216,8 +216,11 @@ final class AsyncSchedulingCancellationTests: OBATestCase {
         let recorder = SearchResponseRecorder()
         coordinator.onShowSearchResult = { recorder.responses.append($0) }
 
-        let lateItem = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.61, longitude: -122.33)))
-        lateItem.name = "Late Item"
+        func makeLateItem() -> MKMapItem {
+            let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.61, longitude: -122.33)))
+            item.name = "Late Item"
+            return item
+        }
 
         let cancelBox = MapFeatureContinuationBox()
         await withCheckedContinuation { (started: CheckedContinuation<Void, Never>) in
@@ -232,7 +235,7 @@ final class AsyncSchedulingCancellationTests: OBATestCase {
             }
         }
         coordinator.cancelSearch()
-        cancelBox.continuation?.resume(returning: lateItem)
+        cancelBox.continuation?.resume(returning: makeLateItem())
         await drainMainActor()
         #expect(recorder.responses.isEmpty)
 
@@ -255,7 +258,7 @@ final class AsyncSchedulingCancellationTests: OBATestCase {
             boundingRegion: nil,
             error: nil
         )
-        searchReplacementBox.continuation?.resume(returning: lateItem)
+        searchReplacementBox.continuation?.resume(returning: makeLateItem())
         await drainMainActor()
         #expect(recorder.responses.count == 1)
         #expect(recorder.responses.first?.request.query == "Route 10")
@@ -277,7 +280,7 @@ final class AsyncSchedulingCancellationTests: OBATestCase {
             }
         }
         coordinator.tearDown()
-        teardownBox.continuation?.resume(returning: lateItem)
+        teardownBox.continuation?.resume(returning: makeLateItem())
         await drainMainActor()
         #expect(recorder.responses.isEmpty)
     }

@@ -157,7 +157,9 @@ final class MapSelectionCoordinator {
         routeSearchTask = nil
         clearSearchResponseTask?.cancel()
         clearSearchResponseTask = nil
-        cancelMapFeatureSelection()
+        if searchResponse != nil {
+            cancelMapFeatureSelection()
+        }
         if searchResponseOverridesStopLoading() {
             onCancelUIKitStopsRequest()
         }
