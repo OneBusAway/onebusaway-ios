@@ -109,6 +109,10 @@ jobs:
       if: always()
       run: scripts/run_test_slice self-test
 
+    - name: Test external SwiftPM consumer verifier
+      if: always()
+      run: python3 -m unittest scripts/test_verify_spm_consumer.py
+
   # Builds the shipping iOS app and its tests, generated with --no-watch, and
   # hands the test products to the `test` job. The release lane
   # (fastlane/Fastfile) embeds the watch app; the watch stack is checked by its
@@ -781,10 +785,11 @@ jobs:
         build OBAKitWatch generic/platform=watchOS APPLICATION_EXTENSION_API_ONLY=YES
         build OBAKit generic/platform=iOS
 
-    # Unlike the step above (which builds the bare checkout directly), this
-    # builds a separate downstream Swift package with no Package.resolved so
-    # dependencies resolve fresh from Package.swift's version ranges under
-    # Swift 6 mode. It shares CAS_PATH to keep build time low.
+    # Unlike the step above (which builds the bare package checkout directly),
+    # this compiles a separate Swift 6 consumer package against the public API
+    # of all three library products (OBAKitCore, OBAKit, OBAKitWatch), catching
+    # access-level and public API-shape regressions that bare package builds
+    # cannot catch. It shares CAS_PATH to keep build time low.
     - name: Verify external SwiftPM consumer build
       timeout-minutes: 25
       run: scripts/verify_spm_consumer --platform all --derived-data DerivedData-Consumer --cas-path "$CAS_PATH"
