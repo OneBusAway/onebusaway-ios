@@ -39,11 +39,40 @@ final class StopSearchMatcherTests: OBATestCase {
         let intersection = makeStop(id: "s2", name: "15th Ave NW & NW Market St", code: "14010")
         let unrelated = makeStop(id: "s3", name: "Rainier Ave S & Henderson", code: "22000")
 
-        let uwResults = StopSearchMatcher.rank(stops: [unrelated, uw, intersection], query: "UW")
-        #expect(uwResults.first?.id == "s1")
+        let acronyms = StopSearchAcronyms(["uw": ["university of washington"]])
+        let uwResults = StopSearchMatcher.rank(stops: [unrelated, uw, intersection], query: "UW", acronyms: acronyms)
+        #expect(uwResults.map(\.id) == ["s1"])
 
         let intResults = StopSearchMatcher.rank(stops: [unrelated, intersection, uw], query: "15th and market")
         #expect(intResults.first?.id == "s2")
+    }
+
+    @Test func `A region without acronyms gets none of another region's`() {
+        let stops = [
+            "University of Washington Station", "U District Station", "Airport Terminal 2",
+            "Seattle Central", "Westlake Ave N & South Lake Union", "Salt Lake Blvd"
+        ].enumerated().map { makeStop(id: "s\($0.offset)", name: $0.element, code: "\(500 + $0.offset)") }
+
+        // Not "slu": it is also the initials of a name here, and those match in every region.
+        for query in ["uw", "slc", "sccc", "seatac"] {
+            #expect(StopSearchMatcher.rank(stops: stops, query: query).map(\.name) == [], "\(query)")
+        }
+    }
+
+    @Test func `Common abbreviations match without any acronyms`() {
+        let stop = makeStop(id: "s1", name: "Northwest Market Street")
+        #expect(StopSearchMatcher.rank(stops: [stop], query: "nw market st").map(\.id) == ["s1"])
+    }
+
+    @Test func `An acronym matches whatever case and accents the app wrote it in`() {
+        let stop = makeStop(id: "s1", name: "Plac Dąbrowskiego")
+        let acronyms = StopSearchAcronyms(["PŁD": ["Dąbrowskiego"]])
+        #expect(StopSearchMatcher.rank(stops: [stop], query: "płd", acronyms: acronyms).map(\.id) == ["s1"])
+    }
+
+    @Test func `An empty expansion matches nothing`() {
+        let stop = makeStop(id: "s1", name: "Rainier Ave S & Henderson")
+        #expect(StopSearchMatcher.rank(stops: [stop], query: "uw", acronyms: StopSearchAcronyms(["uw": [""]])).isEmpty)
     }
 
     @Test func `Diacritic folding maps Polish L-stroke to ASCII with zero allowed edits`() throws {
@@ -90,7 +119,9 @@ final class StopSearchMatcherTests: OBATestCase {
         repository.saveStops([uw, intersection, lodz, belltown], regionId: 1)
         repository.saveStops([otherRegion], regionId: 2)
 
-        #expect(repository.searchStopsMatching("UW", regionId: 1).first?.id == "uw")
+        let acronyms = StopSearchAcronyms(["uw": ["university of washington"]])
+        #expect(repository.searchStopsMatching("UW", regionId: 1, acronyms: acronyms).map(\.id) == ["uw"])
+        #expect(repository.searchStopsMatching("UW", regionId: 1).isEmpty)
         #expect(repository.searchStopsMatching("15th and market", regionId: 1).first?.id == "int")
         #expect(repository.searchStopsMatching("lodz", regionId: 1).first?.id == "lodz")
         #expect(repository.searchStopsMatching("Belltwn", regionId: 1).first?.id == "bell")

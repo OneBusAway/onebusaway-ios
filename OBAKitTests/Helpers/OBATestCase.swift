@@ -257,7 +257,8 @@ class OBATestCase {
         onDemandSupport: OnDemandSupport = OnDemandSupport(),
         retryPolicy: RetryPolicy = .disabled,
         regionsFileStorage: RegionsFileStorageProtocol? = nil,
-        savedArrivals: SavedArrivalsStore? = nil
+        savedArrivals: SavedArrivalsStore? = nil,
+        stopSearchAcronyms: [RegionIdentifier: StopSearchAcronyms] = [:]
     ) -> Application {
         stubRegions(dataLoader: dataLoader)
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
@@ -275,6 +276,7 @@ class OBATestCase {
             bundledRegionsFilePath: bundledRegionsFilePath ?? Fixtures.path(to: "regions-v3.json"),
             dataLoader: transport ?? dataLoader,
             fixedRegionName: Fixtures.pugetSoundRegion.name,
+            stopSearchAcronyms: stopSearchAcronyms,
             onDemandSupport: onDemandSupport,
             savedArrivals: savedArrivals,
             retryPolicy: retryPolicy,
@@ -328,6 +330,7 @@ class OBATestCase {
         fixedRegionOBABaseURL: URL? = nil,
         defaultArrivalDepartureFilter: ArrivalDepartureFilter = .all,
         launchRouteID: String? = nil,
+        stopSearchAcronyms: [RegionIdentifier: StopSearchAcronyms] = [:],
         onDemandSupport: OnDemandSupport = OnDemandSupport(),
         stopCacheDatabase: StopCacheDatabase? = nil,
         savedArrivals: SavedArrivalsStore? = nil,
@@ -349,6 +352,7 @@ class OBATestCase {
             fixedRegionOBABaseURL: fixedRegionOBABaseURL,
             defaultArrivalDepartureFilter: defaultArrivalDepartureFilter,
             launchRouteID: launchRouteID,
+            stopSearchAcronyms: stopSearchAcronyms,
             onDemandSupport: onDemandSupport,
             stopCacheDatabase: stopCacheDatabase ?? makeStopCacheDatabase(),
             savedArrivals: savedArrivals,
