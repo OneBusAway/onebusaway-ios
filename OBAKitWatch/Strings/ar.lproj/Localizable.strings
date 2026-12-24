@@ -208,6 +208,21 @@
 /* VoiceOver value of a folded run of stops whose stops are hidden */
 "trip.a11y_collapsed" = "مطوية";
 
+/* Label for a severe transit service alert on Apple Watch */
+"alerts.severity.severe" = "تنبيه شديد";
+
+/* Label for a warning-level transit service alert on Apple Watch */
+"alerts.severity.warning" = "تحذير خدمة";
+
+/* Label for an informational transit service alert on Apple Watch */
+"alerts.severity.info" = "معلومات الخدمة";
+
+/* Banner title showing how many active service alerts affect a stop on Apple Watch */
+"alerts.banner_count_fmt" = "%d تنبيهات خدمة";
+
+/* Empty state when viewing service alerts on Apple Watch */
+"alerts.detail.empty" = "لا توجد تنبيهات خدمة نشطة.";
+
 /* Trip screen: the button that opens the trip's map, and that screen's title */
 "trip.map" = "الخريطة";
 

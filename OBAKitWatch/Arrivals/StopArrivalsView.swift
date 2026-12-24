@@ -17,11 +17,40 @@ struct StopArrivalsView: View {
     var tripTitle: String?
     @Environment(WatchAppHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @State private var isVisible = false
     @State private var haptics = WatchHapticController()
+    @State private var isAlertsSheetPresented = false
+
+    private var activeAlerts: [WatchServiceAlert] {
+        let loadedArrivals: [ArrivalDeparture]
+        if case .loaded(let arrivals, _, _) = model.phase {
+            loadedArrivals = arrivals
+        } else {
+            loadedArrivals = []
+        }
+
+        let now = Date()
+        let syncedAlerts = host.alerts(for: model.stop, arrivals: loadedArrivals)
+        let arrivalAlerts = loadedArrivals
+            .flatMap(\.serviceAlerts)
+            .compactMap { WatchServiceAlert(serviceAlert: $0, now: now) }
+            .filter { $0.isActive(at: now) }
+
+        var seenIDs = Set<String>()
+        return (syncedAlerts + arrivalAlerts)
+            .filter { seenIDs.insert($0.id).inserted }
+            .sorted { lhs, rhs in
+                if lhs.severity != rhs.severity {
+                    return lhs.severity > rhs.severity
+                }
+                return lhs.id < rhs.id
+            }
+    }
 
     var body: some View {
         content
+            .obaWristDownAdapted()
             .navigationTitle(model.stop.nameWithLocalizedDirectionAbbreviation)
             .watchSensoryHaptics(trigger: haptics.lastTrigger)
             .toolbar {
@@ -37,6 +66,10 @@ struct StopArrivalsView: View {
             .onAppear {
                 isVisible = true
                 model.startPolling()
+            }
+            .sheet(isPresented: $isAlertsSheetPresented) {
+                WatchAlertDetailView(alerts: activeAlerts)
+                    .environment(host)
             }
             .onDisappear {
                 isVisible = false
@@ -55,14 +88,21 @@ struct StopArrivalsView: View {
                     haptics.completeManualRefresh(succeeded: outcome.succeeded, scenePhase: scenePhase)
                 }
             }
-            .task(id: isVisible && scenePhase == .active) {
-                guard isVisible, scenePhase == .active else { return }
+            .task(id: WatchAmbientStyle.shouldRunLiveUpdates(isVisible: isVisible, isActiveScene: scenePhase == .active, isLuminanceReduced: isLuminanceReduced)) {
+                guard WatchAmbientStyle.shouldRunLiveUpdates(isVisible: isVisible, isActiveScene: scenePhase == .active, isLuminanceReduced: isLuminanceReduced) else { return }
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(10))
                     guard !Task.isCancelled else { break }
                     if case .loaded(let arrivals, _, _) = model.phase {
                         evaluateThresholdHaptics(arrivals)
                     }
+                }
+            }
+            .onChange(of: isLuminanceReduced) { _, reduced in
+                let effectivePhase: PollerScenePhase = reduced ? .inactive : PollerScenePhase(scenePhase)
+                model.setScenePhase(effectivePhase)
+                if !reduced, scenePhase == .active, isVisible {
+                    model.startPolling()
                 }
             }
             .onChange(of: scenePhase) { _, phase in
@@ -72,8 +112,9 @@ struct StopArrivalsView: View {
                 // view in the stack active again, including this one when a
                 // pushed screen is covering it. Only the one on screen should
                 // poll, so a covered screen still never starts polling.
-                model.setScenePhase(PollerScenePhase(phase))
-                if phase == .active, isVisible {
+                let effectivePhase: PollerScenePhase = isLuminanceReduced ? .inactive : PollerScenePhase(phase)
+                model.setScenePhase(effectivePhase)
+                if phase == .active, isVisible, !isLuminanceReduced {
                     model.startPolling()
                 }
             }
@@ -121,8 +162,22 @@ struct StopArrivalsView: View {
                     }
                     .listRowBackground(Color.clear)
                 case .empty(let updatedAt):
+                    if !activeAlerts.isEmpty {
+                        Section {
+                            WatchAlertBannerButton(alerts: activeAlerts) {
+                                isAlertsSheetPresented = true
+                            }
+                        }
+                    }
                     Section {
                         VStack(spacing: 8) {
+                            if let tripTitle {
+                                // Names the route, so the message isn't read as
+                                // the whole stop having no service.
+                                Text(tripTitle)
+                                    .font(.headline)
+                                    .multilineTextAlignment(.center)
+                            }
                             MessageView(
                                 text: OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"),
                                 systemImage: "bus",
@@ -165,6 +220,13 @@ struct StopArrivalsView: View {
                     }
                     .listRowBackground(Color.clear)
                 case .loaded(let arrivals, let updatedAt, let stale):
+                    if !activeAlerts.isEmpty {
+                        Section {
+                            WatchAlertBannerButton(alerts: activeAlerts) {
+                                isAlertsSheetPresented = true
+                            }
+                        }
+                    }
                     Section {
                         ForEach(arrivals) { arrival in
                             NavigationLink(value: arrival) {

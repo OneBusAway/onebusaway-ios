@@ -60,10 +60,6 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
 
     private let startsUpdatesOnAuthorization: Bool
 
-    public convenience override init() {
-        self.init(userDefaults: UserDefaults.standard, locationManager: CLLocationManager())
-    }
-
     /// - parameter startsUpdatesOnAuthorization: When `true` (the iOS default),
     ///   a grant starts continuous location and heading updates immediately —
     ///   Core Location fires the authorization callback the moment the delegate
@@ -536,8 +532,9 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     ///
     /// While continuous updates are running, a coarser one-shot request never
     /// lowers `desiredAccuracy` (so background/alighting monitoring stays at high
-    /// accuracy). If a one-shot request does change `desiredAccuracy`, the
-    /// previous value is restored when the request resolves, fails, or cancels.
+    /// accuracy), and a tighter one-shot request restores the previous
+    /// `desiredAccuracy` when it resolves, fails, or cancels. When continuous
+    /// updates are not running, `desiredAccuracy` is left at the requested value.
     ///
     /// - throws: ``LocationServiceError/notAuthorized`` when the app may not use
     ///   location, `CancellationError` when the calling task is cancelled before
@@ -557,10 +554,16 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
                 }
                 pendingOneShotEntries.append((id: requestID, continuation: continuation))
                 if pendingOneShotEntries.count == 1 {
-                    let currentAccuracy = locationManager.desiredAccuracy
-                    if !isUpdatingLocation || desiredAccuracy < currentAccuracy {
-                        savedOneShotDesiredAccuracy = currentAccuracy
-                        oneShotAppliedDesiredAccuracy = desiredAccuracy
+                    if isUpdatingLocation {
+                        let currentAccuracy = locationManager.desiredAccuracy
+                        if desiredAccuracy < currentAccuracy {
+                            savedOneShotDesiredAccuracy = currentAccuracy
+                            oneShotAppliedDesiredAccuracy = desiredAccuracy
+                            locationManager.desiredAccuracy = desiredAccuracy
+                        }
+                    } else {
+                        savedOneShotDesiredAccuracy = nil
+                        oneShotAppliedDesiredAccuracy = nil
                         locationManager.desiredAccuracy = desiredAccuracy
                     }
                     locationManager.requestLocation()

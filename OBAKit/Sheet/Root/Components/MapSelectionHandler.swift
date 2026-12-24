@@ -95,6 +95,13 @@ struct MapSelectionHandler {
         coordinator.open(.tripDetails(TripConvertible(arrivalDeparture: vehicle.departure)), from: owner)
     }
 
+    /// A tapped vehicle opens its trip over the route's page, as tapping it in the
+    /// page's list does.
+    func followRouteVehicle(_ vehicle: RouteVehicle) {
+        guard let owner = searchDisplay.owner else { return }
+        coordinator.open(.tripDetails(TripConvertible(tripDetails: vehicle.trip)), from: owner)
+    }
+
     /// Same event and values as `MapViewController.presentLayerDetail(for:in:)`, so
     /// rental engagement reads the same whichever map surface a rider is on.
     private func reportRentalSelected(isCluster: Bool) {

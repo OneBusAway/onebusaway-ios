@@ -10,27 +10,36 @@
 import SwiftUI
 import OBAKitCore
 
-/// Displays agencies in the current region inside `MoreSheetView`'s `NavigationStack`.
+/// Displays agencies in the current region: inside `MoreSheetView`'s
+/// `NavigationStack` on the map panel, and hosted by `AgenciesViewController`
+/// on the classic tabs. Whichever shows it opens an agency's routes and
+/// on-demand services.
 struct MoreAgenciesView: View {
     let application: Application
     let onSelectRoutes: (AgencyWithCoverage) -> Void
     let onSelectOnDemandAgency: (Agency) -> Void
 
+    /// Shows an agency's web page. Nil on the map panel, which shows it in a
+    /// Safari sheet of its own.
+    let onShowWebsite: ((URL) -> Void)?
+
+    /// Draws the list as the classic tabs have theirs: brand green chevrons,
+    /// and an agency's options pointing at the middle of the screen, where the
+    /// tabs' action sheet sat.
+    let matchesClassicTabs: Bool
+
     @StateObject private var viewModel: AgenciesViewModel
-    @State private var isLoading = false
-    @State private var loadError: Error?
-    @State private var hasLoaded = false
-    @State private var selectedAgency: AgencyWithCoverage?
-    @State private var isShowingOptions = false
-    @State private var isShowingInvalidPhoneAlert = false
-    @State private var safariLink: MoreSafariLink?
 
     init(
         application: Application,
+        matchesClassicTabs: Bool = false,
+        onShowWebsite: ((URL) -> Void)? = nil,
         onSelectRoutes: @escaping (AgencyWithCoverage) -> Void = { _ in },
         onSelectOnDemandAgency: @escaping (Agency) -> Void
     ) {
         self.application = application
+        self.matchesClassicTabs = matchesClassicTabs
+        self.onShowWebsite = onShowWebsite
         self.onSelectRoutes = onSelectRoutes
         self.onSelectOnDemandAgency = onSelectOnDemandAgency
         _viewModel = StateObject(wrappedValue: AgenciesViewModel(application: application))
@@ -38,31 +47,34 @@ struct MoreAgenciesView: View {
 
     var body: some View {
         Group {
-            if isLoading && viewModel.agencies.isEmpty {
+            if viewModel.isLoading && viewModel.agencies.isEmpty {
                 ProgressView(Strings.loading)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let loadError, viewModel.agencies.isEmpty {
+            } else if let loadError = viewModel.loadError, viewModel.agencies.isEmpty {
                 ErrorView(
                     headline: Strings.error,
                     error: loadError,
                     regionName: application.currentRegion?.name
                 ) {
-                    Task { await reload() }
+                    Task { await viewModel.reload() }
                 }
             } else {
                 List(viewModel.agencies, id: \.id) { agency in
                     Button {
-                        selectedAgency = agency
-                        isShowingOptions = true
+                        viewModel.showOptions(for: agency)
                     } label: {
                         HStack {
                             Text(agency.agency?.name ?? agency.agencyID)
                                 .foregroundStyle(.primary)
                             Spacer()
-                            Image(systemName: "chevron.forward")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                                .accessibilityHidden(true)
+                            if matchesClassicTabs {
+                                HomeRowChevron()
+                            } else {
+                                Image(systemName: "chevron.forward")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                                    .accessibilityHidden(true)
+                            }
                         }
                         .contentShape(.rect)
                     }
@@ -78,24 +90,34 @@ struct MoreAgenciesView: View {
         )))
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            guard !hasLoaded else { return }
-            hasLoaded = true
-            await reload()
+            await viewModel.loadIfNeeded()
         }
-        .confirmationDialog(
-            selectedAgency?.agency?.name ?? selectedAgency?.agencyID ?? "",
-            isPresented: $isShowingOptions,
-            titleVisibility: .visible
-        ) {
-            if let agency = selectedAgency {
-                ForEach(viewModel.options(for: agency)) { option in
-                    Button(option.title) {
-                        perform(option.action, for: agency)
+        .background {
+            // What the options point at: the whole list on the map panel, and
+            // one point in the middle of it on the classic tabs.
+            Color.clear
+                .frame(maxWidth: matchesClassicTabs ? 1 : .infinity, maxHeight: matchesClassicTabs ? 1 : .infinity)
+                .confirmationDialog(
+                    viewModel.optionsTitle,
+                    isPresented: $viewModel.isShowingOptions,
+                    titleVisibility: .visible
+                ) {
+                    if let agency = viewModel.selectedAgency {
+                        ForEach(viewModel.options(for: agency)) { option in
+                            Button(option.title) {
+                                viewModel.perform(
+                                    option.action,
+                                    for: agency,
+                                    showRoutes: onSelectRoutes,
+                                    showOnDemandServices: onSelectOnDemandAgency,
+                                    showWebsite: onShowWebsite
+                                )
+                            }
+                        }
                     }
-                }
-            }
 
-            Button(Strings.cancel, role: .cancel) {}
+                    Button(Strings.cancel, role: .cancel) {}
+                }
         }
         .alert(
             OBALoc(
@@ -103,7 +125,7 @@ struct MoreAgenciesView: View {
                 value: "Error",
                 comment: "Error dialog title"
             ),
-            isPresented: $isShowingInvalidPhoneAlert
+            isPresented: $viewModel.isShowingInvalidPhoneAlert
         ) {
             Button(Strings.ok, role: .cancel) {}
         } message: {
@@ -113,55 +135,9 @@ struct MoreAgenciesView: View {
                 comment: "Error message for invalid phone"
             ))
         }
-        .sheet(item: $safariLink) { link in
+        .sheet(item: $viewModel.safariLink) { link in
             SafariSheetView(url: link.url)
         }
-    }
-
-    private func reload() async {
-        isLoading = true
-        loadError = nil
-        defer { isLoading = false }
-        do {
-            _ = try await viewModel.loadData()
-        } catch {
-            if Task.isCancelled || error.isCancellation { return }
-            loadError = error
-        }
-    }
-
-    private func openAgencyWebsite(_ agency: AgencyWithCoverage) {
-        guard let url = agency.agency?.agencyURL else { return }
-        if url.isHTTPOrHTTPS {
-            safariLink = MoreSafariLink(url: url)
-        } else if !url.isBlockedExternalURL {
-            application.open(url, options: [:], completionHandler: nil)
-        }
-    }
-
-    private func perform(_ action: AgenciesViewModel.AgencyAction, for agency: AgencyWithCoverage) {
-        switch action {
-        case .routes:
-            onSelectRoutes(agency)
-        case .openWebsite:
-            openAgencyWebsite(agency)
-        case .callAgency:
-            if let resolvedAgency = agency.agency {
-                callAgency(resolvedAgency)
-            }
-        case .onDemandServices:
-            if let resolvedAgency = agency.agency {
-                onSelectOnDemandAgency(resolvedAgency)
-            }
-        }
-    }
-
-    private func callAgency(_ agency: Agency) {
-        guard let phoneURL = agency.callURL else {
-            isShowingInvalidPhoneAlert = true
-            return
-        }
-        application.open(phoneURL, options: [:], completionHandler: nil)
     }
 }
 

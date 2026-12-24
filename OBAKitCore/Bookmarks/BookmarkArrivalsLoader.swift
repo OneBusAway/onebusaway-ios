@@ -214,9 +214,10 @@ public struct BookmarkArrivalsLoader: Sendable {
 
         // A live fetch asks for no minutes before now, so it never returns a
         // departure that has left. Saved ones age, so drop those that have.
-        // Their trips still count for the timetable: one that left ahead of
-        // its timetable time must not come back as scheduled.
-        let savedTripIDs = Set((liveArrivals ?? []).map(\.tripID))
+        // Their exact saved visits still count for the timetable: one that left
+        // ahead of its timetable time must not come back, while a later loop
+        // visit of the same trip must stay.
+        let savedVisits = liveArrivals ?? []
         let scheduledDepartures = schedule?.scheduledDepartures ?? []
 
         // A stop can give its arrivals a headsign of its own ("University
@@ -224,16 +225,21 @@ public struct BookmarkArrivalsLoader: Sendable {
         // Lake City"). The saved trips, found in the timetable, link the two.
         let timetableHeadsignsByTrip = Dictionary(scheduledDepartures.map { ($0.tripID, $0.tripHeadsign) }) { first, _ in first }
         var timetableHeadsigns = [TripBookmarkKey: Set<String>]()
-        for arrival in liveArrivals ?? [] {
+        for arrival in savedVisits {
             if let headsign = timetableHeadsignsByTrip[arrival.tripID] {
                 timetableHeadsigns[TripBookmarkKey(arrivalDeparture: arrival), default: []].insert(headsign)
             }
         }
 
+        let remainingScheduledDepartures = ScheduledDeparture.excludingSavedVisits(
+            matching: savedVisits,
+            from: scheduledDepartures
+        )
+
         return SavedArrivalsFallback(
-            arrivals: (liveArrivals ?? []).filter { $0.temporalState != .past },
+            arrivals: savedVisits.filter { $0.temporalState != .past },
             savedAt: savedAt,
-            scheduledDepartures: scheduledDepartures.filter { $0.minutes >= 0 && !savedTripIDs.contains($0.tripID) },
+            scheduledDepartures: remainingScheduledDepartures.filter { $0.minutes >= 0 },
             timetableHeadsigns: timetableHeadsigns,
             scheduleDate: schedule?.date,
             underlyingError: error

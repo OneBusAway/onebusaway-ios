@@ -130,7 +130,7 @@ Service-alert reach depends entirely on clients registering proactively. A confo
 
 1. **On every app launch/foreground where notification permission is granted** — this refreshes the server's `last_seen_at` and is what keeps the token alive past the 180-day prune. Provisional and ephemeral authorization count as granted: those users receive (quiet) notifications and are exactly the audience the API exists to count.
 2. **Whenever APNs delivers a token** — tokens rotate on restore/reinstall. Register the new token; the old row simply ages out.
-3. **On region change** — register against the new region. (Optionally DELETE from the old one; otherwise the old row lingers until the prune, meaning a rider who moves can receive the old region's alerts for a while.)
+3. **On region change** — register against the new region, and DELETE from the old one. Without the DELETE the old row lingers until the prune, so a rider who moves keeps receiving the old region's alerts for up to 180 days.
 
 **Be polite about it.** Naively POSTing on every trigger works but wastes battery and flirts with the rate limit. The iOS implementation dedupes: it persists the last successful registration `(token, region, locale, test_device, timestamp)` and only re-POSTs when one of those inputs changes or the last POST is older than 24 hours. Failed POSTs must *not* be recorded as successes — retry on the next trigger.
 
@@ -186,10 +186,13 @@ public func pushService(_ pushService: PushService, receivedDeviceToken token: S
     Task { await pushRegistrationManager.registerIfNeeded() }
 }
 
-// 3. Region change (regionsService(_:updatedRegion:)) — obacoService has
-// already been rebuilt for the new region by the time this fires:
+// 3. Region change. willUpdateToRegion runs before obacoService is rebuilt, so it
+// hands over the old region's service; updatedRegion runs after:
+pushRegistrationManager.regionWillChange(to: region.regionIdentifier, leaving: obacoService)
 Task { await pushRegistrationManager.registerIfNeeded() }
 ```
+
+`regionWillChange(to:leaving:)` queues a DELETE only when the token is registered in the region being left, and forgets that registration so coming back re-registers. It is skipped when the current custom region is only edited and saved (`RegionsService.isEditingCurrentRegion`). The next `registerIfNeeded()` pass sends the DELETE before its POST; a DELETE for a region the rider is back in is dropped, and a failed one (other than `404`, which counts as done) is logged and not retried.
 
 `registerIfNeeded()` is the single choke point. It no-ops unless there is a token, an Obaco service *matching the current region*, and notification permission; it skips the POST when nothing changed and the last POST is under 24h old; and concurrent calls (foreground trigger racing the token callback on first permission grant) coalesce into a single POST. Server rejections are reported through the app's configured `Analytics.reportError` implementation (Crashlytics in the OneBusAway app) via an injected `errorReporter` — registrations are the server's only audience source, so fleet-wide failures must be observable. Note that `reportError` is an optional protocol method: white-label apps using only Umami analytics don't implement it, and currently have no remote visibility into registration failures.
 

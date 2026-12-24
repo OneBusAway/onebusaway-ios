@@ -191,7 +191,7 @@ public struct DataMigrationView: View, OnboardingView {
 
 struct DataMigrationView_Previews: PreviewProvider {
     static var previews: some View {
-        NavigationView {
+        NavigationStack {
             Text("Hello, World!")
                 .sheet(isPresented: .constant(true)) {
                     DataMigrationView()

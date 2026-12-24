@@ -24,10 +24,11 @@ struct HomeBookmarkCards: View {
         ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 10) {
                 ForEach(rows) { row in
-                    if row.savedArrivalsDate != nil {
+                    if row.redrawsWithClock {
                         // Offline, a refresh brings back the same saved or
-                        // timetable departures, so nothing else redraws the
-                        // card, or its spoken value, as the minutes count down.
+                        // timetable departures, and after a failed one a stop
+                        // bookmark keeps its last ones, so nothing else redraws
+                        // the card, or its spoken value, as the minutes count down.
                         TimelineView(.periodic(from: .now, by: 15)) { _ in
                             cardButton(for: row)
                         }
@@ -59,8 +60,8 @@ struct HomeBookmarkCards: View {
         // wherever it is.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityLabel(base: formatters.accessibilityLabel(for: row)))
-        .accessibilityValue(formatters.accessibilityValue(for: row) ?? "")
-        .accessibilityAddTraits(row.isTripBookmark ? [.isButton, .updatesFrequently] : .isButton)
+        .accessibilityValue(HomeBookmarkCard.accessibilityValue(for: row, formatters: formatters))
+        .accessibilityAddTraits([.isButton, .updatesFrequently])
         .contextMenu {
             // Pinning is reachable from the card it affects, not only
             // from the Bookmarks tab: this row is where the result shows.
@@ -72,14 +73,25 @@ struct HomeBookmarkCards: View {
 }
 
 /// One bookmark in `HomeBookmarkCards`. A trip bookmark shows its route, name,
-/// countdown and the departures after it; a stop bookmark, which has no one trip
-/// to count down to, its name and routes.
+/// countdown and the departures after it; a stop bookmark, its name and its
+/// next departures across its routes.
 struct HomeBookmarkCard: View {
     let row: BookmarkRowViewModel
+
+    /// How many departures a stop bookmark's card lists: fewer than its
+    /// Bookmarks row, so the card is no taller than a trip bookmark's.
+    static let stopDepartureLimit = 2
 
     @Environment(\.obaFormatters) private var formatters
     @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 164
     @ScaledMetric(relativeTo: .subheadline) private var minHeight: CGFloat = 112
+
+    /// See `badge`.
+    @ScaledMetric(relativeTo: .body) private var badgeScale: CGFloat = 1
+
+    /// How much of the next card shows beside one at the row's full width, so
+    /// the row still reads as one that scrolls.
+    private static let nextCardPeek: CGFloat = 32
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -130,7 +142,11 @@ struct HomeBookmarkCard: View {
             footer
         }
         .padding(12)
-        .frame(width: width, alignment: .leading)
+        // No wider than the row, less a sliver of the next card: `width` grows
+        // with the text size, to more than the screen at the largest sizes.
+        .containerRelativeFrame(.horizontal, alignment: .leading) { available, _ in
+            min(width, max(0, available - Self.nextCardPeek))
+        }
         .frame(minHeight: minHeight, maxHeight: .infinity, alignment: .topLeading)
         .background(fill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(.rect(cornerRadius: 16))
@@ -140,40 +156,94 @@ struct HomeBookmarkCard: View {
     private var badge: some View {
         if row.isTripBookmark {
             RouteBadgeView(
-                routeShortName: row.routeShortName ?? row.name,
+                routeShortName: row.routeBadgeName,
                 routeColor: Color(uiColor: primary?.route?.color ?? scheduledPrimary?.route?.color ?? ThemeColors.shared.brand),
                 size: 32
             )
         } else {
+            // Scaled as `RouteBadgeView` scales, so the two kinds of card match
+            // and the glyph, which grows with the text, stays inside its square.
             Image(systemName: "mappin.and.ellipse")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white)
-                .frame(width: 32, height: 32)
+                .frame(width: 32 * badgeScale, height: 32 * badgeScale)
                 .background(
                     Color(uiColor: ThemeColors.shared.brandAccent),
-                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: 9 * badgeScale, style: .continuous)
                 )
         }
     }
 
+    /// Returns live occupancy to show on a home bookmark card when real-time data is present.
+    static func visibleOccupancy(
+        for arrivalDeparture: ArrivalDeparture?,
+        status: DepartureStatus,
+        isSavedOffline: Bool
+    ) -> ArrivalDeparture.OccupancyStatus? {
+        guard !isSavedOffline,
+              status.showsOccupancy,
+              let occupancy = arrivalDeparture?.occupancyStatus,
+              occupancy != .unknown,
+              occupancy != .noDataAvailable else {
+            return nil
+        }
+        return occupancy
+    }
+
+    /// Spoken value for a home bookmark card, appending the localized occupancy
+    /// description whenever the card shows an ``OccupancyBadge``.
+    static func accessibilityValue(
+        for row: BookmarkRowViewModel,
+        formatters: Formatters
+    ) -> String {
+        let base = formatters.accessibilityValue(for: row, stopDepartureLimit: stopDepartureLimit) ?? ""
+        // A stop bookmark's card shows no occupancy.
+        guard row.isTripBookmark, let primary = row.upcomingArrivalDepartures.first else {
+            return base
+        }
+        let status = DepartureStatus(arrivalDeparture: primary)
+        guard let occupancy = visibleOccupancy(
+            for: primary,
+            status: status,
+            isSavedOffline: row.savedArrivalsDate != nil
+        ) else {
+            return base
+        }
+        let occupancyDescription = OccupancyBadge.localizedDescription(occupancy)
+        guard !base.isEmpty else { return occupancyDescription }
+        return base + " " + occupancyDescription + "."
+    }
+
     @ViewBuilder
     private var footer: some View {
-        if let primary {
+        if !row.isTripBookmark {
+            stopFooter
+        } else if let primary {
             let status = DepartureStatus(arrivalDeparture: primary)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                CountdownView(
-                    minutes: max(0, primary.arrivalDepartureMinutes),
-                    isRealTime: status.isRealTime && row.savedArrivalsDate == nil,
-                    color: Color(uiColor: status.color),
-                    // Saved arrivals aren't live, so they get no adherence glyph.
-                    status: row.savedArrivalsDate == nil ? status : nil
-                )
-                if let laterMinutes {
-                    Text(laterMinutes)
-                        .font(.footnote)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            let occupancy = Self.visibleOccupancy(
+                for: primary,
+                status: status,
+                isSavedOffline: row.savedArrivalsDate != nil
+            )
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    CountdownView(
+                        minutes: max(0, primary.arrivalDepartureMinutes),
+                        isRealTime: status.isRealTime && row.savedArrivalsDate == nil,
+                        color: Color(uiColor: status.color),
+                        // Saved arrivals aren't live, so they get no adherence glyph.
+                        status: row.savedArrivalsDate == nil ? status : nil
+                    )
+                    if let laterMinutes {
+                        Text(laterMinutes)
+                            .font(.footnote)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                if let occupancy {
+                    OccupancyBadge(occupancy: occupancy)
                 }
             }
         } else if let scheduledPrimary {
@@ -192,16 +262,40 @@ struct HomeBookmarkCard: View {
                         .lineLimit(1)
                 }
             }
-        } else if row.isTripBookmark, row.savedArrivalsDate == nil {
+        } else if row.savedArrivalsDate == nil {
             Text(BookmarkCardView.noDeparturesMessage(hasLoadedArrivalData: row.hasLoadedArrivalData))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
-        } else if let subtitle = row.routesSubtitle {
-            Text(subtitle)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
+        }
+    }
+
+    /// A stop bookmark's next departures, and under them a failed refresh;
+    /// without any to list, its routes and what's happening instead.
+    @ViewBuilder
+    private var stopFooter: some View {
+        let lines = row.stopDepartureLines(limit: Self.stopDepartureLimit, formatters: formatters)
+        if !lines.isEmpty {
+            StopDepartureLines(lines: lines)
+            if let statusText = row.stopStatusText(hasLines: true) {
+                Text(statusText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                if let subtitle = row.routesSubtitle {
+                    Text(subtitle)
+                        .lineLimit(2)
+                }
+                if let statusText = row.stopStatusText(hasLines: false) {
+                    Text(statusText)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
         }
     }
 }

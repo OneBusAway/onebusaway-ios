@@ -138,11 +138,16 @@ struct WatchTripMapView: View {
         case .scheduled:
             WatchTripView.statusLine(for: .scheduled) ?? ""
         case .lastReported(let fixTime):
-            String(
-                format: OBALoc("trip.map.last_reported_fmt", value: "Vehicle last reported at %@", comment: "Trip map: the vehicle's position hasn't been updated for a while. %@ is a short time, e.g. 3:42 PM"),
-                host.formatters.timeFormatter.string(from: fixTime)
-            )
+            Self.lastReportedText(at: fixTime, formatters: host.formatters)
         }
+    }
+
+    /// Also what VoiceOver says of the position's age on the trip screen.
+    static func lastReportedText(at fixTime: Date, formatters: Formatters) -> String {
+        String(
+            format: OBALoc("trip.map.last_reported_fmt", value: "Vehicle last reported at %@", comment: "Trip map: the vehicle's position hasn't been updated for a while. %@ is a short time, e.g. 3:42 PM"),
+            formatters.timeFormatter.string(from: fixTime)
+        )
     }
 
     private func frameOnce() {

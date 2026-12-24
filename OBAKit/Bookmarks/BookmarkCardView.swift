@@ -20,6 +20,8 @@ struct BookmarkCardView: View {
 
     @Environment(\.obaFormatters) private var formatters
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The countdown and chip corners, which grow with their text.
+    @ScaledMetric(relativeTo: .caption) private var chipCornerRadius: CGFloat = 8
     @State private var flashing = false
     @State private var flashDismissal: Task<Void, Never>?
     /// Snapshot of the trip IDs that triggered the current flash. The row is
@@ -39,7 +41,7 @@ struct BookmarkCardView: View {
     private var scheduledChips: [ScheduledDeparture] { Array(row.upcomingScheduledDepartures.dropFirst().prefix(2)) }
 
     /// A timetable time has no prediction, so it reads as schedule data.
-    private static let timetableStatus = DepartureStatus(isRealTime: false, scheduleStatus: .unknown, deviationMinutes: 0)
+    static let timetableStatus = DepartureStatus(isRealTime: false, scheduleStatus: .unknown, deviationMinutes: 0)
 
     /// The route whose colour the badge wears, if either departure's has one.
     private var badgeRoute: Route? {
@@ -102,7 +104,7 @@ struct BookmarkCardView: View {
     private var primaryRow: some View {
         HStack(alignment: .center, spacing: 12) {
             RouteBadgeView(
-                routeShortName: row.routeShortName ?? row.name,
+                routeShortName: row.routeBadgeName,
                 routeColor: routeColor,
                 routeTextColor: routeTextColor
             )
@@ -144,7 +146,7 @@ struct BookmarkCardView: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .center) {
                 RouteBadgeView(
-                    routeShortName: row.routeShortName ?? row.name,
+                    routeShortName: row.routeBadgeName,
                     routeColor: routeColor,
                     routeTextColor: routeTextColor
                 )
@@ -327,7 +329,7 @@ struct BookmarkCardView: View {
         .padding(.vertical, 2)
         .background(
             flashColor(for: departure, base: .clear),
-            in: RoundedRectangle(cornerRadius: 8)
+            in: RoundedRectangle(cornerRadius: chipCornerRadius)
         )
     }
 
@@ -372,7 +374,7 @@ struct BookmarkCardView: View {
             .foregroundStyle(color)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(background, in: RoundedRectangle(cornerRadius: 8))
+            .background(background, in: RoundedRectangle(cornerRadius: chipCornerRadius))
     }
 
     /// A timetable departure's countdown: never real-time, and never flashes,
@@ -418,17 +420,38 @@ struct BookmarkCardView: View {
 
 // MARK: - StopBookmarkRow
 
-/// Row for a whole-stop bookmark: name + stop glyph + served-routes subtitle.
-/// No countdown or adherence line — a stop bookmark has no single trip to
-/// track, so the row doesn't pretend to be loading one.
+/// Row for a whole-stop bookmark: stop glyph, name, then the stop's next
+/// departures across its routes, soonest first, as the widget lists them.
+/// Without departures to list, the served routes and what's happening
+/// instead: loading, none coming, or a failed fetch.
 struct StopBookmarkRow: View {
     let row: BookmarkRowViewModel
 
+    /// How many departures the row lists.
+    static let departureLimit = 3
+
     @Environment(\.obaFormatters) private var formatters
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var badgeScale: CGFloat = 1
 
+    /// No limit at accessibility sizes, where two lines hold a word or two.
+    private var textLineLimit: Int? { typeSize.isAccessibilitySize ? nil : 2 }
+
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
+        if row.redrawsWithClock {
+            // Offline, or after a failed refresh, nothing else redraws the
+            // row as the minutes count down.
+            TimelineView(.periodic(from: .now, by: 15)) { _ in
+                content
+            }
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
+        let lines = row.stopDepartureLines(limit: Self.departureLimit, formatters: formatters)
+        return HStack(alignment: .center, spacing: 12) {
             // Same rounded-square silhouette as RouteBadgeView so trip cards
             // and stop rows share one visual anchor; brand color marks it as
             // identity-less (no route).
@@ -449,20 +472,88 @@ struct StopBookmarkRow: View {
                     Text(row.name)
                         .font(.stopRowTitle)
                         .foregroundStyle(.primary)
-                        .lineLimit(2)
+                        .lineLimit(textLineLimit)
                 }
-                if let subtitle = row.routesSubtitle {
-                    Text(subtitle)
+                if lines.isEmpty {
+                    if let subtitle = row.routesSubtitle {
+                        Text(subtitle)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(textLineLimit)
+                    }
+                } else {
+                    StopDepartureLines(lines: lines)
+                }
+                if let statusText = row.stopStatusText(hasLines: !lines.isEmpty) {
+                    Text(statusText)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(textLineLimit)
+                }
+                if let savedText = formatters.savedArrivalsText(for: row) {
+                    HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        Image(systemName: "wifi.slash")
+                            .imageScale(.small)
+                        Text(savedText)
+                            .lineLimit(textLineLimit)
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityLabel(base: formatters.accessibilityLabel(for: row)))
+        .accessibilityValue(formatters.accessibilityValue(for: row) ?? "")
         .accessibilityIdentifier("bookmark_row")
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits([.isButton, .updatesFrequently])
+    }
+}
+
+/// A whole-stop bookmark's departure lines, in its Bookmarks row and on its
+/// home card: route and headsign, then the countdown in its adherence colour,
+/// with the adherence glyph under Differentiate Without Color, as the
+/// countdown chips draw it. At accessibility sizes the countdown goes below
+/// the name instead of cutting it short.
+struct StopDepartureLines: View {
+    let lines: [StopBookmarkDeparture]
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: typeSize.isAccessibilitySize ? 6 : 2) {
+            // Positional identity, as for the chips: two trips can share a
+            // name and a time.
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                if typeSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 0) {
+                        name(line)
+                        countdown(line)
+                    }
+                } else {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        name(line)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        countdown(line)
+                    }
+                }
+            }
+        }
+    }
+
+    private func name(_ line: StopBookmarkDeparture) -> some View {
+        Text(line.routeAndHeadsign)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+    }
+
+    private func countdown(_ line: StopBookmarkDeparture) -> some View {
+        StatusGlyphLabel(text: line.countdown, status: line.status)
+            .font(.footnote.weight(.bold))
+            .monospacedDigit()
+            .foregroundStyle(Color(uiColor: line.status.color))
+            .layoutPriority(1)
     }
 }

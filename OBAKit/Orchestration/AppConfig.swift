@@ -29,6 +29,9 @@ public class AppConfig: CoreAppConfig {
     /// The raw `OBAKitConfig.LaunchRouteID`: a route the map opens on at launch. See `LaunchRouteGate`.
     public let launchRouteID: String?
 
+    /// The acronyms stop search knows in each region, from `OBAKitConfig.StopSearchAcronyms`.
+    public let stopSearchAcronyms: [RegionIdentifier: StopSearchAcronyms]
+
     /// Convenience initializer that pulls from the host application's main `Bundle`.
     /// - Parameter appBundle: The application `Bundle` from which initialization properties will be extracted.
     /// - Parameter userDefaults: The user defaults object.
@@ -55,6 +58,7 @@ public class AppConfig: CoreAppConfig {
             fixedRegionOBABaseURL: appBundle.fixedRegionOBABaseURL,
             defaultArrivalDepartureFilter: appBundle.defaultArrivalDepartureFilter,
             launchRouteID: appBundle.launchRouteID,
+            stopSearchAcronyms: appBundle.stopSearchAcronyms,
             savedArrivals: .appDefault,
             retryPolicy: retryPolicy
         )
@@ -90,6 +94,7 @@ public class AppConfig: CoreAppConfig {
         fixedRegionOBABaseURL: URL? = nil,
         defaultArrivalDepartureFilter: ArrivalDepartureFilter = .all,
         launchRouteID: String? = nil,
+        stopSearchAcronyms: [RegionIdentifier: StopSearchAcronyms] = [:],
         onDemandSupport: OnDemandSupport = .shared,
         stopCacheDatabase: StopCacheDatabase? = nil,
         savedArrivals: SavedArrivalsStore? = nil,
@@ -98,6 +103,7 @@ public class AppConfig: CoreAppConfig {
     ) {
         self.analytics = analytics
         self.launchRouteID = launchRouteID
+        self.stopSearchAcronyms = stopSearchAcronyms
         super.init(
             regionsBaseURL: regionsBaseURL,
             apiKey: apiKey,

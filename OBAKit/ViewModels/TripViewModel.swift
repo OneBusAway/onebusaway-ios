@@ -8,8 +8,8 @@
 //
 
 import Foundation
-import Combine
 import CoreLocation
+import Observation
 import OBAKitCore
 
 /// Shared ViewModel for the trip map/details screen.
@@ -17,48 +17,49 @@ import OBAKitCore
 /// Consumed by `TripPageViewController`, whose SwiftUI `TripPageView` observes
 /// it. Contains no UIKit or MapKit imports.
 @MainActor
-class TripViewModel: ObservableObject {
+@Observable
+class TripViewModel {
 
-    // MARK: - Published State
+    // MARK: - Observed State
 
     /// The trip convertible (ArrivalDeparture or Trip) being displayed.
-    @Published private(set) var tripConvertible: TripConvertible
+    private(set) var tripConvertible: TripConvertible
 
     /// Full trip details including stop sequence and vehicle status.
-    @Published private(set) var tripDetails: TripDetails?
+    private(set) var tripDetails: TripDetails?
 
     /// The live arrival at `destinationStopID`, which the trip panel's progress
     /// header counts down to. `nil` when no shared destination was named, until
     /// it first loads, and after a refresh that failed to load it.
-    @Published private(set) var destinationArrivalDeparture: ArrivalDeparture?
+    private(set) var destinationArrivalDeparture: ArrivalDeparture?
 
     /// Decoded route shape coordinates; nil until first loaded. UI layer converts to MKPolyline.
-    @Published private(set) var routePolylineCoordinates: [CLLocationCoordinate2D]?
+    private(set) var routePolylineCoordinates: [CLLocationCoordinate2D]?
 
     /// `true` while any data request is in-flight. Set the moment a load is
     /// asked for, not when its task first runs, so the refresh button disables
     /// on the tap that started it.
-    @Published private(set) var isLoading = false
+    private(set) var isLoading = false
 
     /// The server clocks the last load's responses carried, for vehicle position
     /// estimation's skew correction.
-    @Published private(set) var serverClocks: [ServerClockSample] = []
+    private(set) var serverClocks: [ServerClockSample] = []
 
     /// When a load last brought the trip back: its details, or its arrival at
     /// the rider's stop. `nil` until one has. A load that fails leaves it alone,
     /// because the page is still showing what that earlier load fetched (#1581).
-    @Published private(set) var lastUpdated: Date?
+    private(set) var lastUpdated: Date?
 
     /// Non-nil when a network error occurred.
-    @Published private(set) var operationError: Error?
+    private(set) var operationError: Error?
 
     /// `true` when the running load's `tripDetails` fetch failed. Reset when a
     /// load starts, so a retry reads as loading again.
-    @Published private(set) var stopListLoadFailed = false
+    private(set) var stopListLoadFailed = false
 
     /// The trip on either side of this one that `openAdjacentTrip(_:then:)` is
     /// fetching, for its row's spinner. `nil` when none is.
-    @Published private(set) var loadingAdjacentTrip: TripAdjacentTrips.Order?
+    private(set) var loadingAdjacentTrip: TripAdjacentTrips.Order?
 
     /// What the trip page can say about the stop list.
     enum StopListState {
@@ -85,11 +86,6 @@ class TripViewModel: ObservableObject {
     let destinationStopID: StopID?
 
     /// The stops the trip page lists, read from this model's current values.
-    ///
-    /// Not for a `@Published` sink, which runs before the new value is stored:
-    /// one builds from the sink's own values with
-    /// `TripStopListModel.make(convertible:details:sharedDestinationStopID:)`,
-    /// as `TripPageViewController.publishMapFocus` does.
     var stopList: TripStopListModel {
         TripStopListModel.make(
             convertible: tripConvertible,
@@ -106,7 +102,7 @@ class TripViewModel: ObservableObject {
 
     /// Set by the UI layer to gate programmatic auto-refreshes.
     /// e.g. `viewModel.shouldSkipProgrammaticRefresh = { UIAccessibility.isVoiceOverRunning }`
-    var shouldSkipProgrammaticRefresh: (() -> Bool)?
+    @ObservationIgnored var shouldSkipProgrammaticRefresh: (() -> Bool)?
 
     func mapDelay(status: TripStatus?, refreshed: TripStatus?) -> TripDelay? {
         // A vehicle may still be serving the previous trip in its block.
@@ -121,19 +117,19 @@ class TripViewModel: ObservableObject {
 
     // MARK: - Private
 
-    private let application: Application
+    @ObservationIgnored private let application: Application
     private static let refreshInterval: TimeInterval = 30.0
-    private var refreshTimer: Timer?
+    @ObservationIgnored private var refreshTimer: Timer?
 
     /// The in-flight load started by `loadData()`.
     ///
     /// Held so a newer load or teardown can cancel it, and so tests have a
     /// completion to await instead of polling for its side effects.
-    private(set) var loadDataTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var loadDataTask: Task<Void, Never>?
 
     /// The fetch started by `openAdjacentTrip(_:then:)`. Held so `deactivate()`
     /// can cancel it, and so tests have a completion to await.
-    private(set) var adjacentTripTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var adjacentTripTask: Task<Void, Never>?
 
     // MARK: - Init
 

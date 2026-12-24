@@ -42,7 +42,7 @@ public struct SystemWatchAlightingNotificationClient: WatchAlightingNotification
 
 /// Presents watch alighting local notifications as banners with sound even when
 /// the watch app is currently active in the foreground.
-public final class WatchAlightingNotificationDelegate: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+public final class WatchAlightingNotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Sendable {
     public override init() {
         super.init()
     }

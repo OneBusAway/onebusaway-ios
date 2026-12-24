@@ -505,7 +505,7 @@ final class WatchAlightingPolicyTests: OBATestCase {
         #expect(manager.desiredAccuracy == kCLLocationAccuracyHundredMeters)
     }
 
-    @Test func `One-shot accuracy change restores previous accuracy on resolve and cancel when idle`() async throws {
+    @Test func `One-shot accuracy change restores previous accuracy on resolve and cancel while continuous updates run`() async throws {
         let manager = DeferredOneShotLocationManagerMock()
         manager._authorizationStatus = .authorizedWhenInUse
         manager.desiredAccuracy = kCLLocationAccuracyKilometer
@@ -514,6 +514,7 @@ final class WatchAlightingPolicyTests: OBATestCase {
             locationManager: manager,
             startsUpdatesOnAuthorization: false
         )
+        service.startUpdatingLocation()
 
         let requestTask = Task {
             try await service.requestLocation(desiredAccuracy: kCLLocationAccuracyNearestTenMeters)

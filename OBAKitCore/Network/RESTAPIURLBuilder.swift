@@ -278,6 +278,23 @@ extension RESTAPIURLBuilder {
         )
     }
 
+    /// Creates a full URL for the `getTripsForRoute` API call, including query params.
+    ///
+    /// - API Endpoint: `/api/where/trips-for-route/{id}.json`
+    ///
+    /// Asks for each trip's status and leaves its schedule out: the statuses are
+    /// what place the vehicles, and the schedules would multiply the payload.
+    ///
+    /// - Parameters:
+    ///   - routeID: The route ID.
+    /// - Returns: An URL suitable for making a request to retrieve information.
+    func getTripsForRoute(routeID: RouteID) -> URL {
+        generateURL(
+            path: String(format: "/api/where/trips-for-route/%@.json", NetworkHelpers.escapePathVariable(routeID)),
+            params: ["includeStatus": "true", "includeSchedule": "false"]
+        )
+    }
+
     /// Creates a full URL for the `getStopsForRoute` API call, including query params.
     ///
     /// - API Endpoint: `/api/where/stops-for-route/{id}.json`
