@@ -72,6 +72,158 @@ final class MapSearchDisplayModelTests {
         }
     }
 
+    // MARK: - Directions
+
+    /// The padding `show(stopsForRoute:)` puts around a rect it frames.
+    private func framed(_ rect: MKMapRect) -> MKMapRect {
+        rect.insetBy(dx: -rect.size.width * 0.15, dy: -rect.size.height * 0.30)
+    }
+
+    private func isSame(_ lhs: [MKPolyline], _ rhs: [MKPolyline]) -> Bool {
+        lhs.count == rhs.count && zip(lhs, rhs).allSatisfy { $0 === $1 }
+    }
+
+    /// The stop list opens on the first direction, so that is the one drawn. The
+    /// camera still frames the whole route, as it did before directions.
+    @Test func `Showing a route draws its first direction and frames the whole route`() throws {
+        let model = MapSearchDisplayModel()
+        let stopsForRoute = try loadStopsForRoute()
+        let outbound = try #require(stopsForRoute.directions.first)
+        let routeRect = stopsForRoute.mapRect
+
+        model.show(stopsForRoute: stopsForRoute, owner: .routeStops(stopsForRoute))
+
+        guard case .route(let display) = model.display else {
+            Issue.record("Expected .route, got \(model.display)")
+            return
+        }
+        #expect(display.directionID == 0)
+        #expect(display.stops.map(\.id) == outbound.stops.map(\.id))
+        #expect(isSame(display.polylines, outbound.polylines))
+        #expect(model.directionID(of: stopsForRoute) == 0)
+        #expect(model.cameraTarget == .rect(framed(routeRect)))
+    }
+
+    @Test func `Picking a direction narrows the map to it`() throws {
+        let model = MapSearchDisplayModel()
+        let stopsForRoute = try loadStopsForRoute()
+        let inbound = try #require(stopsForRoute.directions.last)
+        model.show(stopsForRoute: stopsForRoute, owner: .routeStops(stopsForRoute))
+
+        model.show(direction: inbound, of: stopsForRoute, visibleMapRect: .world)
+
+        guard case .route(let display) = model.display else {
+            Issue.record("Expected .route, got \(model.display)")
+            return
+        }
+        #expect(display.directionID == 1)
+        #expect(display.stops.map(\.id) == inbound.stops.map(\.id))
+        #expect(display.stops.count == 32)
+        #expect(isSame(display.polylines, inbound.polylines))
+        #expect(model.directionID(of: stopsForRoute) == 1)
+        let ownerIsRoute = model.owner == .routeStops(stopsForRoute)
+        #expect(ownerIsRoute)
+        #expect(model.suppressesAmbientStops == true)
+    }
+
+    /// The rider may have zoomed in on a stretch of the route. Flipping the
+    /// direction should redraw the line under them, not take the map away.
+    @Test func `A direction that is on screen leaves the camera alone`() throws {
+        let model = MapSearchDisplayModel()
+        let stopsForRoute = try loadStopsForRoute()
+        let inbound = try #require(stopsForRoute.directions.last)
+        let firstStop = MKMapPoint(try #require(inbound.stops.first).coordinate)
+        let aroundFirstStop = MKMapRect(x: firstStop.x - 500, y: firstStop.y - 500, width: 1000, height: 1000)
+        model.show(stopsForRoute: stopsForRoute, owner: .routeStops(stopsForRoute))
+        model.consumeCameraTarget()
+
+        model.show(direction: inbound, of: stopsForRoute, visibleMapRect: aroundFirstStop)
+
+        #expect(model.cameraTarget == nil)
+    }
+
+    @Test func `A direction that is off screen is framed`() throws {
+        let model = MapSearchDisplayModel()
+        let stopsForRoute = try loadStopsForRoute()
+        let inbound = try #require(stopsForRoute.directions.last)
+        let inboundRect = inbound.mapRect
+        model.show(stopsForRoute: stopsForRoute, owner: .routeStops(stopsForRoute))
+        model.consumeCameraTarget()
+
+        model.show(direction: inbound, of: stopsForRoute, visibleMapRect: MKMapRect(x: 0, y: 0, width: 1000, height: 1000))
+
+        #expect(model.cameraTarget == .rect(framed(inboundRect)))
+    }
+
+    /// The panel map reports its viewport once it settles. Until then there is
+    /// nothing to compare a direction with.
+    @Test func `Without a visible rect the camera stays where it is`() throws {
+        let model = MapSearchDisplayModel()
+        let stopsForRoute = try loadStopsForRoute()
+        let inbound = try #require(stopsForRoute.directions.last)
+        model.show(stopsForRoute: stopsForRoute, owner: .routeStops(stopsForRoute))
+        model.consumeCameraTarget()
+
+        model.show(direction: inbound, of: stopsForRoute, visibleMapRect: nil)
+
+        #expect(model.cameraTarget == nil)
+        #expect(model.directionID(of: stopsForRoute) == 1)
+    }
+
+    @Test func `A route with no directions draws the whole route`() throws {
+        let model = MapSearchDisplayModel()
+        let stopsForRoute = try Fixtures.loadRESTAPIPayload(type: StopsForRoute.self, fileName: "stops_for_route_1_44.json") { entry in
+            entry["stopGroupings"] = [[String: Any]]()
+        }
+        let routePolylines = stopsForRoute.polylines
+
+        model.show(stopsForRoute: stopsForRoute, owner: .routeStops(stopsForRoute))
+
+        guard case .route(let display) = model.display else {
+            Issue.record("Expected .route, got \(model.display)")
+            return
+        }
+        #expect(display.directionID == nil)
+        #expect(display.stops.count == 63)
+        #expect(routePolylines.count == 4)
+        #expect(isSame(display.polylines, routePolylines))
+        #expect(model.directionID(of: stopsForRoute) == nil)
+    }
+
+    @Test func `A direction with no polylines keeps the route's line on the map`() throws {
+        let model = MapSearchDisplayModel()
+        let stopsForRoute = try Fixtures.loadStopsForRoute { groups in
+            groups[1]["polylines"] = [[String: Any]]()
+        }
+        let inbound = try #require(stopsForRoute.directions.last)
+        let routePolylines = stopsForRoute.polylines
+
+        model.show(direction: inbound, of: stopsForRoute, visibleMapRect: .world)
+
+        guard case .route(let display) = model.display else {
+            Issue.record("Expected .route, got \(model.display)")
+            return
+        }
+        #expect(isSame(display.polylines, routePolylines))
+        #expect(display.stops.map(\.id) == inbound.stops.map(\.id))
+    }
+
+    /// The sheet reads its direction back from the map. A route the map is not
+    /// drawing has none to report, so its list opens on the first direction.
+    @Test func `The map only reports a direction for the route it is drawing`() throws {
+        let model = MapSearchDisplayModel()
+        let stopsForRoute = try loadStopsForRoute()
+        let otherRoute = try Fixtures.loadRESTAPIPayload(type: StopsForRoute.self, fileName: "stops-for-route-1_100002.json")
+        #expect(model.directionID(of: stopsForRoute) == nil)
+
+        model.show(stopsForRoute: stopsForRoute, owner: .routeStops(stopsForRoute))
+        #expect(model.directionID(of: otherRoute) == nil)
+
+        let item = makeMapItem()
+        model.show(mapItem: item, animated: false, owner: .mapItem(item))
+        #expect(model.directionID(of: stopsForRoute) == nil)
+    }
+
     /// The camera target is one-shot: the view applies it and consumes it, so an
     /// unrelated body evaluation later can't yank the map back.
     @Test func `Consuming the camera target clears it without clearing the display`() {

@@ -11,6 +11,7 @@
 
 import Foundation
 import ActivityKit
+import Synchronization
 
 /// Owns the lifecycle of the app's Live Activity push subscriptions with OBACloud:
 /// registering an activity's push token, unregistering it when the activity ends, and
@@ -69,6 +70,8 @@ public final class LiveActivityRegistry {
     private let userDefaults: UserDefaults
     private let obacoServiceProvider: () -> ObacoAPIService?
     private let liveActivityIDs: () -> Set<String>
+    private let storeLock = Mutex<Void>(())
+    private let inFlightDeletions = Mutex<Set<String>>([])
 
     /// Whether an activity in `Activity<TripAttributes>.activities` is still alive.
     ///
@@ -104,7 +107,9 @@ public final class LiveActivityRegistry {
 
     /// `[activityID: deleteURLString]`
     var persistedDeleteURLs: [String: String] {
-        userDefaults.dictionary(forKey: Self.deleteURLsDefaultsKey) as? [String: String] ?? [:]
+        storeLock.withLock { _ in
+            userDefaults.dictionary(forKey: Self.deleteURLsDefaultsKey) as? [String: String] ?? [:]
+        }
     }
 
     func deleteURL(forActivityID activityID: String) -> URL? {
@@ -112,17 +117,21 @@ public final class LiveActivityRegistry {
     }
 
     private func store(deleteURL: URL, activityID: String) {
-        var urls = persistedDeleteURLs
-        urls[activityID] = deleteURL.absoluteString
-        userDefaults.set(urls, forKey: Self.deleteURLsDefaultsKey)
+        storeLock.withLock { _ in
+            var urls = userDefaults.dictionary(forKey: Self.deleteURLsDefaultsKey) as? [String: String] ?? [:]
+            urls[activityID] = deleteURL.absoluteString
+            userDefaults.set(urls, forKey: Self.deleteURLsDefaultsKey)
+        }
     }
 
     /// Drops the persisted delete URL for `activityID`. Only call once the server has confirmed
     /// the subscription is gone — see the type's documentation.
     private func forget(activityID: String) {
-        var urls = persistedDeleteURLs
-        guard urls.removeValue(forKey: activityID) != nil else { return }
-        userDefaults.set(urls, forKey: Self.deleteURLsDefaultsKey)
+        storeLock.withLock { _ in
+            var urls = userDefaults.dictionary(forKey: Self.deleteURLsDefaultsKey) as? [String: String] ?? [:]
+            guard urls.removeValue(forKey: activityID) != nil else { return }
+            userDefaults.set(urls, forKey: Self.deleteURLsDefaultsKey)
+        }
     }
 
     // MARK: - Register
@@ -248,6 +257,16 @@ public final class LiveActivityRegistry {
         guard let obacoService = obacoServiceProvider() else {
             // No region, so no service to talk to. Keep the entry and retry on a later pass.
             return
+        }
+
+        let claimed = inFlightDeletions.withLock { active in
+            active.insert(activityID).inserted
+        }
+        guard claimed else { return }
+        defer {
+            _ = inFlightDeletions.withLock { active in
+                active.remove(activityID)
+            }
         }
 
         do {

@@ -84,6 +84,9 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
     /// Optional, as a vehicle may have progressed past the last stop in a trip.
     public let nextStopTimeOffset: Int
 
+    /// How full the vehicle is, for transit systems that report it.
+    public let occupancyStatus: ArrivalDeparture.OccupancyStatus?
+
     /// The orientation of the transit vehicle, as an angle in degrees.
     /// Here, 0º is east, 90º is north, 180º is west, and 270º is south.
     /// This is an optional value that may be extrapolated from other data.
@@ -151,7 +154,7 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
         case closestStopTimeOffset, distanceAlongTrip, lastKnownDistanceAlongTrip, lastKnownLocation, lastKnownOrientation, lastLocationUpdateTime
         case lastUpdate = "lastUpdateTime"
         case nextStopID = "nextStop"
-        case nextStopTimeOffset, orientation, phase, position
+        case nextStopTimeOffset, occupancyStatus, orientation, phase, position
         case isRealTime = "predicted"
         case scheduleDeviation, scheduledDistanceAlongTrip, serviceDate
         case situationIDs = "situationIds"
@@ -183,6 +186,8 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
         nextStopID = try container.decodeIfPresent(StopID.self, forKey: .nextStopID)
 
         nextStopTimeOffset = try container.decode(Int.self, forKey: .nextStopTimeOffset)
+        // `try?`: a value this version doesn't know is no reason to lose the vehicle.
+        occupancyStatus = try? container.decodeIfPresent(ArrivalDeparture.OccupancyStatus.self, forKey: .occupancyStatus)
         orientation = try container.decode(CLLocationDirection.self, forKey: .orientation)
         phase = try container.decode(String.self, forKey: .phase)
         position = try? CLLocation(container: container, key: .position)
@@ -214,6 +219,7 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
         lastUpdate: Date? = nil,
         nextStopID: StopID? = nil,
         nextStopTimeOffset: Int = 0,
+        occupancyStatus: ArrivalDeparture.OccupancyStatus? = nil,
         orientation: CLLocationDirection = 0,
         phase: String = "",
         position: CLLocation? = nil,
@@ -244,6 +250,7 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
         self.lastUpdate = lastUpdate
         self.nextStopID = nextStopID
         self.nextStopTimeOffset = nextStopTimeOffset
+        self.occupancyStatus = occupancyStatus
         self.orientation = orientation
         self.phase = phase
         self.position = position
@@ -284,6 +291,7 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
             lastUpdate: lastUpdate ?? self.lastUpdate,
             nextStopID: nextStopID,
             nextStopTimeOffset: nextStopTimeOffset,
+            occupancyStatus: occupancyStatus,
             orientation: orientation,
             phase: phase,
             position: position,
@@ -336,6 +344,7 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
             nextStop == rhs.nextStop &&
             nextStopID == rhs.nextStopID &&
             nextStopTimeOffset == rhs.nextStopTimeOffset &&
+            occupancyStatus == rhs.occupancyStatus &&
             orientation == rhs.orientation &&
             phase == rhs.phase &&
             position == rhs.position &&
@@ -369,6 +378,7 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
         hasher.combine(nextStop)
         hasher.combine(nextStopID)
         hasher.combine(nextStopTimeOffset)
+        hasher.combine(occupancyStatus)
         hasher.combine(orientation)
         hasher.combine(phase)
         hasher.combine(position)

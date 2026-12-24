@@ -117,7 +117,32 @@ struct HomeNearbyDeparturesTests {
         let rows = HomeNearbyDepartures.rows(stops: stops, arrivals: arrivals, excluding: [], limit: 4, perStopLimit: 2)
 
         #expect(rows.count == 4)
-        #expect(rows.compactMap(\.departure).map(\.stop.id) == [stops[0].id, stops[0].id, stops[1].id, stops[1].id])
+        #expect(rows.compactMap(\.departure).map(\.stop.id).sorted() == [stops[0].id, stops[0].id, stops[1].id, stops[1].id].sorted())
+    }
+
+    /// Sorted by stop, a later bus at the nearest stop was listed over a sooner
+    /// one at the next, and the rows reshuffled as the map's center moved.
+    @Test func `Departures are listed soonest first, whatever the stops' order`() throws {
+        let stops = try stops()
+        let departures = try upcoming()
+        let arrivals = [stops[0].id: Array(departures.suffix(3)), stops[1].id: Array(departures.prefix(3))]
+
+        let rows = HomeNearbyDepartures.rows(stops: Array(stops.prefix(2)), arrivals: arrivals, excluding: [], limit: 4, perStopLimit: 2)
+        let reversed = HomeNearbyDepartures.rows(stops: Array(stops.prefix(2)).reversed(), arrivals: arrivals, excluding: [], limit: 4, perStopLimit: 2)
+
+        let dates = rows.compactMap(\.departure).map(\.arrivalDeparture.arrivalDepartureDate)
+        #expect(!dates.isEmpty)
+        #expect(dates == dates.sorted())
+        #expect(rows == reversed)
+    }
+
+    @Test func `Unloaded stops follow the departures`() throws {
+        let stops = try stops()
+        let rows = HomeNearbyDepartures.rows(stops: stops, arrivals: [stops[1].id: try upcoming()], excluding: [], limit: 4, perStopLimit: 2)
+
+        #expect(rows.count == 4)
+        #expect(rows.prefix(2).allSatisfy { $0.departure != nil })
+        #expect(Array(rows.suffix(2)) == [.stop(stops[0]), .stop(stops[2])])
     }
 
     @Test func `Rows have distinct identities`() throws {
@@ -213,6 +238,21 @@ struct HomeNearbyDeparturesTests {
 
         await model.loadIfNeeded(now: start.addingTimeInterval(31))?.value
         #expect(log.stopIDs.count == fetched * 2)
+    }
+
+    /// The sheet moving the map's center reorders the nearest stops by distance;
+    /// with the same stops, the rows stay put.
+    @Test func `The same stops in a new order leave the rows alone`() async throws {
+        let stops = try stops()
+        let model = makeModel(log: FetchLog(), departures: try upcoming())
+        model.stops = stops
+        model.isVisible = true
+        await model.loadTask?.value
+        let before = model.rows
+
+        model.stops = stops.reversed()
+
+        #expect(model.rows == before)
     }
 
     /// Panning the map brings new stops in; the ones already loaded are kept.

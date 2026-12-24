@@ -41,6 +41,14 @@ public final class StopsForRoute: NSObject, Identifiable, Decodable, HasReferenc
 
     public let stopGroupings: [StopGrouping]
 
+    /// The route's directions of travel, in the server's order: every stop group
+    /// that has stops. Empty when the server sent no groupings, or when none of
+    /// the groups' stops resolved; show the flat `stops` list then.
+    ///
+    /// Filled in by `loadReferences`, where the groups' stops resolve, so a
+    /// direction's polylines are decoded once and stay the same objects.
+    public private(set) var directions = [Direction]()
+
     private enum CodingKeys: String, CodingKey {
         case routeID = "routeId"
         case rawPolylines = "polylines"
@@ -71,7 +79,57 @@ public final class StopsForRoute: NSObject, Identifiable, Decodable, HasReferenc
         route = references.routeWithID(routeID)
         stops = references.stopsWithIDs(stopIDs)
         stopGroupings.loadReferences(references, regionIdentifier: regionIdentifier)
+        directions = makeDirections()
         self.regionIdentifier = regionIdentifier
+    }
+
+    // MARK: - Directions
+
+    /// One direction of travel along the route: a stop group, ready to list and to
+    /// draw. The phone and the watch both show a route's stops from these.
+    public struct Direction: Identifiable {
+        /// Its place among the route's directions, from 0. A group's own id is
+        /// numbered within its grouping, so it could repeat across groupings.
+        public let id: Int
+
+        /// The server's name for the direction, usually where it is headed. May
+        /// be empty.
+        public let name: String
+
+        /// The direction's stops in travel order, each one once: a stop the group
+        /// repeats, as a loop that ends where it began would, keeps its first place.
+        public let stops: [Stop]
+
+        /// The direction's own path, or the whole route's when its group has none.
+        public let polylines: [MKPolyline]
+
+        /// Bounds everything the direction draws: `polylines` and `stops`.
+        public let mapRect: MKMapRect
+
+        /// Whether any of the direction's stops is inside `mapRect`. A map asks
+        /// before it moves its camera to a direction the rider switched to, so
+        /// one that is already on screen stays where the rider put it.
+        public func hasStop(in mapRect: MKMapRect) -> Bool {
+            stops.contains { mapRect.contains(MKMapPoint($0.location.coordinate)) }
+        }
+    }
+
+    private func makeDirections() -> [Direction] {
+        let groups = stopGroupings.flatMap(\.stopGroups).filter { !$0.stops.isEmpty }
+        return groups.enumerated().map { index, group in
+            var seen = Set<StopID>()
+            let stops = group.stops.filter { seen.insert($0.id).inserted }
+
+            let decoded = group.polylines.compactMap { Polyline(encodedPolyline: $0).mkPolyline }
+            let polylines = decoded.isEmpty ? self.polylines : decoded
+
+            let pathRect = polylines.reduce(MKMapRect.null) { $0.union($1.boundingMapRect) }
+            let mapRect = stops.reduce(pathRect) { rect, stop in
+                rect.union(MKMapRect(origin: MKMapPoint(stop.location.coordinate), size: MKMapSize()))
+            }
+
+            return Direction(id: index, name: group.name, stops: stops, polylines: polylines, mapRect: mapRect)
+        }
     }
 
     // MARK: - Nested Types

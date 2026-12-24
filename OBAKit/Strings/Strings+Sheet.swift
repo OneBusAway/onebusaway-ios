@@ -54,9 +54,8 @@ public extension Strings {
         comment: "Title for the followed trip map layer and its delay badge."
     )
 
-    // nonisolated: OBAKit defaults to @MainActor isolation. These constants are accessed from nonisolated
-    // contexts (e.g., `NearbyStopsListViewController.Section`, which is `nonisolated`), so they must be
-    // explicitly marked to remain reachable.
+    // nonisolated: OBAKit defaults to @MainActor isolation. These constants moved here from OBAKitCore,
+    // and are marked so that nonisolated code can still read them, as it could there.
     nonisolated static let explore = OBALoc(
         "home_sheet.explore.title",
         value: "Explore",

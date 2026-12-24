@@ -53,7 +53,7 @@ class ScheduleForRouteViewModel: ObservableObject {
     /// The route name, if available from schedule data
     var routeName: String {
         if let route = scheduleData?.route {
-            return route.shortName
+            return route.displayName
         }
         return routeID
     }
@@ -292,7 +292,10 @@ class ScheduleForRouteViewModel: ObservableObject {
             }
         } catch {
             guard generation == fetchGeneration else { return }
-            guard !Task.isCancelled, !error.isCancellation else { return }
+            // The task's flag, not the error: a `URLError.cancelled` this task
+            // didn't ask for is an ordinary failure. Returning on it would show
+            // "no schedule" with no Retry, or keep the last date's timetable.
+            guard !Task.isCancelled else { return }
             self.error = error
         }
     }

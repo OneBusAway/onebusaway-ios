@@ -211,47 +211,10 @@ final class SearchResultsSheetViewTests: OBATestCase {
     @Test @MainActor
     func `No failure produces no error row`() {
         #expect(SearchResultRow.inlineErrorRow(
-            vehicleError: nil,
-            failedVehicleID: nil,
             selectionError: nil,
             failedResult: nil,
-            onRetryVehicle: { _ in },
             onRetrySelect: { _ in }
         ) == nil)
-    }
-
-    @Test @MainActor
-    func `A vehicle failure offers a retry for that vehicle`() throws {
-        var retried: String?
-
-        let row = try #require(SearchResultRow.inlineErrorRow(
-            vehicleError: SearchError.noTripsAvailable,
-            failedVehicleID: "1_1156",
-            selectionError: nil,
-            failedResult: nil,
-            onRetryVehicle: { retried = $0 },
-            onRetrySelect: { _ in }
-        ))
-        row.action?()
-
-        #expect(row.title == SearchError.noTripsAvailable.localizedDescription)
-        #expect(retried == "1_1156")
-    }
-
-    /// `selectVehicle` reports a missing API service without ever naming a vehicle, so
-    /// there's nothing to retry — the row still has to say what went wrong.
-    @Test @MainActor
-    func `A vehicle failure with no vehicle id has no retry action`() throws {
-        let row = try #require(SearchResultRow.inlineErrorRow(
-            vehicleError: SearchError.noTripsAvailable,
-            failedVehicleID: nil,
-            selectionError: nil,
-            failedResult: nil,
-            onRetryVehicle: { _ in },
-            onRetrySelect: { _ in }
-        ))
-
-        #expect(row.action == nil)
     }
 
     /// The regression this sheet shipped with: a failed resolve was dropped on the
@@ -263,11 +226,8 @@ final class SearchResultsSheetViewTests: OBATestCase {
         var retried: Stop?
 
         let row = try #require(SearchResultRow.inlineErrorRow(
-            vehicleError: nil,
-            failedVehicleID: nil,
             selectionError: UnstructuredError("boom"),
             failedResult: stop,
-            onRetryVehicle: { _ in },
             onRetrySelect: { retried = $0 as? Stop }
         ))
         row.action?()
@@ -276,20 +236,116 @@ final class SearchResultsSheetViewTests: OBATestCase {
         #expect(retried === stop)
     }
 
-    /// Only one row is ever shown. A vehicle failure is the more specific of the two,
-    /// and `selectVehicle` clears its own error before retrying, so it wins.
-    @Test @MainActor
-    func `A vehicle failure takes precedence over a resolve failure`() throws {
-        let row = try #require(SearchResultRow.inlineErrorRow(
-            vehicleError: SearchError.noTripsAvailable,
-            failedVehicleID: "1_1156",
-            selectionError: UnstructuredError("boom"),
-            failedResult: "anything",
-            onRetryVehicle: { _ in },
-            onRetrySelect: { _ in }
-        ))
+    // MARK: - Shared list
 
-        #expect(row.title == SearchError.noTripsAvailable.localizedDescription)
+    /// `SearchResultsList` is drawn by this sheet and by the classic layout's
+    /// `SearchResultsController`; each passes its own handlers.
+    @MainActor
+    private func makeList(
+        results: [Any],
+        selectionError: Error? = nil,
+        failedResult: Any? = nil,
+        onSelect: @escaping (Any) -> Void,
+        onSelectVehicle: @escaping (String) -> Void
+    ) -> SearchResultsList {
+        let response = SearchResponse(request: SearchRequest(query: "1", type: .route), results: results, boundingRegion: nil, error: nil)
+        return SearchResultsList(
+            viewModel: SearchViewModel(searchResponse: response, apiService: nil),
+            application: makeApplication(dataLoader: MockDataLoader(testName: name)),
+            selectionError: selectionError,
+            failedResult: failedResult,
+            onSelect: onSelect,
+            onSelectVehicle: onSelectVehicle
+        )
+    }
+
+    @Test @MainActor
+    func `The shared list sends a vehicle tap to its vehicle handler and any other tap to its select handler`() throws {
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        var selected: Stop?
+        var selectedVehicleID: String?
+
+        let list = makeList(
+            results: [stop, try makeVehicle(id: "1_1156")],
+            onSelect: { selected = $0 as? Stop },
+            onSelectVehicle: { selectedVehicleID = $0 }
+        )
+        list.rows[0].action?()
+        list.rows[1].action?()
+
+        #expect(selected === stop)
+        #expect(selectedVehicleID == "1_1156")
+    }
+
+    @Test @MainActor
+    func `The shared list's error row retries the failed result through its select handler`() throws {
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        var retried: Stop?
+
+        let list = makeList(
+            results: [stop],
+            selectionError: UnstructuredError("boom"),
+            failedResult: stop,
+            onSelect: { retried = $0 as? Stop },
+            onSelectVehicle: { _ in }
+        )
+        try #require(list.errorRow).action?()
+
+        #expect(retried === stop)
+    }
+
+    @Test @MainActor
+    func `A failed vehicle lookup shows its error and retry on the vehicle row`() async throws {
+        var retried: [String] = []
+        let list = makeList(
+            results: [try makeVehicle(id: "1_1156"), try makeVehicle(id: "1_1157")],
+            onSelect: { _ in },
+            onSelectVehicle: { retried.append($0) }
+        )
+
+        await list.viewModel.selectVehicle(vehicleID: "1_1156")
+
+        let error = try #require(list.viewModel.vehicleError)
+        let rows = list.rows
+        #expect(rows.map(\.title) == ["1_1156", "1_1157"])
+        #expect(rows[0].subtitle == "\(error.localizedDescription) · Tap to retry")
+        #expect(rows[1].subtitle == "Metro Transit")
+        #expect(list.errorRow == nil)
+
+        rows[0].action?()
+        #expect(retried == ["1_1156"])
+    }
+
+    @Test @MainActor
+    func `Results that build no rows say they can't be shown`() throws {
+        let list = makeList(
+            results: [try makeVehicle(id: nil), try makeVehicle(id: nil)],
+            onSelect: { _ in },
+            onSelectVehicle: { _ in }
+        )
+
+        #expect(list.rows.isEmpty)
+        #expect(SearchResultsList.resultsUnavailableTitle == "Results can't be shown")
+        if case .resultsUnavailable = list.content {} else {
+            Issue.record("Expected the results-unavailable state, got \(list.content)")
+        }
+    }
+
+    @Test @MainActor
+    func `Results that build rows still use the list state`() throws {
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let list = makeList(
+            results: [stop],
+            onSelect: { _ in },
+            onSelectVehicle: { _ in }
+        )
+
+        if case .rows(let rows) = list.content {
+            #expect(rows.count == 1)
+            #expect(rows[0].title == stop.name)
+        } else {
+            Issue.record("Expected the rows state, got \(list.content)")
+        }
     }
 
     // MARK: - Selecting a row

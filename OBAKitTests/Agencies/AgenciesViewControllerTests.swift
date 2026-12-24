@@ -33,8 +33,11 @@ private final class DialRecordingApplicationDelegate: NSObject, ApplicationDeleg
     }
 }
 
-/// The Agencies screen's list and the options sheet each agency opens.
-/// `OnDemandServicesListTests` covers when the on-demand option is offered.
+/// The classic layout's Agencies screen, which hosts the map panel's agencies
+/// list, and the options each agency opens. Rows are counted on the hosted
+/// `List`'s collection view. An option is run on the list's `AgenciesViewModel`
+/// with the closures the controller hands the list, since the options sheet is
+/// SwiftUI's. `OnDemandServicesListTests` covers when the on-demand option is offered.
 @MainActor
 @Suite(.serialized)
 final class AgenciesViewControllerTests: OBATestCase {
@@ -50,17 +53,30 @@ final class AgenciesViewControllerTests: OBATestCase {
 
     isolated deinit {
         window?.rootViewController?.dismiss(animated: false)
+        window?.rootViewController = nil
         window?.isHidden = true
         queue.cancelAllOperations()
     }
 
     // MARK: - Helpers
 
-    private func buildController() -> (AgenciesViewController, Application) {
-        let loader = MockDataLoader(testName: name)
+    /// The screen, and a model like the one its list makes for itself.
+    private func buildController(dataLoader: MockDataLoader? = nil) -> (AgenciesViewController, AgenciesViewModel) {
+        let loader = dataLoader ?? MockDataLoader(testName: name)
         Fixtures.stubAllAgencyAlerts(dataLoader: loader)
         let application = buildApplication(queue: queue, dataLoader: loader)
-        return (AgenciesViewController(application: application), application)
+        return (AgenciesViewController(application: application), AgenciesViewModel(application: application))
+    }
+
+    /// Picks `action` from `agency`'s options, as the list does.
+    private func pick(_ action: AgenciesViewModel.AgencyAction, for agency: AgencyWithCoverage, on viewModel: AgenciesViewModel, in controller: AgenciesViewController) {
+        viewModel.perform(
+            action,
+            for: agency,
+            showRoutes: controller.rootView.onSelectRoutes,
+            showOnDemandServices: controller.rootView.onSelectOnDemandAgency,
+            showWebsite: controller.rootView.onShowWebsite
+        )
     }
 
     /// The agencies in `agencies_with_coverage.json`, optionally rewriting one agency's
@@ -105,97 +121,91 @@ final class AgenciesViewControllerTests: OBATestCase {
         return try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<[AgencyWithCoverage]>.self, from: payload).list
     }
 
-    /// Puts `controller` on screen so it can present.
+    /// Puts `controller` on screen, where SwiftUI builds the list.
     private func show(_ controller: UIViewController) throws {
         let window = UIWindow(windowScene: try testWindowScene())
         window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
         window.rootViewController = controller
         window.isHidden = false
         self.window = window
+        controller.view.layoutIfNeeded()
     }
 
-    private func trigger(_ action: UIAlertAction) {
-        typealias Handler = @convention(block) (UIAlertAction) -> Void
-        guard let block = action.value(forKey: "handler") else { return }
-        unsafeBitCast(block as AnyObject, to: Handler.self)(action)
+    /// Rows per section of the hosted `List`, or none when no list is on screen.
+    /// Read from its collection view: SwiftUI's accessibility elements only exist
+    /// while the simulator's accessibility runtime is on.
+    private func listRows(in controller: UIViewController) -> [Int] {
+        guard let collectionView = controller.view.nearestDescendantScrollView() as? UICollectionView else { return [] }
+        collectionView.layoutIfNeeded()
+        return (0..<collectionView.numberOfSections).map { collectionView.numberOfItems(inSection: $0) }
     }
 
-    private func action(_ alert: UIAlertController, titled title: String) throws -> UIAlertAction {
-        try #require(alert.actions.first { $0.title == title }, "No \(title) action in \(alert.actions.map(\.title))")
-    }
+    // MARK: - Options
 
-    // MARK: - Options sheet
-
-    @Test func `An agency with a phone number offers its routes, website, a call, on-demand services and cancel`() throws {
-        let (controller, _) = buildController()
+    @Test func `An agency with a phone number offers its routes, website, a call and on-demand services`() throws {
+        let (_, viewModel) = buildController()
         let pierce = try agency(id: "3")
         #expect(pierce.agency.phone == "(253)581-8000")
 
-        let alert = controller.agencyOptionsAlert(pierce)
+        viewModel.showOptions(for: pierce)
 
-        #expect(alert.title == "Pierce Transit")
-        #expect(alert.actions.dropLast().map(\.title) == ["Routes", "Open Website", "Call Agency", Strings.agenciesOnDemandServices])
-        #expect(alert.actions.last?.style == .cancel)
+        #expect(viewModel.isShowingOptions)
+        #expect(viewModel.optionsTitle == "Pierce Transit")
+        #expect(viewModel.options(for: pierce).map(\.title) == ["Routes", "Open Website", "Call Agency", Strings.agenciesOnDemandServices])
     }
 
     @Test func `An agency with no phone number offers no call`() throws {
-        let (controller, _) = buildController()
+        let (_, viewModel) = buildController()
         let childrens = try agency(id: "98")
         #expect(childrens.agency.phone.isEmpty)
 
-        let alert = controller.agencyOptionsAlert(childrens)
-
-        #expect(alert.actions.dropLast().map(\.title) == ["Routes", "Open Website", Strings.agenciesOnDemandServices])
-        #expect(alert.actions.last?.style == .cancel)
+        #expect(viewModel.options(for: childrens).map(\.title) == ["Routes", "Open Website", Strings.agenciesOnDemandServices])
     }
 
     @Test func `Calling an agency dials its number`() throws {
-        let (controller, application) = buildController()
+        let (controller, viewModel) = buildController()
         let delegate = DialRecordingApplicationDelegate()
-        application.delegate = delegate
+        controller.application.delegate = delegate
 
-        let options = controller.agencyOptionsAlert(try agency(id: "3"))
-        let call = try action(options, titled: "Call Agency")
-        // The handler holds the controller weakly, and the alert must outlive its actions.
-        withExtendedLifetime((controller, options)) { trigger(call) }
+        // The application holds its delegate weakly.
+        let pierce = try agency(id: "3")
+        withExtendedLifetime(delegate) {
+            pick(.callAgency, for: pierce, on: viewModel, in: controller)
+        }
 
         #expect(delegate.openedURLs == [URL(string: "tel://2535818000")!])
+        #expect(!viewModel.isShowingInvalidPhoneAlert)
     }
 
     @Test func `An agency phone number with no digits shows an error instead of dialing`() throws {
-        let (controller, application) = buildController()
+        let (controller, viewModel) = buildController()
         let delegate = DialRecordingApplicationDelegate()
-        application.delegate = delegate
-        try show(controller)
+        controller.application.delegate = delegate
 
-        let options = controller.agencyOptionsAlert(try agency(id: "3", phone: "Ask the driver"))
-        let call = try action(options, titled: "Call Agency")
-        withExtendedLifetime((controller, options)) { trigger(call) }
+        let pierce = try agency(id: "3", phone: "Ask the driver")
+        withExtendedLifetime(delegate) {
+            pick(.callAgency, for: pierce, on: viewModel, in: controller)
+        }
 
         #expect(delegate.openedURLs.isEmpty)
-        let error = try #require(controller.presentedViewController as? UIAlertController)
-        #expect(error.message == "Invalid phone number.")
+        #expect(viewModel.isShowingInvalidPhoneAlert)
     }
 
     @Test func `On-demand services opens the services list`() throws {
-        let (controller, _) = buildController()
+        let (controller, viewModel) = buildController()
         let navigation = UINavigationController(rootViewController: controller)
 
-        let options = controller.agencyOptionsAlert(try agency(id: "3"))
-        let onDemand = try action(options, titled: Strings.agenciesOnDemandServices)
-        withExtendedLifetime((controller, options)) { trigger(onDemand) }
+        pick(.onDemandServices, for: try agency(id: "3"), on: viewModel, in: controller)
 
         #expect(navigation.viewControllers.count == 2)
         #expect(navigation.topViewController is OnDemandServicesListViewController)
     }
 
     @Test func `Routes opens the agency's route list, titled with its name`() throws {
-        let (controller, _) = buildController()
+        let (controller, viewModel) = buildController()
         let navigation = UINavigationController(rootViewController: controller)
 
-        let options = controller.agencyOptionsAlert(try agency(id: "3"))
-        let routes = try action(options, titled: "Routes")
-        withExtendedLifetime((controller, options)) { trigger(routes) }
+        pick(.routes, for: try agency(id: "3"), on: viewModel, in: controller)
 
         let list = try #require(navigation.topViewController as? AgencyRoutesHostingController)
         #expect(navigation.viewControllers.count == 2)
@@ -207,11 +217,11 @@ final class AgenciesViewControllerTests: OBATestCase {
     /// The route list needs only the agency ID, so it opens even when the agency's
     /// details didn't resolve.
     @Test func `Routes opens for an unresolved agency, titled with its ID`() throws {
-        let (controller, _) = buildController()
+        let (controller, viewModel) = buildController()
         let navigation = UINavigationController(rootViewController: controller)
         let unresolved = try #require(unresolvedAgencies().first { $0.agencyID == "3" })
 
-        controller.showRoutes(unresolved)
+        pick(.routes, for: unresolved, on: viewModel, in: controller)
 
         let list = try #require(navigation.topViewController as? AgencyRoutesHostingController)
         #expect(list.title == "3")
@@ -281,107 +291,259 @@ final class AgenciesViewControllerTests: OBATestCase {
         #expect(recorder.started == ["3_1", "3_2"])
     }
 
-    @Test func `Opening an HTTP(S) agency website presents Safari`() throws {
-        let (controller, _) = buildController()
+    /// Safari over the whole tab, as the classic tab has always opened an
+    /// agency's site, rather than the sheet the map panel puts it in.
+    @Test func `Opening an HTTP(S) agency website presents Safari`() async throws {
+        let (controller, viewModel) = buildController()
+        let delegate = DialRecordingApplicationDelegate()
+        controller.application.delegate = delegate
         try show(controller)
 
-        let agencyWithHTTPS = try agency(id: "3", url: "https://www.piercetransit.org/")
-        controller.openAgencyWebsite(agencyWithHTTPS)
+        let pierce = try agency(id: "3", url: "https://www.piercetransit.org/")
+        pick(.openWebsite, for: pierce, on: viewModel, in: controller)
 
+        await poll(until: { controller.presentedViewController != nil }, "Open Website presented nothing")
         #expect(controller.presentedViewController is SFSafariViewController)
+        #expect(viewModel.safariLink == nil)
+        withExtendedLifetime(delegate) {
+            #expect(delegate.openedURLs.isEmpty)
+        }
+    }
+
+    /// The map panel hands the list nothing to show a web page with, so the
+    /// page goes in the list's own Safari sheet.
+    @Test func `With no host to show it, an HTTP(S) agency website goes in the list's Safari sheet`() throws {
+        let (_, viewModel) = buildController()
+        let pierce = try agency(id: "3", url: "https://www.piercetransit.org/")
+
+        viewModel.perform(.openWebsite, for: pierce, showRoutes: { _ in }, showOnDemandServices: { _ in })
+
+        #expect(viewModel.safariLink?.url == URL(string: "https://www.piercetransit.org/"))
     }
 
     @Test(arguments: ["mailto:info@piercetransit.org", "tel:+12535818000"])
     func `Opening a non-HTTP(S) external agency URL routes through application open`(urlString: String) throws {
-        let (controller, application) = buildController()
+        let (controller, viewModel) = buildController()
         let delegate = DialRecordingApplicationDelegate()
-        application.delegate = delegate
-        try show(controller)
+        controller.application.delegate = delegate
 
         let externalAgency = try agency(id: "3", url: urlString)
         withExtendedLifetime(delegate) {
-            controller.openAgencyWebsite(externalAgency)
+            pick(.openWebsite, for: externalAgency, on: viewModel, in: controller)
         }
 
-        #expect(controller.presentedViewController == nil)
+        #expect(viewModel.safariLink == nil)
         #expect(delegate.openedURLs == [try #require(URL(string: urlString))])
     }
 
     @Test(arguments: ["javascript:alert(1)", "data:text/html,<script>evil()</script>"])
     func `Opening a blocked agency website scheme is ignored without presenting Safari`(urlString: String) throws {
-        let (controller, application) = buildController()
+        let (controller, viewModel) = buildController()
         let delegate = DialRecordingApplicationDelegate()
-        application.delegate = delegate
-        try show(controller)
+        controller.application.delegate = delegate
 
         let blockedAgency = try agency(id: "3", url: urlString)
         withExtendedLifetime(delegate) {
-            controller.openAgencyWebsite(blockedAgency)
+            pick(.openWebsite, for: blockedAgency, on: viewModel, in: controller)
         }
 
-        #expect(controller.presentedViewController == nil)
+        #expect(viewModel.safariLink == nil)
         #expect(delegate.openedURLs.isEmpty)
     }
 
     @Test func `Unresolved agency reference falls back to agency ID and offers no call`() throws {
-        let (controller, _) = buildController()
+        let (_, viewModel) = buildController()
         let unresolved = try #require(unresolvedAgencies().first { $0.agencyID == "3" })
         #expect(unresolved.agency == nil)
 
-        let alert = controller.agencyOptionsAlert(unresolved)
+        viewModel.showOptions(for: unresolved)
 
-        #expect(alert.title == "3")
-        #expect(alert.actions.dropLast().map(\.title) == ["Routes", "Open Website", Strings.agenciesOnDemandServices])
-        #expect(alert.actions.last?.style == .cancel)
+        #expect(viewModel.optionsTitle == "3")
+        #expect(viewModel.options(for: unresolved).map(\.title) == ["Routes", "Open Website", Strings.agenciesOnDemandServices])
     }
 
     @Test func `Opening website or on-demand services for unresolved agency is a no-op`() throws {
-        let (controller, _) = buildController()
+        let (controller, viewModel) = buildController()
+        let delegate = DialRecordingApplicationDelegate()
+        controller.application.delegate = delegate
         let navigation = UINavigationController(rootViewController: controller)
-        try show(navigation)
         let unresolved = try #require(unresolvedAgencies().first { $0.agencyID == "3" })
 
-        controller.openAgencyWebsite(unresolved)
-        controller.showOnDemandServices(unresolved)
+        withExtendedLifetime(delegate) {
+            pick(.openWebsite, for: unresolved, on: viewModel, in: controller)
+            pick(.onDemandServices, for: unresolved, on: viewModel, in: controller)
+            pick(.callAgency, for: unresolved, on: viewModel, in: controller)
+        }
 
-        #expect(controller.presentedViewController == nil)
+        #expect(viewModel.safariLink == nil)
+        #expect(delegate.openedURLs.isEmpty)
+        #expect(!viewModel.isShowingInvalidPhoneAlert)
         #expect(navigation.viewControllers.count == 1)
     }
 
     // MARK: - List
 
     @Test func `Loaded agencies are listed by name, one row each`() async throws {
-        let (controller, _) = buildController()
-        #expect(controller.items(for: controller.listView).isEmpty)
+        let (controller, viewModel) = buildController()
+        #expect(viewModel.agencies.isEmpty)
 
-        _ = try await controller.loadData()
+        await viewModel.reload()
 
-        let rows = try #require(controller.items(for: controller.listView).first).contents
-        let titles = rows.map { row -> String? in
-            guard case .string(let title) = row.as(OBAListRowView.DefaultViewModel.self)?.title else { return nil }
-            return title
-        }
-        #expect(titles == [
+        #expect(viewModel.agencies.map { $0.agency?.name } == [
             "City of Seattle", "Community Transit", "Everett Transit", "Intercity Transit",
             "Kingcounty Marine Divison", "Metro Transit", "Pierce Transit", "Seattle Children's Hospital",
             "SeattleCenterMonorail", "Sound Transit", "Washington State Ferries"
         ])
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.loadError == nil)
+
+        // The screen's own list loads the same agencies when it appears.
+        try show(controller)
+        await poll(until: { self.listRows(in: controller) == [11] }, "The list never showed the eleven agencies")
+        #expect(listRows(in: controller) == [11])
     }
 
     @Test func `Tapping an agency opens its options`() async throws {
-        let (controller, _) = buildController()
-        _ = try await controller.loadData()
-        try show(controller)
-        let rows = try #require(controller.items(for: controller.listView).first).contents
-        let pierce = try #require(rows.first { row in
-            if case .string("Pierce Transit") = row.as(OBAListRowView.DefaultViewModel.self)?.title { return true }
-            return false
+        let (_, viewModel) = buildController()
+        await viewModel.reload()
+        let pierce = try #require(viewModel.agencies.first { $0.agency?.name == "Pierce Transit" })
+        #expect(!viewModel.isShowingOptions)
+
+        viewModel.showOptions(for: pierce)
+
+        #expect(viewModel.isShowingOptions)
+        #expect(viewModel.selectedAgency?.agencyID == "3")
+        #expect(viewModel.optionsTitle == "Pierce Transit")
+    }
+
+    // MARK: - Loading
+
+    /// A failed load is kept for the error the list shows, with Retry.
+    @Test func `A failed load keeps the error and lists no agencies`() async throws {
+        let loader = MockDataLoader(testName: name)
+        let failure = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
+        loader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: failure) { request in
+            request.url?.path.contains("agencies-with-coverage") == true
         })
+        let (_, viewModel) = buildController(dataLoader: loader)
 
-        pierce.onSelectAction?(pierce)
+        await viewModel.reload()
 
-        let options = try #require(controller.presentedViewController as? UIAlertController)
-        #expect(options.title == "Pierce Transit")
+        #expect((viewModel.loadError as NSError?)?.code == NSURLErrorTimedOut)
+        #expect(viewModel.agencies.isEmpty)
+        #expect(!viewModel.isLoading)
+    }
+
+    @Test func `Retrying after a failed load clears the error and lists the agencies`() async throws {
+        let loader = MockDataLoader(testName: name)
+        let failure = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
+        loader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: failure) { request in
+            request.url?.path.contains("agencies-with-coverage") == true
+        })
+        let (_, viewModel) = buildController(dataLoader: loader)
+        await viewModel.reload()
+        #expect(viewModel.loadError != nil)
+
+        loader.replaceMappedResponses { loader in
+            stubRegions(dataLoader: loader)
+            Fixtures.stubAllAgencyAlerts(dataLoader: loader)
+            stubAgenciesWithCoverage(dataLoader: loader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+        }
+        await viewModel.reload()
+
+        #expect(viewModel.loadError == nil)
+        #expect(viewModel.agencies.count == 11)
+    }
+
+    /// Leaving the screen cancels the load. That isn't a failure to show.
+    @Test func `A load cancelled by leaving the screen is not shown as a failure`() async throws {
+        let loader = MockDataLoader(testName: name)
+        loader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.cancelled)) { request in
+            request.url?.path.contains("agencies-with-coverage") == true
+        })
+        let (_, viewModel) = buildController(dataLoader: loader)
+
+        let load = Task { await viewModel.reload() }
+        load.cancel()
+        await load.value
+
+        #expect(viewModel.loadError == nil)
+        #expect(!viewModel.isLoading)
+    }
+
+    private func agencyListRequests(_ loader: MockDataLoader) -> Int {
+        loader.recordedRequestURLs.filter { $0.path.contains("agencies-with-coverage") }.count
+    }
+
+    /// Switching tabs before the first load ends cancels it, and the list is
+    /// still empty when the rider comes back.
+    @Test(.timeLimit(.minutes(1)))
+    func `Coming back after a cancelled first load loads the agencies`() async throws {
+        let loader = MockDataLoader(testName: name)
+        loader.mock(hangs: { $0.url?.path.contains("agencies-with-coverage") == true })
+        let (_, viewModel) = buildController(dataLoader: loader)
+
+        let firstVisit = Task { await viewModel.loadIfNeeded() }
+        await poll(until: { self.agencyListRequests(loader) == 1 }, "The first load never asked for the agencies")
+        firstVisit.cancel()
+        await firstVisit.value
+        #expect(viewModel.agencies.isEmpty)
+        #expect(viewModel.loadError == nil)
+
+        loader.replaceMappedResponses { loader in
+            stubRegions(dataLoader: loader)
+            Fixtures.stubAllAgencyAlerts(dataLoader: loader)
+            stubAgenciesWithCoverage(dataLoader: loader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+        }
+        await viewModel.loadIfNeeded()
+
+        #expect(viewModel.agencies.count == 11)
+        #expect(!viewModel.isLoading)
+    }
+
+    @Test func `Coming back after a finished load doesn't load again`() async throws {
+        let loader = MockDataLoader(testName: name)
+        let (_, viewModel) = buildController(dataLoader: loader)
+
+        await viewModel.loadIfNeeded()
+        #expect(viewModel.agencies.count == 11)
+        loader.resetRecordedRequestURLs()
+        await viewModel.loadIfNeeded()
+
+        #expect(agencyListRequests(loader) == 0)
+        #expect(viewModel.agencies.count == 11)
+    }
+
+    /// Only Retry loads again, so the error is still there to come back to.
+    @Test func `Coming back after a failed load keeps the error`() async throws {
+        let loader = MockDataLoader(testName: name)
+        let failure = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
+        loader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: failure) { request in
+            request.url?.path.contains("agencies-with-coverage") == true
+        })
+        let (_, viewModel) = buildController(dataLoader: loader)
+
+        await viewModel.loadIfNeeded()
+        loader.resetRecordedRequestURLs()
+        await viewModel.loadIfNeeded()
+
+        #expect((viewModel.loadError as NSError?)?.code == NSURLErrorTimedOut)
+        #expect(agencyListRequests(loader) == 0)
+    }
+
+    /// A request can fail with `URLError.cancelled` while the load's task is still
+    /// running. That is a failure like any other, with Retry, not an empty list.
+    @Test func `A request cancelled below the model fails the load`() async throws {
+        let loader = MockDataLoader(testName: name)
+        loader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.cancelled)) { request in
+            request.url?.path.contains("agencies-with-coverage") == true
+        })
+        let (_, viewModel) = buildController(dataLoader: loader)
+
+        await viewModel.reload()
+
+        #expect((viewModel.loadError as? URLError)?.code == .cancelled)
+        #expect(viewModel.agencies.isEmpty)
     }
 }
 

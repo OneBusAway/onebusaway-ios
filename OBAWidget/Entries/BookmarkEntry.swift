@@ -43,6 +43,13 @@ struct BookmarkEntry: TimelineEntry {
     /// Smart Stack relevance score/duration derived from proximity to the soonest departure.
     let relevance: TimelineEntryRelevance?
 
+    /// The bookmark group the widget is set to; nil for All Bookmarks. The page
+    /// buttons pass it on, so each group keeps its own page.
+    let groupID: UUID?
+
+    /// The widget's bookmark group was deleted, so it asks for another.
+    let isMissingGroup: Bool
+
     init(
         date: Date,
         bookmarks: [Bookmark],
@@ -52,7 +59,9 @@ struct BookmarkEntry: TimelineEntry {
         savedAt: Date? = nil,
         currentPage: Int = 0,
         totalPages: Int? = nil,
-        relevance: TimelineEntryRelevance? = nil
+        relevance: TimelineEntryRelevance? = nil,
+        groupID: UUID? = nil,
+        isMissingGroup: Bool = false
     ) {
         self.date = date
         self.bookmarks = bookmarks
@@ -63,6 +72,13 @@ struct BookmarkEntry: TimelineEntry {
         self.currentPage = currentPage
         self.totalPages = totalPages ?? (bookmarks.isEmpty ? 0 : 1)
         self.relevance = relevance
+        self.groupID = groupID
+        self.isMissingGroup = isMissingGroup
+    }
+
+    /// What the widget says when it has no bookmark to show.
+    var emptyStateMessage: String {
+        isMissingGroup ? WidgetStrings.chooseBookmarkGroup : WidgetStrings.emptyState
     }
 
     /// How many bookmarks a widget of `family` can show. The one source of
@@ -70,7 +86,11 @@ struct BookmarkEntry: TimelineEntry {
     /// arrivals for exactly this many bookmarks, so a reload never pays for a
     /// stop nobody will see.
     static func maximumBookmarks(for family: WidgetFamily) -> Int {
-        family == .systemLarge ? 7 : WidgetBookmarkPaginator.mediumPageSize
+        switch family {
+        case .systemSmall: 1
+        case .systemLarge: 7
+        default: WidgetBookmarkPaginator.mediumPageSize
+        }
     }
 
     /// Returns a formatted string representing the last updated time.

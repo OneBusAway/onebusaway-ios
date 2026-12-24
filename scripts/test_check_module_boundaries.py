@@ -58,7 +58,7 @@ class ModuleBoundaryCheckerTests(unittest.TestCase):
             errors="replace",
         )
         self.assertEqual(res.returncode, 0, f"CLI --test failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
-        self.assertIn("All 42 intentional violation fixtures caught", res.stdout)
+        self.assertIn("intentional violation fixtures caught", res.stdout)
 
     def test_cli_succeeds_under_cp1252_encoding(self):
         """Runs clean check and --test when PYTHONIOENCODING forces cp1252."""
@@ -545,6 +545,43 @@ class ModuleBoundaryCheckerTests(unittest.TestCase):
             with contextlib.redirect_stderr(err):
                 self.assertEqual(checker.widget_external_sources(root), [])
             self.assertIn("[WARN]", err.getvalue())
+
+    def test_escape_hatch_allowlist_blocks_unapproved_and_allows_comments(self):
+        bad_unchecked = "final class Foo: @unchecked Sendable {}"
+        violations = checker.check_escape_hatches(
+            "OBAKitCore/Models/NewFile.swift",
+            bad_unchecked,
+            checker.sanitize_code(bad_unchecked),
+        )
+        self.assertEqual([v.rule_id for v in violations], ["CONCURRENCY_UNAPPROVED_ESCAPE_HATCH"])
+
+        bad_unsafe = "nonisolated(unsafe) var x = 1"
+        violations_unsafe = checker.check_escape_hatches(
+            "OBAKit/Foo/Bar.swift",
+            bad_unsafe,
+            checker.sanitize_code(bad_unsafe),
+        )
+        self.assertEqual([v.rule_id for v in violations_unsafe], ["CONCURRENCY_UNAPPROVED_ESCAPE_HATCH"])
+
+        comment_only = "// Do not use @unchecked Sendable or nonisolated(unsafe) here\nstruct Safe: Sendable {}"
+        self.assertEqual(
+            checker.check_escape_hatches(
+                "OBAKitCore/Models/NewFile.swift",
+                comment_only,
+                checker.sanitize_code(comment_only),
+            ),
+            [],
+        )
+
+        # Allowlisted files pass regardless of whether they still carry a hatch
+        self.assertEqual(
+            checker.check_escape_hatches(
+                "OBAKitCore/Theme/ThemeColors.swift",
+                bad_unchecked,
+                checker.sanitize_code(bad_unchecked),
+            ),
+            [],
+        )
 
 
 if __name__ == "__main__":

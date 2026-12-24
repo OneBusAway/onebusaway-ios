@@ -142,6 +142,50 @@ struct WidgetBookmarkPaginationTests {
         #expect(second.nextPage(bookmarkCount: 6).currentPage == 2)
     }
 
+    // MARK: - Bookmark Groups
+
+    /// Each widget pages the group it is set to, so paging one leaves the
+    /// others where they were.
+    @Test func `Each bookmark group keeps its own page`() throws {
+        let (defaults, suiteName) = try makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let work = UUID()
+        let home = UUID()
+        let allBookmarks = WidgetBookmarkPaginator(userDefaults: defaults)
+        let workWidget = WidgetBookmarkPaginator(userDefaults: defaults, groupID: work)
+        let homeWidget = WidgetBookmarkPaginator(userDefaults: defaults, groupID: home)
+
+        #expect(workWidget.nextPage(bookmarkCount: 6).currentPage == 1)
+        #expect(workWidget.nextPage(bookmarkCount: 6).currentPage == 2)
+        #expect(homeWidget.previousPage(bookmarkCount: 4).currentPage == 1)
+
+        #expect(allBookmarks.currentPage(bookmarkCount: 10) == 0)
+        #expect(workWidget.currentPage(bookmarkCount: 6) == 2)
+        #expect(homeWidget.currentPage(bookmarkCount: 4) == 1)
+
+        // A tap builds a new paginator for the group, which finds its page.
+        #expect(WidgetBookmarkPaginator(userDefaults: defaults, groupID: work).currentPage(bookmarkCount: 6) == 2)
+
+        // A group losing bookmarks clamps only its own page.
+        #expect(workWidget.currentPage(bookmarkCount: 3) == 1)
+        #expect(homeWidget.currentPage(bookmarkCount: 4) == 1)
+        #expect(allBookmarks.currentPage(bookmarkCount: 10) == 0)
+    }
+
+    /// A widget already on the Home Screen has no group setting, so it reads
+    /// All Bookmarks, and stays on the page it was on.
+    @Test func `All Bookmarks keeps the page stored before groups could be chosen`() throws {
+        let (defaults, suiteName) = try makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        #expect(WidgetBookmarkPaginator.currentPageDefaultsKey(groupID: nil) == "widgetBookmarkCurrentPage")
+        defaults.set(2, forKey: "widgetBookmarkCurrentPage")
+
+        #expect(WidgetBookmarkPaginator(userDefaults: defaults).currentPage(bookmarkCount: 6) == 2)
+        #expect(WidgetBookmarkPaginator(userDefaults: defaults, groupID: UUID()).currentPage(bookmarkCount: 6) == 0)
+    }
+
     // MARK: - Localization Helpers
 
     @Test func `Pagination widget strings are populated`() {
