@@ -114,6 +114,27 @@ final class CarPlayDataService {
             timetableAllowance: timetableAllowance
         )
 
+        applyBookmarkArrivalsResult(
+            savedResult,
+            for: tripBookmarks,
+            previousRowStates: previousRowStates,
+            into: &rowStates
+        )
+
+        return CarPlayBookmarksSnapshot(
+            regionID: regionID,
+            groups: groups,
+            groupedBookmarks: grouped,
+            rowStates: rowStates
+        )
+    }
+
+    private func applyBookmarkArrivalsResult(
+        _ savedResult: SavedBookmarkDepartures,
+        for tripBookmarks: [Bookmark],
+        previousRowStates: [UUID: CarPlayBookmarkRowState],
+        into rowStates: inout [UUID: CarPlayBookmarkRowState]
+    ) {
         for bookmark in tripBookmarks {
             let liveOrSavedArrivals = savedResult.departures[bookmark.id] ?? []
             let offlineScheduled = savedResult.scheduledDepartures[bookmark.id]
@@ -138,13 +159,6 @@ final class CarPlayDataService {
                 )
             }
         }
-
-        return CarPlayBookmarksSnapshot(
-            regionID: regionID,
-            groups: groups,
-            groupedBookmarks: grouped,
-            rowStates: rowStates
-        )
     }
 
     /// Loads nearby transit stops sorted by distance from the provided or current location.

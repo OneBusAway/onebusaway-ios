@@ -79,11 +79,11 @@ public final class CarPlayTemplateCoordinator: NSObject {
     private var latestObservedLocation: CLLocation?
     private var lastFavoritesRowStates: [UUID: CarPlayBookmarkRowState] = [:]
 
-    nonisolated(unsafe) private var favoritesRefreshTask: Task<Void, Never>?
-    nonisolated(unsafe) private var favoritesRefreshLoopTask: Task<Void, Never>?
-    nonisolated(unsafe) private var nearbyStopsRefreshTask: Task<Void, Never>?
-    nonisolated(unsafe) private var activeStopRefreshTask: Task<Void, Never>?
-    nonisolated(unsafe) private var activeStopDrainTask: Task<Void, Never>?
+    private var favoritesRefreshTask: Task<Void, Never>?
+    private var favoritesRefreshLoopTask: Task<Void, Never>?
+    private var nearbyStopsRefreshTask: Task<Void, Never>?
+    private var activeStopRefreshTask: Task<Void, Never>?
+    private var activeStopDrainTask: Task<Void, Never>?
 
     /// Creates a coordinator attached to a real CarPlay `CPInterfaceController`.
     public convenience init(application: Application, interfaceController: CPInterfaceController) {
@@ -139,7 +139,7 @@ public final class CarPlayTemplateCoordinator: NSObject {
         self.tabBarTemplate.delegate = self
     }
 
-    deinit {
+    isolated deinit {
         favoritesRefreshTask?.cancel()
         favoritesRefreshLoopTask?.cancel()
         nearbyStopsRefreshTask?.cancel()

@@ -533,9 +533,7 @@ final class CarPlayTemplateCoordinatorTests: OBATestCase {
         let stopTemplate = try #require(coordinator.activeStopTemplate)
 
         // Wait until the first periodic refresh cycle reaches its sleep boundary
-        for _ in 0..<50 where tickGate.sleepCallCount < 1 {
-            await Task.yield()
-        }
+        await poll(until: { tickGate.sleepCallCount >= 1 })
         #expect(tickGate.sleepCallCount == 1)
 
         let initialItem = try #require(stopTemplate.sections.first?.items.first as? CPListItem)
@@ -551,9 +549,7 @@ final class CarPlayTemplateCoordinatorTests: OBATestCase {
         }
 
         tickGate.advanceTick()
-        for _ in 0..<50 where tickGate.sleepCallCount < 2 {
-            await Task.yield()
-        }
+        await poll(until: { tickGate.sleepCallCount >= 2 })
         #expect(tickGate.sleepCallCount == 2)
 
         let updatedItem = try #require(stopTemplate.sections.first?.items.first as? CPListItem)
