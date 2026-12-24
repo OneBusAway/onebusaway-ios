@@ -11,10 +11,11 @@ import Foundation
 import OBAKitCore
 
 /// Wraps a `MockDataLoader`, counts how many times `data(for:)` is called, and inserts a
-/// `Task.yield()` before forwarding so that concurrent tasks genuinely interleave on `@MainActor`.
+/// `Task.yield()` before forwarding so that concurrent tasks can interleave on `@MainActor`.
 ///
-/// Used by ViewModel tests to assert that an in-flight-load guard collapses concurrent calls
-/// into a single network request.
+/// Used to assert how many requests a call made, such as a failed request not being retried.
+/// A yield doesn't guarantee that a second call starts while the first is in flight, so a
+/// test of an in-flight-load guard should hold the first request with `GatedDataLoader`.
 // @unchecked Sendable: `callCount` is guarded by `callCountLock`.
 class CountingDataLoader: NSObject, URLDataLoader, @unchecked Sendable {
     let inner: MockDataLoader

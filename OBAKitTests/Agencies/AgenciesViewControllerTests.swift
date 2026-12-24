@@ -471,6 +471,66 @@ final class AgenciesViewControllerTests: OBATestCase {
         #expect(!viewModel.isLoading)
     }
 
+    private func agencyListRequests(_ loader: MockDataLoader) -> Int {
+        loader.recordedRequestURLs.filter { $0.path.contains("agencies-with-coverage") }.count
+    }
+
+    /// Switching tabs before the first load ends cancels it, and the list is
+    /// still empty when the rider comes back.
+    @Test(.timeLimit(.minutes(1)))
+    func `Coming back after a cancelled first load loads the agencies`() async throws {
+        let loader = MockDataLoader(testName: name)
+        loader.mock(hangs: { $0.url?.path.contains("agencies-with-coverage") == true })
+        let (_, viewModel) = buildController(dataLoader: loader)
+
+        let firstVisit = Task { await viewModel.loadIfNeeded() }
+        await poll(until: { self.agencyListRequests(loader) == 1 }, "The first load never asked for the agencies")
+        firstVisit.cancel()
+        await firstVisit.value
+        #expect(viewModel.agencies.isEmpty)
+        #expect(viewModel.loadError == nil)
+
+        loader.replaceMappedResponses { loader in
+            stubRegions(dataLoader: loader)
+            Fixtures.stubAllAgencyAlerts(dataLoader: loader)
+            stubAgenciesWithCoverage(dataLoader: loader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+        }
+        await viewModel.loadIfNeeded()
+
+        #expect(viewModel.agencies.count == 11)
+        #expect(!viewModel.isLoading)
+    }
+
+    @Test func `Coming back after a finished load doesn't load again`() async throws {
+        let loader = MockDataLoader(testName: name)
+        let (_, viewModel) = buildController(dataLoader: loader)
+
+        await viewModel.loadIfNeeded()
+        #expect(viewModel.agencies.count == 11)
+        loader.resetRecordedRequestURLs()
+        await viewModel.loadIfNeeded()
+
+        #expect(agencyListRequests(loader) == 0)
+        #expect(viewModel.agencies.count == 11)
+    }
+
+    /// Only Retry loads again, so the error is still there to come back to.
+    @Test func `Coming back after a failed load keeps the error`() async throws {
+        let loader = MockDataLoader(testName: name)
+        let failure = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut)
+        loader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: failure) { request in
+            request.url?.path.contains("agencies-with-coverage") == true
+        })
+        let (_, viewModel) = buildController(dataLoader: loader)
+
+        await viewModel.loadIfNeeded()
+        loader.resetRecordedRequestURLs()
+        await viewModel.loadIfNeeded()
+
+        #expect((viewModel.loadError as NSError?)?.code == NSURLErrorTimedOut)
+        #expect(agencyListRequests(loader) == 0)
+    }
+
     /// A request can fail with `URLError.cancelled` while the load's task is still
     /// running. That is a failure like any other, with Retry, not an empty list.
     @Test func `A request cancelled below the model fails the load`() async throws {

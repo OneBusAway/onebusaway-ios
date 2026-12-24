@@ -136,7 +136,8 @@ class Fixtures {
         stopID: String = "stop_1",
         routeID: String = "route_1",
         tripID: String = "trip_1",
-        vehicleID: String = "vehicle_1"
+        vehicleID: String = "vehicle_1",
+        serviceDate: Int? = nil
     ) throws -> ArrivalDeparture {
         var dictionary: [String: Any] = [
             "arrivalEnabled": true,
@@ -149,7 +150,7 @@ class Fixtures {
             "routeId": routeID,
             "scheduledArrivalTime": scheduledArrival,
             "scheduledDepartureTime": scheduledDeparture,
-            "serviceDate": scheduledArrival,
+            "serviceDate": serviceDate ?? scheduledArrival,
             "situationIds": [],
             "status": "SCHEDULED",
             "stopId": stopID,

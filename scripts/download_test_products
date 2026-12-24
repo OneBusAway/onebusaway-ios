@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+#
+# Downloads and unpacks the newest test-products artifact of this workflow run,
+# for the test slice and smoke test jobs in .github/workflows/tests.yml.
+#
+# Usage:
+#   scripts/download_test_products <products-dir>
+#
+# Newest rather than this attempt's: re-running only the failed jobs re-runs
+# them without `build`, so the products come from an earlier attempt.
+#
+# One network error used to fail the whole job, so the artifact lookup and the
+# download are each tried 3 times, 10 and then 20 seconds apart. When the run
+# has no test products left, they have expired, and only "Re-run all jobs"
+# builds them again; that is said plainly instead of a bare download error.
+#
+# Environment variables (all set on GitHub's runners):
+#   GH_TOKEN            Token for `gh`
+#   GITHUB_REPOSITORY   owner/repo
+#   GITHUB_RUN_ID       This workflow run
+#   RUNNER_TEMP         Scratch space for the download
+
+set -euo pipefail
+
+if [ $# -ne 1 ]; then
+  echo "Usage: $0 <products-dir>" >&2
+  exit 2
+fi
+
+products_dir=$1
+download_dir="$RUNNER_TEMP/products-download"
+attempts=3
+
+# Runs "$@" up to $attempts times, waiting 10 s, then 20 s, between tries.
+with_retries() {
+  local attempt=1
+  until "$@"; do
+    if [ "$attempt" -ge "$attempts" ]; then
+      echo "Failed after $attempts attempts: $*" >&2
+      return 1
+    fi
+    local wait=$((attempt * 10))
+    echo "Attempt $attempt of $attempts failed; trying again in ${wait}s." >&2
+    sleep "$wait"
+    attempt=$((attempt + 1))
+  done
+}
+
+newest_artifact_name() {
+  gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+    --jq '[.artifacts[] | select(.name | startswith("test-products-")) | select(.expired | not)]
+          | sort_by(.name | ltrimstr("test-products-") | tonumber) | last | .name // ""'
+}
+
+name=$(with_retries newest_artifact_name)
+if [ -z "$name" ]; then
+  echo "::error::This run has no test products left. They are kept for a few days after build;" \
+    "use \"Re-run all jobs\" to build them again." >&2
+  exit 1
+fi
+echo "Downloading $name"
+
+download() {
+  # A failed try can leave part of the archive behind, and `gh run download`
+  # won't overwrite it.
+  rm -rf "$download_dir"
+  gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n "$name" -D "$download_dir"
+}
+with_retries download
+
+mkdir -p "$products_dir"
+tar -xzf "$download_dir/test-products.tgz" -C "$products_dir"

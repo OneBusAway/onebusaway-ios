@@ -29,7 +29,6 @@ struct MoreAgenciesView: View {
     let matchesClassicTabs: Bool
 
     @StateObject private var viewModel: AgenciesViewModel
-    @State private var hasLoaded = false
 
     init(
         application: Application,
@@ -91,9 +90,7 @@ struct MoreAgenciesView: View {
         )))
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            guard !hasLoaded else { return }
-            hasLoaded = true
-            await viewModel.reload()
+            await viewModel.loadIfNeeded()
         }
         .background {
             // What the options point at: the whole list on the map panel, and

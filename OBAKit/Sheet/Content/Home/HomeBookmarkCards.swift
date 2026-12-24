@@ -81,6 +81,13 @@ struct HomeBookmarkCard: View {
     @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 164
     @ScaledMetric(relativeTo: .subheadline) private var minHeight: CGFloat = 112
 
+    /// See `badge`.
+    @ScaledMetric(relativeTo: .body) private var badgeScale: CGFloat = 1
+
+    /// How much of the next card shows beside one at the row's full width, so
+    /// the row still reads as one that scrolls.
+    private static let nextCardPeek: CGFloat = 32
+
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -130,7 +137,11 @@ struct HomeBookmarkCard: View {
             footer
         }
         .padding(12)
-        .frame(width: width, alignment: .leading)
+        // No wider than the row, less a sliver of the next card: `width` grows
+        // with the text size, to more than the screen at the largest sizes.
+        .containerRelativeFrame(.horizontal, alignment: .leading) { available, _ in
+            min(width, max(0, available - Self.nextCardPeek))
+        }
         .frame(minHeight: minHeight, maxHeight: .infinity, alignment: .topLeading)
         .background(fill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contentShape(.rect(cornerRadius: 16))
@@ -145,13 +156,15 @@ struct HomeBookmarkCard: View {
                 size: 32
             )
         } else {
+            // Scaled as `RouteBadgeView` scales, so the two kinds of card match
+            // and the glyph, which grows with the text, stays inside its square.
             Image(systemName: "mappin.and.ellipse")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.white)
-                .frame(width: 32, height: 32)
+                .frame(width: 32 * badgeScale, height: 32 * badgeScale)
                 .background(
                     Color(uiColor: ThemeColors.shared.brandAccent),
-                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: 9 * badgeScale, style: .continuous)
                 )
         }
     }

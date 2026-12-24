@@ -27,9 +27,16 @@ struct OBAWidget: Widget {
         }
         .configurationDisplayName(WidgetStrings.galleryDisplayName)
         .description(WidgetStrings.galleryDescription)
-        .supportedFamilies([.systemMedium, .systemLarge])
+        // StandBy shows small widgets.
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
 
     }
+}
+
+#Preview(as: .systemSmall) {
+    OBAWidget()
+} timeline: {
+    BookmarkEntry(date: .now, bookmarks: [])
 }
 
 #Preview(as: .systemMedium) {

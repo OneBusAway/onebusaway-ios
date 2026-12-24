@@ -36,6 +36,9 @@ extension Application {
     /// against another region's API: a route from another region is dropped,
     /// and the rider told why, here or when the held route is drained.
     ///
+    /// A search still held is dropped too, even when this route is refused:
+    /// the newest request of any kind wins, Search included.
+    ///
     /// An older route still loading stops either way, so it can't open after
     /// this one is refused. So does a trip Plan Trip is still opening or
     /// holding: the newest request of either kind wins, rather than an older
@@ -44,6 +47,7 @@ extension Application {
     /// - Parameter isUIReady: Whether the root UI can show a route now. Nil
     ///   asks the window; tests, which have none, pass it.
     func queueOrOpenRoute(_ destination: RouteDestination, isUIReady: Bool? = nil) {
+        pendingSearchText = nil
         routeOpening?.cancel()
         tripPlannerOpening?.cancel()
         pendingTripPlannerDestination = nil

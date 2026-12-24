@@ -387,6 +387,19 @@ class MapViewController: UIViewController,
     func displayMapItemController(_ mapItem: MKMapItem, userPin: UserDroppedPin? = nil) { panelBridge.displayMapItemController(mapItem, userPin: userPin) }
     func updateVoiceover() { panelBridge.updateVoiceover(from: self) }
 
+    /// Enters search with `text` typed in, for the Search intent. The trip
+    /// planner, the stop sheet and the route and place panels sit over the
+    /// search drawer, so each closes first, as its Close button closes it.
+    func showSearch(_ text: String) {
+        loadViewIfNeeded()
+        tripPlanner?.reset()
+        dismissTripPlannerController()
+        dismissStopSheetForReplacement()
+        dismissExistingMapItemController()
+        dismissExistingSemiModalPanel(forceCancelRouteSearch: true)
+        panelBridge.mapPanelController.showSearch(text)
+    }
+
     public func locationService(_ service: LocationService, locationChanged location: CLLocation) { locationPromptPresenter.locationChanged(location) }
     public func mapRegionManagerDataLoadingStarted(_ manager: MapRegionManager) { toolbarCoordinator.dataLoadingStarted() }
     public func mapRegionManagerDataLoadingFinished(_ manager: MapRegionManager) { toolbarCoordinator.dataLoadingFinished() }

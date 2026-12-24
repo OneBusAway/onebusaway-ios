@@ -43,20 +43,37 @@ enum OnDemandPlannerQualifier {
         origin: [OnDemandServiceMatch],
         destination: [OnDemandServiceMatch],
         originCoordinate: CLLocationCoordinate2D,
-        destinationCoordinate: CLLocationCoordinate2D
+        destinationCoordinate: CLLocationCoordinate2D,
+        now: Date = Date()
     ) -> OnDemandPlannerResult {
         let originInside = sortedSoonestUsable(origin.filter(\.isInside))
         let destinationByID = Dictionary(destination.filter(\.isInside).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
-        let qualifying = originInside.filter { originMatch in
-            guard let destinationMatch = destinationByID[originMatch.id] else { return false }
-            guard originMatch.availability.usabilityTier != OnDemandAvailability.eligibilityTier else { return false }
+        let qualifying = sortedSoonestUsable(originInside.compactMap { originMatch -> OnDemandServiceMatch? in
+            guard let destinationMatch = destinationByID[originMatch.id] else { return nil }
+            guard originMatch.availability.usabilityTier != OnDemandAvailability.eligibilityTier else { return nil }
             let fromIDs = insideAreaIDs(of: originMatch)
             let toIDs = insideAreaIDs(of: destinationMatch)
-            return originMatch.service.rules.contains { rule in
+            let connectingService = originMatch.service.filteringRules { rule in
                 !Set(rule.fromIDs).isDisjoint(with: fromIDs) && !Set(rule.toIDs).isDisjoint(with: toIDs)
             }
-        }
+            guard !connectingService.rules.isEmpty else { return nil }
+            guard connectingService.rules.count < originMatch.service.rules.count else {
+                return originMatch
+            }
+            let availability = OnDemandAvailability.evaluate(
+                service: connectingService,
+                timeZone: connectingService.timeZone,
+                now: now
+            )
+            return OnDemandServiceMatch(
+                service: connectingService,
+                matchReason: originMatch.matchReason,
+                distanceToArea: originMatch.distanceToArea,
+                nearestPointOnBoundary: originMatch.nearestPointOnBoundary,
+                availability: availability
+            )
+        })
 
         let consideredIDs = Set(originInside.map(\.id)).union(destinationByID.keys)
         return OnDemandPlannerResult(

@@ -25,11 +25,9 @@ protocol MapPanelDelegate: NSObjectProtocol {
 /// This is the view controller that powers the drawer on the `MapViewController`.
 class MapFloatingPanelController: VisualEffectViewController,
     AgencyAlertsDelegate,
-    AgencyAlertListViewConverters,
     AppContext,
     RegionsServiceDelegate,
     SearchDelegate,
-    OBAListViewContextMenuDelegate,
     NearbyStopsListDataSource,
     NearbyStopsListDelegate,
     UISearchBarDelegate,
@@ -340,6 +338,18 @@ class MapFloatingPanelController: VisualEffectViewController,
         exitSearchMode()
     }
 
+    /// Enters search with `text` in the search bar and its suggestions listed,
+    /// as if the rider had typed it; see `ViewRouter.showSearch(_:from:)`.
+    func showSearch(_ text: String) {
+        loadViewIfNeeded()
+        searchBar.text = text
+        searchBarText = text
+        searchBar.showsCancelButton = true
+        inSearchMode = true
+        searchInteractor.searchModeObjects(text: text)
+        searchBar.becomeFirstResponder()
+    }
+
     /// Cancels searching and exits search mode.
     /// Keyboard dismissal alone (for example via interactive list scrolling or
     /// `searchBar.resignFirstResponder()` in `performSearch`) intentionally stays
@@ -354,26 +364,6 @@ class MapFloatingPanelController: VisualEffectViewController,
     }
 
     lazy var searchInteractor = SearchInteractor(application: application, delegate: self)
-
-    fileprivate var currentPreviewingViewController: UIViewController?
-    func contextMenu(_ listView: OBAListView, for item: AnyOBAListViewItem) -> OBAListViewMenuActions? {
-        guard let stopViewModel = item.as(StopRowItem.self) else { return nil }
-
-        let previewProvider: OBAListViewMenuActions.PreviewProvider = { [weak self] () -> UIViewController? in
-            guard let self else { return nil }
-            let stopVC = self.application.viewRouter.makeStopController(stopID: stopViewModel.stopID)
-            self.currentPreviewingViewController = stopVC
-            return stopVC
-        }
-
-        let commitPreviewAction: VoidBlock = { [weak self] in
-            guard let self, let vc = self.currentPreviewingViewController else { return }
-            (vc as? Previewable)?.exitPreviewMode()
-            self.application.viewRouter.navigate(to: vc, from: self)
-        }
-
-        return OBAListViewMenuActions(previewProvider: previewProvider, performPreviewAction: commitPreviewAction, contextMenuProvider: nil)
-    }
 }
 
 // MARK: - ViewModel Binding
