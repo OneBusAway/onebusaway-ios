@@ -1,0 +1,342 @@
+{
+  "code": 200,
+  "currentTime": 1798033183112,
+  "data": {
+    "limitExceeded": false,
+    "list": [
+      {
+        "frequency": null,
+        "serviceDate": 1798012800000,
+        "situationIds": [],
+        "status": {
+          "activeTripId": "1_837915751",
+          "blockTripSequence": 0,
+          "closestStop": "1_600",
+          "closestStopTimeOffset": -61,
+          "distanceAlongTrip": 2007.791401359176,
+          "frequency": null,
+          "lastKnownDistanceAlongTrip": 0,
+          "lastKnownLocation": {
+            "lat": 47.614601135253906,
+            "lon": -122.34261322021484
+          },
+          "lastKnownOrientation": 0,
+          "lastLocationUpdateTime": 1798033143000,
+          "lastUpdateTime": 1798033143000,
+          "nextStop": "1_18440",
+          "nextStopTimeOffset": 63,
+          "occupancyCapacity": -1,
+          "occupancyCount": 0,
+          "occupancyStatus": "EMPTY",
+          "orientation": 38.027230714762446,
+          "phase": "in_progress",
+          "position": {
+            "lat": 47.614322430246816,
+            "lon": -122.34299467935654
+          },
+          "predicted": true,
+          "scheduleDeviation": 316,
+          "scheduledDistanceAlongTrip": 2007.791401359176,
+          "serviceDate": 1798012800000,
+          "situationIds": [],
+          "status": "SCHEDULED",
+          "totalDistanceAlongTrip": 20385.401897195712,
+          "vehicleFeatures": [],
+          "vehicleId": "1_8221"
+        },
+        "tripId": "1_837915751"
+      },
+      {
+        "frequency": null,
+        "serviceDate": 1798012800000,
+        "situationIds": [],
+        "status": {
+          "activeTripId": "1_871818451",
+          "blockTripSequence": 0,
+          "closestStop": "1_35317",
+          "closestStopTimeOffset": -214,
+          "distanceAlongTrip": 11510.635568487518,
+          "frequency": null,
+          "lastKnownDistanceAlongTrip": 0,
+          "lastKnownOrientation": 0,
+          "lastLocationUpdateTime": 0,
+          "lastUpdateTime": 1798033174000,
+          "nextStop": "1_35318",
+          "nextStopTimeOffset": 1406,
+          "occupancyCapacity": -1,
+          "occupancyCount": -1,
+          "occupancyStatus": "",
+          "orientation": 91.32953218237348,
+          "phase": "in_progress",
+          "position": {
+            "lat": 47.702808,
+            "lon": -122.328514
+          },
+          "predicted": true,
+          "scheduleDeviation": 0,
+          "scheduledDistanceAlongTrip": 11510.635568487518,
+          "serviceDate": 1798012800000,
+          "situationIds": [],
+          "status": "SCHEDULED",
+          "totalDistanceAlongTrip": 11501.452222182412,
+          "vehicleFeatures": [],
+          "vehicleId": "1_8327545"
+        },
+        "tripId": "1_871818451"
+      },
+      {
+        "frequency": null,
+        "serviceDate": 1798012800000,
+        "situationIds": [],
+        "status": {
+          "activeTripId": "1_692495421",
+          "blockTripSequence": 0,
+          "closestStop": "1_16940",
+          "closestStopTimeOffset": 18,
+          "distanceAlongTrip": 9686.823385357824,
+          "frequency": null,
+          "lastKnownDistanceAlongTrip": 0,
+          "lastKnownLocation": {
+            "lat": 47.71229934692383,
+            "lon": -122.33556365966797
+          },
+          "lastKnownOrientation": 0,
+          "lastLocationUpdateTime": 1798033136000,
+          "lastUpdateTime": 1798033136000,
+          "nextStop": "1_16940",
+          "nextStopTimeOffset": 18,
+          "occupancyCapacity": -1,
+          "occupancyCount": 0,
+          "occupancyStatus": "EMPTY",
+          "orientation": 0.0,
+          "phase": "in_progress",
+          "position": {
+            "lat": 47.712296,
+            "lon": -122.33524965431677
+          },
+          "predicted": true,
+          "scheduleDeviation": 159,
+          "scheduledDistanceAlongTrip": 9686.823385357824,
+          "serviceDate": 1798012800000,
+          "situationIds": [],
+          "status": "SCHEDULED",
+          "totalDistanceAlongTrip": 12862.928893656144,
+          "vehicleFeatures": [],
+          "vehicleId": "1_3758"
+        },
+        "tripId": "1_692495421"
+      },
+      {
+        "frequency": null,
+        "serviceDate": 1798012800000,
+        "situationIds": [],
+        "status": {
+          "activeTripId": "1_811901831",
+          "blockTripSequence": 0,
+          "closestStop": "1_26510",
+          "closestStopTimeOffset": 20,
+          "distanceAlongTrip": 13822.440588771617,
+          "frequency": null,
+          "lastKnownDistanceAlongTrip": 0,
+          "lastKnownLocation": {
+            "lat": 47.65053176879883,
+            "lon": -122.35008239746094
+          },
+          "lastKnownOrientation": 0,
+          "lastLocationUpdateTime": 1798033148000,
+          "lastUpdateTime": 1798033148000,
+          "nextStop": "1_26510",
+          "nextStopTimeOffset": 20,
+          "occupancyCapacity": -1,
+          "occupancyCount": 0,
+          "occupancyStatus": "EMPTY",
+          "orientation": 324.1194273359945,
+          "phase": "in_progress",
+          "position": {
+            "lat": 47.65071626429208,
+            "lon": -122.35034520050108
+          },
+          "predicted": true,
+          "scheduleDeviation": 208,
+          "scheduledDistanceAlongTrip": 13822.440588771617,
+          "serviceDate": 1798012800000,
+          "situationIds": [],
+          "status": "SCHEDULED",
+          "totalDistanceAlongTrip": 20192.23123838767,
+          "vehicleFeatures": [],
+          "vehicleId": "1_8298"
+        },
+        "tripId": "1_811901831"
+      },
+      {
+        "frequency": null,
+        "serviceDate": 1798012800000,
+        "situationIds": [],
+        "status": {
+          "activeTripId": "1_811901721",
+          "blockTripSequence": 0,
+          "closestStop": "1_40032",
+          "closestStopTimeOffset": -2,
+          "distanceAlongTrip": 3753.8175531272045,
+          "frequency": null,
+          "lastKnownDistanceAlongTrip": 0,
+          "lastKnownLocation": {
+            "lat": 47.70505142211914,
+            "lon": -122.34436798095703
+          },
+          "lastKnownOrientation": 0,
+          "lastLocationUpdateTime": 1798033142000,
+          "lastUpdateTime": 1798033142000,
+          "nextStop": "1_40035",
+          "nextStopTimeOffset": 52,
+          "occupancyCapacity": -1,
+          "occupancyCount": 0,
+          "occupancyStatus": "EMPTY",
+          "orientation": 180.0,
+          "phase": "in_progress",
+          "position": {
+            "lat": 47.705055,
+            "lon": -122.34577348445508
+          },
+          "predicted": true,
+          "scheduleDeviation": 0,
+          "scheduledDistanceAlongTrip": 3753.8175531272045,
+          "serviceDate": 1798012800000,
+          "situationIds": [],
+          "status": "SCHEDULED",
+          "totalDistanceAlongTrip": 20192.23123838767,
+          "vehicleFeatures": [],
+          "vehicleId": "1_8231"
+        },
+        "tripId": "1_811901721"
+      }
+    ],
+    "outOfRange": false,
+    "references": {
+      "agencies": [
+        {
+          "disclaimer": "",
+          "email": "",
+          "fareUrl": "https://kingcounty.gov/en/dept/metro/fares-and-payment/prices",
+          "id": "1",
+          "lang": "EN",
+          "name": "Metro Transit",
+          "phone": "206-553-3000",
+          "privateService": false,
+          "timezone": "America/Los_Angeles",
+          "url": "https://kingcounty.gov/en/dept/metro"
+        }
+      ],
+      "routes": [
+        {
+          "agencyId": "1",
+          "color": "FDB71A",
+          "description": "Northgte-Ballard-Fremont-Westlake-Downtown Seattle",
+          "id": "1_102574",
+          "longName": "",
+          "nullSafeShortName": "40",
+          "shortName": "40",
+          "textColor": "000000",
+          "type": 3,
+          "url": "https://kingcounty.gov/en/dept/metro/routes-and-service/schedules-and-maps/schedule?route=040"
+        },
+        {
+          "agencyId": "1",
+          "color": "FDB71A",
+          "description": "Northgate Station - Shoreline Link Stations",
+          "id": "1_102744",
+          "longName": "",
+          "nullSafeShortName": "365",
+          "shortName": "365",
+          "textColor": "000000",
+          "type": 3,
+          "url": "https://kingcounty.gov/en/dept/metro/routes-and-service/schedules-and-maps/schedule?route=365"
+        },
+        {
+          "agencyId": "1",
+          "color": "FDB71A",
+          "description": "Shoreline South/148th Station - Northgate Station",
+          "id": "1_100202",
+          "longName": "",
+          "nullSafeShortName": "345",
+          "shortName": "345",
+          "textColor": "000000",
+          "type": 3,
+          "url": "https://kingcounty.gov/en/dept/metro/routes-and-service/schedules-and-maps/schedule?route=345"
+        }
+      ],
+      "situations": [],
+      "stopTimes": [],
+      "stops": [],
+      "trips": [
+        {
+          "blockId": "1_8326375",
+          "directionId": "0",
+          "id": "1_837915751",
+          "peakOffpeak": 0,
+          "routeId": "1_102574",
+          "routeShortName": "",
+          "serviceId": "1_91737",
+          "shapeId": "1_11040003",
+          "timeZone": "",
+          "tripHeadsign": "Northgate Station Fremont",
+          "tripShortName": ""
+        },
+        {
+          "blockId": "1_8327545",
+          "directionId": "1",
+          "id": "1_871818451",
+          "peakOffpeak": 0,
+          "routeId": "1_102744",
+          "routeShortName": "",
+          "serviceId": "1_91737",
+          "shapeId": "1_20365002",
+          "timeZone": "",
+          "tripHeadsign": "Northgate Station NW Hospital",
+          "tripShortName": ""
+        },
+        {
+          "blockId": "1_8327423",
+          "directionId": "1",
+          "id": "1_692495421",
+          "peakOffpeak": 0,
+          "routeId": "1_100202",
+          "routeShortName": "",
+          "serviceId": "1_91737",
+          "shapeId": "1_20345002",
+          "timeZone": "",
+          "tripHeadsign": "Northgate Station NW Hospital",
+          "tripShortName": ""
+        },
+        {
+          "blockId": "1_8326382",
+          "directionId": "1",
+          "id": "1_811901831",
+          "peakOffpeak": 0,
+          "routeId": "1_102574",
+          "routeShortName": "",
+          "serviceId": "1_91737",
+          "shapeId": "1_20040007",
+          "timeZone": "",
+          "tripHeadsign": "Downtown Seattle Ballard",
+          "tripShortName": ""
+        },
+        {
+          "blockId": "1_8326383",
+          "directionId": "1",
+          "id": "1_811901721",
+          "peakOffpeak": 0,
+          "routeId": "1_102574",
+          "routeShortName": "",
+          "serviceId": "1_91737",
+          "shapeId": "1_20040007",
+          "timeZone": "",
+          "tripHeadsign": "Downtown Seattle Ballard",
+          "tripShortName": ""
+        }
+      ]
+    }
+  },
+  "text": "OK",
+  "version": 2
+}

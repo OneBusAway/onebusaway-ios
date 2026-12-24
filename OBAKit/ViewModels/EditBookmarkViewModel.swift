@@ -38,7 +38,7 @@ enum BookmarkSource {
     func dataObjectName(destination: Stop?) -> String {
         guard let destination, let arrival = arrivalDeparture, let boardingStop = arrival.stop else { return dataObjectName }
         let format = OBALoc("edit_bookmark_controller.destination_default_name_fmt", value: "%1$@ → %2$@ (%3$@)", comment: "Default name for a trip bookmark with a destination stop. 1st placeholder is the boarding stop's name, 2nd is the destination stop's name, 3rd is the route's short name, e.g. 'Pine St → Main St (10)'.")
-        return String(format: format, boardingStop.name, destination.name, arrival.routeShortName)
+        return String(format: format, boardingStop.name, destination.name, arrival.routeDisplayName)
     }
 
     /// Stop ID the bookmark will (or already does) request arrivals for.

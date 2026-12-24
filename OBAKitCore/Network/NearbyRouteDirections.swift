@@ -46,6 +46,10 @@ public struct RouteDirectionStop: Equatable, Identifiable {
         self.distance = distance
         self.departures = departures
     }
+
+    func measured(from origin: CLLocation) -> RouteDirectionStop {
+        RouteDirectionStop(stop: stop, distance: stop.location.distance(from: origin), departures: departures)
+    }
 }
 
 /// A card on the watch's Nearby screen: a route, the way it is heading, and
@@ -67,6 +71,11 @@ public struct NearbyRouteDirection: Equatable, Identifiable {
         self.route = route
         self.headsign = headsign
         self.stops = stops
+    }
+
+    /// The stops stay in this order, even if another one is now nearest.
+    func measured(from origin: CLLocation) -> NearbyRouteDirection {
+        NearbyRouteDirection(key: key, route: route, headsign: headsign, stops: stops.map { $0.measured(from: origin) })
     }
 }
 
@@ -155,8 +164,8 @@ public enum NearbyRouteDirections {
             counts[headsign, default: 0] += 1
         }
 
-        // `max(by:)` keeps the last of equal maxima; reversing makes it the earliest.
-        if let best = firstSeen.reversed().max(by: { counts[$0, default: 0] < counts[$1, default: 0] }) {
+        // `max(by:)` keeps the first of equal maxima, which in `firstSeen` is the earliest departure.
+        if let best = firstSeen.max(by: { counts[$0, default: 0] < counts[$1, default: 0] }) {
             return best
         }
         return route.longName ?? route.shortName

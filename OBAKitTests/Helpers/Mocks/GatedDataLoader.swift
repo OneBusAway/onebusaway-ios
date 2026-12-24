@@ -43,6 +43,14 @@ nonisolated final class GatedDataLoader: NSObject, URLDataLoader, @unchecked Sen
     /// of them and resume every one on release.
     private var releaseContinuations: [CheckedContinuation<Void, Never>] = []
 
+    private var inFlight = 0
+    private var mostInFlight = 0
+
+    /// Gated requests that have reached the loader and not yet returned.
+    var inFlightCount: Int { lock.withLock { inFlight } }
+    /// The most gated requests in flight at once.
+    var maxInFlight: Int { lock.withLock { mostInFlight } }
+
     init(
         _ inner: MockDataLoader,
         gating isGated: @escaping @Sendable (URLRequest) -> Bool = { _ in true },
@@ -86,6 +94,11 @@ nonisolated final class GatedDataLoader: NSObject, URLDataLoader, @unchecked Sen
             await Task.yield()
             return try await inner.data(for: request)
         }
+        lock.withLock {
+            inFlight += 1
+            mostInFlight = max(mostInFlight, inFlight)
+        }
+        defer { lock.withLock { inFlight -= 1 } }
 
         let earlyOutcome: Result<(Data, URLResponse), any Error>?
         if holdsAfterResponse {

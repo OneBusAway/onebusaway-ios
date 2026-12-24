@@ -676,16 +676,15 @@ final class MapRegionManagerTests: OBATestCase {
         #expect(manager.mapView.overlays.isEmpty)
     }
 
-    /// The resolved path still adds the route's stops and fits its bounding rect.
+    /// The resolved path adds the route's first direction, the one its list opens on.
     @Test @MainActor
-    func `Displaying a resolved route search result adds its stops`() throws {
+    func `Displaying a resolved route search result adds its first direction`() throws {
         let manager = makeSizedManager()
         let stopsForRoute = try Fixtures.loadRESTAPIPayload(
             type: StopsForRoute.self,
             fileName: "stops_for_route_1_44.json"
         )
-        let stops = stopsForRoute.stops ?? []
-        try #require(!stops.isEmpty)
+        let outbound = try #require(stopsForRoute.directions.first)
 
         manager.searchResponse = SearchResponse(
             request: SearchRequest(query: stopsForRoute.id, type: .route),
@@ -695,8 +694,9 @@ final class MapRegionManagerTests: OBATestCase {
         )
 
         let plottedStopIDs = Set(manager.mapView.annotations.compactMap { ($0 as? Stop)?.id })
-        #expect(plottedStopIDs == Set(stops.map(\.id)))
-        #expect(manager.mapView.overlays.count == stopsForRoute.polylines.count)
+        let drawsOutbound = manager.mapView.overlays.allSatisfy { overlay in outbound.polylines.contains { $0 === overlay } }
+        #expect(plottedStopIDs == Set(outbound.stops.map(\.id)))
+        #expect(drawsOutbound && manager.mapView.overlays.count == outbound.polylines.count)
     }
 
     // MARK: - Bookmark selection preservation

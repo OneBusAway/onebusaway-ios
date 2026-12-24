@@ -7,70 +7,77 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import Combine
 import CoreLocation
 import Foundation
 import OBAKitCore
+import Observation
 
 /// Bridges `TripViewModel` state into `TripMapFocus` and `VehicleEstimationDriver`.
 ///
 /// Shared by `TripPageSheetView` (MapPanel sheet) and `TripPageViewController` (ClassicUI)
 /// so both hosts keep the map focus, route shape split, and live vehicle position estimation
-/// in lockstep without duplicating Combine pipelines.
+/// in lockstep without duplicating the observation.
 @MainActor
-final class TripMapFocusDriver: ObservableObject {
+@Observable
+final class TripMapFocusDriver {
 
     /// What the map draws while the trip page is visible.
     let mapFocus = TripMapFocus()
 
     /// Whether the map is currently showing an estimated vehicle position rather than a raw feed fix.
-    @Published private(set) var isVehiclePositionEstimated = false
+    private(set) var isVehiclePositionEstimated = false
 
-    private let vehicleEstimation: VehicleEstimationDriver
-    private var cancellables = Set<AnyCancellable>()
-    private weak var boundViewModel: TripViewModel?
+    @ObservationIgnored private let vehicleEstimation: VehicleEstimationDriver
+    @ObservationIgnored private var observationTasks: [Task<Void, Never>] = []
+    @ObservationIgnored private weak var boundViewModel: TripViewModel?
 
     /// Creates a map focus driver gated by the given estimation preference closure.
     init(isEstimationEnabled: @escaping () -> Bool) {
         self.vehicleEstimation = VehicleEstimationDriver(isEnabled: isEstimationEnabled)
     }
 
-    /// Subscribes to `viewModel` updates and publishes map focus + vehicle estimation changes.
+    isolated deinit {
+        observationTasks.forEach { $0.cancel() }
+    }
+
+    /// Observes `viewModel` and publishes map focus + vehicle estimation changes.
     ///
     /// Idempotent for the same `viewModel` instance so repeated `onAppear` calls do not
     /// re-subscribe.
-    func bind(
-        to viewModel: TripViewModel,
-        userDefaults: UserDefaults,
-        onPublish: ((TripConvertible, TripDetails?) -> Void)? = nil
-    ) {
+    func bind(to viewModel: TripViewModel, userDefaults: UserDefaults) {
         guard boundViewModel !== viewModel else { return }
         boundViewModel = viewModel
-        cancellables.removeAll()
+        observationTasks.forEach { $0.cancel() }
 
         let destinationStopID = viewModel.destinationStopID
 
-        // Combine rather than separate sinks: `@Published` fires in `willSet`, so reading
-        // sibling properties off `viewModel` inside a sink would see stale values on first load.
-        viewModel.$tripConvertible
-            .combineLatest(viewModel.$tripDetails, viewModel.$routePolylineCoordinates)
-            .sink { [weak self] convertible, details, shape in
-                guard let self else { return }
+        // Each `apply` runs after the change is stored, so it reads the view
+        // model's current values. Only what `track` reads triggers it.
+        let focusTask = observeTracking(
+            track: { [weak viewModel] in
+                _ = viewModel?.tripConvertible
+                _ = viewModel?.tripDetails
+                _ = viewModel?.routePolylineCoordinates
+            },
+            apply: { [weak self, weak viewModel] _ in
+                guard let self, let viewModel else { return }
                 publishMapFocus(
-                    convertible: convertible,
-                    details: details,
-                    shape: shape,
+                    convertible: viewModel.tripConvertible,
+                    details: viewModel.tripDetails,
+                    shape: viewModel.routePolylineCoordinates,
                     destinationStopID: destinationStopID,
                     userDefaults: userDefaults
                 )
-                onPublish?(convertible, details)
             }
-            .store(in: &cancellables)
+        )
 
-        // Published last in a load, after the statuses it dates.
-        viewModel.$serverClocks
-            .dropFirst()
-            .sink { [weak self, weak viewModel] clocks in
+        // Set last in a load, after the statuses they date, so the estimate is
+        // fed once per load rather than once per field. Not the value already
+        // there: no load has brought it yet.
+        let estimationTask = observeTracking(
+            appliesInitial: false,
+            track: { [weak viewModel] in viewModel?.serverClocks ?? [] },
+            apply: { [weak self, weak viewModel] clocks in
                 guard let self, let viewModel else { return }
                 updateVehicleEstimation(
                     convertible: viewModel.tripConvertible,
@@ -79,7 +86,8 @@ final class TripMapFocusDriver: ObservableObject {
                     serverClocks: clocks
                 )
             }
-            .store(in: &cancellables)
+        )
+        observationTasks = [focusTask, estimationTask]
 
         vehicleEstimation.onEstimate = { [weak self] estimate in
             self?.applyVehicleEstimate(estimate)

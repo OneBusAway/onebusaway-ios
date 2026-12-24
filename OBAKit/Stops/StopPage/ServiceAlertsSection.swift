@@ -31,6 +31,8 @@ struct ServiceAlertsSection: View {
     /// Per-visit "show all" expansion for the >2 case (not persisted).
     @State private var showAllAlerts = false
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     private var visibleAlerts: [ServiceAlert] {
         showAllAlerts ? alerts : Array(alerts.prefix(2))
     }
@@ -104,6 +106,7 @@ struct ServiceAlertsSection: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 11)
+                .frame(minHeight: GlassCircleMetrics.minimumTouchTarget)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -120,7 +123,8 @@ struct ServiceAlertsSection: View {
             Text(alert.title(forLocale: .current) ?? OBALoc("stop_page.service_alert_fallback", value: "Service alert", comment: "Fallback title for a service alert that has no summary text."))
                 .font(.subheadline)
                 .foregroundStyle(.primary)
-                .lineLimit(2)
+                // No limit at accessibility sizes, where two lines hold a word or two.
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 .multilineTextAlignment(.leading)
         }
     }

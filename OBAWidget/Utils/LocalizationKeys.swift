@@ -16,6 +16,4 @@ internal enum LocalizationKeys {
 
     static var tapForMoreInformation: String { WidgetStrings.tapForMoreInformation }
 
-    static var emptyStateString: String { WidgetStrings.emptyState }
-
 }

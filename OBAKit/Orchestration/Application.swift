@@ -141,45 +141,6 @@ public class Application: CoreApplication, PushServiceDelegate {
         return router
     }
 
-    /// Loads the trip in `deepLink` and pushes it. Needs an API service and a
-    /// root UI to push from; `queueOrOpenTrip(_:)` stashes it until both exist.
-    @MainActor
-    private func openTrip(_ deepLink: ArrivalDepartureDeepLink, apiService: RESTAPIService) {
-        Task(priority: .userInitiated) { @MainActor in
-            let loadingToken = LoadingOverlayPresenter.show()
-            defer { LoadingOverlayPresenter.dismiss(token: loadingToken) }
-
-            do {
-                guard let trip = try await self.loadTrip(deepLink, apiService: apiService) else { return }
-                self.viewRouter.navigate(
-                    to: .tripDetails(trip, destinationStopID: deepLink.destinationStopID),
-                    popToRootFirst: false
-                )
-            } catch {
-                await self.displayError(error)
-            }
-        }
-    }
-
-    /// The trip in `deepLink`, from the current region's server. `nil` without
-    /// an API service, or when the rider switched regions while it loaded: a
-    /// trip from the old server mustn't open.
-    @MainActor
-    func loadTrip(_ deepLink: ArrivalDepartureDeepLink) async throws -> TripConvertible? {
-        guard let apiService else { return nil }
-        return try await loadTrip(deepLink, apiService: apiService)
-    }
-
-    @MainActor
-    private func loadTrip(_ deepLink: ArrivalDepartureDeepLink, apiService: RESTAPIService) async throws -> TripConvertible? {
-        let arrival = try await apiService.getTripArrivalDepartureAtStop(deepLink: deepLink).entry
-        guard currentRegion?.regionIdentifier == deepLink.regionID else {
-            Logger.warn("Dropping trip \(deepLink.tripID) because the selected region changed before it loaded.")
-            return nil
-        }
-        return TripConvertible(arrivalDeparture: arrival)
-    }
-
     /// The application delegate object.
     @objc public weak var delegate: ApplicationDelegate?
 
@@ -210,6 +171,9 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// See `startRouteSpotlightIndexing()`. Internal so a test can install one.
     var routeSpotlightIndexer: RouteSpotlightIndexer?
 
+    /// See `startQuickActionPublishing(on:)`.
+    var quickActionPublisher: QuickActionPublisher?
+
     // MARK: - Init
 
     /// Creates a new `Application` object.
@@ -224,7 +188,8 @@ public class Application: CoreApplication, PushServiceDelegate {
 
         bookmarkWatchSyncSender = BookmarkWatchSyncSender(
             userDataStore: userDataStore,
-            regionsService: regionsService
+            regionsService: regionsService,
+            alertsStore: alertsStore
         )
 
         resolvedRegionPersister = ResolvedRegionPersister(
@@ -432,6 +397,10 @@ public class Application: CoreApplication, PushServiceDelegate {
     var pendingTripPlannerDestination: TripDestination?
     /// The planner `planTrip(to:)` is opening. Internal so tests can await it.
     var tripPlannerOpening: Task<Void, Never>?
+    /// Text the Search intent asked search to show before the root UI or a
+    /// region existed. Drained once both do, like `pendingTripPlannerDestination`.
+    /// A newer Plan Trip or Open Route request drops it.
+    var pendingSearchText: String?
     private var presentDonationUIOnActive = false
     private var presentAddRegionAlertOnActive = false
     private var donationPromptID: String?
@@ -519,7 +488,7 @@ public class Application: CoreApplication, PushServiceDelegate {
     }
 
     @objc public func application(_ application: UIApplication, didFinishLaunching options: [AnyHashable: Any]) {
-        application.shortcutItems = nil
+        startQuickActionPublishing(on: application)
 
         configurePushNotifications(launchOptions: options)
         reloadRootUserInterface()
@@ -691,6 +660,8 @@ public class Application: CoreApplication, PushServiceDelegate {
 
         drainPendingTripPlanner()
 
+        drainPendingSearch()
+
         if presentDonationUIOnActive, let topViewController {
             presentDonationUI(topViewController, id: donationPromptID)
             presentDonationUIOnActive = false
@@ -774,6 +745,7 @@ public class Application: CoreApplication, PushServiceDelegate {
         }
 
         observePlanTripRequests()
+        observeInAppSearchRequests()
     }
 
     @objc public func applicationWillResignActive(_ application: UIApplication) {
@@ -853,23 +825,6 @@ public class Application: CoreApplication, PushServiceDelegate {
         pendingStopRegionID = destination.regionID
     }
 
-    /// Opens the trip in `deepLink` now, or stashes it until the root UI, the
-    /// trip's region, and its API service exist. Does not fetch this trip against
-    /// a different region's API.
-    func queueOrOpenTrip(_ deepLink: ArrivalDepartureDeepLink) {
-        if let current = currentRegion?.regionIdentifier, current != deepLink.regionID {
-            Logger.warn("Trip \(deepLink.tripID) belongs to region \(deepLink.regionID) but region \(current) is selected; dropping it.")
-            return
-        }
-
-        if topViewController != nil, !isOnboardingRoot, currentRegion?.regionIdentifier == deepLink.regionID, let apiService {
-            openTrip(deepLink, apiService: apiService)
-            return
-        }
-
-        pendingTripDeepLink = deepLink
-    }
-
     @objc public func application(_ application: UIApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) -> Bool {
         guard let appLinksRouter = appLinksRouter else {
             return false
@@ -902,17 +857,7 @@ public class Application: CoreApplication, PushServiceDelegate {
             queueOrOpenStop(AppLinksRouter.StopDestination(stopID: stopData.stopID, regionID: stopData.regionID))
             return true
         case .viewTrip(let tripData):
-            let deepLink = ArrivalDepartureDeepLink(
-                title: "",
-                regionID: tripData.regionID,
-                stopID: tripData.stopID,
-                tripID: tripData.tripID,
-                serviceDate: tripData.serviceDate,
-                stopSequence: tripData.stopSequence,
-                vehicleID: tripData.vehicleID,
-                destinationStopID: tripData.destinationStopID
-            )
-            queueOrOpenTrip(deepLink)
+            openViewTripDeepLink(tripData)
             return true
         case .viewRentals(let coordinate):
             pendingRentalsCoordinate = coordinate
@@ -954,6 +899,15 @@ public class Application: CoreApplication, PushServiceDelegate {
         analytics?.reportEvent(pageURL: "app://localhost/regions", label: label, value: nil)
     }
 
+    public override func regionsService(_ service: RegionsService, willUpdateToRegion region: Region) {
+        // Before super rebuilds obacoService, while it still belongs to the region being
+        // left. Saving an edit to the current custom region doesn't leave it.
+        if pushService != nil, !service.isEditingCurrentRegion {
+            pushRegistrationManager.regionWillChange(to: region.regionIdentifier, leaving: obacoService)
+        }
+        super.regionsService(service, willUpdateToRegion: region)
+    }
+
     public override func regionsService(_ service: RegionsService, updatedRegion region: Region) {
         super.regionsService(service, updatedRegion: region)
 
@@ -972,7 +926,8 @@ public class Application: CoreApplication, PushServiceDelegate {
         }
 
         // By the time updatedRegion fires, willUpdateToRegion has already rebuilt
-        // obacoService for the new region, so this registers the token there.
+        // obacoService for the new region, so this registers the token there, after
+        // removing it from the region left.
         Task { await pushRegistrationManager.registerIfNeeded() }
 
         // A donated stop shortcut that arrived before `currentRegion` was set
@@ -985,6 +940,7 @@ public class Application: CoreApplication, PushServiceDelegate {
         // Region change does not post `.bookmarksDidChange`, so Shortcuts
         // would keep offering the previous region's trip bookmarks.
         appShortcutParametersRefresher?.refresh()
+        quickActionPublisher?.refresh()
 
         // Deletes the previous region's stops and routes from Spotlight, then indexes this one's.
         stopSpotlightIndexer?.replaceAll()

@@ -2,6 +2,54 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>trip_page.card.distance_stops_a11y_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>على بُعد %1$@، على بُعد %2$#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%2$d مواقف</string>
+			<key>many</key>
+			<string>%2$d موقفًا</string>
+			<key>one</key>
+			<string>موقف واحد</string>
+			<key>other</key>
+			<string>%2$d موقف</string>
+			<key>two</key>
+			<string>موقفين</string>
+			<key>zero</key>
+			<string>%2$d موقف</string>
+		</dict>
+	</dict>
+	<key>trip_page.card.distance_stops_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>على بُعد %1$@ · %2$#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%2$d مواقف</string>
+			<key>many</key>
+			<string>%2$d موقفًا</string>
+			<key>one</key>
+			<string>موقف واحد</string>
+			<key>other</key>
+			<string>%2$d موقف</string>
+			<key>two</key>
+			<string>موقفين</string>
+			<key>zero</key>
+			<string>%2$d موقف</string>
+		</dict>
+	</dict>
 	<key>voiceover.arrivaldeparture_arrived_x_minutes_ago_fmt</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -144,6 +192,30 @@
 			<string>دقيقتين</string>
 			<key>zero</key>
 			<string>أقل من دقيقة</string>
+		</dict>
+	</dict>
+	<key>walk_time.minutes_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%d دقائق مشيًا</string>
+			<key>many</key>
+			<string>%d دقيقة مشيًا</string>
+			<key>one</key>
+			<string>دقيقة واحدة مشيًا</string>
+			<key>other</key>
+			<string>%d دقيقة مشيًا</string>
+			<key>two</key>
+			<string>دقيقتان مشيًا</string>
+			<key>zero</key>
+			<string>%d دقيقة مشيًا</string>
 		</dict>
 	</dict>
 </dict>

@@ -9,7 +9,7 @@ import SwiftUI
 
 /// A list-style timetable for ScheduleForRouteView used when the system font size is set to Accessibility1 or larger.
 struct AccessibilityTimetable: View {
-    @EnvironmentObject var viewModel: ScheduleForRouteViewModel
+    @Environment(ScheduleForRouteViewModel.self) var viewModel
 
     var body: some View {
         // Rebuild when region zone lands (#332 / PR #1308).

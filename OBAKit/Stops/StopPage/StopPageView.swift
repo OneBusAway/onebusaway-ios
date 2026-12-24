@@ -44,8 +44,8 @@ struct StopPageNavigationHandler {
     /// Starts the trip-sharing flow for a departure (row context menu):
     /// destination stop picker, then the system share sheet.
     let shareTrip: (ArrivalDeparture) -> Void
-    /// Presents the alarm lead-time picker bulletin for a departure (the trip
-    /// panel's Set-an-alarm button), using `AlarmBuilder`.
+    /// Shows the alarm lead time picker for a departure (the trip panel's
+    /// Set an alarm button), using `AlarmBuilder`.
     let showAlarmPicker: (ArrivalDeparture) -> Void
     /// Starts a Live Activity for a departure (the trip panel's Track button).
     let startLiveActivity: (ArrivalDeparture) -> Void
@@ -79,6 +79,8 @@ struct StopPageNavigationHandler {
     /// Dismisses the sheet (its header's close button). No-op in the pushed presentation, which
     /// leaves instead through the navigation bar's back button.
     let closeSheet: () -> Void
+    /// Opens another stop's page: a row of the "Also at this station" card.
+    var showStop: (Stop) -> Void = { _ in }
 }
 
 /// Thin hosting wrapper for `StopPageView`. Its only job is to apply
@@ -543,6 +545,9 @@ struct StopPageFooterSection: View {
     let attribution: String
     let onLoadMore: () -> Void
 
+    /// The glyph's slot grows with the glyph, so it never overflows the slot.
+    @ScaledMetric(relativeTo: .footnote) private var glyphSlotSize: CGFloat = 16
+
     var body: some View {
         Section {
             if showLoadMore {
@@ -559,7 +564,7 @@ struct StopPageFooterSection: View {
                                     .font(.footnote.weight(.bold))
                             }
                         }
-                        .frame(width: 16, height: 16)
+                        .frame(width: glyphSlotSize, height: glyphSlotSize)
                         Text(OBALoc("stop_page.load_more", value: "Load more", comment: "Extends the departure time window"))
                             .font(.subheadline.weight(.semibold))
                     }

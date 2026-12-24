@@ -156,13 +156,32 @@ final class AgencyRoutesModelTests: OBATestCase {
     /// screen loads again if it comes back.
     @Test func `A cancelled load is not reported as a failure`() async throws {
         let model = AgencyRoutesModel(agencyID: "95", agencyName: "Washington State Ferries") { _ in
-            throw CancellationError()
+            // Waits until the load's task is cancelled, then fails as URLSession does.
+            do { try await Task.sleep(for: .seconds(60)) } catch { throw URLError(.cancelled) }
+            return []
+        }
+
+        let load = Task { await model.loadIfNeeded() }
+        load.cancel()
+        await load.value
+
+        guard case .loading = model.state else {
+            Issue.record("Expected a cancelled load to leave the list loading, not failed")
+            return
+        }
+    }
+
+    /// A request can fail with `URLError.cancelled` while the load's task is still
+    /// running. That is a failure like any other, with Retry, not an endless spinner.
+    @Test func `A request cancelled below the model fails the load`() async throws {
+        let model = AgencyRoutesModel(agencyID: "95", agencyName: "Washington State Ferries") { _ in
+            throw URLError(.cancelled)
         }
 
         await model.loadIfNeeded()
 
-        guard case .loading = model.state else {
-            Issue.record("Expected a cancelled load to leave the list loading, not failed")
+        guard case .failed = model.state else {
+            Issue.record("Expected a stray cancellation to fail the load")
             return
         }
     }

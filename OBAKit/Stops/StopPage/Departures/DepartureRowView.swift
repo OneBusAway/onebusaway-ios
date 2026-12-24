@@ -34,9 +34,10 @@ struct DepartureRowView: View {
     /// True when this row is the rider's inbound transfer trip and should
     /// read as visually selected (background tint is applied by the list).
     var isTransferHighlight: Bool = false
-    /// Whether the headsign stops at two lines. Report a Problem turns this
-    /// off: there a tap opens a report form, not the trip, so the row is the
-    /// only place the rider can read the full destination.
+    /// Whether the headsign stops at two lines below the accessibility sizes
+    /// (it never does at them). Report a Problem turns this off: there a tap
+    /// opens a report form, not the trip, so the row is the only place the
+    /// rider can read the full destination.
     var clampsHeadsign: Bool = true
     let onTap: () -> Void
 
@@ -142,8 +143,10 @@ struct DepartureRowView: View {
         .opacity(rowOpacity)
         .overlay(alignment: .leading) {
             if isTransferHighlight {
+                // `brandTint`, not `brand`: on the highlighted row `brand` is
+                // 2.4:1 in light mode, short of the 3:1 a visual cue needs.
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(Color(uiColor: ThemeColors.shared.brand))
+                    .fill(Color(uiColor: ThemeColors.shared.brandTint))
                     .frame(width: 4)
                     .padding(.vertical, 4)
             }
@@ -172,14 +175,15 @@ struct DepartureRowView: View {
         )
     }
 
-    /// Clamped to two lines at every size (the guide's committed "clamp + tap"
-    /// choice): capping row height keeps more departures visible, and tapping
-    /// the row opens the trip panel with the full name. `clampsHeadsign`
-    /// turns this off where a tap leads somewhere else.
+    /// Clamped to two lines (the guide's "clamp + tap" choice): capping row
+    /// height keeps more departures visible, and tapping the row opens the trip
+    /// panel with the full name. Not at accessibility sizes, where two lines
+    /// hold only a word or two and every destination would end the same way.
+    /// `clampsHeadsign` turns the clamp off where a tap leads somewhere else.
     private var headsignText: some View {
         Text(departure.tripHeadsign ?? departure.routeDisplayName)
             .font(.stopRowTitle)
-            .lineLimit(clampsHeadsign ? 2 : nil)
+            .lineLimit(clampsHeadsign && !dynamicTypeSize.isAccessibilitySize ? 2 : nil)
     }
 
     /// "8:26 AM · 2 min late" on one line, exactly as wide as its text.
@@ -300,7 +304,7 @@ struct DepartureRowView: View {
         }
 
         if style == .missed {
-            extras.append(OBALoc("stop_page.row.a11y_missed", value: "likely missed — departs sooner than your walk to the stop", comment: "VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves."))
+            extras.append(Strings.likelyMissedOnFoot)
         }
 
         if hasAlarm {
@@ -361,8 +365,7 @@ extension View {
     /// `.accessibilityAction` touches only the accessibility layer, so it avoids
     /// the nested-Button gesture conflict called out on `alarmCircleButton`.
     ///
-    /// `.updatesFrequently` so a focused row re-speaks its changing countdown,
-    /// matching the legacy `StopArrivalView`'s `[.button, .updatesFrequently]`.
+    /// `.updatesFrequently` so a focused row re-speaks its changing countdown.
     /// VoiceOver re-reads only the focused element, so this isn't chatty.
     func tapRowAccessibility(label: String, action: @escaping () -> Void) -> some View {
         accessibilityElement(children: .ignore)

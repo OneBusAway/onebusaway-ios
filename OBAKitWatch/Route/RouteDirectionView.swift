@@ -17,6 +17,7 @@ struct RouteDirectionView: View {
     let model: RouteDirectionModel
     @Environment(WatchAppHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isVisible = false
 
@@ -28,62 +29,13 @@ struct RouteDirectionView: View {
         )
     }
 
-    /// Departures listed for the nearest stop; later ones are noise on a watch.
-    private let departureLimit = 3
-
     var body: some View {
-        List {
-            Section {
-                header
-            }
-
-            if let nearest = model.stops.first {
-                Section {
-                    ForEach(nearest.departures.prefix(departureLimit)) { departure in
-                        NavigationLink(value: departure) {
-                            DepartureRow(departure: departure, route: model.direction.route, headsign: model.direction.headsign, formatters: host.formatters)
-                        }
-                    }
-                } header: {
-                    stopHeader(nearest)
-                }
-            } else {
-                Section {
-                    Text(OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } header: {
-                    stopHeader(model.direction.nearestStop)
-                }
-            }
-
-            let others = model.stops.dropFirst()
-            if !others.isEmpty {
-                Section {
-                    ForEach(others) { other in
-                        NavigationLink(value: other.stop) {
-                            AlsoNearbyRow(stop: other, formatters: host.formatters)
-                        }
-                    }
-                } header: {
-                    Text(OBALoc("route.also_nearby", value: "Also nearby", comment: "Section header: other nearby stops served by the same route and direction"))
-                }
-            }
-
-            Section {
-                NavigationLink(value: (model.stops.first ?? model.direction.nearestStop).stop) {
-                    Text(OBALoc("route.all_arrivals", value: "All arrivals at this stop", comment: "Opens every route's departures at the nearest stop"))
-                        .font(.footnote)
-                }
-            } footer: {
-                Text(String(
-                    format: OBALoc("arrivals.updated_at_fmt", value: "Updated at %@", comment: "%@ is a short time, e.g. 3:42 PM"),
-                    host.formatters.timeFormatter.string(from: model.updatedAt)
-                ))
-                .font(.caption2)
-                .foregroundStyle(model.stale ? .orange : .secondary)
-            }
+        // Redraws when the walk changes something between polls, so a row fades
+        // as its countdown drops and not up to 30 seconds later.
+        TimelineView(.explicit(model.walkChangeDates)) { _ in
+            list(at: Date())
         }
+        .obaWristDownAdapted()
         .toolbar {
             if model.opposite != nil {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -107,16 +59,88 @@ struct RouteDirectionView: View {
             // A wrist raise makes every view in the stack active again, including
             // this one when a pushed screen is covering it. Only the one on
             // screen should poll.
-            if phase == .active {
-                if isVisible { model.startPolling() }
+            if WatchAmbientStyle.shouldRunLiveUpdates(isVisible: isVisible, isActiveScene: phase == .active, isLuminanceReduced: isLuminanceReduced) {
+                model.startPolling()
+            } else {
+                model.stopPolling()
+            }
+        }
+        .onChange(of: isLuminanceReduced) { _, reduced in
+            if WatchAmbientStyle.shouldRunLiveUpdates(isVisible: isVisible, isActiveScene: scenePhase == .active, isLuminanceReduced: reduced) {
+                model.startPolling()
             } else {
                 model.stopPolling()
             }
         }
         .onChange(of: host.currentRegion) { _, _ in
-            if isVisible && scenePhase == .active {
+            if WatchAmbientStyle.shouldRunLiveUpdates(isVisible: isVisible, isActiveScene: scenePhase == .active, isLuminanceReduced: isLuminanceReduced) {
                 model.stopPolling()
                 model.startPolling()
+            }
+        }
+    }
+
+    private func list(at now: Date) -> some View {
+        List {
+            Section {
+                header
+            }
+
+            if let nearest = model.stops.first {
+                Section {
+                    ForEach(model.departureRows(at: now)) { row in
+                        NavigationLink(value: row.departure) {
+                            DepartureRow(departure: row.departure, isMissed: row.isMissed, route: model.direction.route, headsign: model.direction.headsign, formatters: host.formatters)
+                        }
+                    }
+                } header: {
+                    stopHeader(nearest, at: now)
+                }
+            } else {
+                Section {
+                    Text(OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } header: {
+                    stopHeader(model.direction.nearestStop, at: now)
+                }
+            }
+
+            alsoNearby(at: now)
+
+            Section {
+                NavigationLink(value: (model.stops.first ?? model.direction.nearestStop).stop) {
+                    Text(OBALoc("route.all_arrivals", value: "All arrivals at this stop", comment: "Opens every route's departures at the nearest stop"))
+                        .font(.footnote)
+                }
+            } footer: {
+                Text(String(
+                    format: OBALoc("arrivals.updated_at_fmt", value: "Updated at %@", comment: "%@ is a short time, e.g. 3:42 PM"),
+                    host.formatters.timeFormatter.string(from: model.updatedAt)
+                ))
+                .font(.caption2)
+                .foregroundStyle(model.stale ? .orange : .secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func alsoNearby(at now: Date) -> some View {
+        let others = model.stops.dropFirst()
+        if !others.isEmpty {
+            Section {
+                ForEach(others) { other in
+                    NavigationLink(value: other.stop) {
+                        AlsoNearbyRow(
+                            stop: other,
+                            walk: model.walk(to: other.stop, at: now),
+                            isMissed: other.departures.first.map { model.isMissed($0, at: other.stop, now: now) } ?? false,
+                            formatters: host.formatters
+                        )
+                    }
+                }
+            } header: {
+                Text(OBALoc("route.also_nearby", value: "Also nearby", comment: "Section header: other nearby stops served by the same route and direction"))
             }
         }
     }
@@ -142,8 +166,10 @@ struct RouteDirectionView: View {
     }
 
     private func badgeView(metrics: WatchRowLayoutMetrics) -> some View {
-        RouteDirectionBadge(
-            route: model.direction.route,
+        WatchAmbientRouteBadge(
+            routeShortName: model.direction.route.shortName,
+            routeColor: Color(uiColor: model.direction.route.color ?? ThemeColors.shared.brand),
+            routeTextColor: model.direction.route.textColor.map { Color(uiColor: $0) },
             size: metrics.routeBadgeSize,
             maxScale: metrics.badgeMaxScale
         )
@@ -154,13 +180,13 @@ struct RouteDirectionView: View {
             .font(.headline)
     }
 
-    private func stopHeader(_ stop: RouteDirectionStop) -> some View {
+    private func stopHeader(_ stop: RouteDirectionStop, at now: Date) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(stop.stop.nameWithLocalizedDirectionAbbreviation)
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.primary)
                 .lineLimit(2)
-            Text(host.formatters.distanceFormatter.string(fromDistance: stop.distance))
+            DistanceAndWalk(distance: stop.distance, walk: model.walk(to: stop.stop, at: now), formatters: host.formatters)
                 .font(.caption2)
         }
         .textCase(nil)
@@ -168,17 +194,73 @@ struct RouteDirectionView: View {
     }
 }
 
+/// "0.2 miles · 4 min walk", or the distance alone without a walk time. Breaks
+/// at the dot where the line is too short for both.
+private struct DistanceAndWalk: View {
+    let distance: CLLocationDistance
+    let walk: WalkTimeInfo?
+    let formatters: Formatters
+
+    var body: some View {
+        let distanceText = formatters.distanceFormatter.string(fromDistance: distance)
+        Group {
+            if let walk {
+                let walkText = Strings.minutesWalk(walk.walkMinutes)
+                ViewThatFits(in: .horizontal) {
+                    Text(verbatim: "\(distanceText) · \(walkText)")
+                        .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(distanceText)
+                        Text(walkText)
+                    }
+                }
+            } else {
+                Text(distanceText)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.spokenText(distance: distance, walk: walk))
+    }
+
+    static func spokenText(distance: CLLocationDistance, walk: WalkTimeInfo?) -> String {
+        [Formatters.spokenDistanceFormatter.string(fromDistance: distance), walk.map { Strings.minutesWalk($0.walkMinutes) }]
+            .compactMap { $0 }
+            .formatted(.list(type: .and, width: .narrow))
+    }
+}
+
+/// Fades a departure that leaves before the rider could walk to its stop.
+private struct MissedDepartureFade: ViewModifier {
+    let isMissed: Bool
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+
+    private var opacity: Double {
+        guard isMissed else { return 1 }
+        return WatchAmbientStyle(isLuminanceReduced: isLuminanceReduced)
+            .missedDepartureOpacity(increasedContrast: contrast == .increased)
+    }
+
+    func body(content: Content) -> some View {
+        content.opacity(opacity)
+    }
+}
+
 /// One departure at the nearest stop: countdown, clock time, and adherence.
 private struct DepartureRow: View {
     let departure: ArrivalDeparture
+    /// Leaves before the rider could walk to the stop.
+    let isMissed: Bool
     let route: Route
     let headsign: String
     let formatters: Formatters
 
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
+    /// Gray as well as faded when missed, because with Increase Contrast or the
+    /// wrist down there is no fade.
     private var statusColor: Color {
-        Color(uiColor: formatters.colorForScheduleStatus(departure.scheduleStatus))
+        isMissed ? .secondary : Color(uiColor: formatters.colorForScheduleStatus(departure.scheduleStatus))
     }
 
     var body: some View {
@@ -206,6 +288,7 @@ private struct DepartureRow: View {
                 .foregroundStyle(statusColor)
                 .lineLimit(1)
         }
+        .modifier(MissedDepartureFade(isMissed: isMissed))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             String(
@@ -213,13 +296,20 @@ private struct DepartureRow: View {
                 route.shortName, headsign, formatters.formattedTime(until: departure)
             )
         )
-        .accessibilityValue(formatters.deviationLabel(for: departure))
+        .accessibilityValue(
+            [formatters.deviationLabel(for: departure), isMissed ? Strings.likelyMissedOnFoot : nil]
+                .compactMap { $0 }
+                .formatted(.list(type: .and, width: .narrow))
+        )
     }
 }
 
 /// Another stop for the same direction: where it is and its next departure.
 private struct AlsoNearbyRow: View {
     let stop: RouteDirectionStop
+    let walk: WalkTimeInfo?
+    /// The next departure leaves before the rider could walk to the stop.
+    let isMissed: Bool
     let formatters: Formatters
 
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
@@ -231,12 +321,12 @@ private struct AlsoNearbyRow: View {
                 .font(.footnote)
                 .lineLimit(2)
             HStack(alignment: .firstTextBaseline) {
-                Text(formatters.distanceFormatter.string(fromDistance: stop.distance))
+                DistanceAndWalk(distance: stop.distance, walk: walk, formatters: formatters)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 4)
                 if let next {
-                    let countdownColor = Color(uiColor: formatters.colorForScheduleStatus(next.scheduleStatus))
+                    let countdownColor: Color = isMissed ? .secondary : Color(uiColor: formatters.colorForScheduleStatus(next.scheduleStatus))
                     // A single-child stack lays out exactly as the bare countdown, so
                     // the row is unchanged unless the glyph is drawn.
                     HStack(spacing: 2) {
@@ -254,11 +344,20 @@ private struct AlsoNearbyRow: View {
                             emphasized: false
                         )
                     }
+                    .modifier(MissedDepartureFade(isMissed: isMissed))
                 }
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(stop.stop.nameWithLocalizedDirectionAbbreviation)
-        .accessibilityValue(next.map(formatters.formattedTime(until:)) ?? "")
+        .accessibilityValue(
+            [
+                next.map(formatters.formattedTime(until:)),
+                isMissed ? Strings.likelyMissedOnFoot : nil,
+                DistanceAndWalk.spokenText(distance: stop.distance, walk: walk)
+            ]
+            .compactMap { $0 }
+            .formatted(.list(type: .and, width: .narrow))
+        )
     }
 }

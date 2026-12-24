@@ -29,7 +29,13 @@ To create your own white label app (let's call it "MyApp"):
 
 ### 1. Create Project Directory
 
-First, duplicate the `Apps/OneBusAway` directory and rename it as you see fit. In this case, we'll make a copy at `Apps/MyApp`. For example, one of our current White Label apps is called "KiedyBus".
+Use the onboarding CLI to scaffold `Apps/MyApp` with valid `project.yml`, `AppDelegate.swift`, `PrivacyInfo.xcprivacy`, `Assets.xcassets`, and `regions.json` (pass `--with-watch` to include `watch.yml`):
+
+```bash
+scripts/new_whitelabel_app MyApp --bundle-id org.myagency --regions-url https://regions.myagency.org
+```
+
+Or duplicate an existing app directory (`Apps/KiedyBus` or `Apps/OneBusAway`) and rename it to `Apps/MyApp`.
 
 ### 2. Update Files
 
@@ -231,6 +237,18 @@ Meant for agencies with one route, or one that matters far more than the rest, s
 It is offered once per launch, and only when nothing else has already decided what the rider should see. A deep link, an opened user activity (Handoff, Spotlight, a donated shortcut), a tapped alarm or proximity notification, a stop waiting to open, or a restored tab other than the map each skip it for that launch. The route is looked up on the current region's server once a region exists, so on a first launch it appears after the region is chosen. A route ID the server doesn't recognize, or one with no shape, is logged and the ordinary map is shown.
 
 Omit the key, or leave it empty, to keep the default behavior.
+
+### Stop Search Acronyms
+
+* `StopSearchAcronyms` - Optional dictionary. The acronyms riders use for places in each region, so searching for one finds its stops.
+
+The first level is the region's `id` in the regions file, in quotes. Below it, each acronym lists the names it stands for, spelled as they appear in stop names. Case and accents don't matter.
+
+    StopSearchAcronyms:
+      "1":
+        uw: ["university of washington", "u district"]
+
+A region without an entry has no acronyms. Common abbreviations, such as `st`, `ave` and `nw`, always work and don't belong here.
 
 ### More Tab
 

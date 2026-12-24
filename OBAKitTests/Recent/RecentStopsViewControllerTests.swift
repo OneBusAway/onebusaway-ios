@@ -407,8 +407,8 @@ final class RecentStopsViewControllerTests: OBATestCase {
 
         let firstAlarm = try makeValidAlarm(id: "alarm_1")
         let secondAlarm = try makeValidAlarm(id: "alarm_2")
-        let firstVM = try #require(RecentStopsViewController.AlarmViewModel(withAlarm: firstAlarm, onSelect: nil, onDelete: nil))
-        let secondVM = try #require(RecentStopsViewController.AlarmViewModel(withAlarm: secondAlarm, onSelect: nil, onDelete: nil))
+        let firstVM = try #require(RecentStopsViewController.AlarmViewModel(withAlarm: firstAlarm))
+        let secondVM = try #require(RecentStopsViewController.AlarmViewModel(withAlarm: secondAlarm))
 
         controller.onSelectAlarm(firstVM)
         await gatedLoader.gate.waitUntilEntered()

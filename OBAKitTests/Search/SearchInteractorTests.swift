@@ -576,6 +576,40 @@ final class SearchInteractorTests: OBATestCase {
         #expect(capped.map(\.id) == [codeAndNameStop.id])
     }
 
+    /// The tests run inside the OneBusAway app, so `Bundle.main` has its real `OBAKitConfig`.
+    /// Checked by the app's identity, not by whether it has acronyms, so that losing
+    /// them from the config still fails here.
+    @Test(.enabled(if: Bundle.main.bundleIdentifier == "org.onebusaway.iphone", "This app sets no acronyms")) @MainActor
+    func `The app's own acronyms find Seattle stops in Puget Sound and nowhere else`() throws {
+        let application = buildApplication(
+            queue: queue,
+            dataLoader: MockDataLoader(testName: name),
+            stopSearchAcronyms: Bundle.main.stopSearchAcronyms
+        )
+        let stub = StubDelegate()
+        delegate = stub
+        let interactor = SearchInteractor(application: application, delegate: stub)
+        let stopCache = try #require(application.stopCacheRepository)
+
+        let pugetSound = Fixtures.pugetSoundRegion.regionIdentifier
+        let tampa = 0
+        for regionID in [pugetSound, tampa] {
+            let stop = Stop(
+                id: "\(regionID)_uw",
+                name: "University of Washington Station",
+                code: "99001",
+                location: CLLocation(latitude: 47.65, longitude: -122.30),
+                regionIdentifier: regionID
+            )
+            stopCache.saveStops([stop], regionId: regionID)
+        }
+
+        #expect(interactor.cachedStopLookup(stopCache, "UW", pugetSound, nil, 10).map(\.id) == ["\(pugetSound)_uw"])
+        #expect(interactor.cachedStopLookup(stopCache, "UW", tampa, nil, 10).isEmpty)
+        // The Tampa stop is there to be found: only the acronym isn't known.
+        #expect(interactor.cachedStopLookup(stopCache, "Washington", tampa, nil, 10).map(\.id) == ["\(tampa)_uw"])
+    }
+
     // MARK: - Empty region bounds fallback
 
     @Test @MainActor
