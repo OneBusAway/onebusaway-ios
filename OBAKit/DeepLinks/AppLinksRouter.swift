@@ -95,6 +95,7 @@ public class AppLinksRouter: NSObject {
             let tripID = components.queryItem(named: "trip_id")?.value,
             let serviceDateStr = components.queryItem(named: "service_date")?.value,
             let serviceDateScalar = TimeInterval(serviceDateStr),
+            URLSchemeRouter.isValidServiceDateTimestamp(serviceDateScalar),
             let stopSequenceStr = components.queryItem(named: "stop_sequence")?.value,
             let stopSequence = Int(stopSequenceStr)
         else {

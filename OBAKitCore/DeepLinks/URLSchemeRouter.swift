@@ -198,6 +198,18 @@ public class URLSchemeRouter: NSObject {
         return .viewTrip(trip)
     }
 
+    /// Earliest accepted trip `service_date` timestamp (`2000-01-01T00:00:00Z`).
+    private static let minimumServiceDateTimestamp: TimeInterval = 946_684_800
+    /// Latest accepted trip `service_date` timestamp (`2100-01-01T00:00:00Z`).
+    private static let maximumServiceDateTimestamp: TimeInterval = 4_102_444_800
+
+    /// Returns `true` when `timestamp` is finite and falls within `[2000-01-01T00:00:00Z, 2100-01-01T00:00:00Z]`.
+    /// Shared by `URLSchemeRouter` and `AppLinksRouter` so extreme values like `1e300` cannot overflow
+    /// `Int64(serviceDate.timeIntervalSince1970 * 1000)` when building API requests.
+    public static func isValidServiceDateTimestamp(_ timestamp: TimeInterval) -> Bool {
+        timestamp.isFinite && (minimumServiceDateTimestamp...maximumServiceDateTimestamp).contains(timestamp)
+    }
+
     private static func decodeTripQueryParameters(
         from components: URLComponents,
         stopID: StopID,
@@ -205,7 +217,7 @@ public class URLSchemeRouter: NSObject {
     ) -> TripURLData? {
         guard let tripID = components.queryItem(named: "trip_id")?.value?.strip(), !tripID.isEmpty,
               let dateStr = components.queryItem(named: "service_date")?.value?.strip(),
-              let dateSeconds = TimeInterval(dateStr), dateSeconds.isFinite,
+              let dateSeconds = TimeInterval(dateStr), isValidServiceDateTimestamp(dateSeconds),
               let seqStr = components.queryItem(named: "stop_sequence")?.value?.strip(),
               let stopSequence = Int(seqStr) else {
             return nil

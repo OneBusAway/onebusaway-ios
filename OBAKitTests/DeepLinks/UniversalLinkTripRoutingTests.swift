@@ -107,4 +107,34 @@ final class UniversalLinkTripRoutingTests: OBATestCase {
         #expect(received?.tripID == "trip_44")
         #expect(received?.destinationStopID == "1_75499")
     }
+
+    @Test(arguments: [
+        "1e300",
+        "-1e300",
+        "nan",
+        "inf",
+        "946684799",   // 1999-12-31T23:59:59Z (pre-2000)
+        "4102444801"   // 2100-01-01T00:00:01Z (post-2100)
+    ])
+    func `view-trip rejects out-of-range or non-finite service_date values`(serviceDate: String) throws {
+        let router = URLSchemeRouter(scheme: "onebusaway")
+        let url = try #require(
+            URL(string: "onebusaway://view-trip?stop_id=1_75403&region_id=1&trip_id=trip_44&service_date=\(serviceDate)&stop_sequence=12")
+        )
+        #expect(router.decodeIncomingTripURL(from: url) == nil)
+        #expect(router.decodeURLType(from: url) == nil)
+    }
+
+    @Test(arguments: [
+        "946684800",   // 2000-01-01T00:00:00Z
+        "4102444800"   // 2100-01-01T00:00:00Z
+    ])
+    func `view-trip accepts service_date values at sane range boundaries`(serviceDate: String) throws {
+        let router = URLSchemeRouter(scheme: "onebusaway")
+        let url = try #require(
+            URL(string: "onebusaway://view-trip?stop_id=1_75403&region_id=1&trip_id=trip_44&service_date=\(serviceDate)&stop_sequence=12")
+        )
+        let decoded = try #require(router.decodeIncomingTripURL(from: url))
+        #expect(decoded.serviceDate == Date(timeIntervalSince1970: TimeInterval(serviceDate)!))
+    }
 }
