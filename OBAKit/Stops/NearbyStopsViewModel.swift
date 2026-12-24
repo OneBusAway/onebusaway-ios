@@ -79,11 +79,11 @@ final class NearbyStopsViewModel: ObservableObject {
             let fetchedStops = try await apiService.getStops(coordinate: coordinate).list
             guard !Task.isCancelled else { return }
             stops = fetchedStops
-        } catch is CancellationError {
-            return
-        } catch let error where error.isCancellation || Task.isCancelled {
-            return
         } catch {
+            // The task's flag, not the error: a `URLError.cancelled` this task
+            // didn't ask for is an ordinary failure. Returning on it would leave
+            // Nearby Stops empty with no error or Retry.
+            if Task.isCancelled { return }
             operationError = error
         }
     }

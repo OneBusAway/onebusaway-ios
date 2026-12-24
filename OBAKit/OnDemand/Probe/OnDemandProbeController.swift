@@ -393,7 +393,13 @@ final class OnDemandProbeController: NSObject, ObservableObject {
         do {
             async let originMatches = probeExact(at: origin)
             async let destinationMatches = probeExact(at: destination)
-            return try await OnDemandPlannerQualifier.result(origin: originMatches, destination: destinationMatches, originCoordinate: origin, destinationCoordinate: destination)
+            return try await OnDemandPlannerQualifier.result(
+                origin: originMatches,
+                destination: destinationMatches,
+                originCoordinate: origin,
+                destinationCoordinate: destination,
+                now: now()
+            )
         } catch {
             return nil
         }

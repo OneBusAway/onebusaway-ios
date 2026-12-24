@@ -28,3 +28,7 @@
 "Get directions to ${destination} with ${applicationName}" = "Проложи маршрут до пункта ${destination} в приложении ${applicationName}";
 
 "Plan a trip with ${applicationName}" = "Спланируй поездку в приложении ${applicationName}";
+
+"Search ${applicationName}" = "Найди в приложении ${applicationName}";
+
+"Search in ${applicationName}" = "Поиск в приложении ${applicationName}";

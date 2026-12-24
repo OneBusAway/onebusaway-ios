@@ -9,6 +9,11 @@
 
 import Foundation
 
+public extension Notification.Name {
+    /// Posted whenever the recent stops list changes in the UserDataStore.
+    static let recentStopsDidChange = Notification.Name("UserDataStore.recentStopsDidChange")
+}
+
 /// Repository protocol for managing recently-viewed stops.
 @objc(OBARecentStopsStoreProtocol)
 public protocol RecentStopsStoreProtocol: NSObjectProtocol {
@@ -51,6 +56,7 @@ extension UserDefaultsStore {
         }
         set {
             persistUserDefaultsObjects(newValue, key: UserDefaultsKeys.recentStops, label: "recentStops")
+            NotificationCenter.default.post(name: .recentStopsDidChange, object: self)
         }
     }
 
@@ -59,17 +65,25 @@ extension UserDefaultsStore {
 
         updateBookmarksWithStop(stop, region: region)
 
-        // A stop's identity is its `id`. `firstIndex(of:)` would compare every
-        // field `Stop.isEqual` covers — route list, name, code, coordinates — so
-        // the same stop re-fetched after any server-side change wouldn't match
-        // the stored copy and would be appended a second time under one id.
-        // Bookmarks already identify by id (see `add(_:to:index:)`, which looks
-        // up `findBookmark(id:)`); recents now do too.
+        // A stop's identity within a region is its `id` and `regionIdentifier`.
+        // `firstIndex(of:)` would compare every field `Stop.isEqual` covers —
+        // route list, name, code, coordinates — so the same stop re-fetched
+        // after any server-side change wouldn't match the stored copy and would
+        // be appended a second time under one id. Scoping by region keeps
+        // colliding stop IDs in other regions intact (matching
+        // `updateBookmarksWithStop`).
         //
         // `removeAll` rather than removing the first match: a store that already
         // accumulated duplicates before this fix heals the next time the user
         // views that stop, instead of shedding one copy per visit.
-        recentStops.removeAll { $0.id == stop.id }
+        let targetRegionID = stop.regionIdentifier ?? region.regionIdentifier
+        recentStops.removeAll { existing in
+            guard existing.id == stop.id else { return false }
+            if let existingRegionID = existing.regionIdentifier {
+                return existingRegionID == targetRegionID
+            }
+            return stop.regionIdentifier == nil
+        }
         recentStops.insert(stop, at: 0)
 
         if recentStops.count > maximumRecentStopsCount {
@@ -83,12 +97,18 @@ extension UserDefaultsStore {
         recentStops.removeAll()
     }
 
-    /// Identifies the stop by `id`, like `addRecentStop`. The instance a list
-    /// hands back on swipe-to-delete was decoded from the store, but the caller
-    /// may equally pass a freshly-fetched copy whose fields have since drifted;
-    /// matching on full equality would silently delete nothing.
+    /// Identifies the stop by `id` and `regionIdentifier`, like `addRecentStop`.
+    /// The instance a list hands back on swipe-to-delete was decoded from the
+    /// store, but the caller may equally pass a freshly-fetched copy whose
+    /// fields have since drifted; matching on full equality would silently
+    /// delete nothing. Falls back to `id`-only matching when `recentStop` has
+    /// no `regionIdentifier`.
     public func delete(recentStop: Stop) {
-        recentStops.removeAll { $0.id == recentStop.id }
+        recentStops.removeAll { existing in
+            guard existing.id == recentStop.id else { return false }
+            guard let targetRegionID = recentStop.regionIdentifier else { return true }
+            return existing.regionIdentifier == targetRegionID
+        }
     }
 
     public var maximumRecentStopsCount: Int {

@@ -279,9 +279,101 @@ final class StopTripPlannerActionTests: OBATestCase {
             // The planner would open from the dismissal's completion, just after.
             try await Task.sleep(for: .milliseconds(300))
         }
-        let opened = root.selectedIndex == ClassicApplicationRootController.Page.map.rawValue
-            && map.tripPlannerHostingController != nil
-        #expect(opened == (interruption == .nothing))
+        // Checked apart: a planner dropped only after the switch to the Map tab
+        // would still have moved the rider.
+        let selectedPage = root.selectedIndex
+        let plannerOpen = map.tripPlannerHostingController != nil
+        if interruption == .nothing {
+            #expect(selectedPage == ClassicApplicationRootController.Page.map.rawValue)
+            #expect(plannerOpen)
+        } else {
+            #expect(selectedPage == ClassicApplicationRootController.Page.more.rawValue, "The rider was moved off the More tab")
+            #expect(!plannerOpen, "The older planner opened")
+        }
+        withExtendedLifetime(delegate) {}
+    }
+
+    /// Which request reaches the app first while a modal over the tabs closes.
+    enum RequestOrder: CaseIterable, Sendable {
+        case routeThenPlanner
+        case plannerThenRoute
+    }
+
+    /// Open Route and Plan Trip can both wait on the same modal to close. The
+    /// newest request wins, whichever kind it is: the older one must not open
+    /// once the modal has closed.
+    @Test(.timeLimit(.minutes(1)), arguments: RequestOrder.allCases)
+    func `Of a route and a planner waiting on a modal to close, only the newest opens`(_ order: RequestOrder) async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubStopsForLocation(dataLoader: dataLoader)
+        Fixtures.stubOnDemandViewportProbe(dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "pugetsound-weather.json")) { request in
+            request.url?.path.contains("/weather.json") ?? false
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_route_1_44.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-route/") ?? false
+        }
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        _ = try #require(await waitForRegion(application))
+        // `topViewController` reads the key window through the delegate.
+        let delegate = TestAppDelegate()
+        delegate.uiApplication = UIApplication.shared
+        application.delegate = delegate
+
+        let root = ClassicApplicationRootController(application: application)
+        let window = UIWindow(windowScene: try testWindowScene())
+        let previousKeyWindow = UIApplication.shared.keyWindowFromScene
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer {
+            // The router looks for a classic root in every window of the scene,
+            // hidden or not, so a later test would find this one.
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+        root.view.layoutIfNeeded()
+        root.navigate(to: .more)
+
+        let settings = UINavigationController(rootViewController: UIViewController())
+        root.present(settings, animated: false)
+        await poll(until: { settings.viewIfLoaded?.window != nil }, "Settings never appeared")
+
+        let map = root.mapController
+        let route = RouteDestination(regionID: 1, routeID: "1_44")
+        let trip = TripDestination.place(regionID: 1, name: "Pike Place", coordinate: .init(latitude: 47.609421, longitude: -122.34219))
+        switch order {
+        case .routeThenPlanner:
+            application.queueOrOpenRoute(route, isUIReady: true)
+            await application.routeOpening?.value
+            application.queueOrPlanTrip(trip, isUIReady: true)
+            await application.tripPlannerOpening?.value
+        case .plannerThenRoute:
+            application.queueOrPlanTrip(trip, isUIReady: true)
+            await application.tripPlannerOpening?.value
+            application.queueOrOpenRoute(route, isUIReady: true)
+            await application.routeOpening?.value
+        }
+
+        await poll(until: { root.presentedViewController == nil }, "Settings never closed")
+        switch order {
+        case .routeThenPlanner:
+            await poll(until: { map.tripPlannerHostingController != nil }, "The planner never opened")
+        case .plannerThenRoute:
+            await poll(until: { application.mapRegionManager.searchResponse != nil }, "The route never opened")
+        }
+        // The older request would open from the dismissal's completion too.
+        try await Task.sleep(for: .milliseconds(300))
+
+        let selectedPage = root.selectedIndex
+        let plannerOpen = map.tripPlannerHostingController != nil
+        // The map swaps the route for its stops once they load.
+        let shownRouteIDs = application.mapRegionManager.searchResponse?.results.compactMap {
+            ($0 as? Route)?.id ?? ($0 as? StopsForRoute)?.route?.id
+        }
+        #expect(selectedPage == ClassicApplicationRootController.Page.map.rawValue)
+        #expect(plannerOpen == (order == .routeThenPlanner), "Only the newest request opens")
+        #expect(shownRouteIDs == (order == .plannerThenRoute ? ["1_44"] : nil), "Only the newest request opens")
         withExtendedLifetime(delegate) {}
     }
 

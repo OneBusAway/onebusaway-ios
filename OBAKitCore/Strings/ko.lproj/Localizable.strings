@@ -403,6 +403,54 @@
 /* Title for the tip pointing at the map toolbar's basemap button when a region gains bike and scooter rental map layers */
 "map_layers_tip.title" = "신규: 자전거 및 킥보드";
 
+/* Vehicle occupancy is very high */
+"occupancy_status.crushed_standing_room_only" = "입석만 가능 (매우 혼잡)";
+
+/* Vehicle occupancy is zero */
+"occupancy_status.empty" = "비어 있음";
+
+/* Vehicle occupancy is medium */
+"occupancy_status.few_seats_available" = "좌석 여유 적음";
+
+/* Vehicle occupancy is full */
+"occupancy_status.full" = "만차";
+
+/* Vehicle occupancy is low */
+"occupancy_status.many_seats_available" = "좌석 여유 많음";
+
+/* Vehicle is not accepting any passengers */
+"occupancy_status.not_accepting_passengers" = "승객 탑승 불가";
+
+/* Short occupancy label: crushed standing room only */
+"occupancy_status.short.crowded" = "혼잡";
+
+/* Short occupancy label: vehicle is empty */
+"occupancy_status.short.empty" = "비어 있음";
+
+/* Short occupancy label: vehicle is full */
+"occupancy_status.short.full" = "만차";
+
+/* Short occupancy label: many seats available */
+"occupancy_status.short.many_seats" = "좌석 많음";
+
+/* Short occupancy label: vehicle is not accepting passengers */
+"occupancy_status.short.not_boarding" = "탑승 불가";
+
+/* Short occupancy label: few seats available */
+"occupancy_status.short.some_seats" = "좌석 적음";
+
+/* Short occupancy label: standing room only */
+"occupancy_status.short.standing_room" = "입석";
+
+/* Short occupancy label: occupancy is unknown */
+"occupancy_status.short.unknown" = "알 수 없음";
+
+/* Vehicle occupancy is high */
+"occupancy_status.standing_room_only" = "입석만 가능";
+
+/* Vehicle occupancy status is unknown. */
+"occupancy_status.unknown" = "알 수 없음";
+
 /* Bus. Used for short- and long-distance bus routes. */
 "route_type.bus" = "버스";
 
@@ -450,6 +498,9 @@
 
 /* Shown in place of the minutes countdown when the vehicle is departing now */
 "stop_page.countdown.now" = "지금";
+
+/* VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves. */
+"stop_page.row.a11y_missed" = "놓칠 가능성이 높습니다. 정류장까지 걸어가는 시간보다 먼저 출발합니다";
 
 /* User-facing string that means the location of the stop on the map is wrong. */
 "stop_problem_code.user_description.location_wrong" = "위치가 잘못됨";
@@ -529,6 +580,39 @@
 /* GMT offset with hours and minutes, e.g. GMT+5:30. Arguments are sign, hours, and the two-digit minutes. */
 "timezone.gmt_offset_hours_minutes_fmt" = "GMT%1$@%2$d:%3$@";
 
+/* When a service alert that no longer applies stopped applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.ended_fmt" = "%@ 종료";
+
+/* When a service alert with no end date started applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.since_fmt" = "%@부터 적용 중";
+
+/* When a future service alert with no end date starts applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.starts_fmt" = "%@ 시작";
+
+/* When a service alert that applies now stops applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.until_fmt" = "%@까지 적용";
+
+/* Trip card line shown in place of the vehicle's distance once its next stop is the rider's stop. */
+"trip_page.card.arriving_at_stop" = "곧 내 정류장에 도착";
+
+/* VoiceOver version of the trip card's distance line. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"trip_page.card.distance_stops_a11y_fmt" = "%1$@ 거리, 정류장 %2$d개 전";
+
+/* Trip card line: how far the vehicle is from the rider's stop. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"trip_page.card.distance_stops_fmt" = "%1$@ 거리 · 정류장 %2$d개";
+
+/* How stale the vehicle's last reported position is, when the map shows where the vehicle is estimated to be now rather than where it last reported. %@ is a relative time like '12s ago'. */
+"trip_page.position_estimated_fmt" = "추정 위치, 업데이트 %@";
+
+/* How stale the vehicle's reported position is. %@ is a relative time like '12s ago'. */
+"trip_page.position_updated_fmt" = "위치 업데이트 %@";
+
+/* Identifies a trip by its public short name on the trip page, such as a commuter rail train number, e.g. 'Trip 1519'. */
+"trip_page.trip_short_name_fmt" = "운행 %@";
+
+/* Identifies a vehicle by its ID on the trip page, e.g. 'Vehicle 6821'. */
+"trip_page.vehicle_label_fmt" = "차량 %@";
+
 /* Message for the trip planner tip */
 "trip_planner_tip.message" = "여기를 탭하면 장소를 검색하고 대중교통 길찾기로 여정을 계획할 수 있습니다.";
 
@@ -606,6 +690,9 @@
 
 /* Weather condition label for windy conditions. */
 "weather.condition.wind" = "바람";
+
+/* Bookmarks widget message when the bookmark group chosen in its settings was deleted. Riders change the group with Edit Widget. */
+"widget.choose_bookmark_group" = "위젯을 편집하여 즐겨찾기 그룹을 선택하세요.";
 
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "즐겨찾기 선택";
@@ -811,6 +898,9 @@
 
 /* VoiceOver accessibility label for the End button on a Live Activity card. */
 "live_activity.a11y_end" = "실시간 현황 종료";
+
+/* How long the walk to a stop or a rental vehicle takes, e.g. '4 min walk'. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"walk_time.minutes_fmt" = "도보 %d분";
 
 /* Title of the Track Trip Control Center toggle when no trip bookmarks are saved. */
 "widget.control.track_trip.empty_title" = "운행 추적";

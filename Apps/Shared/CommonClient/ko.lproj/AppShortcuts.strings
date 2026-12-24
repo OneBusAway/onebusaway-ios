@@ -28,3 +28,7 @@
 "Get directions to ${destination} with ${applicationName}" = "${applicationName}에서 ${destination} 가는 길 알려 줘";
 
 "Plan a trip with ${applicationName}" = "${applicationName}에서 경로 계획해 줘";
+
+"Search ${applicationName}" = "${applicationName}에서 검색해 줘";
+
+"Search in ${applicationName}" = "${applicationName}에서 검색하기";

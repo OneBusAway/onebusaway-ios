@@ -212,7 +212,9 @@ final class RegionStopSyncService: Sendable {
         let start = now()
         let syncID = UUID().uuidString
         do {
-            return try await run(regionID: regionID, fetcher: fetcher, start: start, etag: etag, previous: previous, syncID: syncID)
+            return try await Logger.Signpost.measureAsync("RegionStopSync") {
+                try await run(regionID: regionID, fetcher: fetcher, start: start, etag: etag, previous: previous, syncID: syncID)
+            }
         } catch is CancellationError {
             try? repository.discardStagedStops(regionId: regionID, syncID: syncID)
             return false

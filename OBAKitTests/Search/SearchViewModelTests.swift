@@ -9,6 +9,7 @@
 
 import MapKit
 import Foundation
+import Observation
 import os
 import Testing
 @testable import OBAKit
@@ -47,7 +48,7 @@ final class SearchViewModelTests: OBATestCase {
 
     func makeKeyNotFoundLoader() -> MockDataLoader {
         // Returns a valid VehicleStatus envelope but with `tripId` omitted from `entry`,
-        // mirroring the real "vehicle isn't on any trip" payload — this is the specific
+        // one way a server reports a vehicle that isn't on any trip. This is the specific
         // keyNotFound case SearchViewModel maps to `noTripsAvailable`. Other missing
         // keys (envelope, tripStatus, etc.) deliberately do *not* map to that error.
         let loader = MockDataLoader(testName: name)
@@ -167,7 +168,7 @@ final class SearchViewModelTests: OBATestCase {
     @Test @MainActor
     func `Select vehicle nil api service sets vehicle error`() async {
         // Without an API service, the call would otherwise silently no-op. Surface the
-        // misconfiguration through `vehicleError` so the inline retry row can show it.
+        // misconfiguration through `vehicleError` so the vehicle's retry row can show it.
         let vm = SearchViewModel(searchResponse: makeSearchResponse(searchType: .vehicleID), apiService: nil)
         await vm.selectVehicle(vehicleID: vehicleID)
         #expect(vm.vehicleError != nil)
@@ -239,6 +240,26 @@ final class SearchViewModelTests: OBATestCase {
         )
 
         await vm.selectVehicle(vehicleID: vehicleID)
+
+        #expect((vm.vehicleError as? SearchError) == .noTripsAvailable)
+        #expect(vm.vehicleSearchResponse == nil)
+    }
+
+    /// The live server sends a vehicle that isn't on a trip with a blank `tripId`
+    /// and no `tripStatus`.
+    @Test @MainActor
+    func `Select vehicle the live server sends without a trip sets no trips available error`() async {
+        let loader = MockDataLoader(testName: name)
+        loader.mock(
+            URLString: "https://www.example.com/api/where/vehicle/1_7195.json",
+            with: Fixtures.loadData(file: "api_where_vehicle_1_7195_not_on_trip.json")
+        )
+        let vm = SearchViewModel(
+            searchResponse: makeSearchResponse(searchType: .vehicleID),
+            apiService: buildRESTService(dataLoader: loader)
+        )
+
+        await vm.selectVehicle(vehicleID: "1_7195")
 
         #expect((vm.vehicleError as? SearchError) == .noTripsAvailable)
         #expect(vm.vehicleSearchResponse == nil)
@@ -369,7 +390,7 @@ final class SearchViewModelTests: OBATestCase {
     }
 
     /// `failedVehicleID` is the user's only escape from a failed lookup: it's what
-    /// lets the inline error row offer a retry rather than dead-ending them.
+    /// lets the vehicle's row offer a retry rather than dead-ending them.
     @Test @MainActor
     func `Failed vehicle id names the vehicle whose lookup failed`() async {
         let vm = SearchViewModel(
@@ -397,7 +418,7 @@ final class SearchViewModelTests: OBATestCase {
     }
 
     /// The misconfiguration path bails before `loadingVehicleID` is ever set, so it
-    /// has to name the vehicle on its own or the error row loses its retry.
+    /// has to name the vehicle on its own or the row loses its retry.
     @Test @MainActor
     func `Failed vehicle id is set when there is no api service`() async {
         let vm = SearchViewModel(searchResponse: makeSearchResponse(searchType: .vehicleID), apiService: nil)
@@ -407,7 +428,7 @@ final class SearchViewModelTests: OBATestCase {
         #expect(vm.failedVehicleID == vehicleID)
     }
 
-    /// A retry that succeeds has to clear it, or the error row outlives the error.
+    /// A retry that succeeds has to clear it, or the row outlives the error.
     @Test @MainActor
     func `Failed vehicle id is cleared by a successful retry`() async {
         let loader = makeNetworkErrorLoader()
@@ -510,5 +531,74 @@ final class SearchViewModelTests: OBATestCase {
         #expect(vm.vehicleSearchResponse == nil)
         #expect(vm.vehicleError == nil)
         #expect(vm.failedVehicleID == nil)
+    }
+
+    // MARK: - Observation
+
+    /// Whether `change` told an observer that had run `read` before it. Each test
+    /// reads one property, so the property it names is the one being checked.
+    private func notifies(reading read: () -> Void, during change: () async -> Void) async -> Bool {
+        let changed = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking(read) {
+            changed.withLock { $0 = true }
+        }
+        await change()
+        return changed.withLock { $0 }
+    }
+
+    /// The tapped row shows a spinner while its vehicle loads and drops it after.
+    @Test @MainActor
+    func `Starting and finishing a lookup reach observers of the vehicle being fetched`() async {
+        let loader = GatedDataLoader(makeSuccessLoader())
+        let vm = SearchViewModel(
+            searchResponse: makeSearchResponse(searchType: .vehicleID, query: vehicleID),
+            apiService: makeRESTService(dataLoader: loader)
+        )
+
+        var lookup: Task<Void, Never>?
+        let started = await notifies(reading: { _ = vm.loadingVehicleID }, during: {
+            lookup = Task { await vm.selectVehicle(vehicleID: vehicleID) }
+            await loader.waitForRequest()
+        })
+        let finished = await notifies(reading: { _ = vm.loadingVehicleID }, during: {
+            loader.releaseRequest()
+            await lookup?.value
+        })
+
+        #expect(started)
+        #expect(finished)
+    }
+
+    /// The panel's sheet and the classic list both close when the vehicle arrives.
+    @Test @MainActor
+    func `A found vehicle reaches observers of the search response`() async {
+        let vm = SearchViewModel(
+            searchResponse: makeSearchResponse(searchType: .vehicleID, query: vehicleID),
+            apiService: buildRESTService(dataLoader: makeSuccessLoader())
+        )
+
+        let notified = await notifies(reading: { _ = vm.vehicleSearchResponse }, during: {
+            await vm.selectVehicle(vehicleID: vehicleID)
+        })
+
+        #expect(notified)
+    }
+
+    /// Without a service no property is reset first, so each observer below can
+    /// only have been told about the failure itself.
+    @Test @MainActor
+    func `A failed lookup reaches observers of the failed row and of its error`() async {
+        let forRow = SearchViewModel(searchResponse: makeSearchResponse(searchType: .vehicleID), apiService: nil)
+        let forError = SearchViewModel(searchResponse: makeSearchResponse(searchType: .vehicleID), apiService: nil)
+
+        let rowNotified = await notifies(reading: { _ = forRow.failedVehicleID }, during: {
+            await forRow.selectVehicle(vehicleID: vehicleID)
+        })
+        let errorNotified = await notifies(reading: { _ = forError.vehicleError }, during: {
+            await forError.selectVehicle(vehicleID: vehicleID)
+        })
+
+        #expect(rowNotified)
+        #expect(errorNotified)
     }
 }

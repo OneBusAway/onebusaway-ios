@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import SwiftUI
 import Synchronization
 import Testing
 import UIKit
@@ -184,22 +185,72 @@ final class BookmarksSheetViewTests: OBATestCase {
 
     // MARK: - Manage Bookmarks and Groups
 
-    /// Reordering bookmarks and editing groups had no way in from the panel,
-    /// which has no Bookmarks tab with an Edit button.
-    @Test @MainActor func `Edit opens the tab's bookmark and group manager`() {
+    /// Reordering bookmarks and editing groups uses the native SwiftUI
+    /// `ManageBookmarksSheetModel` with synchronized Groups/Bookmarks tabs.
+    @Test @MainActor func `ManageBookmarksSheetModel switches tabs, commits edits, and closes`() throws {
         let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let bookmark = try seedBookmark(application: application)
         var changes = 0
         var closes = 0
-        let coordinator = ManageBookmarksHost.Coordinator(onChange: { changes += 1 }, onClose: { closes += 1 })
+        let model = ManageBookmarksSheetModel(
+            application: application,
+            onChange: { changes += 1 },
+            onClose: { closes += 1 }
+        )
 
-        let navigation = ManageBookmarksHost.makeNavigationController(application: application, delegate: coordinator)
-        let manager = navigation.viewControllers.first as? ManageBookmarksAndGroupsViewController
-        #expect(manager != nil)
+        #expect(model.selectedTab == .bookmarks)
 
-        coordinator.manageBookmarksReloadData(manager!)
-        coordinator.dismissModalController(navigation)
+        // Blank bookmark name is restored when switching away to Groups.
+        if case .bookmark(let editable)? = model.bookmarksViewModel.rows.first(where: {
+            if case .bookmark(let b) = $0 { return b.id == bookmark.id }
+            return false
+        }) {
+            editable.name = "   "
+        }
+        model.switchTab(to: .groups)
+        #expect(model.selectedTab == .groups)
+        let restored = try #require(application.userDataStore.findBookmark(id: bookmark.id))
+        #expect(!restored.name.trimmingCharacters(in: .whitespaces).isEmpty)
+
+        // Adding a group draft and switching back to Bookmarks commits the group.
+        model.groupsViewModel.drafts = [ManageGroupsViewModel.GroupDraft(id: UUID(), name: "Commute")]
+        model.switchTab(to: .bookmarks)
+        #expect(model.selectedTab == .bookmarks)
+        #expect(application.userDataStore.bookmarkGroups.map(\.name) == ["Commute"])
+
+        model.close()
         #expect(changes == 1)
         #expect(closes == 1)
+    }
+
+    @Test @MainActor func `BookmarkEditorSheetView saves changes and renders across AX1 to AX3`() throws {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let bookmark = try seedBookmark(application: application)
+        var finished = 0
+
+        let editor = BookmarkEditorSheetView(application: application, bookmark: bookmark) {
+            finished += 1
+        }
+
+        for size: DynamicTypeSize in [.accessibility1, .accessibility2, .accessibility3] {
+            let render = try HostedRender(editor.environment(\.dynamicTypeSize, size), size: CGSize(width: 402, height: 874))
+            #expect(render.width > 0 && render.height > 0)
+        }
+
+        editor.save()
+        #expect(finished == 1)
+    }
+
+    @Test @MainActor func `ManageBookmarksSheetView renders across AX1 to AX3`() throws {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        _ = try seedBookmark(application: application)
+
+        let manager = ManageBookmarksSheetView(application: application, onChange: {}, onClose: {})
+
+        for size: DynamicTypeSize in [.accessibility1, .accessibility2, .accessibility3] {
+            let render = try HostedRender(manager.environment(\.dynamicTypeSize, size), size: CGSize(width: 402, height: 874))
+            #expect(render.width > 0 && render.height > 0)
+        }
     }
 
     /// Toggling a bookmark pin from the sheet writes to the store, which triggers

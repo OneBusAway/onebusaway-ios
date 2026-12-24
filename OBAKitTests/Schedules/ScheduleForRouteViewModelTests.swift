@@ -381,6 +381,28 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         }
     }
 
+    /// A request can fail with `URLError.cancelled` though the fetch's task
+    /// wasn't cancelled. That is a failure with Retry: returning on it showed
+    /// "no schedule", with no Retry and no date picker.
+    @Test @MainActor
+    func `A request cancelled below the model sets error`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.cancelled)) {
+            $0.url?.path.contains("/schedule-for-route/") ?? false
+        })
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed after a stray cancellation, got \(viewModel.contentState)")
+            return
+        }
+    }
+
     @Test @MainActor
     func `Cancelling an in-flight fetch clears isLoading`() async {
         let dataLoader = MockDataLoader(testName: name)
@@ -1115,6 +1137,61 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         #expect(viewModel.currentDirection?.stops.isEmpty == true)
         #expect(viewModel.stopNames == [missingA, missingB])
         #expect(viewModel.departureTimes.first?.count == 2)
+    }
+
+    // MARK: - Route Display Name Fallbacks
+
+    private func makeRouteMetadataScheduleData(
+        shortName: String,
+        longName: String,
+        description: String
+    ) throws -> Data {
+        let baseData = Fixtures.loadData(file: "schedule-for-route_1_100223.json")
+        var root = try #require(JSONSerialization.jsonObject(with: baseData) as? [String: Any])
+        var dataSection = try #require(root["data"] as? [String: Any])
+        var references = try #require(dataSection["references"] as? [String: Any])
+        var routes = try #require(references["routes"] as? [[String: Any]])
+        routes = routes.map { route in
+            var copy = route
+            if copy["id"] as? String == routeID {
+                copy["shortName"] = shortName
+                copy["longName"] = longName
+                copy["description"] = description
+            }
+            return copy
+        }
+        references["routes"] = routes
+        dataSection["references"] = references
+        root["data"] = dataSection
+        return try JSONSerialization.data(withJSONObject: root)
+    }
+
+    @Test @MainActor
+    func `routeName uses displayName fallbacks when shortName is blank`() async throws {
+        let cases: [(shortName: String, longName: String, description: String, expected: String)] = [
+            ("", "Amtrak Cascades", "Ignored Description", "Amtrak Cascades"),
+            ("   ", "Bainbridge Ferry", "", "Bainbridge Ferry"),
+            ("", "   ", "Port Townsend Ferry", "Port Townsend Ferry"),
+            ("", "", "   ", routeID)
+        ]
+
+        for testCase in cases {
+            let responseData = try makeRouteMetadataScheduleData(
+                shortName: testCase.shortName,
+                longName: testCase.longName,
+                description: testCase.description
+            )
+            let dataLoader = MockDataLoader(testName: name)
+            dataLoader.mock(data: responseData) { [routeID] request in
+                request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+            }
+            let app = createApplication(dataLoader: dataLoader)
+            let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+            await viewModel.fetchSchedule()
+
+            #expect(viewModel.routeName == testCase.expected)
+        }
     }
 }
 

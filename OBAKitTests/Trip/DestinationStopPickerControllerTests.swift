@@ -375,6 +375,23 @@ final class DestinationStopPickerControllerTests: OBATestCase {
         #expect(errorMessage(model) == "The Internet connection appears to be offline.")
     }
 
+    /// A request can fail with `URLError.cancelled` though the load's task
+    /// wasn't cancelled. That is a failure with Try Again, not a spinner that
+    /// never ends.
+    @Test @MainActor
+    func `A request cancelled below the model gives the error state`() async throws {
+        let arrivalDeparture = try makeArrivalDeparture()
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.cancelled)) {
+            $0.url?.path.contains("/api/where/trip-details") ?? false
+        })
+        let model = makeModel(app: createApplication(dataLoader: dataLoader, retryPolicy: .disabled), arrivalDeparture: arrivalDeparture)
+
+        model.load()
+        await poll(until: { self.errorMessage(model) != nil }, "picker stayed loading after a stray cancellation")
+    }
+
     /// Try Again must actually reload: after swapping the failing mock for a
     /// good payload, a retry lands the picker in `.data`.
     @Test @MainActor

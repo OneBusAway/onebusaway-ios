@@ -73,7 +73,7 @@ struct NearbyStopsSheetView: View {
     }
 }
 
-/// The list itself. Owns `NearbyStopsViewModel` so the parent can decline to
+/// The sheet's list. Owns `NearbyStopsViewModel` so the parent can decline to
 /// build one when there's no coordinate.
 private struct NearbyStopsSheetContent: View {
     @StateObject private var viewModel: NearbyStopsViewModel
@@ -93,6 +93,38 @@ private struct NearbyStopsSheetContent: View {
         _viewModel = StateObject(wrappedValue: viewModel())
     }
 
+    var body: some View {
+        NearbyStopsList(
+            viewModel: viewModel,
+            searchText: searchText,
+            hasCompletedFirstLoad: hasCompletedFirstLoad,
+            onSelect: { coordinator.push(.stopDetails(stopID: $0)) }
+        )
+        // iOS 26 puts a sheet's search field at the bottom; as a tab of the
+        // home sheet it stays at the top.
+        .searchable(
+            text: $searchText,
+            placement: isHomeSheetTab ? .navigationBarDrawer(displayMode: .always) : .automatic
+        )
+        .task {
+            await viewModel.loadStops()
+            hasCompletedFirstLoad = true
+        }
+    }
+}
+
+/// The Nearby Stops list, shown by the sheet above and by the classic
+/// layout's `NearbyStopsViewController`. Each of them loads the stops, owns
+/// the search field, and says where a tapped stop goes.
+struct NearbyStopsList: View {
+    @ObservedObject var viewModel: NearbyStopsViewModel
+    /// The rider's filter. Blank or whitespace shows every stop.
+    let searchText: String
+    /// False until the first load has finished, so the list shows its spinner
+    /// rather than an empty state before the fetch has started.
+    let hasCompletedFirstLoad: Bool
+    let onSelect: (StopID) -> Void
+
     private var sections: [NearbyStopsIndexSection] {
         NearbyStopsIndexSection.sections(stops: viewModel.stops, filter: searchText)
     }
@@ -105,25 +137,10 @@ private struct NearbyStopsSheetContent: View {
     }
 
     var body: some View {
-        list
-            // iOS 26 puts a sheet's search field at the bottom; as a tab of the
-            // home sheet it stays at the top.
-            .searchable(
-                text: $searchText,
-                placement: isHomeSheetTab ? .navigationBarDrawer(displayMode: .always) : .automatic
-            )
-            .task {
-                await viewModel.loadStops()
-                hasCompletedFirstLoad = true
-            }
-    }
-
-    @ViewBuilder
-    private var list: some View {
         if let errorMessage = viewModel.operationErrorMessage {
             // Inline rather than `application.displayError`: an app-level alert
-            // over a stacked sheet is the wrong affordance, and this view holds
-            // no `Application` to raise one with.
+            // over a stacked sheet is the wrong affordance, and the classic
+            // screen shows it the same way so the two layouts match.
             EmptyStateView(
                 title: Strings.error,
                 description: errorMessage,
@@ -134,7 +151,7 @@ private struct NearbyStopsSheetContent: View {
                 }
             }
         } else if !hasCompletedFirstLoad || (viewModel.isLoading && viewModel.stops.isEmpty) {
-            // Captioned: it fills the sheet, and a bare spinner says nothing to VoiceOver.
+            // Captioned: it fills the screen, and a bare spinner says nothing to VoiceOver.
             ProgressView(Strings.loading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if sections.isEmpty {
@@ -166,7 +183,7 @@ private struct NearbyStopsSheetContent: View {
                     Section {
                         ForEach(section.stops, id: \.id) { stop in
                             HomeStopRow(stop: stop) {
-                                coordinator.push(.stopDetails(stopID: stop.id))
+                                onSelect(stop.id)
                             }
                         }
                     } header: {
