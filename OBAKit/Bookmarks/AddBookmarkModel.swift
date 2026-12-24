@@ -149,7 +149,10 @@ final class AddBookmarkModel {
                 guard let self, !Task.isCancelled else { return }
                 self.state = .loaded(Self.tripChoices(for: arrivals))
             } catch {
-                if Task.isCancelled || error.isCancellation { return }
+                // The task's flag, not the error: a `URLError.cancelled` this
+                // task didn't ask for is an ordinary failure. Returning on it
+                // would leave the screen blank, without the stop to bookmark.
+                if Task.isCancelled { return }
                 Logger.error("Failed to load arrivals for stop \(stopID) in Add Bookmark: \(error)")
                 self?.state = .failed(error)
             }

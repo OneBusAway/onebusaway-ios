@@ -389,6 +389,21 @@ final class BundleFeedbackConfigTests {
         #expect(number.launchRouteID == nil)
     }
 
+    // MARK: - Stop search acronyms (issue #2784)
+
+    @Test func `Stop search acronyms read from OBA kit config by region`() throws {
+        let bundle = try FeedbackConfigBundle.create(config: [
+            "StopSearchAcronyms": ["1": ["UW": ["University of Washington"]], "Seattle": ["slu": ["South Lake Union"]]]
+        ])
+        // A key that isn't a region ID is left out, and doesn't take the others with it.
+        #expect(bundle.stopSearchAcronyms == [1: StopSearchAcronyms(["uw": ["university of washington"]])])
+    }
+
+    @Test func `Stop search acronyms are empty when absent or malformed`() throws {
+        #expect(try FeedbackConfigBundle.create(config: [:]).stopSearchAcronyms.isEmpty)
+        #expect(try FeedbackConfigBundle.create(config: ["StopSearchAcronyms": ["1": ["uw": "text"]]]).stopSearchAcronyms.isEmpty)
+    }
+
     // MARK: - OBAKitConfig.MoreTab
 
     @Test func `More tab configuration uses defaults when MoreTab is absent`() throws {

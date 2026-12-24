@@ -109,6 +109,13 @@ jobs:
       if: always()
       run: scripts/run_test_slice self-test
 
+    # Non-strict: fails on a missing Package.swift resource, only reports unused assets.
+    - name: Audit bundle resources and asset catalogs
+      if: always()
+      run: |
+        scripts/audit_resources
+        python3 scripts/test_audit_resources.py
+
     - name: Test external SwiftPM consumer verifier
       if: always()
       run: python3 -m unittest scripts/test_verify_spm_consumer.py
@@ -232,7 +239,9 @@ jobs:
         name: test-products-${{ github.run_attempt }}
         path: ${{ runner.temp }}/test-products.tgz
         compression-level: 0
-        retention-days: 1
+        # Long enough to re-run failed jobs the next day or after a weekend;
+        # scripts/download_test_products says when they have expired.
+        retention-days: 3
 
     # main only; see "Restore compilation cache". Saved even when the build
     # fails: the CAS holds only what compiled, so a failure cannot poison it.
@@ -319,12 +328,7 @@ jobs:
       run: |
         set -euo pipefail
         sudo renice -n -10 -p $$ >/dev/null
-        name=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
-          --jq '[.artifacts[] | select(.name | startswith("test-products-"))] | sort_by(.name | ltrimstr("test-products-") | tonumber) | last | .name')
-        echo "Downloading $name"
-        gh run download "${{ github.run_id }}" -n "$name" -D "$RUNNER_TEMP/products-download"
-        mkdir -p "$RUNNER_TEMP/products"
-        tar -xzf "$RUNNER_TEMP/products-download/test-products.tgz" -C "$RUNNER_TEMP/products"
+        scripts/download_test_products "$RUNNER_TEMP/products"
 
     - name: Wait for the iOS Simulator
       run: |
@@ -387,12 +391,16 @@ jobs:
          show-passed-tests: false
          show-code-coverage: false
 
+    # Not gated on hashFiles: on a busy runner it can pass the 120 s limit for
+    # evaluating an expression, which fails the job after its tests passed.
+    # The step above always writes test-logs/.
     - name: Upload slice log for summary
-      if: always() && hashFiles('test-logs/**') != ''
+      if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: slice-log-${{ matrix.slice }}-${{ github.run_attempt }}
         path: test-logs/
+        if-no-files-found: ignore
         retention-days: 1
 
     # Publish raw .xcresult bundles only on failure so contributors can download
@@ -470,11 +478,7 @@ jobs:
       run: |
         set -euo pipefail
         sudo renice -n -10 -p $$ >/dev/null
-        name=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts" \
-          --jq '[.artifacts[] | select(.name | startswith("test-products-"))] | sort_by(.name | ltrimstr("test-products-") | tonumber) | last | .name')
-        gh run download "${{ github.run_id }}" -n "$name" -D "$RUNNER_TEMP/products-download"
-        mkdir -p "$RUNNER_TEMP/products"
-        tar -xzf "$RUNNER_TEMP/products-download/test-products.tgz" -C "$RUNNER_TEMP/products"
+        scripts/download_test_products "$RUNNER_TEMP/products"
 
     - name: Wait for the iOS Simulator
       run: |

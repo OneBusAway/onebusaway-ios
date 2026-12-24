@@ -349,6 +349,28 @@ final class ScheduleForStopViewModelTests: OBATestCase {
         }
     }
 
+    /// A request can fail with `URLError.cancelled` though the fetch's task
+    /// wasn't cancelled. That is a failure with Retry: returning on it showed
+    /// "no schedule", with no Retry and no date picker.
+    @Test @MainActor
+    func `A request cancelled below the model sets error`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.cancelled)) {
+            $0.url?.path.contains("/schedule-for-stop/") ?? false
+        })
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed after a stray cancellation, got \(viewModel.contentState)")
+            return
+        }
+    }
+
     @Test @MainActor
     func `Cancelling an in-flight fetch clears isLoading`() async {
         let dataLoader = MockDataLoader(testName: name)
@@ -622,6 +644,53 @@ final class ScheduleForStopViewModelTests: OBATestCase {
 
         app.formatters.timeZone = utc
         #expect(normalize(viewModel.formatTime(morningUTC)) == "4:00 PM")
+    }
+
+    @Test @MainActor
+    func `availableRoutes uses displayName fallbacks when shortName is blank`() async throws {
+        let baseData = Fixtures.loadData(file: "schedule-for-stop_1_75403.json")
+        var root = try #require(JSONSerialization.jsonObject(with: baseData) as? [String: Any])
+        var dataSection = try #require(root["data"] as? [String: Any])
+        var references = try #require(dataSection["references"] as? [String: Any])
+        var routes = try #require(references["routes"] as? [[String: Any]])
+
+        routes = routes.map { route in
+            var copy = route
+            switch copy["id"] as? String {
+            case "1_100225":
+                copy["shortName"] = ""
+                copy["longName"] = "San Juan Islands Ferry"
+                copy["description"] = "Should Not Override Long Name"
+            case "1_100259":
+                copy["shortName"] = "   "
+                copy["longName"] = ""
+                copy["description"] = "Downtown Loop"
+            case "1_100214":
+                copy["shortName"] = ""
+                copy["longName"] = "   "
+                copy["description"] = ""
+            default:
+                break
+            }
+            return copy
+        }
+
+        references["routes"] = routes
+        dataSection["references"] = references
+        root["data"] = dataSection
+        let modifiedData = try JSONSerialization.data(withJSONObject: root)
+
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader, data: modifiedData)
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        let byID = Dictionary(uniqueKeysWithValues: viewModel.availableRoutes.map { ($0.id, $0.name) })
+        #expect(byID["1_100225"] == "San Juan Islands Ferry")
+        #expect(byID["1_100259"] == "Downtown Loop")
+        #expect(byID["1_100214"] == "1_100214")
     }
 }
 

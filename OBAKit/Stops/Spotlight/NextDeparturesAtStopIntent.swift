@@ -18,8 +18,7 @@ import OBAKitCore
 /// The parameter is optional so that, without one, Siri asks "Which stop?" and
 /// offers the query's suggestions, the bookmarked and recent stops.
 ///
-/// Isolation, the iOS 26 card and the strings follow `NextDeparturesIntent`:
-/// the card is the same one, opened through `NextDeparturesCardIntent`.
+/// On iOS 26 and later, opens the stop card through `NextDeparturesCardIntent`.
 public struct NextDeparturesAtStopIntent: AppIntent {
     public static let title = LocalizedStringResource("next_departures_at_stop_intent.title", defaultValue: "Next Departures at Stop", table: "AppIntents")
     public static let description = IntentDescription(LocalizedStringResource("next_departures_at_stop_intent.description", defaultValue: "Hear the next departures from a stop.", table: "AppIntents"))
@@ -33,7 +32,7 @@ public struct NextDeparturesAtStopIntent: AppIntent {
     public var stop: StopEntity?
 
     @MainActor
-    public func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+    public func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog & OpensIntent {
         guard let stop else {
             let prompt = OBALoc("next_departures_at_stop_intent.choose_stop", value: "Which stop?", comment: "Siri asks which stop to report departures for when the user didn't name one.")
             throw $stop.needsValueError("\(prompt)")
@@ -43,7 +42,6 @@ public struct NextDeparturesAtStopIntent: AppIntent {
         let outcome = await NextDeparturesStore.shared.load(.stop(stop.id))
         let text = NextDeparturesSummary.text(for: outcome, now: Date())
 
-        // The same single result type as `NextDeparturesIntent`, for the same reason.
         if #available(iOS 26.0, *) {
             return .result(
                 value: text,
@@ -116,12 +114,19 @@ extension NextDeparturesLoader {
     /// in `departureEnabled`, which, unlike `isLastStopOnTrip`, doesn't need
     /// the feed to send `totalStopsInTrip`.
     static func boardable(_ arrivals: [ArrivalDeparture], filter: ArrivalDepartureFilter, preferences: StopPreferences, stopRouteIDs: [RouteID]) -> [ArrivalDeparture] {
-        // As `StopViewModel` does, an empty route list counts as all hidden,
-        // so a stop the server sent without routes hides nothing.
-        let hidesRoutes = !stopRouteIDs.allSatisfy(preferences.isRouteIDHidden)
+        let isShown = shownRoutes(preferences: preferences, stopRouteIDs: stopRouteIDs)
         return arrivals
             .filter(by: filter)
             .filter(\.departureEnabled)
-            .filter { !hidesRoutes || !preferences.isRouteIDHidden($0.routeID) }
+            .filter { isShown($0.routeID) }
+    }
+
+    /// Whether a route's departures show at the stop: a hidden route's don't,
+    /// unless every route the stop serves is hidden. As `StopViewModel` does,
+    /// an empty route list counts as all hidden, so a stop the server sent
+    /// without routes hides nothing.
+    static func shownRoutes(preferences: StopPreferences, stopRouteIDs: [RouteID]) -> (RouteID) -> Bool {
+        let hidesRoutes = !stopRouteIDs.allSatisfy(preferences.isRouteIDHidden)
+        return { !hidesRoutes || !preferences.isRouteIDHidden($0) }
     }
 }

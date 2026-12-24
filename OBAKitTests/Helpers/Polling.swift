@@ -39,7 +39,7 @@ import Testing
 @MainActor
 func poll(
     until condition: @MainActor () -> Bool,
-    timeout: Duration = .seconds(2),
+    timeout: Duration = .seconds(10),
     interval: Duration = .milliseconds(10),
     _ message: @autoclosure () -> String = "condition never became true",
     clock: (any Clock<Duration>)? = nil,

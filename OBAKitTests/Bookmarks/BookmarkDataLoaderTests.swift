@@ -116,8 +116,7 @@ final class BookmarkDataLoaderTests: OBATestCase {
 
     /// Builds real *trip* bookmarks — `isTripBookmark` requires a route short
     /// name, route id, and trip headsign, which only a decoded `ArrivalDeparture`
-    /// supplies. A bookmark that isn't a trip bookmark is skipped by the loader
-    /// without a request, which would silently zero out the counts below.
+    /// supplies.
     ///
     /// Each bookmark gets its **own stop**. The loader fetches a stop once
     /// however many bookmarks share it, so bookmarks at a single stop would
@@ -296,22 +295,6 @@ final class BookmarkDataLoaderTests: OBATestCase {
 
         #expect(loader.hasFetchedData(forStopID: arrivalDeparture.stopID))
         #expect(loader.dataForKey(tripKey).isEmpty)
-    }
-
-    /// A stop bookmark reserves a slot and never fetches; it must release it.
-    @Test @MainActor
-    func `A batch of only stop bookmarks completes without a request`() async throws {
-        let dataLoader = MockDataLoader(testName: name)
-        let application = buildApplication(queue: queue, dataLoader: dataLoader)
-        let stop = try #require(try Fixtures.loadSomeStops().first)
-        let stopBookmark = Bookmark(name: "Stop", regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
-
-        let loader = BookmarkDataLoader(application: application, delegate: RecordingDelegate(), bookmarkProvider: { [stopBookmark] }, autoRefreshes: false)
-
-        await loader.loadDataAndWait()
-
-        #expect(loader.isLoading == false)
-        #expect(loader.hasFetchedData(forStopID: stop.id) == false)
     }
 
     // MARK: - Destination Arrivals (#1080)

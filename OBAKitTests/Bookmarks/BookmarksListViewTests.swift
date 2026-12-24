@@ -23,6 +23,8 @@ final class BookmarksListViewTests: OBATestCase {
 
     private func createApplication() -> Application {
         let dataLoader = MockDataLoader(testName: name)
+        // `start()` fetches a saved stop's departures.
+        dataLoader.mock(data: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_75414.json")) { $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false }
         let queue = OperationQueue()
         queue.maxConcurrentOperationCount = 1
         return buildApplication(queue: queue, dataLoader: dataLoader)

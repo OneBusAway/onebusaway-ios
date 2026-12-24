@@ -11,15 +11,17 @@ import Foundation
 
 // MARK: - Terminal Duplicate Filtering
 
-/// A composite key grouping candidate entries for the same trip at the same
-/// stop. Uses the same (tripID, stopID, routeID) pattern as `TripBookmarkKey`.
-/// Entries sharing a `VisitIdentity` become candidate slots; matching uses
-/// each slot's non-zero sequence and terminal-entry state, so loop routes that
-/// visit a stop at multiple sequences keep each visit.
+/// A composite key grouping candidate entries for the same trip run at the same
+/// stop. Includes `serviceDate` alongside `(tripID, stopID, routeID)` (matching
+/// `ArrivalDeparture.id`) so a delayed previous-day run and today's run of the
+/// same trip are not collapsed together. Entries sharing a `VisitIdentity` become
+/// candidate slots; matching uses each slot's non-zero sequence and terminal-entry
+/// state, so loop routes that visit a stop at multiple sequences keep each visit.
 private struct VisitIdentity: Hashable {
     let tripID: TripIdentifier
     let stopID: StopID
     let routeID: RouteID
+    let serviceDate: Date
 }
 
 /// One distinct visit at a stop while `filteringTerminalDuplicates()` runs.
@@ -107,7 +109,8 @@ extension Sequence where Element == ArrivalDeparture {
             let identity = VisitIdentity(
                 tripID: arrDep.tripID,
                 stopID: arrDep.stopID,
-                routeID: arrDep.routeID
+                routeID: arrDep.routeID,
+                serviceDate: arrDep.serviceDate
             )
 
             let candidates = seen[identity] ?? []

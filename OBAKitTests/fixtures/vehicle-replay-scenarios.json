@@ -1,0 +1,28 @@
+{
+  "scenarios": [
+    {
+      "name": "express_corridor_glide",
+      "shapeCoordinates": [
+        { "latitude": 47.6000, "longitude": -122.3300 },
+        { "latitude": 47.6045, "longitude": -122.3300 },
+        { "latitude": 47.6090, "longitude": -122.3300 },
+        { "latitude": 47.6135, "longitude": -122.3300 }
+      ],
+      "fixes": [
+        { "offsetSeconds": 0, "latitude": 47.6010, "longitude": -122.3300, "deviationSeconds": 0 },
+        { "offsetSeconds": 30, "latitude": 47.6050, "longitude": -122.3300, "deviationSeconds": 10 },
+        { "offsetSeconds": 60, "latitude": 47.6095, "longitude": -122.3300, "deviationSeconds": 15 }
+      ]
+    },
+    {
+      "name": "off_shape_detour_fallback",
+      "shapeCoordinates": [
+        { "latitude": 47.6000, "longitude": -122.3300 },
+        { "latitude": 47.6050, "longitude": -122.3300 }
+      ],
+      "fixes": [
+        { "offsetSeconds": 0, "latitude": 47.6020, "longitude": -122.3100, "deviationSeconds": 0 }
+      ]
+    }
+  ]
+}

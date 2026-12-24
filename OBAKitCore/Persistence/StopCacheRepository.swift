@@ -946,3 +946,59 @@ struct StagedCachedRoute: Codable, FetchableRecord, PersistableRecord {
         static let lastUpdated = Column("lastUpdated")
     }
 }
+
+// MARK: - Spotlight Signatures
+
+public extension StopCacheRepository {
+    /// Reads persisted Spotlight content signatures keyed by entity ID for `regionId`.
+    func spotlightSignatures(regionId: Int) throws -> [String: String] {
+        try database.dbQueue.read { db in
+            let rows = try SpotlightIndexedStop
+                .filter(SpotlightIndexedStop.Columns.regionId == regionId)
+                .fetchAll(db)
+            return Dictionary(uniqueKeysWithValues: rows.map { ($0.entityId, $0.signature) })
+        }
+    }
+
+    /// Replaces all persisted Spotlight signatures with `signatures` for `regionId`,
+    /// purging rows belonging to any other region in the same transaction.
+    func replaceSpotlightSignatures(_ signatures: [String: String], regionId: Int) throws {
+        try database.dbQueue.write { db in
+            try SpotlightIndexedStop.deleteAll(db)
+            for (entityId, signature) in signatures {
+                try SpotlightIndexedStop(regionId: regionId, entityId: entityId, signature: signature).insert(db)
+            }
+        }
+    }
+
+    /// Upserts only the provided Spotlight signatures for `regionId`.
+    func upsertSpotlightSignatures(_ signatures: [String: String], regionId: Int) throws {
+        guard !signatures.isEmpty else { return }
+        try database.dbQueue.write { db in
+            for (entityId, signature) in signatures {
+                try SpotlightIndexedStop(regionId: regionId, entityId: entityId, signature: signature).save(db)
+            }
+        }
+    }
+
+    /// Removes all persisted Spotlight signatures across all regions.
+    func clearSpotlightSignatures() throws {
+        try database.dbQueue.write { db in
+            _ = try SpotlightIndexedStop.deleteAll(db)
+        }
+    }
+}
+
+private struct SpotlightIndexedStop: Codable, FetchableRecord, PersistableRecord {
+    static let databaseTableName = "spotlightIndexedStop"
+
+    let regionId: Int
+    let entityId: String
+    let signature: String
+
+    enum Columns {
+        static let regionId = Column("regionId")
+        static let entityId = Column("entityId")
+        static let signature = Column("signature")
+    }
+}

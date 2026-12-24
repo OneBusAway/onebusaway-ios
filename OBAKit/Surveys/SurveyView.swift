@@ -39,6 +39,7 @@ struct SurveyView: View {
             Section {
                 ForEach(questions, id: \.id) { question in
                     SurveyQuestionRows(question: question, viewModel: viewModel, openExternalSurvey: openExternalSurvey)
+                        .disabled(viewModel.isQuestionLocked(question))
                 }
             } header: {
                 Text(OBALoc("survey_vc.questions_section_title", value: "Questions", comment: "Section header for survey questions"))

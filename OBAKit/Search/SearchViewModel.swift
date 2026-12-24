@@ -8,31 +8,33 @@
 //
 
 import Foundation
+import Observation
 import OBAKitCore
 
 @MainActor
-final class SearchViewModel: ObservableObject {
+@Observable
+final class SearchViewModel {
 
-    @Published private(set) var vehicleSearchResponse: SearchResponse?
-    @Published private(set) var vehicleError: Error?
-    /// The vehicle whose details are being fetched, or `nil` when idle. Published so
+    private(set) var vehicleSearchResponse: SearchResponse?
+    private(set) var vehicleError: Error?
+    /// The vehicle whose details are being fetched, or `nil` when idle. Observed so
     /// the results lists can show progress on the tapped row.
-    @Published private(set) var loadingVehicleID: String?
+    private(set) var loadingVehicleID: String?
 
-    /// The vehicle whose lookup produced `vehicleError`, so the inline error row can
+    /// The vehicle whose lookup produced `vehicleError`, so that vehicle's row can
     /// offer a retry rather than dead-ending the user.
-    @Published private(set) var failedVehicleID: String?
+    private(set) var failedVehicleID: String?
 
     /// Monotonic token incremented whenever the active lookup changes or is cancelled,
     /// so cancelled or superseded fetches never publish results or errors.
-    private var vehicleLookupGeneration: UInt64 = 0
+    @ObservationIgnored private var vehicleLookupGeneration: UInt64 = 0
 
     let subtitle: String
     let results: [Any]
     var query: String { searchResponse.request.query }
 
-    private let searchResponse: SearchResponse
-    private let apiService: RESTAPIService?
+    @ObservationIgnored private let searchResponse: SearchResponse
+    @ObservationIgnored private let apiService: RESTAPIService?
 
     convenience init(searchResponse: SearchResponse, application: Application) {
         self.init(searchResponse: searchResponse, apiService: application.apiService)

@@ -25,7 +25,12 @@ import Synchronization
 public final class AgencyAlertsStore: NSObject, Sendable {
     public var apiService: RESTAPIService? {
         get { state.withLock { $0.apiService } }
-        set { state.withLock { $0.apiService = newValue } }
+        set {
+            state.withLock { $0.apiService = newValue }
+            if let regionID = newValue?.regionIdentifier {
+                hydrateFromCacheIfInitial(regionID: regionID)
+            }
+        }
     }
 
     public var obacoService: ObacoAPIService? {
@@ -46,7 +51,14 @@ public final class AgencyAlertsStore: NSObject, Sendable {
         /// The literal string predates this key living here — changing it would orphan saved names.
         public static let testDeviceDescription = "PushRegistrationManager.testDeviceDescription"
         static let readAgencyAlertIDs = "readAgencyAlertIDs"
+        static let cachedRegionAlerts = "AgencyAlertsStore.cachedRegionAlerts"
     }
+
+    /// Default cache lifetime for persisted regional alerts (24 hours).
+    public static let defaultCacheTTL: TimeInterval = 86_400
+
+    private let cacheTTL: TimeInterval
+    private let now: @Sendable () -> Date
 
     /// Whether regional test alerts should be shown: the "Display test alerts" switch must be
     /// on *and* a Test Device Name must be set. Test alerts are a preview channel for named
@@ -60,15 +72,32 @@ public final class AgencyAlertsStore: NSObject, Sendable {
     }
 
     @MainActor
-    public init(userDefaults: UserDefaults, regionsService: RegionsService) {
+    public init(
+        userDefaults: UserDefaults,
+        regionsService: RegionsService,
+        cacheTTL: TimeInterval = AgencyAlertsStore.defaultCacheTTL,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.userDefaults = userDefaults
         self.userDefaults.register(defaults: [
             UserDefaultKeys.displayRegionalTestAlerts: false
         ])
 
         self.regionsService = regionsService
+        self.cacheTTL = cacheTTL
+        self.now = now
         let initialReadIDs = Set((userDefaults.array(forKey: UserDefaultKeys.readAgencyAlertIDs) as? [String]) ?? [])
-        self.state = Mutex(State(readAlertIDs: initialReadIDs))
+        let hydrated = Self.loadInitialCache(
+            from: userDefaults,
+            regionID: regionsService.currentRegion?.regionIdentifier,
+            ttl: cacheTTL,
+            now: now()
+        )
+        self.state = Mutex(State(
+            agencies: hydrated.agencies,
+            readAlertIDs: initialReadIDs,
+            alerts: hydrated.alerts
+        ))
 
         super.init()
 
@@ -90,6 +119,11 @@ public final class AgencyAlertsStore: NSObject, Sendable {
         var apiService: RESTAPIService?
         var obacoService: ObacoAPIService?
         var agencies = [AgencyWithCoverage]()
+        /// True only after `getAgenciesWithCoverage()` succeeds in this session
+        /// for the current region. Hydrating cached agencies populates `agencies`
+        /// so alerts render with agency metadata immediately, while still forcing
+        /// the first live update after launch to refresh the agencies list.
+        var hasLiveAgencies = false
         /// Monotonically identifies the refresh whose result may update `alerts`.
         /// A cancelled transport may still deliver a late response, so cancellation
         /// alone cannot establish ownership.
@@ -141,12 +175,13 @@ public final class AgencyAlertsStore: NSObject, Sendable {
         // Touch `agencies` only under the mutex (never across the network `await`), then
         // hand the concurrent task group an immutable snapshot rather than letting its
         // child tasks read `agencies` while another context mutates it.
-        if state.withLock({ $0.agencies.isEmpty }) {
+        if state.withLock({ $0.agencies.isEmpty || !$0.hasLiveAgencies }) {
             let fetched = try await apiService.getAgenciesWithCoverage().list
             try Task.checkCancellation()
             state.withLock { state in
                 guard state.updateGeneration == generation else { return }
                 state.agencies = fetched
+                state.hasLiveAgencies = true
             }
         }
         let agenciesSnapshot = state.withLock { $0.agencies }
@@ -338,8 +373,9 @@ public final class AgencyAlertsStore: NSObject, Sendable {
 
     @MainActor
     private func storeAgencyAlerts(_ agencyAlerts: [AgencyAlert], generation: Int) {
-        let didStoreAlerts = state.withLock { state -> Bool in
-            guard state.updateGeneration == generation else { return false }
+        let regionID = regionsService.currentRegion?.regionIdentifier ?? apiService?.regionIdentifier
+        let snapshotToPersist: (alerts: [AgencyAlert], agencies: [AgencyWithCoverage])? = state.withLock { state in
+            guard state.updateGeneration == generation else { return nil }
 
             var deduplicated: [String: AgencyAlert] = [:]
             for alert in agencyAlerts {
@@ -359,13 +395,36 @@ public final class AgencyAlertsStore: NSObject, Sendable {
                 }
             }
 
-            state.alerts = Set(deduplicated.values)
+            let values = Array(deduplicated.values)
+            state.alerts = Set(values)
             state.alertsRevision &+= 1
-            return true
+            return (values, state.agencies)
         }
 
-        if didStoreAlerts {
+        if let snapshotToPersist {
+            if let regionID {
+                persistCache(
+                    alerts: snapshotToPersist.alerts,
+                    agencies: snapshotToPersist.agencies,
+                    regionID: regionID
+                )
+            }
             self.notifyDelegatesAlertsUpdated()
+        }
+    }
+
+    /// Removes persisted alert caches for regions that are no longer in `validRegionIDs`.
+    public func pruneCachedRegions(retaining validRegionIDs: Set<Int>) {
+        state.withLock { _ in
+            var store = Self.readCacheMap(from: userDefaults)
+            let beforeCount = store.count
+            store = store.filter { key, _ in
+                guard let regionID = Int(key) else { return false }
+                return validRegionIDs.contains(regionID)
+            }
+            if store.count != beforeCount {
+                Self.writeCacheMap(store, to: userDefaults)
+            }
         }
     }
 
@@ -476,12 +535,18 @@ public final class AgencyAlertsStore: NSObject, Sendable {
 // Conformance lives in an extension so the @MainActor protocol's isolation applies
 // to this witness only, not (via inference) to the whole class.
 extension AgencyAlertsStore: RegionsServiceDelegate {
+    public func regionsService(_ service: RegionsService, updatedRegionsList _: [Region]) {
+        guard let knownIDs = service.trustedKnownRegionIDs else { return }
+        pruneCachedRegions(retaining: knownIDs)
+    }
+
     public func regionsService(_ service: RegionsService, updatedRegion region: Region) {
         let (hadAlerts, taskToCancel) = state.withLock { state -> (Bool, Task<Void, Never>?) in
             let task = state.invalidateInFlightUpdate()
 
             let hadAlerts = !state.alerts.isEmpty
             state.agencies.removeAll()
+            state.hasLiveAgencies = false
             state.readAlertIDs.removeAll()
             state.alerts.removeAll()
             state.alertsRevision &+= 1
@@ -494,5 +559,171 @@ extension AgencyAlertsStore: RegionsServiceDelegate {
             notifyDelegatesAlertsUpdated()
         }
         checkForUpdates()
+    }
+}
+
+// MARK: - Persistent Region Cache
+
+private extension AgencyAlertsStore {
+    struct PersistedAlert: Codable, Sendable {
+        let feedEntityData: Data
+        let isRegionWide: Bool
+    }
+
+    struct PersistedAgency: Codable, Sendable {
+        let agencyID: String
+        let lat: Double
+        let lon: Double
+        let latSpan: Double
+        let lonSpan: Double
+        let agency: Agency?
+    }
+
+    struct CachedRegionAlerts: Codable, Sendable {
+        let regionID: Int
+        let savedAt: Date
+        let agencies: [PersistedAgency]
+        let alerts: [PersistedAlert]
+    }
+
+    func hydrateFromCacheIfInitial(regionID: Int) {
+        let shouldCheck = state.withLock { $0.alerts.isEmpty && $0.updateGeneration == 0 }
+        guard shouldCheck else { return }
+        let hydrated = Self.loadInitialCache(from: userDefaults, regionID: regionID, ttl: cacheTTL, now: now())
+        guard !hydrated.alerts.isEmpty else { return }
+        state.withLock { state in
+            guard state.alerts.isEmpty && state.updateGeneration == 0 else { return }
+            state.agencies = hydrated.agencies
+            state.alerts = hydrated.alerts
+            state.alertsRevision &+= 1
+        }
+    }
+
+    func persistCache(alerts: [AgencyAlert], agencies: [AgencyWithCoverage], regionID: Int) {
+        let nowDate = now()
+        let persistedAgencies = agencies.map { coverage in
+            PersistedAgency(
+                agencyID: coverage.agencyID,
+                lat: coverage.region.center.latitude,
+                lon: coverage.region.center.longitude,
+                latSpan: coverage.region.span.latitudeDelta,
+                lonSpan: coverage.region.span.longitudeDelta,
+                agency: coverage.agency
+            )
+        }
+        let persistedAlerts = alerts.compactMap { alert -> PersistedAlert? in
+            guard let data = try? alert.serializedFeedEntityData() else { return nil }
+            return PersistedAlert(feedEntityData: data, isRegionWide: alert.isRegionWide)
+        }
+
+        state.withLock { _ in
+            var map = Self.readCacheMap(from: userDefaults)
+            // Purge expired entries opportunistically on write.
+            map = map.filter { _, entry in
+                nowDate.timeIntervalSince(entry.savedAt) < cacheTTL
+            }
+            if persistedAlerts.isEmpty {
+                map.removeValue(forKey: String(regionID))
+            } else {
+                map[String(regionID)] = CachedRegionAlerts(
+                    regionID: regionID,
+                    savedAt: nowDate,
+                    agencies: persistedAgencies,
+                    alerts: persistedAlerts
+                )
+            }
+            Self.writeCacheMap(map, to: userDefaults)
+        }
+    }
+
+    static func loadInitialCache(
+        from userDefaults: UserDefaults,
+        regionID: Int?,
+        ttl: TimeInterval,
+        now: Date
+    ) -> (agencies: [AgencyWithCoverage], alerts: Set<AgencyAlert>) {
+        var map = readCacheMap(from: userDefaults)
+        let validMap = map.filter { _, entry in
+            now.timeIntervalSince(entry.savedAt) < ttl
+        }
+        if validMap.count != map.count {
+            writeCacheMap(validMap, to: userDefaults)
+            map = validMap
+        }
+
+        guard let regionID, let entry = map[String(regionID)] else {
+            return ([], [])
+        }
+
+        let reconstructedAgencies = decodeAgencies(entry.agencies, regionID: regionID)
+        var restoredAlerts: Set<AgencyAlert> = []
+        for item in entry.alerts {
+            guard let feedEntity = try? TransitRealtime_FeedEntity(serializedBytes: item.feedEntityData) else {
+                continue
+            }
+            if item.isRegionWide {
+                if let alert = try? AgencyAlert(feedEntity: feedEntity, agency: nil) {
+                    restoredAlerts.insert(alert)
+                }
+            } else if let alert = try? AgencyAlert(feedEntity: feedEntity, agencies: reconstructedAgencies) {
+                restoredAlerts.insert(alert)
+            }
+        }
+        return (reconstructedAgencies, restoredAlerts)
+    }
+
+    static func decodeAgencies(_ persisted: [PersistedAgency], regionID: Int) -> [AgencyWithCoverage] {
+        guard !persisted.isEmpty else { return [] }
+
+        let agencies = persisted.compactMap(\.agency)
+        guard
+            let agenciesJSON = try? JSONEncoder().encode(["agencies": agencies]),
+            let references = try? JSONDecoder().decode(References.self, from: agenciesJSON)
+        else {
+            return []
+        }
+
+        struct RawCoverage: Encodable {
+            let agencyId: String
+            let lat: Double
+            let latSpan: Double
+            let lon: Double
+            let lonSpan: Double
+        }
+
+        return persisted.compactMap { item in
+            let raw = RawCoverage(
+                agencyId: item.agencyID,
+                lat: item.lat,
+                latSpan: item.latSpan,
+                lon: item.lon,
+                lonSpan: item.lonSpan
+            )
+            guard
+                let data = try? JSONEncoder().encode(raw),
+                let coverage = try? JSONDecoder().decode(AgencyWithCoverage.self, from: data)
+            else {
+                return nil
+            }
+            coverage.loadReferences(references, regionIdentifier: regionID)
+            return coverage
+        }
+    }
+
+    static func readCacheMap(from userDefaults: UserDefaults) -> [String: CachedRegionAlerts] {
+        guard let data = userDefaults.data(forKey: UserDefaultKeys.cachedRegionAlerts) else {
+            return [:]
+        }
+        return (try? JSONDecoder().decode([String: CachedRegionAlerts].self, from: data)) ?? [:]
+    }
+
+    static func writeCacheMap(_ map: [String: CachedRegionAlerts], to userDefaults: UserDefaults) {
+        if map.isEmpty {
+            userDefaults.removeObject(forKey: UserDefaultKeys.cachedRegionAlerts)
+            return
+        }
+        if let data = try? JSONEncoder().encode(map) {
+            userDefaults.set(data, forKey: UserDefaultKeys.cachedRegionAlerts)
+        }
     }
 }
