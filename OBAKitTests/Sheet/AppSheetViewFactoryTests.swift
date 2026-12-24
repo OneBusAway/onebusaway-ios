@@ -227,7 +227,7 @@ final class AppSheetViewFactoryTests: OBATestCase {
         let presenter = makeFactory(application: application, coordinator: coordinator)
             .stopDetailView(stopID: "1_10914")
             .makePresenter()
-        presenter.onShowTripInSheet?(departure)
+        presenter.onShowTripInSheet?(departure, nil)
 
         #expect(coordinator.stackedRoutes == [stop, .tripDetails(TripConvertible(arrivalDeparture: departure))])
 
@@ -251,7 +251,7 @@ final class AppSheetViewFactoryTests: OBATestCase {
         let presenter = makeFactory(application: application, coordinator: coordinator)
             .stopDetailView(stopID: "1_10914")
             .makePresenter()
-        presenter.onShowTripInSheet?(departure)
+        presenter.onShowTripInSheet?(departure, nil)
 
         #expect(coordinator.stackedRoutes == [trip])
     }

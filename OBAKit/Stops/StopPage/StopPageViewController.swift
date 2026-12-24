@@ -72,7 +72,11 @@ class StopPageViewController: UIHostingController<StopPageRootView>,
 
     /// Opens the SwiftUI trip page — the row context menu's "Show Trip Details".
     func showTripPage(for arrivalDeparture: ArrivalDeparture) {
-        actionPresenter.showTripPage(for: arrivalDeparture, originTitle: viewModel.stop?.name)
+        actionPresenter.showTripPage(
+            for: arrivalDeparture,
+            originTitle: viewModel.stop?.name,
+            transferContext: viewModel.transferContext
+        )
     }
 
     private lazy var dataLoadFeedbackGenerator = DataLoadFeedbackGenerator(application: application)

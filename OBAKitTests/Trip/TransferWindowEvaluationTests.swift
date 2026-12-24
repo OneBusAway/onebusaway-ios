@@ -91,6 +91,90 @@ struct TransferWindowEvaluationTests {
         #expect(TripStopRow.accessibilityLabel(for: plainRow, formattedTime: "10:02 AM").contains(expectedTitle) == false)
 
         // Verify the rendered row with TransferContext actually paints a visible badge.
-        _ = try HostedRender(transferList, size: CGSize(width: 350, height: 100))
+        let light = UITraitCollection(userInterfaceStyle: .light)
+        let badgeOrange = UIColor.systemOrange.resolvedColor(with: light)
+        let plainRender = try HostedRender(plainList, size: CGSize(width: 350, height: 100))
+        let transferRender = try HostedRender(transferList, size: CGSize(width: 350, height: 100))
+        #expect(try plainRender.boundingBox(of: badgeOrange) == nil)
+        #expect(try transferRender.boundingBox(of: badgeOrange) != nil)
+    }
+
+    @Test func `transferFeasibility prefers predictedDate over scheduled date and falls back when unpredicted`() {
+        let arrival = Date(timeIntervalSinceReferenceDate: 700_000_000)
+        let transfer = TransferContext(
+            arrivalTime: arrival,
+            fromRouteShortName: "10",
+            fromTripHeadsign: "Capitol Hill",
+            fromTripID: "trip-10"
+        )
+
+        let scheduledOnly = TripStopListModel.Row(
+            id: "0-stop-1",
+            stopID: "stop-1",
+            name: "Pine St & 3rd Ave",
+            coordinate: nil,
+            date: arrival.addingTimeInterval(360),
+            predictedDate: nil,
+            isPassed: false,
+            isVehicleHere: false,
+            isUserStop: false,
+            isTerminal: false,
+            transferContext: transfer
+        )
+        #expect(scheduledOnly.transferFeasibility == .comfortable(minutes: 6))
+
+        let predictedLate = TripStopListModel.Row(
+            id: "0-stop-1",
+            stopID: "stop-1",
+            name: "Pine St & 3rd Ave",
+            coordinate: nil,
+            date: arrival.addingTimeInterval(360),
+            predictedDate: arrival.addingTimeInterval(90),
+            isPassed: false,
+            isVehicleHere: false,
+            isUserStop: false,
+            isTerminal: false,
+            transferContext: transfer
+        )
+        #expect(predictedLate.transferFeasibility == .tight(minutes: 1))
+    }
+
+    @Test func `TripStopListModel.make wires transferContext onto the boarding stop and uses predicted time`() throws {
+        let data = Fixtures.loadData(file: "trip_details_1_18196913.json")
+        let details = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<TripDetails>.self, from: data).entry
+        let stopIndex = 2
+        let stopTime = details.stopTimes[stopIndex]
+        let scheduled = try #require(stopTime.arrivalDate)
+        let predicted = scheduled.addingTimeInterval(300)
+
+        let departure = ArrivalDeparture(
+            predicted: true,
+            predictedArrival: predicted,
+            predictedDeparture: predicted,
+            routeID: "1_100002",
+            scheduledArrival: scheduled,
+            scheduledDeparture: scheduled,
+            serviceDate: details.serviceDate,
+            stopID: stopTime.stopID,
+            stopSequence: stopIndex,
+            tripID: details.tripID
+        )
+        let transferContext = TransferContext(
+            arrivalTime: scheduled.addingTimeInterval(60),
+            fromRouteShortName: "10",
+            fromTripHeadsign: "Capitol Hill",
+            fromTripID: "trip-10"
+        )
+
+        let model = TripStopListModel.make(
+            convertible: TripConvertible(arrivalDeparture: departure),
+            details: details,
+            transferContext: transferContext
+        )
+
+        #expect(model.rows[stopIndex].transferContext == transferContext)
+        // Scheduled was 1 min before inbound arrival (missed), predicted is 4 min after (comfortable).
+        #expect(model.rows[stopIndex].transferFeasibility == .comfortable(minutes: 4))
+        #expect(model.rows[0].transferFeasibility == nil)
     }
 }

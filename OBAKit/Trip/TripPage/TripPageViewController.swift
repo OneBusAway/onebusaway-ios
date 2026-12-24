@@ -72,14 +72,16 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         application: Application,
         tripConvertible: TripConvertible,
         originTitle: String? = nil,
-        destinationStopID: StopID? = nil
+        destinationStopID: StopID? = nil,
+        transferContext: TransferContext? = nil
     ) {
         self.application = application
         self.originTitle = originTitle
         let viewModel = TripViewModel(
             application: application,
             tripConvertible: tripConvertible,
-            destinationStopID: destinationStopID
+            destinationStopID: destinationStopID,
+            transferContext: transferContext
         )
         self.viewModel = viewModel
 
@@ -118,13 +120,15 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         application: Application,
         arrivalDeparture: ArrivalDeparture,
         originTitle: String? = nil,
-        destinationStopID: StopID? = nil
+        destinationStopID: StopID? = nil,
+        transferContext: TransferContext? = nil
     ) {
         self.init(
             application: application,
             tripConvertible: TripConvertible(arrivalDeparture: arrivalDeparture),
             originTitle: originTitle,
-            destinationStopID: destinationStopID
+            destinationStopID: destinationStopID,
+            transferContext: transferContext
         )
     }
 
