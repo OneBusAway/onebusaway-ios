@@ -40,7 +40,7 @@ struct SmallBookmarkView: View {
             ))
             // A small widget is one tap target, so it opens the stop, as a row of the larger one does.
             .widgetURL(URLSchemeRouter(scheme: Bundle.main.extensionURLScheme!)
-                .encodeViewStop(stopID: bookmark.stopID, regionID: bookmark.regionIdentifier))
+                .encodeViewBookmark(bookmark))
         } else {
             Text(entry.emptyStateMessage)
                 .font(.footnote)

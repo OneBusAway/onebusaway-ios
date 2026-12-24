@@ -94,7 +94,7 @@ struct OBAWidgetEntryView: View {
 
     private func constructDeepLink(for bookmark: Bookmark) -> URL {
         let router = URLSchemeRouter(scheme: Bundle.main.extensionURLScheme!)
-        return router.encodeViewStop(stopID: bookmark.stopID, regionID: bookmark.regionIdentifier, bookmarkID: bookmark.id)
+        return router.encodeViewBookmark(bookmark)
     }
 
     // MARK: Empty state view

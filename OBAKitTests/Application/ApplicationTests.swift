@@ -1017,7 +1017,7 @@ final class ApplicationTests: OBATestCase {
         let arrival = try #require(arrivals.arrivalsAndDepartures.first)
         let bookmark = try #require(Bookmark(name: "Library", regionIdentifier: 1, arrivalDeparture: arrival))
         app.userDataStore.add(bookmark, to: nil)
-        let url = URLSchemeRouter(scheme: "onebusaway").encodeViewStop(stopID: bookmark.stopID, regionID: 1, bookmarkID: bookmark.id)
+        let url = URLSchemeRouter(scheme: "onebusaway").encodeViewBookmark(bookmark)
 
         #expect(app.application(UIApplication.shared, open: url, options: [:]))
         #expect(app.pendingStopID == bookmark.stopID)

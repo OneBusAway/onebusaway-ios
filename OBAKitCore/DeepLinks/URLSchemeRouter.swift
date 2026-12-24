@@ -217,6 +217,12 @@ public class URLSchemeRouter: NSObject {
     }
 
     // MARK: - Stop URLs
+
+    /// Encodes a bookmark's stop and preserves which bookmark the rider opened.
+    public func encodeViewBookmark(_ bookmark: Bookmark) -> URL {
+        encodeViewStop(stopID: bookmark.stopID, regionID: bookmark.regionIdentifier, bookmarkID: bookmark.id)
+    }
+
     /// Encodes the ID for a Stop along with its Region ID into an URL with the scheme `extensionURLScheme`.
     /// - Parameters:
     ///   - stopID: The ID for the Stop.
