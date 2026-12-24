@@ -142,4 +142,77 @@ final class OBABackupArchiveTests: OBATestCase {
         #expect(decoded.bookmarks.count == 1)
         _ = try HostedRender(SettingsView(viewModel: viewModel, usesNativeShareLink: true), size: CGSize(width: 390, height: 600))
     }
+
+    @Test func `SettingsViewModel exports saved custom regions and skips overwriting them on merge import`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        let application = buildApplication(queue: OperationQueue(), dataLoader: dataLoader)
+        let viewModel = SettingsViewModel(application: application)
+
+        let originalRegion = Region(
+            name: "Custom Transit",
+            OBABaseURL: URL(string: "https://oba.example.com/")!,
+            coordinateRegion: MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3),
+                span: MKCoordinateSpan(latitudeDelta: 0.2, longitudeDelta: 0.2)
+            ),
+            contactEmail: "help@example.com",
+            regionIdentifier: 901
+        )
+        try await application.regionsService.add(customRegion: originalRegion)
+
+        let exportURL = try viewModel.exportBackupArchiveFile()
+        defer { try? FileManager.default.removeItem(at: exportURL) }
+
+        let decoded = try OBABackupArchive.decode(from: Data(contentsOf: exportURL))
+        #expect(decoded.customRegions.count == 1)
+        #expect(decoded.customRegions.first?.regionIdentifier == 901)
+        #expect(decoded.customRegions.first?.name == "Custom Transit")
+
+        // Replace local custom region with a newer definition sharing the same identifier.
+        let updatedRegion = Region(
+            name: "Updated Custom Transit",
+            OBABaseURL: URL(string: "https://updated.example.com/")!,
+            coordinateRegion: MKCoordinateRegion(
+                center: CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3),
+                span: MKCoordinateSpan(latitudeDelta: 0.2, longitudeDelta: 0.2)
+            ),
+            contactEmail: "help@example.com",
+            regionIdentifier: 901
+        )
+        try await application.regionsService.add(customRegion: updatedRegion)
+
+        // Merge import must not overwrite the existing custom region.
+        _ = try await viewModel.importBackupArchive(from: exportURL, mode: .merge)
+        let preserved = try #require(application.regionsService.customRegions.first { $0.regionIdentifier == 901 })
+        #expect(preserved.name == "Updated Custom Transit")
+        #expect(preserved.OBABaseURL == URL(string: "https://updated.example.com/")!)
+    }
+
+    @Test func `Restore preserves bookmark sortOrder within a group regardless of array order`() throws {
+        let (targetDefaults, targetSuite) = makeDefaults()
+        defer { UserDefaults().removePersistentDomain(forName: targetSuite) }
+
+        let group = BookmarkGroup(name: "Commute", sortOrder: 0)
+        let first = Bookmark(name: "First Stop", regionIdentifier: 1, stop: sampleStop(id: "1_1001", name: "First"))
+        first.groupID = group.id
+        first.sortOrder = 0
+
+        let second = Bookmark(name: "Second Stop", regionIdentifier: 1, stop: sampleStop(id: "1_1002", name: "Second"))
+        second.groupID = group.id
+        second.sortOrder = 1
+
+        // Store out of sortOrder in the archive array.
+        let archive = OBABackupArchive(
+            bookmarkGroups: [group],
+            bookmarks: [second, first],
+            customRegions: []
+        )
+
+        let targetStore = UserDefaultsStore(userDefaults: targetDefaults)
+        _ = try archive.restore(into: targetStore, mode: .replace)
+
+        let restoredNames = targetStore.bookmarksInGroup(group).map(\.name)
+        #expect(restoredNames == ["First Stop", "Second Stop"])
+    }
 }

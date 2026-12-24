@@ -64,7 +64,7 @@ public enum OBABackupRestoreMode: String, Sendable {
 }
 
 /// Portable, versioned export/import archive for user bookmarks, bookmark groups,
-/// custom regions, and display preferences.
+/// and custom regions.
 public struct OBABackupArchive: Codable, Sendable {
     public static let currentSchemaVersion = 1
 
@@ -184,7 +184,7 @@ public struct OBABackupArchive: Codable, Sendable {
         }
 
         let groupsByID = Dictionary(uniqueKeysWithValues: userDataStore.bookmarkGroups.map { ($0.id, $0) })
-        for bookmark in bookmarks {
+        for bookmark in bookmarks.sorted(by: { $0.sortOrder < $1.sortOrder }) {
             let isDuplicate = userDataStore.findBookmark(id: bookmark.id) != nil
                 || userDataStore.checkForDuplicates(bookmark: bookmark)
             if mode == .merge, isDuplicate {

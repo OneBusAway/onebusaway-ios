@@ -420,7 +420,7 @@ final class SettingsViewModel {
     func exportBackupArchiveFile() throws -> URL {
         let archive = OBABackupArchive.export(
             from: application.userDataStore,
-            customRegions: application.regionsService.regions,
+            customRegions: application.regionsService.customRegions,
             appVersion: Bundle.main.appVersion
         )
         let data = try archive.encodedJSONData()
@@ -449,7 +449,7 @@ final class SettingsViewModel {
         let archive = try OBABackupArchive.decode(from: data)
         let customRegions = try archive.restore(into: application.userDataStore, mode: mode)
 
-        let existingIDs = Set(application.regionsService.regions.map(\.regionIdentifier))
+        let existingIDs = Set(application.regionsService.allRegions.map(\.regionIdentifier))
         for region in customRegions where !existingIDs.contains(region.regionIdentifier) {
             try await application.regionsService.add(customRegion: region)
         }
