@@ -208,9 +208,19 @@ import OTPKit
                 mapRegionManager.setMapLayerEnabled(preset, id: layer.id)
             } else {
                 let globalKey = MapRegionManager.mapLayerDefaultsKey(id: layer.id)
+                let resolved: Bool
                 if defaults.object(forKey: globalKey) != nil {
-                    mapRegionManager.setMapLayerEnabled(defaults.bool(forKey: globalKey), id: layer.id)
+                    resolved = defaults.bool(forKey: globalKey)
+                    mapRegionManager.setMapLayerEnabled(resolved, id: layer.id)
+                } else {
+                    resolved = mapRegionManager.isMapLayerEnabled(id: layer.id)
                 }
+                Self.saveLayerPreset(
+                    enabled: resolved,
+                    layerID: layer.id,
+                    regionID: activeRegionID,
+                    userDefaults: defaults
+                )
             }
         }
     }

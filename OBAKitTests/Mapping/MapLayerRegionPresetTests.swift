@@ -78,6 +78,45 @@ final class MapLayerRegionPresetTests: OBATestCase {
         #expect(layersModel.isStopsLayerEnabled == true)
     }
 
+    @Test func `Fallback preset persistence prevents toggling in a new region from leaking back`() {
+        let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.tampaRegion.OBABaseURL)
+        let application = buildApplication(queue: OperationQueue(), dataLoader: dataLoader)
+
+        let regionA = Fixtures.pugetSoundRegion
+        let regionB = Fixtures.tampaRegion
+
+        // Region A starts untouched (no scoped presets saved yet for A or B).
+        application.userDefaults.set(true, forKey: MapRegionManager.mapLayerDefaultsKey(id: StopsMapLayer.layerID))
+        application.regionsService.currentRegion = regionA
+
+        let layersModel = MapPanelLayersModel(application: application)
+        defer { layersModel.stopObserving() }
+        #expect(layersModel.isStopsLayerEnabled == true)
+        #expect(MapPanelLayersModel.savedLayerPreset(
+            layerID: StopsMapLayer.layerID,
+            regionID: regionA.regionIdentifier,
+            userDefaults: application.userDefaults
+        ) == true)
+
+        // Switch to Region B without pre-seeding B's preset, then toggle stops off in B.
+        application.regionsService.currentRegion = regionB
+        #expect(layersModel.isStopsLayerEnabled == true)
+        application.mapRegionManager.setMapLayerEnabled(false, id: StopsMapLayer.layerID)
+        #expect(layersModel.isStopsLayerEnabled == false)
+        #expect(MapPanelLayersModel.savedLayerPreset(
+            layerID: StopsMapLayer.layerID,
+            regionID: regionB.regionIdentifier,
+            userDefaults: application.userDefaults
+        ) == false)
+
+        // Switch back to Region A; toggling in B must not have leaked into A.
+        application.regionsService.currentRegion = regionA
+        #expect(layersModel.isStopsLayerEnabled == true)
+    }
+
     @Test func `MapLayerVisibilityState effectiveEnabledLayerIDs applies supporting and availability filters independently`() {
         var state = MapLayerVisibilityState()
         state.register(layer: MapLayerDescriptor(id: "stops", isEnabledByDefault: true, availability: .available), persistedEnabled: true)
