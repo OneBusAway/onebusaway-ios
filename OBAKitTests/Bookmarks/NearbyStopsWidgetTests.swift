@@ -45,7 +45,8 @@ import Testing
         _ stops: [NearbyStopsWidgetStop],
         _ arrivals: [StopID: [ArrivalDeparture]],
         savedAt: Date? = nil,
-        locatedAgo: TimeInterval = 60
+        locatedAgo: TimeInterval = 60,
+        isApproximate: Bool = false
     ) -> NearbyStopsWidgetState {
         .loaded(NearbyStopsWidgetData(
             regionID: 1,
@@ -53,7 +54,8 @@ import Testing
             arrivals: arrivals,
             loadedAt: entryDate,
             savedAt: savedAt,
-            locatedAt: entryDate.addingTimeInterval(-locatedAgo)
+            locatedAt: entryDate.addingTimeInterval(-locatedAgo),
+            isApproximate: isApproximate
         ))
     }
 
@@ -169,6 +171,68 @@ import Testing
         #expect(recent.isStale == false)
         #expect(older.header == WidgetStrings.nearbyLocationFrom(formatters.timeFormatter.string(from: entryDate.addingTimeInterval(-20 * 60))))
         #expect(older.isStale)
+    }
+
+    @Test func `With Precise Location off, the header says the location is approximate, unless the data is old`() throws {
+        let arrivals = try [near.id: [departure(in: 300)]]
+        let live = content(loaded([near], arrivals, isApproximate: true))
+        let older = content(loaded([near], arrivals, locatedAgo: 20 * 60, isApproximate: true))
+        let offline = content(loaded([near], arrivals, savedAt: entryDate, isApproximate: true))
+        let precise = content(loaded([near], arrivals))
+
+        #expect(live.header == WidgetStrings.nearbyApproximateLocation)
+        #expect(live.isApproximate && !live.isStale)
+        for shown in [older, offline] {
+            #expect(shown.header != WidgetStrings.nearbyApproximateLocation)
+            #expect(shown.isStale && !shown.isApproximate)
+        }
+        #expect(!precise.isApproximate)
+    }
+
+    // MARK: - Timeline
+
+    private func plannedOffsets(_ state: NearbyStopsWidgetState, stops: Int) -> [TimeInterval] {
+        state.departureDates(maximumStops: stops).map { $0.timeIntervalSince(entryDate) }.sorted()
+    }
+
+    /// The stop behind takes over once the shown one has run out, so its later
+    /// departures do need entries.
+    @Test func `The timeline is planned from the stops shown, not every stop fetched`() throws {
+        let state = try loaded([near, middle, far], [
+            near.id: [departure(in: 300), departure(in: 900)],
+            middle.id: [departure(in: 600), departure(in: 1200)],
+            far.id: [departure(in: 100), departure(in: 1000), departure(in: 1500)]
+        ])
+
+        #expect(plannedOffsets(state, stops: 1) == [300, 900, 1200, 1500])
+        #expect(plannedOffsets(state, stops: 2) == [300, 600, 900, 1000, 1200, 1500])
+    }
+
+    @Test func `A nearer stop with nothing coming doesn't hold a place in the timeline`() throws {
+        let state = try loaded([near, middle, far], [near.id: [departure(in: -120)], middle.id: [departure(in: 600)]])
+
+        #expect(plannedOffsets(state, stops: 1).filter { $0 > 0 } == [600])
+        #expect(NearbyStopsWidgetState.failed.departureDates(maximumStops: 1).isEmpty)
+    }
+
+    /// Every change on screen has an entry: at each planned date, and at no
+    /// other departure, the stops or departures shown differ from just before.
+    @Test(arguments: [1, 2]) func `Each planned departure changes what the widget shows`(maximumStops: Int) throws {
+        let all = [300, 900, 600, 1200, 100, 1000, 1500]
+        let state = try loaded([near, middle, far], [
+            near.id: [departure(in: 300), departure(in: 900)],
+            middle.id: [departure(in: 600), departure(in: 1200)],
+            far.id: [departure(in: 100), departure(in: 1000), departure(in: 1500)]
+        ])
+
+        let changes = all.sorted().filter { offset in
+            let date = entryDate.addingTimeInterval(TimeInterval(offset))
+            let before = shown(content(state, stops: maximumStops, at: date.addingTimeInterval(-1)))
+            let after = shown(content(state, stops: maximumStops, at: date))
+            return before.map { offsets($0) } != after.map { offsets($0) }
+        }
+
+        #expect(plannedOffsets(state, stops: maximumStops) == changes.map(TimeInterval.init))
     }
 
     // MARK: - Messages

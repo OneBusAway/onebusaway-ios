@@ -62,11 +62,17 @@ nonisolated struct NearbyStopsTimelineProvider: TimelineProvider {
         Task { @MainActor in
             let state = await NearbyStopsDataProvider.shared.load()
             let now = Date()
+            let departureDates = state.departureDates(maximumStops: family.nearbyStopLimit)
             let plan = family == .systemSmall
-                ? CountdownTimelinePlanner().plan(departureDates: state.departureDates, now: now)
-                : WidgetTimelinePlanner().plan(departureDates: state.departureDates, now: now)
+                ? CountdownTimelinePlanner().plan(departureDates: departureDates, now: now)
+                : WidgetTimelinePlanner().plan(departureDates: departureDates, now: now)
             let entries = plan.entryDates.map { NearbyStopsEntry(date: $0, state: state) }
             completion(Timeline(entries: entries, policy: .after(plan.reloadDate)))
         }
     }
+}
+
+nonisolated extension WidgetFamily {
+    /// How many stops the nearby stops widget shows.
+    var nearbyStopLimit: Int { self == .systemSmall ? 1 : 2 }
 }

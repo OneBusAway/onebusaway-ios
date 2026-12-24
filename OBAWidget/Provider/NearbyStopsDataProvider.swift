@@ -84,11 +84,15 @@ final class NearbyStopsDataProvider {
             }
         }
 
-        return await departures(at: stops, using: service)
+        return await departures(at: stops, isApproximate: reader.isApproximate, using: service)
     }
 
     /// The arrivals of `stops`, live, or saved when the server can't be reached.
-    private func departures(at stops: NearbyStopsWidgetSavedStops, using service: RESTAPIService) async -> NearbyStopsWidgetState {
+    private func departures(
+        at stops: NearbyStopsWidgetSavedStops,
+        isApproximate: Bool,
+        using service: RESTAPIService
+    ) async -> NearbyStopsWidgetState {
         // 90 minutes, as the bookmarks widget asks: entries run up to 30 minutes
         // past the fetch, and each still knows the hour that "no departures in
         // the next 60 min" claims.
@@ -116,7 +120,8 @@ final class NearbyStopsDataProvider {
             arrivals: arrivals,
             loadedAt: Date(),
             savedAt: savedAt,
-            locatedAt: stops.locatedAt
+            locatedAt: stops.locatedAt,
+            isApproximate: isApproximate
         ))
     }
 }
@@ -135,6 +140,11 @@ final class WidgetLocationReader: NSObject, CLLocationManagerDelegate {
     /// True with Always, or with When In Use that the rider extended to widgets.
     var isAuthorizedForWidgetUpdates: Bool {
         manager.isAuthorizedForWidgetUpdates
+    }
+
+    /// True while the rider has Precise Location off.
+    var isApproximate: Bool {
+        manager.accuracyAuthorization == .reducedAccuracy
     }
 
     func location(timeout: Duration = .seconds(10)) async -> CLLocation? {

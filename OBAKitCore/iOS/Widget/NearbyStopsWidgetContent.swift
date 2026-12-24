@@ -41,10 +41,23 @@ public enum NearbyStopsWidgetState: Sendable {
     case failed
     case loaded(NearbyStopsWidgetData)
 
-    /// Every departure the widget could show, for planning its timeline.
-    public var departureDates: [Date] {
+    /// The departures that change what the widget shows, for planning its timeline.
+    ///
+    /// A stop keeps its place until its last departure, and only then does the
+    /// next one take it. So a farther stop's departures count from when enough
+    /// nearer stops have run out, and earlier ones would only spend entries.
+    /// - Parameter maximumStops: As in `NearbyStopsWidgetContent.init`.
+    public func departureDates(maximumStops: Int) -> [Date] {
         guard case .loaded(let data) = self else { return [] }
-        return data.arrivals.values.flatMap { $0.map(\.arrivalDepartureDate) }
+        var lastDepartures = [Date]()
+        return data.stops.flatMap { stop in
+            let dates = (data.arrivals[stop.id] ?? []).map(\.arrivalDepartureDate)
+            let shown = dates.filter { date in lastDepartures.count(where: { $0 >= date }) < maximumStops }
+            if let last = dates.max() {
+                lastDepartures.append(last)
+            }
+            return shown
+        }
     }
 }
 
@@ -60,6 +73,9 @@ public struct NearbyStopsWidgetData: Sendable {
     public let savedAt: Date?
     /// When the rider was at the location the stops were picked for.
     public let locatedAt: Date
+    /// Precise Location is off, so the stops are the closest to a point that
+    /// can be miles from the rider.
+    public let isApproximate: Bool
 
     public init(
         regionID: RegionIdentifier,
@@ -67,7 +83,8 @@ public struct NearbyStopsWidgetData: Sendable {
         arrivals: [StopID: [ArrivalDeparture]],
         loadedAt: Date,
         savedAt: Date?,
-        locatedAt: Date
+        locatedAt: Date,
+        isApproximate: Bool
     ) {
         self.regionID = regionID
         self.stops = stops
@@ -75,6 +92,7 @@ public struct NearbyStopsWidgetData: Sendable {
         self.loadedAt = loadedAt
         self.savedAt = savedAt
         self.locatedAt = locatedAt
+        self.isApproximate = isApproximate
     }
 }
 
@@ -112,12 +130,16 @@ public struct NearbyStopsWidgetContent: Equatable, Sendable {
     /// rider was then.
     static let locationNoteAge: TimeInterval = 5 * 60
 
-    /// When the data was loaded, or why it can't be trusted as live: saved
-    /// while offline, or picked for an older location. Nil without data.
+    /// When the data was loaded, or why it can't be trusted as live or close:
+    /// saved while offline, or picked for an older or approximate location. Nil
+    /// without data.
     public let header: String?
     /// The header is about the data's age, not just when it loaded. The small
     /// widget, with no room for a header, shows a clock for it.
     public let isStale: Bool
+    /// The header is about the location being approximate. The small widget
+    /// shows a symbol for it, as it does for old data.
+    public let isApproximate: Bool
     public let body: Body
 
     /// - Parameters:
@@ -133,6 +155,7 @@ public struct NearbyStopsWidgetContent: Equatable, Sendable {
         guard case .loaded(let data) = state else {
             header = nil
             isStale = false
+            isApproximate = false
             body = .message(Self.message(for: state))
             return
         }
@@ -145,9 +168,10 @@ public struct NearbyStopsWidgetContent: Equatable, Sendable {
             header = WidgetStrings.nearbyLocationFrom(time(data.locatedAt))
             isStale = true
         } else {
-            header = WidgetStrings.lastUpdated(at: time(data.loadedAt))
+            header = data.isApproximate ? WidgetStrings.nearbyApproximateLocation : WidgetStrings.lastUpdated(at: time(data.loadedAt))
             isStale = false
         }
+        isApproximate = data.isApproximate && !isStale
 
         // Nearest first, skipping a stop with nothing coming.
         let stops = Array(data.stops.lazy

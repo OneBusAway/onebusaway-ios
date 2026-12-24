@@ -39,7 +39,7 @@ struct NearbyStopsWidgetView: View {
     private func content(_ state: NearbyStopsWidgetState) -> some View {
         let shown = NearbyStopsWidgetContent(
             state: state,
-            maximumStops: isSmall ? 1 : 2,
+            maximumStops: family.nearbyStopLimit,
             departuresPerStop: isSmall ? SmallBookmarkWidgetContent.maximumDepartures : NearbyDepartures.perStopLimit,
             at: entry.date,
             formatters: formatters
@@ -47,7 +47,7 @@ struct NearbyStopsWidgetView: View {
         switch shown.body {
         case .stops(let stops):
             if isSmall, let stop = stops.first {
-                stopView(stop, stale: shown.isStale ? shown.header : nil)
+                stopView(stop, note: shown)
                     .widgetURL(url(for: stop, in: state))
             } else {
                 VStack(alignment: .leading, spacing: 6) {
@@ -55,7 +55,7 @@ struct NearbyStopsWidgetView: View {
                     HStack(alignment: .top, spacing: 12) {
                         ForEach(stops) { stop in
                             Link(destination: url(for: stop, in: state)) {
-                                stopView(stop, stale: nil)
+                                stopView(stop, note: nil)
                             }
                         }
                     }
@@ -95,7 +95,8 @@ struct NearbyStopsWidgetView: View {
     }
 
     /// A stop's name, then as many of its departures as fit, soonest first.
-    private func stopView(_ stop: NearbyStopsWidgetContent.StopDepartures, stale: String?) -> some View {
+    /// - Parameter note: The content whose header the small widget shows as a symbol.
+    private func stopView(_ stop: NearbyStopsWidgetContent.StopDepartures, note: NearbyStopsWidgetContent?) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(stop.name)
@@ -105,11 +106,11 @@ struct NearbyStopsWidgetView: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 // The medium widget says this in its header, which this one has no room for.
-                if let stale {
-                    Image(systemName: "clock")
+                if let note, let header = note.header, note.isStale || note.isApproximate {
+                    Image(systemName: note.isStale ? "clock" : "location.circle")
                         .imageScale(.small)
                         .foregroundStyle(.secondary)
-                        .accessibilityLabel(stale)
+                        .accessibilityLabel(header)
                 }
             }
 
@@ -174,7 +175,7 @@ struct NearbyStopsWidgetView: View {
                 header(nil)
             }
             HStack(alignment: .top, spacing: 12) {
-                ForEach(0..<(isSmall ? 1 : 2), id: \.self) { _ in
+                ForEach(0..<family.nearbyStopLimit, id: \.self) { _ in
                     VStack(alignment: .leading, spacing: 4) {
                         Text(verbatim: "0000000 00 0000")
                             .font(.footnote.weight(.semibold))

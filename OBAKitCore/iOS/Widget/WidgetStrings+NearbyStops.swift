@@ -46,6 +46,11 @@ extension WidgetStrings {
         let fmt = OBALoc("widget.nearby.location_from_fmt", value: "Location from %@", comment: "Nearby stops widget header when the stops shown were found for the rider's location at an earlier time, because the widget could not get a new one. %@ is a clock time such as 8:42 AM.")
         return String(format: fmt, time)
     }
+
+    /// Header label while the rider has Precise Location off.
+    public static var nearbyApproximateLocation: String {
+        OBALoc("widget.nearby.approximate_location", value: "Approximate location", comment: "Nearby stops widget header when the rider has turned off Precise Location, so the stops shown may not be the closest ones.")
+    }
 }
 
 #endif // os(iOS)

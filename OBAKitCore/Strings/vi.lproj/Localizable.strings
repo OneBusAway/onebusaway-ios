@@ -716,6 +716,9 @@
 /* Widget header showing when departures were last fetched. %@ is a clock time such as 9:41 AM. */
 "widget.last_updated_fmt" = "Cập nhật lần cuối lúc %@";
 
+/* Nearby stops widget header when the rider has turned off Precise Location, so the stops shown may not be the closest ones. */
+"widget.nearby.approximate_location" = "Vị trí gần đúng";
+
 /* Description of the nearby stops widget in the iOS Add Widget gallery. */
 "widget.nearby.gallery.description" = "Xem các chuyến khởi hành tiếp theo từ những điểm dừng gần bạn nhất.";
 
