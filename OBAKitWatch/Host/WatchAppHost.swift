@@ -34,7 +34,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     public let userDefaults: UserDefaults
     /// Monitors network path constraints for adaptive stop-arrivals polling on watchOS.
     public let networkPathPolicy: NetworkPathPolicy
-    @ObservationIgnored nonisolated(unsafe) private let ownedNetworkPathPolicy: NetworkPathPolicy?
+    @ObservationIgnored nonisolated private let ownedNetworkPathPolicy: NetworkPathPolicy?
 
     /// Follows `regionsService.currentRegion`; nil until a region is known.
     public var apiService: RESTAPIService? { apiServiceProvider.apiService }
