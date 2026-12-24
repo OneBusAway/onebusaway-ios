@@ -13,6 +13,18 @@
 /* App Intents: description of the bookmarks widget configuration. */
 "widget_configuration_intent.description" = "즐겨찾기의 다가오는 출발 시간을 확인하세요.";
 
+/* App Intents: label of the bookmarks widget's setting that picks which bookmark group it shows. */
+"widget_configuration_intent.group_parameter_title" = "즐겨찾기 그룹";
+
+/* App Intents: name of the kind of choice the bookmarks widget's group setting lists. */
+"widget_bookmark_group_entity.type_name" = "즐겨찾기 그룹";
+
+/* App Intents: the bookmarks widget's default group setting, which shows bookmarks from every group. */
+"widget_bookmark_group_entity.all_bookmarks" = "모든 즐겨찾기";
+
+/* App Intents: the bookmarks widget's group setting when the group it was set to has been deleted. */
+"widget_bookmark_group_entity.missing_group" = "그룹 선택";
+
 /* App Intents: name of the widget action that shows the next page of bookmarks. */
 "next_bookmark_page_intent.title" = "다음 즐겨찾기 페이지";
 

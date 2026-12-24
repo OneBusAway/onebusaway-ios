@@ -42,7 +42,7 @@ struct SmallBookmarkView: View {
             .widgetURL(URLSchemeRouter(scheme: Bundle.main.extensionURLScheme!)
                 .encodeViewStop(stopID: bookmark.stopID, regionID: bookmark.regionIdentifier))
         } else {
-            Text(LocalizationKeys.emptyStateString)
+            Text(entry.emptyStateMessage)
                 .font(.footnote)
                 .multilineTextAlignment(.center)
                 .minimumScaleFactor(0.8)
