@@ -33,7 +33,7 @@ struct HomeStopRow: View {
     var body: some View {
         Button(action: onSelect) {
             HStack(spacing: 12) {
-                // Untinted squircle icon, matching StopRowItem exactly
+                // Untinted squircle icon: it is drawn with its own colors
                 Image(uiImage: Icons.squircleTransportIcon(for: stop.prioritizedRouteTypeForDisplay))
                     .frame(width: Icons.squircleIconSize, height: Icons.squircleIconSize)
 
