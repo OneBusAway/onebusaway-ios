@@ -290,4 +290,96 @@ final class WatchComplicationDataProviderTests: OBATestCase {
         #expect(!WatchComplicationDataProvider.WatchComplicationStrings.description.isEmpty)
         #expect(WatchComplicationDataProvider.WatchComplicationStrings.placeholderStopName == "Next Stop")
     }
+
+    @Test func `fromMainBundle reads offline saved arrivals written to shared App Group container`() async throws {
+        let fixedNow = Date(timeIntervalSince1970: 1_800_000_000)
+        let region = Fixtures.pugetSoundRegion
+        let appGroupIdentifier = "group.org.onebusaway.watch-complication-test.\(UUID().uuidString)"
+        let containerURL = temporaryDirectory.appendingPathComponent("AppGroupContainer", isDirectory: true)
+        try FileManager.default.createDirectory(at: containerURL, withIntermediateDirectories: true)
+
+        // Match WatchAppHost's SavedArrivalsStore construction using the same App Group container.
+        let maybeWriterStore = SavedArrivalsStore.appGroup(identifier: appGroupIdentifier) { identifier in
+            identifier == appGroupIdentifier ? containerURL : nil
+        }
+        let writerStore = try #require(maybeWriterStore)
+        let cachedBody = try arrivalsBody(departingInMinutes: [10], referenceNow: fixedNow)
+        writerStore.save(cachedBody, stopID: "1_75414", regionID: region.regionIdentifier)
+
+        let suiteDefaults = try #require(UserDefaults(suiteName: appGroupIdentifier))
+        defer { suiteDefaults.removePersistentDomain(forName: appGroupIdentifier) }
+
+        let bookmarkStore = WatchBookmarkStore(userDefaults: suiteDefaults)
+        let favorite = makeBookmark(
+            name: "75 Favorite",
+            stopID: "1_75414",
+            regionIdentifier: Int32(region.regionIdentifier),
+            isFavorite: true
+        )
+        #expect(try bookmarkStore.update(payload: WatchSyncPayload(
+            bookmarks: [favorite],
+            groups: [],
+            region: region
+        )))
+
+        // Build a lightweight widget bundle carrying OBAKitConfig.AppGroup and RESTServerAPIKey.
+        let bundleURL = temporaryDirectory.appendingPathComponent("TestWatchWidget.bundle", isDirectory: true)
+        try FileManager.default.createDirectory(at: bundleURL, withIntermediateDirectories: true)
+        let infoPlist: [String: Any] = [
+            "CFBundleIdentifier": "org.onebusaway.watch-complication-test",
+            "CFBundleShortVersionString": "26.5.0",
+            "OBAKitConfig": [
+                "AppGroup": appGroupIdentifier,
+                "RESTServerAPIKey": "TEST"
+            ]
+        ]
+        let plistData = try PropertyListSerialization.data(fromPropertyList: infoPlist, format: .xml, options: 0)
+        try plistData.write(to: bundleURL.appendingPathComponent("Info.plist"))
+        let testBundle = try #require(Bundle(url: bundleURL))
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.notConnectedToInternet)) { _ in true })
+
+        let maybeProvider = WatchComplicationDataProvider.fromMainBundle(
+            bundle: testBundle,
+            dataLoader: dataLoader,
+            containerURL: { identifier in
+                identifier == appGroupIdentifier ? containerURL : nil
+            },
+            now: { fixedNow }
+        )
+        let provider = try #require(maybeProvider)
+
+        let snapshot = await provider.loadTimeline()
+        #expect(snapshot.entries.count == 3)
+        #expect(snapshot.entries[0].minutesUntilDeparture() == 10)
+        #expect(snapshot.entries[0].isSavedFallback == true)
+        #expect(snapshot.entries[0].isRealTime == false)
+        #expect(snapshot.entries[1].date == fixedNow.addingTimeInterval(5 * 60))
+        #expect(snapshot.entries[1].minutesUntilDeparture() == 5)
+        #expect(snapshot.entries[1].isSavedFallback == true)
+        #expect(snapshot.entries[2].date == fixedNow.addingTimeInterval(10 * 60))
+        #expect(snapshot.entries[2].nextDepartureDate == nil)
+    }
+
+    @Test func `defaultSavedArrivalsStore uses App Group container when available and falls back to appDefault`() {
+        let containerURL = temporaryDirectory.appendingPathComponent("GroupContainer", isDirectory: true)
+        let resolved = WatchComplicationDataProvider.defaultSavedArrivalsStore(
+            appGroupIdentifier: "group.org.onebusaway.test",
+            containerURL: { _ in containerURL }
+        )
+        #expect(resolved.directory == containerURL.appending(path: "Library/Caches/SavedArrivals", directoryHint: .isDirectory))
+
+        let missingContainerFallback = WatchComplicationDataProvider.defaultSavedArrivalsStore(
+            appGroupIdentifier: "group.org.onebusaway.test",
+            containerURL: { _ in nil }
+        )
+        #expect(missingContainerFallback.directory == SavedArrivalsStore.appDefault.directory)
+
+        let nilGroupFallback = WatchComplicationDataProvider.defaultSavedArrivalsStore(
+            appGroupIdentifier: nil,
+            containerURL: { _ in containerURL }
+        )
+        #expect(nilGroupFallback.directory == SavedArrivalsStore.appDefault.directory)
+    }
 }

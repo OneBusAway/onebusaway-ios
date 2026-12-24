@@ -146,13 +146,24 @@ public final class WatchComplicationDataProvider {
     private let savedArrivals: SavedArrivalsStore?
     private let now: @Sendable () -> Date
 
+    /// Resolves the shared App Group `SavedArrivalsStore`, falling back to `.appDefault`
+    /// when the App Group identifier is missing or its container URL is unavailable.
+    public static func defaultSavedArrivalsStore(
+        appGroupIdentifier: String?,
+        containerURL: (String) -> URL? = {
+            FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0)
+        }
+    ) -> SavedArrivalsStore {
+        SavedArrivalsStore.appGroup(identifier: appGroupIdentifier, containerURL: containerURL) ?? .appDefault
+    }
+
     public init(
         userDefaults: UserDefaults,
         bundledRegionsFilePath: String?,
         restServerAPIKey: String?,
         appVersion: String,
         dataLoader: URLDataLoader = URLSession.shared,
-        savedArrivals: SavedArrivalsStore? = .appDefault,
+        savedArrivals: SavedArrivalsStore?,
         now: @escaping @Sendable () -> Date = Date.init
     ) {
         self.userDefaults = userDefaults
@@ -164,8 +175,41 @@ public final class WatchComplicationDataProvider {
         self.now = now
     }
 
+    public convenience init(
+        userDefaults: UserDefaults,
+        bundledRegionsFilePath: String?,
+        restServerAPIKey: String?,
+        appVersion: String,
+        appGroupIdentifier: String? = nil,
+        dataLoader: URLDataLoader = URLSession.shared,
+        now: @escaping @Sendable () -> Date = Date.init
+    ) {
+        self.init(
+            userDefaults: userDefaults,
+            bundledRegionsFilePath: bundledRegionsFilePath,
+            restServerAPIKey: restServerAPIKey,
+            appVersion: appVersion,
+            dataLoader: dataLoader,
+            savedArrivals: Self.defaultSavedArrivalsStore(appGroupIdentifier: appGroupIdentifier),
+            now: now
+        )
+    }
+
     /// Creates a provider configured from the watch widget bundle's `OBAKitConfig`.
     public static func fromMainBundle(bundle: Bundle = .main) -> WatchComplicationDataProvider? {
+        fromMainBundle(
+            bundle: bundle,
+            dataLoader: URLSession.shared,
+            containerURL: { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
+        )
+    }
+
+    static func fromMainBundle(
+        bundle: Bundle,
+        dataLoader: URLDataLoader,
+        containerURL: (String) -> URL?,
+        now: @escaping @Sendable () -> Date = Date.init
+    ) -> WatchComplicationDataProvider? {
         guard let appGroup = bundle.appGroup,
               let userDefaults = UserDefaults(suiteName: appGroup) else {
             return nil
@@ -176,8 +220,12 @@ public final class WatchComplicationDataProvider {
             bundledRegionsFilePath: bundle.bundledRegionsFilePath,
             restServerAPIKey: bundle.restServerAPIKey,
             appVersion: bundle.appVersion,
-            dataLoader: URLSession.shared,
-            savedArrivals: .appDefault
+            dataLoader: dataLoader,
+            savedArrivals: defaultSavedArrivalsStore(
+                appGroupIdentifier: appGroup,
+                containerURL: containerURL
+            ),
+            now: now
         )
     }
 
