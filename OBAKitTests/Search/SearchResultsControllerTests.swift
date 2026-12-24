@@ -311,6 +311,8 @@ final class SearchResultsControllerTests: OBATestCase {
 
         gatedLoader.releaseRequest()
         await controller.activeVehicleTask?.value
+        // The list observes the answer, so it hears of it after the lookup ends.
+        await poll(until: { !delegate.dismissed.isEmpty }, "The list never closed")
 
         #expect(requestCount.withLock { $0 } == 2)
 
