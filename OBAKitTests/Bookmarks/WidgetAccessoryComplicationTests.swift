@@ -283,6 +283,43 @@ struct WidgetAccessoryComplicationTests {
         #expect(noBookmarks == "empty")
     }
 
+    @Test func `Missing selection presentation avoids duplicate header and body text across families`() throws {
+        let boardViewPresentation = StopBoardPresentation(
+            bookmark: nil,
+            departures: nil,
+            scheduledDepartures: nil,
+            formatters: Self.formatters,
+            now: now,
+            emptyTitle: WidgetStrings.stopBoardDisplayName,
+            fallbackMessage: WidgetStrings.controlChooseBookmark,
+            inlineEmptyText: WidgetStrings.controlChooseBookmark
+        )
+        #expect(boardViewPresentation.title == WidgetStrings.stopBoardDisplayName)
+        #expect(boardViewPresentation.fallbackMessage == WidgetStrings.controlChooseBookmark)
+        #expect(boardViewPresentation.title != boardViewPresentation.fallbackMessage)
+        #expect(boardViewPresentation.accessibilityLabel(for: .accessoryRectangular) == "\(WidgetStrings.stopBoardDisplayName), \(WidgetStrings.controlChooseBookmark)")
+        #expect(boardViewPresentation.accessibilityLabel(for: .accessoryInline) == "\(WidgetStrings.stopBoardDisplayName), \(WidgetStrings.controlChooseBookmark)")
+
+        let duplicatedFallback = StopBoardPresentation(
+            bookmark: nil,
+            departures: nil,
+            scheduledDepartures: nil,
+            formatters: Self.formatters,
+            now: now,
+            emptyTitle: WidgetStrings.controlChooseBookmark,
+            fallbackMessage: WidgetStrings.controlChooseBookmark
+        )
+        #expect(duplicatedFallback.accessibilityLabel(for: .accessoryRectangular) == WidgetStrings.controlChooseBookmark)
+        #expect(duplicatedFallback.accessibilityLabel(for: .accessoryCircular) == WidgetStrings.controlChooseBookmark)
+        #expect(duplicatedFallback.accessibilityLabel(for: .accessoryInline) == WidgetStrings.controlChooseBookmark)
+
+        let boardSnap = try renderSnapshotData(presentation: boardViewPresentation, family: .accessoryRectangular)
+        let dedupSnap = try renderSnapshotData(presentation: duplicatedFallback, family: .accessoryRectangular)
+        let inlineSnap = try renderSnapshotData(presentation: boardViewPresentation, family: .accessoryInline)
+        #expect(boardSnap.data != dedupSnap.data)
+        #expect(!inlineSnap.data.isEmpty)
+    }
+
     @Test func `Single-route upcoming departures exclude subsequent departures on other routes`() throws {
         let mixedAfterTwo = makePresentation(departures: [
             makeDepartureItem(id: "1", route: "44", headsign: "Ballard", minutesFromNow: 4, countdown: "4m"),

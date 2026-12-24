@@ -66,8 +66,9 @@ struct StopBoardWidgetView: View {
             scheduledDepartures: entry.scheduledDepartures,
             formatters: formatters,
             now: entry.date,
-            emptyTitle: entry.isMissingSelection ? WidgetStrings.controlChooseBookmark : WidgetStrings.stopBoardDisplayName,
+            emptyTitle: WidgetStrings.stopBoardDisplayName,
             fallbackMessage: fallbackMessage,
+            inlineEmptyText: entry.isMissingSelection ? WidgetStrings.controlChooseBookmark : nil,
             isStale: entry.savedAt != nil,
             savedAt: entry.savedAt
         )

@@ -254,6 +254,7 @@ public struct StopBoardPresentation: Equatable, Sendable {
     public let title: String
     public let departures: [StopBoardDepartureItem]
     public let fallbackMessage: String
+    public let inlineEmptyText: String?
     public let isEmptyState: Bool
     public let isStale: Bool
     public let savedAt: Date?
@@ -310,16 +311,25 @@ public struct StopBoardPresentation: Equatable, Sendable {
 
     /// Combined VoiceOver label for a complication family, including saved/offline context when stale.
     public func accessibilityLabel(for family: StopBoardFamily) -> String {
+        let emptyLabel = (isEmptyState && title == fallbackMessage) ? title : "\(title), \(fallbackMessage)"
         let base: String
         switch family {
         case .accessoryRectangular:
             if let primary = primaryDeparture {
                 base = "\(title), \(primary.accessibilityLabel)"
             } else {
-                base = "\(title), \(fallbackMessage)"
+                base = emptyLabel
             }
-        case .accessoryCircular, .accessoryInline:
-            base = primaryDeparture?.accessibilityLabel ?? "\(title), \(fallbackMessage)"
+        case .accessoryCircular:
+            base = primaryDeparture?.accessibilityLabel ?? emptyLabel
+        case .accessoryInline:
+            if let primary = primaryDeparture {
+                base = primary.accessibilityLabel
+            } else if isEmptyState, let inlineEmptyText {
+                base = "\(title), \(inlineEmptyText)"
+            } else {
+                base = emptyLabel
+            }
         }
 
         if isStale, let offlineAccessibilityLabel {
@@ -340,6 +350,7 @@ public struct StopBoardPresentation: Equatable, Sendable {
         title: String,
         departures: [StopBoardDepartureItem],
         fallbackMessage: String,
+        inlineEmptyText: String? = nil,
         isEmptyState: Bool = false,
         isStale: Bool = false,
         savedAt: Date? = nil,
@@ -348,6 +359,7 @@ public struct StopBoardPresentation: Equatable, Sendable {
         self.title = title
         self.departures = departures
         self.fallbackMessage = fallbackMessage
+        self.inlineEmptyText = inlineEmptyText
         self.isEmptyState = isEmptyState
         self.isStale = isStale
         self.savedAt = savedAt
@@ -362,6 +374,7 @@ public struct StopBoardPresentation: Equatable, Sendable {
         now: Date,
         emptyTitle: String,
         fallbackMessage: String,
+        inlineEmptyText: String? = nil,
         isStale: Bool = false,
         savedAt: Date? = nil
     ) {
@@ -376,6 +389,7 @@ public struct StopBoardPresentation: Equatable, Sendable {
                 title: emptyTitle,
                 departures: [],
                 fallbackMessage: fallbackMessage,
+                inlineEmptyText: inlineEmptyText,
                 isEmptyState: true,
                 isStale: isStale,
                 savedAt: savedAt,
@@ -530,7 +544,7 @@ public struct StopBoardContentView: View {
                 }
             } else if let primary = presentation.primaryDeparture {
                 singleRouteBody(primary)
-            } else {
+            } else if !presentation.isEmptyState || presentation.title != presentation.fallbackMessage {
                 Text(presentation.fallbackMessage)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -739,6 +753,8 @@ public struct StopBoardContentView: View {
                     Text(verbatim: "\(primary.routeName) · ")
                         + Text(.dateRange(endingAt: primary.departureDate), format: TickingCountdownText.visibleFormat(locale: locale))
                 }
+            } else if presentation.isEmptyState, let inlineEmptyText = presentation.inlineEmptyText {
+                Text(verbatim: inlineEmptyText)
             } else if presentation.isEmptyState, presentation.title == presentation.fallbackMessage {
                 Text(verbatim: presentation.title)
             } else {
