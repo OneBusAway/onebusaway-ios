@@ -19,19 +19,18 @@ struct HomeSectionHeader: View {
     let title: String
     let onSeeAll: () -> Void
 
-    private let brandColor = Color(uiColor: ThemeColors.shared.brand)
+    /// The header's least touch target.
+    private static let minimumHeight: CGFloat = 44
 
     var body: some View {
         Button(action: onSeeAll) {
             HStack(spacing: 8) {
                 HomeSectionTitle(title: title)
                 Spacer()
-                Image(systemName: "chevron.forward")
-                    .font(.footnote)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(brandColor)
-                    .accessibilityHidden(true)
+                HomeRowChevron()
             }
+            // The title alone is about 28 points tall.
+            .frame(minHeight: Self.minimumHeight)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

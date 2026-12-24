@@ -17,33 +17,44 @@ struct SearchResultsSheetView: View {
     let application: Application
     let router: SearchResultRouter
 
-    @StateObject private var viewModel: SearchViewModel
+    @State private var viewModel: SearchViewModel
     @StateObject private var selection: SearchResultsSelection
     @State private var selectionTask: Task<Void, Never>?
-    @EnvironmentObject var coordinator: SheetCoordinator<AppSheetRoute>
+    @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.dismiss) private var dismiss
 
     init(application: Application, response: SearchResponse, router: SearchResultRouter) {
         self.application = application
         self.router = router
-        _viewModel = StateObject(wrappedValue: SearchViewModel(searchResponse: response, application: application))
+        _viewModel = State(initialValue: SearchViewModel(searchResponse: response, application: application))
         _selection = StateObject(wrappedValue: SearchResultsSelection(router: router))
     }
 
     var body: some View {
         NavigationStack {
-            content
-                .navigationTitle(Text(OBALoc(
-                    "search_results_controller.title",
-                    value: "Search Results",
-                    comment: "The title of the Search Results controller."
-                )))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        SheetDismissButton(.close) { dismiss() }
-                    }
+            SearchResultsList(
+                viewModel: viewModel,
+                application: application,
+                selectionError: selection.error,
+                failedResult: selection.failedResult,
+                onSelect: { result in
+                    select(result)
+                },
+                onSelectVehicle: { vehicleID in
+                    Task { await viewModel.selectVehicle(vehicleID: vehicleID) }
                 }
+            )
+            .navigationTitle(Text(OBALoc(
+                "search_results_controller.title",
+                value: "Search Results",
+                comment: "The title of the Search Results controller."
+            )))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    SheetDismissButton(.close) { dismiss() }
+                }
+            }
         }
         .onChange(of: viewModel.vehicleSearchResponse) { _, response in
             guard let result = response?.results.first else { return }
@@ -61,22 +72,55 @@ struct SearchResultsSheetView: View {
         comment: "Title shown when a disambiguation sheet has no results to show."
     )
 
-    @ViewBuilder
-    private var content: some View {
-        if viewModel.results.isEmpty {
+    private func select(_ result: Any) {
+        selectionTask?.cancel()
+        selectionTask = Task {
+            guard !Task.isCancelled else { return }
+            await selection.select(result, coordinator: coordinator)
+        }
+    }
+}
+
+/// The rows of a search that matched several things, under a header with the count
+/// and the query. Shared by the map panel's `SearchResultsSheetView` and the classic
+/// layout's `SearchResultsController`, each of which says what a tap does.
+struct SearchResultsList: View {
+    let viewModel: SearchViewModel
+    let application: Application
+
+    /// Why the last tapped row could not be opened, and that row, so it can be
+    /// retried. Only the map panel has these: the classic layout hands the row to
+    /// the map, which opens it after the list has closed.
+    var selectionError: Error?
+    var failedResult: Any?
+
+    /// Called for every row but a vehicle, and to retry a failed one.
+    let onSelect: (Any) -> Void
+
+    /// A vehicle needs its details fetched before it can be opened. Also retries a
+    /// failed lookup.
+    let onSelectVehicle: (String) -> Void
+
+    var body: some View {
+        switch content {
+        case .noResults:
             EmptyStateView(
-                title: Self.noResultsTitle,
+                title: SearchResultsSheetView.noResultsTitle,
                 systemImage: AppSymbol.error
             )
-        } else {
+        case .resultsUnavailable:
+            EmptyStateView(
+                title: Self.resultsUnavailableTitle,
+                systemImage: AppSymbol.error
+            )
+        case .rows(let rows):
             List {
                 Section {
                     ForEach(rows) { row in
                         SearchListRowView(row: row)
                     }
                 } header: {
-                    // "12 results · Route 44" — the count is the enhancement over
-                    // `SearchResultsController`, which showed the subtitle alone.
+                    // "12 results · Route 44"
                     Text("\(resultCountText) · \(viewModel.subtitle)")
                         .font(.headline)
                 }
@@ -91,18 +135,34 @@ struct SearchResultsSheetView: View {
         }
     }
 
-    private var errorRow: SearchListRow? {
+    enum Content {
+        case noResults
+        case resultsUnavailable
+        case rows([SearchListRow])
+    }
+
+    /// Checks the rows actually built, not just whether results arrived: when
+    /// every result is dropped (for example, vehicles with no id), the rider has
+    /// to be told the results can't be shown instead of seeing a header over
+    /// nothing.
+    var content: Content {
+        let builtRows = rows
+        if viewModel.results.isEmpty { return .noResults }
+        if builtRows.isEmpty { return .resultsUnavailable }
+        return .rows(builtRows)
+    }
+
+    static let resultsUnavailableTitle = OBALoc(
+        "search_results_controller.results_unavailable.title",
+        value: "Results can't be shown",
+        comment: "Title shown when a search found results but none of them can be displayed in the list."
+    )
+
+    var errorRow: SearchListRow? {
         SearchResultRow.inlineErrorRow(
-            vehicleError: viewModel.vehicleError,
-            failedVehicleID: viewModel.failedVehicleID,
-            selectionError: selection.error,
-            failedResult: selection.failedResult,
-            onRetryVehicle: { vehicleID in
-                Task { await viewModel.selectVehicle(vehicleID: vehicleID) }
-            },
-            onRetrySelect: { result in
-                select(result)
-            }
+            selectionError: selectionError,
+            failedResult: failedResult,
+            onRetrySelect: onSelect
         )
     }
 
@@ -119,25 +179,15 @@ struct SearchResultsSheetView: View {
         return String.localizedStringWithFormat(format, viewModel.results.count)
     }
 
-    private var rows: [SearchListRow] {
+    var rows: [SearchListRow] {
         SearchResultRow.rows(
             for: viewModel.results,
             loadingVehicleID: viewModel.loadingVehicleID,
+            failedVehicleID: viewModel.failedVehicleID,
+            vehicleError: viewModel.vehicleError,
             application: application,
-            onSelectVehicle: { vehicleID in
-                Task { await viewModel.selectVehicle(vehicleID: vehicleID) }
-            },
-            onSelect: { result in
-                select(result)
-            }
+            onSelectVehicle: onSelectVehicle,
+            onSelect: onSelect
         )
-    }
-
-    private func select(_ result: Any) {
-        selectionTask?.cancel()
-        selectionTask = Task {
-            guard !Task.isCancelled else { return }
-            await selection.select(result, coordinator: coordinator)
-        }
     }
 }

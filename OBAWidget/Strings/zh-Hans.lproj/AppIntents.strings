@@ -13,6 +13,18 @@
 /* App Intents: description of the bookmarks widget configuration. */
 "widget_configuration_intent.description" = "查看书签中即将发车的班次。";
 
+/* App Intents: label of the bookmarks widget's setting that picks which bookmark group it shows. */
+"widget_configuration_intent.group_parameter_title" = "书签分类";
+
+/* App Intents: name of the kind of choice the bookmarks widget's group setting lists. */
+"widget_bookmark_group_entity.type_name" = "书签分类";
+
+/* App Intents: the bookmarks widget's default group setting, which shows bookmarks from every group. */
+"widget_bookmark_group_entity.all_bookmarks" = "所有书签";
+
+/* App Intents: the bookmarks widget's group setting when the group it was set to has been deleted. */
+"widget_bookmark_group_entity.missing_group" = "选择分类";
+
 /* App Intents: name of the widget action that shows the next page of bookmarks. */
 "next_bookmark_page_intent.title" = "下一页书签";
 
@@ -48,3 +60,21 @@
 
 /* App Intents: parameter title for the Live Activity identifier. */
 "live_activity_intent.activity_id_parameter_title" = "活动 ID";
+
+/* App Intents: name of the Primary Bookmark control in the Control Center gallery. */
+"next_bus_control.display_name" = "主要书签";
+
+/* App Intents: description of the Primary Bookmark control in the Control Center gallery. */
+"next_bus_control.description" = "自动关注并打开你的第一个收藏书签。";
+
+/* App Intents: name of the Track Trip toggle control in the Control Center gallery. */
+"track_trip_control.display_name" = "跟踪行程";
+
+/* App Intents: description of the Track Trip toggle control in the Control Center gallery. */
+"track_trip_control.description" = "开启或停止主要行程书签的实时活动跟踪。";
+
+/* App Intents: title of the Control Center toggle action that starts or stops trip tracking. */
+"track_trip_control_intent.title" = "切换行程跟踪";
+
+/* App Intents: label of the boolean tracking parameter on Toggle Trip Tracking. */
+"track_trip_control_intent.value_parameter_title" = "跟踪";

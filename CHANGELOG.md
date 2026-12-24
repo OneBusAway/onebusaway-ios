@@ -17,3 +17,13 @@ These model properties changed from `T!` to `T?`. They are `nil` when the server
 - `TripConvertible.trip`
 
 `Bookmark(name:regionIdentifier:arrivalDeparture:destinationStop:dateCreated:)` is now failable. It returns `nil` when the departure's stop can't be resolved.
+
+`LocationService.init()` is gone. It fell back to `UserDefaults.standard` and a new `CLLocationManager`. Use `LocationService(userDefaults:locationManager:)` and pass both.
+
+### OBAKit source-breaking changes
+
+`AlarmBuilderErrors` is gone. `AlarmBuilderDelegate` now receives the error that actually stopped the alarm, such as `PushErrors.authorizationDenied` or an `APIError`.
+
+The unused `Animations` helper is gone, along with its public `AnimationHandler` and `AnimationCompletionCallback` typealiases.
+
+`RegionPickerCoordinator.init(regionsService:)` is gone. It fell back to a `UserDefaultsStore` over `UserDefaults.standard`. Use `RegionPickerCoordinator(regionsService:userDataStore:)` and pass the app's store.

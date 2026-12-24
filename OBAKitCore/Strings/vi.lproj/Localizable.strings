@@ -5,7 +5,7 @@
 "api_error.cellular_data_restricted_fmt" = "%1$@ hiện không được phép truy cập dữ liệu di động. Để khắc phục, hãy vào Cài đặt > Di động và bật dữ liệu di động cho %2$@, hoặc kết nối với mạng WiFi.";
 
 /* An error shown when the server returns data the app can't understand, indicating a likely server-side issue. */
-"api_error.decoding_failure" = "Máy chủ trả về dữ liệu không hợp lệ. Điều này thường có nghĩa là máy chủ đang gặp sự cố. Vui lòng thử lại sau ít phút.";
+"api_error.decoding_failure" = "Máy chủ trả về dữ liệu mà ứng dụng này không đọc được. Đây thường là vấn đề với điểm dừng hoặc nguồn dữ liệu của cơ quan. Vui lòng thử lại sau ít phút.";
 
 /* An error message that informs the user that the wrong kind of content was received from the server. */
 "api_error.invalid_content_type_fmt" = "Dự kiến nhận dữ liệu %1$@ từ máy chủ, nhưng chúng tôi lại nhận được %2$@.";
@@ -31,7 +31,7 @@
 "api_error.server_error_fmt" = "Máy chủ của %@ gặp lỗi khi xử lý yêu cầu của bạn. Vui lòng thử lại.";
 
 /* An error shown when the regional transit server is unavailable. The first substituted value is the region name, the second is the app name. */
-"api_error.server_unavailable_fmt" = "Máy chủ của %1$@ hiện có vẻ đang ngừng hoạt động, nên %2$@ không thể hiển thị thông tin vận tải cho khu vực này. Ứng dụng sẽ hoạt động trở lại khi máy chủ được khôi phục.";
+"api_error.server_unavailable_fmt" = "Không thể kết nối tới máy chủ của %1$@. %2$@ hiện không thể hiển thị thông tin vận tải cho khu vực này. Máy chủ có thể đang ngừng hoạt động, hoặc VPN hay tường lửa đang chặn kết nối.";
 
 /* An error message that tells the user that surveys are not available. */
 "api_error.survey_service_not_configured" = "Dịch vụ khảo sát không khả dụng ở khu vực này.";
@@ -391,11 +391,65 @@
 /* Formatted time text for arrivals/departures. Used for accessibility labels, so be sure to spell out the word for 'minute'. Example: 7 minutes means that this event happens 7 minutes in the future. -7 minutes means 7 minutes in the past. */
 "formatters.time_fmt" = "%d phút";
 
+/* Said about a transit stop where a rider in a wheelchair can board (GTFS wheelchair_boarding 1: some vehicles at the stop can be boarded in a wheelchair). Read by VoiceOver. */
+"formatters.wheelchair_boarding.accessible" = "Hỗ trợ xe lăn";
+
+/* Said about a transit stop where a rider in a wheelchair cannot board (GTFS wheelchair_boarding 2). Shown next to the wheelchair symbol on the stop page, and read by VoiceOver. */
+"formatters.wheelchair_boarding.not_accessible" = "Không hỗ trợ xe lăn";
+
 /* The body of the tip pointing at the map toolbar's basemap button, which opens the Map sheet where the rental layers are turned on and off */
 "map_layers_tip.message" = "Nhấn vào đây để hiển thị xe đạp và xe scooter trên bản đồ.";
 
 /* Title for the tip pointing at the map toolbar's basemap button when a region gains bike and scooter rental map layers */
 "map_layers_tip.title" = "Mới: Xe đạp và xe scooter";
+
+/* Vehicle occupancy is very high */
+"occupancy_status.crushed_standing_room_only" = "Chen chúc, chỉ còn chỗ đứng";
+
+/* Vehicle occupancy is zero */
+"occupancy_status.empty" = "Trống";
+
+/* Vehicle occupancy is medium */
+"occupancy_status.few_seats_available" = "Còn ít chỗ ngồi";
+
+/* Vehicle occupancy is full */
+"occupancy_status.full" = "Đầy";
+
+/* Vehicle occupancy is low */
+"occupancy_status.many_seats_available" = "Còn nhiều chỗ ngồi";
+
+/* Vehicle is not accepting any passengers */
+"occupancy_status.not_accepting_passengers" = "Không nhận khách";
+
+/* Short occupancy label: crushed standing room only */
+"occupancy_status.short.crowded" = "Chen chúc";
+
+/* Short occupancy label: vehicle is empty */
+"occupancy_status.short.empty" = "Trống";
+
+/* Short occupancy label: vehicle is full */
+"occupancy_status.short.full" = "Đầy";
+
+/* Short occupancy label: many seats available */
+"occupancy_status.short.many_seats" = "Nhiều chỗ";
+
+/* Short occupancy label: vehicle is not accepting passengers */
+"occupancy_status.short.not_boarding" = "Không nhận khách";
+
+/* Short occupancy label: few seats available */
+"occupancy_status.short.some_seats" = "Ít chỗ";
+
+/* Short occupancy label: standing room only */
+"occupancy_status.short.standing_room" = "Chỗ đứng";
+
+/* Short occupancy label: occupancy is unknown */
+"occupancy_status.short.unknown" = "Không rõ";
+
+/* Vehicle occupancy is high */
+"occupancy_status.standing_room_only" = "Chỉ còn chỗ đứng";
+
+/* Vehicle occupancy status is unknown. */
+"occupancy_status.unknown" = "Không rõ";
 
 /* Bus. Used for short- and long-distance bus routes. */
 "route_type.bus" = "Xe buýt";
@@ -444,6 +498,9 @@
 
 /* Shown in place of the minutes countdown when the vehicle is departing now */
 "stop_page.countdown.now" = "NGAY";
+
+/* VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves. */
+"stop_page.row.a11y_missed" = "có thể lỡ — xe khởi hành trước khi bạn kịp đi bộ đến điểm dừng";
 
 /* User-facing string that means the location of the stop on the map is wrong. */
 "stop_problem_code.user_description.location_wrong" = "Vị trí sai";
@@ -523,6 +580,39 @@
 /* GMT offset with hours and minutes, e.g. GMT+5:30. Arguments are sign, hours, and the two-digit minutes. */
 "timezone.gmt_offset_hours_minutes_fmt" = "GMT%1$@%2$d:%3$@";
 
+/* When a service alert that no longer applies stopped applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.ended_fmt" = "Đã kết thúc %@";
+
+/* When a service alert with no end date started applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.since_fmt" = "Có hiệu lực từ %@";
+
+/* When a future service alert with no end date starts applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.starts_fmt" = "Bắt đầu %@";
+
+/* When a service alert that applies now stops applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.until_fmt" = "Có hiệu lực đến %@";
+
+/* Trip card line shown in place of the vehicle's distance once its next stop is the rider's stop. */
+"trip_page.card.arriving_at_stop" = "Sắp đến điểm dừng của bạn";
+
+/* VoiceOver version of the trip card's distance line. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"trip_page.card.distance_stops_a11y_fmt" = "cách %1$@, còn %2$d điểm dừng";
+
+/* Trip card line: how far the vehicle is from the rider's stop. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"trip_page.card.distance_stops_fmt" = "cách %1$@ · %2$d điểm dừng";
+
+/* How stale the vehicle's last reported position is, when the map shows where the vehicle is estimated to be now rather than where it last reported. %@ is a relative time like '12s ago'. */
+"trip_page.position_estimated_fmt" = "vị trí ước tính, đã cập nhật %@";
+
+/* How stale the vehicle's reported position is. %@ is a relative time like '12s ago'. */
+"trip_page.position_updated_fmt" = "vị trí đã cập nhật %@";
+
+/* Identifies a trip by its public short name on the trip page, such as a commuter rail train number, e.g. 'Trip 1519'. */
+"trip_page.trip_short_name_fmt" = "Chuyến %@";
+
+/* Identifies a vehicle by its ID on the trip page, e.g. 'Vehicle 6821'. */
+"trip_page.vehicle_label_fmt" = "Xe %@";
+
 /* Message for the trip planner tip */
 "trip_planner_tip.message" = "Nhấn vào đây để tìm kiếm địa điểm và lên kế hoạch hành trình với chỉ đường phương tiện công cộng.";
 
@@ -601,8 +691,18 @@
 /* Weather condition label for windy conditions. */
 "weather.condition.wind" = "Nhiều gió";
 
+/* Bookmarks widget message when the bookmark group chosen in its settings was deleted. Riders change the group with Edit Widget. */
+"widget.choose_bookmark_group" = "Sửa tiện ích để chọn một nhóm dấu trang.";
+
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "Chọn dấu trang";
+
+/* Subtitle of the Primary Bookmark Control Center control prompting the rider to add a bookmark. */
+"widget.control.next_bus.empty_subtitle" = "Thêm dấu trang";
+
+/* Title of the Primary Bookmark Control Center control when no bookmarks are saved. */
+"widget.control.next_bus.empty_title" = "Dấu trang chính";
+
 
 /* Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical. */
 "widget.empty_state" = "Bật “Hiển thị trong tiện ích Chế độ xem Hôm nay” cho một dấu trang để xem dấu trang đó tại đây.";
@@ -798,3 +898,18 @@
 
 /* VoiceOver accessibility label for the End button on a Live Activity card. */
 "live_activity.a11y_end" = "Kết thúc Hoạt động trực tiếp";
+
+/* How long the walk to a stop or a rental vehicle takes, e.g. '4 min walk'. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"walk_time.minutes_fmt" = "Đi bộ %d phút";
+
+/* Title of the Track Trip Control Center toggle when no trip bookmarks are saved. */
+"widget.control.track_trip.empty_title" = "Theo dõi chuyến";
+
+/* On-state value label for the Track Trip Control Center toggle while a Live Activity is running. */
+"widget.control.track_trip.tracking_value" = "Đang theo dõi";
+
+/* Off-state value label for the Track Trip Control Center toggle when no Live Activity is running. */
+"widget.control.track_trip.idle_value" = "Tắt";
+
+/* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
+"widget.control.track_trip.no_bookmarks_error" = "Thêm dấu trang chuyến đi trong ứng dụng để bắt đầu theo dõi Hoạt động trực tiếp.";

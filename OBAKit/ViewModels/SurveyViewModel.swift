@@ -59,7 +59,16 @@ final class SurveyViewModel {
     /// `true` while a submit is in flight. `SurveyView` disables the submit button and
     /// retitles it from this; `submit()` also guards on it, so a second tap on a slow
     /// network is visibly unavailable rather than silently dropped.
-    private(set) var isSubmitting: Bool = false
+    private(set) var isSubmitting: Bool = false {
+        didSet { isSubmittingSubject.send(isSubmitting) }
+    }
+
+    /// Emits `isSubmitting` each time it changes, for `SurveyViewController`, which
+    /// blocks dismissal while a submit is in flight.
+    var isSubmittingChanges: AnyPublisher<Bool, Never> {
+        isSubmittingSubject.eraseToAnyPublisher()
+    }
+    private let isSubmittingSubject = PassthroughSubject<Bool, Never>()
 
     // MARK: - Private State
 
@@ -97,6 +106,13 @@ final class SurveyViewModel {
         self.heroResponseID = heroResponseID
     }
 
+    /// Whether edits to `question` must be blocked — either while any submission
+    /// is in flight, or for the hero question once it has already been submitted
+    /// on a previous partial attempt.
+    func isQuestionLocked(_ question: SurveyQuestion) -> Bool {
+        isSubmitting || (heroResponseID != nil && question.id == survey.heroQuestion?.id)
+    }
+
     // MARK: - Intent
 
     /// Replaces any prior response for `question` with the given answer, and for a
@@ -105,6 +121,7 @@ final class SurveyViewModel {
     /// the rider emptied fails validation instead of submitting nothing.
     /// Checkbox questions go through `toggleCheckbox`, which keeps their selections.
     func updateAnswer(for question: SurveyQuestion, answer: String) {
+        guard !isQuestionLocked(question) else { return }
         if question.content.type == .text {
             typedText[question.id] = answer
         }
@@ -121,6 +138,7 @@ final class SurveyViewModel {
     /// answer never landed in `responses`, and the user would submit a half-empty survey
     /// without knowing.
     func toggleCheckbox(option: String, selected: Bool, for question: SurveyQuestion) {
+        guard !isQuestionLocked(question) else { return }
         if selected {
             checkboxSelections[question.id, default: []].insert(option)
         } else {
@@ -128,7 +146,7 @@ final class SurveyViewModel {
         }
 
         // In declared-option order, so identical selections always encode the same
-        // JSON (#1169), and the same JSON `SurveyCell` encodes on the launcher card.
+        // JSON (#1169), and the same JSON the stop page's `SurveyCard` sends.
         let options = question.content.options ?? []
         let selections = checkboxSelections[question.id, default: []].sorted {
             (options.firstIndex(of: $0) ?? .max, $0) < (options.firstIndex(of: $1) ?? .max, $1)
@@ -181,19 +199,32 @@ final class SurveyViewModel {
             return
         }
 
+        let validatedResponses = responses
         isSubmitting = true
         defer { isSubmitting = false }
 
         do {
             if let heroResponseID = heroResponseID {
-                let additional = responses.filter { $0.questionId != survey.heroQuestion?.id }
+                let additional = validatedResponses.filter { $0.questionId != survey.heroQuestion?.id }
                 _ = try await surveyService.submitAdditionalQuestions(
                     responseID: heroResponseID,
                     additionalResponses: additional
                 )
             } else {
-                guard let heroQuestion = survey.heroQuestion,
-                      let heroResponse = responses.first(where: { $0.questionId == heroQuestion.id }) else {
+                guard let heroQuestion = survey.heroQuestion else {
+                    submissionResultSubject.send(.failure(.malformedSurveyData))
+                    return
+                }
+
+                // Match `SurveyCardState.pendingAnswer`: an unanswered (or whitespace-only)
+                // optional opening `.text` question submits an empty string instead of
+                // tripping `.malformedSurveyData` after validation already passed.
+                let heroResponse: SurveyQuestionResponse
+                if let explicitResponse = validatedResponses.first(where: { $0.questionId == heroQuestion.id }) {
+                    heroResponse = explicitResponse
+                } else if heroQuestion.content.type == .text && !heroQuestion.required {
+                    heroResponse = SurveyService.createQuestionResponse(question: heroQuestion, answer: "")
+                } else {
                     submissionResultSubject.send(.failure(.malformedSurveyData))
                     return
                 }
@@ -208,7 +239,7 @@ final class SurveyViewModel {
                 // Save so a retry skips the hero submit.
                 self.heroResponseID = submissionResponse.id
 
-                let remainingResponses = responses.filter { $0.questionId != heroQuestion.id }
+                let remainingResponses = validatedResponses.filter { $0.questionId != heroQuestion.id }
                 if !remainingResponses.isEmpty {
                     _ = try await surveyService.submitAdditionalQuestions(
                         responseID: submissionResponse.id,

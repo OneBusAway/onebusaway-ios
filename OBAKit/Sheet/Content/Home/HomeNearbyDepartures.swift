@@ -72,7 +72,13 @@ enum HomeNearbyDepartures {
     /// push every other stop out of the section.
     static let perStopLimit = 2
 
-    /// The section's rows for `stops`, nearest first.
+    /// The section's rows for `stops`: departures soonest first, then the stops
+    /// that haven't loaded.
+    ///
+    /// The nearest stops pick which departures are listed, up to `perStopLimit`
+    /// each, but not their order: sorted by stop, the rows would reshuffle
+    /// whenever the map's center moved, as raising or lowering the sheet moves
+    /// it, and a later bus could be listed above a sooner one.
     ///
     /// - Parameters:
     ///   - arrivals: Arrivals by stop, for the stops whose fetch has finished.
@@ -85,23 +91,35 @@ enum HomeNearbyDepartures {
         limit: Int = HomeSheetSection.itemLimit,
         perStopLimit: Int = HomeNearbyDepartures.perStopLimit
     ) -> [HomeNearbyRow] {
-        var rows: [HomeNearbyRow] = []
+        var picked: [HomeNearbyRow] = []
 
         for stop in stops {
             guard let loaded = arrivals[stop.id] else {
-                rows.append(.stop(stop))
+                picked.append(.stop(stop))
                 continue
             }
             let departures = nextDepartures(from: loaded, excluding: excluding).prefix(perStopLimit)
-            rows += departures.map { .departure(HomeNearbyDeparture(stop: stop, arrivalDeparture: $0)) }
+            picked += departures.map { .departure(HomeNearbyDeparture(stop: stop, arrivalDeparture: $0)) }
         }
 
         // Nothing leaving anywhere nearby, or all of it bookmarked: the stops
         // themselves, so the section still leads somewhere.
-        guard !rows.isEmpty else {
+        guard !picked.isEmpty else {
             return stops.prefix(limit).map { .stop($0) }
         }
-        return Array(rows.prefix(limit))
+        let rows = picked.prefix(limit)
+        let departures = rows.compactMap(\.departure).sorted(by: isSooner)
+        let unloaded = rows.filter { $0.departure == nil }
+        return departures.map { .departure($0) } + unloaded
+    }
+
+    /// Soonest first; at the same time, by stop and then trip, so the order
+    /// doesn't flip between rebuilds.
+    private static func isSooner(_ lhs: HomeNearbyDeparture, _ rhs: HomeNearbyDeparture) -> Bool {
+        let (lhsDate, rhsDate) = (lhs.arrivalDeparture.arrivalDepartureDate, rhs.arrivalDeparture.arrivalDepartureDate)
+        if lhsDate != rhsDate { return lhsDate < rhsDate }
+        if lhs.stop.id != rhs.stop.id { return lhs.stop.id < rhs.stop.id }
+        return lhs.arrivalDeparture.tripID < rhs.arrivalDeparture.tripID
     }
 
     /// The soonest upcoming departure of each route and headsign, soonest first.
@@ -144,7 +162,9 @@ final class HomeNearbyDeparturesSectionModel: ObservableObject {
     var stops: [Stop] = [] {
         didSet {
             let nearest = Array(stops.prefix(HomeNearbyDepartures.stopLimit))
-            guard nearest.map(\.id) != self.nearest.map(\.id) else { return }
+            // The same stops in a new order change nothing worth redrawing: the
+            // map's center moves with the sheet, which reorders them by distance.
+            guard Set(nearest.map(\.id)) != Set(self.nearest.map(\.id)) else { return }
             self.nearest = nearest
             // Kept for a stop the map has moved off, while they're fresh: a pan
             // away and back shouldn't fetch it again. Past that they would only
@@ -198,6 +218,11 @@ final class HomeNearbyDeparturesSectionModel: ObservableObject {
     /// sheet's poll interval.
     static let staleAfter: TimeInterval = 30
 
+    /// How long a stop keeps its arrivals when they can't be refreshed. The rows
+    /// count down in real-time colors with nothing to say the data is old, so past
+    /// this a stop goes back to a plain row rather than pass old predictions off as live.
+    static let dropAfter: TimeInterval = 120
+
     /// How far ahead to look. Shorter than the stop page's: this lists what
     /// leaves next, and an hour covers that.
     static let minutesAfter: UInt = 60
@@ -205,16 +230,24 @@ final class HomeNearbyDeparturesSectionModel: ObservableObject {
     convenience init(application: Application, excludedKeys: @escaping () -> Set<TripBookmarkKey>) {
         self.init(
             fetch: { [weak application] stopID in
-                guard let apiService = application?.apiService else { throw URLError(.cancelled) }
-                return try await apiService.getArrivalsAndDeparturesForStop(
-                    id: stopID,
-                    minutesBefore: 0,
-                    minutesAfter: Self.minutesAfter,
-                    cachePolicy: FeatureFlags.realtimeCachePolicy(userDefaults: application?.userDefaults ?? .standard)
-                ).entry.arrivalsAndDepartures
+                guard let application, let apiService = application.apiService else { throw URLError(.cancelled) }
+                return try await Self.fetchArrivals(stopID: stopID, using: apiService, userDefaults: application.userDefaults)
             },
             excludedKeys: excludedKeys
         )
+    }
+
+    /// A stop's upcoming arrivals, through the loader the bookmarks use, with
+    /// the realtime cache policy: these carry vehicle positions too.
+    static func fetchArrivals(stopID: StopID, using apiService: RESTAPIService, userDefaults: UserDefaults) async throws -> [ArrivalDeparture] {
+        let loader = BookmarkArrivalsLoader(
+            minutesAfter: minutesAfter,
+            cachePolicy: FeatureFlags.realtimeCachePolicy(userDefaults: userDefaults)
+        )
+        for await (_, result) in loader.arrivals(for: [BookmarkArrivalsRequest(stopID: stopID)], using: apiService) {
+            return try result.get()
+        }
+        throw CancellationError()
     }
 
     /// Fetches arrivals for the nearest stops that have none or whose are stale.
@@ -246,11 +279,18 @@ final class HomeNearbyDeparturesSectionModel: ObservableObject {
         return task
     }
 
-    /// A failed fetch stores nothing, so the stop keeps what it had, or stays a
-    /// plain stop row, and is due again on the next activation.
+    /// A failed fetch stores nothing, so the stop keeps what it had for up to
+    /// `dropAfter`, or stays a plain stop row, and is due again on the next activation.
     private func finish(_ id: StopID, arrivals: [ArrivalDeparture]?, date: Date) {
         inFlight.remove(id)
-        guard let arrivals, nearest.contains(where: { $0.id == id }) else { return }
+        guard nearest.contains(where: { $0.id == id }) else { return }
+        guard let arrivals else {
+            if let held = loaded[id], date.timeIntervalSince(held.date) > Self.dropAfter {
+                loaded[id] = nil
+                rebuildRows()
+            }
+            return
+        }
         loaded[id] = Loaded(arrivals: arrivals, date: date)
         rebuildRows()
     }

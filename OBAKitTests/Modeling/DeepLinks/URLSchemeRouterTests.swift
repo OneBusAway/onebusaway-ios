@@ -43,6 +43,16 @@ final class URLSchemeRouterTests {
         #expect(data == StopURLData(stopID: "1_123", regionID: 1, bookmarkID: id, activityID: "activity+with&symbols"))
     }
 
+    @Test func `Incoming stop links retain bookmark and activity context`() throws {
+        let id = UUID()
+        for prefix in ["onebusaway://stop", "https://onebusaway.co/stop"] {
+            let url = try #require(URL(string: "\(prefix)?stop_id=1_123&region=1&bookmarkID=\(id.uuidString)&activityID=live-trip"))
+            #expect(router.decodeIncomingStopURL(from: url) == StopURLData(
+                stopID: "1_123", regionID: 1, bookmarkID: id, activityID: "live-trip"
+            ))
+        }
+    }
+
     @Test func `Malformed optional bookmark context leaves ordinary stop navigation usable`() throws {
         let url = try #require(URL(string: "onebusaway://view-stop?stopID=123&regionID=1&bookmarkID=invalid&activityID="))
         guard case .viewStop(let data) = router.decodeURLType(from: url) else {
@@ -1002,6 +1012,65 @@ final class URLSchemeRouterTests {
         }
         #expect(data.stopID == "123")
         #expect(data.regionID == 1)
+    }
+
+    @Test func `Decode incoming stop URL supports scheme and universal links while rejecting foreign schemes`() throws {
+        let schemeURL = try #require(URL(string: "onebusaway://stop?stop_id=1_1121&region_id=1"))
+        #expect(router.decodeIncomingStopURL(from: schemeURL) == StopURLData(stopID: "1_1121", regionID: 1))
+
+        let universalPathURL = try #require(URL(string: "https://onebusaway.co/regions/3/stops/1_29261"))
+        #expect(router.decodeIncomingStopURL(from: universalPathURL) == StopURLData(stopID: "1_29261", regionID: 3))
+
+        let universalQueryURL = try #require(URL(string: "https://onebusaway.co/stop?stop_id=1_1121"))
+        #expect(router.decodeIncomingStopURL(from: universalQueryURL) == StopURLData(stopID: "1_1121", regionID: nil))
+
+        let foreignSchemeURL = try #require(URL(string: "otherapp://stop?stop_id=1_1121&region_id=1"))
+        #expect(router.decodeIncomingStopURL(from: foreignSchemeURL) == nil)
+
+        let invalidUniversalURL = try #require(URL(string: "https://onebusaway.co/regions/notanint/stops/1_1121"))
+        #expect(router.decodeIncomingStopURL(from: invalidUniversalURL) == nil)
+    }
+
+    @Test func `Decode URL type add region trims padded required and optional URLs`() throws {
+        var components = URLComponents()
+        components.scheme = "onebusaway"
+        components.host = "add-region"
+        components.queryItems = [
+            URLQueryItem(name: "name", value: "Test Region"),
+            URLQueryItem(name: "oba-url", value: "  https://oba.example.com  "),
+            URLQueryItem(name: "otp-url", value: "\thttps://otp.example.com\n"),
+            URLQueryItem(name: "sidecar-url", value: " https://obaco.example.com "),
+            URLQueryItem(name: "umami-url", value: "  https://analytics.example.com  ")
+        ]
+
+        let url = try #require(components.url)
+        guard case .addRegion(let data)? = router.decodeURLType(from: url), let data else {
+            Issue.record("Expected non-nil addRegion payload")
+            return
+        }
+
+        #expect(data.obaURL.absoluteString == "https://oba.example.com")
+        #expect(data.otpURL?.absoluteString == "https://otp.example.com")
+        #expect(data.sidecarURL?.absoluteString == "https://obaco.example.com")
+        #expect(data.umamiURL?.absoluteString == "https://analytics.example.com")
+    }
+
+    @Test func `Decode URL type add region trims padded path OBAURL`() throws {
+        var components = URLComponents()
+        components.scheme = "onebusaway"
+        components.host = "add-region"
+        components.queryItems = [
+            URLQueryItem(name: "name", value: "Test Region"),
+            URLQueryItem(name: "oba-url", value: "  /api/oba  ")
+        ]
+
+        let url = try #require(components.url)
+        guard case .addRegion(let data)? = router.decodeURLType(from: url), let data else {
+            Issue.record("Expected non-nil addRegion payload")
+            return
+        }
+
+        #expect(data.obaURL.absoluteString == "/api/oba")
     }
 }
 

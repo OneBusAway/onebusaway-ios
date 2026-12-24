@@ -8,32 +8,36 @@ import SwiftUI
 
 /// The "{n}m" countdown with its real-time glyph. Public so the widget extension can use it.
 public struct CountdownView: View {
-    public let minutes: Int
+    /// What the number shows.
+    public enum Countdown: Equatable, Sendable {
+        /// A fixed count, redrawn by the caller. Stop-page rows pass this.
+        case minutes(Int)
+        /// A departure the number ticks toward on its own.
+        case departure(Date)
+    }
+
+    public let countdown: Countdown
     public let isRealTime: Bool
     public let color: Color
     /// `true` = card-header size, `false` = compact.
     public var emphasized: Bool = true
-    /// When set, the number ticks on its own. Stop-page rows keep passing
-    /// `minutes` only.
-    public var departure: Date?
     /// Drawn on the Lock Screen, which can't tick our own `8m` style (#1583):
     /// there `TickingCountdownText` ticks it with Apple's format style instead.
+    /// Only a `.departure` countdown ticks, so only it reads this.
     public var isLiveActivity: Bool = false
 
     public init(minutes: Int, isRealTime: Bool, color: Color, emphasized: Bool = true) {
-        self.minutes = minutes
+        self.countdown = .minutes(minutes)
         self.isRealTime = isRealTime
         self.color = color
         self.emphasized = emphasized
-        self.departure = nil
     }
 
     public init(departure: Date, isRealTime: Bool, color: Color, emphasized: Bool = true, isLiveActivity: Bool = false) {
-        self.minutes = 0
+        self.countdown = .departure(departure)
         self.isRealTime = isRealTime
         self.color = color
         self.emphasized = emphasized
-        self.departure = departure
         self.isLiveActivity = isLiveActivity
     }
 
@@ -53,13 +57,14 @@ public struct CountdownView: View {
 
     @ViewBuilder
     private var countdownLabel: some View {
-        if let departure, isLiveActivity {
+        switch countdown {
+        case .departure(let departure) where isLiveActivity:
             TickingCountdownText(
                 departure: departure,
                 font: emphasized ? .system(.title2, design: .rounded, weight: .heavy) : .system(.callout, design: .rounded, weight: .heavy),
                 color: color
             )
-        } else if let departure {
+        case .departure(let departure):
             let style = TripCountdownFormatStyle(departure: departure)
             // Reduced luminance redacts a custom style's digits to dashes, so
             // the dim watch face shows a static snapshot instead.
@@ -68,7 +73,7 @@ public struct CountdownView: View {
             } else {
                 Text(.currentDate, format: style)
             }
-        } else {
+        case .minutes(let minutes):
             let now = OBALoc("stop_page.countdown.now", value: "NOW", comment: "Shown in place of the minutes countdown when the vehicle is departing now")
             Text(minutes == 0 ? Formatters.isolateRTLString(now, locale: .autoupdatingCurrent) : Formatters.shortMinutesText(minutes))
         }

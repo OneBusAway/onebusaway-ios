@@ -40,6 +40,18 @@
 /* App Intents: label of the stop parameter on the Open Stop and Next Departures at Stop actions. */
 "stop_entity.parameter_title" = "Fermata";
 
+/* App Intents: name of the Shortcuts action that shows a transit route on the map in the app. */
+"open_route_intent.title" = "Apri linea";
+
+/* App Intents: description of the Open Route action in Shortcuts. */
+"open_route_intent.description" = "Apri una linea per vederla sulla mappa.";
+
+/* App Intents: type name of a transit route, such as bus 44, in Shortcuts and Siri. Singular noun. */
+"route_entity.type_name" = "Linea";
+
+/* App Intents: label of the route parameter on the Open Route action. */
+"route_entity.parameter_title" = "Linea";
+
 /* App Intents: name of the Next Departures card's Refresh button action. Not listed in Shortcuts; shown only where the system names the action. */
 "refresh_next_departures_intent.title" = "Aggiorna prossime partenze";
 
@@ -66,3 +78,42 @@
 
 /* App Intents: parameter title for the Live Activity identifier. */
 "live_activity_intent.activity_id_parameter_title" = "ID attività";
+
+/* App Intents: title of the Control Center toggle action that starts or stops trip tracking. */
+"track_trip_control_intent.title" = "Attiva/disattiva monitoraggio corsa";
+
+/* App Intents: label of the boolean tracking parameter on Toggle Trip Tracking. */
+"track_trip_control_intent.value_parameter_title" = "Monitoraggio";
+
+/* App Intents: name of the Shortcuts action that opens the trip planner with a destination filled in. */
+"plan_trip_intent.title" = "Pianifica viaggio";
+
+/* App Intents: description of the Plan Trip action in Shortcuts. */
+"plan_trip_intent.description" = "Apri il pianificatore di viaggio con una destinazione già inserita.";
+
+/* App Shortcuts: short tile label for Plan Trip in Shortcuts and Spotlight. */
+"plan_trip_intent.short_title" = "Pianifica un viaggio";
+
+/* App Intents: what Siri asks when the rider asks to plan a trip without saying where to. */
+"plan_trip_intent.destination_prompt" = "Dove vuoi andare?";
+
+/* App Intents: type name of a trip destination, a stop or a place, in Shortcuts and Siri. Singular noun. */
+"trip_destination_entity.type_name" = "Destinazione";
+
+/* App Intents: label of the destination parameter on the Plan Trip action. */
+"trip_destination_entity.parameter_title" = "Destinazione";
+
+/* App Intents: name of the Shortcuts action that opens the app's search with text typed in. */
+"search_intent.title" = "Cerca";
+
+/* App Intents: description of the Search action in Shortcuts. */
+"search_intent.description" = "Apri la ricerca con il testo indicato già inserito.";
+
+/* App Shortcuts: short tile label for Search in Shortcuts and Spotlight. */
+"search_intent.short_title" = "Cerca";
+
+/* App Intents: label of the text parameter on the Search action: what to search for. */
+"search_intent.criteria_title" = "Testo da cercare";
+
+/* App Intents: what Siri asks when the rider asks to search without saying for what. */
+"search_intent.criteria_prompt" = "Cosa vuoi cercare?";

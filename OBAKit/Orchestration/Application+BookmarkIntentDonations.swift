@@ -12,12 +12,58 @@ import Foundation
 import OBAKitCore
 
 extension Application {
+    func makeBookmarkIntentDonations() -> BookmarkIntentDonations {
+        BookmarkIntentDonations(
+            store: userDataStore,
+            userDefaults: userDefaults,
+            regionID: { [weak self] in self?.currentRegion?.regionIdentifier },
+            donor: { [weak self] in self?.intentDonor },
+            regionsService: regionsService
+        )
+    }
+
+    func observeBookmarkControlRequests() {
+        // The Bookmark control's tap runs `OpenBookmarkControlIntent` in the
+        // app, which hands its stop over here the same way as Open Stop.
+        notificationCenter.addObserver(
+            forName: .bookmarkControlOpenRequested,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let self else { return }
+            guard let stopID = notification.userInfo?[BookmarkControlOpenRequest.stopIDUserInfoKey] as? StopID,
+                  let regionID = notification.userInfo?[BookmarkControlOpenRequest.regionIDUserInfoKey] as? Int else {
+                Logger.warn("Bookmark control request has no stop; nothing to open.")
+                return
+            }
+            let bookmarkID = (notification.userInfo?[BookmarkControlOpenRequest.bookmarkIDUserInfoKey] as? String)
+                .flatMap(UUID.init(uuidString:))
+            MainActor.assumeIsolated {
+                self.queueOrOpenStop(AppLinksRouter.StopDestination(stopID: stopID, regionID: regionID, bookmarkID: bookmarkID))
+            }
+        }
+    }
+
     func startBookmarkIntentDonations() {
         _ = bookmarkIntentDonations
         let activeIDs = Set(Activity<TripAttributes>.activities.filter {
             LiveActivityRegistry.isLive($0.activityState)
         }.map(\.id))
         LiveActivityBookmarkStore.retain(activityIDs: activeIDs, userDefaults: userDefaults)
+    }
+
+    func queueOrOpenStopLink(_ stopData: StopURLData) {
+        let bookmarkID: UUID?
+        if stopData.bookmarkID != nil || stopData.activityID != nil {
+            bookmarkID = bookmarkIntentDonations.bookmarkID(for: stopData)
+        } else {
+            bookmarkID = nil
+        }
+        queueOrOpenStop(AppLinksRouter.StopDestination(
+            stopID: stopData.stopID,
+            regionID: stopData.regionID,
+            bookmarkID: bookmarkID
+        ))
     }
 
     func recordBookmarkOpen(_ bookmarkID: UUID?, at stopID: StopID) {

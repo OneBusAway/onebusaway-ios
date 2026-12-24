@@ -39,6 +39,23 @@ final class SheetCoordinatorTests {
         #expect(coordinator.stackedDetents.isEmpty)
     }
 
+    // MARK: - Environment reference
+
+    /// UIKit can keep a sheet's environment after the sheet is gone (#2483), so what the
+    /// environment carries must not keep the coordinator alive.
+    @Test func `The environment reference does not keep the coordinator alive`() {
+        weak var weakCoordinator: SheetCoordinator<AppSheetRoute>?
+        var reference: SheetCoordinatorReference<AppSheetRoute>?
+        do {
+            let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+            weakCoordinator = coordinator
+            reference = coordinator.environmentReference
+            #expect(reference?.resolved === coordinator)
+        }
+        #expect(weakCoordinator == nil)
+        #expect(reference?.resolved.currentRoute == .home)
+    }
+
     // MARK: - Push dispatches by prefersStacking
 
     @Test func `Push non stacking route appends content stack and resets detent`() {
@@ -938,8 +955,10 @@ final class SheetCoordinatorTests {
         #expect(coordinator.currentDetent == .medium)
     }
 
-    /// Restoring a route that is already on top does not clear lastChangeWasPopToRoot.
-    @Test func `Restore route does not clear lastChangeWasPopToRoot on no-op early return`() {
+    /// Restoring the root goes through `popToRoot()` again, so the flag stays set. No
+    /// other restore is a no-op straight after `popToRoot()`, which leaves nothing
+    /// stacked and only the root showing, so this is the case that keeps the flag.
+    @Test func `Restoring the root after popToRoot keeps lastChangeWasPopToRoot`() {
         let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
 
         // Pop to root sets flag

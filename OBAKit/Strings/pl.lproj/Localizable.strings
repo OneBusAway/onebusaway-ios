@@ -25,11 +25,26 @@
 /* Action to open agency website */
 "agencies_controller.open_website" = "Otwórz stronę internetową";
 
+/* Action on the agency action sheet that opens the list of every route the agency runs. */
+"agencies_controller.routes" = "Linie";
+
 /* Title of the Agencies controller */
 "agencies_controller.title" = "Przewoźnicy";
 
+/* The verb 'to open'. An item in the long-press menu of a service alert, which opens the alert. */
+"agency_alerts_controller.context_menu.open" = "Otwórz";
+
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Alerty";
+
+/* Shown on an agency's route list when the server lists no routes for it. */
+"agency_routes.empty" = "Ten przewoźnik nie ma żadnych linii";
+
+/* Placeholder in the search field above an agency's route list. */
+"agency_routes.search_prompt" = "Szukaj linii";
+
+/* Headline shown when an agency's route list fails to load. A Retry button sits below it. */
+"agency_routes.unable_to_load" = "Nie można wczytać linii";
 
 /* {X} minutes. always plural. */
 "alarm_builder_controller.minutes_fmt" = "%d minut";
@@ -54,6 +69,9 @@
 
 /* Placeholder shown when a sheet route is pushed but its screen has not been built yet. */
 "app_sheet.unimplemented_route.placeholder" = "Ten ekran będzie dostępny wkrótce.";
+
+/* Shown when the rider opens a route from Shortcuts that belongs to a transit region other than the currently selected one. */
+"application.route_in_other_region" = "Ta linia znajduje się w innym regionie niż ten, którego używasz, więc nie można jej otworzyć.";
 
 /* Shown when the rider taps a link or notification for a stop that belongs to a transit region other than the currently selected one. */
 "application.stop_in_other_region" = "Ten przystanek znajduje się w innym regionie niż ten, którego używasz, więc nie można go otworzyć.";
@@ -206,7 +224,7 @@
 "data_migration_bulletin.explanation_1" = "Zaktualizuj swoje ostatnie przystanki i zakładki, aby działały z najnowszą wersją aplikacji, wystarczy to zrobić tylko raz.";
 
 /* Second bullet point of DataMigrationBulletinPage explanation */
-"data_migration_bulletin.explanation_2" = "Nie będziesz mógł zobaczyć swoich ostatnich postojów ani zakładek, dopóki nie dokonasz aktualizacji.";
+"data_migration_bulletin.explanation_2" = "Nie będziesz mógł zobaczyć swoich ostatnich przystanków ani zakładek, dopóki nie dokonasz aktualizacji.";
 
 /* Third bullet point of DataMigrationBulletinPage explanation */
 "data_migration_bulletin.explanation_3" = "Aktualizacja może zająć trochę czasu, a podczas aktualizacji wymagane jest połączenie Wi-Fi lub połączenie komórkowe.";
@@ -466,12 +484,6 @@
 /* Loading state text */
 "loading" = "Ładowanie…";
 
-/* Description of why we need location services */
-"location_permission_bulletin.description_text" = "Zezwól aplikacji na dostęp do Twojej lokalizacji, aby ułatwić wyszukiwanie Twoich najbliższych przystanków.";
-
-/* Title of the alert that appears to request your location. */
-"location_permission_bulletin.title" = "Witaj!";
-
 /* No comment provided by engineer. */
 "locationservices_alert_gotosettings.button" = "Włącz w ustawieniach";
 
@@ -713,6 +725,9 @@
 /* Explanation about how this app is built and maintained by volunteers. */
 "more_header.support_us_label_text" = "Ta aplikacja jest stworzona i utrzymywania przez woluntariuszy.";
 
+/* The verb 'to open'. An item in the long-press menu of a nearby stop, which opens the stop. */
+"nearby_controller.context_menu.open" = "Otwórz";
+
 /* Body for the empty set indicator on the Nearby controller. */
 "nearby_controller.empty_set.body" = "Oddal lub przesuń widok, aby zobaczyć więcej przystanków.";
 
@@ -793,61 +808,6 @@
 
 /* Siri response when the requested stop belongs to a different region than the one the app is using. */
 "next_departures_intent.stop_unavailable" = "Ten przystanek nie znajduje się w Twoim obecnym regionie.";
-
-/* Vehicle occupancy is very high */
-"occupancy_status.crushed_standing_room_only" = "Tylko zatłoczone miejsca stojące";
-
-/* Vehicle occupancy is zero */
-"occupancy_status.empty" = "Pusty";
-
-/* Vehicle occupancy is medium */
-"occupancy_status.few_seats_available" = "Mało dostępnych miejsc siedzących";
-
-/* Vehicle occupancy is full */
-"occupancy_status.full" = "Pełny";
-
-/* A format string that denotes that the associated occupancy status is historical data. e.g. 'Historical: Standing room only' */
-"occupancy_status.historical_fmt" = "Historyczny: %@";
-/* VoiceOver label for historical vehicle occupancy status */
-"occupancy_status.accessibility_historical_fmt" = "Zajętość: %@, historyczna";
-/* VoiceOver label for real-time vehicle occupancy status */
-"occupancy_status.accessibility_realtime_fmt" = "Zajętość: %@, w czasie rzeczywistym";
-
-/* Vehicle occupancy is low */
-"occupancy_status.many_seats_available" = "Wiele dostępnych miejsc siedzących";
-
-/* Vehicle is not accepting any passengers */
-"occupancy_status.not_accepting_passengers" = "Nie przyjmuje pasażerów";
-
-/* Short occupancy label: crushed standing room only */
-"occupancy_status.short.crowded" = "Tłok";
-
-/* Short occupancy label: vehicle is empty */
-"occupancy_status.short.empty" = "Pusty";
-
-/* Short occupancy label: vehicle is full */
-"occupancy_status.short.full" = "Pełny";
-
-/* Short occupancy label: many seats available */
-"occupancy_status.short.many_seats" = "Dużo miejsc";
-
-/* Short occupancy label: vehicle is not accepting passengers */
-"occupancy_status.short.not_boarding" = "Bez wsiadania";
-
-/* Short occupancy label: few seats available */
-"occupancy_status.short.some_seats" = "Mało miejsc";
-
-/* Short occupancy label: standing room only */
-"occupancy_status.short.standing_room" = "Stojące";
-
-/* Short occupancy label: occupancy is unknown */
-"occupancy_status.short.unknown" = "Nieznany";
-
-/* Vehicle occupancy is high */
-"occupancy_status.standing_room_only" = "Tylko miejsca stojące";
-
-/* Vehicle occupancy status is unknown. */
-"occupancy_status.unknown" = "Nieznany";
 
 /* Recap row label for notification permission */
 "onboarding.done.alerts_row" = "Alerty";
@@ -972,11 +932,23 @@
 /* Title of the first onboarding screen; the argument is the app name */
 "onboarding.welcome.title_fmt" = "Witaj w %@";
 
+/* Shown when the rider asks Siri or Shortcuts to plan a trip to a stop or place in a transit region other than the currently selected one. */
+"plan_trip.destination_in_other_region" = "Ten cel podróży znajduje się w innym regionie niż ten, którego używasz, więc nie można zaplanować do niego podróży.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but trip planning was turned off for the selected transit region. */
+"plan_trip.turned_off_in_region" = "Planowanie podróży jest wyłączone w tym regionie.";
+
+/* Shown when the rider asks Siri or Shortcuts to plan a trip, but the selected transit region has no trip planner. */
+"plan_trip.unavailable_in_region" = "Planowanie podróży nie jest dostępne w tym regionie.";
+
 /* Body of the destination alert notification. %@ is the name of the rider's destination stop. */
 "proximity_alert.notification.body_fmt" = "Zbliżasz się do %@.";
 
 /* Title of the notification shown when the rider nears the stop they set a destination alert on. */
 "proximity_alert.notification.title" = "Zbliżasz się do przystanku";
+
+/* Shown when the rider taps a recent alarm that belongs to a transit region other than the currently selected one. */
+"recent_stops.alarm_in_other_region" = "Ten alarm znajduje się w innym regionie niż ten, którego używasz, więc nie można go otworzyć.";
 
 /* A button below the list of recent stops that deletes all of them, after asking. */
 "recent_stops.clear_all" = "Wyczyść ostatnie przystanki";
@@ -1062,6 +1034,15 @@
 /* A table header in the 'Report Problem' view controller. */
 "report_problem_controller.trip_problem.header" = "Problem z kursem";
 
+/* Title of a transit route in Shortcuts and Siri when the app has no name for it. The parameter is the route's ID, such as 1_100479. */
+"route_entity.fallback_title_fmt" = "Linia %@";
+
+/* Where a vehicle is in a route's stop list. %@ is the name of the next stop it will reach. */
+"route_stops.vehicle.approaching_fmt" = "Zbliża się do: %@";
+
+/* Where a vehicle is in a route's stop list. %@ is the name of the stop it is at. */
+"route_stops.vehicle.at_fmt" = "Na przystanku: %@";
+
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "Brak przystanków";
 
@@ -1128,9 +1109,6 @@
 /* Quick search prefix for Vehicle. */
 "search_interactor.quick_search.vehicle_prefix" = "Pojazd:";
 
-/* Title shown when a search query returns no results. %@ is the search query. */
-"search_results_controller.empty_set.title_fmt" = "Nie znaleziono wyników dla '%@'";
-
 /* Error shown when vehicle search is attempted with no API service configured (e.g. no region selected). */
 "search_results_controller.no_api_service_error" = "Brak dostępnej usługi danych transportowych. Wybierz region w Ustawieniach.";
 
@@ -1173,23 +1151,11 @@
 /* Search scope tag filtering results to transit routes. */
 "search_scope.routes" = "Linie";
 
-/* The transit agencies affected by this service alert. */
-"service_alert_controller.affected_agencies" = "Dotyczy tych przewoźników";
 
-/* The routes affected by this service alert. */
-"service_alert_controller.affected_routes" = "Dotyczy tych linii";
 
-/* The stops affected by this service alert. */
-"service_alert_controller.affected_stops" = "Dotyczy tych przystanków";
 
-/* The trips affected by this service alert. */
-"service_alert_controller.affected_trips" = "Dotyczy tych kursów";
 
-/* As in 'this is in effect/occurring' from/to */
-"service_alert_controller.in_effect" = "Obowiązuje";
 
-/* Directs the user to tap on the link that comes at the end of the string. Learn more: <HYPERLINK IS INSERTED HERE> */
-"service_alert_controller.learn_more_fmt" = "Dowiedz się więcej: %@";
 
 /* Ustawienia > Dostępność > Zmniejsza odstępy na nowych ekranach przystanku i kursu */
 "settings_controller.accessibility_section.compact_stop_trip" = "Zwarte strony przystanku i kursu";
@@ -1301,6 +1267,12 @@
 
 /* Settings > Surveys section title */
 "settings_controller.survey_section.title" = "Ankiety";
+
+/* Minimum delay for a red trip line */
+"settings_controller.trip_delay.red" = "Czerwony na mapie od %d min opóźnienia";
+
+/* Minimum delay for a yellow trip line */
+"settings_controller.trip_delay.yellow" = "Żółty na mapie od %d min opóźnienia";
 
 /* Apple Maps walking directions provider option */
 "settings_controller.walking_directions.apple" = "Mapy Apple";
@@ -1522,9 +1494,6 @@
 "stop_page.row.a11y_fmt" = "Linia %1$@ do %2$@, odjazd za %3$d minut, %4$@";
 "stop_page.row.a11y_arrives_fmt" = "Linia %1$@ do %2$@, przyjazd za %3$d minut, %4$@";
 
-/* VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves. */
-"stop_page.row.a11y_missed" = "prawdopodobnie nie zdążysz — odjazd nastąpi, zanim dojdziesz na przystanek";
-
 /* VoiceOver label for a departure row that has already departed: route, headsign, minutes ago, status. */
 "stop_page.row.a11y_past_fmt" = "Linia %1$@ do %2$@, odjechał %3$d minut temu, %4$@";
 
@@ -1554,6 +1523,9 @@
 
 /* Title of the card shown above a stop's departures when refreshing them failed, so the times on screen are from the last successful update. */
 "stop_page.stale.title" = "Nie udało się zaktualizować odjazdów";
+
+/* Title of the stop page card listing the other platforms or bays of the station the stop is in. */
+"stop_page.station_siblings.title" = "Również na tej stacji";
 
 /* VoiceOver status suffix for a live departure. %@ is the adherence label. */
 "stop_page.status.a11y_live_fmt" = "śledzenie na żywo, %@";
@@ -1742,11 +1714,11 @@
 /* Title for incomplete survey alert */
 "survey_vc.validation_error.title" = "Niekompletna ankieta";
 
+/* Heading above the routes a service alert is about, on the alert's page. */
+"transit_alert.affected_routes" = "Linie, których dotyczy";
+
 /* A notice when a transit alert doesn't have body text. */
 "transit_alert.no_additional_details.body" = "Brak dodatkowych informacji.";
-
-/* How stale the vehicle's last reported position is, when the map shows where the vehicle is estimated to be now rather than where it last reported. %@ is a relative time like '12s ago'. */
-"trip_page.position_estimated_fmt" = "pozycja szacowana, zaktualizowana %@";
 
 /* Shown beside a Retry button when loading the trip's stop list failed. */
 "trip_page.stops_failed" = "Nie udało się wczytać przystanków tego kursu.";
@@ -1827,25 +1799,25 @@
 "voiceover.bookmarkarrivaldata.label.stopbookmark_fmt" = "Zakładka przystanku, %@";
 
 /* Voiceover text describing an arrival, then a departure in the near-future, regardless of realtime data availability. */
-"voiceover.bookmarkarrivaldata.value.followingarrivalthendeparture_fmt" = "Śledzenie przyjazd za %1$dminut i odjazd za %2$d minut.";
+"voiceover.bookmarkarrivaldata.value.followingarrivalthendeparture_fmt" = "Następny przyjazd za %1$d min i odjazd za %2$d min.";
 
 /* Voiceover text describing a departure, then an arrival in the near-future, regardless of realtime data availability. */
-"voiceover.bookmarkarrivaldata.value.followingdeparturethenarrival_fmt" = "Śledzenie odjazd za %1$d minut i przyjazd za %2$d minut.";
+"voiceover.bookmarkarrivaldata.value.followingdeparturethenarrival_fmt" = "Następny odjazd za %1$d min i przyjazd za %2$d min.";
 
 /* Voiceover text describing the one additional arrival in the near-future, regardless of realtime data availability. */
-"voiceover.bookmarkarrivaldata.value.followingonearrival_fmt" = "Śledzenie przyjazd za %d minut.";
+"voiceover.bookmarkarrivaldata.value.followingonearrival_fmt" = "Następny przyjazd za %d min.";
 
 /* Voiceover text describing the one additional departure in the near-future, regardless of realtime data availability. */
-"voiceover.bookmarkarrivaldata.value.followingonedeparture_fmt" = "Śledzenie odjazd za %d minut.";
+"voiceover.bookmarkarrivaldata.value.followingonedeparture_fmt" = "Następny odjazd za %d min.";
 
 /* Voiceover text describing the two additional arrivals in the near-future, regardless of realtime data availability. */
-"voiceover.bookmarkarrivaldata.value.followingtwoarrivals_fmt" = "Śledzenie dwa przyjazdy za %1$d minut i %2$d minut.";
+"voiceover.bookmarkarrivaldata.value.followingtwoarrivals_fmt" = "Następne dwa przyjazdy za %1$d min i %2$d min.";
 
 /* Voiceover text describing the two additional departures in the near-future, regardless of realtime data availability. */
-"voiceover.bookmarkarrivaldata.value.followingtwodepartures_fmt" = "Śledzenie dwóch odjazdów za %1$d minut i %2$d minut.";
+"voiceover.bookmarkarrivaldata.value.followingtwodepartures_fmt" = "Następne dwa odjazdy za %1$d min i %2$d min.";
 
 /* Voiceover text describing no departures in the near-future. */
-"voiceover.bookmarkarrivaldata.value.noupcomingdepartures_fmt" = "Brak przyjazdów";
+"voiceover.bookmarkarrivaldata.value.noupcomingdepartures_fmt" = "Brak nadchodzących odjazdów";
 
 /* Spoken value for the map weather control. First %@ is the temperature, second is the weather condition. */
 "weather.button_accessibility_value_format" = "%1$@, %2$@";
@@ -2002,8 +1974,6 @@
 "rental_detail.stale_warning" = "Te dane mogą być nieaktualne.";
 /* Feed freshness line; the argument is a relative time like '12 seconds ago' */
 "rental_detail.updated_fmt" = "Zaktualizowano %@";
-/* Estimated walking time to a rental vehicle */
-"rental_detail.walk_time_fmt" = "%d min pieszo";
 /* Settings > Debug section > Name identifying this device for test push notifications */
 "settings_controller.debug_section.test_device_description" = "Nazwa urządzenia testowego";
 /* Placeholder example for the test device name field */
@@ -2048,12 +2018,6 @@
 "trip_page.card.a11y_fmt" = "Linia %1$@ do %2$@, przyjazd za %3$d minut, %4$@";
 /* VoiceOver label for the trip page's header card when the trip was reached without a stop, so there is no arrival time. */
 "trip_page.card.a11y_no_arrival_fmt" = "Linia %1$@ do %2$@";
-/* Trip card line shown in place of the vehicle's distance once its next stop is the rider's stop. */
-"trip_page.card.arriving_at_stop" = "Dojeżdża do Twojego przystanku";
-/* VoiceOver version of the trip card's distance line. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
-"trip_page.card.distance_stops_a11y_fmt" = "jeszcze %1$@, przystanki: %2$d";
-/* Trip card line: how far the vehicle is from the rider's stop. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
-"trip_page.card.distance_stops_fmt" = "jeszcze %1$@ · przystanki: %2$d";
 /* Row on the trip page naming the trip the same vehicle runs next, which a rider who stays on board rides into. %@ is that trip's route and headsign, e.g. 'Continues as 10 - Downtown Seattle'. */
 "trip_page.continues_as_fmt" = "Kontynuuje jako %@";
 /* Confirmation shown after a ghost bus report (a scheduled bus that never came) is submitted. */
@@ -2064,8 +2028,6 @@
 "trip_page.live_activity_start" = "Śledź na ekranie blokady";
 /* Shown in place of the trip page's Track on Lock Screen button once a Live Activity is running for this trip. */
 "trip_page.live_activity_tracking" = "Śledzenie na ekranie blokady";
-/* How stale the vehicle's reported position is. %@ is a relative time like '12s ago'. */
-"trip_page.position_updated_fmt" = "pozycja zaktualizowana %@";
 /* Trip page button cancelling this trip's arrival alarm. */
 "trip_page.remove_alarm" = "Usuń alarm";
 /* Trip page menu item for reporting a scheduled vehicle that never arrived. */
@@ -2100,10 +2062,6 @@
 "trip_page.stops_loading" = "Wczytywanie przystanków tego kursu…";
 /* Shown when the trip's details came back with no stops in them. */
 "trip_page.stops_unavailable" = "Lista przystanków tego kursu jest teraz niedostępna.";
-/* Identifies a trip by its public short name on the trip page, such as a commuter rail train number, e.g. 'Trip 1519'. */
-"trip_page.trip_short_name_fmt" = "Kurs %@";
-/* Identifies a vehicle by its ID on the trip page, e.g. 'Vehicle 6821'. */
-"trip_page.vehicle_label_fmt" = "Pojazd %@";
 /* VoiceOver label for the trip page button opening the route's schedule. */
 "trip_page.view_schedule" = "Zobacz rozkład";
 

@@ -11,7 +11,7 @@ import SwiftUI
 import Synchronization
 import OBAKitCore
 
-/// A tab of the home sheet on iPhone, in the tab bar under the search field
+/// A tab of the home sheet on iPhone, in the tab bar at the sheet's bottom
 /// (`HomeTabBar`), which shows at every detent, collapsed included (#1750).
 ///
 /// Home is the mixed view: bookmarks, what leaves nearby, recent stops and
@@ -96,13 +96,22 @@ enum HomeTabs {
         isOnScreen && !isCovered && !isCollapsed
     }
 
+    /// Whether the search field may show its trip-planner tip: only where the
+    /// region plans trips, on the Home tab, and while no stacked sheet covers
+    /// the home sheet. A covered home sheet is still in the hierarchy, so the
+    /// tip's popover would otherwise open over the stop or trip sheet on top,
+    /// pointing at a field the rider can't see.
+    static func showsTripPlannerTip(offersTripPlanning: Bool, visibleTab: HomeTab, isCovered: Bool) -> Bool {
+        offersTripPlanning && visibleTab == .home && !isCovered
+    }
+
     /// Under the search field, over the tab bar.
     nonisolated static let searchRowBottomPadding: CGFloat = 4
 
     /// Above the search field, at every detent.
     nonisolated static let searchRowTopPadding: CGFloat = 16
 
-    /// Under the tab bar, before the page's own top margin.
+    /// Under the tab bar, over the sheet's bottom edge.
     static let tabBarBottomPadding: CGFloat = 4
 
     /// Between the sheet's sides and everything on it: the search field, the tab
@@ -126,15 +135,37 @@ enum HomeTabs {
         currentDetent == AppSheetRoute.homeCollapsedDetent ? .medium : nil
     }
 
-    /// Room a tab's page leaves at its bottom for the home indicator.
+    /// Room the tab bar, or without tabs the page, leaves at its bottom for the
+    /// home indicator.
     ///
     /// Sheet content ignores the safe area, so it can't read this itself. A
     /// floating sheet, collapsed or at `.medium` on iOS 26, stops short of the
     /// screen's edge, and the home indicator may cross it, as in Find My; a sheet
     /// reaching the edge needs the whole inset.
-    static func bottomClearance(sheetBottom: CGFloat, screen: ScreenBottom) -> CGFloat {
+    nonisolated static func bottomClearance(sheetBottom: CGFloat, screen: ScreenBottom) -> CGFloat {
         guard let edge = screen.edge, sheetBottom >= edge - 1 else { return 0 }
         return screen.inset
+    }
+
+    /// Room the tab bar leaves under it, so it stays where it is on the screen
+    /// at every detent: none on a floating sheet, and on one reaching the
+    /// screen's edge, the floating sheet's gap to that edge (`floatingGap`).
+    /// The whole inset, as a page gets, lifted the bar as the sheet reached
+    /// the edge. Until a floating sheet is seen, the inset.
+    ///
+    /// - Parameter bottomClearance: The pages' clearance, from `bottomClearance`.
+    static func tabBarClearance(bottomClearance: CGFloat, screen: ScreenBottom, floatingGap: CGFloat?) -> CGFloat {
+        guard bottomClearance > 0 else { return 0 }
+        return floatingGap ?? screen.inset
+    }
+
+    /// How far a floating sheet's bottom sits above the screen's edge, or `nil`
+    /// for a sheet at the edge, or below it while dragged. Within the
+    /// home-indicator inset: a floating sheet overlaps the indicator.
+    nonisolated static func floatingGap(sheetBottom: CGFloat, screen: ScreenBottom) -> CGFloat? {
+        guard let edge = screen.edge else { return nil }
+        let gap = edge - sheetBottom
+        return gap > 1 && gap <= screen.inset ? gap : nil
     }
 }
 
@@ -276,8 +307,8 @@ final class HomeSheetMetrics {
 }
 
 /// The home sheet's tab bar: Home, Recent and Bookmarks, each an icon above
-/// its title, under the search field at every detent (#1750). Its own view,
-/// apart from the search field, so a row can go between it and the pages.
+/// its title, at the sheet's bottom edge at every detent (#1750), and under
+/// the search field on the collapsed sheet, which has room for nothing between.
 ///
 /// The selected tab is drawn in the brand accent on a light brand tint, and
 /// in a heavier weight, so it doesn't rely on colour alone. The tabs share the
@@ -325,12 +356,9 @@ struct HomeTabBar: View {
         .fill(tint)
     }
 
-    /// `#486621` in light mode: legible as text on the light tint below, which
-    /// the lighter brand green is not. In dark mode the dark brand accent falls
-    /// short of 4.5:1 on the sheet, so the lighter brand green takes over there.
-    private let accent = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark ? ThemeColors.shared.brand : ThemeColors.shared.brandAccent
-    })
+    /// Legible as text on the light tint below, which the lighter brand green
+    /// is not; see `Color.homeAccent`.
+    private static let accent = Color.homeAccent
     private let tint = Color(uiColor: ThemeColors.shared.brand).opacity(0.16)
 
     /// The largest text size the tab labels grow to; see `tabButton(_:)`.
@@ -376,7 +404,7 @@ struct HomeTabBar: View {
             // share of the collapsed sheet. Riders using those sizes get the
             // large content viewer instead, by touching and holding a tab.
             .dynamicTypeSize(...Self.maximumDynamicTypeSize)
-            .foregroundStyle(isSelected ? accent : Color(uiColor: .label))
+            .foregroundStyle(isSelected ? Self.accent : Color(uiColor: .label))
             .frame(maxWidth: .infinity, minHeight: Self.minimumHeight)
             .padding(.vertical, 6)
             .contentShape(.rect)
@@ -492,6 +520,8 @@ private struct SheetCornerReader: UIViewRepresentable {
     final class ReaderView: UIView {
         var onChange: ((SheetCornerGeometry?) -> Void)?
         private var lastReported: SheetCornerGeometry??
+        /// Whether a read is waiting for the run loop's next turn.
+        private var isReadPending = false
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
@@ -503,21 +533,38 @@ private struct SheetCornerReader: UIViewRepresentable {
             read()
         }
 
+        /// Reads the sheet once the frame's layout is done, however often it's
+        /// asked to before then, and reports it if it changed.
+        ///
+        /// A drag asks twice a frame: from SwiftUI's update, which can see this
+        /// view where the sheet was before it moved, and from layout. Read on
+        /// the spot, the two disagreed by several points, and each report
+        /// redraws the tab bar: it redrew about every frame of a drag. Deferred,
+        /// and rounded to the pixel, the reads agree until a corner moves.
+        /// Deferred also keeps the report out of SwiftUI's update, which calls
+        /// this.
         func read() {
-            guard window != nil else { return }
-            let geometry = sheetGeometry()
-            guard lastReported != .some(geometry) else { return }
-            lastReported = .some(geometry)
-            // Not during SwiftUI's update, which this is called from.
-            DispatchQueue.main.async { [onChange] in onChange?(geometry) }
+            guard window != nil, !isReadPending else { return }
+            isReadPending = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                isReadPending = false
+                guard window != nil else { return }
+                let geometry = sheetGeometry()
+                guard lastReported != .some(geometry) else { return }
+                lastReported = .some(geometry)
+                onChange?(geometry)
+            }
         }
 
         private func sheetGeometry() -> SheetCornerGeometry? {
             guard #available(iOS 26.0, *),
                   let sheet = ancestors.first(where: { $0.effectiveRadius(corner: [.bottomLeft, .bottomRight]) > 0 })
             else { return nil }
-            let radius = sheet.effectiveRadius(corner: [.bottomLeft, .bottomRight])
-            return SheetCornerGeometry(frame: clamped(sheet.convert(sheet.bounds, to: self), reach: radius), radius: radius)
+            let scale = max(traitCollection.displayScale, 1)
+            let radius = sheet.effectiveRadius(corner: [.bottomLeft, .bottomRight]).pixelRounded(scale: scale)
+            let frame = clamped(sheet.convert(sheet.bounds, to: self), reach: radius)
+            return SheetCornerGeometry(frame: frame.pixelRounded(scale: scale), radius: radius)
         }
 
         /// `frame` with an edge farther from these bounds than `reach` pulled
@@ -528,6 +575,26 @@ private struct SheetCornerReader: UIViewRepresentable {
             let maxY = min(frame.maxY, bounds.maxY + reach + 1)
             return CGRect(x: frame.minX, y: minY, width: frame.width, height: max(0, maxY - minY))
         }
+    }
+}
+
+private extension CGFloat {
+    /// On the nearest pixel, so arithmetic noise in a conversion
+    /// (55.000000000000114 for 55) doesn't read as a move.
+    func pixelRounded(scale: CGFloat) -> CGFloat {
+        (self * scale).rounded() / scale
+    }
+}
+
+private extension CGRect {
+    /// Its edges on the nearest pixel; see `CGFloat.pixelRounded(scale:)`.
+    func pixelRounded(scale: CGFloat) -> CGRect {
+        let minX = minX.pixelRounded(scale: scale), minY = minY.pixelRounded(scale: scale)
+        return CGRect(
+            x: minX, y: minY,
+            width: maxX.pixelRounded(scale: scale) - minX,
+            height: maxY.pixelRounded(scale: scale) - minY
+        )
     }
 }
 
@@ -544,7 +611,7 @@ extension View {
     /// A home sheet tab page's background: the sheet's own, so the tab bar and the
     /// page under them sit on one surface. `TabView` gives each page an opaque white. On iOS 26 and
     /// later it's cleared, showing the sheet's Liquid Glass or, in dark mode, its
-    /// opaque gray (see `searchSheetBackground()`); before, it's painted over
+    /// opaque gray (see `SheetBackground.grouped`); before, it's painted over
     /// with the sheet's gray.
     @ViewBuilder
     func tabPageBackground() -> some View {
@@ -608,18 +675,23 @@ extension View {
     /// A row: on the cards' edges where the cards don't show, on the sheet's
     /// glass, where their usual inset would leave the text indented past the
     /// search field. Where they show, the text keeps its inset inside them.
-    func homeRowInsets() -> some View {
-        modifier(HomeRowInsets())
+    ///
+    /// On glass the cards are cleared, not left to match the sheet: the list's own
+    /// fill is white on the full-height sheet but grey on a shorter one.
+    func homeRowStyle() -> some View {
+        modifier(HomeRowStyle())
     }
 }
 
-private struct HomeRowInsets: ViewModifier {
+private struct HomeRowStyle: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         if #available(iOS 26.0, *) {
-            // `nil` is the list's own inset.
-            content.listRowInsets(.horizontal, colorScheme.showsSheetGlass ? 0 : nil)
+            // `nil` is the list's own inset, and its own background.
+            content
+                .listRowInsets(.horizontal, colorScheme.showsSheetGlass ? 0 : nil)
+                .listRowBackground(colorScheme.showsSheetGlass ? Color.clear : nil)
         } else {
             content
         }

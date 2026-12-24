@@ -226,8 +226,27 @@ final class BookmarkWidgetRefresherTests: OBATestCase {
         #expect(controlReloads == 0)
     }
 
+    @Test @MainActor func `Changing bookmark groups reloads controls without reloading timelines`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let recorder = ReloadRecorder()
+        var controlReloads = 0
+        let refresher = BookmarkWidgetRefresher(reloadKind: { recorder.record(kind: $0) }, reloadControls: { controlReloads += 1 })
+
+        let group = BookmarkGroup(name: "Commute", sortOrder: 0)
+        application.userDataStore.upsert(bookmarkGroup: group)
+        await drainMainActor()
+
+        #expect(controlReloads == 1)
+        #expect(recorder.reloadedKinds.isEmpty)
+        withExtendedLifetime(refresher) {}
+    }
+
     @Test @MainActor func `Control kind matches the registered extension kind`() {
         #expect(WidgetKinds.bookmarkControl == "OBABookmarkControl")
+        #expect(WidgetKinds.primaryBookmarkControl == "OBAPrimaryBookmarkControl")
+        #expect(WidgetKinds.trackTripControl == "OBATrackTripControl")
+        #expect(WidgetKinds.controlKinds == ["OBABookmarkControl", "OBAPrimaryBookmarkControl", "OBATrackTripControl"])
     }
 
     @Test @MainActor func `Reloading bookmark controls does not reload widget timelines`() {
@@ -270,5 +289,39 @@ final class BookmarkWidgetRefresherTests: OBATestCase {
         application.regionsService.currentRegion = otherRegion
 
         #expect(persistedIDsAtReload == [otherRegion.regionIdentifier])
+    }
+
+    /// The timeline widget filters bookmarks to the resolved region
+    /// (`WidgetDataProvider.visibleBookmarks`), so switching regions must reload
+    /// its timelines too — not just the Bookmark control — and the new region
+    /// must already be on disk when the reload runs.
+    @Test @MainActor func `Switching the application region reloads the widget timeline after persisting`() throws {
+        let originalReloadKind = BookmarkWidgetRefresher.defaultReloadKind
+        defer { BookmarkWidgetRefresher.defaultReloadKind = originalReloadKind }
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+        let store = ResolvedRegionStore(userDefaults: userDefaults)
+        var persistedIDsAtReload: [Int?] = []
+        var reloadedKinds: [String] = []
+
+        BookmarkWidgetRefresher.defaultReloadKind = { kind in
+            persistedIDsAtReload.append(store.storedRegion?.regionIdentifier)
+            reloadedKinds.append(kind)
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let currentID = application.regionsService.currentRegion?.regionIdentifier
+        let otherRegion = try #require(
+            application.regionsService.regions.first { $0.regionIdentifier != currentID }
+        )
+        persistedIDsAtReload.removeAll()
+        reloadedKinds.removeAll()
+
+        application.regionsService.currentRegion = otherRegion
+
+        #expect(reloadedKinds == WidgetKinds.timelineKinds)
+        let expectedIDs = [Int?](repeating: otherRegion.regionIdentifier, count: WidgetKinds.timelineKinds.count)
+        #expect(persistedIDsAtReload == expectedIDs)
     }
 }

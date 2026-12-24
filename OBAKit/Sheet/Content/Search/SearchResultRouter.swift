@@ -29,6 +29,14 @@ final class SearchResultRouter {
 
     /// Set when resolving a result fails, so the presenting screen can render the
     /// failure inline instead of popping a modal over the sheet.
+    ///
+    /// The search sheet and the results sheet share one router
+    /// (`AppSheetViewFactory.searchResultRouter`), and one property is still safe
+    /// for both. Every failing path of `resolve` sets it, or keeps the `nil` set on
+    /// entry, with no suspension between that write and the return, and every
+    /// caller reads it as soon as its own `resolve` returns, in the same
+    /// main-actor job. So another resolve in flight can't swap its error in. The cancelled path returns
+    /// without setting it, and the callers skip the read when cancelled.
     private(set) var lastError: Error?
 
     init(

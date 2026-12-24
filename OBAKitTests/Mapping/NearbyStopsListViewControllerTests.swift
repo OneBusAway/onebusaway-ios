@@ -31,7 +31,6 @@ final class NearbyStopsListViewControllerTests: OBATestCase {
         var selectedStopIDs: [Stop.ID] = []
         var selectedAlerts: [AgencyAlert] = []
         var previewRequestedStopIDs: [Stop.ID] = []
-        var committedViewControllers: [UIViewController] = []
         var previewControllerToReturn: UIViewController?
 
         func didSelect(stopID: Stop.ID) {
@@ -45,10 +44,6 @@ final class NearbyStopsListViewControllerTests: OBATestCase {
         func previewViewController(for stopID: Stop.ID) -> UIViewController? {
             previewRequestedStopIDs.append(stopID)
             return previewControllerToReturn
-        }
-
-        func commitPreviewViewController(_ viewController: UIViewController) {
-            committedViewControllers.append(viewController)
         }
     }
 
@@ -103,10 +98,11 @@ final class NearbyStopsListViewControllerTests: OBATestCase {
         return try AgencyAlert(feedEntity: feedEntity, agency: agency)
     }
 
+    /// The controller in a window and laid out, which is when SwiftUI builds the list.
     private func makeViewController(
         dataSource: MockDataSource,
         delegate: MockDelegate
-    ) throws -> (NearbyStopsListViewController, UICollectionView, UIWindow) {
+    ) throws -> (NearbyStopsListViewController, UIWindow) {
         let vc = NearbyStopsListViewController()
         vc.dataSource = dataSource
         vc.delegate = delegate
@@ -118,147 +114,171 @@ final class NearbyStopsListViewControllerTests: OBATestCase {
         vc.view.layoutIfNeeded()
         RunLoop.main.run(until: Date())
 
-        let collectionView = try #require(
-            vc.view.subviews.compactMap { $0 as? UICollectionView }.first
-        )
-        return (vc, collectionView, window)
+        return (vc, window)
     }
 
-    // MARK: - Data Source & Section Layout
+    private func tearDown(_ window: UIWindow) {
+        window.isHidden = true
+        window.rootViewController = nil
+    }
 
-    @Test func `Empty data source renders zero sections`() throws {
+    // MARK: - Content
+
+    @Test func `Emptying the data source empties the list`() throws {
         let dataSource = MockDataSource()
-        let delegate = MockDelegate()
-        let (vc, collectionView, window) = try makeViewController(dataSource: dataSource, delegate: delegate)
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-        }
+        dataSource.stops = [try makeStop(id: "1_1", name: "First Ave")]
+        let (vc, window) = try makeViewController(dataSource: dataSource, delegate: MockDelegate())
+        defer { tearDown(window) }
 
         vc.updateList()
-        collectionView.layoutIfNeeded()
-        #expect(collectionView.numberOfSections == 0)
+        // Start from a populated list, so an updateList() that skips empty
+        // content would leave the stop behind.
+        #expect(vc.model.content.stops.map(\.id) == ["1_1"])
+        #expect(!vc.model.content.isEmpty)
+
+        dataSource.stops = []
+        vc.updateList()
+        #expect(vc.model.content.isEmpty)
     }
 
-    @Test func `Stops only renders one section with header and stop items`() throws {
+    @Test func `Stops only fill the stops section, in order`() throws {
         let dataSource = MockDataSource()
         dataSource.stops = [
             try makeStop(id: "1_1", name: "First Ave"),
             try makeStop(id: "1_2", name: "Second Ave")
         ]
-        let delegate = MockDelegate()
-        let (vc, collectionView, window) = try makeViewController(dataSource: dataSource, delegate: delegate)
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-        }
+        let (vc, window) = try makeViewController(dataSource: dataSource, delegate: MockDelegate())
+        defer { tearDown(window) }
 
         vc.updateList()
-        collectionView.layoutIfNeeded()
-        #expect(collectionView.numberOfSections == 1)
-        #expect(collectionView.numberOfItems(inSection: 0) == 3)
+        #expect(vc.model.content.alerts.isEmpty)
+        #expect(vc.model.content.stops.map(\.id) == ["1_1", "1_2"])
     }
 
-    @Test func `Alerts and stops render two sections with alerts first`() throws {
+    @Test func `Alerts and stops both show`() throws {
         let dataSource = MockDataSource()
-        dataSource.highSeverityAlerts = [try makeAlert()]
+        let alert = try makeAlert()
+        dataSource.highSeverityAlerts = [alert]
         dataSource.stops = [try makeStop(id: "1_1", name: "First Ave")]
-        let delegate = MockDelegate()
-        let (vc, collectionView, window) = try makeViewController(dataSource: dataSource, delegate: delegate)
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-        }
+        let (vc, window) = try makeViewController(dataSource: dataSource, delegate: MockDelegate())
+        defer { tearDown(window) }
 
         vc.updateList()
-        collectionView.layoutIfNeeded()
-        #expect(collectionView.numberOfSections == 2)
-        #expect(collectionView.numberOfItems(inSection: 0) == 2)
-        #expect(collectionView.numberOfItems(inSection: 1) == 2)
+        #expect(vc.model.content.alerts.map(\.id) == [alert.id])
+        #expect(vc.model.content.stops.map(\.id) == ["1_1"])
     }
 
-    // MARK: - Selection & Context Menu
-
-    @Test func `Selecting header row does not notify delegate`() throws {
-        let dataSource = MockDataSource()
-        dataSource.stops = [try makeStop(id: "1_1", name: "First Ave")]
-        let delegate = MockDelegate()
-        let (vc, collectionView, window) = try makeViewController(dataSource: dataSource, delegate: delegate)
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-        }
-
-        vc.updateList()
-        collectionView.layoutIfNeeded()
-        vc.collectionView(collectionView, didSelectItemAt: IndexPath(item: 0, section: 0))
-
-        #expect(delegate.selectedStopIDs.isEmpty)
-        #expect(delegate.selectedAlerts.isEmpty)
+    @Test func `Alerts alone keep the empty state away`() throws {
+        let content = NearbyStopsListContent(alerts: [try makeAlert()], stops: [], userLocation: nil)
+        #expect(!content.isEmpty)
+        #expect(NearbyStopsListContent.empty.isEmpty)
     }
 
-    @Test func `Selecting stop row notifies delegate with stopID`() throws {
+    // MARK: - Selection & Preview
+
+    @Test func `Selecting a stop row tells the delegate the stop`() throws {
         let dataSource = MockDataSource()
         dataSource.stops = [try makeStop(id: "1_42", name: "Pike St")]
         let delegate = MockDelegate()
-        let (vc, collectionView, window) = try makeViewController(dataSource: dataSource, delegate: delegate)
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-        }
+        let (vc, window) = try makeViewController(dataSource: dataSource, delegate: delegate)
+        defer { tearDown(window) }
 
         vc.updateList()
-        collectionView.layoutIfNeeded()
-        vc.collectionView(collectionView, didSelectItemAt: IndexPath(item: 1, section: 0))
+        vc.hostingController.rootView.actions.selectStop("1_42")
 
         #expect(delegate.selectedStopIDs == ["1_42"])
         #expect(delegate.selectedAlerts.isEmpty)
     }
 
-    @Test func `Selecting alert row notifies delegate with AgencyAlert`() throws {
+    @Test func `Selecting an alert row tells the delegate the alert`() throws {
         let dataSource = MockDataSource()
         let alert = try makeAlert()
         dataSource.highSeverityAlerts = [alert]
-        dataSource.stops = [try makeStop(id: "1_1", name: "First Ave")]
         let delegate = MockDelegate()
-        let (vc, collectionView, window) = try makeViewController(dataSource: dataSource, delegate: delegate)
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-        }
+        let (vc, window) = try makeViewController(dataSource: dataSource, delegate: delegate)
+        defer { tearDown(window) }
 
         vc.updateList()
-        collectionView.layoutIfNeeded()
-        vc.collectionView(collectionView, didSelectItemAt: IndexPath(item: 1, section: 0))
+        vc.hostingController.rootView.actions.selectAlert(alert)
 
-        #expect(delegate.selectedAlerts.count == 1)
+        #expect(delegate.selectedAlerts.map(\.id) == [alert.id])
         #expect(delegate.selectedStopIDs.isEmpty)
     }
 
-    @Test func `Context menu configuration is returned only for stop rows`() throws {
+    @Test func `Search Wider Area calls onExpandSearchTapped`() throws {
         let dataSource = MockDataSource()
-        dataSource.highSeverityAlerts = [try makeAlert()]
-        dataSource.stops = [try makeStop(id: "1_99", name: "Capitol Hill")]
-        let delegate = MockDelegate()
-        delegate.previewControllerToReturn = UIViewController()
-        let (vc, collectionView, window) = try makeViewController(dataSource: dataSource, delegate: delegate)
-        defer {
-            window.isHidden = true
-            window.rootViewController = nil
-        }
+        let (vc, window) = try makeViewController(dataSource: dataSource, delegate: MockDelegate())
+        defer { tearDown(window) }
 
+        var expandCount = 0
+        vc.onExpandSearchTapped = { expandCount += 1 }
         vc.updateList()
-        collectionView.layoutIfNeeded()
+        #expect(vc.model.content.isEmpty)
+        vc.hostingController.rootView.actions.expandSearch()
 
-        let alertHeaderMenu = vc.collectionView(collectionView, contextMenuConfigurationForItemsAt: [IndexPath(item: 0, section: 0)], point: .zero)
-        let alertRowMenu = vc.collectionView(collectionView, contextMenuConfigurationForItemsAt: [IndexPath(item: 1, section: 0)], point: .zero)
-        let stopHeaderMenu = vc.collectionView(collectionView, contextMenuConfigurationForItemsAt: [IndexPath(item: 0, section: 1)], point: .zero)
-        let stopRowMenu = vc.collectionView(collectionView, contextMenuConfigurationForItemsAt: [IndexPath(item: 1, section: 1)], point: .zero)
+        #expect(expandCount == 1)
+    }
 
-        #expect(alertHeaderMenu == nil)
-        #expect(alertRowMenu == nil)
-        #expect(stopHeaderMenu == nil)
-        #expect(stopRowMenu != nil)
+    @Test func `A stop row's preview comes from the delegate`() throws {
+        let delegate = MockDelegate()
+        let preview = UIViewController()
+        delegate.previewControllerToReturn = preview
+        let (vc, window) = try makeViewController(dataSource: MockDataSource(), delegate: delegate)
+        defer { tearDown(window) }
+
+        let controller = vc.hostingController.rootView.actions.previewStop("1_99")
+
+        #expect(controller === preview)
+        #expect(delegate.previewRequestedStopIDs == ["1_99"])
+    }
+
+    @Test func `A stop row's long-press menu has an Open item that selects the stop`() throws {
+        let delegate = MockDelegate()
+        let (vc, window) = try makeViewController(dataSource: MockDataSource(), delegate: delegate)
+        defer { tearDown(window) }
+
+        // SwiftUI drops a menu that has no items, and the long-press preview with it.
+        let items = vc.hostingController.rootView.stopMenuItems(for: "1_42")
+        #expect(items.count == 1)
+        let open = try #require(items.first)
+        open.action()
+
+        #expect(delegate.selectedStopIDs == ["1_42"])
+        #expect(delegate.previewRequestedStopIDs.isEmpty)
+    }
+
+    // MARK: - Scroll View
+
+    @Test func `The list's scroll view is found on layout and reported once`() throws {
+        let dataSource = MockDataSource()
+        dataSource.stops = [try makeStop(id: "1_1", name: "First Ave")]
+        let vc = NearbyStopsListViewController()
+        vc.dataSource = dataSource
+        var reports = 0
+        vc.onScrollViewChange = { reports += 1 }
+        #expect(vc.scrollView == nil)
+
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        window.rootViewController = vc
+        window.isHidden = false
+        defer { tearDown(window) }
+        vc.updateList()
+        vc.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date())
+
+        let scrollView = try #require(vc.scrollView)
+        #expect(scrollView.isDescendant(of: vc.view))
+        #expect(reports == 1)
+
+        // Emptying the list keeps its scroll view, so the panel keeps tracking it.
+        dataSource.stops = []
+        vc.updateList()
+        vc.view.setNeedsLayout()
+        vc.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date())
+        #expect(vc.scrollView === scrollView)
+        #expect(reports == 1)
     }
 
     // MARK: - Accessibility Label

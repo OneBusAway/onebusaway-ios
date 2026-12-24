@@ -17,8 +17,7 @@ import TipKit
 
 // MARK: - Protocols
 
-@objc(OBAApplicationDelegate)
-public protocol ApplicationDelegate {
+@objc public protocol ApplicationDelegate {
 
     /// Provides access to the `UIApplication` object.
     @objc var uiApplication: UIApplication? { get }
@@ -56,7 +55,6 @@ public protocol ApplicationDelegate {
 /// Responsible for creating the entire application 'stack': API service, regions, push notifications, UI, and everything else that makes the app run.
 ///
 /// - Note: See `OBAKitCore.CoreApplication` for a version of this class suitable for running in an application extension.
-@objc(OBAApplication)
 public class Application: CoreApplication, PushServiceDelegate {
 
     // MARK: - Private Properties
@@ -122,13 +120,7 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// See `donateOpenStop(_:publishing:replacing:)`. Internal so tests can install a fake.
     var intentDonor: any IntentDonor = SystemIntentDonor()
 
-    lazy var bookmarkIntentDonations = BookmarkIntentDonations(
-        store: userDataStore,
-        userDefaults: userDefaults,
-        regionID: { [weak self] in self?.currentRegion?.regionIdentifier },
-        donor: { [weak self] in self?.intentDonor },
-        regionsService: regionsService
-    )
+    lazy var bookmarkIntentDonations = makeBookmarkIntentDonations()
 
     /// The stop `OpenStopIntent` last asked to open, until that stop's page takes
     /// it. See `donateOpenStop(_:publishing:replacing:)`.
@@ -156,8 +148,8 @@ public class Application: CoreApplication, PushServiceDelegate {
     @MainActor
     private func openTrip(_ deepLink: ArrivalDepartureDeepLink, apiService: RESTAPIService) {
         Task(priority: .userInitiated) { @MainActor in
-            ProgressHUD.show()
-            defer { ProgressHUD.dismiss() }
+            let loadingToken = LoadingOverlayPresenter.show()
+            defer { LoadingOverlayPresenter.dismiss(token: loadingToken) }
 
             do {
                 guard let trip = try await self.loadTrip(deepLink, apiService: apiService) else { return }
@@ -217,6 +209,12 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// See `startStopSpotlightIndexing()`. Internal so a test can install one.
     var stopSpotlightIndexer: StopSpotlightIndexer?
 
+    /// See `startRouteSpotlightIndexing()`. Internal so a test can install one.
+    var routeSpotlightIndexer: RouteSpotlightIndexer?
+
+    /// See `startQuickActionPublishing(on:)`.
+    var quickActionPublisher: QuickActionPublisher?
+
     // MARK: - Init
 
     /// Creates a new `Application` object.
@@ -231,13 +229,17 @@ public class Application: CoreApplication, PushServiceDelegate {
 
         bookmarkWatchSyncSender = BookmarkWatchSyncSender(
             userDataStore: userDataStore,
-            regionsService: regionsService
+            regionsService: regionsService,
+            alertsStore: alertsStore
         )
 
         resolvedRegionPersister = ResolvedRegionPersister(
             regionsService: regionsService,
             store: ResolvedRegionStore(userDefaults: userDefaults),
             onRegionIdentifierChanged: { [bookmarkWidgetRefresher] in
+                // The widget timeline shows bookmarks filtered to the resolved
+                // region, not just the control, so both must reload (#2372).
+                bookmarkWidgetRefresher.reloadTimelines()
                 bookmarkWidgetRefresher.reloadBookmarkControls()
             }
         )
@@ -253,6 +255,10 @@ public class Application: CoreApplication, PushServiceDelegate {
 
         configureAppearanceProxies()
         observeShortcutLifecycle()
+        observeOpenRouteRequests()
+        liveActivityTracker.onActivitiesChanged = { [bookmarkWidgetRefresher] in
+            bookmarkWidgetRefresher.reloadBookmarkControls()
+        }
 
         #if DEBUG
         applyScreenshotLaunchHooks()
@@ -414,6 +420,11 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// `.rentalsDeepLinkPending`, so a link that arrives on a cold launch or during
     /// onboarding is applied once the map exists and the region has loaded.
     var pendingRentalsCoordinate: CLLocationCoordinate2D?
+    /// A route Open Route asked for before the root UI, a region or its API
+    /// service existed. Drained once all of them do, like `pendingTripDeepLink`.
+    var pendingRouteDestination: RouteDestination?
+    /// The route `openRoute(_:)` is loading and showing. Internal so tests can await it.
+    var routeOpening: Task<Void, Never>?
     #if DEBUG
     /// App Store screenshot hooks, read from the launch environment and claimed
     /// once the map or region is ready. See `Application+ScreenshotSupport.swift`.
@@ -423,6 +434,15 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// Lives here rather than on the map so it survives root reloads and sees every
     /// deep link, which arrive here before (or instead of) any map appearing.
     lazy var launchRouteGate = LaunchRouteGate(configValue: config.launchRouteID)
+    /// A destination Plan Trip asked for before the root UI, a region or its API
+    /// service existed. Drained once all of them do, like `pendingTripDeepLink`.
+    var pendingTripPlannerDestination: TripDestination?
+    /// The planner `planTrip(to:)` is opening. Internal so tests can await it.
+    var tripPlannerOpening: Task<Void, Never>?
+    /// Text the Search intent asked search to show before the root UI or a
+    /// region existed. Drained once both do, like `pendingTripPlannerDestination`.
+    /// A newer Plan Trip or Open Route request drops it.
+    var pendingSearchText: String?
     private var presentDonationUIOnActive = false
     private var presentAddRegionAlertOnActive = false
     private var donationPromptID: String?
@@ -510,7 +530,7 @@ public class Application: CoreApplication, PushServiceDelegate {
     }
 
     @objc public func application(_ application: UIApplication, didFinishLaunching options: [AnyHashable: Any]) {
-        application.shortcutItems = nil
+        startQuickActionPublishing(on: application)
         startBookmarkIntentDonations()
 
         configurePushNotifications(launchOptions: options)
@@ -525,6 +545,9 @@ public class Application: CoreApplication, PushServiceDelegate {
         startRegionStopSync()
 
         startStopSpotlightIndexing()
+        startRouteSpotlightIndexing()
+        // Lets Open Route's picker offer every cached route, not only bookmarked ones.
+        RouteEntityQuery.routeCache = stopCacheRepository
 
         retireSyncedSpeedsIfUnsupported()
 
@@ -628,7 +651,7 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// True while the onboarding flow is installed as the window's root — deferred
     /// presentations should not navigate out from under it.
     @MainActor
-    private var isOnboardingRoot: Bool {
+    var isOnboardingRoot: Bool {
         delegate?.uiApplication?.keyWindowFromScene?.rootViewController is OnboardingFlowController
     }
 
@@ -674,9 +697,15 @@ public class Application: CoreApplication, PushServiceDelegate {
             }
         }
 
+        drainPendingRoute()
+
         if pendingRentalsCoordinate != nil, topViewController != nil {
             showMapForPendingRentals()
         }
+
+        drainPendingTripPlanner()
+
+        drainPendingSearch()
 
         if presentDonationUIOnActive, let topViewController {
             presentDonationUI(topViewController, id: donationPromptID)
@@ -742,25 +771,10 @@ public class Application: CoreApplication, PushServiceDelegate {
             }
         }
 
-        // The Bookmark control's tap runs `OpenBookmarkControlIntent` in the
-        // app, which hands its stop over here the same way as Open Stop.
-        notificationCenter.addObserver(
-            forName: .bookmarkControlOpenRequested,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            guard let self else { return }
-            guard let stopID = notification.userInfo?[BookmarkControlOpenRequest.stopIDUserInfoKey] as? StopID,
-                  let regionID = notification.userInfo?[BookmarkControlOpenRequest.regionIDUserInfoKey] as? Int else {
-                Logger.warn("Bookmark control request has no stop; nothing to open.")
-                return
-            }
-            let bookmarkID = (notification.userInfo?[BookmarkControlOpenRequest.bookmarkIDUserInfoKey] as? String)
-                .flatMap(UUID.init(uuidString:))
-            MainActor.assumeIsolated {
-                self.queueOrOpenStop(AppLinksRouter.StopDestination(stopID: stopID, regionID: regionID, bookmarkID: bookmarkID))
-            }
-        }
+        observeBookmarkControlRequests()
+
+        observePlanTripRequests()
+        observeInAppSearchRequests()
     }
 
     @objc public func applicationWillResignActive(_ application: UIApplication) {
@@ -887,17 +901,7 @@ public class Application: CoreApplication, PushServiceDelegate {
             // Shares the stash, region check, and onboarding guard every other
             // stop entry point uses, rather than navigating against whichever
             // region happens to be selected.
-            let bookmarkID: UUID?
-            if stopData.bookmarkID != nil || stopData.activityID != nil {
-                bookmarkID = bookmarkIntentDonations.bookmarkID(for: stopData)
-            } else {
-                bookmarkID = nil
-            }
-            queueOrOpenStop(AppLinksRouter.StopDestination(
-                stopID: stopData.stopID,
-                regionID: stopData.regionID,
-                bookmarkID: bookmarkID
-            ))
+            queueOrOpenStopLink(stopData)
             return true
         case .viewRentals(let coordinate):
             pendingRentalsCoordinate = coordinate
@@ -939,6 +943,15 @@ public class Application: CoreApplication, PushServiceDelegate {
         analytics?.reportEvent(pageURL: "app://localhost/regions", label: label, value: nil)
     }
 
+    public override func regionsService(_ service: RegionsService, willUpdateToRegion region: Region) {
+        // Before super rebuilds obacoService, while it still belongs to the region being
+        // left. Saving an edit to the current custom region doesn't leave it.
+        if pushService != nil, !service.isEditingCurrentRegion {
+            pushRegistrationManager.regionWillChange(to: region.regionIdentifier, leaving: obacoService)
+        }
+        super.regionsService(service, willUpdateToRegion: region)
+    }
+
     public override func regionsService(_ service: RegionsService, updatedRegion region: Region) {
         super.regionsService(service, updatedRegion: region)
 
@@ -957,7 +970,8 @@ public class Application: CoreApplication, PushServiceDelegate {
         }
 
         // By the time updatedRegion fires, willUpdateToRegion has already rebuilt
-        // obacoService for the new region, so this registers the token there.
+        // obacoService for the new region, so this registers the token there, after
+        // removing it from the region left.
         Task { await pushRegistrationManager.registerIfNeeded() }
 
         // A donated stop shortcut that arrived before `currentRegion` was set
@@ -970,9 +984,11 @@ public class Application: CoreApplication, PushServiceDelegate {
         // Region change does not post `.bookmarksDidChange`, so Shortcuts
         // would keep offering the previous region's trip bookmarks.
         appShortcutParametersRefresher?.refresh()
+        quickActionPublisher?.refresh()
 
-        // Deletes the previous region's stops from Spotlight, then indexes this one's.
+        // Deletes the previous region's stops and routes from Spotlight, then indexes this one's.
         stopSpotlightIndexer?.replaceAll()
+        routeSpotlightIndexer?.replaceAll()
     }
 
     /// The launch and region-change rebuilds read the cache before the region's
@@ -985,6 +1001,7 @@ public class Application: CoreApplication, PushServiceDelegate {
     public override func regionStopSyncWroteStops(regionID: Int) {
         guard regionID == currentRegion?.regionIdentifier else { return }
         stopSpotlightIndexer?.indexOrReplace()
+        routeSpotlightIndexer?.indexOrReplace()
     }
 
     public func regionsService(_ service: RegionsService, displayError error: Error) {

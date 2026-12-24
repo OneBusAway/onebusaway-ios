@@ -269,4 +269,317 @@ final class SearchManagerTests: OBATestCase {
             _ = try await manager.fetchResults(for: SearchRequest(query: "999999", type: .stopNumber))
         }
     }
+
+    // MARK: - Empty region bounds fallback
+
+    @Test @MainActor
+    func `Stop number search falls back to lastVisibleMapRect when region serviceRect is null`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        let capturedRequest = SendableBox<URLRequest?>(nil)
+        let data = Fixtures.loadData(file: "stops_for_location_seattle.json")
+        dataLoader.mock(data: data) { request in
+            if request.url?.path.contains("/api/where/stops-for-location.json") ?? false {
+                capturedRequest.value = request
+                return true
+            }
+            return false
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let emptyRegion = try Fixtures.makeEmptyBoundsRegion(baseURL: Fixtures.pugetSoundRegion.OBABaseURL.absoluteString)
+        try await application.regionsService.add(customRegion: emptyRegion)
+        application.regionsService.currentRegion = emptyRegion
+        try #require(application.currentRegion?.serviceRect.isNull == true)
+
+        let viewport = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321),
+            latitudinalMeters: 2_000,
+            longitudinalMeters: 2_000
+        )
+        application.mapRegionManager.lastVisibleMapRect = MKMapRect(viewport)
+
+        let manager = SearchManager(application: application)
+        _ = try #require(await manager.fetchResults(for: SearchRequest(query: "1000", type: .stopNumber)))
+
+        let url = try #require(capturedRequest.value?.url)
+        let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        let items = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        let lat = try #require(items["lat"].flatMap(Double.init))
+        let lon = try #require(items["lon"].flatMap(Double.init))
+        let latSpan = try #require(items["latSpan"].flatMap(Double.init))
+        let lonSpan = try #require(items["lonSpan"].flatMap(Double.init))
+
+        #expect(lat.isFinite && abs(lat - 47.6062) < 0.05)
+        #expect(lon.isFinite && abs(lon - (-122.3321)) < 0.05)
+        #expect(latSpan.isFinite && latSpan > 0 && latSpan < 1.0)
+        #expect(lonSpan.isFinite && lonSpan > 0 && lonSpan < 1.0)
+    }
+
+    @Test @MainActor
+    func `Stop number search skips null network request and uses cache when region and viewport lack bounds`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        let didRequestStops = SendableBox(false)
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
+            if request.url?.path.contains("/api/where/stops-for-location.json") ?? false {
+                didRequestStops.value = true
+                return true
+            }
+            return false
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let emptyRegion = try Fixtures.makeEmptyBoundsRegion(baseURL: Fixtures.pugetSoundRegion.OBABaseURL.absoluteString)
+        try await application.regionsService.add(customRegion: emptyRegion)
+        application.regionsService.currentRegion = emptyRegion
+        application.mapRegionManager.lastVisibleMapRect = nil
+        try #require(application.currentRegion?.serviceRect.isNull == true)
+        try #require(application.mapRegionManager.lastVisibleMapRect == nil)
+
+        let cachedStop = try makeStop(id: "999_123", code: "ab123", name: "Cached Stop")
+        application.stopCacheRepository?.saveStops([cachedStop], regionId: emptyRegion.regionIdentifier)
+
+        let manager = SearchManager(application: application)
+        let response = try #require(await manager.fetchResults(for: SearchRequest(query: "AB123", type: .stopNumber)))
+
+        #expect(!didRequestStops.value)
+        let stops = response.results.compactMap { $0 as? Stop }
+        #expect(stops.map(\.id) == [cachedStop.id])
+
+        // Address search likewise degrades cleanly to nil rather than querying MKCoordinateRegion(.null).
+        let addressResponse = try await manager.fetchResults(for: SearchRequest(query: "Pike", type: .address))
+        #expect(addressResponse == nil)
+    }
+
+    @Test @MainActor
+    func `Cancelling SearchManager search discards late response and ignores cancellation error`() async throws {
+        let dataLoader = PathGatedMockDataLoader(testName: name, gating: "/api/where/routes-for-location.json", gateInitially: true)
+        defer { dataLoader.gate.release() }
+
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "routes_for_location_query.json")) { request in
+            request.url?.path.contains("/api/where/routes-for-location.json") ?? false
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+        let manager = SearchManager(application: application)
+
+        let cancelledTask = Task {
+            await manager.search(request: SearchRequest(query: "44", type: .route))
+        }
+        await dataLoader.gate.waitUntilEntered()
+
+        cancelledTask.cancel()
+        dataLoader.gate.release()
+        await cancelledTask.value
+
+        #expect(application.mapRegionManager.searchResponse == nil)
+        #expect(analytics.reportedErrors.isEmpty)
+
+        // Cancelled hanging stop-number search must not publish an error SearchResponse either.
+        let hangingLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: hangingLoader)
+        hangingLoader.mock(hangs: { request in
+            request.url?.path.contains("/api/where/stops-for-location.json") ?? false
+        })
+
+        let hangingApp = buildApplication(queue: queue, dataLoader: hangingLoader)
+        let hangingAnalytics = try #require(hangingApp.analytics as? AnalyticsMock)
+        let hangingManager = SearchManager(application: hangingApp)
+
+        let hangingTask = Task {
+            await hangingManager.search(request: SearchRequest(query: "1000", type: .stopNumber))
+        }
+        await poll(until: {
+            hangingLoader.recordedRequestURLs.contains { $0.path.contains("/api/where/stops-for-location.json") }
+        }, "hanging stop search never started")
+
+        hangingTask.cancel()
+        await hangingTask.value
+
+        #expect(hangingApp.mapRegionManager.searchResponse == nil)
+        #expect(hangingAnalytics.reportedErrors.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Superseded SearchManager search does not overwrite newer searchResponse`() async throws {
+        let dataLoader = PathGatedMockDataLoader(testName: name, gating: "/api/where/routes-for-location.json", gateInitially: true)
+        defer { dataLoader.gate.release() }
+
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "routes_for_location_query.json")) { request in
+            request.url?.path.contains("/api/where/routes-for-location.json") ?? false
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-location.json") ?? false
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+        let manager = SearchManager(application: application)
+
+        let staleTask = Task {
+            await manager.search(request: SearchRequest(query: "44", type: .route))
+        }
+        await dataLoader.gate.waitUntilEntered()
+
+        dataLoader.setGatingEnabled(false)
+        await manager.search(request: SearchRequest(query: "1000", type: .stopNumber))
+
+        #expect(application.mapRegionManager.searchResponse?.request.searchType == .stopNumber)
+        #expect(!(application.mapRegionManager.searchResponse?.results.isEmpty ?? true))
+
+        dataLoader.gate.release()
+        await staleTask.value
+
+        #expect(application.mapRegionManager.searchResponse?.request.searchType == .stopNumber)
+        #expect(analytics.reportedErrors.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Superseded failing SearchManager search does not display error over newer search`() async throws {
+        let dataLoader = PathGatedMockDataLoader(testName: name, gating: "/api/where/routes-for-location.json", gateInitially: true)
+        defer { dataLoader.gate.release() }
+
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        dataLoader.mock(data: Data(), statusCode: 500) { request in
+            request.url?.path.contains("/api/where/routes-for-location.json") ?? false
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-location.json") ?? false
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+        let manager = SearchManager(application: application)
+
+        let staleTask = Task {
+            await manager.search(request: SearchRequest(query: "44", type: .route))
+        }
+        await dataLoader.gate.waitUntilEntered()
+
+        dataLoader.setGatingEnabled(false)
+        await manager.search(request: SearchRequest(query: "1000", type: .stopNumber))
+        #expect(application.mapRegionManager.searchResponse?.request.searchType == .stopNumber)
+
+        dataLoader.gate.release()
+        await staleTask.value
+
+        #expect(application.mapRegionManager.searchResponse?.request.searchType == .stopNumber)
+        #expect(analytics.reportedErrors.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Single-match vehicle search missing tripId throws noTripsAvailable while other missing keys throw DecodingError`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+
+        let vehicles = #"[{"id": "1", "name": "Metro Transit", "vehicle_id": "1_4351"}]"#
+        dataLoader.mock(data: Data(vehicles.utf8)) { request in
+            request.url?.path.contains("/vehicles") ?? false
+        }
+
+        let noTripVehicleJSON = #"""
+        {"code":200,"currentTime":1588888802143,"data":{"entry":{"lastUpdateTime":1588888744000,"lastLocationUpdateTime":1588888744000,"phase":"in_progress","status":"SCHEDULED","tripStatus":{"activeTripId":"","blockTripSequence":0,"closestStop":"","closestStopTimeOffset":0,"distanceAlongTrip":0,"lastKnownDistanceAlongTrip":0,"lastLocationUpdateTime":0,"lastUpdateTime":0,"nextStop":"","nextStopTimeOffset":0,"orientation":0,"phase":"","position":{"lat":0,"lon":0},"predicted":false,"scheduleDeviation":0,"scheduledDistanceAlongTrip":0,"serviceDate":0,"situationIds":[],"status":"","totalDistanceAlongTrip":0,"vehicleId":""},"vehicleId":"1_4351"},"references":{"agencies":[],"routes":[],"situations":[],"stops":[],"trips":[]}},"text":"OK","version":2}
+        """#
+        dataLoader.mock(data: Data(noTripVehicleJSON.utf8)) { request in
+            request.url?.path.contains("/api/where/vehicle/") ?? false
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let manager = SearchManager(application: application)
+
+        await #expect(throws: SearchError.noTripsAvailable) {
+            _ = try await manager.fetchResults(for: SearchRequest(query: "4351", type: .vehicleID))
+        }
+
+        // Other missing keys (e.g. missing `phase`) must continue surfacing `DecodingError`.
+        let malformedLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: malformedLoader)
+        malformedLoader.mock(data: Data(vehicles.utf8)) { request in
+            request.url?.path.contains("/vehicles") ?? false
+        }
+        let missingPhaseJSON = #"""
+        {"code":200,"currentTime":1588888802143,"data":{"entry":{"lastUpdateTime":1588888744000,"lastLocationUpdateTime":1588888744000,"status":"SCHEDULED","tripId":"1_trip","tripStatus":{"activeTripId":"","blockTripSequence":0,"closestStop":"","closestStopTimeOffset":0,"distanceAlongTrip":0,"lastKnownDistanceAlongTrip":0,"lastLocationUpdateTime":0,"lastUpdateTime":0,"nextStop":"","nextStopTimeOffset":0,"orientation":0,"phase":"","position":{"lat":0,"lon":0},"predicted":false,"scheduleDeviation":0,"scheduledDistanceAlongTrip":0,"serviceDate":0,"situationIds":[],"status":"","totalDistanceAlongTrip":0,"vehicleId":""},"vehicleId":"1_4351"},"references":{"agencies":[],"routes":[],"situations":[],"stops":[],"trips":[]}},"text":"OK","version":2}
+        """#
+        malformedLoader.mock(data: Data(missingPhaseJSON.utf8)) { request in
+            request.url?.path.contains("/api/where/vehicle/") ?? false
+        }
+
+        let malformedApp = buildApplication(queue: queue, dataLoader: malformedLoader)
+        let malformedManager = SearchManager(application: malformedApp)
+
+        do {
+            _ = try await malformedManager.fetchResults(for: SearchRequest(query: "4351", type: .vehicleID))
+            Issue.record("Expected DecodingError when phase is missing")
+        } catch let error as DecodingError {
+            if case let .keyNotFound(key, _) = error {
+                #expect(key.stringValue == "phase")
+            } else {
+                Issue.record("Expected keyNotFound, got \(error)")
+            }
+        }
+    }
+
+    /// The live Puget Sound server sends a vehicle that isn't on a trip with a
+    /// blank `tripId` and no `tripStatus`, not without `tripId`.
+    @Test @MainActor
+    func `Single-match vehicle search for a vehicle the live server sends without a trip throws noTripsAvailable`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+
+        let vehicles = #"[{"id": "1", "name": "Metro Transit", "vehicle_id": "1_7195"}]"#
+        dataLoader.mock(data: Data(vehicles.utf8)) { request in
+            request.url?.path.contains("/vehicles") ?? false
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: "api_where_vehicle_1_7195_not_on_trip.json")) { request in
+            request.url?.path.contains("/api/where/vehicle/") ?? false
+        }
+
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let manager = SearchManager(application: application)
+
+        await #expect(throws: SearchError.noTripsAvailable) {
+            _ = try await manager.fetchResults(for: SearchRequest(query: "7195", type: .vehicleID))
+        }
+    }
+
+    @Test
+    func `Only a tripId missing from the vehicle entry counts as a vehicle with no trip`() throws {
+        func decodingError(_ json: String) -> DecodingError? {
+            do {
+                _ = try JSONDecoder().decode(TripIDProbe.self, from: Data(json.utf8))
+                return nil
+            } catch {
+                return error as? DecodingError
+            }
+        }
+
+        let missingFromEntry = try #require(decodingError(#"{"data":{"entry":{"phase":"x"}}}"#))
+        #expect(missingFromEntry.isVehicleEntryMissingTripID)
+
+        let missingElsewhere = try #require(decodingError(#"{"data":{"entry":{"tripId":"1_trip","phase":"x"},"references":{"phase":"x"}}}"#))
+        #expect(!missingElsewhere.isVehicleEntryMissingTripID)
+
+        let otherKeyMissingFromEntry = try #require(decodingError(#"{"data":{"entry":{"tripId":"1_trip"}}}"#))
+        #expect(!otherKeyMissingFromEntry.isVehicleEntryMissingTripID)
+    }
+}
+
+/// The shape of a vehicle response, with a second object that also requires
+/// `tripId`, to produce real `keyNotFound` errors at known coding paths.
+private nonisolated struct TripIDProbe: Decodable {
+    nonisolated struct Payload: Decodable {
+        let entry: Trip
+        let references: Trip?
+    }
+
+    nonisolated struct Trip: Decodable {
+        let tripId: String
+        let phase: String
+    }
+
+    let data: Payload
 }

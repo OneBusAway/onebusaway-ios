@@ -418,6 +418,77 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
         rootController.navigate(to: page)
     }
 
+    /// Shows only `route` on the map, from a screen outside the map, such as an
+    /// agency's route list.
+    ///
+    /// - On the map panel, this takes the Routes on Map path: the route loads, then
+    ///   the sheets close and the route's sheet opens.
+    /// - On the classic tabs, this closes anything presented over them, switches to
+    ///   the Map tab, pops anything pushed on it, and publishes the route the way
+    ///   Routes on Map does there.
+    ///
+    /// - Parameters:
+    ///   - route: The route to show.
+    ///   - context: The calling controller, for finding the root in its window.
+    ///   - isStillWanted: Asked just before the route opens on the classic tabs.
+    ///     A modal over them closes first, and the caller may have moved on by
+    ///     the time it has: the rider asked for something else, or switched
+    ///     regions. The map panel opens the route before this returns.
+    func showRouteOnMap(
+        _ route: Route,
+        from context: UIViewController? = nil,
+        isStillWanted: @escaping @MainActor () -> Bool = { true }
+    ) async {
+        if let mapPanel = mapPanelRootController(from: context) {
+            await mapPanel.showRouteOnMap(route)
+            return
+        }
+
+        guard let rootController = self.rootController(from: context) else {
+            Logger.error("showRouteOnMap(\(route.id)) dropped: no root controller found")
+            return
+        }
+        // The route's sheet is a panel on the Map tab, so anything presented
+        // over the tabs would cover it.
+        application.withUncoveredRoot {
+            guard isStillWanted() else {
+                Logger.info("showRouteOnMap(\(route.id)) dropped: no longer wanted once the modal over the tabs closed")
+                return
+            }
+            rootController.navigate(to: .map)
+            let mapController = rootController.mapController
+            mapController.navigationController?.popToViewController(mapController, animated: false)
+            mapController.showRouteOnMap(route)
+        }
+    }
+
+    /// Opens search with `text` typed in and its suggestions listed, as if the
+    /// rider had typed it, for the Search intent. Search's suggestions and
+    /// results show in the map's own sheet or drawer, so everything over that
+    /// closes first, as Plan Trip and Open Route do.
+    ///
+    /// - On the map panel, every stacked sheet and modal closes and the base
+    ///   sheet shows search. A search already open stays, and takes the text.
+    /// - On the classic tabs, anything presented over the tabs closes, the Map
+    ///   tab is popped to the map, and the panels over its drawer close.
+    func showSearch(_ text: String, from context: UIViewController? = nil) {
+        if let mapPanel = mapPanelRootController(from: context) {
+            mapPanel.showSearch(text)
+            return
+        }
+
+        guard let rootController = self.rootController(from: context) else {
+            Logger.error("showSearch dropped: no root controller found")
+            return
+        }
+        application.withUncoveredRoot {
+            rootController.navigate(to: .map)
+            let mapController = rootController.mapController
+            mapController.navigationController?.popToViewController(mapController, animated: false)
+            mapController.showSearch(text)
+        }
+    }
+
     private func pushTarget(from context: UIViewController?) -> UIViewController? {
         if let target = context, target.navigationController != nil {
             return target
@@ -460,13 +531,15 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
         case .more:
             rootNavigateTo(page: .more, from: context)
             return true
-        case .stopDetails(let stopID, _):
+        case .stopDetails(let stopID, let transferContext):
             if let target = pushTarget(from: context) {
-                navigateTo(stopID: stopID, from: target)
+                navigateTo(stopID: stopID, from: target, transferContext: transferContext)
                 return true
             }
-            application.pushStopFromOutside(stopID)
+            application.pushStopFromOutside(stopID, transferContext: transferContext)
             return true
+        case .tripPlanner(let request):
+            return StopTripPlannerAction.present(request, application: application, from: context)
         case .tripDetails(let convertible, let destinationStopID):
             let tripVC = makeTripController(tripConvertible: convertible, destinationStopID: destinationStopID)
             if let target = pushTarget(from: context) {
@@ -485,10 +558,10 @@ public class ViewRouter: NSObject, UINavigationControllerDelegate {
 
     public func navigateTo(alert: TransitAlertViewModel, locale: Locale = .current, from fromController: UIViewController) {
         guard shouldNavigate(from: fromController, to: .transitAlert(alert)) else { return }
-
-        let view = TransitAlertDetailViewController(alert, locale: locale)
-        let navigationController = UINavigationController(rootViewController: view)
-        present(navigationController, from: fromController)
+        present(
+            TransitAlertDetailView.makePresentedController(alert: alert, application: application, locale: locale),
+            from: fromController
+        )
     }
 
     /// Pushes the on-demand service page.

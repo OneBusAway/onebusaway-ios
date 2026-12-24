@@ -7,12 +7,35 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import Combine
 import CoreLocation
 import Foundation
 import MapKit
 import OBAKitCore
+import Observation
 import UIKit
+
+/// Shared by the trip card and the remaining line on both maps.
+struct TripDelay {
+    private let deviation: ScheduleDeviation
+    private let thresholds: TripDelayThresholds
+
+    init?(status: TripStatus?, thresholds: TripDelayThresholds) {
+        guard let status, status.isRealTime, status.statusModifier != .canceled,
+              let deviation = ScheduleDeviation(seconds: status.scheduleDeviation) else { return nil }
+        self.deviation = deviation
+        self.thresholds = thresholds
+    }
+
+    var color: UIColor {
+        if deviation.minutes >= thresholds.red { return .systemRed }
+        if deviation.minutes >= thresholds.yellow { return .systemYellow }
+        return .systemGreen
+    }
+
+    var label: String {
+        DepartureStatus(isRealTime: true, scheduleStatus: deviation.status, deviationMinutes: deviation.minutes).label
+    }
+}
 
 /// The single channel between the trip page and whatever is drawing the map.
 ///
@@ -21,7 +44,8 @@ import UIKit
 /// disagree about what is being shown. It is also what lets the same page hang
 /// over the map tab's map or a standalone host's — neither is named here.
 @MainActor
-final class TripMapFocus: ObservableObject {
+@Observable
+final class TripMapFocus {
 
     /// Everything the map needs to draw one trip. A value, so a refresh is one
     /// assignment rather than a sequence of mutations the layer has to keep up
@@ -41,22 +65,27 @@ final class TripMapFocus: ObservableObject {
         /// the list can never disagree about which stops are behind the bus.
         let stops: [TripStopListModel.Row]
         let vehicle: TripStatus?
+        var delay: TripDelay?
+        var aheadColor: UIColor {
+            delay?.color ?? routeColor
+        }
+
         /// Debug: beside an estimated marker, also draw where the feed put the
         /// vehicle. See `FeatureFlags.showsRawVehicleFixKey`.
         var showsReportedPositions = false
     }
 
-    @Published private(set) var content: Content?
+    private(set) var content: Content?
 
     /// Where the vehicle is estimated to be now, once a second; `nil` when it isn't
     /// estimated, and the map draws `content`'s reported position instead. Separate
     /// from `content` so a tick moves the marker without redrawing the trip.
-    @Published private(set) var vehicleEstimate: VehicleEstimate?
+    private(set) var vehicleEstimate: VehicleEstimate?
 
     /// Where to cut the line while an estimate runs, so its gray-to-colored join
     /// stays at the marker on every tick; `nil` cuts it at `content.progress`.
     /// Both maps read it.
-    @Published private(set) var estimatedSplitProgress: Double?
+    private(set) var estimatedSplitProgress: Double?
 
     func apply(_ content: Content?) {
         self.content = content

@@ -381,6 +381,28 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         }
     }
 
+    /// A request can fail with `URLError.cancelled` though the fetch's task
+    /// wasn't cancelled. That is a failure with Retry: returning on it showed
+    /// "no schedule", with no Retry and no date picker.
+    @Test @MainActor
+    func `A request cancelled below the model sets error`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.cancelled)) {
+            $0.url?.path.contains("/schedule-for-route/") ?? false
+        })
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed after a stray cancellation, got \(viewModel.contentState)")
+            return
+        }
+    }
+
     @Test @MainActor
     func `Cancelling an in-flight fetch clears isLoading`() async {
         let dataLoader = MockDataLoader(testName: name)
@@ -987,6 +1009,189 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
             stopTimes[3].departureDate(for: scheduleDate, timeZone: app.formatters.timeZone),
             stopTimes[4].departureDate(for: scheduleDate, timeZone: app.formatters.timeZone)
         ])
+    }
+
+    /// A stop time whose columns are all behind the forward cursor goes into an
+    /// earlier column that is still empty, and is dropped rather than overwrite
+    /// one that isn't.
+    @Test @MainActor
+    func `Stop times that run against the column order fill only an empty earlier column`() async throws {
+        let stopA = "1_41902"
+        let stopB = "1_41904"
+        let stopC = "1_41908"
+        let responseData = try makeScheduleData(
+            stopIDs: [stopA, stopB, stopC, stopA],
+            trips: [
+                (
+                    tripID: "against_column_order",
+                    stopTimes: [
+                        (stopC, 28_800), // 08:00, moves the cursor past both stopA columns...
+                        (stopB, 29_700)  // 08:15, ...so this lands in the empty stopB column behind it
+                    ]
+                ),
+                (
+                    tripID: "extra_visit",
+                    stopTimes: [
+                        (stopA, 32_400), // 09:00
+                        (stopB, 33_300), // 09:15
+                        (stopC, 34_200), // 09:30
+                        (stopA, 35_100), // 09:45
+                        (stopB, 36_000)  // 10:00, the only stopB column is taken
+                    ]
+                )
+            ]
+        )
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: responseData) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        let rows = viewModel.departureTimes
+        try #require(rows.count == 2)
+        let scheduleDate = try #require(viewModel.scheduleData?.scheduleDate)
+        let trips = try #require(viewModel.currentDirection?.tripsWithStopTimes)
+        let first = trips[0].stopTimes.map { $0.departureDate(for: scheduleDate, timeZone: app.formatters.timeZone) }
+        let second = trips[1].stopTimes.map { $0.departureDate(for: scheduleDate, timeZone: app.formatters.timeZone) }
+
+        #expect(rows[0] == [nil, first[1], first[0], nil])
+        #expect(rows[1] == [second[0], second[1], second[2], second[3]])
+    }
+
+    @Test @MainActor
+    func `Missing stop references preserve stopNames column alignment with departureTimes`() async throws {
+        let stopA = "1_41902"
+        let missingStop = "1_missing_stop"
+        let stopB = "1_41904"
+        let responseData = try makeScheduleData(
+            stopIDs: [stopA, missingStop, stopB, stopA],
+            trips: [
+                (
+                    tripID: "missing_ref_trip",
+                    stopTimes: [
+                        (stopA, 28_800),
+                        (missingStop, 29_100),
+                        (stopB, 29_700),
+                        (stopA, 31_500)
+                    ]
+                )
+            ]
+        )
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: responseData) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        let stopsByID = Dictionary(
+            (viewModel.currentDirection?.stops ?? []).map { ($0.id, $0.name) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let stopAName = try #require(stopsByID[stopA])
+        let stopBName = try #require(stopsByID[stopB])
+
+        #expect(viewModel.stopNames == [stopAName, missingStop, stopBName, stopAName])
+        #expect(viewModel.stopNames.count == viewModel.stopIDs.count)
+
+        let row = try #require(viewModel.departureTimes.first)
+        #expect(row.count == viewModel.stopNames.count)
+    }
+
+    @Test @MainActor
+    func `All missing stop references fall back to stopIDs instead of hiding timetable`() async throws {
+        let missingA = "1_missing_a"
+        let missingB = "1_missing_b"
+        let responseData = try makeScheduleData(
+            stopIDs: [missingA, missingB],
+            trips: [
+                (
+                    tripID: "all_missing_refs_trip",
+                    stopTimes: [
+                        (missingA, 28_800),
+                        (missingB, 29_400)
+                    ]
+                )
+            ]
+        )
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: responseData) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+        await viewModel.fetchSchedule()
+
+        #expect(viewModel.currentDirection?.stops.isEmpty == true)
+        #expect(viewModel.stopNames == [missingA, missingB])
+        #expect(viewModel.departureTimes.first?.count == 2)
+    }
+
+    // MARK: - Route Display Name Fallbacks
+
+    private func makeRouteMetadataScheduleData(
+        shortName: String,
+        longName: String,
+        description: String
+    ) throws -> Data {
+        let baseData = Fixtures.loadData(file: "schedule-for-route_1_100223.json")
+        var root = try #require(JSONSerialization.jsonObject(with: baseData) as? [String: Any])
+        var dataSection = try #require(root["data"] as? [String: Any])
+        var references = try #require(dataSection["references"] as? [String: Any])
+        var routes = try #require(references["routes"] as? [[String: Any]])
+        routes = routes.map { route in
+            var copy = route
+            if copy["id"] as? String == routeID {
+                copy["shortName"] = shortName
+                copy["longName"] = longName
+                copy["description"] = description
+            }
+            return copy
+        }
+        references["routes"] = routes
+        dataSection["references"] = references
+        root["data"] = dataSection
+        return try JSONSerialization.data(withJSONObject: root)
+    }
+
+    @Test @MainActor
+    func `routeName uses displayName fallbacks when shortName is blank`() async throws {
+        let cases: [(shortName: String, longName: String, description: String, expected: String)] = [
+            ("", "Amtrak Cascades", "Ignored Description", "Amtrak Cascades"),
+            ("   ", "Bainbridge Ferry", "", "Bainbridge Ferry"),
+            ("", "   ", "Port Townsend Ferry", "Port Townsend Ferry"),
+            ("", "", "   ", routeID)
+        ]
+
+        for testCase in cases {
+            let responseData = try makeRouteMetadataScheduleData(
+                shortName: testCase.shortName,
+                longName: testCase.longName,
+                description: testCase.description
+            )
+            let dataLoader = MockDataLoader(testName: name)
+            dataLoader.mock(data: responseData) { [routeID] request in
+                request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+            }
+            let app = createApplication(dataLoader: dataLoader)
+            let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+
+            await viewModel.fetchSchedule()
+
+            #expect(viewModel.routeName == testCase.expected)
+        }
     }
 }
 

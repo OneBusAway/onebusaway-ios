@@ -225,7 +225,11 @@ struct RegionCustomForm: View {
         if let editingRegion {
             regionName = editingRegion.name
             baseURLString = displayString(for: editingRegion.OBABaseURL)
-            serviceArea = editingRegion.serviceRect
+            if let validRect = LaunchMapCamera.validServiceRect(for: editingRegion) {
+                serviceArea = validRect
+            } else if let location = regionProvider.currentLocation {
+                serviceArea = MKMapRect(MKCoordinateRegion(center: location.coordinate, latitudinalMeters: 2000, longitudinalMeters: 2000))
+            }
             if let sidecarBaseURL = editingRegion.sidecarBaseURL {
                 sidecarURLString = displayString(for: sidecarBaseURL)
             }
@@ -362,12 +366,12 @@ enum RegionCustomFormError: LocalizedError {
 #if DEBUG
 struct RegionCustomForm_Previews: PreviewProvider {
     static var previews: some View {
-        NavigationView {
+        NavigationStack {
             RegionCustomForm(regionProvider: Previews_SampleRegionProvider(), editingRegion: .constant(nil))
         }
         .previewDisplayName("Add new region")
 
-        NavigationView {
+        NavigationStack {
             RegionCustomForm(
                 regionProvider: Previews_SampleRegionProvider(),
                 editingRegion: .constant(.regionForPreview(id: 1, name: "Puget Sound", latitude: 47.59820, longitude: -122.32165, latitudeSpan: 0.33704, longitudeSpan: 0.440483))

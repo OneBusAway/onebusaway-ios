@@ -18,10 +18,6 @@ import UIKit
 private struct HostedList {
     /// Row count of each section, top to bottom.
     var rowsPerSection: [Int] = []
-    /// Sections holding a row whose view tree contains a `SurveyCell`.
-    var surveySections: [Int] = []
-    /// Sections holding a row whose view tree contains a `DonationCell`.
-    var donationSections: [Int] = []
     /// Spinners anywhere in the list. The loading row's `ProgressView` is one.
     var spinnerCount = 0
 }
@@ -29,8 +25,7 @@ private struct HostedList {
 /// Tests for `StopDeparturesSections`, the sections both stop page
 /// presentations put in their `List`. The view is hosted in a real window, and
 /// the assertions read the `UICollectionView` that backs the `List`: how many
-/// sections and rows it has, and where the survey and donation cards (UIKit
-/// cells) landed. The on-demand card is covered in
+/// sections and rows it has. The on-demand card is covered in
 /// `StopDeparturesSectionsOnDemandTests`.
 @MainActor
 @Suite(.serialized)
@@ -126,7 +121,6 @@ final class StopDeparturesSectionsTests: OBATestCase {
         StopDeparturesSections(
             content: content,
             survey: survey,
-            stopID: "1_10020",
             serviceAlerts: serviceAlerts,
             onDemandServices: [],
             sortType: content.isGrouped ? .route : .time,
@@ -185,32 +179,31 @@ final class StopDeparturesSectionsTests: OBATestCase {
         try #require(!list.rowsPerSection.isEmpty)
         try #require(collectionView.visibleCells.count == list.rowsPerSection.reduce(0, +))
         list.spinnerCount = descendants(of: controller.view).filter { $0 is UIActivityIndicatorView }.count
-        for cell in collectionView.visibleCells {
-            guard let section = collectionView.indexPath(for: cell)?.section else { continue }
-            let cellViews = descendants(of: cell)
-            if cellViews.contains(where: { $0 is SurveyCell }) { list.surveySections.append(section) }
-            if cellViews.contains(where: { $0 is DonationCell }) { list.donationSections.append(section) }
-        }
         return list
     }
 
     // MARK: - Cards
 
-    @Test func `Survey card shows only when there is a survey, at the top`() throws {
-        #expect(try host(sections(content())).surveySections.isEmpty)
+    /// The cards are SwiftUI, so there's no UIKit view to find: each is the
+    /// one-row section it adds above the departures.
+    @Test func `A survey adds a one-row section for its card`() throws {
+        let departures = try upcomingDepartures()
+        #expect(try host(sections(content(departures: departures))).rowsPerSection == [1, 4, 1])
 
-        let list = try host(sections(content(), survey: survey()))
+        let list = try host(sections(content(departures: departures), survey: survey()))
 
-        #expect(list.surveySections == [0])
+        #expect(list.rowsPerSection == [1, 1, 4, 1])
     }
 
-    @Test func `Donation card shows only when asked for, below the survey`() throws {
-        #expect(try host(sections(content(), survey: survey())).donationSections.isEmpty)
+    @Test func `The donation card adds a one-row section only when asked for`() throws {
+        let plain = try host(sections(content())).rowsPerSection
+        let withSurvey = try host(sections(content(), survey: survey())).rowsPerSection
 
-        let list = try host(sections(content(), survey: survey(), showsDonation: true))
+        let withDonation = try host(sections(content(), showsDonation: true)).rowsPerSection
+        let withBoth = try host(sections(content(), survey: survey(), showsDonation: true)).rowsPerSection
 
-        #expect(list.surveySections == [0])
-        #expect(list.donationSections == [1])
+        #expect(withDonation == [1] + plain)
+        #expect(withBoth == [1] + withSurvey)
     }
 
     @Test func `Service alerts add a section of their own`() throws {
@@ -223,8 +216,9 @@ final class StopDeparturesSectionsTests: OBATestCase {
 
     // MARK: - Loading and empty
 
+    /// Before the first request has even started, so nothing is loading yet.
     @Test func `Before arrivals first load, the loading row is all that shows`() throws {
-        let list = try host(sections(content(hasLoadedArrivals: false, isLoading: true)))
+        let list = try host(sections(content(hasLoadedArrivals: false)))
 
         #expect(list.rowsPerSection == [1])
         #expect(list.spinnerCount == 1)

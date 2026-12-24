@@ -226,22 +226,6 @@
 			<string>%d na sasakyan dito</string>
 		</dict>
 	</dict>
-	<key>rental_detail.walk_time_fmt</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%d min lakad</string>
-			<key>other</key>
-			<string>%d min lakad</string>
-		</dict>
-	</dict>
 	<key>search_results_sheet.result_count_fmt</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -488,38 +472,6 @@
 			<string>%3$d na minuto</string>
 		</dict>
 	</dict>
-	<key>trip_page.card.distance_stops_a11y_fmt</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%1$@ ang layo, %2$#@count@ ang layo</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%2$d hintuan</string>
-			<key>other</key>
-			<string>%2$d na hintuan</string>
-		</dict>
-	</dict>
-	<key>trip_page.card.distance_stops_fmt</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%1$@ ang layo · %2$#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>one</key>
-			<string>%2$d hintuan</string>
-			<key>other</key>
-			<string>%2$d na hintuan</string>
-		</dict>
-	</dict>
 	<key>trip_page.stop_list.a11y_run_approaching_fmt</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -566,6 +518,146 @@
 			<string>1 hintuan</string>
 			<key>other</key>
 			<string>%d na hintuan</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingarrivalthendeparture_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Susunod na pagdating sa loob ng %1$#@count@ at pag-alis sa loob ng %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d minuto</string>
+			<key>other</key>
+			<string>%1$d na minuto</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%2$d minuto</string>
+			<key>other</key>
+			<string>%2$d na minuto</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingdeparturethenarrival_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Susunod na pag-alis sa loob ng %1$#@count@ at pagdating sa loob ng %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d minuto</string>
+			<key>other</key>
+			<string>%1$d na minuto</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%2$d minuto</string>
+			<key>other</key>
+			<string>%2$d na minuto</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingonearrival_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Susunod na pagdating sa loob ng %#@count@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d minuto</string>
+			<key>other</key>
+			<string>%d na minuto</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingonedeparture_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Susunod na pag-alis sa loob ng %#@count@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d minuto</string>
+			<key>other</key>
+			<string>%d na minuto</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingtwoarrivals_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Susunod na dalawang pagdating sa loob ng %1$#@count@ at %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d minuto</string>
+			<key>other</key>
+			<string>%1$d na minuto</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%2$d minuto</string>
+			<key>other</key>
+			<string>%2$d na minuto</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingtwodepartures_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Susunod na dalawang pag-alis sa loob ng %1$#@count@ at %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%1$d minuto</string>
+			<key>other</key>
+			<string>%1$d na minuto</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%2$d minuto</string>
+			<key>other</key>
+			<string>%2$d na minuto</string>
 		</dict>
 	</dict>
 </dict>

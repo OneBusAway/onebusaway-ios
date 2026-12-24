@@ -282,26 +282,6 @@
 			<string>%d pojazdu tutaj</string>
 		</dict>
 	</dict>
-	<key>rental_detail.walk_time_fmt</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>%#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>few</key>
-			<string>%d minuty pieszo</string>
-			<key>many</key>
-			<string>%d minut pieszo</string>
-			<key>one</key>
-			<string>%d minuta pieszo</string>
-			<key>other</key>
-			<string>%d minuty pieszo</string>
-		</dict>
-	</dict>
 	<key>search_results_sheet.result_count_fmt</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -612,46 +592,6 @@
 			<string>%3$d minuty</string>
 		</dict>
 	</dict>
-	<key>trip_page.card.distance_stops_a11y_fmt</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>jeszcze %1$@, %2$#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>few</key>
-			<string>%2$d przystanki</string>
-			<key>many</key>
-			<string>%2$d przystanków</string>
-			<key>one</key>
-			<string>%2$d przystanek</string>
-			<key>other</key>
-			<string>%2$d przystanku</string>
-		</dict>
-	</dict>
-	<key>trip_page.card.distance_stops_fmt</key>
-	<dict>
-		<key>NSStringLocalizedFormatKey</key>
-		<string>jeszcze %1$@ · %2$#@count@</string>
-		<key>count</key>
-		<dict>
-			<key>NSStringFormatSpecTypeKey</key>
-			<string>NSStringPluralRuleType</string>
-			<key>NSStringFormatValueTypeKey</key>
-			<string>d</string>
-			<key>few</key>
-			<string>%2$d przystanki</string>
-			<key>many</key>
-			<string>%2$d przystanków</string>
-			<key>one</key>
-			<string>%2$d przystanek</string>
-			<key>other</key>
-			<string>%2$d przystanku</string>
-		</dict>
-	</dict>
 	<key>trip_page.stop_list.a11y_run_approaching_fmt</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -710,6 +650,186 @@
 			<string>1 przystanek</string>
 			<key>other</key>
 			<string>%d przystanku</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingarrivalthendeparture_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Następny przyjazd za %1$#@count@ i odjazd za %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d minuty</string>
+			<key>many</key>
+			<string>%1$d minut</string>
+			<key>one</key>
+			<string>%1$d minutę</string>
+			<key>other</key>
+			<string>%1$d minuty</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%2$d minuty</string>
+			<key>many</key>
+			<string>%2$d minut</string>
+			<key>one</key>
+			<string>%2$d minutę</string>
+			<key>other</key>
+			<string>%2$d minuty</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingdeparturethenarrival_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Następny odjazd za %1$#@count@ i przyjazd za %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d minuty</string>
+			<key>many</key>
+			<string>%1$d minut</string>
+			<key>one</key>
+			<string>%1$d minutę</string>
+			<key>other</key>
+			<string>%1$d minuty</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%2$d minuty</string>
+			<key>many</key>
+			<string>%2$d minut</string>
+			<key>one</key>
+			<string>%2$d minutę</string>
+			<key>other</key>
+			<string>%2$d minuty</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingonearrival_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Następny przyjazd za %#@count@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%d minuty</string>
+			<key>many</key>
+			<string>%d minut</string>
+			<key>one</key>
+			<string>%d minutę</string>
+			<key>other</key>
+			<string>%d minuty</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingonedeparture_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Następny odjazd za %#@count@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%d minuty</string>
+			<key>many</key>
+			<string>%d minut</string>
+			<key>one</key>
+			<string>%d minutę</string>
+			<key>other</key>
+			<string>%d minuty</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingtwoarrivals_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Następne dwa przyjazdy za %1$#@count@ i %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d minuty</string>
+			<key>many</key>
+			<string>%1$d minut</string>
+			<key>one</key>
+			<string>%1$d minutę</string>
+			<key>other</key>
+			<string>%1$d minuty</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%2$d minuty</string>
+			<key>many</key>
+			<string>%2$d minut</string>
+			<key>one</key>
+			<string>%2$d minutę</string>
+			<key>other</key>
+			<string>%2$d minuty</string>
+		</dict>
+	</dict>
+	<key>voiceover.bookmarkarrivaldata.value.followingtwodepartures_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>Następne dwa odjazdy za %1$#@count@ i %2$#@second@.</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%1$d minuty</string>
+			<key>many</key>
+			<string>%1$d minut</string>
+			<key>one</key>
+			<string>%1$d minutę</string>
+			<key>other</key>
+			<string>%1$d minuty</string>
+		</dict>
+		<key>second</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%2$d minuty</string>
+			<key>many</key>
+			<string>%2$d minut</string>
+			<key>one</key>
+			<string>%2$d minutę</string>
+			<key>other</key>
+			<string>%2$d minuty</string>
 		</dict>
 	</dict>
 </dict>

@@ -242,6 +242,77 @@ final class PromptCoordinatorTests: OBATestCase {
         #expect(makeCoordinator().canShowReviewPrompt(), "no engagement ever happened")
     }
 
+    /// Same double-rollback scenario as above, but rolled back in FIFO order
+    /// (first-shown fails before second-shown): neither prompt was shown, so no
+    /// ghost cooldown from the earlier `noteShown` may survive.
+    @Test func `Both kinds rolled back in FIFO order leave no cooldown`() {
+        let coordinator = makeCoordinator()
+        coordinator.noteShown(.surveyPrompt) // T0
+
+        advance(days: 1)
+        coordinator.noteShown(.donationModal) // T0 + 1d
+
+        coordinator.noteNotShown(.surveyPrompt)
+        coordinator.noteNotShown(.donationModal)
+
+        #expect(makeCoordinator().canShowReviewPrompt(), "no engagement ever happened")
+    }
+
+    /// When a real engagement already existed before two gated prompts both
+    /// rolled back in FIFO order, the persisted cooldown must return to the
+    /// original engagement date rather than sticking on the unshown prompt's date.
+    @Test func `Both kinds rolled back in FIFO order restore prior engagement date`() {
+        let coordinator = makeCoordinator()
+        coordinator.noteSurveyEngaged() // T0
+
+        advance(days: 5)
+        coordinator.noteShown(.surveyPrompt) // T0 + 5d
+
+        advance(days: 1)
+        coordinator.noteShown(.donationModal) // T0 + 6d
+
+        coordinator.noteNotShown(.surveyPrompt)
+        coordinator.noteNotShown(.donationModal)
+
+        advance(days: 7) // now = T0 + 13d: still within 14d of T0
+        #expect(!makeCoordinator().canShowReviewPrompt())
+
+        advance(days: 2) // now = T0 + 15d: past T0 + 14d, but within 14d of T0 + 5d
+        #expect(makeCoordinator().canShowReviewPrompt())
+    }
+
+    /// Two kinds recorded at the same timestamp, only one rolled back: the
+    /// remaining active kind's cooldown must survive.
+    @Test func `Same timestamp partial rollback preserves remaining kind cooldown`() {
+        let coordinator = makeCoordinator()
+        coordinator.noteShown(.surveyPrompt) // T0
+        coordinator.noteShown(.donationModal) // T0 (same timestamp)
+
+        coordinator.noteNotShown(.surveyPrompt)
+
+        advance(days: 13)
+        #expect(!makeCoordinator().canShowReviewPrompt())
+
+        advance(days: 2)
+        #expect(makeCoordinator().canShowReviewPrompt())
+    }
+
+    /// A genuine `noteSurveyEngaged()` at the same timestamp as `noteShown(_:)`
+    /// must not be erased when `noteNotShown(_:)` runs afterward.
+    @Test func `Same timestamp survey engagement survives note not shown`() {
+        let coordinator = makeCoordinator()
+        coordinator.noteShown(.surveyPrompt) // T0
+        coordinator.noteSurveyEngaged() // T0 (same timestamp)
+
+        coordinator.noteNotShown(.surveyPrompt)
+
+        advance(days: 13)
+        #expect(!makeCoordinator().canShowReviewPrompt())
+
+        advance(days: 2)
+        #expect(makeCoordinator().canShowReviewPrompt())
+    }
+
     /// `noteNotShown(_:)` with no preceding `noteShown(_:)` for that kind must
     /// be a safe no-op rather than disturbing an unrelated, already-persisted
     /// engagement (e.g. one written directly by `noteSurveyEngaged()`).

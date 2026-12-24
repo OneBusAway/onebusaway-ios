@@ -315,9 +315,11 @@ public struct ErrorReport: Sendable {
     }
 
     /// A response that arrived but can't be read: a decoding failure, or the
-    /// blank 200 that `APIService` reports as `requestNotFound`.
+    /// blank 200 that `APIService` reports as `requestNotFound`. An unusable
+    /// GTFS-Realtime feed is one too: its own message is for developers, and
+    /// isn't translated.
     private static func isUnreadablePayload(_ error: Error) -> Bool {
-        if error is DecodingError { return true }
+        if error is DecodingError || error is GTFSRealtimeError { return true }
         if case .requestNotFound(let response) = error as? APIError, response.statusCode != 404 { return true }
         return false
     }
@@ -351,12 +353,9 @@ public struct ErrorReport: Sendable {
         case .noRegionSelected: return .noRegionSelected
         case .surveyServiceNotConfigured: return .silent
         case .requestFailure: return .fallback
-        case .tlsError(let reason, let inner):
-            if let nsError = inner as NSError?,
-               nsError.domain == NSURLErrorDomain,
-               [NSURLErrorClientCertificateRejected, NSURLErrorClientCertificateRequired].contains(nsError.code) {
-                return .tlsUntrustedCertificate
-            }
+        case .tlsError(let reason, _):
+            // `ErrorClassifier` already reports the client-certificate codes
+            // (-1205, -1206) as `.untrustedCertificate`.
             switch reason {
             case .untrustedCertificate:
                 return .tlsUntrustedCertificate
@@ -593,24 +592,27 @@ public struct ErrorReport: Sendable {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
         components.query = nil
         components.fragment = nil
+        components.user = nil
+        components.password = nil
         return components.url ?? url
     }
 
     // MARK: - Crash Reporting
 
-    /// `error` with the query stripped from every failing request URL in its
-    /// userInfo, its underlying error's, and so on down (#1710).
+    /// `error` with sensitive components removed from every failing request
+    /// URL in its userInfo, its underlying error's, and so on down (#1710).
     ///
     /// Crashlytics writes each userInfo value's `description`, and a nested
     /// error's description includes its own userInfo. The query holds the
     /// region's API key and, for calls like stops-for-location, the rider's
-    /// coordinates. Same domain and code, so reports still group together.
-    /// Returned as is when there is nothing to strip.
+    /// coordinates. User info can also contain credentials. Same domain and
+    /// code, so reports still group together.
+    /// Returned as is when there is nothing to remove.
     public static func sanitizedForReporting(_ error: Error) -> Error {
         sanitized(error as NSError) ?? error
     }
 
-    /// Nil when `error` has no URL with a query to strip.
+    /// Nil when `error` has no URL with sensitive components to remove.
     private static func sanitized(_ error: NSError) -> NSError? {
         var userInfo = error.userInfo
         var changed = false

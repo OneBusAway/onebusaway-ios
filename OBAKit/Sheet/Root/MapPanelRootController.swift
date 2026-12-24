@@ -32,13 +32,16 @@ public final class MapPanelRootController: UIViewController {
     let stopsObserver: MapStopsObserver
     let probeController: OnDemandProbeController
     let layersModel: MapPanelLayersModel
+    /// For `showRouteOnMap(_:)` and `showSearch(_:)`. Weak because the root
+    /// view owns the factory.
+    private(set) weak var factory: AppSheetViewFactory?
 
     public init(application: Application) {
         self.application = application
         let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
         self.coordinator = coordinator
         let bridge = TripPresentationBridge(coordinator: coordinator)
-        let displayModel = MapSearchDisplayModel()
+        let displayModel = MapSearchDisplayModel(makeRouteVehicles: RouteVehiclesModel.maker(application: application))
         // Built here, not inside `MapPanelRootView`, because the factory is
         // constructed first and the home sheet's nearby section must observe
         // the same instance the map renders from. Same reasoning as
@@ -97,6 +100,7 @@ public final class MapPanelRootController: UIViewController {
         self.stopsObserver = stopsObserver
         self.probeController = probeController
         self.layersModel = layersModel
+        self.factory = factory
         super.init(nibName: nil, bundle: nil)
         self.bridge.host = self
         self.application.viewRouter.register(mapPanelRootController: self)
@@ -183,17 +187,44 @@ public final class MapPanelRootController: UIViewController {
     /// is persistent while the panel is on screen.
     @MainActor
     public func dismissFloatingSheet() async {
-        guard presentedViewController != nil else { return }
+        // Set before the guard: a panel swapped away before SwiftUI's first presentation
+        // must not present the sheet afterwards.
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
             coordinator.isFloatingSheetPresented = false
         }
+        // `presentedViewController` goes nil before UIKit releases the sheet's hosting
+        // controller. That controller's content holds the coordinator, so a swap that starts
+        // in between can replace the root while the sheet is still being torn down, and a
+        // slow runner can leave the presentation and the coordinator behind (#2395). Wait for
+        // the controller itself, not just the panel's pointer to it.
+        weak var presented: UIViewController?
+        presented = presentedViewController
+        guard presented != nil else { return }
         let deadline = ContinuousClock.now + .seconds(5)
-        while presentedViewController != nil {
-            if ContinuousClock.now >= deadline { return }
+        while presented != nil {
+            if ContinuousClock.now >= deadline {
+                Logger.warn("MapPanelRootController: the floating sheet's controller is still alive 5 seconds after dismissal; swapping the root anyway.")
+                return
+            }
             try? await Task.sleep(for: .milliseconds(50))
         }
+    }
+
+    /// Shows only `route` on the map, the way picking it in Routes on Map does: loads
+    /// its stops, then closes the open sheets and opens the route's sheet. A failed
+    /// load shows an error and leaves the sheets as they were.
+    func showRouteOnMap(_ route: Route) async {
+        await factory?.showRouteOnMap(route)
+    }
+
+    /// Opens search with `text` typed in; see `ViewRouter.showSearch(_:from:)`.
+    /// `navigate(to:)` keeps a search already open rather than building a new
+    /// one, and the text reaches either through the factory's inbox.
+    func showSearch(_ text: String) {
+        factory?.searchQueryInbox.deliver(text)
+        navigate(to: .search)
     }
 
     /// Navigates to the specified route within the sheet coordinator.

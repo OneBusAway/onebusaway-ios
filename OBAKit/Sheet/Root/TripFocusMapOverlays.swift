@@ -43,7 +43,7 @@ func tripFocusMapContent(
                     width: TripFocusMapLayer.Style.coreWidth + TripFocusMapLayer.Style.casingExtraWidth
                 ))
             MapPolyline(ahead.core)
-                .stroke(display.routeColor, style: tripShapeStroke(width: TripFocusMapLayer.Style.coreWidth))
+                .stroke(display.aheadColor, style: tripShapeStroke(width: TripFocusMapLayer.Style.coreWidth))
         }
 
         ForEach(Array(display.arrows.enumerated()), id: \.offset) { _, arrow in

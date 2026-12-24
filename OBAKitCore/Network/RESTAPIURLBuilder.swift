@@ -151,17 +151,27 @@ extension RESTAPIURLBuilder {
 
     /// Creates a full URL for the `getStops` API call, including query params.
     ///
+    /// Uses `latSpan`/`lonSpan` rather than `radius`, so a stop-code `query` can
+    /// cover an entire agency region. The circular overload caps radius at 15 km,
+    /// which drops same-code stops at distant agencies (#1432).
+    ///
     /// - API Endpoint: `/api/where/stops-for-location.json`
     ///
-    /// - Parameter region: The coordinate region for which the API call will be generated.
+    /// - Parameters:
+    ///   - region: The coordinate region for which the API call will be generated.
+    ///   - query: A stop code / stop number query, or `nil` for every stop.
     /// - Returns: An URL suitable for making a request to retrieve information.
-    func getStops(region: MKCoordinateRegion) -> URL {
-        generateURL(path: getStopsAPIPath, params: [
+    func getStops(region: MKCoordinateRegion, query: String? = nil) -> URL {
+        var params: [String: Any] = [
             "lat": region.center.latitude,
             "lon": region.center.longitude,
             "latSpan": region.span.latitudeDelta,
             "lonSpan": region.span.longitudeDelta
-        ])
+        ]
+        if let query {
+            params["query"] = query
+        }
+        return generateURL(path: getStopsAPIPath, params: params)
     }
 
     /// Creates a full URL for the `getStops` API call, including query params.
@@ -179,28 +189,6 @@ extension RESTAPIURLBuilder {
             "query": query,
             // make sure radius is greater than zero and less than 15,000
             "radius": Int(max(min(15000.0, circularRegion.radius), 1.0))
-        ])
-    }
-
-    /// Creates a full URL for a stop-code search across a coordinate region.
-    ///
-    /// Uses `latSpan`/`lonSpan` instead of `radius` so the query can cover an
-    /// entire agency region. The circular overload caps radius at 15 km, which
-    /// drops same-code stops at distant agencies (#1432).
-    ///
-    /// - API Endpoint: `/api/where/stops-for-location.json`
-    ///
-    /// - Parameters:
-    ///   - region: The coordinate region to search within.
-    ///   - query: A stop code / stop number query.
-    /// - Returns: An URL suitable for making a request to retrieve information.
-    func getStops(region: MKCoordinateRegion, query: String) -> URL {
-        generateURL(path: getStopsAPIPath, params: [
-            "lat": region.center.latitude,
-            "lon": region.center.longitude,
-            "latSpan": region.span.latitudeDelta,
-            "lonSpan": region.span.longitudeDelta,
-            "query": query
         ])
     }
 
@@ -290,6 +278,23 @@ extension RESTAPIURLBuilder {
         )
     }
 
+    /// Creates a full URL for the `getTripsForRoute` API call, including query params.
+    ///
+    /// - API Endpoint: `/api/where/trips-for-route/{id}.json`
+    ///
+    /// Asks for each trip's status and leaves its schedule out: the statuses are
+    /// what place the vehicles, and the schedules would multiply the payload.
+    ///
+    /// - Parameters:
+    ///   - routeID: The route ID.
+    /// - Returns: An URL suitable for making a request to retrieve information.
+    func getTripsForRoute(routeID: RouteID) -> URL {
+        generateURL(
+            path: String(format: "/api/where/trips-for-route/%@.json", NetworkHelpers.escapePathVariable(routeID)),
+            params: ["includeStatus": "true", "includeSchedule": "false"]
+        )
+    }
+
     /// Creates a full URL for the `getStopsForRoute` API call, including query params.
     ///
     /// - API Endpoint: `/api/where/stops-for-route/{id}.json`
@@ -314,6 +319,20 @@ extension RESTAPIURLBuilder {
     func getStopsForAgency(id: String) -> URL {
         generateURL(path: String(
             format: "/api/where/stops-for-agency/%@.json",
+            NetworkHelpers.escapePathVariable(id)
+        ))
+    }
+
+    /// Creates a full URL for the `getRoutesForAgency` API call, including query params.
+    ///
+    /// - API Endpoint: `/api/where/routes-for-agency/{id}.json`
+    ///
+    /// - Parameters:
+    ///   - id: The agency ID.
+    /// - Returns: An URL suitable for making a request to retrieve information.
+    func getRoutesForAgency(id: String) -> URL {
+        generateURL(path: String(
+            format: "/api/where/routes-for-agency/%@.json",
             NetworkHelpers.escapePathVariable(id)
         ))
     }

@@ -26,7 +26,8 @@ OBAKit is a higher-level framework that contains the OneBusAway application UI. 
 
 ### Bookmarks
 
-- ``BookmarksViewController``
+- ``BookmarkWatchSyncSender``
+- ``NextDeparturesIntent``
 
 ### Search
 
@@ -40,5 +41,4 @@ OBAKit is a higher-level framework that contains the OneBusAway application UI. 
 
 ### Miscellaneous UI
 
-- ``OBAListView``
 - ``VisualEffectViewController``

@@ -60,10 +60,6 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
 
     private let startsUpdatesOnAuthorization: Bool
 
-    public convenience override init() {
-        self.init(userDefaults: UserDefaults.standard, locationManager: CLLocationManager())
-    }
-
     /// - parameter startsUpdatesOnAuthorization: When `true` (the iOS default),
     ///   a grant starts continuous location and heading updates immediately —
     ///   Core Location fires the authorization callback the moment the delegate
@@ -121,6 +117,7 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
 
     public private(set) var currentLocation: CLLocation? {
         didSet {
+            currentLocationSetAt = monotonicNow()
             if let currentLocation = currentLocation {
                 notifyDelegatesLocationChanged(currentLocation)
                 notifyStreamSubscribers(currentLocation)
@@ -481,8 +478,12 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
 
     /// Callers suspended in `requestLocation(desiredAccuracy:)`. All resolve on
     /// the next `didUpdateLocations` / `didFailWithError`, whichever comes first.
+    private var pendingOneShotEntries: [(id: UUID, continuation: CheckedContinuation<CLLocation, Error>)] = []
+
     /// Internal read access so tests can wait until every caller is suspended.
-    private(set) var pendingOneShotRequests: [CheckedContinuation<CLLocation, Error>] = []
+    var pendingOneShotRequests: [CheckedContinuation<CLLocation, Error>] {
+        pendingOneShotEntries.map(\.continuation)
+    }
 
     /// Requests a single fix and suspends until the manager delivers one.
     ///
@@ -495,41 +496,61 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
     /// fails the waiters with ``LocationServiceError/notAuthorized``.
     ///
     /// - throws: ``LocationServiceError/notAuthorized`` when the app may not use
-    ///   location, or the manager's error from `didFailWithError`.
+    ///   location, `CancellationError` when the calling task is cancelled before
+    ///   a fix arrives, or the manager's error from `didFailWithError`.
     public func requestLocation(desiredAccuracy: CLLocationAccuracy) async throws -> CLLocation {
+        try Task.checkCancellation()
         guard isLocationUseAuthorized else {
             throw LocationServiceError.notAuthorized
         }
 
-        return try await withCheckedThrowingContinuation { continuation in
-            pendingOneShotRequests.append(continuation)
-            if pendingOneShotRequests.count == 1 {
-                locationManager.desiredAccuracy = desiredAccuracy
-                locationManager.requestLocation()
+        let requestID = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                pendingOneShotEntries.append((id: requestID, continuation: continuation))
+                if pendingOneShotEntries.count == 1 {
+                    locationManager.desiredAccuracy = desiredAccuracy
+                    locationManager.requestLocation()
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.cancelOneShotRequest(id: requestID)
             }
         }
     }
 
+    private func cancelOneShotRequest(id: UUID) {
+        guard let index = pendingOneShotEntries.firstIndex(where: { $0.id == id }) else { return }
+        let entry = pendingOneShotEntries.remove(at: index)
+        entry.continuation.resume(throwing: CancellationError())
+        stopStreamUpdatesIfNoSubscribers()
+    }
+
     private func resolveOneShotRequests(with location: CLLocation) {
-        let waiters = pendingOneShotRequests
-        pendingOneShotRequests.removeAll()
+        let waiters = pendingOneShotEntries
+        pendingOneShotEntries.removeAll()
         for waiter in waiters {
-            waiter.resume(returning: location)
+            waiter.continuation.resume(returning: location)
         }
         stopStreamUpdatesIfNoSubscribers()
     }
 
     private func failOneShotRequests(with error: Error) {
-        let waiters = pendingOneShotRequests
-        pendingOneShotRequests.removeAll()
+        let waiters = pendingOneShotEntries
+        pendingOneShotEntries.removeAll()
         for waiter in waiters {
-            waiter.resume(throwing: error)
+            waiter.continuation.resume(throwing: error)
         }
         stopStreamUpdatesIfNoSubscribers()
     }
 
     private func stopStreamUpdatesIfNoSubscribers() {
-        if locationStreamContinuations.isEmpty && streamStartedLocationUpdates && pendingOneShotRequests.isEmpty {
+        if locationStreamContinuations.isEmpty && streamStartedLocationUpdates && pendingOneShotEntries.isEmpty {
             streamStartedLocationUpdates = false
             isUpdatingLocation = false
             locationManager.stopUpdatingLocation()
@@ -663,6 +684,22 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
 
     public var successiveLocationComparisonWindow: TimeInterval = 60.0
 
+    /// How long after `currentLocation` was set a fix stamped earlier than it is
+    /// still pruned as out of order. Past this, the fix is taken anyway: a device
+    /// clock that jumps backwards stamps every later fix earlier than the current
+    /// one, and without a bound none would be accepted until the wall clock caught
+    /// up. Core Location's own out-of-order fixes arrive within seconds.
+    static let outOfOrderFixPruneLimit: Duration = .seconds(60)
+
+    /// When `currentLocation` was last set, on a clock that changing the device's
+    /// time can't move. Starts at creation, which covers a location seeded from
+    /// the manager in `init`.
+    private var currentLocationSetAt = ContinuousClock.now
+
+    /// The monotonic clock behind `currentLocationSetAt`. Internal so tests can
+    /// move it forward.
+    var monotonicNow: () -> ContinuousClock.Instant = { ContinuousClock.now }
+
     public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let newLocation = locations.last else {
             return
@@ -676,14 +713,34 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
         // A requested fix is delivered as-is: the prune below exists for
         // continuous streams, where a coarse reading trailing a fine one is
         // noise. Here somebody asked for exactly this reading.
-        if !pendingOneShotRequests.isEmpty {
+        if !pendingOneShotEntries.isEmpty {
             self.currentLocation = newLocation
             resolveOneShotRequests(with: newLocation)
             return
         }
 
         guard let currentLocation = currentLocation else {
+            // An invalid fix must not become the baseline a later valid fix
+            // has to displace.
+            guard newLocation.horizontalAccuracy.isFinite, newLocation.horizontalAccuracy >= 0 else {
+                Logger.info("Pruning location reading with invalid accuracy.")
+                return
+            }
             self.currentLocation = newLocation
+            return
+        }
+
+        // Core Location uses negative accuracy for invalid fixes; ignore
+        // those, and don't let cached/out-of-order fixes move us backwards
+        // (up to `outOfOrderFixPruneLimit`).
+        guard newLocation.horizontalAccuracy.isFinite, newLocation.horizontalAccuracy >= 0 else {
+            Logger.info("Pruning location reading with invalid accuracy.")
+            return
+        }
+
+        if newLocation.timestamp < currentLocation.timestamp,
+           currentLocationSetAt.duration(to: monotonicNow()) < Self.outOfOrderFixPruneLimit {
+            Logger.info("Pruning out-of-order location reading.")
             return
         }
 
@@ -692,7 +749,11 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
         // completed before cell-tower-localization.  We want to ignore the low-accuracy
         // reading.
         let interval = newLocation.timestamp.timeIntervalSince(currentLocation.timestamp)
-        if interval < successiveLocationComparisonWindow && currentLocation.horizontalAccuracy < newLocation.horizontalAccuracy {
+        if interval >= 0,
+           interval < successiveLocationComparisonWindow,
+           currentLocation.horizontalAccuracy.isFinite,
+           currentLocation.horizontalAccuracy >= 0,
+           currentLocation.horizontalAccuracy < newLocation.horizontalAccuracy {
             Logger.info("Pruning location reading with low accuracy.")
             return
         }

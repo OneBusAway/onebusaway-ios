@@ -22,6 +22,13 @@ import OBAKitCore
 nonisolated enum StopSheetHeaderMetrics {
     static let topPadding: CGFloat = 4
     static let collapsedBottomPadding: CGFloat = 10
+    /// Under the expanded header's last block. Shared with the loading
+    /// placeholder, so the header doesn't shift when the stop arrives.
+    static let expandedBottomPadding: CGFloat = 10
+    /// Between the expanded header's blocks; shared with the placeholder too.
+    static let blockSpacing: CGFloat = 8
+    /// Between the stop's name and the subtitle under it; shared with the placeholder too.
+    static let titleSubtitleSpacing: CGFloat = 2
     /// The close button's fixed size, and so the floor on the collapsed header's content row.
     static let closeButtonSize: CGFloat = 30
 
@@ -115,7 +122,8 @@ struct StopPageSheetHeaderView: View {
     private var nameLineLimit: Int {
         if isCollapsed { return 1 }
         // Accessibility sizes get more lines so the full name still reads instead of clipping
-        // at the larger glyph sizes.
+        // at the larger glyph sizes. Still a limit there, unlike the rows below: the header is
+        // pinned above the list and never scrolls, so an unlimited name could fill the sheet.
         return dynamicTypeSize.isAccessibilitySize ? 4 : 2
     }
 
@@ -123,14 +131,14 @@ struct StopPageSheetHeaderView: View {
         // `spacing: 0` with an explicit trailing `Divider()`: inside a VStack the divider is
         // unambiguously horizontal, where an `.overlay` gives it no axis to infer one from.
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: StopSheetHeaderMetrics.blockSpacing) {
                 // The close button shares the name's line rather than sitting above it, so the
                 // header costs no vertical space beyond its content.
                 HStack(alignment: .top, spacing: 12) {
                     // Name and stop code/direction combined into one VoiceOver element — they
                     // describe one identity and should be read as a unit rather than two
                     // separate focus stops.
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: StopSheetHeaderMetrics.titleSubtitleSpacing) {
                         Text(stop.name)
                             .font(.stopPageTitle)
                             .foregroundStyle(.primary)
@@ -138,10 +146,18 @@ struct StopPageSheetHeaderView: View {
                             .fixedSize(horizontal: false, vertical: true)
 
                         if !isCollapsed {
-                            Text(subtitle)
+                            StopWheelchairBoardingMark.subtitle(subtitle, boarding: stop.wheelchairBoarding)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
-                                .lineLimit(2)
+                                // A stop code and a direction: short enough to wrap in full
+                                // at accessibility sizes, where two lines hold a word or two.
+                                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                            if let wheelchairLine = StopWheelchairBoardingMark.line(for: stop.wheelchairBoarding) {
+                                wheelchairLine
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -203,7 +219,7 @@ struct StopPageSheetHeaderView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.top, StopSheetHeaderMetrics.topPadding)
-            .padding(.bottom, isCollapsed ? StopSheetHeaderMetrics.collapsedBottomPadding : 14)
+            .padding(.bottom, isCollapsed ? StopSheetHeaderMetrics.collapsedBottomPadding : StopSheetHeaderMetrics.expandedBottomPadding)
 
             // Separates the identity block from the scrolling departures below it. The sheet has
             // no nav bar hairline to do this job — its one bar is pinned above.
@@ -247,6 +263,8 @@ struct StopPageSheetHeaderView: View {
     private var chipVerticalPadding: CGFloat { 5 }
 
     @ScaledMetric(relativeTo: .footnote) private var pillHeight: CGFloat = 20
+    /// The route-colour dot grows with the chip's text, as the route badges do.
+    @ScaledMetric(relativeTo: .footnote) private var chipDotSize: CGFloat = 7
 
     @ViewBuilder
     private func chipView(_ chip: RouteChip) -> some View {
@@ -263,12 +281,14 @@ struct StopPageSheetHeaderView: View {
                 // line read as one thing. The only colour on the chip (#1754).
                 Circle()
                     .fill(Color(uiColor: drawn.color))
-                    .frame(width: 7, height: 7)
+                    .frame(width: chipDotSize, height: chipDotSize)
             }
             Text(chip.shortName)
                 .font(chipFont.weight(appearance.fontWeight))
                 .monospacedDigit()
                 .foregroundStyle(Color(uiColor: .label).opacity(appearance.textOpacity))
+                // A route's short name ("8", "C Line"), never wrapped: the chip is a
+                // token, and the row scrolls sideways rather than squeezing it.
                 .lineLimit(1)
         }
         .padding(.horizontal, chipHorizontalPadding)
@@ -276,6 +296,10 @@ struct StopPageSheetHeaderView: View {
         .background(Capsule().fill(Color(uiColor: appearance.fill)))
         // Selection reads without colour: an outline and heavier text.
         .overlay(Capsule().strokeBorder(Color(uiColor: .label), lineWidth: appearance.strokeWidth))
+        // A 44pt target (HIG) around the shorter capsule, which keeps its size. The
+        // interactive walk pill beside the chips is already this tall, so the row
+        // only grows where there is no pill.
+        .frame(minHeight: GlassCircleMetrics.minimumTouchTarget)
         // NOT a Button: FlowLayout proposes .unspecified, which a Button answers with a greedy
         // height — that is what stretched the walk pill down the whole sheet. See the note above
         // this view.
@@ -326,14 +350,11 @@ struct StopPageSheetHeaderView: View {
     /// to `.accessibilityElement(children: .combine)`'s default combination because
     /// `.accessibilityLabel` below replaces that default outright.
     private var headerAccessibilityLabel: String {
-        var parts = [stop.name]
-        if !isCollapsed {
-            parts.append(subtitle)
-            if !chips.isEmpty {
-                parts.append(routeListAccessibilityLabel)
-            }
-        }
-        return parts.joined(separator: ", ")
+        StopSheetHeaderText.accessibilityLabel(
+            for: stop,
+            isCollapsed: isCollapsed,
+            routeList: chips.isEmpty ? nil : routeListAccessibilityLabel
+        )
     }
 }
 
@@ -351,6 +372,22 @@ nonisolated enum StopSheetHeaderText {
             : Formatters.formattedStopCode(stop: stop)
         guard let direction = Formatters.adjectiveFormOfCardinalDirection(stop.direction) else { return code }
         return "\(code) · \(direction)"
+    }
+
+    /// The header's spoken label: the name, then, unless collapsed, the subtitle,
+    /// whether a wheelchair can board (in the order they are drawn), and the routes.
+    static func accessibilityLabel(for stop: Stop, isCollapsed: Bool, routeList: String?) -> String {
+        var parts = [stop.name]
+        if !isCollapsed {
+            parts.append(subtitle(for: stop))
+            if let wheelchairBoarding = Formatters.wheelchairBoardingText(stop.wheelchairBoarding) {
+                parts.append(wheelchairBoarding)
+            }
+            if let routeList {
+                parts.append(routeList)
+            }
+        }
+        return parts.joined(separator: ", ")
     }
 }
 
@@ -476,7 +513,7 @@ struct StopPageSheetHeaderPlaceholderView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, StopSheetHeaderMetrics.topPadding)
-        .padding(.bottom, isCollapsed ? StopSheetHeaderMetrics.collapsedBottomPadding : 14)
+        .padding(.bottom, isCollapsed ? StopSheetHeaderMetrics.collapsedBottomPadding : StopSheetHeaderMetrics.expandedBottomPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .bottom) { Divider() }
         .onAppear {
@@ -488,13 +525,19 @@ struct StopPageSheetHeaderPlaceholderView: View {
     }
 
     private var skeleton: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            skeletonLine(width: 220, height: nameLineHeight)
-            if !isCollapsed {
-                HStack(spacing: 8) {
-                    skeletonLine(width: 96, height: subtitleLineHeight)
-                    skeletonLine(width: 130, height: subtitleLineHeight)
+        VStack(alignment: .leading, spacing: StopSheetHeaderMetrics.blockSpacing) {
+            // Name and subtitle are one block in the real header, closer together
+            // than the blocks are to each other.
+            VStack(alignment: .leading, spacing: StopSheetHeaderMetrics.titleSubtitleSpacing) {
+                skeletonLine(width: 220, height: nameLineHeight)
+                if !isCollapsed {
+                    HStack(spacing: 8) {
+                        skeletonLine(width: 96, height: subtitleLineHeight)
+                        skeletonLine(width: 130, height: subtitleLineHeight)
+                    }
                 }
+            }
+            if !isCollapsed {
                 HStack(spacing: 6) {
                     ForEach(0..<4, id: \.self) { _ in
                         skeletonLine(width: 34, height: subtitleLineHeight)

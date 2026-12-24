@@ -79,17 +79,10 @@ enum TripSuggestionCopy {
 
     static func vehicle(_ candidate: TripSuggestionCandidate) -> String? {
         guard let vehicleID = candidate.vehicleID, !vehicleID.isEmpty else { return nil }
-        let number = displayVehicleNumber(vehicleID)
+        let number = TripProvenanceLine.displayVehicleNumber(vehicleID)
         return candidate.routeType == .bus
             ? String(format: OBALoc("trip_suggestion.bus_number_fmt", value: "Bus %@", comment: "A bus's fleet number in the Choose a Bus list, e.g. 'Bus 4521'."), number)
             : String(format: OBALoc("trip_suggestion.vehicle_number_fmt", value: "Vehicle %@", comment: "A non-bus transit vehicle's fleet number in the Choose a Vehicle list, e.g. 'Vehicle 112'."), number)
-    }
-
-    /// OBA vehicle IDs carry the agency prefix (`1_4521`); riders know the number.
-    static func displayVehicleNumber(_ vehicleID: String) -> String {
-        guard let separator = vehicleID.firstIndex(of: "_") else { return vehicleID }
-        let number = vehicleID[vehicleID.index(after: separator)...]
-        return number.isEmpty ? vehicleID : String(number)
     }
 }
 
@@ -261,6 +254,8 @@ struct TripSuggestionOverlay: View {
     /// The card's height, or zero when hidden, so the map controls can sit above it.
     let onHeightChange: (CGFloat) -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         ZStack {
             if !controller.suggestion.isEmpty {
@@ -270,10 +265,16 @@ struct TripSuggestionOverlay: View {
                     onChoose: { onChoose(controller.suggestion) },
                     onDismiss: { controller.dismiss() }
                 )
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
             }
         }
         .animation(.smooth(duration: 0.3), value: controller.suggestion)
+        // The card arrives on its own and leaves on its own, so a VoiceOver rider
+        // has to be told it's there. Once per offer, not as its buses change.
+        .onChange(of: controller.suggestion) { old, new in
+            guard old.isEmpty, !new.isEmpty else { return }
+            AccessibilityAnnouncement.post(TripSuggestionCopy.title(for: new))
+        }
         .onGeometryChange(for: CGFloat.self) { proxy in
             proxy.size.height
         } action: { _, height in

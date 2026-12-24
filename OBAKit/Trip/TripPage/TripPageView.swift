@@ -19,6 +19,7 @@ struct TripPageActions {
     var canAlarm = false
     var canStartLiveActivity = false
     var canReportGhostBus = false
+    var canShare = false
     var onBack: () -> Void = {}
     /// The whole row, not just its stop: the time on it is when this trip
     /// reaches the stop, which the stop it opens needs for transfers.
@@ -30,6 +31,7 @@ struct TripPageActions {
     var onSchedule: () -> Void = {}
     var onAlarm: () -> Void = {}
     var onReportGhostBus: () -> Void = {}
+    var onShare: () -> Void = {}
     var onSelectAlert: (ServiceAlert) -> Void = { _ in }
 }
 
@@ -81,7 +83,7 @@ struct TripPageRootView: View {
 /// standalone host's — is told what to focus through `TripMapFocus`, which is
 /// what lets this one view serve both. See `TripPageViewController`.
 struct TripPageView: View {
-    @ObservedObject var viewModel: TripViewModel
+    let viewModel: TripViewModel
 
     /// The name of the screen this was pushed from, shown beside the back
     /// button. `nil` where there isn't one to name — a trip opened from vehicle
@@ -120,6 +122,7 @@ struct TripPageView: View {
     /// The page's laid-out height, which is the sheet detent's — not the screen's. Feeds the
     /// action bar's ceiling at accessibility sizes; see `TripActionBar.maxHeight`.
     @State private var pageHeight: CGFloat = 0
+    @Environment(\.displayScale) private var displayScale
     @AppStorage(UserDefaultsStore.stopTripCompactModeKey) private var compactMode = false
 
     /// The largest share of the page the pinned action bar may take before it starts scrolling.
@@ -151,6 +154,7 @@ struct TripPageView: View {
                     isRefreshing: viewModel.isLoading,
                     lastUpdated: viewModel.lastUpdated,
                     showsLastUpdated: !isCollapsed,
+                    titleWrapsWhenStill: !isCollapsed,
                     onBack: actions.onBack,
                     onRefresh: viewModel.refresh
                 )
@@ -159,6 +163,15 @@ struct TripPageView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: StopTripSpacing.tripPage(compactMode)) {
                     card
+
+                    if let delay = viewModel.mapDelay(status: convertible.tripStatus, refreshed: viewModel.tripDetails?.status) {
+                        Text(verbatim: "\(Strings.followedTrip) · \(delay.label)")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color(uiColor: delay.color).opacity(0.2), in: Capsule())
+                    }
 
                     // The trip's own alerts, as the classic trip panel lists them
                     // above its stops. The stop page's card, so the two read alike.
@@ -225,22 +238,34 @@ struct TripPageView: View {
                     canAlarm: actions.canAlarm,
                     hasAlarm: hasAlarm,
                     canReportGhostBus: actions.canReportGhostBus,
+                    canShare: actions.canShare,
                     maxHeight: pageHeight > 0 ? pageHeight * Self.actionBarHeightShare : nil,
                     onLiveActivity: actions.onLiveActivity,
                     onBookmark: actions.onBookmark,
                     onSchedule: actions.onSchedule,
                     onAlarm: actions.onAlarm,
-                    onReportGhostBus: actions.onReportGhostBus
+                    onReportGhostBus: actions.onReportGhostBus,
+                    onShare: actions.onShare
                 )
             }
         }
-        // The page's height is imposed by the host (the sheet detent), not derived from this
-        // content, so feeding it back in to bound the bar converges instead of looping.
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.height
+        // The host imposes the page's height, but what comes back here is the laid-out sum of
+        // the page's parts, the bar included, and the bar's cap is worked out from it. At
+        // accessibility sizes, dragging the sheet, that sum came back one floating-point step
+        // either side of the sheet's height (471.3333333333333, then 471.33333333333326), each
+        // write moved the cap, and the render pass never settled: the app froze. On the pixel
+        // grid the two readings are one value, so the second write never happens.
+        .onGeometryChange(for: CGFloat.self) { [displayScale] proxy in
+            Self.pixelAligned(proxy.size.height, scale: displayScale)
         } action: { newHeight in
             pageHeight = newHeight
         }
+    }
+
+    /// `height` on the pixel grid of a screen with `scale` pixels to the point.
+    nonisolated static func pixelAligned(_ height: CGFloat, scale: CGFloat) -> CGFloat {
+        let scale = max(scale, 1)
+        return (height * scale).rounded() / scale
     }
 
     private var activeDeparture: ArrivalDeparture? {
@@ -257,16 +282,10 @@ struct TripPageView: View {
             provenance: TripProvenanceLine.text(
                 routeName: route?.longName,
                 tripLabel: TripProvenanceLine.tripLabel(shortName: convertible.trip?.shortName),
-                vehicleLabel: vehicleLabel,
+                vehicleLabel: TripProvenanceLine.vehicleLabel(vehicleID: convertible.tripStatus?.vehicleID),
                 freshness: freshness
             )
         )
-    }
-
-    private var vehicleLabel: String? {
-        convertible.tripStatus?.vehicleID.map {
-            String(format: OBALoc("trip_page.vehicle_label_fmt", value: "Vehicle %@", comment: "Identifies a vehicle by its ID on the trip page, e.g. 'Vehicle 6821'."), $0)
-        }
     }
 
     private var freshness: String? {
@@ -331,6 +350,9 @@ private struct TripPageBackRow: View {
     let lastUpdated: Date?
     /// `false` at the sheet's `.tip` detent, which has room for one line only.
     let showsLastUpdated: Bool
+    /// `false` at the `.tip` detent as well. With Reduce Motion on the title wraps rather than
+    /// scrolling, and there a second line would be clipped, so it truncates instead.
+    let titleWrapsWhenStill: Bool
     let onBack: () -> Void
     let onRefresh: () -> Void
 
@@ -357,7 +379,7 @@ private struct TripPageBackRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 // Stop names routinely outrun the row, so the title scrolls rather than truncating.
                 if let title {
-                    MarqueeText(text: title, textStyle: .headline)
+                    MarqueeText(text: title, textStyle: .headline, wrapsWhenStill: titleWrapsWhenStill)
                 }
                 if showsLastUpdated, let lastUpdated {
                     // Re-evaluated on a timer, so "Just Now" ages without a refresh.
@@ -365,7 +387,10 @@ private struct TripPageBackRow: View {
                         Text(formatters.updatedText(since: lastUpdated))
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            // Two lines at every size: the row is pinned above the scroll
+                            // view, and two hold "Updated: 15 sec ago" at the largest size.
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -373,9 +398,8 @@ private struct TripPageBackRow: View {
             Spacer(minLength: 0)
         }
         // One element for the back button and its title, so VoiceOver says "Back to
-        // <title>" once instead of the button and then the title again. The title is
-        // a UIKit label in a representable, which `.accessibilityHidden` doesn't
-        // reach. The update time is left out of it: refresh speaks it as its value.
+        // <title>" once instead of the button and then the title again. The update
+        // time is left out of it: refresh speaks it as its value.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(behavior.accessibilityLabel(originTitle: title))
         .accessibilityAddTraits(.isButton)
@@ -408,6 +432,8 @@ private struct TripPageBackRow: View {
             .symbolEffect(.rotate, options: .repeat(.continuous), isActive: isSpinning)
             .frame(width: 32, height: 32)
             .background(Color(uiColor: .tertiarySystemFill), in: Circle())
+            // The circle is a fixed 32pt; cap symbol scaling past xxxLarge so glyphs stay centered inside it.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             // Hit area grows to the 44pt minimum without growing the glyph or
             // the row: a negative inset extends the shape past the frame.
             .contentShape(Circle().inset(by: -6))

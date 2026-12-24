@@ -41,10 +41,6 @@ struct ManageBookmarksView: View {
             }
         }
         .environment(\.editMode, .constant(.active))
-        .onDisappear {
-            viewModel.flushPendingNameChanges()
-            viewModel.restoreEmptyBookmarkNames()
-        }
     }
 }
 

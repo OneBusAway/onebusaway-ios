@@ -117,7 +117,32 @@ struct HomeNearbyDeparturesTests {
         let rows = HomeNearbyDepartures.rows(stops: stops, arrivals: arrivals, excluding: [], limit: 4, perStopLimit: 2)
 
         #expect(rows.count == 4)
-        #expect(rows.compactMap(\.departure).map(\.stop.id) == [stops[0].id, stops[0].id, stops[1].id, stops[1].id])
+        #expect(rows.compactMap(\.departure).map(\.stop.id).sorted() == [stops[0].id, stops[0].id, stops[1].id, stops[1].id].sorted())
+    }
+
+    /// Sorted by stop, a later bus at the nearest stop was listed over a sooner
+    /// one at the next, and the rows reshuffled as the map's center moved.
+    @Test func `Departures are listed soonest first, whatever the stops' order`() throws {
+        let stops = try stops()
+        let departures = try upcoming()
+        let arrivals = [stops[0].id: Array(departures.suffix(3)), stops[1].id: Array(departures.prefix(3))]
+
+        let rows = HomeNearbyDepartures.rows(stops: Array(stops.prefix(2)), arrivals: arrivals, excluding: [], limit: 4, perStopLimit: 2)
+        let reversed = HomeNearbyDepartures.rows(stops: Array(stops.prefix(2)).reversed(), arrivals: arrivals, excluding: [], limit: 4, perStopLimit: 2)
+
+        let dates = rows.compactMap(\.departure).map(\.arrivalDeparture.arrivalDepartureDate)
+        #expect(!dates.isEmpty)
+        #expect(dates == dates.sorted())
+        #expect(rows == reversed)
+    }
+
+    @Test func `Unloaded stops follow the departures`() throws {
+        let stops = try stops()
+        let rows = HomeNearbyDepartures.rows(stops: stops, arrivals: [stops[1].id: try upcoming()], excluding: [], limit: 4, perStopLimit: 2)
+
+        #expect(rows.count == 4)
+        #expect(rows.prefix(2).allSatisfy { $0.departure != nil })
+        #expect(Array(rows.suffix(2)) == [.stop(stops[0]), .stop(stops[2])])
     }
 
     @Test func `Rows have distinct identities`() throws {
@@ -154,6 +179,28 @@ struct HomeNearbyDeparturesTests {
             },
             excludedKeys: { [] }
         )
+    }
+
+    /// Through the loader the bookmarks use, skipping the URL cache while
+    /// vehicle estimation is on.
+    @Test func `A stop's arrivals are fetched with the realtime cache policy`() async throws {
+        let suiteName = "HomeNearbyDeparturesTests-\(UUID().uuidString)"
+        let userDefaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { userDefaults.removePersistentDomain(forName: suiteName) }
+        let dataLoader = MockDataLoader(testName: "HomeNearbyDeparturesTests")
+        dataLoader.mock(data: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_75414.json")) { request in
+            request.url?.path.contains("/api/where/arrivals-and-departures-for-stop/1_75414") ?? false
+        }
+        let configuration = APIServiceConfiguration(baseURL: try #require(URL(string: "https://www.example.com")), apiKey: "test", uuid: "test", appVersion: "1", regionIdentifier: 1)
+        let service = RESTAPIService(configuration, dataLoader: dataLoader)
+
+        for estimatesVehicles in [false, true] {
+            userDefaults.set(estimatesVehicles, forKey: FeatureFlags.estimatesVehiclePositionsKey)
+            let arrivals = try await HomeNearbyDeparturesSectionModel.fetchArrivals(stopID: "1_75414", using: service, userDefaults: userDefaults)
+            #expect(arrivals.isEmpty == false)
+        }
+
+        #expect(dataLoader.recordedRequests.map(\.cachePolicy) == [.useProtocolCachePolicy, .reloadIgnoringLocalCacheData])
     }
 
     @Test func `Fetches the nearest stops only, and only while visible`() async throws {
@@ -193,6 +240,21 @@ struct HomeNearbyDeparturesTests {
         #expect(log.stopIDs.count == fetched * 2)
     }
 
+    /// The sheet moving the map's center reorders the nearest stops by distance;
+    /// with the same stops, the rows stay put.
+    @Test func `The same stops in a new order leave the rows alone`() async throws {
+        let stops = try stops()
+        let model = makeModel(log: FetchLog(), departures: try upcoming())
+        model.stops = stops
+        model.isVisible = true
+        await model.loadTask?.value
+        let before = model.rows
+
+        model.stops = stops.reversed()
+
+        #expect(model.rows == before)
+    }
+
     /// Panning the map brings new stops in; the ones already loaded are kept.
     @Test func `Only a newly nearby stop is fetched`() async throws {
         let all = Array(try Fixtures.loadSomeStops().prefix(4))
@@ -222,6 +284,33 @@ struct HomeNearbyDeparturesTests {
         #expect(model.rows == stops.map { .stop($0) })
         await model.loadIfNeeded()?.value
         #expect(log.stopIDs.count == 2)
+    }
+
+    /// Offline, the rows would otherwise count old predictions down as live.
+    @Test func `Arrivals that can't be refreshed are dropped once they're old`() async throws {
+        let stops = Array(try stops().prefix(1))
+        let departures = try upcoming()
+        var failing = false
+        let model = HomeNearbyDeparturesSectionModel(
+            fetch: { _ in
+                if failing { throw URLError(.notConnectedToInternet) }
+                return departures
+            },
+            excludedKeys: { [] }
+        )
+        model.stops = stops
+        model.isVisible = true
+        await model.loadTask?.value
+        let loaded = model.rows
+        #expect(loaded.contains { $0.departure != nil })
+
+        failing = true
+        // Stale, but not yet old: kept.
+        await model.loadIfNeeded(now: Date().addingTimeInterval(60))?.value
+        #expect(model.rows == loaded)
+
+        await model.loadIfNeeded(now: Date().addingTimeInterval(HomeNearbyDeparturesSectionModel.dropAfter + 5))?.value
+        #expect(model.rows == stops.map { .stop($0) })
     }
 
     // MARK: - Extended Row Equality & Boundary Invariants

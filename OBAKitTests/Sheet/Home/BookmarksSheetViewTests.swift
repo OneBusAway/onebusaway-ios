@@ -8,6 +8,8 @@
 //
 
 import Foundation
+import SwiftUI
+import Synchronization
 import Testing
 import UIKit
 @testable import OBAKit
@@ -232,22 +234,72 @@ final class BookmarksSheetViewTests: OBATestCase {
 
     // MARK: - Manage Bookmarks and Groups
 
-    /// Reordering bookmarks and editing groups had no way in from the panel,
-    /// which has no Bookmarks tab with an Edit button.
-    @Test @MainActor func `Edit opens the tab's bookmark and group manager`() {
+    /// Reordering bookmarks and editing groups uses the native SwiftUI
+    /// `ManageBookmarksSheetModel` with synchronized Groups/Bookmarks tabs.
+    @Test @MainActor func `ManageBookmarksSheetModel switches tabs, commits edits, and closes`() throws {
         let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let bookmark = try seedBookmark(application: application)
         var changes = 0
         var closes = 0
-        let coordinator = ManageBookmarksHost.Coordinator(onChange: { changes += 1 }, onClose: { closes += 1 })
+        let model = ManageBookmarksSheetModel(
+            application: application,
+            onChange: { changes += 1 },
+            onClose: { closes += 1 }
+        )
 
-        let navigation = ManageBookmarksHost.makeNavigationController(application: application, delegate: coordinator)
-        let manager = navigation.viewControllers.first as? ManageBookmarksAndGroupsViewController
-        #expect(manager != nil)
+        #expect(model.selectedTab == .bookmarks)
 
-        coordinator.manageBookmarksReloadData(manager!)
-        coordinator.dismissModalController(navigation)
+        // Blank bookmark name is restored when switching away to Groups.
+        if case .bookmark(let editable)? = model.bookmarksViewModel.rows.first(where: {
+            if case .bookmark(let b) = $0 { return b.id == bookmark.id }
+            return false
+        }) {
+            editable.name = "   "
+        }
+        model.switchTab(to: .groups)
+        #expect(model.selectedTab == .groups)
+        let restored = try #require(application.userDataStore.findBookmark(id: bookmark.id))
+        #expect(!restored.name.trimmingCharacters(in: .whitespaces).isEmpty)
+
+        // Adding a group draft and switching back to Bookmarks commits the group.
+        model.groupsViewModel.drafts = [ManageGroupsViewModel.GroupDraft(id: UUID(), name: "Commute")]
+        model.switchTab(to: .bookmarks)
+        #expect(model.selectedTab == .bookmarks)
+        #expect(application.userDataStore.bookmarkGroups.map(\.name) == ["Commute"])
+
+        model.close()
         #expect(changes == 1)
         #expect(closes == 1)
+    }
+
+    @Test @MainActor func `BookmarkEditorSheetView saves changes and renders across AX1 to AX3`() throws {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let bookmark = try seedBookmark(application: application)
+        var finished = 0
+
+        let editor = BookmarkEditorSheetView(application: application, bookmark: bookmark) {
+            finished += 1
+        }
+
+        for size: DynamicTypeSize in [.accessibility1, .accessibility2, .accessibility3] {
+            let render = try HostedRender(editor.environment(\.dynamicTypeSize, size), size: CGSize(width: 402, height: 874))
+            #expect(render.width > 0 && render.height > 0)
+        }
+
+        editor.save()
+        #expect(finished == 1)
+    }
+
+    @Test @MainActor func `ManageBookmarksSheetView renders across AX1 to AX3`() throws {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        _ = try seedBookmark(application: application)
+
+        let manager = ManageBookmarksSheetView(application: application, onChange: {}, onClose: {})
+
+        for size: DynamicTypeSize in [.accessibility1, .accessibility2, .accessibility3] {
+            let render = try HostedRender(manager.environment(\.dynamicTypeSize, size), size: CGSize(width: 402, height: 874))
+            #expect(render.width > 0 && render.height > 0)
+        }
     }
 
     /// Toggling a bookmark pin from the sheet writes to the store, which triggers
@@ -269,12 +321,33 @@ final class BookmarksSheetViewTests: OBATestCase {
         withExtendedLifetime(refresher) {}
     }
 
-    @Test @MainActor func `Refresh prepares feedback before awaiting completion`() async {
+    @Test @MainActor func `Refresh prepares feedback before awaiting completion`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         let application = buildApplication(queue: queue, dataLoader: dataLoader)
+
+        // A trip bookmark makes the refresh fetch arrivals, so the timeline
+        // shows where the refresh's own work falls among the feedback calls.
+        let stopArrivals = try Fixtures.loadRESTAPIPayload(
+            type: StopArrivals.self,
+            fileName: "arrivals-and-departures-for-stop-1_10914.json"
+        )
+        let arrivalDeparture = try #require(stopArrivals.arrivalsAndDepartures.first)
+        application.userDataStore.add(
+            try #require(Bookmark(name: "Route 49", regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier, arrivalDeparture: arrivalDeparture)),
+            to: nil
+        )
+        let timeline = RefreshTimeline()
+        dataLoader.mock(
+            data: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_10914.json")
+        ) { request in
+            guard request.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false else { return false }
+            timeline.record("arrivals request")
+            return true
+        }
+
         let viewModel = BookmarksViewModel(application: application)
-        let selectionSpy = RefreshSelectionFeedbackSpy()
-        let notificationSpy = RefreshNotificationFeedbackSpy()
+        let selectionSpy = RefreshSelectionFeedbackSpy(timeline: timeline)
+        let notificationSpy = RefreshNotificationFeedbackSpy(timeline: timeline)
         let feedback = DataLoadFeedbackGenerator(
             userDefaults: userDefaults,
             makeSelectionFeedback: { selectionSpy },
@@ -293,8 +366,21 @@ final class BookmarksSheetViewTests: OBATestCase {
 
         await handler.refresh()
 
+        #expect(timeline.entries == ["selection prepare", "notification prepare", "arrivals request", "selection changed"])
         #expect(selectionSpy.events == [.prepare, .selectionChanged])
         #expect(notificationSpy.events == [.prepare])
+    }
+}
+
+/// Feedback calls and loader requests in the order they happened. The loader
+/// matches requests off the main actor, hence the lock.
+private nonisolated final class RefreshTimeline: Sendable {
+    private let recorded = Mutex<[String]>([])
+
+    var entries: [String] { recorded.withLock { $0 } }
+
+    func record(_ entry: String) {
+        recorded.withLock { $0.append(entry) }
     }
 }
 
@@ -304,14 +390,21 @@ private final class RefreshSelectionFeedbackSpy: SelectionFeedbackGenerating {
         case selectionChanged
     }
 
+    private let timeline: RefreshTimeline
     private(set) var events: [Event] = []
+
+    init(timeline: RefreshTimeline) {
+        self.timeline = timeline
+    }
 
     func prepare() {
         events.append(.prepare)
+        timeline.record("selection prepare")
     }
 
     func selectionChanged() {
         events.append(.selectionChanged)
+        timeline.record("selection changed")
     }
 }
 
@@ -321,13 +414,20 @@ private final class RefreshNotificationFeedbackSpy: NotificationFeedbackGenerati
         case notificationOccurred(UINotificationFeedbackGenerator.FeedbackType)
     }
 
+    private let timeline: RefreshTimeline
     private(set) var events: [Event] = []
+
+    init(timeline: RefreshTimeline) {
+        self.timeline = timeline
+    }
 
     func prepare() {
         events.append(.prepare)
+        timeline.record("notification prepare")
     }
 
     func notificationOccurred(_ notificationType: UINotificationFeedbackGenerator.FeedbackType) {
         events.append(.notificationOccurred(notificationType))
+        timeline.record("notification \(notificationType.rawValue)")
     }
 }

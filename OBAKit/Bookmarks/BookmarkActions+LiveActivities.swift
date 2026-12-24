@@ -8,6 +8,7 @@
 //
 
 import ActivityKit
+import Foundation
 import OBAKitCore
 
 extension BookmarkActions {
@@ -35,7 +36,7 @@ extension BookmarkActions {
                 // wildcard in `tracksSameTrip`, so this still reconciles with a
                 // stop-page activity that carries a concrete trip — same rule the
                 // start paths' duplicate guards use.
-                let keys = BookmarkActions.liveActivityKeys(for: bookmark)
+                let keys = TripAttributes.StaticData.bookmarkKeys(for: bookmark)
                 let bookmarkIdentity = TripAttributes.StaticData(
                     routeShortName: keys.routeShortName,
                     routeHeadsign: keys.routeHeadsign,
@@ -72,10 +73,22 @@ extension BookmarkActions {
                 // before applying content, so its current relevance score is
                 // preserved across the asynchronous hop (#1197).
                 let activityID = activity.id
+                let coalescer = application.liveActivityUpdateCoalescer
                 Task {
-                    await LiveActivityUpdateCoalescer.shared.schedule(
+                    let now = Date()
+                    let decision = await coalescer.evaluateAndScheduleAutoEnd(
                         activityID: activityID,
-                        state: contentState
+                        contentState: contentState,
+                        lastUpdateAt: nil,
+                        now: now
+                    )
+                    if case .completed = decision {
+                        return
+                    }
+                    await coalescer.schedule(
+                        activityID: activityID,
+                        state: contentState,
+                        now: now
                     )
                 }
             } else if !application.liveActivityTracker.isTracking(activityID: activity.id) {

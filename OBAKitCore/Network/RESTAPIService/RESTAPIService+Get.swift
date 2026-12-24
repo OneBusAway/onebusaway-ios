@@ -81,21 +81,26 @@ extension RESTAPIService {
         )
     }
 
-    /// Retrieves stops within `region`.
+    /// Retrieves stops within `region`, or only those matching `query` if one is given.
     ///
     /// - API Endpoint: `/api/where/stops-for-location.json`
     /// - [View REST API documentation](http://developer.onebusaway.org/modules/onebusaway-application-modules/current/api/where/methods/stops-for-location.html)
+    ///
+    /// For stop-number search, pass `query` here rather than use
+    /// ``getStops(circularRegion:query:)``: the circular overload caps radius at
+    /// 15 km and can miss same-code stops elsewhere in a multi-agency region (#1432).
     ///
     /// - important: Depending on the number of stops located within `region`, you may only receive back
     /// a subset of the total list of stops within `region`. Zoom in (i.e. provide a smaller region) to
     /// better guarantee that you will receive a full list.
     ///
     /// - parameter region: A coordinate region from which to search for stops.
+    /// - parameter query: A search query for a specific stop code, or `nil` for every stop in `region`.
     /// - throws: ``APIError`` or other errors.
     /// - returns: The ``RESTAPIResponse`` for [``Stop``].
-    public nonisolated func getStops(region: MKCoordinateRegion) async throws -> RESTAPIResponse<[Stop]> {
+    public nonisolated func getStops(region: MKCoordinateRegion, query: String? = nil) async throws -> RESTAPIResponse<[Stop]> {
         return try await getData(
-            for: urlBuilder.getStops(region: region),
+            for: urlBuilder.getStops(region: region, query: query),
             decodeRESTAPIResponseAs: [Stop].self
         )
     }
@@ -116,26 +121,6 @@ extension RESTAPIService {
     public nonisolated func getStops(circularRegion: CLCircularRegion, query: String) async throws -> RESTAPIResponse<[Stop]> {
         return try await getData(
             for: urlBuilder.getStops(circularRegion: circularRegion, query: query),
-            decodeRESTAPIResponseAs: [Stop].self
-        )
-    }
-
-    /// Retrieves stops matching `query` within `region`.
-    ///
-    /// Prefer this over ``getStops(circularRegion:query:)`` for stop-number search:
-    /// the circular overload caps radius at 15 km and can miss same-code stops
-    /// elsewhere in a multi-agency region (#1432).
-    ///
-    /// - API Endpoint: `/api/where/stops-for-location.json`
-    /// - [View REST API documentation](http://developer.onebusaway.org/modules/onebusaway-application-modules/current/api/where/methods/stops-for-location.html)
-    ///
-    /// - parameter region: A coordinate region from which to search for stops.
-    /// - parameter query: A search query for a specific stop code.
-    /// - throws: ``APIError`` or other errors.
-    /// - returns: The ``RESTAPIResponse`` for [``Stop``].
-    public nonisolated func getStops(region: MKCoordinateRegion, query: String) async throws -> RESTAPIResponse<[Stop]> {
-        return try await getData(
-            for: urlBuilder.getStops(region: region, query: query),
             decodeRESTAPIResponseAs: [Stop].self
         )
     }
@@ -193,13 +178,14 @@ extension RESTAPIService {
     public nonisolated func getArrivalsAndDeparturesForStopKeepingBody(
         id: StopID,
         minutesBefore: UInt,
-        minutesAfter: UInt
+        minutesAfter: UInt,
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
     ) async throws -> (RESTAPIResponse<StopArrivals>, Data?) {
         let url = urlBuilder.getArrivalsAndDeparturesForStop(id: id, minutesBefore: minutesBefore, minutesAfter: minutesAfter)
         do {
-            return try await getDataKeepingBody(for: url, decodeRESTAPIResponseAs: StopArrivals.self, using: decoder)
+            return try await getDataKeepingBody(for: url, decodeRESTAPIResponseAs: StopArrivals.self, using: decoder, cachePolicy: cachePolicy)
         } catch let error as APIError where error.isNullResponseBody {
-            return (try await noServiceArrivals(stopID: id, nullBodyError: error, cachePolicy: .useProtocolCachePolicy), nil)
+            return (try await noServiceArrivals(stopID: id, nullBodyError: error, cachePolicy: cachePolicy), nil)
         }
     }
 
@@ -238,13 +224,14 @@ extension RESTAPIService {
         nullBodyError: APIError,
         cachePolicy: URLRequest.CachePolicy
     ) async throws -> RESTAPIResponse<StopArrivals> {
-        let stopData: Data
-        let httpResponse: HTTPURLResponse
+        let stopResult: APIDataResponse
         do {
-            (stopData, httpResponse) = try await getData(for: urlBuilder.getStop(stopID: stopID), cachePolicy: cachePolicy)
+            stopResult = try await getDataWithRequestStart(for: urlBuilder.getStop(stopID: stopID), cachePolicy: cachePolicy)
         } catch let stopError as APIError where stopError.indicatesMissingStop {
             throw nullBodyError
         }
+        let stopData = stopResult.data
+        let httpResponse = stopResult.response
 
         // Only a body that says "no such stop" may read as a missing stop. Anything
         // else that isn't a usable stop (a captive portal's HTML, a malformed body,
@@ -294,7 +281,7 @@ extension RESTAPIService {
 
         let synthesized = try JSONSerialization.data(withJSONObject: root)
         let decoded = try decoder.decode(RESTAPIResponse<StopArrivals>.self, from: synthesized)
-        return stampServerClock(on: decoded, from: httpResponse)
+        return stampServerClock(on: decoded, from: httpResponse, requestStartedAt: stopResult.requestStartedAt)
     }
 
     /// The arrival a deep link (an alarm, a shared trip) names.
@@ -360,6 +347,29 @@ extension RESTAPIService {
         )
     }
 
+    // MARK: - Trips for Route
+    /// Get the trips running on a route right now, each with its vehicle's status.
+    ///
+    /// - API Endpoint: `/api/where/trips-for-route/{id}.json`
+    /// - [View REST API documentation](http://developer.onebusaway.org/modules/onebusaway-application-modules/current/api/where/methods/trips-for-route.html)
+    ///
+    /// The schedules are left out, so every ``TripDetails`` has empty `stopTimes`. A trip
+    /// of another route can appear too, when a vehicle runs both in one block.
+    ///
+    /// - parameter routeID: The route ID.
+    /// - throws: ``APIError`` or other errors.
+    /// - returns: The ``RESTAPIResponse`` for [``TripDetails``].
+    public nonisolated func getTripsForRoute(
+        routeID: RouteID,
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
+    ) async throws -> RESTAPIResponse<[TripDetails]> {
+        return try await getData(
+            for: urlBuilder.getTripsForRoute(routeID: routeID),
+            decodeRESTAPIResponseAs: [TripDetails].self,
+            cachePolicy: cachePolicy
+        )
+    }
+
     // MARK: - Search
     /// Search for routes within a region, by name
     ///
@@ -373,6 +383,24 @@ extension RESTAPIService {
     public nonisolated func getRoute(query: String, region: CLCircularRegion) async throws -> RESTAPIResponse<[Route]> {
         return try await getData(
             for: urlBuilder.getRoute(query: query, region: region),
+            decodeRESTAPIResponseAs: [Route].self
+        )
+    }
+
+    /// Retrieve every route an agency runs.
+    ///
+    /// The server answers in one response, unsorted. Even the largest agencies checked
+    /// (about 400 routes, roughly 130 KB) do not set `limitExceeded`.
+    ///
+    /// - API Endpoint: `/api/where/routes-for-agency/{id}.json`
+    /// - [View REST API documentation](https://developer.onebusaway.org/api/where/methods/routes-for-agency)
+    ///
+    /// - parameter agencyID: The ID of the agency.
+    /// - throws: ``APIError`` or other errors.
+    /// - returns: The ``RESTAPIResponse`` for [``Route``].
+    public nonisolated func getRoutesForAgency(agencyID: String) async throws -> RESTAPIResponse<[Route]> {
+        return try await getData(
+            for: urlBuilder.getRoutesForAgency(id: agencyID),
             decodeRESTAPIResponseAs: [Route].self
         )
     }
@@ -504,9 +532,10 @@ extension RESTAPIService {
     nonisolated func getData<T: Decodable & Sendable>(
         for url: URL,
         decodeAs decodeType: T.Type,
-        timeoutPolicy: RequestTimeoutPolicy = .interactive
+        timeoutPolicy: RequestTimeoutPolicy = .interactive,
+        allowsRetries: Bool = true
     ) async throws -> T {
-        return try await getData(for: url, decodeAs: decodeType, using: self.decoder, timeoutPolicy: timeoutPolicy)
+        return try await getData(for: url, decodeAs: decodeType, using: self.decoder, timeoutPolicy: timeoutPolicy, allowsRetries: allowsRetries)
     }
 
     nonisolated func getData<T: Decodable & Sendable>(

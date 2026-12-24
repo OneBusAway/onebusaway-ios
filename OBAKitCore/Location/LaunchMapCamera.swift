@@ -78,12 +78,25 @@ public enum LaunchMapCamera {
         return isValidMapRect(region.serviceRect)
     }
 
+    /// Returns `rect` when non-nil and valid (`isValidMapRect`), otherwise `nil`.
+    public static func validMapRect(_ rect: MKMapRect?) -> MKMapRect? {
+        guard let rect, isValidMapRect(rect) else { return nil }
+        return rect
+    }
+
+    /// Returns the region's service rect when the region exists and its bounds are valid, otherwise `nil`.
+    public static func validServiceRect(for region: Region?) -> MKMapRect? {
+        validMapRect(region?.serviceRect)
+    }
+
+    /// Returns the region's service rect if valid, otherwise `fallback` if valid, otherwise `MKMapRect.world`.
+    public static func safeSearchRect(for region: Region?, fallback: MKMapRect? = nil) -> MKMapRect {
+        validServiceRect(for: region) ?? validMapRect(fallback) ?? MKMapRect.world
+    }
+
     /// Returns the region's service rect if valid; falls back safely to `MKMapRect.world` if malformed.
     public static func safeServiceRect(for region: Region?) -> MKMapRect {
-        guard let region, isValidMapRect(region.serviceRect) else {
-            return MKMapRect.world
-        }
-        return region.serviceRect
+        safeSearchRect(for: region)
     }
 
     // MARK: - Target Calculation

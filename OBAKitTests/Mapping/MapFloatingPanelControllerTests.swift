@@ -47,6 +47,8 @@ final class MapFloatingPanelControllerTests: OBATestCase {
     }
 
     private var queue: OperationQueue!
+    /// Holds the panel's view while a test runs; see `makeController`.
+    private var window: UIWindow?
 
     override init() async throws {
         try await super.init()
@@ -56,6 +58,7 @@ final class MapFloatingPanelControllerTests: OBATestCase {
 
     isolated deinit {
         queue.cancelAllOperations()
+        window?.isHidden = true
     }
 
     private func makeController(
@@ -75,8 +78,22 @@ final class MapFloatingPanelControllerTests: OBATestCase {
         controller.beginAppearanceTransition(true, animated: false)
         controller.endAppearanceTransition()
 
+        // In a window and laid out, which is when SwiftUI builds the nearby list's
+        // scroll view. Not the window's root, so nothing else gets presented.
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        window.addSubview(controller.view)
+        controller.view.frame = window.bounds
+        window.isHidden = false
+        controller.view.layoutIfNeeded()
+        self.window = window
+
         let searchBar = try #require(findSearchBar(in: controller.view))
         return (application, controller, searchBar)
+    }
+
+    private func nearbyList(in controller: MapFloatingPanelController) throws -> NearbyStopsListViewController {
+        try #require(controller.children.lazy.compactMap { $0 as? NearbyStopsListViewController }.first)
     }
 
     private func findSearchBar(in view: UIView) -> UISearchBar? {
@@ -253,8 +270,8 @@ final class MapFloatingPanelControllerTests: OBATestCase {
         let delegate = SpyMapPanelDelegate()
         let (application, controller, _) = try makeController(dataLoader: dataLoader, delegate: delegate)
 
-        let collectionView = try #require(controller.currentScrollView as? UICollectionView)
-        #expect(collectionView.numberOfSections == 0)
+        let list = try nearbyList(in: controller)
+        #expect(list.model.content.isEmpty)
 
         let allStops = try Fixtures.loadSomeStops()
         let firstBatch = Array(allStops.prefix(2))
@@ -262,13 +279,10 @@ final class MapFloatingPanelControllerTests: OBATestCase {
         try #require(firstBatch.count == 2 && secondBatch.count == 1)
 
         controller.mapRegionManager(application.mapRegionManager, stopsUpdated: firstBatch)
-        try #require(collectionView.numberOfSections == 1)
-        #expect(collectionView.numberOfItems(inSection: 0) == 3, "Expected header + 2 nearby stops on first load")
-        #expect(collectionView.backgroundView == nil)
+        #expect(list.model.content.stops.map(\.id) == firstBatch.map(\.id), "Expected the 2 nearby stops on first load")
 
         controller.mapRegionManager(application.mapRegionManager, stopsUpdated: secondBatch)
-        try #require(collectionView.numberOfSections == 1)
-        #expect(collectionView.numberOfItems(inSection: 0) == 2, "Expected header + 1 nearby stop after pan")
+        #expect(list.model.content.stops.map(\.id) == secondBatch.map(\.id), "Expected the 1 nearby stop after pan")
     }
 
     @Test func `High-severity agency alerts render immediately when alerts store updates`() throws {
@@ -276,8 +290,8 @@ final class MapFloatingPanelControllerTests: OBATestCase {
         let delegate = SpyMapPanelDelegate()
         let (application, controller, _) = try makeController(dataLoader: dataLoader, delegate: delegate)
 
-        let collectionView = try #require(controller.currentScrollView as? UICollectionView)
-        #expect(collectionView.numberOfSections == 0)
+        let list = try nearbyList(in: controller)
+        #expect(list.model.content.isEmpty)
 
         let agencies = try Fixtures.loadRESTAPIPayload(type: [AgencyWithCoverage].self, fileName: "agencies_with_coverage.json")
         let agency = try #require(agencies.first)
@@ -301,8 +315,100 @@ final class MapFloatingPanelControllerTests: OBATestCase {
         application.alertsStore.insertAlerts([agencyAlert])
         controller.agencyAlertsUpdated()
 
-        try #require(collectionView.numberOfSections == 1)
-        #expect(collectionView.numberOfItems(inSection: 0) == 2, "Expected alert header + 1 alert row")
-        #expect(collectionView.backgroundView == nil)
+        #expect(list.model.content.alerts.map(\.id) == ["test-recent-high-severity"], "Expected the 1 alert row")
+        #expect(list.model.content.stops.isEmpty)
+    }
+
+    @Test func `The floating panel is handed the nearby list's scroll view, and gets it back after search`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let delegate = SpyMapPanelDelegate()
+        let (_, controller, searchBar) = try makeController(dataLoader: dataLoader, delegate: delegate)
+
+        let list = try nearbyList(in: controller)
+        let scrollView = try #require(list.scrollView)
+        #expect(controller.currentScrollView === scrollView)
+        #expect(scrollView.isDescendant(of: controller.view))
+
+        controller.searchBarTextDidBeginEditing(searchBar)
+        #expect(controller.currentScrollView == nil)
+
+        let childChangesBeforeCancel = delegate.childChangeCount
+        controller.searchBarCancelButtonClicked(searchBar)
+        controller.view.layoutIfNeeded()
+        #expect(controller.currentScrollView === scrollView)
+        #expect(delegate.childChangeCount == childChangesBeforeCancel + 1)
+    }
+
+    @Test func `Cancelling search mode cancels in-flight performSearch`() async throws {
+        let dataLoader = PathGatedMockDataLoader(
+            testName: name,
+            gating: "/api/where/stops-for-location.json",
+            gateInitially: false
+        )
+        defer { dataLoader.gate.release() }
+
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-location.json") ?? false
+        }
+
+        let delegate = SpyMapPanelDelegate()
+        let (application, controller, searchBar) = try makeController(dataLoader: dataLoader, delegate: delegate)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+
+        controller.searchBarTextDidBeginEditing(searchBar)
+        searchBar.text = "1000"
+        dataLoader.setGatingEnabled(true)
+
+        controller.performSearch(request: SearchRequest(query: "1000", type: .stopNumber))
+        let search = try #require(controller.searchTask)
+        await dataLoader.gate.waitUntilEntered()
+
+        controller.searchBarCancelButtonClicked(searchBar)
+        dataLoader.gate.release()
+        await search.value
+
+        #expect(!controller.inSearchMode)
+        #expect(application.mapRegionManager.searchResponse == nil)
+        #expect(analytics.reportedErrors.isEmpty)
+    }
+
+    @Test func `Starting a second performSearch cancels and supersedes the previous search`() async throws {
+        let dataLoader = PathGatedMockDataLoader(
+            testName: name,
+            gating: "/api/where/routes-for-location.json",
+            gateInitially: true
+        )
+        defer { dataLoader.gate.release() }
+
+        dataLoader.mock(data: Fixtures.loadData(file: "routes_for_location_query.json")) { request in
+            request.url?.path.contains("/api/where/routes-for-location.json") ?? false
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: "stops_for_location_seattle.json")) { request in
+            request.url?.path.contains("/api/where/stops-for-location.json") ?? false
+        }
+
+        let delegate = SpyMapPanelDelegate()
+        let (application, controller, searchBar) = try makeController(dataLoader: dataLoader, delegate: delegate)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+
+        controller.searchBarTextDidBeginEditing(searchBar)
+        searchBar.text = "44"
+        controller.performSearch(request: SearchRequest(query: "44", type: .route))
+        let supersededSearch = try #require(controller.searchTask)
+        await dataLoader.gate.waitUntilEntered()
+
+        dataLoader.setGatingEnabled(false)
+        searchBar.text = "1000"
+        controller.performSearch(request: SearchRequest(query: "1000", type: .stopNumber))
+
+        await poll(until: {
+            application.mapRegionManager.searchResponse?.request.searchType == .stopNumber
+        }, "superseding performSearch never published stop-number response")
+
+        dataLoader.gate.release()
+        await supersededSearch.value
+
+        #expect(application.mapRegionManager.searchResponse?.request.searchType == .stopNumber)
+        #expect(analytics.reportedErrors.isEmpty)
     }
 }

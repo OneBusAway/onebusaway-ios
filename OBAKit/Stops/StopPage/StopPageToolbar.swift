@@ -81,6 +81,17 @@ struct StopPageToolbar: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    /// The largest text size the glyphs grow to. Capped like the home tabs: past it
+    /// the captions carry the meaning, and a larger glyph would only make the bar
+    /// taller. Touching and holding an item shows the large content viewer.
+    static let maximumGlyphTypeSize = DynamicTypeSize.xxxLarge
+
+    /// An item's glyph, capped at `maximumGlyphTypeSize`.
+    static func glyph(_ systemImage: String) -> some View {
+        StopPageToolbarGlyph(systemImage: systemImage)
+            .dynamicTypeSize(...maximumGlyphTypeSize)
+    }
+
     /// At accessibility sizes the five stacked icon+label items can't share one line legibly, so
     /// the whole bar scrolls horizontally instead of shrinking the labels into illegibility.
     private var scrollsHorizontally: Bool { dynamicTypeSize.isAccessibilitySize }
@@ -362,8 +373,9 @@ struct StopPageToolbar: View {
         .buttonStyle(FrostedActionButtonStyle())
         .accessibilityLabel(accessibilityLabel ?? title)
         .accessibilityValue(accessibilityValue ?? "")
-        // The glyph is a fixed 18pt and the caption shrinks to fit its slot, so
-        // at large text sizes a long-press shows the item enlarged instead.
+        // The glyph stops growing at xxxLarge and the caption shrinks to fit its
+        // slot below the accessibility sizes, so a long-press shows the item
+        // enlarged instead.
         .accessibilityShowsLargeContentViewer {
             Label(title, systemImage: systemImage)
         }
@@ -382,16 +394,15 @@ struct StopPageToolbar: View {
     /// Carries no colour of its own — `FrostedActionButtonStyle` owns that.
     private func label(title: String, systemImage: String) -> some View {
         VStack(spacing: 3) {
-            Image(systemName: systemImage)
-                .font(.system(size: 18, weight: .regular))
-                .frame(height: 22)
+            Self.glyph(systemImage)
                 .accessibilityHidden(true)
             Text(title)
                 // Shrink and truncate inside the slot rather than letting the label size the
                 // item — an unbounded label overflows into its neighbours, since the VStack
                 // centers text wider than its frame. Four items share the row here, so the
                 // slots are narrower than the Trip page's three and the type ramp is one step
-                // smaller to match.
+                // smaller to match. One line at every size: at accessibility sizes the bar
+                // scrolls sideways, so the slot grows to fit the caption instead.
                 .font(.caption2)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -400,12 +411,26 @@ struct StopPageToolbar: View {
                 .frame(maxWidth: .infinity)
         }
         .frame(
-            minWidth: scrollsHorizontally ? 84 : nil,
+            minWidth: scrollsHorizontally ? 84 : StopDirectionsPill.minimumHitTargetDimension,
             maxWidth: scrollsHorizontally ? nil : .infinity,
-            minHeight: 44
+            minHeight: StopDirectionsPill.minimumHitTargetDimension
         )
         .padding(.vertical, 5)
         .padding(.horizontal, 6)
+    }
+}
+
+/// A toolbar item's symbol in a slot of one height for every symbol, so the
+/// captions below line up. The slot grows with the glyph, up to the cap the
+/// toolbar puts on both.
+private struct StopPageToolbarGlyph: View {
+    let systemImage: String
+    @ScaledMetric(relativeTo: .body) private var slotHeight: CGFloat = 22
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.body)
+            .frame(height: slotHeight)
     }
 }
 

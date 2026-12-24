@@ -261,10 +261,38 @@ struct WatchSyncPayloadTests {
         let data = try payload.encodeToBinaryPlist()
         let decoded = try WatchSyncPayload.decode(fromBinaryPlist: data)
 
-        #expect(decoded.groups.count == 2)
+        try #require(decoded.groups.count == 2)
         #expect(decoded.groups.map(\.id) == [watchGroup1.id, differentGroup.id])
         #expect(decoded.groups[0] == watchGroup1)
         #expect(decoded.groups[1] == differentGroup)
         #expect(decoded.region == nil)
+    }
+
+    /// A trip bookmark is a navigation value: two bookmarks for the same trip
+    /// must not be merged into one.
+    @Test func `Bookmarks that differ only in id are distinct hashable values`() {
+        func makeBookmark(id: UUID) -> WatchBookmark {
+            WatchBookmark(
+                id: id,
+                name: "44 to Ballard",
+                regionIdentifier: 1,
+                stopID: "1_100",
+                stopName: "3rd Ave & Pike St",
+                latitude: 47.6097,
+                longitude: -122.3378,
+                isFavorite: false,
+                routeID: "1_44",
+                routeShortName: "44",
+                tripHeadsign: "Ballard"
+            )
+        }
+        let bookmark = makeBookmark(id: UUID())
+        let twin = makeBookmark(id: UUID())
+        let copy = makeBookmark(id: bookmark.id)
+
+        #expect(bookmark != twin)
+        #expect(bookmark.hashValue != twin.hashValue)
+        #expect(bookmark.hashValue == copy.hashValue)
+        #expect(Set([bookmark, twin, copy]).count == 2)
     }
 }

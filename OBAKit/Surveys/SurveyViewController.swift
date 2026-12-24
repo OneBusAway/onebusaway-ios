@@ -71,9 +71,28 @@ class SurveyViewController: UIHostingController<SurveyView> {
                 }
             }
             .store(in: &cancellables)
+
+        viewModel.isSubmittingChanges
+            .sink { [weak self] isSubmitting in
+                self?.blockDismissal(isSubmitting)
+            }
+            .store(in: &cancellables)
+    }
+
+    /// While a submit is in flight, neither the Close button nor a swipe down can
+    /// abandon it (#2349). Set on the navigation controller too: every presenter
+    /// wraps this form in one, and that is the controller UIKit presented.
+    private func blockDismissal(_ blocked: Bool) {
+        isModalInPresentation = blocked
+        navigationController?.isModalInPresentation = blocked
+        navigationItem.leftBarButtonItem?.isEnabled = !blocked
     }
 
     @objc private func cancelTapped() {
+        // Close must not postpone a survey whose submission has already
+        // completed, or dismiss over a later success/error result. Keep the
+        // form in place until `submit()` finishes; retry is still available.
+        guard !viewModel.isSubmitting else { return }
         viewModel.cancel()
         dismiss(animated: true)
     }

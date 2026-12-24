@@ -23,4 +23,9 @@ public enum WalkingSpeed {
     /// Acceptable range for a stored walking speed, in meters per second.
     /// Values outside this range are treated as invalid (divide-hostile or implausible).
     public static let validRange: ClosedRange<Double> = 0.5...5.0
+
+    /// `metersPerSecond`, limited to `validRange`.
+    public static func clamped(_ metersPerSecond: Double) -> Double {
+        min(max(metersPerSecond, validRange.lowerBound), validRange.upperBound)
+    }
 }

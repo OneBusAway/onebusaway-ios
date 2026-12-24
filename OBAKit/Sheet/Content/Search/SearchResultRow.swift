@@ -22,6 +22,8 @@ enum SearchResultRow {
     static func rows(
         for results: [Any],
         loadingVehicleID: String?,
+        failedVehicleID: String? = nil,
+        vehicleError: Error? = nil,
         application: Application,
         onSelectVehicle: @escaping (String) -> Void,
         onSelect: @escaping (Any) -> Void
@@ -33,6 +35,11 @@ enum SearchResultRow {
                 if loadingVehicleID == vehicleID {
                     return SearchListRow(kind: .loading, title: vehicleID, icon: .system("bus"))
                 }
+                if failedVehicleID == vehicleID, let vehicleError {
+                    return vehicleRetryRow(vehicleID: vehicleID, error: vehicleError) {
+                        onSelectVehicle(vehicleID)
+                    }
+                }
                 return row(for: result, application: application) { onSelectVehicle(vehicleID) }
             }
 
@@ -40,41 +47,51 @@ enum SearchResultRow {
         }
     }
 
-    /// The one inline error row the results sheet shows, from either of the two things
-    /// that can fail there: looking a vehicle's details up, or resolving any other
-    /// tapped row. A failed resolve used to be dropped on the floor, which left the
-    /// tapped row doing nothing at all with no explanation.
+    /// The one inline error row the results sheet shows for a tapped result that
+    /// could not be resolved. A failed vehicle lookup stays on its own row instead,
+    /// where the rider tapped it, rather than moving below the whole list.
     ///
     /// Rendered inline rather than as a modal alert: the sheet is already the user's
     /// context, and a bulletin over it hides what failed. `SearchListRowView.errorRow`
     /// shows a retry badge and enables the row only when there's an action, so a
     /// failure the user can re-attempt isn't a dead end.
     ///
-    /// Static, and taking the state rather than reading it, so the choice of which
-    /// failure wins and whether a retry is offered is assertable without a view host.
+    /// Static, and taking the state rather than reading it, so whether a retry is
+    /// offered is assertable without a view host.
     static func inlineErrorRow(
-        vehicleError: Error?,
-        failedVehicleID: String?,
         selectionError: Error?,
         failedResult: Any?,
-        onRetryVehicle: @escaping (String) -> Void,
         onRetrySelect: @escaping (Any) -> Void
     ) -> SearchListRow? {
-        if let vehicleError {
-            return errorRow(
-                message: vehicleError.localizedDescription,
-                retry: failedVehicleID.map { vehicleID in { onRetryVehicle(vehicleID) } }
-            )
-        }
+        guard let selectionError else { return nil }
 
-        if let selectionError {
-            return errorRow(
-                message: selectionError.localizedDescription,
-                retry: failedResult.map { result in { onRetrySelect(result) } }
-            )
-        }
+        return errorRow(
+            message: selectionError.localizedDescription,
+            retry: failedResult.map { result in { onRetrySelect(result) } }
+        )
+    }
 
-        return nil
+    /// A vehicle lookup that failed in place of the vehicle's normal row: the
+    /// vehicle id stays the title, the error and retry sit underneath, and tapping
+    /// the row retries that vehicle.
+    private static func vehicleRetryRow(
+        vehicleID: String,
+        error: Error,
+        onRetry: @escaping () -> Void
+    ) -> SearchListRow {
+        let message = error.localizedDescription
+        let retryText = OBALoc(
+            "search_controller.placemarks.error_retry",
+            value: "Tap to retry",
+            comment: "Subtitle on search error row prompting the user to retry."
+        )
+        return SearchListRow(
+            kind: .error(message, systemImage: AppSymbol.error),
+            title: vehicleID,
+            subtitle: "\(message) · \(retryText)",
+            icon: .system(AppSymbol.error),
+            action: onRetry
+        )
     }
 
     private static func errorRow(message: String, retry: (() -> Void)?) -> SearchListRow {
@@ -100,8 +117,8 @@ enum SearchResultRow {
         case let route as Route:
             return SearchListRow(
                 kind: .searchResult(id: route.id),
-                title: route.shortName,
-                subtitle: route.longName ?? route.agency?.name,
+                title: route.displayName,
+                subtitle: route.distinctLongName ?? route.agency?.name,
                 icon: .uiImage(Icons.route),
                 accessory: .disclosureIndicator,
                 action: onSelect

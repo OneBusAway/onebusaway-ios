@@ -11,118 +11,47 @@ import UIKit
 import OBAKit
 import OBAKitCore
 
-final class AppDelegate: UIResponder, UIApplicationDelegate, ApplicationDelegate {
+final class AppDelegate: BaseAppDelegate {
 
-    /// Set by the `SceneDelegate` once its window is created. The root view
-    /// controller is attached to this window in `applicationReloadRootInterface(_:)`.
-    var window: UIWindow?
-
-    /// The application stack. Created in `init()` and consumed by the `SceneDelegate`.
-    let app: Application
-
-    /// Launch options captured in `application(_:didFinishLaunchingWithOptions:)`, so the
-    /// `SceneDelegate` can forward them when it finishes launching the app.
-    var launchOptions: [AnyHashable: Any] = [:]
-
-    /// Tracks whether the app stack has been launched by a scene delegate.
-    var hasFinishedLaunching = false
-
-    private let userDefaults: UserDefaults
     private let analyticsClient: AnalyticsOrchestrator
     private let pushService: OBACloudPushService
 
-    override init() {
-        URLCache.shared = URLCache(memoryCapacity: 4 * 1024 * 1024, diskCapacity: 20 * 1024 * 1024, diskPath: nil)
+    @objc init() {
+        let userDefaults = BaseAppDelegate.prepareForLaunch()
+        let analyticsClient = AnalyticsOrchestrator(userDefaults: userDefaults)
+        let pushService = OBACloudPushService()
+        self.analyticsClient = analyticsClient
+        self.pushService = pushService
 
-        let appGroup = Bundle.main.appGroup
-        assert(appGroup != nil, "OBAKitConfig.AppGroup is missing from Info.plist")
-
-        userDefaults = UserDefaults(suiteName: appGroup) ?? .standard
-        userDefaults.register(defaults: [
-            AnalyticsKeys.reportingEnabledUserDefaultsKey: true
-        ])
-
-        // If you need to debug a user's UserDefaults data, drop the XML file they provide into Xcode's Project Navigator
-        // with the name "userdefaults.xml". Then, uncomment this section.
-        // if let url = Bundle.main.url(forResource: "userdefaults", withExtension: "xml"),
-        //    let data = try? Data(contentsOf: url),
-        //    let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] {
-        //     userDefaults.register(defaults: plist)
-        // }
-
-        analyticsClient = AnalyticsOrchestrator(userDefaults: userDefaults)
-
-        let appConfig = AppConfig(appBundle: .main, userDefaults: userDefaults, analytics: analyticsClient)
-        appConfig.appShortcutsProvider = OBAAppShortcuts.self
-        appConfig.speedSync = .appDefault
-
-        pushService = OBACloudPushService()
-        appConfig.pushServiceProvider = pushService
-
-        app = Application(config: appConfig)
-
-        super.init()
-
-        app.delegate = self
+        super.init(userDefaults: userDefaults, analytics: analyticsClient) { appConfig in
+            appConfig.pushServiceProvider = pushService
+        }
     }
 
-    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // The window, root interface, and active/resign lifecycle now live in
-        // SceneDelegate, which forwards these launch options to the app stack.
-        self.launchOptions = launchOptions ?? [:]
+    override func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        let didFinish = super.application(application, didFinishLaunchingWithOptions: launchOptions)
 
         analyticsClient.configure(userID: app.userUUID)
 
-        return true
+        return didFinish
     }
-
-    // MARK: - ApplicationDelegate
 
     func application(_ application: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]) -> Bool {
         app.application(application, open: url, options: options)
     }
 
-    var uiApplication: UIApplication? {
-        UIApplication.shared
+    func application(_ application: UIApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) -> Bool {
+        app.application(application, continue: userActivity, restorationHandler: restorationHandler)
     }
+
+    // MARK: - ApplicationDelegate
 
     func performTestCrash() {
         fatalError("Test crash requested from Settings")
     }
 
-    var isIdleTimerDisabled: Bool {
-        get { UIApplication.shared.isIdleTimerDisabled }
-        set { UIApplication.shared.isIdleTimerDisabled = newValue }
-    }
-
-    var isRegisteredForRemoteNotifications: Bool {
-        UIApplication.shared.isRegisteredForRemoteNotifications
-    }
-
-    func applicationReloadRootInterface(_ application: Application) {
-        RootInterfaceLauncher.reloadAllScenes(application: application, fallbackWindow: window)
-    }
-
-    func canOpenURL(_ url: URL) -> Bool {
-        UIApplication.shared.canOpenURL(url)
-    }
-
-    func open(_ url: URL, options: [UIApplication.OpenExternalURLOptionsKey: Any], completionHandler completion: ((Bool) -> Void)?) {
-        // `completion` comes through an Objective-C-era protocol that doesn't mark it
-        // `@Sendable`, so it can't go to UIKit's completion handler directly. The
-        // task stays on the main actor, where the callback has always run.
-        Task {
-            let opened = await UIApplication.shared.open(url, options: options)
-            completion?(opened)
-        }
-    }
-
     var credits: [String: String] {
         ["Firebase": "https://raw.githubusercontent.com/firebase/firebase-ios-sdk/master/LICENSE"]
-    }
-
-    func application(_ application: UIApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) -> Bool {
-        app.application(application, continue: userActivity, restorationHandler: restorationHandler)
     }
 
     // MARK: - Push Notifications

@@ -21,10 +21,6 @@ import OBAKitCore
 /// The `AppIntent` conformance still leaves members nonisolated, so `perform`
 /// opts into the main actor to use `NextDeparturesLoader`.
 ///
-/// On iOS 26 the answer also appears as an interactive card, opened through
-/// `NextDeparturesCardIntent` (#1554). The spoken answer and the `String` this
-/// returns are the same on every OS, so saved shortcuts are unaffected.
-///
 /// Strings come from `AppIntents.strings`; see `TrackBookmarkIntent` for why.
 public struct NextDeparturesIntent: AppIntent {
     public static let title = LocalizedStringResource("next_departures_intent.title", defaultValue: "Next Departures", table: "AppIntents")
@@ -43,20 +39,37 @@ public struct NextDeparturesIntent: AppIntent {
     public var bookmark: BookmarkEntity?
 
     @MainActor
-    public func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+    public func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog & OpensIntent {
         let bookmarkID = try await resolveBookmarkID()
         // Through the store, so the card can show this outcome without fetching it again.
         let outcome = await NextDeparturesStore.shared.load(NextDeparturesCardKey(bookmarkID: bookmarkID))
-        let text = NextDeparturesSummary.text(for: outcome, now: Date())
+        let defaults = UserDefaults(suiteName: Bundle.main.appGroup) ?? .standard
+        return Self.result(for: outcome, bookmarkID: bookmarkID, now: Date(), userDefaults: defaults)
+    }
+
+    @available(iOS 26.0, *)
+    static func cardIntent(bookmarkID: UUID?, userDefaults: UserDefaults) -> NextDeparturesCardIntent? {
+        guard FeatureFlags.isNextDeparturesCardEnabled(userDefaults: userDefaults) else { return nil }
+        return NextDeparturesCardIntent(bookmarkID: bookmarkID)
+    }
+
+    @MainActor
+    static func result(
+        for outcome: NextDeparturesSummary.Outcome,
+        bookmarkID: UUID?,
+        now: Date,
+        userDefaults: UserDefaults
+    ) -> some IntentResult & ReturnsValue<String> & ProvidesDialog & OpensIntent {
+        let text = NextDeparturesSummary.text(for: outcome, now: now)
 
         // Both branches return `IntentResultContainer<String, Never, Never,
         // IntentDialog>`, which is what lets one `perform()` serve every OS.
         // Siri speaks the full sentence; beside the card, it shows only the
         // short supporting line, so the screen doesn't repeat the card.
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, *), let card = cardIntent(bookmarkID: bookmarkID, userDefaults: userDefaults) {
             return .result(
                 value: text,
-                opensIntent: NextDeparturesCardIntent(bookmarkID: bookmarkID),
+                opensIntent: card,
                 dialog: IntentDialog(full: "\(text)", supporting: Self.title)
             )
         }

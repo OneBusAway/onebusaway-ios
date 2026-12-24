@@ -183,16 +183,47 @@ public final class Route: NSObject, Identifiable, Codable, HasReferences, @unche
     }
 }
 
+// MARK: - Display Name
+
+public extension Route {
+
+    /// The name to show for this route: its short name, else its long name, else its
+    /// description, else its ID. Values that are only whitespace count as missing.
+    ///
+    /// Some feeds leave the short name empty. Every Washington State Ferries route and
+    /// Amtrak Cascades do, and a screen that shows `shortName` draws a blank for them.
+    var displayName: String {
+        [shortName, longName, routeDescription]
+            .lazy
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? id
+    }
+
+    /// The long name, or nil when it is blank or is already the ``displayName``, so a
+    /// title and subtitle don't say the same thing twice.
+    var distinctLongName: String? {
+        guard let longName = longName?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !longName.isEmpty,
+              longName != displayName else {
+            return nil
+        }
+        return longName
+    }
+}
+
 // MARK: - [Route] Extensions
 
 public extension Sequence where Element == Route {
 
-    /// Performs a localized case insensitive sort on the receiver.
-    ///
-    /// - Returns: A localized, case-insensitive sorted Array.
-    func localizedCaseInsensitiveSort() -> [Element] {
+    /// Sorted by short name the way Finder sorts names, with
+    /// `localizedStandardCompare`: case-insensitive and numeric-aware, so route
+    /// 2 comes before route 10.
+    func localizedStandardSorted() -> [Element] {
         return sorted { (s1, s2) -> Bool in
             return s1.shortName.localizedStandardCompare(s2.shortName) == .orderedAscending
         }
     }
+
+    @available(*, deprecated, renamed: "localizedStandardSorted()")
+    func localizedCaseInsensitiveSort() -> [Element] { localizedStandardSorted() }
 }

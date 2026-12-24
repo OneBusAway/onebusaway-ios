@@ -7,8 +7,8 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import Combine
 import MapKit
+import Observation
 import SwiftUI
 import OBAKitCore
 
@@ -19,12 +19,14 @@ import OBAKitCore
 /// the panel doesn't have. Both read the trip page's `TripMapFocus`, and both take
 /// the split, the vehicle's position and the framing from `TripMapFocus.Content`.
 @MainActor
-final class TripFocusMapDisplayModel: ObservableObject {
+@Observable
+final class TripFocusMapDisplayModel {
 
     /// Everything the map builder needs, resolved once per update rather than in
     /// `body`, which re-runs on every sheet-height change while a sheet is dragged.
     /// Same reason as `MapSearchDisplayModel.RouteDisplay`.
     struct Display {
+        let aheadColor: Color
         let routeColor: Color
         /// Under the line ahead; see `RouteArrowStyle.casingColor(for:)`.
         let casingColor: Color
@@ -83,21 +85,21 @@ final class TripFocusMapDisplayModel: ObservableObject {
         }
     }
 
-    @Published private(set) var display: Display?
+    private(set) var display: Display?
     /// Apart from `display`: an estimate moves it once a second, and `display`
     /// rebuilds every polyline.
-    @Published private(set) var vehicle: TripVehicle?
+    private(set) var vehicle: TripVehicle?
     /// Debug; see `TripMapFocus.Content.showsReportedPositions`.
-    @Published private(set) var reportedPositions: [ReportedPosition] = []
-    @Published private(set) var cameraTarget: CameraTarget?
+    private(set) var reportedPositions: [ReportedPosition] = []
+    private(set) var cameraTarget: CameraTarget?
 
     /// The estimate the vehicle follows; `nil` to follow the feed.
-    private var estimate: VehicleEstimate?
+    @ObservationIgnored private var estimate: VehicleEstimate?
     /// Where the line is cut while an estimate runs; see `TripFocusMapLayer`.
-    /// The focus's `estimatedSplitProgress`, kept because `@Published` hands the
-    /// new value to its sink before the property holds it.
-    private var estimatedSplitProgress: Double?
-    private var drawnContent: TripMapFocus.Content?
+    /// The focus's `estimatedSplitProgress` as last applied, which a refresh
+    /// of the trip keeps.
+    @ObservationIgnored private var estimatedSplitProgress: Double?
+    @ObservationIgnored private var drawnContent: TripMapFocus.Content?
 
     /// While a trip is drawn the ambient stop pins stand down, as they do for a
     /// planned trip or a searched route: the trip's own stops are drawn instead.
@@ -122,18 +124,23 @@ final class TripFocusMapDisplayModel: ObservableObject {
         weak var focus: TripMapFocus?
     }
 
-    private var focusCancellables = Set<AnyCancellable>()
+    /// The observations of the focus being drawn; see `draw(_:)`.
+    @ObservationIgnored private var focusTasks: [Task<Void, Never>] = []
 
     /// The trip the camera was last framed for. Framing happens once per trip, as
     /// in `TripFocusMapLayer`: the position updates every 30s, and re-framing on
     /// each one would snatch the map back from a rider who had panned.
-    private var framedTripID: String?
+    @ObservationIgnored private var framedTripID: String?
 
     /// The rider's location for framing, or `nil` when the app may not use it.
-    private let userLocation: () -> CLLocationCoordinate2D?
+    @ObservationIgnored private let userLocation: () -> CLLocationCoordinate2D?
 
     init(userLocation: @escaping () -> CLLocationCoordinate2D?) {
         self.userLocation = userLocation
+    }
+
+    isolated deinit {
+        focusTasks.forEach { $0.cancel() }
     }
 
     /// Draws the trip `focus` describes while `owner` is on the sheet stack. A trip
@@ -173,7 +180,7 @@ final class TripFocusMapDisplayModel: ObservableObject {
 
     func clear() {
         entries.removeAll()
-        focusCancellables.removeAll()
+        cancelFocusTasks()
         framedTripID = nil
         display = nil
         vehicle = nil
@@ -192,34 +199,41 @@ final class TripFocusMapDisplayModel: ObservableObject {
         cameraTarget = nil
     }
 
+    private func cancelFocusTasks() {
+        focusTasks.forEach { $0.cancel() }
+        focusTasks = []
+    }
+
     // MARK: - Rendering
 
     private func draw(_ focus: TripMapFocus) {
-        focusCancellables.removeAll()
+        cancelFocusTasks()
         resetEstimate()
         // Read before the first render: a focus already estimating when it is
-        // shown starts split and places its vehicle at the current estimate.
+        // shown starts split and places its vehicle at the current estimate, so
+        // the estimate and the split apply only their changes.
         estimate = focus.vehicleEstimate
         estimatedSplitProgress = focus.estimatedSplitProgress
-        // `@Published` emits in `willSet`: values come from the closures.
-        focus.$content
-            .sink { [weak self] content in self?.render(content) }
-            .store(in: &focusCancellables)
-        focus.$vehicleEstimate
-            .dropFirst()
-            .sink { [weak self] estimate in self?.apply(estimate) }
-            .store(in: &focusCancellables)
-        // `dropFirst()`: the current value was read above, and `$content` has
-        // already rendered with it.
-        focus.$estimatedSplitProgress
-            .dropFirst()
-            .removeDuplicates()
-            .sink { [weak self] progress in
-                guard let self else { return }
-                estimatedSplitProgress = progress
-                render(drawnContent)
-            }
-            .store(in: &focusCancellables)
+        focusTasks = [
+            observeTracking(
+                track: { [weak focus] in focus?.content },
+                apply: { [weak self] content in self?.render(content) }
+            ),
+            observeTracking(
+                appliesInitial: false,
+                track: { [weak focus] in focus?.vehicleEstimate },
+                apply: { [weak self] estimate in self?.apply(estimate) }
+            ),
+            observeTracking(
+                appliesInitial: false,
+                track: { [weak focus] in focus?.estimatedSplitProgress },
+                apply: { [weak self] progress in
+                    guard let self else { return }
+                    estimatedSplitProgress = progress
+                    render(drawnContent)
+                }
+            )
+        ]
     }
 
     private func apply(_ estimate: VehicleEstimate?) {
@@ -243,10 +257,12 @@ final class TripFocusMapDisplayModel: ObservableObject {
         reportedPositions = content.reportedPositions(isEstimating: estimate != nil)
 
         let split = content.shapeSplit(estimatedProgress: estimatedSplitProgress)
+        let aheadColor = content.aheadColor
         let display = Display(
+            aheadColor: Color(uiColor: aheadColor),
             routeColor: Color(uiColor: content.routeColor),
-            casingColor: Color(uiColor: RouteArrowStyle.casingColor(for: content.routeColor)),
-            arrowColor: Color(uiColor: RouteArrowStyle.chevronColor(on: content.routeColor)),
+            casingColor: Color(uiColor: RouteArrowStyle.casingColor(for: aheadColor)),
+            arrowColor: Color(uiColor: RouteArrowStyle.chevronColor(on: aheadColor)),
             spent: Self.shapeLine(split.spent),
             ahead: Self.shapeLine(split.ahead),
             arrows: PolylineDirectionArrows.placements(along: split.ahead),

@@ -1,0 +1,21 @@
+{
+  "code": 200,
+  "currentTime": 1797624474679,
+  "data": {
+    "entry": {
+      "length": 179,
+      "levels": "",
+      "points": "}y{aHfjpiV?cA@qB?yB|@?dC?bBDpABtE@hHFlABh@??zE?NAhFArB?`A?p@A`FAbDB^@T@NDRDPFVDNLLHFLBH?N???TCR?N?H@H@H@LBHFl@b@dBnAHBHHd@ZNLb@ZTNv@j@TNDD^V`Ar@FDlBrAFD`Ar@PHTR\\VXRxDnCb@?r@?zA?tD?vA?xA?|ABfA?L?P?pF?bF?bGCA{B?{BAiC@Sn@?Z?B?F?L?R?P?D?H?V?zD?d@?bI?bF@fFBh@?xE?D?nD?pCBn@CjAYZEbB?XDt@Xj@R\\B\\?fI?jI?\\?pJ@hF@PBJ@NLLLXl@`@r@LFnC@`FCn@?rDCvDAr@?rDAhFEf@?hA?vBCbAAtC?N?h@A~DA?Z?hB?B@~BA`G@pE@`C?nA?dC?zBCzA?|BPn@j@nBl@lBBHNd@Pj@HTDL`@pAr@|Bn@lBl@lBh@dBDLj@jBFPd@tA?Dl@nBn@lBl@nBl@lBb@zA@BFLj@jBp@pBDNFRPf@"
+    },
+    "references": {
+      "agencies": [],
+      "routes": [],
+      "situations": [],
+      "stopTimes": [],
+      "stops": [],
+      "trips": []
+    }
+  },
+  "text": "OK",
+  "version": 2
+}

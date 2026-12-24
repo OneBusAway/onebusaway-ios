@@ -1,30 +1,159 @@
 #!/bin/bash
 set -euo pipefail
 
+CHECK_ONLY=false
+DERIVED_DATA=".docc-build"
+DERIVED_DATA_WATCH=".docc-build-watch"
+CUSTOM_DERIVED_DATA=false
+SPM_CACHE=""
+EXTRA_XCODEBUILD_ARGS=()
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --check)
+      CHECK_ONLY=true
+      shift
+      ;;
+    --derived-data)
+      DERIVED_DATA="$2"
+      DERIVED_DATA_WATCH="$2"
+      CUSTOM_DERIVED_DATA=true
+      shift 2
+      ;;
+    --spm-cache)
+      SPM_CACHE="$2"
+      EXTRA_XCODEBUILD_ARGS+=(-clonedSourcePackagesDirPath "$SPM_CACHE" -onlyUsePackageVersionsFromResolvedFile)
+      shift 2
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      echo "Usage: scripts/docs [--check] [--derived-data PATH] [--spm-cache PATH]" >&2
+      exit 1
+      ;;
+  esac
+done
+
+CACHE_SETTINGS=()
+if [ -n "${CAS_PATH:-}" ]; then
+  CACHE_SETTINGS=(
+    COMPILATION_CACHE_ENABLE_CACHING=YES
+    "COMPILATION_CACHE_CAS_PATH=${CAS_PATH}"
+  )
+fi
+
+check_docc_catalog() {
+  local target="$1"
+  local platform_dir="$2"
+  local derived_dir="$3"
+  local catalog="${target}/${target}.docc"
+  local symbol_graph_dir
+
+  symbol_graph_dir=$(find "${derived_dir}/Build/Intermediates.noindex" -type d -path "*Debug-${platform_dir}/${target}-t.build/symbol-graph" | head -n 1 || true)
+  if [ -z "$symbol_graph_dir" ]; then
+    echo "[ERROR] Could not locate symbol-graph directory for ${target} (${platform_dir}) under ${derived_dir}" >&2
+    exit 1
+  fi
+
+  local out_archive
+  out_archive=$(mktemp -d "${TMPDIR:-/tmp}/docc-${target}.XXXXXX")
+  echo "Validating DocC catalog (${catalog}) with warnings-as-errors..."
+  local rc=0
+  xcrun docc convert "$catalog" \
+    --additional-symbol-graph-dir "$symbol_graph_dir" \
+    --fallback-display-name "$target" \
+    --fallback-bundle-identifier "onebusaway-ios.${target}" \
+    --output-dir "$out_archive" \
+    --warnings-as-errors \
+    -Wwarning org.swift.docc.MissingParameterDocumentation \
+    -Wwarning org.swift.docc.DocumentedParameterNotFound \
+    -Wwarning org.swift.docc.DocumentedExternalName || rc=$?
+  rm -rf "$out_archive"
+  return "$rc"
+}
+
+if [ "$CHECK_ONLY" = true ]; then
+  echo "=== Building DocC documentation (OBAKitCore, OBAKit, OBAKitWatch) ==="
+  xcodebuild docbuild \
+    -scheme OBAKit \
+    -destination 'generic/platform=iOS' \
+    -derivedDataPath "$DERIVED_DATA" \
+    ${EXTRA_XCODEBUILD_ARGS[@]+"${EXTRA_XCODEBUILD_ARGS[@]}"} \
+    ${CACHE_SETTINGS[@]+"${CACHE_SETTINGS[@]}"} \
+    CODE_SIGNING_ALLOWED=NO \
+    -quiet
+
+  xcodebuild docbuild \
+    -scheme OBAKitWatch \
+    -destination 'generic/platform=watchOS' \
+    -derivedDataPath "$DERIVED_DATA_WATCH" \
+    ${EXTRA_XCODEBUILD_ARGS[@]+"${EXTRA_XCODEBUILD_ARGS[@]}"} \
+    ${CACHE_SETTINGS[@]+"${CACHE_SETTINGS[@]}"} \
+    CODE_SIGNING_ALLOWED=NO \
+    -quiet
+
+  check_docc_catalog "OBAKitCore" "iphoneos" "$DERIVED_DATA"
+  check_docc_catalog "OBAKit" "iphoneos" "$DERIVED_DATA"
+  check_docc_catalog "OBAKitWatch" "watchos" "$DERIVED_DATA_WATCH"
+
+  if [ "$CUSTOM_DERIVED_DATA" = false ]; then
+    rm -rf "$DERIVED_DATA" "$DERIVED_DATA_WATCH"
+  fi
+
+  echo "✓ All DocC catalogs passed strict validation."
+  exit 0
+fi
+
 # Regenerate the project so the build reflects the current project.yml
 scripts/generate_project OneBusAway
 
 # NOTE: Output goes to api-docs/, NOT docs/. The docs/ directory holds
 # committed Markdown (specs, plans, guides) and must not be clobbered by the
 # generated DocC site, which is published to GitHub Pages via CI.
-DERIVED_DATA=".docc-build"
 OUTPUT_DIR="api-docs"
 
-# Build documentation archives (produces one per framework target)
+# Build iOS documentation archives (OBAKitCore and OBAKit)
 xcodebuild docbuild \
   -scheme App \
   -destination 'generic/platform=iOS' \
   -derivedDataPath "$DERIVED_DATA" \
+  ${EXTRA_XCODEBUILD_ARGS[@]+"${EXTRA_XCODEBUILD_ARGS[@]}"} \
+  ${CACHE_SETTINGS[@]+"${CACHE_SETTINGS[@]}"} \
+  CODE_SIGNING_ALLOWED=NO \
   -quiet
 
-# Locate the .doccarchive files
-CORE_ARCHIVE=$(find "$DERIVED_DATA" -type d -name 'OBAKitCore.doccarchive' | head -1)
-KIT_ARCHIVE=$(find "$DERIVED_DATA" -type d -name 'OBAKit.doccarchive' | head -1)
+# Build watchOS documentation archive (OBAKitWatch)
+xcodebuild docbuild \
+  -scheme OBAKitWatch \
+  -destination 'generic/platform=watchOS' \
+  -derivedDataPath "$DERIVED_DATA_WATCH" \
+  ${EXTRA_XCODEBUILD_ARGS[@]+"${EXTRA_XCODEBUILD_ARGS[@]}"} \
+  ${CACHE_SETTINGS[@]+"${CACHE_SETTINGS[@]}"} \
+  CODE_SIGNING_ALLOWED=NO \
+  -quiet
+
+# Validate first-party DocC catalogs with warnings-as-errors
+check_docc_catalog "OBAKitCore" "iphoneos" "$DERIVED_DATA"
+check_docc_catalog "OBAKit" "iphoneos" "$DERIVED_DATA"
+check_docc_catalog "OBAKitWatch" "watchos" "$DERIVED_DATA_WATCH"
+
+# Locate the .doccarchive files. Match on the platform folder: the builds can
+# leave an OBAKitCore.doccarchive for each platform, and with --derived-data
+# they share one directory.
+CORE_ARCHIVE=$(find "$DERIVED_DATA" -type d -path '*/Debug-iphoneos/OBAKitCore.doccarchive' | head -1)
+KIT_ARCHIVE=$(find "$DERIVED_DATA" -type d -path '*/Debug-iphoneos/OBAKit.doccarchive' | head -1)
+WATCH_ARCHIVE=$(find "$DERIVED_DATA_WATCH" -type d -path '*/Debug-watchos/OBAKitWatch.doccarchive' | head -1)
+for archive in "$CORE_ARCHIVE" "$KIT_ARCHIVE" "$WATCH_ARCHIVE"; do
+  if [ -z "$archive" ]; then
+    echo "[ERROR] Could not locate the OBAKitCore, OBAKit and OBAKitWatch .doccarchive files" >&2
+    exit 1
+  fi
+done
 
 # Merge into a combined archive with a synthesized landing page
 xcrun docc merge \
   "$CORE_ARCHIVE" \
   "$KIT_ARCHIVE" \
+  "$WATCH_ARCHIVE" \
   --output-path Combined.doccarchive
 
 # Transform for static hosting
@@ -51,4 +180,7 @@ if [ -n "${HOSTING_BASE_PATH:-}" ]; then
   fi
 fi
 
-rm -rf "$DERIVED_DATA" Combined.doccarchive
+rm -rf Combined.doccarchive
+if [ "$CUSTOM_DERIVED_DATA" = false ]; then
+  rm -rf "$DERIVED_DATA" "$DERIVED_DATA_WATCH"
+fi

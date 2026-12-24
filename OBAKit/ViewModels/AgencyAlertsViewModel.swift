@@ -11,11 +11,11 @@ import Foundation
 import Combine
 import OBAKitCore
 
-/// Shared ViewModel for `AgencyAlertsViewController`.
+/// ViewModel for `MoreAlertsView`, the Alerts screen in both layouts.
 ///
 /// Owns the deduplicated `[AgencyAlert]` list, loading state, and the
-/// collapsed-section set. Adopts `AgencyAlertsDelegate` directly so the VC
-/// no longer needs to bridge store updates.
+/// collapsed-section set. Adopts `AgencyAlertsDelegate` directly so the view
+/// doesn't need to bridge store updates.
 @MainActor
 final class AgencyAlertsViewModel: NSObject, ObservableObject, AgencyAlertsDelegate {
 
@@ -28,9 +28,11 @@ final class AgencyAlertsViewModel: NSObject, ObservableObject, AgencyAlertsDeleg
     /// `agencyAlertsUpdated()` callback.
     @Published private(set) var isLoading: Bool = false
 
-    /// IDs of collapsed sections; round-tripped by the VC's collapsible-sections delegate.
-    /// Not `@Published` — no observer in the VC, the VC reads/writes through directly.
-    var collapsedSections: Set<String> = []
+    /// The last refresh failed, so an empty `alerts` doesn't mean there are none.
+    @Published private(set) var loadFailed: Bool = false
+
+    /// IDs of collapsed sections.
+    @Published var collapsedSections: Set<String> = []
 
     // MARK: - Private
 
@@ -62,25 +64,85 @@ final class AgencyAlertsViewModel: NSObject, ObservableObject, AgencyAlertsDeleg
         alertsStore.checkForUpdates()
     }
 
-    /// Returns the items to feed into a `UIActivityViewController` when sharing
-    /// the given alert. Returns `[url]` when the alert has a localized URL,
-    /// otherwise `[title, body]`.
-    func shareActivityItems(for alert: TransitAlertDataListViewModel) -> [Any] {
-        if let url = alert.localizedURL {
-            return [url]
+    /// Reloads, and returns once the load has finished, so a pull to refresh
+    /// keeps its spinner until then.
+    func refresh() async {
+        reloadServerData()
+        // Ends with the pull's task too, so leaving the screen never strands it.
+        for await isLoading in $isLoading.values where !isLoading { return }
+    }
+
+    /// Collapses the section a tapped header belongs to, or expands it again.
+    func toggleCollapsed(_ sectionID: String) {
+        if collapsedSections.contains(sectionID) {
+            collapsedSections.remove(sectionID)
+        } else {
+            collapsedSections.insert(sectionID)
         }
-        return [alert.title, alert.body]
+    }
+
+    /// What sharing an alert sends.
+    enum ShareItem: Equatable {
+        case link(URL)
+        case text(String)
+    }
+
+    /// The alert's link when it has one, otherwise its title and body.
+    static func shareItem(for alert: AgencyAlert, locale: Locale = .current) -> ShareItem {
+        if let url = alert.url(forLocale: locale) {
+            return .link(url)
+        }
+        let title = alert.title(forLocale: locale) ?? ""
+        let body = alert.body(forLocale: locale) ?? ""
+        return .text("\(title)\n\n\(body)")
+    }
+
+    /// The title shown in place of an empty list. "No Alerts" would be a claim
+    /// the app can't make when it couldn't ask.
+    var emptyStateTitle: String {
+        loadFailed ? ErrorReport.Subject.serviceAlerts.title : Strings.emptyAlertTitle
+    }
+
+    /// Shown under `emptyStateTitle`: the region the alerts would be for.
+    var emptyStateDescription: String? {
+        application.currentRegion?.name
     }
 
     // MARK: - AgencyAlertsDelegate
 
     func agencyAlertsUpdated() {
         alerts = dedupedAlerts()
+        loadFailed = false
         isLoading = false
     }
 
     func agencyAlertsStore(_ store: AgencyAlertsStore, displayError error: Error) {
+        loadFailed = true
         isLoading = false
+    }
+
+    // MARK: - Sections
+
+    /// Alerts grouped by agency name for list presentation.
+    struct AlertSection: Identifiable {
+        let id: String
+        let title: String
+        let alerts: [AgencyAlert]
+    }
+
+    /// Groups `alerts` by agency name, sorted by section ID and localized alert title.
+    static func groupedAlertSections(from alerts: [AgencyAlert], locale: Locale = .current) -> [AlertSection] {
+        let groupedAlerts = Dictionary(grouping: alerts, by: { $0.agency?.agency.name ?? "" })
+        return groupedAlerts.map { group in
+            let sortedAlerts = group.value.sorted {
+                ($0.title(forLocale: locale) ?? "") < ($1.title(forLocale: locale) ?? "")
+            }
+            return AlertSection(id: "agency_alerts_\(group.key)", title: group.key, alerts: sortedAlerts)
+        }.sorted(by: \.id)
+    }
+
+    func isAlertUnread(_ alert: AgencyAlert) -> Bool {
+        alertsStore.isAlertUnread(alert)
     }
 
     // MARK: - Helpers

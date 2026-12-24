@@ -17,9 +17,16 @@ import OBAKitCore
 ///
 /// The buttons come from the caller: in the snippet they are `Button(intent:)`
 /// controls, which this view has no reason to know about.
+///
+/// The line limits hold at accessibility sizes too, unlike the app's lists: a
+/// snippet is at most 400 pt tall, and a name that wraps freely would push the
+/// departures, the card's reason to exist, out of it. The bookmark's headsign is
+/// the one exception (see `header`).
 struct NextDeparturesCardView<Actions: View>: View {
     let model: NextDeparturesCardModel
     @ViewBuilder let actions: () -> Actions
+    // Not private: that would make the memberwise initializer private too.
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -30,6 +37,7 @@ struct NextDeparturesCardView<Actions: View>: View {
             if let stopName = model.stopName {
                 Text(stopName)
                     .font(.headline)
+                    // At every size; see the type's note on line limits.
                     .lineLimit(2)
             }
 
@@ -63,12 +71,14 @@ struct NextDeparturesCardView<Actions: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(bookmarkName)
                     .font(.headline)
+                    // At every size; see the type's note on line limits.
                     .lineLimit(2)
                 if let headsign = model.headsign {
                     Text(headsign)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        // The destination decides the card; don't cut it off at large text sizes.
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 }
             }
         }
@@ -103,6 +113,7 @@ struct NextDeparturesCardView<Actions: View>: View {
                 if let headsign = row.headsign {
                     Text(headsign)
                         .font(.subheadline.weight(.semibold))
+                        // At every size; see the type's note on line limits.
                         .lineLimit(1)
                 }
                 statusText(row)
@@ -123,6 +134,7 @@ struct NextDeparturesCardView<Actions: View>: View {
         Text(row.statusText)
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(Color(uiColor: row.status.color))
+            // At every size; see the type's note on line limits.
             .lineLimit(1)
     }
 }

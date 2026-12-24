@@ -20,6 +20,8 @@ struct BookmarkCardView: View {
 
     @Environment(\.obaFormatters) private var formatters
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The countdown and chip corners, which grow with their text.
+    @ScaledMetric(relativeTo: .caption) private var chipCornerRadius: CGFloat = 8
     @State private var flashing = false
     @State private var flashDismissal: Task<Void, Never>?
     /// Snapshot of the trip IDs that triggered the current flash. The row is
@@ -327,7 +329,7 @@ struct BookmarkCardView: View {
         .padding(.vertical, 2)
         .background(
             flashColor(for: departure, base: .clear),
-            in: RoundedRectangle(cornerRadius: 8)
+            in: RoundedRectangle(cornerRadius: chipCornerRadius)
         )
     }
 
@@ -372,7 +374,7 @@ struct BookmarkCardView: View {
             .foregroundStyle(color)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(background, in: RoundedRectangle(cornerRadius: 8))
+            .background(background, in: RoundedRectangle(cornerRadius: chipCornerRadius))
     }
 
     /// A timetable departure's countdown: never real-time, and never flashes,
@@ -425,7 +427,11 @@ struct StopBookmarkRow: View {
     let row: BookmarkRowViewModel
 
     @Environment(\.obaFormatters) private var formatters
+    @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var badgeScale: CGFloat = 1
+
+    /// No limit at accessibility sizes, where two lines hold a word or two.
+    private var textLineLimit: Int? { typeSize.isAccessibilitySize ? nil : 2 }
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -437,7 +443,8 @@ struct StopBookmarkRow: View {
                 .foregroundStyle(.white)
                 .frame(width: 44 * badgeScale, height: 44 * badgeScale)
                 .background(
-                    Color(uiColor: ThemeColors.shared.brand).gradient,
+                    // White on `brand` is 2.8:1, under the 3:1 a glyph needs.
+                    Color(uiColor: ThemeColors.shared.brandAccent).gradient,
                     in: RoundedRectangle(cornerRadius: 44 * badgeScale * 0.28, style: .continuous)
                 )
             VStack(alignment: .leading, spacing: 3) {
@@ -448,13 +455,13 @@ struct StopBookmarkRow: View {
                     Text(row.name)
                         .font(.stopRowTitle)
                         .foregroundStyle(.primary)
-                        .lineLimit(2)
+                        .lineLimit(textLineLimit)
                 }
                 if let subtitle = row.routesSubtitle {
                     Text(subtitle)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(textLineLimit)
                 }
             }
             Spacer(minLength: 0)

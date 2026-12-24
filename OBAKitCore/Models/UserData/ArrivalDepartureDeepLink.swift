@@ -46,11 +46,13 @@ public class ArrivalDepartureDeepLink: NSObject, Codable {
 
     public override func isEqual(_ object: Any?) -> Bool {
         guard let rhs = object as? ArrivalDepartureDeepLink else { return false }
+        // Normalize `serviceDate` via `timeIntervalSince1970` so deep links and enclosing `Alarm`
+        // instances remain equal across precision differences between `Date` and epoch doubles.
         return
             title == rhs.title &&
             stopID == rhs.stopID &&
             tripID == rhs.tripID &&
-            serviceDate == rhs.serviceDate &&
+            serviceDate.timeIntervalSince1970 == rhs.serviceDate.timeIntervalSince1970 &&
             stopSequence == rhs.stopSequence &&
             vehicleID == rhs.vehicleID &&
             regionID == rhs.regionID &&
@@ -62,7 +64,7 @@ public class ArrivalDepartureDeepLink: NSObject, Codable {
         hasher.combine(title)
         hasher.combine(stopID)
         hasher.combine(tripID)
-        hasher.combine(serviceDate)
+        hasher.combine(serviceDate.timeIntervalSince1970)
         hasher.combine(stopSequence)
         hasher.combine(vehicleID)
         hasher.combine(regionID)

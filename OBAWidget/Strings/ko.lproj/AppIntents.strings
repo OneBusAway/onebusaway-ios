@@ -13,6 +13,18 @@
 /* App Intents: description of the bookmarks widget configuration. */
 "widget_configuration_intent.description" = "즐겨찾기의 다가오는 출발 시간을 확인하세요.";
 
+/* App Intents: label of the bookmarks widget's setting that picks which bookmark group it shows. */
+"widget_configuration_intent.group_parameter_title" = "즐겨찾기 그룹";
+
+/* App Intents: name of the kind of choice the bookmarks widget's group setting lists. */
+"widget_bookmark_group_entity.type_name" = "즐겨찾기 그룹";
+
+/* App Intents: the bookmarks widget's default group setting, which shows bookmarks from every group. */
+"widget_bookmark_group_entity.all_bookmarks" = "모든 즐겨찾기";
+
+/* App Intents: the bookmarks widget's group setting when the group it was set to has been deleted. */
+"widget_bookmark_group_entity.missing_group" = "그룹 선택";
+
 /* App Intents: name of the widget action that shows the next page of bookmarks. */
 "next_bookmark_page_intent.title" = "다음 즐겨찾기 페이지";
 
@@ -48,3 +60,21 @@
 
 /* App Intents: parameter title for the Live Activity identifier. */
 "live_activity_intent.activity_id_parameter_title" = "활동 ID";
+
+/* App Intents: name of the Primary Bookmark control in the Control Center gallery. */
+"next_bus_control.display_name" = "기본 즐겨찾기";
+
+/* App Intents: description of the Primary Bookmark control in the Control Center gallery. */
+"next_bus_control.description" = "첫 번째 즐겨찾기를 자동으로 따라가고 엽니다.";
+
+/* App Intents: name of the Track Trip toggle control in the Control Center gallery. */
+"track_trip_control.display_name" = "운행 추적";
+
+/* App Intents: description of the Track Trip toggle control in the Control Center gallery. */
+"track_trip_control.description" = "기본 노선 즐겨찾기의 실시간 현황 추적을 시작하거나 중지합니다.";
+
+/* App Intents: title of the Control Center toggle action that starts or stops trip tracking. */
+"track_trip_control_intent.title" = "운행 추적 전환";
+
+/* App Intents: label of the boolean tracking parameter on Toggle Trip Tracking. */
+"track_trip_control_intent.value_parameter_title" = "추적";

@@ -24,7 +24,7 @@ enum StopPageLifecycleKeys {
 /// FloatingPanel sheet offer pull-to-refresh, the map sheet refreshes from its
 /// toolbar button only, so that one modifier stays with each caller.
 private struct StopPageLifecycleModifier: ViewModifier {
-    @ObservedObject var viewModel: StopViewModel
+    let viewModel: StopViewModel
     let userDefaults: UserDefaults
     /// The confirmation to show, or `nil` for none. The text arrives already
     /// localized: the occasions that raise it — a Live Activity starting, a

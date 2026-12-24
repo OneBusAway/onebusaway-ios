@@ -34,12 +34,24 @@ struct DepartureRowView: View {
     /// True when this row is the rider's inbound transfer trip and should
     /// read as visually selected (background tint is applied by the list).
     var isTransferHighlight: Bool = false
+    /// Whether the headsign stops at two lines below the accessibility sizes
+    /// (it never does at them). Report a Problem turns this off: there a tap
+    /// opens a report form, not the trip, so the row is the only place the
+    /// rider can read the full destination.
+    var clampsHeadsign: Bool = true
     let onTap: () -> Void
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.obaFormatters) private var formatters
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-    @ScaledMetric(relativeTo: .body) private var alarmCircleSize: CGFloat = 34
+    /// The bell's drawn circle: the HIG's 28pt minimum for a control. Its hit
+    /// region is padded out to 44pt in `alarmCircleButton`.
+    @ScaledMetric(relativeTo: .body) private var alarmCircleSize: CGFloat = 28
+    @ScaledMetric(relativeTo: .title2) private var countdownColumnMinWidth: CGFloat = 62
+    /// How far the bell's circle may overhang the headsign's line above and
+    /// below, so a 28pt circle sits on a 22pt line without making it taller.
+    /// A point more than the difference: the line is a fraction over 22pt.
+    private static let alarmCircleOverhang: CGFloat = 4
     @AppStorage(UserDefaultsStore.stopUIReducedColorsKey) private var reducedColors = false
     @AppStorage(UserDefaultsStore.stopTripCompactModeKey) private var compactMode = false
 
@@ -59,6 +71,12 @@ struct DepartureRowView: View {
 
     private var showsAlarmAffordance: Bool { canAlarm || hasAlarm }
 
+    /// Up to `.xLarge` the bell sits at the end of the headsign's line. From
+    /// `.xxLarge` the headsign needs that width more than the row needs the
+    /// height (it is already clamped to two lines, and at these sizes the bell
+    /// would cost it a word), so the bell goes back under the countdown.
+    private var bellSharesHeadsignLine: Bool { dynamicTypeSize < .xxLarge }
+
     private var timeDisplay: DepartureTimeDisplay {
         DepartureTimeDisplay(arrivalDeparture: departure, formatters: formatters)
     }
@@ -77,59 +95,66 @@ struct DepartureRowView: View {
                     countdown
                 }
                 headsignText
-                DepartureTimeText(display: timeDisplay)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                timeText
                 statusText
-                occupancyBadge
+                if let occupancy = shownOccupancy {
+                    OccupancyBadge(occupancy: occupancy)
+                }
             } else {
                 HStack(alignment: .center, spacing: StopTripSpacing.hStack(compactMode)) {
                     routeBadge
                     VStack(alignment: .leading, spacing: StopTripSpacing.stack(compactMode)) {
-                        headsignText
-                        HStack(spacing: 6) {
-                            DepartureTimeText(display: timeDisplay)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                            Text("·").foregroundStyle(.tertiary)
-                            statusText
+                        // The bell shares the headsign's line, not the countdown's
+                        // column. Stacked under the countdown it made that column
+                        // the tallest thing in the row, and every row paid ~38pt
+                        // for it whether or not its text needed the room. Beside
+                        // the headsign it costs the headsign some width and the
+                        // time-and-status line below, which is the one that runs
+                        // long ("8:24 AM 8:26 AM · 2 min late"), none.
+                        HStack(alignment: .center, spacing: 8) {
+                            headsignText
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            if bellSharesHeadsignLine {
+                                alarmCircleButton
+                                    // The circle is taller than a line of headline
+                                    // text; let it overhang rather than set the height.
+                                    .padding(.vertical, -Self.alarmCircleOverhang)
+                            }
                         }
-                        occupancyBadge
+                        detailLines
                     }
-                    Spacer(minLength: 8)
+                    // The text takes every point the badge and the countdown
+                    // leave. A `Spacer` here cost a second round of the stack's
+                    // spacing, which is width the status line can use.
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .center, spacing: 4) {
                         countdown
-                        alarmCircleButton
+                        if !bellSharesHeadsignLine {
+                            alarmCircleButton
+                        }
                     }
+                    // A floor as wide as a two-digit countdown, so "7m" and
+                    // "14m" rows start their bells and end their text on the
+                    // same line down the list. Three digits still grow it.
+                    .frame(minWidth: countdownColumnMinWidth)
                 }
             }
         }
         .opacity(rowOpacity)
         .overlay(alignment: .leading) {
             if isTransferHighlight {
+                // `brandTint`, not `brand`: on the highlighted row `brand` is
+                // 2.4:1 in light mode, short of the 3:1 a visual cue needs.
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(Color(uiColor: ThemeColors.shared.brand))
+                    .fill(Color(uiColor: ThemeColors.shared.brandTint))
                     .frame(width: 4)
                     .padding(.vertical, 4)
             }
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: onTap)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText)
-        // `.updatesFrequently` so a focused row re-speaks its changing countdown,
-        // matching the legacy `StopArrivalView`'s `[.button, .updatesFrequently]`.
-        // VoiceOver re-reads only the focused element, so this isn't chatty.
-        .accessibilityAddTraits([.isButton, .updatesFrequently])
+        .tapRowAccessibility(label: accessibilityText, action: onTap)
         .accessibilityIdentifier("departure_row")
-        // THE contract for every tap-driven row on this page, restated nowhere
-        // else: `.isButton` only changes the spoken trait, and the row's tap lives
-        // on `.onTapGesture`, which assistive tech cannot reach — so without an
-        // explicit default action VoiceOver announces "button" and activating does
-        // nothing. A default `.accessibilityAction` touches only the accessibility
-        // layer, so it avoids the nested-Button gesture conflict called out on
-        // `alarmCircleButton`.
-        .accessibilityAction { onTap() }
         .accessibilityActions {
             if showsAlarmAffordance {
                 Button(hasAlarm ? removeAlarmTitle : Strings.addAlarm) {
@@ -150,13 +175,84 @@ struct DepartureRowView: View {
         )
     }
 
-    /// Clamped to two lines at every size (the guide's committed "clamp + tap"
-    /// choice): capping row height keeps more departures visible, and tapping
-    /// the row opens the trip panel with the full name.
+    /// Clamped to two lines (the guide's "clamp + tap" choice): capping row
+    /// height keeps more departures visible, and tapping the row opens the trip
+    /// panel with the full name. Not at accessibility sizes, where two lines
+    /// hold only a word or two and every destination would end the same way.
+    /// `clampsHeadsign` turns the clamp off where a tap leads somewhere else.
     private var headsignText: some View {
         Text(departure.tripHeadsign ?? departure.routeDisplayName)
             .font(.stopRowTitle)
-            .lineLimit(2)
+            .lineLimit(clampsHeadsign && !dynamicTypeSize.isAccessibilitySize ? 2 : nil)
+    }
+
+    /// "8:26 AM · 2 min late" on one line, exactly as wide as its text.
+    private var timeAndStatusLine: some View {
+        HStack(spacing: 6) {
+            timeText
+            dotSeparator
+            statusText
+        }
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    /// The time over the status: where the two don't fit on a line (larger
+    /// text, a long translation), so neither is ever cut to "2 min ea…".
+    private var timeOverStatus: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            timeText
+            statusText
+        }
+    }
+
+    /// Time and status on one line where they fit, with occupancy beside them
+    /// when that fits too. Whatever doesn't fit takes a line of its own:
+    /// nothing is dropped or truncated, the row just grows.
+    private var detailLines: some View {
+        ViewThatFits(in: .horizontal) {
+            if let occupancy = shownOccupancy {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    timeAndStatusLine
+                    dotSeparator
+                    OccupancyBadge(occupancy: occupancy)
+                        // As wide as its label, so this option only "fits" when
+                        // the whole line does.
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+            withOccupancyBelow(timeAndStatusLine)
+            withOccupancyBelow(timeOverStatus)
+        }
+    }
+
+    @ViewBuilder
+    private func withOccupancyBelow(_ lines: some View) -> some View {
+        if let occupancy = shownOccupancy {
+            VStack(alignment: .leading, spacing: StopTripSpacing.stack(compactMode)) {
+                lines
+                OccupancyBadge(occupancy: occupancy)
+            }
+        } else {
+            lines
+        }
+    }
+
+    /// Occupancy is shown for real-time departures that report one (§4.1).
+    private var shownOccupancy: ArrivalDeparture.OccupancyStatus? {
+        guard status.showsOccupancy, let occupancy = departure.occupancyStatus, occupancy != .unknown else { return nil }
+        return occupancy
+    }
+
+    private var timeText: some View {
+        DepartureTimeText(display: timeDisplay)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+    }
+
+    private var dotSeparator: some View {
+        Text(verbatim: "·").font(.footnote).foregroundStyle(.tertiary)
     }
 
     private var statusText: some View {
@@ -175,19 +271,19 @@ struct DepartureRowView: View {
                 .frame(width: alarmCircleSize, height: alarmCircleSize)
                 .background(hasAlarm ? Color(uiColor: ThemeColors.shared.departureOnTimeFill) : Color.clear, in: Circle())
                 .overlay(Circle().strokeBorder(Color(uiColor: .separator), lineWidth: hasAlarm ? 0 : 1.5))
+                // A 44pt target around the smaller circle (HIG: 44pt default). A
+                // negative inset grows the shape past the frame, so layout is
+                // unchanged. The List clips hit-testing to the row, so on a
+                // one-line headsign the top few points of that target fall to
+                // the row's inset and stop there. `min`: once text size scales the circle past 44pt,
+                // the shape is the circle, never smaller.
+                .contentShape(Circle().inset(by: min(0, (alarmCircleSize - GlassCircleMetrics.minimumTouchTarget) / 2)))
                 // Use onTapGesture, not Button: inner gestures beat the outer
                 // .onTapGesture(perform: onTap) on the row VStack, so tapping the
                 // bell fires only the alarm action and never also expands the row.
                 // A Button here creates two competing UIGestureRecognizers that enter
                 // an infinite resolution loop, pegging the CPU at 100%.
                 .onTapGesture { onAlarmToggle() }
-        }
-    }
-
-    @ViewBuilder
-    private var occupancyBadge: some View {
-        if status.showsOccupancy, let occupancy = departure.occupancyStatus, occupancy != .unknown {
-            OccupancyBadge(occupancy: occupancy)
         }
     }
 
@@ -208,7 +304,7 @@ struct DepartureRowView: View {
         }
 
         if style == .missed {
-            extras.append(OBALoc("stop_page.row.a11y_missed", value: "likely missed — departs sooner than your walk to the stop", comment: "VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves."))
+            extras.append(Strings.likelyMissedOnFoot)
         }
 
         if hasAlarm {
@@ -261,6 +357,23 @@ struct DepartureRowActions {
 }
 
 extension View {
+    /// THE contract for every tap-driven row on this page: one VoiceOver element
+    /// with `label` that activates like the tap. `.isButton` only changes the
+    /// spoken trait, and the row's tap lives on `.onTapGesture`, which assistive
+    /// tech cannot reach, so without an explicit default action VoiceOver
+    /// announces "button" and activating does nothing. A default
+    /// `.accessibilityAction` touches only the accessibility layer, so it avoids
+    /// the nested-Button gesture conflict called out on `alarmCircleButton`.
+    ///
+    /// `.updatesFrequently` so a focused row re-speaks its changing countdown.
+    /// VoiceOver re-reads only the focused element, so this isn't chatty.
+    func tapRowAccessibility(label: String, action: @escaping () -> Void) -> some View {
+        accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            .accessibilityAddTraits([.isButton, .updatesFrequently])
+            .accessibilityAction { action() }
+    }
+
     func departureRowActions(_ actions: DepartureRowActions) -> some View {
         self
             .contextMenu(menuItems: {

@@ -50,6 +50,7 @@ public struct BookmarkArrivalsLoader: Sendable {
     private let savedArrivals: SavedArrivalsStore?
     private let timeZone: TimeZone
     private let agencyTimeZoneProvider: AgencyTimeZoneProvider?
+    private let cachePolicy: URLRequest.CachePolicy
     private let now: @Sendable () -> Date
 
     /// Days are judged in the effective zone: a timetable saved for a service
@@ -76,16 +77,20 @@ public struct BookmarkArrivalsLoader: Sendable {
     ///   resolved lazily through it — the first time a saved timetable's day
     ///   has to be judged — and cached per region (#2018). Before resolution,
     ///   or when the lookup fails, the day checks fall back to `timeZone`.
+    /// - Parameter cachePolicy: For the arrivals requests. A caller whose
+    ///   departures carry vehicle positions on to an estimate passes
+    ///   `FeatureFlags.realtimeCachePolicy(userDefaults:)`.
     /// - Parameter now: The current instant the day checks judge "today"
     ///   against. Defaults to the real clock; tests pass a fixed instant so
     ///   the day-boundary fixtures don't depend on when they run. Same
     ///   pattern as `RegionStopSyncService`.
-    public init(minutesBefore: UInt = 0, minutesAfter: UInt = 60, savedArrivals: SavedArrivalsStore? = nil, timeZone: TimeZone = .autoupdatingCurrent, agencyTimeZoneProvider: AgencyTimeZoneProvider? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(minutesBefore: UInt = 0, minutesAfter: UInt = 60, savedArrivals: SavedArrivalsStore? = nil, timeZone: TimeZone = .autoupdatingCurrent, agencyTimeZoneProvider: AgencyTimeZoneProvider? = nil, cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy, now: @escaping @Sendable () -> Date = { Date() }) {
         self.minutesBefore = minutesBefore
         self.minutesAfter = minutesAfter
         self.savedArrivals = savedArrivals
         self.timeZone = timeZone
         self.agencyTimeZoneProvider = agencyTimeZoneProvider
+        self.cachePolicy = cachePolicy
         self.now = now
     }
 
@@ -133,14 +138,16 @@ public struct BookmarkArrivalsLoader: Sendable {
             return try await apiService.getArrivalsAndDeparturesForStop(
                 id: stopID,
                 minutesBefore: minutesBefore,
-                minutesAfter: minutesAfter
+                minutesAfter: minutesAfter,
+                cachePolicy: cachePolicy
             ).entry.arrivalsAndDepartures
         }
 
         let (response, body) = try await apiService.getArrivalsAndDeparturesForStopKeepingBody(
             id: stopID,
             minutesBefore: minutesBefore,
-            minutesAfter: minutesAfter
+            minutesAfter: minutesAfter,
+            cachePolicy: cachePolicy
         )
         if let body {
             savedArrivals.save(body, stopID: stopID, regionID: regionID)
@@ -207,9 +214,10 @@ public struct BookmarkArrivalsLoader: Sendable {
 
         // A live fetch asks for no minutes before now, so it never returns a
         // departure that has left. Saved ones age, so drop those that have.
-        // Their trips still count for the timetable: one that left ahead of
-        // its timetable time must not come back as scheduled.
-        let savedTripIDs = Set((liveArrivals ?? []).map(\.tripID))
+        // Their exact saved visits still count for the timetable: one that left
+        // ahead of its timetable time must not come back, while a later loop
+        // visit of the same trip must stay.
+        let savedVisits = liveArrivals ?? []
         let scheduledDepartures = schedule?.scheduledDepartures ?? []
 
         // A stop can give its arrivals a headsign of its own ("University
@@ -217,16 +225,21 @@ public struct BookmarkArrivalsLoader: Sendable {
         // Lake City"). The saved trips, found in the timetable, link the two.
         let timetableHeadsignsByTrip = Dictionary(scheduledDepartures.map { ($0.tripID, $0.tripHeadsign) }) { first, _ in first }
         var timetableHeadsigns = [TripBookmarkKey: Set<String>]()
-        for arrival in liveArrivals ?? [] {
+        for arrival in savedVisits {
             if let headsign = timetableHeadsignsByTrip[arrival.tripID] {
                 timetableHeadsigns[TripBookmarkKey(arrivalDeparture: arrival), default: []].insert(headsign)
             }
         }
 
+        let remainingScheduledDepartures = ScheduledDeparture.excludingSavedVisits(
+            matching: savedVisits,
+            from: scheduledDepartures
+        )
+
         return SavedArrivalsFallback(
-            arrivals: (liveArrivals ?? []).filter { $0.temporalState != .past },
+            arrivals: savedVisits.filter { $0.temporalState != .past },
             savedAt: savedAt,
-            scheduledDepartures: scheduledDepartures.filter { $0.minutes >= 0 && !savedTripIDs.contains($0.tripID) },
+            scheduledDepartures: remainingScheduledDepartures.filter { $0.minutes >= 0 },
             timetableHeadsigns: timetableHeadsigns,
             scheduleDate: schedule?.date,
             underlyingError: error

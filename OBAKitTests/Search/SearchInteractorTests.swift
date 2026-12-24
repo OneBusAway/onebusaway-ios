@@ -7,8 +7,10 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import CoreLocation
 import Foundation
 import MapKit
+import Synchronization
 import Testing
 @testable import OBAKit
 @testable import OBAKitCore
@@ -372,10 +374,252 @@ final class SearchInteractorTests: OBATestCase {
 
         application.stopCacheRepository?.saveStops(stops, regionId: region.regionIdentifier)
 
+        // Hold the first lookup until the second has started, so the first
+        // finishes stale and only the stale-result guard keeps it out.
+        let gate = LookupGate(holding: prefix)
+        // Frees the held lookup if the test exits before releasing it below.
+        defer { gate.release() }
+        interactor.cachedStopLookup = { repository, query, regionID, referenceLocation, limit in
+            gate.record(query)
+            gate.waitIfHeld(query)
+            return SearchInteractor.searchCachedStops(
+                in: repository,
+                query: query,
+                regionID: regionID,
+                near: referenceLocation,
+                limit: limit
+            )
+        }
+
         interactor.searchModeObjects(text: prefix, scope: .stops)
+        while gate.lookups.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         interactor.searchModeObjects(text: "999999", scope: .stops)
-        try await Task.sleep(for: .milliseconds(150))
+        while gate.lookups.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        gate.release()
+        try await Task.sleep(for: .milliseconds(200))
 
         #expect(!interactor.sections.contains { $0.id == .cachedStops })
+        // A stale result that got through would re-run the lookup for the current query.
+        #expect(gate.lookups == [prefix, "999999"])
+    }
+
+    /// Blocks the lookup for one prefix until released, and records every lookup.
+    private nonisolated final class LookupGate: @unchecked Sendable {
+        private let held: String
+        private let semaphore = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var recorded: [String] = []
+        private var released = false
+
+        init(holding held: String) { self.held = held }
+
+        var lookups: [String] { lock.withLock { recorded } }
+        func record(_ prefix: String) { lock.withLock { recorded.append(prefix) } }
+        func waitIfHeld(_ prefix: String) { if prefix == held { semaphore.wait() } }
+
+        /// Lets the held lookup go. Only the first call signals, so a `defer` can
+        /// call it again safely.
+        func release() {
+            let isFirstRelease = lock.withLock {
+                defer { released = true }
+                return !released
+            }
+            if isFirstRelease { semaphore.signal() }
+        }
+    }
+
+    /// "29" matches seven stops in the fixture and "292" four of them.
+    @Test @MainActor
+    func `Typing on keeps the cached stop rows until the new lookup replaces them`() async throws {
+        let (interactor, application) = makeInteractor()
+        let stops = try Fixtures.loadSomeStops()
+        let region = try #require(application.currentRegion)
+        let stopCache = try #require(application.stopCacheRepository)
+        stopCache.saveStops(stops, regionId: region.regionIdentifier)
+        let rowIDs = { (prefix: String) in
+            stopCache.stops(codePrefix: prefix, regionId: region.regionIdentifier, limit: 20).map { "searchResult-\($0.id)" }
+        }
+        let shortPrefixRows = rowIDs("29")
+        let longPrefixRows = rowIDs("292")
+        try #require(shortPrefixRows.count == 7)
+        try #require(longPrefixRows.count == 4)
+
+        interactor.searchModeObjects(text: "29", scope: .stops)
+        let shortSection = try #require(await waitForCachedStopsSection(in: interactor))
+        #expect(shortSection.content.map(\.kind.stableIdentifier) == shortPrefixRows)
+
+        interactor.searchModeObjects(text: "292", scope: .stops)
+        let keptSection = try #require(interactor.sections.first { $0.id == .cachedStops })
+        #expect(keptSection.content.map(\.kind.stableIdentifier) == shortPrefixRows)
+
+        let cachedRowIDs = { interactor.sections.first { $0.id == .cachedStops }?.content.map(\.kind.stableIdentifier) }
+        await poll(until: { cachedRowIDs() == longPrefixRows })
+    }
+
+    @Test @MainActor
+    func `Typing a stop name surfaces diacritic-folded cached stop suggestions off the main actor`() async throws {
+        let (interactor, application) = makeInteractor()
+        let region = try #require(application.currentRegion)
+        let stopCache = try #require(application.stopCacheRepository)
+
+        let cafeStop = Stop(
+            id: "1_cafe_stop",
+            name: "Cafe\u{0301} Plaza",
+            code: "88001",
+            location: CLLocation(latitude: 47.610, longitude: -122.330),
+            regionIdentifier: region.regionIdentifier
+        )
+        let otherStop = Stop(
+            id: "1_other_stop",
+            name: "Broadway Station",
+            code: "88002",
+            location: CLLocation(latitude: 47.620, longitude: -122.320),
+            regionIdentifier: region.regionIdentifier
+        )
+        stopCache.saveStops([cafeStop, otherStop], regionId: region.regionIdentifier)
+
+        let ranOffMain = Mutex<[Bool]>([])
+        interactor.cachedStopLookup = { repository, query, regionID, referenceLocation, limit in
+            ranOffMain.withLock { $0.append(!Thread.isMainThread) }
+            return SearchInteractor.searchCachedStops(
+                in: repository,
+                query: query,
+                regionID: regionID,
+                near: referenceLocation,
+                limit: limit
+            )
+        }
+
+        interactor.searchModeObjects(text: "cafe", scope: .stops)
+        let cachedSection = try #require(await waitForCachedStopsSection(in: interactor))
+        #expect(ranOffMain.withLock { $0 } == [true])
+        #expect(cachedSection.content.map(\.kind.stableIdentifier) == ["searchResult-\(cafeStop.id)"])
+
+        cachedSection.content.first?.action?()
+        #expect(delegate.shownStops.map(\.id) == [cafeStop.id])
+    }
+
+    @Test @MainActor
+    func `Rapid typing debounces cached stop lookup so intermediate keystrokes do not query`() async throws {
+        let (interactor, application) = makeInteractor()
+        let region = try #require(application.currentRegion)
+        let stopCache = try #require(application.stopCacheRepository)
+
+        let targetStop = Stop(
+            id: "1_montlake",
+            name: "Montlake Station",
+            code: "77001",
+            location: CLLocation(latitude: 47.649, longitude: -122.304),
+            regionIdentifier: region.regionIdentifier
+        )
+        stopCache.saveStops([targetStop], regionId: region.regionIdentifier)
+
+        let queries = Mutex<[String]>([])
+        interactor.cachedStopLookup = { repository, query, regionID, referenceLocation, limit in
+            queries.withLock { $0.append(query) }
+            return SearchInteractor.searchCachedStops(
+                in: repository,
+                query: query,
+                regionID: regionID,
+                near: referenceLocation,
+                limit: limit
+            )
+        }
+
+        interactor.searchModeObjects(text: "mo", scope: .stops)
+        interactor.searchModeObjects(text: "mon", scope: .stops)
+        interactor.searchModeObjects(text: "montlake", scope: .stops)
+
+        let cachedSection = try #require(await waitForCachedStopsSection(in: interactor))
+        #expect(cachedSection.content.map(\.kind.stableIdentifier) == ["searchResult-\(targetStop.id)"])
+        #expect(queries.withLock { $0 } == ["montlake"])
+    }
+
+    @Test @MainActor
+    func `searchCachedStops merges code prefix and name matches without duplicates and respects limit`() throws {
+        let (_, application) = makeInteractor()
+        let region = try #require(application.currentRegion)
+        let stopCache = try #require(application.stopCacheRepository)
+
+        let codeAndNameStop = Stop(
+            id: "1_both",
+            name: "Pine St & 3rd Ave",
+            code: "pine1",
+            location: CLLocation(latitude: 47.611, longitude: -122.337),
+            regionIdentifier: region.regionIdentifier
+        )
+        let nameOnlyStop = Stop(
+            id: "1_name",
+            name: "Pinehurst Way",
+            code: "99001",
+            location: CLLocation(latitude: 47.712, longitude: -122.318),
+            regionIdentifier: region.regionIdentifier
+        )
+        stopCache.saveStops([codeAndNameStop, nameOnlyStop], regionId: region.regionIdentifier)
+
+        let merged = SearchInteractor.searchCachedStops(
+            in: stopCache,
+            query: "pine",
+            regionID: region.regionIdentifier,
+            near: nil,
+            limit: 10
+        )
+        #expect(merged.map(\.id) == [codeAndNameStop.id, nameOnlyStop.id])
+
+        let capped = SearchInteractor.searchCachedStops(
+            in: stopCache,
+            query: "pine",
+            regionID: region.regionIdentifier,
+            near: nil,
+            limit: 1
+        )
+        #expect(capped.map(\.id) == [codeAndNameStop.id])
+    }
+
+    // MARK: - Empty region bounds fallback
+
+    @Test @MainActor
+    func `Placemark search region falls back to viewport mapRect when currentRegion has empty bounds`() throws {
+        let emptyRegion = try Fixtures.makeEmptyBoundsRegion(baseURL: Fixtures.pugetSoundRegion.OBABaseURL.absoluteString)
+        try #require(emptyRegion.serviceRect.isNull)
+
+        let seattleViewport = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321),
+            latitudinalMeters: 2_000,
+            longitudinalMeters: 2_000
+        )
+        let fallbackRegion = SearchInteractor.placemarkSearchRegion(
+            currentRegion: emptyRegion,
+            mapRect: MKMapRect(seattleViewport)
+        )
+        #expect(abs(fallbackRegion.center.latitude - 47.6062) < 0.05)
+        #expect(abs(fallbackRegion.center.longitude - (-122.3321)) < 0.05)
+        #expect(fallbackRegion.span.latitudeDelta > 0 && fallbackRegion.span.latitudeDelta < 1.0)
+
+        let worldFallback = SearchInteractor.placemarkSearchRegion(currentRegion: emptyRegion, mapRect: .null)
+        #expect(CLLocationCoordinate2DIsValid(worldFallback.center))
+        #expect(worldFallback.span.latitudeDelta.isFinite && worldFallback.span.latitudeDelta > 0)
+        #expect(worldFallback.span.longitudeDelta.isFinite && worldFallback.span.longitudeDelta > 0)
+
+        let pugetRegion = SearchInteractor.placemarkSearchRegion(
+            currentRegion: Fixtures.pugetSoundRegion,
+            mapRect: MKMapRect(seattleViewport)
+        )
+        let expectedPuget = MKCoordinateRegion(Fixtures.pugetSoundRegion.serviceRect)
+        #expect(abs(pugetRegion.center.latitude - expectedPuget.center.latitude) < 0.001)
+        #expect(abs(pugetRegion.span.latitudeDelta - expectedPuget.span.latitudeDelta) < 0.001)
+    }
+
+    @Test @MainActor
+    func `Placemark filter preserves results when currentRegion has empty bounds`() throws {
+        let emptyRegion = try Fixtures.makeEmptyBoundsRegion(baseURL: Fixtures.pugetSoundRegion.OBABaseURL.absoluteString)
+        let seattleItem = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321)))
+        let tokyoItem = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 35.6762, longitude: 139.6503)))
+
+        let unfiltered = SearchInteractor.filterPlacemarks([seattleItem, tokyoItem], in: emptyRegion)
+        #expect(unfiltered.count == 2)
+
+        let bounded = SearchInteractor.filterPlacemarks([seattleItem, tokyoItem], in: Fixtures.pugetSoundRegion)
+        #expect(bounded.count == 1)
     }
 }

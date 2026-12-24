@@ -78,6 +78,39 @@ class Fixtures {
         return apiResponse.list
     }
 
+    /// Loads a REST fixture after `rewrite` has changed its `data.entry`: a real
+    /// response that differs from the captured one in a field or two.
+    class func loadRESTAPIPayload<T>(
+        type: T.Type,
+        fileName: String,
+        rewritingEntry rewrite: (inout [String: Any]) -> Void
+    ) throws -> T where T: Decodable & Sendable {
+        var json = try JSONSerialization.jsonObject(with: loadData(file: fileName)) as? [String: Any] ?? [:]
+        var data = json["data"] as? [String: Any] ?? [:]
+        var entry = data["entry"] as? [String: Any] ?? [:]
+        rewrite(&entry)
+        data["entry"] = entry
+        json["data"] = data
+        let rewritten = try JSONSerialization.data(withJSONObject: json)
+        return try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<T>.self, from: rewritten).list
+    }
+
+    /// Loads a stops-for-route fixture after `rewrite` has changed the stop groups
+    /// of its first grouping: the one that groups the route's stops by direction.
+    class func loadStopsForRoute(
+        fileName: String = "stops_for_route_1_44.json",
+        rewritingStopGroups rewrite: (inout [[String: Any]]) -> Void
+    ) throws -> StopsForRoute {
+        try loadRESTAPIPayload(type: StopsForRoute.self, fileName: fileName) { entry in
+            var groupings = entry["stopGroupings"] as? [[String: Any]] ?? []
+            guard !groupings.isEmpty else { return }
+            var groups = groupings[0]["stopGroups"] as? [[String: Any]] ?? []
+            rewrite(&groups)
+            groupings[0]["stopGroups"] = groups
+            entry["stopGroupings"] = groupings
+        }
+    }
+
     /// Builds an `ArrivalDeparture` from timestamps, defaulting the ~15 keys of
     /// decoder boilerplate that no test cares about. Pass the predicted times as
     /// `nil` to model a schedule-only trip.
@@ -103,7 +136,8 @@ class Fixtures {
         stopID: String = "stop_1",
         routeID: String = "route_1",
         tripID: String = "trip_1",
-        vehicleID: String = "vehicle_1"
+        vehicleID: String = "vehicle_1",
+        serviceDate: Int? = nil
     ) throws -> ArrivalDeparture {
         var dictionary: [String: Any] = [
             "arrivalEnabled": true,
@@ -116,7 +150,7 @@ class Fixtures {
             "routeId": routeID,
             "scheduledArrivalTime": scheduledArrival,
             "scheduledDepartureTime": scheduledDeparture,
-            "serviceDate": scheduledArrival,
+            "serviceDate": serviceDate ?? scheduledArrival,
             "situationIds": [],
             "status": "SCHEDULED",
             "stopId": stopID,
@@ -234,6 +268,17 @@ class Fixtures {
         stubStop(dataLoader: dataLoader, data: Data("null".utf8))
     }
 
+    /// Answers every `trips-for-route` request with route 1_102574's trips, so any
+    /// other route's page shows no vehicles. Needed by any test that puts a route
+    /// page on screen with a live `Application`: the page polls for its vehicles
+    /// once on screen, in a task of its own, so without this a `MockDataLoader`
+    /// fatalError can land after the test that opened the page has finished.
+    class func stubTripsForRoute(dataLoader: MockDataLoader) {
+        dataLoader.mock(data: loadData(file: "trips_for_route_1_102574.json")) { request in
+            request.url?.path.contains("/api/where/trips-for-route/") ?? false
+        }
+    }
+
     /// Answers the on-demand zones layer's `services-for-location` probe with
     /// one Alexandria zone. Needed by any suite that pushes a viewport through
     /// an `Application` whose `MapLayerRegistrar` has registered that layer:
@@ -274,5 +319,30 @@ class Fixtures {
             ]
         ]
         return try dictionaryToModel(type: Route.self, dictionary: dictionary)
+    }
+
+    /// Creates a decoded custom `Region` with empty `bounds` (`serviceRect == .null`) for testing.
+    class func makeEmptyBoundsRegion(
+        id: Int = 999,
+        baseURL: String = "https://example.com/api/"
+    ) throws -> Region {
+        try dictionaryToModel(type: Region.self, dictionary: [
+            "regionName": "Empty Bounds",
+            "id": id,
+            "custom": true,
+            "obaBaseUrl": baseURL,
+            "siriBaseUrl": "",
+            "bounds": [] as [[String: Double]],
+            "language": "en_US",
+            "contactEmail": "test@example.com",
+            "supportsObaDiscoveryApis": true,
+            "supportsObaRealtimeApis": true,
+            "supportsSiriRealtimeApis": false,
+            "supportsEmbeddedSocial": false,
+            "supportsOtpBikeshare": false,
+            "active": true,
+            "experimental": false,
+            "obaVersionInfo": "2.4.0|2|4|0"
+        ])
     }
 }

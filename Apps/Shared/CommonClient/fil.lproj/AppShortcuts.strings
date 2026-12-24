@@ -1,7 +1,8 @@
 /*
  * App Shortcuts phrases (Siri). Keys are the English phrases from OBAAppShortcuts in
- * OBAAppShortcuts.swift, with ${applicationName}, ${bookmark} and ${stop} tokens. Every
- * value must keep ${applicationName}, or Siri drops the phrase. Hand-maintained.
+ * OBAAppShortcuts.swift, with ${applicationName}, ${bookmark}, ${stop} and ${destination}
+ * tokens. Every value must keep ${applicationName}, or Siri drops the phrase.
+ * Hand-maintained.
  */
 
 "Track ${bookmark} with ${applicationName}" = "I-track ang ${bookmark} gamit ang ${applicationName}";
@@ -21,3 +22,13 @@
 "When is the next bus at ${stop} in ${applicationName}" = "Kailan ang susunod na bus sa ${stop} sa ${applicationName}";
 
 "Next departures at ${stop} in ${applicationName}" = "Mga susunod na pag-alis sa ${stop} sa ${applicationName}";
+
+"Plan a trip to ${destination} with ${applicationName}" = "Magplano ng biyahe papunta sa ${destination} gamit ang ${applicationName}";
+
+"Get directions to ${destination} with ${applicationName}" = "Kumuha ng direksyon papunta sa ${destination} gamit ang ${applicationName}";
+
+"Plan a trip with ${applicationName}" = "Magplano ng biyahe gamit ang ${applicationName}";
+
+"Search ${applicationName}" = "Maghanap sa ${applicationName}";
+
+"Search in ${applicationName}" = "Mag-search sa ${applicationName}";

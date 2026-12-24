@@ -84,14 +84,15 @@ public class Trip: NSObject, Identifiable, Decodable, HasReferences {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         blockID = try container.decode(String.self, forKey: .blockID)
         direction = try? container.decodeIfPresent(String.self, forKey: .direction)
-        headsign = try? container.decodeIfPresent(String.self, forKey: .headsign)
+        let rawHeadsign = try? container.decodeIfPresent(String.self, forKey: .headsign)
+        headsign = Self.trimmedNonBlank(rawHeadsign)
         id = try container.decode(String.self, forKey: .id)
         routeID = try container.decode(String.self, forKey: .routeID)
-        routeShortName = String.nilifyBlankValue(try container.decode(String.self, forKey: .routeShortName))
+        routeShortName = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .routeShortName))
         serviceID = try container.decode(String.self, forKey: .serviceID)
         shapeID = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .shapeID))
-        shortName = String.nilifyBlankValue(try container.decode(String.self, forKey: .shortName))
-        timeZone = String.nilifyBlankValue(try container.decode(String.self, forKey: .timeZone))
+        shortName = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .shortName))
+        timeZone = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .timeZone))
     }
 
     // MARK: - HasReferences
@@ -103,12 +104,16 @@ public class Trip: NSObject, Identifiable, Decodable, HasReferences {
 
     // MARK: - Route Descriptions
 
+    private static func trimmedNonBlank(_ value: String?) -> String? {
+        String.nilifyBlankValue(value?.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
     /// A 'best effort' determination of the headsign for this `Trip`'s route.
     public var routeHeadsign: String {
-        let bestShortName = routeShortName ?? route?.shortName
-        let headsign = self.headsign
+        let bestRouteName = Self.trimmedNonBlank(routeShortName) ?? Self.trimmedNonBlank(route?.displayName)
+        let headsign = Self.trimmedNonBlank(self.headsign)
 
-        return [bestShortName, headsign].compactMap { $0 }.joined(separator: " - ")
+        return [bestRouteName, headsign].compactMap { $0 }.joined(separator: " - ")
     }
 
     // MARK: - Equality

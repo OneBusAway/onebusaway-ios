@@ -138,7 +138,7 @@ struct OnboardingRegionView<Provider: RegionProvider>: View {
         VStack(spacing: 0) {
             // Live map preview, preferred over MKMapSnapshotter because snapshots
             // don't adapt to dark mode.
-            RegionPickerMap(mapRect: .constant(selection.region.serviceRect), mapHeight: 108)
+            RegionPickerMap(mapRect: .constant(LaunchMapCamera.validServiceRect(for: selection.region)), mapHeight: 108)
                 .allowsHitTesting(false)
                 .frame(height: 108)
                 .clipped()

@@ -68,19 +68,44 @@ struct StopPageHeaderView: View {
                 Text(stop.name)
                     .font(.stopPageTitle)
                     .foregroundStyle(.white)
-                    // Accessibility sizes get more lines so the full name still
-                    // reads instead of clipping at the larger glyph sizes.
-                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 4 : 2)
+                    // No limit at accessibility sizes, where two lines hold a word
+                    // or two: this card scrolls with the list, so a long name only
+                    // makes it taller.
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
+                // At accessibility sizes the subtitle takes a line of its own, where
+                // it wraps: `FlowLayout` never wraps a `Text`, so in the flow below it
+                // ran off the card, cut off mid-word.
+                if dynamicTypeSize.isAccessibilitySize {
+                    subtitleText
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 // Subtitle + chips flow together and wrap onto as many lines as
                 // the routes need — chips are never compressed or dropped.
                 FlowLayout(hSpacing: 4, vSpacing: 4) {
-                    Text(subtitle)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.75))
-                        .padding(.trailing, 4)
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        subtitleText
+                            .padding(.trailing, 4)
+                    }
+                    // Its own item, not appended to the subtitle: `FlowLayout` never wraps
+                    // a `Text`, so at large sizes the subtitle runs off the card and would
+                    // take the symbol with it.
+                    if StopWheelchairBoardingMark(stop.wheelchairBoarding) == .symbol {
+                        Image(systemName: StopWheelchairBoardingMark.symbolName)
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .padding(.trailing, 4)
+                    }
                     ForEach(routeChipNames, id: \.self) { name in
                         routeChip(name)
                     }
+                }
+                // Under the chips rather than in the flow, for the same reason: these
+                // words must not be cut off at large text sizes.
+                if let wheelchairLine = StopWheelchairBoardingMark.line(for: stop.wheelchairBoarding) {
+                    wheelchairLine
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.75))
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             // One combined VoiceOver element for the identity text; the walk
@@ -159,11 +184,19 @@ struct StopPageHeaderView: View {
         }
     }
 
+    private var subtitleText: some View {
+        Text(subtitle)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.white.opacity(0.75))
+    }
+
     private func routeChip(_ name: String) -> some View {
         Text(name)
             .font(.caption2.weight(.bold))
             .monospacedDigit()
             .foregroundStyle(.white)
+            // A route's short name: a token, never wrapped. The chips flow onto
+            // more lines instead.
             .lineLimit(1)
             .padding(.horizontal, 6)
             .padding(.vertical, 3)
@@ -244,12 +277,14 @@ private struct HeaderStatusLine: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulsing = false
+    /// Grows with the status text beside it.
+    @ScaledMetric(relativeTo: .caption) private var dotSize: CGFloat = 7
 
     var body: some View {
         HStack(spacing: 6) {
             Circle()
                 .fill(Color(uiColor: ThemeColors.shared.departureOnTime))
-                .frame(width: 7, height: 7)
+                .frame(width: dotSize, height: dotSize)
                 .opacity(reduceMotion ? 1 : (pulsing ? 1 : 0.35))
             Text(statusText)
                 .font(.caption.weight(.semibold))

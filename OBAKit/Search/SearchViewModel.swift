@@ -8,27 +8,33 @@
 //
 
 import Foundation
+import Observation
 import OBAKitCore
 
 @MainActor
-final class SearchViewModel: ObservableObject {
+@Observable
+final class SearchViewModel {
 
-    @Published private(set) var vehicleSearchResponse: SearchResponse?
-    @Published private(set) var vehicleError: Error?
-    /// The vehicle whose details are being fetched, or `nil` when idle. Published so
+    private(set) var vehicleSearchResponse: SearchResponse?
+    private(set) var vehicleError: Error?
+    /// The vehicle whose details are being fetched, or `nil` when idle. Observed so
     /// the results lists can show progress on the tapped row.
-    @Published private(set) var loadingVehicleID: String?
+    private(set) var loadingVehicleID: String?
 
-    /// The vehicle whose lookup produced `vehicleError`, so the inline error row can
+    /// The vehicle whose lookup produced `vehicleError`, so that vehicle's row can
     /// offer a retry rather than dead-ending the user.
-    @Published private(set) var failedVehicleID: String?
+    private(set) var failedVehicleID: String?
+
+    /// Monotonic token incremented whenever the active lookup changes or is cancelled,
+    /// so cancelled or superseded fetches never publish results or errors.
+    @ObservationIgnored private var vehicleLookupGeneration: UInt64 = 0
 
     let subtitle: String
     let results: [Any]
     var query: String { searchResponse.request.query }
 
-    private let searchResponse: SearchResponse
-    private let apiService: RESTAPIService?
+    @ObservationIgnored private let searchResponse: SearchResponse
+    @ObservationIgnored private let apiService: RESTAPIService?
 
     convenience init(searchResponse: SearchResponse, application: Application) {
         self.init(searchResponse: searchResponse, apiService: application.apiService)
@@ -45,8 +51,13 @@ final class SearchViewModel: ObservableObject {
         SearchResponse(response: searchResponse, substituteResult: item)
     }
 
+    func cancelVehicleLookup() {
+        vehicleLookupGeneration &+= 1
+        loadingVehicleID = nil
+    }
+
     func selectVehicle(vehicleID: String) async {
-        guard loadingVehicleID == nil else { return }
+        guard !Task.isCancelled, loadingVehicleID == nil else { return }
         guard let apiService else {
             // Misconfiguration (no API service available). Surface it through the same
             // error channel as a request failure so the screen doesn't silently no-op.
@@ -58,15 +69,26 @@ final class SearchViewModel: ObservableObject {
             ))
             return
         }
+        vehicleLookupGeneration &+= 1
+        let generation = vehicleLookupGeneration
         loadingVehicleID = vehicleID
         vehicleError = nil
         failedVehicleID = nil
         vehicleSearchResponse = nil
-        defer { loadingVehicleID = nil }
+        defer {
+            if vehicleLookupGeneration == generation {
+                loadingVehicleID = nil
+            }
+        }
         do {
             let vehicle = try await apiService.getVehicle(vehicleID: vehicleID).entry
+            guard !Task.isCancelled, generation == vehicleLookupGeneration else { return }
             vehicleSearchResponse = SearchResponse(response: searchResponse, substituteResult: vehicle)
-        } catch let DecodingError.keyNotFound(key, _) where key.stringValue == "tripId" {
+        } catch is CancellationError {
+            return
+        } catch let error where error.isCancellation || Task.isCancelled || generation != vehicleLookupGeneration {
+            return
+        } catch let error as DecodingError where error.isVehicleEntryMissingTripID {
             // VehicleStatus requires `tripId`; its absence means the vehicle isn't on
             // any trip right now. Any *other* missing key signals a real decode failure
             // (renamed field, malformed payload) and should surface as-is.

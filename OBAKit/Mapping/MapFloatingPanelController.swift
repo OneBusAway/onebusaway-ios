@@ -25,11 +25,9 @@ protocol MapPanelDelegate: NSObjectProtocol {
 /// This is the view controller that powers the drawer on the `MapViewController`.
 class MapFloatingPanelController: VisualEffectViewController,
     AgencyAlertsDelegate,
-    AgencyAlertListViewConverters,
     AppContext,
     RegionsServiceDelegate,
     SearchDelegate,
-    OBAListViewContextMenuDelegate,
     NearbyStopsListDataSource,
     NearbyStopsListDelegate,
     UISearchBarDelegate,
@@ -55,6 +53,8 @@ class MapFloatingPanelController: VisualEffectViewController,
     var userLocation: CLLocation? { application.locationService.currentLocation }
 
     private var resetFudgeFactorWorkItem: DispatchWorkItem?
+    /// The in-flight search; held for cancellation and so tests can await it.
+    private(set) var searchTask: Task<Void, Never>?
 
     // Search
     private var searchListViewController: UIHostingController<SearchListView>!
@@ -79,6 +79,7 @@ class MapFloatingPanelController: VisualEffectViewController,
     // isolated: the body touches main-actor state (delegate lists).
     isolated deinit {
         resetFudgeFactorWorkItem?.cancel()
+        searchTask?.cancel()
         mapRegionManager.removeDelegate(self)
         application.regionsService.removeDelegate(self)
         application.alertsStore.removeDelegate(self)
@@ -115,12 +116,16 @@ class MapFloatingPanelController: VisualEffectViewController,
         newViewController.didMove(toParent: self)
 
         // Update the current scroll view, so FloatingPanel can track the newly installed view.
-        if let scrollableViewController = newViewController as? Scrollable {
-            currentScrollView = scrollableViewController.scrollView
-        } else {
-            currentScrollView = nil
-        }
+        currentScrollView = showingSearch ? nil : nearbyStopsListViewController.scrollView
 
+        mapPanelDelegate?.mapPanelControllerDidChangeChildViewController(self)
+    }
+
+    /// The nearby list's scroll view arrives on the list's first layout, after
+    /// `toggleSearch` has installed the list, so FloatingPanel is told again.
+    private func nearbyStopsScrollViewChanged() {
+        guard nearbyStopsListViewController.parent === self else { return }
+        currentScrollView = nearbyStopsListViewController.scrollView
         mapPanelDelegate?.mapPanelControllerDidChangeChildViewController(self)
     }
 
@@ -180,6 +185,9 @@ class MapFloatingPanelController: VisualEffectViewController,
         nearbyStopsListViewController.view.translatesAutoresizingMaskIntoConstraints = false
         nearbyStopsListViewController.dataSource = self
         nearbyStopsListViewController.delegate = self
+        nearbyStopsListViewController.onScrollViewChange = { [weak self] in
+            self?.nearbyStopsScrollViewChanged()
+        }
 
         nearbyStopsListViewController.onExpandSearchTapped = { [weak self] in
             guard let self else { return }
@@ -259,10 +267,6 @@ class MapFloatingPanelController: VisualEffectViewController,
         return application.viewRouter.makeStopController(stopID: stopID)
     }
 
-    func commitPreviewViewController(_ viewController: UIViewController) {
-        self.application.viewRouter.navigate(to: viewController, from: self, animated: false)
-    }
-
     // MARK: - Search UI and Data
 
     private func updateSearchBarPlaceholderText() {
@@ -287,7 +291,9 @@ class MapFloatingPanelController: VisualEffectViewController,
         searchBar.resignFirstResponder()
         mapPanelDelegate?.mapPanelController(self, moveTo: .half, animated: true)
 
-        Task {
+        searchTask?.cancel()
+        searchTask = Task { [weak application = self.application] in
+            guard let application else { return }
             await application.searchManager.search(request: request)
         }
     }
@@ -332,11 +338,25 @@ class MapFloatingPanelController: VisualEffectViewController,
         exitSearchMode()
     }
 
+    /// Enters search with `text` in the search bar and its suggestions listed,
+    /// as if the rider had typed it; see `ViewRouter.showSearch(_:from:)`.
+    func showSearch(_ text: String) {
+        loadViewIfNeeded()
+        searchBar.text = text
+        searchBarText = text
+        searchBar.showsCancelButton = true
+        inSearchMode = true
+        searchInteractor.searchModeObjects(text: text)
+        searchBar.becomeFirstResponder()
+    }
+
     /// Cancels searching and exits search mode.
     /// Keyboard dismissal alone (for example via interactive list scrolling or
     /// `searchBar.resignFirstResponder()` in `performSearch`) intentionally stays
     /// in search mode until an explicit exit (`exitSearchMode()`).
     public func exitSearchMode() {
+        searchTask?.cancel()
+        searchTask = nil
         searchBar.text = nil
         searchBar.resignFirstResponder()
         searchBar.showsCancelButton = false
@@ -344,25 +364,6 @@ class MapFloatingPanelController: VisualEffectViewController,
     }
 
     lazy var searchInteractor = SearchInteractor(application: application, delegate: self)
-
-    fileprivate var currentPreviewingViewController: UIViewController?
-    func contextMenu(_ listView: OBAListView, for item: AnyOBAListViewItem) -> OBAListViewMenuActions? {
-        guard let stopViewModel = item.as(StopRowItem.self) else { return nil }
-
-        let previewProvider: OBAListViewMenuActions.PreviewProvider = { [unowned self] () -> UIViewController? in
-            let stopVC = self.application.viewRouter.makeStopController(stopID: stopViewModel.stopID)
-            self.currentPreviewingViewController = stopVC
-            return stopVC
-        }
-
-        let commitPreviewAction: VoidBlock = { [unowned self] in
-            guard let vc = self.currentPreviewingViewController else { return }
-            (vc as? Previewable)?.exitPreviewMode()
-            self.application.viewRouter.navigate(to: vc, from: self)
-        }
-
-        return OBAListViewMenuActions(previewProvider: previewProvider, performPreviewAction: commitPreviewAction, contextMenuProvider: nil)
-    }
 }
 
 // MARK: - ViewModel Binding

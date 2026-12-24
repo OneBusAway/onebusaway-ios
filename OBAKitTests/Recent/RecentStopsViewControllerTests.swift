@@ -273,4 +273,256 @@ final class RecentStopsViewControllerTests: OBATestCase {
 
         #expect(nav.viewControllers.count == 2)
     }
+
+    @Test func testShowDeepLinkDropsMismatchedRegionWithoutRequest() async throws {
+        let countingLoader = CountingArrivalMockDataLoader(testName: name)
+        countingLoader.mock(data: Fixtures.loadData(file: "arrival-and-departure-for-stop-1_11420.json")) { request in
+            request.url?.path.contains("/api/where/arrival-and-departure-for-stop/") ?? false
+        }
+        Fixtures.stubAllAgencyAlerts(dataLoader: countingLoader)
+        let localApp = buildApplication(queue: queue, dataLoader: countingLoader)
+        let analytics = try #require(localApp.analytics as? AnalyticsMock)
+
+        let controller = RecentStopsViewController(application: localApp)
+        let nav = UINavigationController(rootViewController: controller)
+        controller.loadViewIfNeeded()
+
+        let mismatchedDeepLink = ArrivalDepartureDeepLink(
+            title: "Route 10",
+            regionID: Fixtures.pugetSoundRegion.regionIdentifier + 999,
+            stopID: "1_11420",
+            tripID: "1_12345",
+            serviceDate: Date(timeIntervalSince1970: 1558076400),
+            stopSequence: 5,
+            vehicleID: nil
+        )
+
+        await controller.showDeepLink(deepLink: mismatchedDeepLink)
+
+        #expect(countingLoader.arrivalRequestCount == 0)
+        #expect(nav.viewControllers.count == 1)
+        #expect(analytics.reportedErrors.count == 1)
+        let reportedError = try #require(analytics.reportedErrors.first as? UnstructuredError)
+        let expectedMessage = OBAKit.OBALoc(
+            "recent_stops.alarm_in_other_region",
+            value: "This alarm is in a different region than the one you're using, so it can't be opened.",
+            comment: "Shown when the rider taps a recent alarm that belongs to a transit region other than the currently selected one."
+        )
+        #expect(reportedError.errorDescription == expectedMessage)
+        let bundleResolved = OBAKit.OBALoc(
+            "recent_stops.alarm_in_other_region",
+            value: "__MISSING_LOCALIZATION__",
+            comment: "Verifies the localization key exists in OBAKit Localizable.strings."
+        )
+        #expect(bundleResolved == expectedMessage)
+    }
+
+    @Test func testShowDeepLinkCancelsCleanlyWithoutReportingError() async throws {
+        let gatedLoader = GatedArrivalMockDataLoader(testName: name)
+        defer { gatedLoader.gate.release() }
+        gatedLoader.mock(data: Fixtures.loadData(file: "arrival-and-departure-for-stop-1_11420.json")) { request in
+            request.url?.path.contains("/api/where/arrival-and-departure-for-stop/") ?? false
+        }
+        Fixtures.stubAllAgencyAlerts(dataLoader: gatedLoader)
+        let localApp = buildApplication(queue: queue, dataLoader: gatedLoader)
+        let analytics = try #require(localApp.analytics as? AnalyticsMock)
+
+        let controller = RecentStopsViewController(application: localApp)
+        let nav = UINavigationController(rootViewController: controller)
+        controller.loadViewIfNeeded()
+
+        let deepLink = ArrivalDepartureDeepLink(
+            title: "Route 10",
+            regionID: Fixtures.pugetSoundRegion.regionIdentifier,
+            stopID: "1_11420",
+            tripID: "1_12345",
+            serviceDate: Date(timeIntervalSince1970: 1558076400),
+            stopSequence: 5,
+            vehicleID: nil
+        )
+
+        let task = Task {
+            await controller.showDeepLink(deepLink: deepLink)
+        }
+        await gatedLoader.gate.waitUntilEntered()
+
+        task.cancel()
+        gatedLoader.gate.release()
+        await task.value
+
+        #expect(nav.viewControllers.count == 1)
+        #expect(analytics.reportedErrors.isEmpty)
+    }
+
+    @Test func testShowDeepLinkDiscardsResponseWhenActiveRegionChangesInFlight() async throws {
+        let gatedLoader = GatedArrivalMockDataLoader(testName: name)
+        defer { gatedLoader.gate.release() }
+        gatedLoader.mock(data: Fixtures.loadData(file: "arrival-and-departure-for-stop-1_11420.json")) { request in
+            request.url?.path.contains("/api/where/arrival-and-departure-for-stop/") ?? false
+        }
+        stubAgenciesWithCoverage(dataLoader: gatedLoader, baseURL: Fixtures.tampaRegion.OBABaseURL)
+        Fixtures.stubAllAgencyAlerts(dataLoader: gatedLoader)
+        let localApp = buildApplication(queue: queue, dataLoader: gatedLoader)
+
+        let controller = RecentStopsViewController(application: localApp)
+        let nav = UINavigationController(rootViewController: controller)
+        controller.loadViewIfNeeded()
+
+        let deepLink = ArrivalDepartureDeepLink(
+            title: "Route 10",
+            regionID: Fixtures.pugetSoundRegion.regionIdentifier,
+            stopID: "1_11420",
+            tripID: "1_12345",
+            serviceDate: Date(timeIntervalSince1970: 1558076400),
+            stopSequence: 5,
+            vehicleID: nil
+        )
+
+        let task = Task {
+            await controller.showDeepLink(deepLink: deepLink)
+        }
+        await gatedLoader.gate.waitUntilEntered()
+
+        localApp.regionsService.currentRegion = Fixtures.tampaRegion
+        try #require(localApp.currentRegion?.regionIdentifier == Fixtures.tampaRegion.regionIdentifier)
+        gatedLoader.gate.release()
+        await task.value
+
+        #expect(nav.viewControllers.count == 1)
+    }
+
+    @Test func testOnSelectAlarmCancelsPreviousLookupWhenSuperseded() async throws {
+        let gatedLoader = GatedArrivalMockDataLoader(testName: name, gateOnlyFirstRequest: true)
+        defer { gatedLoader.gate.release() }
+        gatedLoader.mock(data: Fixtures.loadData(file: "arrival-and-departure-for-stop-1_11420.json")) { request in
+            request.url?.path.contains("/api/where/arrival-and-departure-for-stop/") ?? false
+        }
+        Fixtures.stubAllAgencyAlerts(dataLoader: gatedLoader)
+        let localApp = buildApplication(queue: queue, dataLoader: gatedLoader)
+        let analytics = try #require(localApp.analytics as? AnalyticsMock)
+
+        let controller = RecentStopsViewController(application: localApp)
+        let nav = UINavigationController(rootViewController: controller)
+        controller.loadViewIfNeeded()
+
+        let firstAlarm = try makeValidAlarm(id: "alarm_1")
+        let secondAlarm = try makeValidAlarm(id: "alarm_2")
+        let firstVM = try #require(RecentStopsViewController.AlarmViewModel(withAlarm: firstAlarm))
+        let secondVM = try #require(RecentStopsViewController.AlarmViewModel(withAlarm: secondAlarm))
+
+        controller.onSelectAlarm(firstVM)
+        await gatedLoader.gate.waitUntilEntered()
+        let firstTask = try #require(controller.alarmNavigationTask)
+
+        controller.onSelectAlarm(secondVM)
+        #expect(firstTask.isCancelled)
+
+        let secondTask = try #require(controller.alarmNavigationTask)
+        await secondTask.value
+        #expect(nav.viewControllers.count == 2)
+
+        gatedLoader.gate.release()
+        await firstTask.value
+
+        #expect(nav.viewControllers.count == 2)
+        #expect(analytics.reportedErrors.isEmpty)
+    }
+}
+
+private nonisolated final class RecentAlarmGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entered = false
+    private var released = false
+    private var enteredWaiters: [CheckedContinuation<Void, Never>] = []
+    private var releaseWaiters: [CheckedContinuation<Void, Never>] = []
+
+    func enterAndWait() async {
+        let toResume: [CheckedContinuation<Void, Never>] = lock.withLock {
+            entered = true
+            let waiters = enteredWaiters
+            enteredWaiters.removeAll()
+            return waiters
+        }
+        for waiter in toResume {
+            waiter.resume()
+        }
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let shouldResume = lock.withLock { () -> Bool in
+                if released { return true }
+                releaseWaiters.append(continuation)
+                return false
+            }
+            if shouldResume {
+                continuation.resume()
+            }
+        }
+    }
+
+    func waitUntilEntered() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let shouldResume = lock.withLock { () -> Bool in
+                if entered { return true }
+                enteredWaiters.append(continuation)
+                return false
+            }
+            if shouldResume {
+                continuation.resume()
+            }
+        }
+    }
+
+    func release() {
+        let toResume: [CheckedContinuation<Void, Never>] = lock.withLock {
+            released = true
+            let waiters = releaseWaiters
+            releaseWaiters.removeAll()
+            return waiters
+        }
+        for waiter in toResume {
+            waiter.resume()
+        }
+    }
+}
+
+private nonisolated final class CountingArrivalMockDataLoader: MockDataLoader, @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    var arrivalRequestCount: Int {
+        lock.withLock { count }
+    }
+
+    override func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        if request.url?.path.contains("/api/where/arrival-and-departure-for-stop/") == true {
+            lock.withLock { count += 1 }
+        }
+        return try await super.data(for: request)
+    }
+}
+
+private nonisolated final class GatedArrivalMockDataLoader: MockDataLoader, @unchecked Sendable {
+    let gate = RecentAlarmGate()
+    private let gateOnlyFirstRequest: Bool
+    private let lock = NSLock()
+    private var requestCount = 0
+
+    init(testName: String, gateOnlyFirstRequest: Bool = false) {
+        self.gateOnlyFirstRequest = gateOnlyFirstRequest
+        super.init(testName: testName)
+    }
+
+    override func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let result = try await super.data(for: request)
+        if request.url?.path.contains("/api/where/arrival-and-departure-for-stop/") == true {
+            let shouldGate = lock.withLock {
+                requestCount += 1
+                return !gateOnlyFirstRequest || requestCount == 1
+            }
+            if shouldGate {
+                await gate.enterAndWait()
+            }
+        }
+        return result
+    }
 }

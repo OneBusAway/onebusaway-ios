@@ -39,15 +39,62 @@ extension Application {
         _ push: @escaping @MainActor (UIViewController) -> Void,
         afterDismissal: (@MainActor () -> Void)? = nil
     ) -> Bool {
+        withTopViewController(where: { $0.navigationController != nil }, push, afterDismissal: afterDismissal)
+    }
+
+    /// Calls `show` once nothing is presented over the root UI, for a page the
+    /// classic tab root shows itself: the trip planner, or a route on the Map tab.
+    ///
+    /// Those open as panels on the Map tab, so anything presented over the tabs
+    /// covers them, and the rider sees nothing happen. `withPushableTopViewController`
+    /// would leave a modal with a navigation controller of its own, such as
+    /// Settings, where it is, so here the whole presentation stack closes first,
+    /// the same way. With nothing presented, `show` runs at once.
+    ///
+    /// - Returns: true when `show` waits on a dismissal.
+    @MainActor
+    @discardableResult
+    func withUncoveredRoot(_ show: @escaping @MainActor () -> Void) -> Bool {
+        guard let top = topViewController, Self.basePresenter(of: top) != nil else {
+            show()
+            return false
+        }
+        return withTopViewController(where: { Self.basePresenter(of: $0) == nil }, { _ in show() })
+    }
+
+    /// For `withUncoveredRoot`'s callers: whether the page `request` asked for
+    /// is still wanted once the modal over the root UI has closed, which can be
+    /// after `request` has ended. It is, unless a newer request cancelled
+    /// `request` or the region is no longer `regionID`.
+    ///
+    /// - Parameter request: the task asking, read inside its own body, where it
+    ///   is still the current request: each newer one cancels it first.
+    @MainActor
+    func isStillWanted(_ request: Task<Void, Never>?, regionID: Int) -> @MainActor () -> Bool {
+        { [weak self] in
+            guard let self, let request, !request.isCancelled else { return false }
+            return self.currentRegion?.regionIdentifier == regionID
+        }
+    }
+
+    /// Calls `body` with the top controller once `isReady` accepts it, closing
+    /// the whole presentation stack first when it doesn't. The dismissal is
+    /// `withPushableTopViewController`'s, described there.
+    @MainActor
+    private func withTopViewController(
+        where isReady: @escaping @MainActor (UIViewController) -> Bool,
+        _ body: @escaping @MainActor (UIViewController) -> Void,
+        afterDismissal: (@MainActor () -> Void)? = nil
+    ) -> Bool {
         guard let top = topViewController else { return false }
-        if top.navigationController != nil {
-            push(top)
+        if isReady(top) {
+            body(top)
             return false
         }
 
         let hasActiveRoot = viewRouter.rootController != nil || viewRouter.mapPanelRootController != nil
         guard hasActiveRoot, let presenter = Self.basePresenter(of: top) else {
-            Logger.error("Dropping navigation: \(type(of: top)) has no navigation controller to push from.")
+            Logger.error("Dropping navigation: \(type(of: top)) can't be navigated from, and nothing presented it.")
             return false
         }
 
@@ -59,7 +106,7 @@ extension Application {
                 guard !once.done else { return }
                 once.done = true
                 guard let self else { return }
-                if !self.withPushableTopViewController(push, afterDismissal: afterDismissal) {
+                if !self.withTopViewController(where: isReady, body, afterDismissal: afterDismissal) {
                     afterDismissal?()
                 }
             }
@@ -76,29 +123,37 @@ extension Application {
 
         presenter.dismiss(animated: true) { [weak self] in
             defer { afterDismissal?() }
-            guard let top = self?.topViewController, top.navigationController != nil else {
-                Logger.error("Dropping navigation: nothing to push from after dismissing the presented controller.")
+            guard let top = self?.topViewController, isReady(top) else {
+                Logger.error("Dropping navigation: still nothing to navigate from after dismissing the presented controller.")
                 return
             }
-            push(top)
+            body(top)
         }
         return true
     }
 
     /// Pushes the stop page for `stopID` by way of `withPushableTopViewController` or via MapPanel sheet navigation.
+    ///
+    /// - Parameter transferContext: the trip the rider is transferring from, if any,
+    ///   handed to the stop page as `navigateTo(stopID:from:transferContext:)` does.
     @MainActor
     @discardableResult
-    func pushStopFromOutside(_ stopID: StopID, bookmarkID: UUID? = nil, afterDismissal: (@MainActor () -> Void)? = nil) -> Bool {
+    func pushStopFromOutside(
+        _ stopID: StopID,
+        bookmarkID: UUID? = nil,
+        transferContext: TransferContext? = nil,
+        afterDismissal: (@MainActor () -> Void)? = nil
+    ) -> Bool {
         if let mapPanel = viewRouter.mapPanelRootController {
             return mapPanel.navigate(
-                to: .stopDetails(stopID: stopID),
+                to: .stopDetails(stopID: stopID, transferContext: transferContext),
                 popToRootFirst: false,
                 onNavigation: { [weak self] in self?.recordBookmarkOpen(bookmarkID, at: stopID) },
                 afterDismissal: afterDismissal
             )
         }
         return withPushableTopViewController({ [weak self] from in
-            self?.viewRouter.navigateTo(stopID: stopID, from: from)
+            self?.viewRouter.navigateTo(stopID: stopID, from: from, transferContext: transferContext)
             self?.recordBookmarkOpen(bookmarkID, at: stopID)
         }, afterDismissal: afterDismissal)
     }

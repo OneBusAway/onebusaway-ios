@@ -195,10 +195,6 @@ struct OnDemandServiceView: View {
         return candidate
     }
 
-    var hasContactDetails: Bool {
-        primaryContact != nil || service.url != nil || infoURL != nil
-    }
-
     /// Item 8: the contact booking rule's messages, verbatim — the same rule
     /// the primary pill dials, so the footnote describes that booking.
     var footnotes: [String] {

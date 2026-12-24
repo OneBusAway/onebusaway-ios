@@ -97,8 +97,10 @@ struct GroupedListView: View {
         .padding(.vertical, 4)
         .overlay(alignment: .leading) {
             if isTransferTrip(next) {
+                // `brandTint`, not `brand`: on the highlighted row `brand` is
+                // 2.4:1 in light mode, short of the 3:1 a visual cue needs.
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(Color(uiColor: ThemeColors.shared.brand))
+                    .fill(Color(uiColor: ThemeColors.shared.brandTint))
                     .frame(width: 4)
                     .padding(.vertical, 4)
             }
@@ -106,14 +108,8 @@ struct GroupedListView: View {
         .departureRowBackground(isHighlighted: isTransferTrip(next))
         .contentShape(Rectangle())
         .onTapGesture { onToggleGroup(group.id) }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(groupAccessibilityLabel(group, status: status))
-        // `.updatesFrequently` so a focused card re-speaks its changing countdown,
-        // matching the legacy `StopArrivalView` and the flat departure rows.
-        .accessibilityAddTraits([.isButton, .updatesFrequently])
-        // Activation expands the card. See `DepartureRowView` for why a tap-driven
-        // row needs this on top of `.isButton`.
-        .accessibilityAction { onToggleGroup(group.id) }
+        // Activation expands the card.
+        .tapRowAccessibility(label: groupAccessibilityLabel(group, status: status)) { onToggleGroup(group.id) }
         // Disclosure state: the card header's activation toggles the list of
         // departures beneath it, so announce which way it will go.
         .accessibilityValue(expandedGroupID == group.id
@@ -193,12 +189,13 @@ struct GroupedListView: View {
         )
     }
 
-    /// Clamped to two lines at every size (the guide's committed "clamp + tap"
-    /// choice); expanding the card reveals rows that lead to the full name.
+    /// Clamped to two lines (the guide's "clamp + tap" choice); expanding the
+    /// card reveals rows that lead to the full name. Not at accessibility
+    /// sizes, where two lines hold only a word or two.
     private func headsignText(_ next: ArrivalDeparture) -> some View {
         Text(next.tripHeadsign ?? next.routeDisplayName)
             .font(.stopRowTitle)
-            .lineLimit(2)
+            .lineLimit(isAccessibilitySize ? nil : 2)
     }
 
     /// Upcoming-trip chips (each tinted by its own departure's status), the
@@ -270,6 +267,8 @@ struct GroupedListView: View {
                 .foregroundStyle(alarm != nil ? Color.white : Color.secondary)
                 .padding(.horizontal, 10).padding(.vertical, 6)
                 .background(alarm != nil ? Color(uiColor: ThemeColors.shared.departureOnTimeFill) : Color(uiColor: .tertiarySystemFill), in: Capsule())
+                // Taller than the pill, for a 44pt target; layout is unchanged.
+                .contentShape(Rectangle().inset(by: -8))
             }
             .buttonStyle(.plain)
         }
@@ -327,23 +326,17 @@ struct GroupedListView: View {
             .overlay(alignment: .leading) {
                 if isTransferTrip(departure) {
                     RoundedRectangle(cornerRadius: 2)
-                        .fill(Color(uiColor: ThemeColors.shared.brand))
+                        .fill(Color(uiColor: ThemeColors.shared.brandTint))
                         .frame(width: 4)
                         .padding(.vertical, 4)
                 }
             }
             .departureRowBackground(isHighlighted: isTransferTrip(departure))
             // Make the whole expanded row a single VoiceOver activation target
-            // that opens the trip screen, mirroring the card
-            // header (`children: .ignore` + explicit label + `.isButton`). The
+            // that opens the trip screen, mirroring the card header. The
             // combined element swallows the inner alarm Button, so it's re-exposed
             // as a custom action just like the header's alarm pill.
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(expandedRowAccessibilityLabel(departure, status: status))
-            .accessibilityAddTraits([.isButton, .updatesFrequently])
-            // Activation opens the trip. See `DepartureRowView` for why a
-            // tap-driven row needs this on top of `.isButton`.
-            .accessibilityAction { onSelectDeparture(departure) }
+            .tapRowAccessibility(label: expandedRowAccessibilityLabel(departure, status: status)) { onSelectDeparture(departure) }
             .accessibilityActions {
                 if showsAlarmAffordance(for: departure) {
                     Button(alarmActionName(for: alarmLookup(departure))) {
@@ -371,7 +364,7 @@ struct GroupedListView: View {
                     .accessibilityIdentifier("departure_alarm_bell")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(alarm != nil ? Color.white : Color.secondary)
-                    .frame(width: alarmCircleSize, height: alarmCircleSize)
+                    .glassCircleLabel(diameter: alarmCircleSize)
                     .background(alarm != nil ? Color(uiColor: ThemeColors.shared.departureOnTimeFill) : Color.clear, in: Circle())
                     .overlay(Circle().strokeBorder(Color(uiColor: .separator), lineWidth: alarm != nil ? 0 : 1.5))
             }
@@ -390,6 +383,10 @@ struct GroupedListView: View {
             adherence: status.accessibilityStatusDescription
         )
         var extras: [String] = []
+        // The row shows a set alarm only as a filled bell.
+        if alarmLookup(departure) != nil {
+            extras.append(StopPageAccessibilityCopy.alarmSet)
+        }
         if isTransferTrip(departure) {
             extras.append(OBALoc("stop_page.row.a11y_transfer_trip", value: "your transfer trip", comment: "VoiceOver clause appended to a departure row that matches the rider's inbound transfer trip."))
         }

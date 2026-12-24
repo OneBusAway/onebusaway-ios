@@ -55,8 +55,19 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             app: app,
             urls: connectionOptions.urlContexts.map(\.url),
             userActivities: Array(connectionOptions.userActivities),
+            shortcutItem: connectionOptions.shortcutItem,
             stateRestorationActivity: session.stateRestorationActivity
         )
+    }
+
+    /// A Home Screen quick action tapped while the app was running. One that
+    /// launches the app arrives in `connectionOptions` instead.
+    func windowScene(
+        _ windowScene: UIWindowScene,
+        performActionFor shortcutItem: UIApplicationShortcutItem,
+        completionHandler: @escaping (Bool) -> Void
+    ) {
+        completionHandler(Self.performQuickAction(shortcutItem, app: obaApplication))
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
@@ -85,6 +96,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         obaApplication?.applicationWillResignActive(UIApplication.shared)
     }
 
+    func sceneDidEnterBackground(_ scene: UIScene) {
+        guard !anotherSceneIsForegroundActive(than: scene) else { return }
+        obaApplication?.scheduleBackgroundStopSyncIfPossible()
+        obaApplication?.scheduleBackgroundMaintenanceIfPossible()
+    }
+
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         guard let app = obaApplication else { return }
         for context in URLContexts {
@@ -110,9 +127,9 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     // MARK: - State restoration
 
-    /// Routes URLs or user activities passed at scene connection, restoring
-    /// `stateRestorationActivity` only when neither launch URLs nor launch user
-    /// activities were supplied.
+    /// Routes URLs, user activities or a Home Screen quick action passed at
+    /// scene connection, restoring `stateRestorationActivity` only when none of
+    /// them was supplied.
     ///
     /// Static and internal for tests, since `UIScene.ConnectionOptions` cannot be
     /// initialized directly.
@@ -120,6 +137,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         app: Application,
         urls: [URL],
         userActivities: [NSUserActivity],
+        shortcutItem: UIApplicationShortcutItem? = nil,
         stateRestorationActivity: NSUserActivity?,
         skipsStateRestoration: Bool? = nil
     ) {
@@ -132,11 +150,23 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             _ = app.application(UIApplication.shared, continue: activity) { _ in }
         }
 
-        // Restore state from a preserved session user activity only when no launch URLs or activities were passed.
+        // An item this version doesn't publish opens nothing, so restoration still runs.
+        let openedQuickAction = shortcutItem.map { performQuickAction($0, app: app) } ?? false
+
+        // Restore state from a preserved session user activity only when nothing above was passed.
         let shouldSkipRestoration = skipsStateRestoration ?? Self.skipsStateRestoration
-        if urls.isEmpty, userActivities.isEmpty, !shouldSkipRestoration, let activity = stateRestorationActivity {
+        if urls.isEmpty, userActivities.isEmpty, !openedQuickAction, !shouldSkipRestoration,
+           let activity = stateRestorationActivity {
             _ = app.application(UIApplication.shared, continue: activity) { _ in }
         }
+    }
+
+    /// Opens the stop `shortcutItem` names. False when there's no application
+    /// stack, as in the unit test host, or the item isn't one this version publishes.
+    ///
+    /// Static and internal for tests, since `UIWindowScene` cannot be initialized directly.
+    static func performQuickAction(_ shortcutItem: UIApplicationShortcutItem, app: Application?) -> Bool {
+        app?.performQuickAction(shortcutItem) ?? false
     }
 
     /// UI tests that need a known first screen set `TEST_SKIP_STATE_RESTORATION`:

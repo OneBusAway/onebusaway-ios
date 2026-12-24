@@ -136,7 +136,7 @@ public struct RegionPickerView<Provider: RegionProvider>: View, OnboardingView {
                     RegionPickerMap(
                         mapRect: Binding(
                             get: {
-                                selectedRegion?.serviceRect
+                                LaunchMapCamera.validServiceRect(for: selectedRegion)
                             }, set: { _ in }), mapHeight: 200,
                         isMapExpanded: false
                     )
@@ -298,7 +298,7 @@ struct RegionPickerView_Previews: PreviewProvider {
     static var previews: some View {
         Text("Hello, World!")
             .sheet(isPresented: .constant(true)) {
-                NavigationView {
+                NavigationStack {
                     RegionPickerView(regionProvider: Previews_SampleRegionProvider())
                 }
             }

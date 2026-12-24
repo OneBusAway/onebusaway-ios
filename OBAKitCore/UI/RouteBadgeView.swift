@@ -21,15 +21,24 @@ public struct RouteBadgeView: View {
     public let routeColor: Color
     public var routeTextColor: Color?
     public var size: CGFloat = 44
+    public var maxScale: CGFloat?
 
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     @Environment(\.colorSchemeContrast) private var contrast
 
-    public init(routeShortName: String, routeColor: Color, routeTextColor: Color? = nil, size: CGFloat = 44) {
+    public init(routeShortName: String, routeColor: Color, routeTextColor: Color? = nil, size: CGFloat = 44, maxScale: CGFloat? = nil) {
         self.routeShortName = routeShortName
         self.routeColor = routeColor
         self.routeTextColor = routeTextColor
         self.size = size
+        self.maxScale = maxScale
+    }
+
+    private var effectiveScale: CGFloat {
+        if let maxScale {
+            return min(scale, maxScale)
+        }
+        return scale
     }
 
     private var resolvedTextColor: Color {
@@ -40,15 +49,26 @@ public struct RouteBadgeView: View {
         RouteBadgeStyle.backgroundStyle(routeColor: routeColor, contrast: contrast)
     }
 
+    private var borderColor: Color? {
+        RouteBadgeStyle.borderColor(routeColor: routeColor, contrast: contrast)
+    }
+
     public var body: some View {
+        let clampedScale = effectiveScale
+        let shape = RoundedRectangle(cornerRadius: size * clampedScale * 0.28, style: .continuous)
         Text(routeShortName)
-            .font(.system(size: (routeShortName.count <= 2 ? 18 : 13) * scale, weight: .heavy))
+            .font(.system(size: (routeShortName.count <= 2 ? 18 : 13) * clampedScale, weight: .heavy))
             .monospacedDigit()
             .foregroundStyle(resolvedTextColor)
             .minimumScaleFactor(0.6)
             .lineLimit(1)
-            .frame(width: size * scale, height: size * scale)
-            .background(backgroundStyle, in: RoundedRectangle(cornerRadius: size * scale * 0.28, style: .continuous))
+            .frame(width: size * clampedScale, height: size * clampedScale)
+            .background(backgroundStyle, in: shape)
+            .overlay {
+                if let borderColor {
+                    shape.strokeBorder(borderColor, lineWidth: RouteBadgeStyle.borderWidth(for: contrast))
+                }
+            }
             .accessibilityHidden(true)
     }
 }

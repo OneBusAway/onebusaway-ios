@@ -1,7 +1,8 @@
 /*
  * App Shortcuts phrases (Siri). Keys are the English phrases from OBAAppShortcuts in
- * OBAAppShortcuts.swift, with ${applicationName}, ${bookmark} and ${stop} tokens. Every
- * value must keep ${applicationName}, or Siri drops the phrase. Hand-maintained.
+ * OBAAppShortcuts.swift, with ${applicationName}, ${bookmark}, ${stop} and ${destination}
+ * tokens. Every value must keep ${applicationName}, or Siri drops the phrase.
+ * Hand-maintained.
  */
 
 "Track ${bookmark} with ${applicationName}" = "Track ${bookmark} with ${applicationName}";
@@ -21,3 +22,13 @@
 "When is the next bus at ${stop} in ${applicationName}" = "When is the next bus at ${stop} in ${applicationName}";
 
 "Next departures at ${stop} in ${applicationName}" = "Next departures at ${stop} in ${applicationName}";
+
+"Plan a trip to ${destination} with ${applicationName}" = "Plan a trip to ${destination} with ${applicationName}";
+
+"Get directions to ${destination} with ${applicationName}" = "Get directions to ${destination} with ${applicationName}";
+
+"Plan a trip with ${applicationName}" = "Plan a trip with ${applicationName}";
+
+"Search ${applicationName}" = "Search ${applicationName}";
+
+"Search in ${applicationName}" = "Search in ${applicationName}";

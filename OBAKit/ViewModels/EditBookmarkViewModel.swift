@@ -204,16 +204,16 @@ final class EditBookmarkViewModel {
     // MARK: - Save
 
     /// Validates that a region is available and, in add mode, builds the `Bookmark`
-    /// and checks for duplicates against the data store.
+    /// from the form's `name` and destination and checks for duplicates against the
+    /// data store.
     ///
-    /// Does NOT mutate the existing bookmark or write to the data store; `name`
-    /// is applied inside `persist`.
-    func prepareToSave(name: String) -> SaveOutcome {
+    /// Does NOT mutate the existing bookmark or write to the data store;
+    /// `persistNew` and `persistExisting` apply the form values.
+    func prepareToSave() -> SaveOutcome {
         guard let region = application.currentRegion else { return .regionUnavailable }
 
         switch mode {
         case .add:
-            let resolvedName = resolveName(name)
             let bookmark: Bookmark
             switch source {
             case .stop(let stop):
@@ -231,40 +231,31 @@ final class EditBookmarkViewModel {
         }
     }
 
-    /// Applies the form values to `bookmark`, saves it, and reports analytics for
-    /// new trip bookmarks. Prefer the typed `SaveOutcome` / `DuplicateBookmarkDecision`
-    /// helpers so callers can't pass a mismatched new/existing flag.
-    func persistNew(_ bookmark: Bookmark, name: String, isFavorite: Bool, to groupID: UUID?) {
-        persist(bookmark, name: name, isFavorite: isFavorite, to: groupID, reportAddAnalytics: true)
+    /// Applies the form's `name` and `isFavorite` to a new `bookmark`, saves it into
+    /// `selectedGroupID`'s group, and reports `addBookmark` for a trip bookmark.
+    func persistNew(_ bookmark: Bookmark) {
+        persist(bookmark, reportAddAnalytics: true)
     }
 
-    func persistExisting(_ bookmark: Bookmark, name: String, isFavorite: Bool, to groupID: UUID?) {
-        persist(bookmark, name: name, isFavorite: isFavorite, to: groupID, reportAddAnalytics: false)
+    /// Like `persistNew`, for a bookmark that's already saved; reports nothing.
+    func persistExisting(_ bookmark: Bookmark) {
+        persist(bookmark, reportAddAnalytics: false)
     }
 
     /// Handles the duplicate alert. Cancel is a no-op (no store write, no analytics).
-    func resolveDuplicate(
-        _ decision: DuplicateBookmarkDecision,
-        name: String,
-        isFavorite: Bool,
-        to groupID: UUID?
-    ) {
+    func resolveDuplicate(_ decision: DuplicateBookmarkDecision) {
         switch decision {
         case .cancelled:
             return
         case .createDuplicate(let bookmark):
-            persistNew(bookmark, name: name, isFavorite: isFavorite, to: groupID)
+            persistNew(bookmark)
         }
     }
 
-    private func persist(
-        _ bookmark: Bookmark,
-        name: String,
-        isFavorite: Bool,
-        to groupID: UUID?,
-        reportAddAnalytics: Bool
-    ) {
-        bookmark.name = resolveName(name)
+    /// Callers go through `persistNew` and `persistExisting`, so the new/existing
+    /// flag can't be mismatched.
+    private func persist(_ bookmark: Bookmark, reportAddAnalytics: Bool) {
+        bookmark.name = resolvedName
         bookmark.isFavorite = isFavorite
 
         let store = application.userDataStore
@@ -273,15 +264,15 @@ final class EditBookmarkViewModel {
             // screen since `bookmark` was handed to us (pinning, say) survive.
             stored.name = bookmark.name
             stored.isFavorite = bookmark.isFavorite
-            if stored.groupID == groupID {
+            if stored.groupID == selectedGroupID {
                 // Same group: save in place. `add(_:to:)` would move it to the
                 // bottom of its group.
                 store.update(stored)
             } else {
-                store.add(stored, to: groupID.flatMap { store.findGroup(id: $0) })
+                store.add(stored, to: selectedGroupID.flatMap { store.findGroup(id: $0) })
             }
         } else {
-            store.add(bookmark, to: groupID.flatMap { store.findGroup(id: $0) })
+            store.add(bookmark, to: selectedGroupID.flatMap { store.findGroup(id: $0) })
         }
 
         if reportAddAnalytics, case .arrivalDeparture(let ad) = source {
@@ -298,7 +289,8 @@ final class EditBookmarkViewModel {
         }
     }
 
-    private func resolveName(_ name: String) -> String {
+    /// The form's `name`, or the stop's or route's own name when it's blank.
+    private var resolvedName: String {
         name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? dataObjectName : name
     }
 }

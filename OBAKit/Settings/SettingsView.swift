@@ -8,12 +8,15 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 import OBAKitCore
 
 /// The Settings form. Every switch writes through `SettingsViewModel` as it
-/// changes; the Done button, toasts and the share sheet belong to `SettingsViewController`.
+/// changes; the Done button, toasts and the share sheet belong to the hosting
+/// surface (`SettingsSheetView` or `SettingsViewController`).
 struct SettingsView: View {
     @Bindable var viewModel: SettingsViewModel
+    var usesNativeShareLink = false
 
     var body: some View {
         Form {
@@ -41,7 +44,16 @@ struct SettingsView: View {
                 }
             }
             Section {
-                Button(Strings.exportData, action: viewModel.exportData)
+                if usesNativeShareLink {
+                    ShareLink(
+                        item: ExportedSettingsFile { try viewModel.exportDefaultsFile() },
+                        preview: SharePreview("userdefaults.xml")
+                    ) {
+                        Text(Strings.exportData)
+                    }
+                } else {
+                    Button(Strings.exportData, action: viewModel.exportData)
+                }
             }
         }
         .tint(Color(ThemeColors.shared.brandTint))
@@ -60,11 +72,17 @@ struct SettingsView: View {
             Toggle(OBALoc("settings_controller.map_section.shows_traffic", value: "Shows traffic", comment: "Settings > Map section > Shows traffic"), isOn: $viewModel.mapShowsTraffic)
             Toggle(OBALoc("settings_controller.map_section.shows_heading", value: "Show my current heading", comment: "Settings > Map section > Show my current heading"), isOn: $viewModel.mapShowsHeading)
             Toggle(OBALoc("settings_controller.map_section.shows_points_of_interest", value: "Points of Interest", comment: "Settings > Map section > Show Apple MapKit Points of Interest"), isOn: $viewModel.mapShowsPointsOfInterest)
-            ForEach(viewModel.mapLayers, id: \.id) { layer in
-                Toggle(layer.title, isOn: Binding(
-                    get: { viewModel.mapLayerEnabled[layer.id] ?? false },
+            ForEach(viewModel.mapLayers) { layer in
+                Toggle(isOn: Binding(
+                    get: { layer.isEnabled },
                     set: { viewModel.setMapLayer(layer.id, enabled: $0) }
-                ))
+                )) {
+                    Text(layer.title)
+                    if let reason = layer.unavailableReason {
+                        Text(reason)
+                    }
+                }
+                .disabled(!layer.isTapEnabled)
             }
         }
     }
@@ -111,6 +129,18 @@ struct SettingsView: View {
                 OBALoc("settings_controller.arrival_display_section.region_time_zone", value: "Show times in region time zone", comment: "Settings > Arrival & Departure Display > Opt-in toggle for displaying arrival clocks in the transit region's time zone"),
                 isOn: $viewModel.showsRegionTimeZone
             )
+            Stepper(value: $viewModel.yellowDelayMinutes, in: 1...(viewModel.redDelayMinutes - 1)) {
+                Text(String.localizedStringWithFormat(
+                    OBALoc("settings_controller.trip_delay.yellow", value: "Yellow on map from %d min late", comment: "Minimum delay for a yellow trip line"),
+                    viewModel.yellowDelayMinutes
+                ))
+            }
+            Stepper(value: $viewModel.redDelayMinutes, in: (viewModel.yellowDelayMinutes + 1)...60) {
+                Text(String.localizedStringWithFormat(
+                    OBALoc("settings_controller.trip_delay.red", value: "Red on map from %d min late", comment: "Minimum delay for a red trip line"),
+                    viewModel.redDelayMinutes
+                ))
+            }
         } header: {
             Text(OBALoc("settings_controller.arrival_display_section.title", value: "Arrival & Departure Display", comment: "Settings section title for controlling which arrivals/departures are shown"))
         } footer: {
@@ -138,7 +168,10 @@ struct SettingsView: View {
 
     private var experimentalSection: some View {
         Section {
-            Toggle(OBALoc("settings_controller.experimental_section.cluster_stops", value: "Group nearby stops on the map", comment: "Settings > Experimental section > Toggle that merges overlapping stop pins on the map into a single numbered pin"), isOn: $viewModel.clustersStops)
+            // Only the classic layout's map clusters stops; the panel's ignores this.
+            if viewModel.usesClassicTabBarLayout {
+                Toggle(OBALoc("settings_controller.experimental_section.cluster_stops", value: "Group nearby stops on the map", comment: "Settings > Experimental section > Toggle that merges overlapping stop pins on the map into a single numbered pin"), isOn: $viewModel.clustersStops)
+            }
             Toggle(OBALoc("settings_controller.experimental_section.estimate_vehicle_positions", value: "Estimate where vehicles are now", comment: "Settings > Experimental section > Toggle that moves a followed trip's vehicle along its route between real-time updates, instead of showing it where it last reported"), isOn: $viewModel.estimatesVehiclePositions)
         } header: {
             Text(OBALoc("settings_controller.experimental_section.title", value: "Experimental", comment: "Settings > Experimental section title"))
@@ -285,6 +318,18 @@ struct SettingsView: View {
                 Toggle(OBALoc("settings_controller.alerts_section.display_test_alerts", value: "Display test alerts", comment: "Settings > Debug section > Display test alerts"), isOn: $viewModel.displaysTestAlerts)
                     .disabled(!viewModel.hasTestDeviceName)
             }
+        }
+    }
+}
+
+/// Transfers `userdefaults.xml` lazily when the native SwiftUI share sheet is presented.
+private nonisolated struct ExportedSettingsFile: Transferable, Sendable {
+    let exportURL: @MainActor @Sendable () throws -> URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .xml) { item in
+            let url = try await item.exportURL()
+            return SentTransferredFile(url)
         }
     }
 }

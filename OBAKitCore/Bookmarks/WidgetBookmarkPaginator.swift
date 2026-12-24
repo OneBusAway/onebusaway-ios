@@ -13,13 +13,28 @@ import Synchronization
 /// Manages persistent page state, bounds clamping, and wrap-around navigation
 /// for the `.systemMedium` bookmarks widget.
 ///
+/// Each bookmark group a widget can be set to keeps its own page, so paging
+/// one widget leaves a widget showing another group where it was. WidgetKit
+/// gives a widget no identity of its own, so two widgets set to the same
+/// group share a page.
+///
 /// Pure Foundation logic so `OBAKitTests` (which links `OBAKitCore` rather
 /// than `OBAWidget`) can exercise pagination directly.
 public final class WidgetBookmarkPaginator: Sendable {
     /// Number of bookmarks shown per page in `.systemMedium` widgets.
     public static let mediumPageSize = 2
 
+    /// The page of a widget set to All Bookmarks. Widgets set to a group add
+    /// the group's ID to it; see `currentPageDefaultsKey(groupID:)`.
     public static let currentPageDefaultsKey = "widgetBookmarkCurrentPage"
+
+    /// Where the page of a widget set to `groupID` is kept. All Bookmarks
+    /// (nil) keeps the key it had before groups could be chosen, so a widget
+    /// already on the Home Screen stays on its page.
+    public static func currentPageDefaultsKey(groupID: UUID?) -> String {
+        guard let groupID else { return currentPageDefaultsKey }
+        return "\(currentPageDefaultsKey).\(groupID.uuidString)"
+    }
 
     /// Result of applying a pagination step.
     public struct StepResult: Equatable, Sendable {
@@ -39,12 +54,18 @@ public final class WidgetBookmarkPaginator: Sendable {
     private let state: Mutex<State>
     public let pageSize: Int
 
+    /// The key this paginator reads and writes.
+    public let pageDefaultsKey: String
+
+    /// - Parameter groupID: The bookmark group the widget is set to; nil for All Bookmarks.
     public init(
         userDefaults: UserDefaults,
-        pageSize: Int = WidgetBookmarkPaginator.mediumPageSize
+        pageSize: Int = WidgetBookmarkPaginator.mediumPageSize,
+        groupID: UUID? = nil
     ) {
         self.state = Mutex(State(userDefaults: userDefaults))
         self.pageSize = max(1, pageSize)
+        self.pageDefaultsKey = Self.currentPageDefaultsKey(groupID: groupID)
     }
 
     /// Computes total pages needed to display `bookmarkCount` items at `pageSize` per page.
@@ -73,10 +94,10 @@ public final class WidgetBookmarkPaginator: Sendable {
     /// value if the bookmark count shrunk below the stored page index.
     public func currentPage(bookmarkCount: Int) -> Int {
         state.withLock { state in
-            let rawStored = state.userDefaults.integer(forKey: Self.currentPageDefaultsKey)
+            let rawStored = state.userDefaults.integer(forKey: pageDefaultsKey)
             let clamped = Self.clampedPage(rawStored, bookmarkCount: bookmarkCount, pageSize: pageSize)
             if rawStored != clamped {
-                state.userDefaults.set(clamped, forKey: Self.currentPageDefaultsKey)
+                state.userDefaults.set(clamped, forKey: pageDefaultsKey)
             }
             return clamped
         }
@@ -87,7 +108,7 @@ public final class WidgetBookmarkPaginator: Sendable {
     public func setCurrentPage(_ pageIndex: Int, bookmarkCount: Int) -> Int {
         state.withLock { state in
             let clamped = Self.clampedPage(pageIndex, bookmarkCount: bookmarkCount, pageSize: pageSize)
-            state.userDefaults.set(clamped, forKey: Self.currentPageDefaultsKey)
+            state.userDefaults.set(clamped, forKey: pageDefaultsKey)
             return clamped
         }
     }
@@ -110,12 +131,12 @@ public final class WidgetBookmarkPaginator: Sendable {
     public func step(by delta: Int, bookmarkCount: Int) -> StepResult {
         state.withLock { state -> StepResult in
             let total = Self.totalPages(bookmarkCount: bookmarkCount, pageSize: pageSize)
-            let rawStored = state.userDefaults.integer(forKey: Self.currentPageDefaultsKey)
+            let rawStored = state.userDefaults.integer(forKey: pageDefaultsKey)
             let current = Self.clampedPage(rawStored, bookmarkCount: bookmarkCount, pageSize: pageSize)
 
             guard total > 1 else {
                 if rawStored != 0 {
-                    state.userDefaults.set(0, forKey: Self.currentPageDefaultsKey)
+                    state.userDefaults.set(0, forKey: pageDefaultsKey)
                 }
                 return StepResult(
                     previousPage: current,
@@ -126,7 +147,7 @@ public final class WidgetBookmarkPaginator: Sendable {
             }
 
             let next = ((current + delta) % total + total) % total
-            state.userDefaults.set(next, forKey: Self.currentPageDefaultsKey)
+            state.userDefaults.set(next, forKey: pageDefaultsKey)
 
             return StepResult(
                 previousPage: current,

@@ -208,7 +208,7 @@ final class RouteTests: OBATestCase {
             Fixtures.dictionaryToModel(type: Route.self, dictionary: route3Data)
         ]
         
-        let sortedRoutes = routes.localizedCaseInsensitiveSort()
+        let sortedRoutes = routes.localizedStandardSorted()
         
         #expect(sortedRoutes[0].shortName == "A Route")
         #expect(sortedRoutes[1].shortName == "m Route")
@@ -222,10 +222,42 @@ final class RouteTests: OBATestCase {
             return try Fixtures.dictionaryToModel(type: Route.self, dictionary: dict)
         }
 
-        let sortedRoutes = routes.localizedCaseInsensitiveSort()
+        let sortedRoutes = routes.localizedStandardSorted()
         let sortedNames = sortedRoutes.map(\.shortName)
 
         #expect(sortedNames == ["3", "10", "11", "12", "49", "Bellevue"])
+    }
+
+    // MARK: - Display name
+
+    private func route(shortName: String, longName: String? = nil, description: String? = nil) throws -> Route {
+        var dict: [String: Any] = ["id": "95_2116", "agencyId": "95", "shortName": shortName, "type": 4]
+        dict["longName"] = longName
+        dict["description"] = description
+        return try Fixtures.dictionaryToModel(type: Route.self, dictionary: dict)
+    }
+
+    @Test func `Display name is the short name when there is one`() throws {
+        #expect(try route(shortName: "2 Line", longName: "Lynnwood - Downtown Redmond").displayName == "2 Line")
+    }
+
+    /// Every Washington State Ferries route has an empty short name.
+    @Test func `Display name falls back to the long name, then the description, then the ID`() throws {
+        #expect(try route(shortName: "", longName: "Tahlequah - Point Defiance").displayName == "Tahlequah - Point Defiance")
+        #expect(try route(shortName: "", description: "Kinnear - Downtown Seattle").displayName == "Kinnear - Downtown Seattle")
+        #expect(try route(shortName: "").displayName == "95_2116")
+    }
+
+    @Test func `Display name skips names that are only whitespace`() throws {
+        let route = try route(shortName: "  ", longName: " \n", description: " Clinton - Mukilteo ")
+
+        #expect(route.displayName == "Clinton - Mukilteo")
+    }
+
+    @Test func `Distinct long name is nil when it is already the display name`() throws {
+        #expect(try route(shortName: "", longName: "Tahlequah - Point Defiance").distinctLongName == nil)
+        #expect(try route(shortName: "2 Line", longName: "Lynnwood - Downtown Redmond").distinctLongName == "Lynnwood - Downtown Redmond")
+        #expect(try route(shortName: "545", longName: "  ").distinctLongName == nil)
     }
 }
 

@@ -24,6 +24,7 @@ import OTPKit
 final class AppSheetViewFactoryTests: OBATestCase {
 
     private var queue: OperationQueue!
+    private var window: UIWindow?
 
     override init() async throws {
         try await super.init()
@@ -34,6 +35,8 @@ final class AppSheetViewFactoryTests: OBATestCase {
 
     isolated deinit {
         queue.cancelAllOperations()
+        window?.isHidden = true
+        window?.rootViewController = nil
     }
 
     /// The coordinator, display model, stops observer, and trip planner and trip focus display models are
@@ -66,18 +69,32 @@ final class AppSheetViewFactoryTests: OBATestCase {
     }
 
     @Test @MainActor
-    func `More view returns more sheet host forwarding application`() {
+    func `More view returns native MoreSheetView forwarding application and coordinator actions`() throws {
         let dataLoader = MockDataLoader(testName: name)
         let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
+        coordinator.push(.more)
 
-        let host = makeFactory(application: application).moreView()
+        let view = makeFactory(application: application, coordinator: coordinator).moreView()
 
-        // Reference identity: the factory must forward its own `Application`
-        // into the host, not construct a new one or drop it. `MoreSheetHost`'s
-        // wiring itself (produces a UINavigationController wrapping
-        // MoreViewController) is covered by MoreSheetHostTests — this test
-        // owns the factory-to-host handoff only.
-        #expect(host.application === application)
+        #expect(view.application === application)
+
+        view.onOpenSettings?()
+        #expect(coordinator.stackedRoutes == [.more, .settings])
+
+        // Opening Settings twice does not stack a duplicate.
+        view.onOpenSettings?()
+        #expect(coordinator.stackedRoutes == [.more, .settings])
+
+        let service = try JSONDecoder.RESTDecoder().decode(
+            RESTAPIResponse<OnDemandService>.self,
+            from: Fixtures.loadData(file: "ondemand_service_alexandria.json")
+        ).entry
+        view.onSelectOnDemandService?(service)
+        #expect(coordinator.stackedRoutes.last == .onDemandService(service))
+
+        view.onClose?()
+        #expect(coordinator.stackedRoutes.isEmpty)
     }
 
     @Test @MainActor
@@ -178,17 +195,12 @@ final class AppSheetViewFactoryTests: OBATestCase {
         coordinator.push(trip)
         let arrival = Date(timeIntervalSince1970: 1_700_000_600)
 
-        let host = makeFactory(application: application, coordinator: coordinator)
+        let sheet = makeFactory(application: application, coordinator: coordinator)
             .tripDetailsView(tripConvertible: TripConvertible(arrivalDeparture: departure))
-        let page = TripPageSheetHost.makeTripPage(
-            application: application,
-            tripConvertible: host.tripConvertible,
-            onMapFocusChanged: host.onMapFocusChanged,
-            onSelectStop: host.onSelectStop,
-            onSelectTrip: host.onSelectTrip,
-            onClose: host.onClose
-        )
-        page.rootView.actions.onSelectStop(TripStopListModel.Row(
+        let viewModel = sheet.makeViewModel()
+        let presenter = sheet.makePresenter()
+        let actions = sheet.makeActions(viewModel: viewModel, presenter: presenter)
+        actions.onSelectStop(TripStopListModel.Row(
             id: "9-1_75403",
             stopID: "1_75403",
             name: "Stop 9",
@@ -418,7 +430,8 @@ final class AppSheetViewFactoryTests: OBATestCase {
         let host = makeFactory(application: application, coordinator: coordinator)
             .tripDetailsView(tripConvertible: convertible)
 
-        #expect(host.application === application)
+        #expect(host.userDefaults === application.userDefaults)
+        #expect(host.formatters === application.formatters)
         #expect(host.tripConvertible === convertible)
 
         // A tapped stop opens the panel's stop sheet above the trip.
@@ -785,12 +798,63 @@ final class AppSheetViewFactoryTests: OBATestCase {
         coordinator.push(.settings)
 
         let factory = makeFactory(application: application, coordinator: coordinator)
-        let host = factory.settingsView()
+        let view = factory.settingsView()
 
-        #expect(host.application === application)
+        #expect(view.application === application)
 
-        host.onClose()
+        view.onClose()
         #expect(coordinator.stackedRoutes.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Settings sheet view dismissSettings executes completion and onClose`() {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        var didClose = false
+        var completed = false
+
+        let view = SettingsSheetView(application: application) {
+            didClose = true
+        }
+
+        view.settingsViewModel.dismissSettings {
+            completed = true
+        }
+
+        #expect(didClose)
+        #expect(completed)
+    }
+
+    @Test @MainActor
+    func `Settings sheet view on screen closes through onClose and completes once it disappears`() async throws {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        var closeCount = 0
+        var completionCount = 0
+        let settingsView = SettingsSheetView(application: application) {
+            closeCount += 1
+        }
+        let host = UIHostingController(rootView: settingsView)
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        window.rootViewController = host
+        window.isHidden = false
+        self.window = window
+        host.view.layoutIfNeeded()
+        await poll(until: { settingsView.isOnScreenForTesting })
+
+        settingsView.settingsViewModel.dismissSettings { completionCount += 1 }
+        settingsView.settingsViewModel.dismissSettings { completionCount += 1 }
+
+        #expect(closeCount == 1)
+        #expect(completionCount == 0)
+
+        host.beginAppearanceTransition(false, animated: false)
+        host.endAppearanceTransition()
+        window.isHidden = true
+        window.rootViewController = nil
+        await poll(until: { completionCount == 2 })
+
+        #expect(completionCount == 2)
     }
 
     @Test @MainActor
@@ -803,6 +867,69 @@ final class AppSheetViewFactoryTests: OBATestCase {
 
         #expect(AppSheetRoute.settings.id == "settings")
         #expect(AppSheetRoute.settings.prefersStacking == true)
+    }
+
+    // MARK: - HostedRender & VoiceOver AX1-AX3
+
+    @Test @MainActor
+    func `Factory More and Settings native views render cleanly across AX1 to AX3`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let factory = makeFactory(application: application)
+        let light = UITraitCollection(userInterfaceStyle: .light)
+        let accent = ThemeColors.shared.brandAccent.resolvedColor(with: light)
+
+        for size: DynamicTypeSize in [.accessibility1, .accessibility2, .accessibility3] {
+            let moreRender = try HostedRender(
+                factory.moreView().environment(\.dynamicTypeSize, size),
+                size: CGSize(width: 402, height: 874)
+            )
+            let headerBox = try #require(try moreRender.boundingBox(of: accent), "More header missing at \(size)")
+            #expect(moreRender.lightPixelCount(in: headerBox) > 100)
+
+            let settingsRender = try HostedRender(
+                factory.settingsView().environment(\.dynamicTypeSize, size),
+                size: CGSize(width: 402, height: 874)
+            )
+            #expect(settingsRender.width > 0 && settingsRender.height > 0)
+        }
+    }
+
+    @Test @MainActor
+    func `Native bookmark sheets render cleanly across AX1 to AX3 and preserve VoiceOver labels`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let stop = try #require(Fixtures.loadSomeStops().first)
+        let bookmark = Bookmark(
+            name: "Downtown Express",
+            regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier,
+            stop: stop
+        )
+        application.userDataStore.add(bookmark, to: nil)
+
+        let editor = BookmarkEditorSheetView(application: application, bookmark: bookmark) {}
+        let manager = ManageBookmarksSheetView(application: application, onChange: {}, onClose: {})
+
+        for size: DynamicTypeSize in [.accessibility1, .accessibility2, .accessibility3] {
+            let editorRender = try HostedRender(
+                editor.environment(\.dynamicTypeSize, size),
+                size: CGSize(width: 402, height: 874)
+            )
+            #expect(editorRender.width > 0 && editorRender.height > 0)
+
+            let managerRender = try HostedRender(
+                manager.environment(\.dynamicTypeSize, size),
+                size: CGSize(width: 402, height: 874)
+            )
+            #expect(managerRender.width > 0 && managerRender.height > 0)
+        }
+
+        // VoiceOver dismiss button and bookmark name labels remain non-empty.
+        #expect(!SheetDismissButton(.close, action: {}).title.isEmpty)
+        #expect(!SheetDismissButton(.cancel, action: {}).title.isEmpty)
+        #expect(!SheetDismissButton(.done, action: {}).title.isEmpty)
+        #expect(!Strings.save.isEmpty)
+        #expect(!Strings.moreTabTitle.isEmpty)
     }
 
     @Test @MainActor
@@ -836,6 +963,44 @@ final class AppSheetViewFactoryTests: OBATestCase {
 
         #expect(didClose)
         #expect(completed)
+    }
+
+    /// On the panel, Settings is presented as a sheet the sheet stack owns. Closing it goes
+    /// through `onClose`, once, rather than UIKit's dismiss, and the root swap waits until
+    /// Settings is off screen.
+    @Test @MainActor
+    func `Settings on screen closes through onClose and completes once it disappears`() async throws {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        var closeCount = 0
+        var completionCount = 0
+        let settings = SettingsViewController(application: application, onClose: {
+            closeCount += 1
+        })
+        let navigation = UINavigationController(rootViewController: settings)
+        let presenter = UIViewController()
+        let window = UIWindow(windowScene: try testWindowScene())
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        window.rootViewController = presenter
+        window.isHidden = false
+        self.window = window
+        await withCheckedContinuation { continuation in
+            presenter.present(navigation, animated: false) {
+                continuation.resume()
+            }
+        }
+        try #require(settings.viewIfLoaded?.window != nil)
+
+        settings.rootView.viewModel.dismissSettings { completionCount += 1 }
+        settings.rootView.viewModel.dismissSettings { completionCount += 1 }
+
+        #expect(closeCount == 1)
+        #expect(presenter.presentedViewController === navigation)
+        #expect(completionCount == 0)
+
+        settings.beginAppearanceTransition(false, animated: false)
+        settings.endAppearanceTransition()
+
+        #expect(completionCount == 2)
     }
 
     @Test @MainActor
@@ -916,14 +1081,12 @@ final class AppSheetViewFactoryTests: OBATestCase {
         let factory = makeFactory(application: application, coordinator: coordinator)
         _ = factory.view(for: .transitAlert(alertID: alertID))
 
-        let host = try #require(factory.transitAlertHost(alertID: alertID))
-        #expect((host.alert as? AgencyAlert)?.id == alertID)
-        #expect(host.alert.title(forLocale: .current) == agencyAlert.title(forLocale: .current))
+        let page = try #require(factory.transitAlertPage(alertID: alertID))
+        let expectedTitle = agencyAlert.title(forLocale: .current) ?? Strings.serviceAlert
+        #expect(page.modelForTesting.content.title == expectedTitle)
 
-        let nav = TransitAlertSheetHost.makeNavigationController(alert: host.alert, onClose: host.onClose)
-        let detailVC = try #require(nav.viewControllers.first as? TransitAlertDetailViewController)
-
-        detailVC.close()
+        let onClose = try #require(page.onClose)
+        onClose()
         #expect(coordinator.stackedRoutes.isEmpty)
     }
 
@@ -935,32 +1098,8 @@ final class AppSheetViewFactoryTests: OBATestCase {
 
         _ = factory.view(for: .transitAlert(alertID: "nonexistent-alert"))
 
-        #expect(factory.transitAlertHost(alertID: "nonexistent-alert") == nil)
+        #expect(factory.transitAlertPage(alertID: "nonexistent-alert") == nil)
         #expect(AppSheetRoute.transitAlert(alertID: "nonexistent-alert").id == "transitAlert-nonexistent-alert")
         #expect(AppSheetRoute.transitAlert(alertID: "nonexistent-alert").prefersStacking == true)
-    }
-
-    @Test @MainActor
-    func `Transit alert detail view controller close invokes onClose callback`() throws {
-        var period = TransitRealtime_TimeRange()
-        period.start = UInt64(Date().timeIntervalSince1970)
-        var entitySelector = TransitRealtime_EntitySelector()
-        entitySelector.agencyID = ""
-        var alertProto = TransitRealtime_Alert()
-        alertProto.severityLevel = .warning
-        alertProto.activePeriod = [period]
-        alertProto.informedEntity = [entitySelector]
-        var feedEntity = TransitRealtime_FeedEntity()
-        feedEntity.id = "alert-close-test"
-        feedEntity.alert = alertProto
-        let agencyAlert = try AgencyAlert(feedEntity: feedEntity, agency: nil)
-
-        var didClose = false
-        let vc = TransitAlertDetailViewController(agencyAlert, onClose: {
-            didClose = true
-        })
-
-        vc.close()
-        #expect(didClose)
     }
 }

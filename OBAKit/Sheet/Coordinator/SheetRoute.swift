@@ -115,7 +115,9 @@ nonisolated struct TripPlannerRequest: Hashable, Equatable {
 nonisolated struct SheetDetentConfiguration {
     let detents: Set<PresentationDetent>
     let initialDetent: PresentationDetent
-    let showDragIndicator: Bool
+    /// Whether the route always shows or always hides its grabber. `nil` shows
+    /// it unless dismissal is disabled, by the route or by a sheet covering it;
+    /// see `dragIndicatorVisibility(interactiveDismissDisabled:)`.
     let explicitShowDragIndicator: Bool?
     let isDismissDisabled: Bool
     let backgroundInteraction: PresentationBackgroundInteraction
@@ -147,7 +149,6 @@ nonisolated struct SheetDetentConfiguration {
         self.detents = detents
         self.initialDetent = initialDetent
         self.explicitShowDragIndicator = showDragIndicator
-        self.showDragIndicator = showDragIndicator ?? !isDismissDisabled
         self.isDismissDisabled = isDismissDisabled
         self.backgroundInteraction = backgroundInteraction
         self.fullScreenDetent = fullScreenDetent
@@ -180,8 +181,12 @@ nonisolated extension SheetRouteable {
 /// before iOS 26; see `ColorScheme.showsSheetGlass`). Over the dark map a sheet's
 /// glass washes out, so every sheet gets one of these unless it draws its own.
 nonisolated enum SheetBackground: Hashable {
-    /// `systemGroupedBackground`, for the list and index sheets; see
-    /// `searchSheetBackground()`.
+    /// `systemGroupedBackground`, for the list and index sheets. Their
+    /// `insetGrouped` rows are filled with `secondarySystemGroupedBackground`,
+    /// which in light mode matches a sheet's default `systemBackground` before
+    /// iOS 26, so the cards would be white on white with no list edges. The
+    /// grouped colour gives them their contrast back, and covering the whole
+    /// sheet, not just the `List`, keeps the header from going two-tone.
     case grouped
     /// `systemBackground`: a sheet's own default before iOS 26, for the stop
     /// sheet and the detail pages that don't sit on a grouped list.

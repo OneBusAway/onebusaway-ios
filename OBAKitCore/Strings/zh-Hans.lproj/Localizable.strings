@@ -5,7 +5,7 @@
 "api_error.cellular_data_restricted_fmt" = "%1$@当前无法访问蜂窝移动数据。请前往“设置”>“蜂窝网络”，为%2$@开启蜂窝移动数据，或连接到Wi-Fi网络。";
 
 /* An error shown when the server returns data the app can't understand, indicating a likely server-side issue. */
-"api_error.decoding_failure" = "服务器返回了意外的数据。这通常表示服务器出现了问题。请稍后重试。";
+"api_error.decoding_failure" = "服务器返回了此应用无法读取的数据。这通常是站点或机构数据源的问题。请稍后重试。";
 
 /* An error message that informs the user that the wrong kind of content was received from the server. */
 "api_error.invalid_content_type_fmt" = "预计从服务器收到%1$@数据，但收到了%2$@。";
@@ -31,7 +31,7 @@
 "api_error.server_error_fmt" = "%@的服务器在处理您的请求时遇到错误。请重试。";
 
 /* An error shown when the regional transit server is unavailable. The first substituted value is the region name, the second is the app name. */
-"api_error.server_unavailable_fmt" = "%1$@的服务器目前似乎已停止服务，因此%2$@无法显示该地区的公交信息。服务器恢复后，App将重新正常运行。";
+"api_error.server_unavailable_fmt" = "无法连接到%1$@的服务器。%2$@目前无法显示该地区的公交信息。服务器可能已停机，或者VPN或防火墙阻止了访问。";
 
 /* An error message that tells the user that surveys are not available. */
 "api_error.survey_service_not_configured" = "此地区不提供问卷服务。";
@@ -391,11 +391,65 @@
 /* Formatted time text for arrivals/departures. Used for accessibility labels, so be sure to spell out the word for 'minute'. Example: 7 minutes means that this event happens 7 minutes in the future. -7 minutes means 7 minutes in the past. */
 "formatters.time_fmt" = "%d分钟";
 
+/* Said about a transit stop where a rider in a wheelchair can board (GTFS wheelchair_boarding 1: some vehicles at the stop can be boarded in a wheelchair). Read by VoiceOver. */
+"formatters.wheelchair_boarding.accessible" = "轮椅可通行";
+
+/* Said about a transit stop where a rider in a wheelchair cannot board (GTFS wheelchair_boarding 2). Shown next to the wheelchair symbol on the stop page, and read by VoiceOver. */
+"formatters.wheelchair_boarding.not_accessible" = "轮椅不可通行";
+
 /* The body of the tip pointing at the map toolbar's basemap button, which opens the Map sheet where the rental layers are turned on and off */
 "map_layers_tip.message" = "点按此处即可在地图上显示共享单车和滑板车。";
 
 /* Title for the tip pointing at the map toolbar's basemap button when a region gains bike and scooter rental map layers */
 "map_layers_tip.title" = "新功能：共享单车和滑板车";
+
+/* Vehicle occupancy is very high */
+"occupancy_status.crushed_standing_room_only" = "站立空间非常拥挤";
+
+/* Vehicle occupancy is zero */
+"occupancy_status.empty" = "空车";
+
+/* Vehicle occupancy is medium */
+"occupancy_status.few_seats_available" = "剩余座位很少";
+
+/* Vehicle occupancy is full */
+"occupancy_status.full" = "车辆已满";
+
+/* Vehicle occupancy is low */
+"occupancy_status.many_seats_available" = "剩余座位充足";
+
+/* Vehicle is not accepting any passengers */
+"occupancy_status.not_accepting_passengers" = "不接收乘客";
+
+/* Short occupancy label: crushed standing room only */
+"occupancy_status.short.crowded" = "拥挤";
+
+/* Short occupancy label: vehicle is empty */
+"occupancy_status.short.empty" = "空车";
+
+/* Short occupancy label: vehicle is full */
+"occupancy_status.short.full" = "已满";
+
+/* Short occupancy label: many seats available */
+"occupancy_status.short.many_seats" = "座位充足";
+
+/* Short occupancy label: vehicle is not accepting passengers */
+"occupancy_status.short.not_boarding" = "不载客";
+
+/* Short occupancy label: few seats available */
+"occupancy_status.short.some_seats" = "少量座位";
+
+/* Short occupancy label: standing room only */
+"occupancy_status.short.standing_room" = "仅剩站位";
+
+/* Short occupancy label: occupancy is unknown */
+"occupancy_status.short.unknown" = "未知";
+
+/* Vehicle occupancy is high */
+"occupancy_status.standing_room_only" = "仅剩站立空间";
+
+/* Vehicle occupancy status is unknown. */
+"occupancy_status.unknown" = "未知";
 
 /* Bus. Used for short- and long-distance bus routes. */
 "route_type.bus" = "公交车";
@@ -444,6 +498,9 @@
 
 /* Shown in place of the minutes countdown when the vehicle is departing now */
 "stop_page.countdown.now" = "现在";
+
+/* VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves. */
+"stop_page.row.a11y_missed" = "很可能赶不上——此班次的离站时间早于您步行到车站所需的时间";
 
 /* User-facing string that means the location of the stop on the map is wrong. */
 "stop_problem_code.user_description.location_wrong" = "地址错误";
@@ -523,6 +580,39 @@
 /* GMT offset with hours and minutes, e.g. GMT+5:30. Arguments are sign, hours, and the two-digit minutes. */
 "timezone.gmt_offset_hours_minutes_fmt" = "GMT%1$@%2$d:%3$@";
 
+/* When a service alert that no longer applies stopped applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.ended_fmt" = "已于 %@ 结束";
+
+/* When a service alert with no end date started applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.since_fmt" = "自 %@ 起生效";
+
+/* When a future service alert with no end date starts applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.starts_fmt" = "%@ 开始";
+
+/* When a service alert that applies now stops applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.until_fmt" = "生效至 %@";
+
+/* Trip card line shown in place of the vehicle's distance once its next stop is the rider's stop. */
+"trip_page.card.arriving_at_stop" = "即将到达您的车站";
+
+/* VoiceOver version of the trip card's distance line. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"trip_page.card.distance_stops_a11y_fmt" = "距离%1$@，还有%2$d站";
+
+/* Trip card line: how far the vehicle is from the rider's stop. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"trip_page.card.distance_stops_fmt" = "距离%1$@ · %2$d站";
+
+/* How stale the vehicle's last reported position is, when the map shows where the vehicle is estimated to be now rather than where it last reported. %@ is a relative time like '12s ago'. */
+"trip_page.position_estimated_fmt" = "估算位置，更新于 %@";
+
+/* How stale the vehicle's reported position is. %@ is a relative time like '12s ago'. */
+"trip_page.position_updated_fmt" = "位置更新于 %@";
+
+/* Identifies a trip by its public short name on the trip page, such as a commuter rail train number, e.g. 'Trip 1519'. */
+"trip_page.trip_short_name_fmt" = "车次 %@";
+
+/* Identifies a vehicle by its ID on the trip page, e.g. 'Vehicle 6821'. */
+"trip_page.vehicle_label_fmt" = "车辆 %@";
+
 /* Message for the trip planner tip */
 "trip_planner_tip.message" = "轻点这里即可搜索地点，并通过公交导航规划您的行程。";
 
@@ -601,8 +691,18 @@
 /* Weather condition label for windy conditions. */
 "weather.condition.wind" = "大风";
 
+/* Bookmarks widget message when the bookmark group chosen in its settings was deleted. Riders change the group with Edit Widget. */
+"widget.choose_bookmark_group" = "编辑小组件以选择书签分类。";
+
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "选择书签";
+
+/* Subtitle of the Primary Bookmark Control Center control prompting the rider to add a bookmark. */
+"widget.control.next_bus.empty_subtitle" = "添加书签";
+
+/* Title of the Primary Bookmark Control Center control when no bookmarks are saved. */
+"widget.control.next_bus.empty_title" = "主要书签";
+
 
 /* Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical. */
 "widget.empty_state" = "为书签打开“在‘今天’视图小组件中显示”，即可在此处看到它。";
@@ -798,3 +898,18 @@
 
 /* VoiceOver accessibility label for the End button on a Live Activity card. */
 "live_activity.a11y_end" = "结束实时活动";
+
+/* How long the walk to a stop or a rental vehicle takes, e.g. '4 min walk'. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"walk_time.minutes_fmt" = "步行%d分钟";
+
+/* Title of the Track Trip Control Center toggle when no trip bookmarks are saved. */
+"widget.control.track_trip.empty_title" = "跟踪行程";
+
+/* On-state value label for the Track Trip Control Center toggle while a Live Activity is running. */
+"widget.control.track_trip.tracking_value" = "跟踪中";
+
+/* Off-state value label for the Track Trip Control Center toggle when no Live Activity is running. */
+"widget.control.track_trip.idle_value" = "关闭";
+
+/* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
+"widget.control.track_trip.no_bookmarks_error" = "请在应用中先添加行程书签，再开启实时活动跟踪。";

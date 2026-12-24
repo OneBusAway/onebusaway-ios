@@ -16,6 +16,7 @@ import GRDB
 public final class StopCacheRepository: Sendable {
 
     let database: StopCacheDatabase
+    let syncGate = RegionStopSyncGate()
 
     public init(database: StopCacheDatabase) {
         self.database = database
@@ -96,20 +97,28 @@ public final class StopCacheRepository: Sendable {
         }
 
         do {
-            return try database.dbQueue.read { db in
-                let cachedStops = try visibleStops(stopIDs: stopIDs, regionId: regionId, in: db)
-                guard !cachedStops.isEmpty else { return [] }
-                let decodedStops = try stops(from: cachedStops, regionId: regionId, in: db)
-                let byID = Dictionary(uniqueKeysWithValues: decodedStops.map { ($0.id, $0) })
-                var seen = Set<StopID>()
-                return stopIDs.compactMap { id in
-                    guard seen.insert(id).inserted else { return nil }
-                    return byID[id]
-                }
-            }
+            return try readStops(stopIDs: stopIDs, regionId: regionId)
         } catch {
             Logger.error("Failed to fetch stops \(stopIDs) in region \(regionId): \(error)")
             return []
+        }
+    }
+
+    /// `stops(stopIDs:regionId:)`, but a failed database read throws instead of
+    /// reading as no stops. For a caller that must tell a failed read from a
+    /// cache that doesn't hold the stops, as the Spotlight indexer must.
+    public func readStops(stopIDs: [StopID], regionId: Int) throws -> [Stop] {
+        guard !stopIDs.isEmpty else { return [] }
+        return try database.dbQueue.read { db in
+            let cachedStops = try visibleStops(stopIDs: stopIDs, regionId: regionId, in: db)
+            guard !cachedStops.isEmpty else { return [] }
+            let decodedStops = try stops(from: cachedStops, regionId: regionId, in: db)
+            let byID = Dictionary(uniqueKeysWithValues: decodedStops.map { ($0.id, $0) })
+            var seen = Set<StopID>()
+            return stopIDs.compactMap { id in
+                guard seen.insert(id).inserted else { return nil }
+                return byID[id]
+            }
         }
     }
 
@@ -163,16 +172,24 @@ public final class StopCacheRepository: Sendable {
     /// map's reads aren't stuck behind a scan of the whole region.
     public func stops(regionId: Int, after cursor: StopID?, limit: Int) -> Page {
         do {
-            let (cachedStops, decodedStops) = try database.dbQueue.read { db in
-                let rows = try visibleStops(regionId: regionId, after: cursor, limit: limit, in: db)
-                return (rows, try stops(from: rows, regionId: regionId, in: db))
-            }
-            let nextCursor = cachedStops.count == limit ? cachedStops.last?.id : nil
-            return Page(stops: decodedStops, cursor: nextCursor)
+            return try readStops(regionId: regionId, after: cursor, limit: limit)
         } catch {
             Logger.error("Failed to fetch a page of cached stops in region \(regionId): \(error)")
             return Page(stops: [], cursor: nil)
         }
+    }
+
+    /// `stops(regionId:after:limit:)`, but a failed database read throws instead
+    /// of returning an empty page with no cursor, which reads as the end of the
+    /// cache. For a caller that pages through the whole region and must not
+    /// mistake a failed read for the end, as the Spotlight indexer must.
+    public func readStops(regionId: Int, after cursor: StopID?, limit: Int) throws -> Page {
+        let (cachedStops, decodedStops) = try database.dbQueue.read { db in
+            let rows = try visibleStops(regionId: regionId, after: cursor, limit: limit, in: db)
+            return (rows, try stops(from: rows, regionId: regionId, in: db))
+        }
+        let nextCursor = cachedStops.count == limit ? cachedStops.last?.id : nil
+        return Page(stops: decodedStops, cursor: nextCursor)
     }
 
     /// Decodes `cachedStops` and gives each stop its routes from `cachedRoute`
@@ -346,7 +363,7 @@ public final class StopCacheRepository: Sendable {
         return mainStop
     }
 
-    private func visibleStops(stopIDs: [StopID], regionId: Int, in db: Database) throws -> [CachedStop] {
+    func visibleStops(stopIDs: [StopID], regionId: Int, in db: Database) throws -> [CachedStop] {
         guard !stopIDs.isEmpty else { return [] }
         let publishedSyncID = try RegionStopSyncState.fetchOne(db, key: regionId)?.publishedSyncID
 
@@ -375,7 +392,7 @@ public final class StopCacheRepository: Sendable {
         return Array(byID.values)
     }
 
-    private func visibleRoutes(routeIDs: [RouteID], regionId: Int, in db: Database) throws -> [CachedRoute] {
+    func visibleRoutes(routeIDs: [RouteID], regionId: Int, in db: Database) throws -> [CachedRoute] {
         let publishedSyncID = try RegionStopSyncState.fetchOne(db, key: regionId)?.publishedSyncID
         var byID = Dictionary(uniqueKeysWithValues: try CachedRoute
             .filter(CachedRoute.Columns.regionId == regionId)
@@ -561,9 +578,15 @@ public final class StopCacheRepository: Sendable {
         }
     }
 
-    private func deleteRowidsInBatches(table: String, where sqlCondition: String, arguments: [DatabaseValueConvertible], batchSize: Int = 500) throws {
+    private func deleteRowidsInBatches(
+        table: String,
+        where sqlCondition: String,
+        arguments: [DatabaseValueConvertible],
+        batchSize: Int = 500,
+        shouldContinue: () -> Bool = { true }
+    ) throws {
         var hasMore = true
-        while hasMore {
+        while hasMore && shouldContinue() {
             hasMore = try database.dbQueue.write { db in
                 let selectArgs = StatementArguments(arguments.map { DatabaseValue(value: $0) } + [DatabaseValue(value: batchSize)])
                 let rowids = try Int64.fetchAll(
@@ -636,6 +659,24 @@ public final class StopCacheRepository: Sendable {
         )
     }
 
+    @discardableResult
+    func pruneExpiredStops(
+        activeRegionID: Int?,
+        olderThan date: Date = Date().addingTimeInterval(-StopCacheFreshnessPolicy.expirationInterval),
+        knownRegionIDs: Set<Int>? = nil,
+        freelistPageThreshold: Int = StopCacheDatabase.defaultFreelistThreshold,
+        shouldContinue: () -> Bool
+    ) -> Bool {
+        prune(
+            activeRegionID: activeRegionID,
+            pruneActiveRegion: true,
+            olderThan: date,
+            knownRegionIDs: knownRegionIDs,
+            freelistPageThreshold: freelistPageThreshold,
+            shouldContinue: shouldContinue
+        )
+    }
+
     /// Prunes inactive and retired regions.
     /// Fully clears retired regions (regions not in `knownRegionIDs`, excluding `activeRegionID`).
     /// Prunes expired stops and routes older than `date` in all inactive regions, preserving the active region.
@@ -662,9 +703,12 @@ public final class StopCacheRepository: Sendable {
         pruneActiveRegion: Bool,
         olderThan date: Date,
         knownRegionIDs: Set<Int>?,
-        freelistPageThreshold: Int
+        freelistPageThreshold: Int,
+        shouldContinue: () -> Bool = { true }
     ) -> Bool {
+        guard shouldContinue() else { return false }
         database.upgradeAutoVacuumIfNeeded()
+        guard shouldContinue() else { return false }
 
         let cachedIDs = cachedRegionIDs()
 
@@ -676,7 +720,8 @@ public final class StopCacheRepository: Sendable {
             }
             retiredIDs = candidateRetired
             for regionId in retiredIDs {
-                clearCache(regionId: regionId)
+                guard shouldContinue() else { return false }
+                clearCache(regionId: regionId, shouldContinue: shouldContinue)
             }
         } else {
             retiredIDs = []
@@ -684,20 +729,22 @@ public final class StopCacheRepository: Sendable {
 
         let remainingIDs = cachedIDs.subtracting(retiredIDs)
         for regionId in remainingIDs {
+            guard shouldContinue() else { return false }
             if let activeRegionID, regionId == activeRegionID {
                 if pruneActiveRegion {
-                    deleteStopsOlderThan(date, regionId: regionId)
+                    deleteStopsOlderThan(date, regionId: regionId, shouldContinue: shouldContinue)
                 }
             } else {
-                deleteStopsOlderThan(date, regionId: regionId)
+                deleteStopsOlderThan(date, regionId: regionId, shouldContinue: shouldContinue)
             }
         }
 
+        guard shouldContinue() else { return false }
         let freelist = database.freelistCount
         if freelist >= freelistPageThreshold {
             do {
-                try database.incrementalVacuumInChunks()
-                return true
+                try database.incrementalVacuumInChunks(shouldContinue: shouldContinue)
+                return shouldContinue()
             } catch {
                 Logger.error("Failed to run incremental vacuum: \(error)")
                 return false
@@ -709,22 +756,29 @@ public final class StopCacheRepository: Sendable {
     /// Deletes cached stops and routes older than the given date for a specific region.
     /// A stop's routes are rewritten whenever the stop is, so no fresh stop loses its routes.
     public func deleteStopsOlderThan(_ date: Date, regionId: Int) {
+        deleteStopsOlderThan(date, regionId: regionId, shouldContinue: { true })
+    }
+
+    private func deleteStopsOlderThan(_ date: Date, regionId: Int, shouldContinue: () -> Bool) {
         do {
-            try deleteRows(regionId: regionId, olderThan: date)
+            try deleteRows(regionId: regionId, olderThan: date, shouldContinue: shouldContinue)
         } catch {
             Logger.error("Failed to purge stale stops for region \(regionId): \(error)")
         }
     }
 
-    private func deleteRows(regionId: Int, olderThan date: Date) throws {
+    private func deleteRows(regionId: Int, olderThan date: Date, shouldContinue: () -> Bool = { true }) throws {
         let timestamp = date.timeIntervalSince1970
         for table in ["cachedStop", "cachedRoute", "cachedStopSync", "cachedRouteSync"] {
+            guard shouldContinue() else { return }
             try deleteRowidsInBatches(
                 table: table,
                 where: "regionId = ? AND lastUpdated < ?",
-                arguments: [regionId, timestamp]
+                arguments: [regionId, timestamp],
+                shouldContinue: shouldContinue
             )
         }
+        guard shouldContinue() else { return }
 
         try database.dbQueue.write { db in
             if let syncState = try RegionStopSyncState.fetchOne(db, key: regionId),
@@ -759,15 +813,21 @@ public final class StopCacheRepository: Sendable {
     /// fails partway, the region has no sync state, and the next sync for it does
     /// a full refresh instead of trusting the partly emptied cache.
     public func clearCache(regionId: Int) {
+        clearCache(regionId: regionId, shouldContinue: { true })
+    }
+
+    private func clearCache(regionId: Int, shouldContinue: () -> Bool) {
         do {
             try database.dbQueue.write { db in
                 _ = try RegionStopSyncState.deleteOne(db, key: regionId)
             }
             for table in ["cachedStop", "cachedRoute", "cachedStopSync", "cachedRouteSync"] {
+                guard shouldContinue() else { return }
                 try deleteRowidsInBatches(
                     table: table,
                     where: "regionId = ?",
-                    arguments: [regionId]
+                    arguments: [regionId],
+                    shouldContinue: shouldContinue
                 )
             }
         } catch {
@@ -858,7 +918,7 @@ struct StagedCachedStop: Codable, FetchableRecord, PersistableRecord {
     }
 }
 
-private struct StagedCachedRoute: Codable, FetchableRecord, PersistableRecord {
+struct StagedCachedRoute: Codable, FetchableRecord, PersistableRecord {
     static let databaseTableName = "cachedRouteSync"
 
     let syncID: String
@@ -884,5 +944,61 @@ private struct StagedCachedRoute: Codable, FetchableRecord, PersistableRecord {
         static let id = Column("id")
         static let regionId = Column("regionId")
         static let lastUpdated = Column("lastUpdated")
+    }
+}
+
+// MARK: - Spotlight Signatures
+
+public extension StopCacheRepository {
+    /// Reads persisted Spotlight content signatures keyed by entity ID for `regionId`.
+    func spotlightSignatures(regionId: Int) throws -> [String: String] {
+        try database.dbQueue.read { db in
+            let rows = try SpotlightIndexedStop
+                .filter(SpotlightIndexedStop.Columns.regionId == regionId)
+                .fetchAll(db)
+            return Dictionary(uniqueKeysWithValues: rows.map { ($0.entityId, $0.signature) })
+        }
+    }
+
+    /// Replaces all persisted Spotlight signatures with `signatures` for `regionId`,
+    /// purging rows belonging to any other region in the same transaction.
+    func replaceSpotlightSignatures(_ signatures: [String: String], regionId: Int) throws {
+        try database.dbQueue.write { db in
+            try SpotlightIndexedStop.deleteAll(db)
+            for (entityId, signature) in signatures {
+                try SpotlightIndexedStop(regionId: regionId, entityId: entityId, signature: signature).insert(db)
+            }
+        }
+    }
+
+    /// Upserts only the provided Spotlight signatures for `regionId`.
+    func upsertSpotlightSignatures(_ signatures: [String: String], regionId: Int) throws {
+        guard !signatures.isEmpty else { return }
+        try database.dbQueue.write { db in
+            for (entityId, signature) in signatures {
+                try SpotlightIndexedStop(regionId: regionId, entityId: entityId, signature: signature).save(db)
+            }
+        }
+    }
+
+    /// Removes all persisted Spotlight signatures across all regions.
+    func clearSpotlightSignatures() throws {
+        try database.dbQueue.write { db in
+            _ = try SpotlightIndexedStop.deleteAll(db)
+        }
+    }
+}
+
+private struct SpotlightIndexedStop: Codable, FetchableRecord, PersistableRecord {
+    static let databaseTableName = "spotlightIndexedStop"
+
+    let regionId: Int
+    let entityId: String
+    let signature: String
+
+    enum Columns {
+        static let regionId = Column("regionId")
+        static let entityId = Column("entityId")
+        static let signature = Column("signature")
     }
 }

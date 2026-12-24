@@ -50,6 +50,11 @@ final class MapStopsObserver: NSObject, ObservableObject, MapRegionDelegate, Reg
     /// IDs of bookmarked stops, so regular stop pins can exclude them.
     private(set) var bookmarkedStopIDs: Set<StopID> = []
 
+    /// Moves each time `renderStops` is rebuilt: when stops arrive or leave, a
+    /// stop's routes change, or the bookmarks change. The panel lays stop labels
+    /// out again on it, rather than comparing those arrays on every body pass.
+    private(set) var renderVersion = 0
+
     /// Evict pins beyond this multiple of the viewport span.
     private let pruneSpanFactor: Double
 
@@ -284,6 +289,7 @@ final class MapStopsObserver: NSObject, ObservableObject, MapRegionDelegate, Reg
     /// Rebuilds `renderStops` so the filter, route label, and accessibility-label
     /// formatting run once per change, not per body eval.
     private func rebuildRenderStops() {
+        renderVersion &+= 1
         renderStops = stops
             .filter { !bookmarkedStopIDs.contains($0.id) }
             .map {

@@ -53,7 +53,7 @@ class ScheduleForStopViewModel: ObservableObject {
         guard let scheduleData = scheduleData else { return [] }
         return scheduleData.stopRouteSchedules.compactMap { routeSchedule in
             if let route = routeSchedule.route {
-                return (id: routeSchedule.routeID, name: route.shortName)
+                return (id: routeSchedule.routeID, name: route.displayName)
             }
             return (id: routeSchedule.routeID, name: routeSchedule.routeID)
         }
@@ -161,7 +161,10 @@ class ScheduleForStopViewModel: ObservableObject {
             }
         } catch {
             guard generation == fetchGeneration else { return }
-            guard !Task.isCancelled, !error.isCancellation else { return }
+            // The task's flag, not the error: a `URLError.cancelled` this task
+            // didn't ask for is an ordinary failure. Returning on it would show
+            // "no schedule" with no Retry, or keep the last date's timetable.
+            guard !Task.isCancelled else { return }
             self.error = error
         }
     }

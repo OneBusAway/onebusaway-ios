@@ -30,7 +30,9 @@ struct ScheduleForStopView: View {
     @StateObject private var stopViewModel: ScheduleForStopViewModel
     @State private var routeViewModel: ScheduleForRouteViewModel?
     @State private var isShowingFullRouteSchedule = false
+    @State private var hasLoadedOnce = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private let application: Application
 
@@ -62,6 +64,9 @@ struct ScheduleForStopView: View {
                 // zone change refetches the schedule in the new zone (#1978).
                 .task(id: ScheduleFetchIdentity(selectedDate: stopViewModel.selectedDate, formattersTimeZoneGeneration: stopViewModel.formattersTimeZoneGeneration)) {
                     await stopViewModel.fetchSchedule()
+                    if !Task.isCancelled {
+                        hasLoadedOnce = true
+                    }
                     if routeViewModel?.routeID != stopViewModel.selectedRouteID {
                         updateRouteViewModel(for: stopViewModel.selectedRouteID)
                     }
@@ -82,40 +87,43 @@ struct ScheduleForStopView: View {
 
     @ViewBuilder
     private var content: some View {
-        switch stopViewModel.contentState {
-        case .loading:
-            ProgressView()
-        case .failed(let error):
-            ErrorView(headline: StopScheduleStrings.unableToLoad, error: error, regionName: application.currentRegionName) {
-                Task {
-                    await stopViewModel.fetchSchedule()
-                }
-            }
-        case .content:
-            scheduleContent
-        case .empty:
-            Text(StopScheduleStrings.noScheduleData)
-                .foregroundStyle(.secondary)
-        }
-    }
-
-    private var scheduleContent: some View {
+        let state = stopViewModel.contentState
         VStack(spacing: 0) {
-            headerSection
-            Divider()
+            if state.showsDateHeader(hasCompletedLoad: hasLoadedOnce) {
+                headerSection(showsRouteControls: state.isContent)
+                Divider()
+            }
 
-            if isShowingFullRouteSchedule && (application.currentRegion?.supportsScheduleForRoute ?? true) {
-                fullRouteScheduleSection
-            } else {
-                stopFocusedScheduleSection
+            switch state {
+            case .loading:
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .failed(let error):
+                ErrorView(headline: StopScheduleStrings.unableToLoad, error: error, regionName: application.currentRegionName) {
+                    Task {
+                        await stopViewModel.fetchSchedule()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .content:
+                if isShowingFullRouteSchedule && (application.currentRegion?.supportsScheduleForRoute ?? true) {
+                    fullRouteScheduleSection
+                } else {
+                    stopFocusedScheduleSection
+                }
+            case .empty:
+                Text(StopScheduleStrings.noScheduleData)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
 
     // MARK: - Header Section
 
-    private var headerSection: some View {
-        VStack(spacing: 12) {
+    private func headerSection(showsRouteControls: Bool) -> some View {
+        let showsRoutes = showsRouteControls && (!stopViewModel.availableRoutes.isEmpty || stopViewModel.selectedRouteID != nil)
+        return VStack(spacing: 12) {
             // Stop Name
             Text(stopViewModel.stopName)
                 .font(.headline)
@@ -137,51 +145,54 @@ struct ScheduleForStopView: View {
                 .environment(\.timeZone, application.formatters.timeZone)
             }
             .padding(.horizontal)
+            .padding(.bottom, showsRoutes ? 0 : 12)
 
-            // Route Picker (dropdown style)
-            if stopViewModel.availableRoutes.count > 1 {
-                HStack {
-                    Text(StopScheduleStrings.route)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Picker(StopScheduleStrings.route, selection: Binding(
-                        get: { stopViewModel.selectedRouteID ?? "" },
-                        set: { stopViewModel.selectRoute($0) }
-                    )) {
-                        ForEach(stopViewModel.availableRoutes, id: \.id) { route in
-                            Text(route.name)
-                                .tag(route.id)
+            if showsRouteControls {
+                // Route Picker (dropdown style)
+                if stopViewModel.availableRoutes.count > 1 {
+                    HStack {
+                        Text(StopScheduleStrings.route)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Picker(StopScheduleStrings.route, selection: Binding(
+                            get: { stopViewModel.selectedRouteID ?? "" },
+                            set: { stopViewModel.selectRoute($0) }
+                        )) {
+                            ForEach(stopViewModel.availableRoutes, id: \.id) { route in
+                                Text(route.name)
+                                    .tag(route.id)
+                            }
                         }
+                        .pickerStyle(.menu)
                     }
-                    .pickerStyle(.menu)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
+                } else if let route = stopViewModel.availableRoutes.first {
+                    HStack {
+                        Text(StopScheduleStrings.route)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(route.name)
+                            .font(.subheadline)
+                    }
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 8)
-            } else if let route = stopViewModel.availableRoutes.first {
-                HStack {
-                    Text(StopScheduleStrings.route)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Text(route.name)
-                        .font(.subheadline)
-                }
-                .padding(.horizontal)
-                .padding(.bottom, 8)
-            }
 
-            // Segmented control: Stop Focused Schedules vs Full Route Schedules
-            // Only show the full route schedule option if the region supports the schedule-for-route API.
-            if stopViewModel.selectedRouteID != nil && (application.currentRegion?.supportsScheduleForRoute ?? true) {
-                Picker(StopScheduleStrings.chooseScheduleType, selection: $isShowingFullRouteSchedule) {
-                    Text(StopScheduleStrings.stopSchedule).tag(false)
-                    Text(StopScheduleStrings.fullRouteSchedule).tag(true)
+                // Segmented control: Stop Focused Schedules vs Full Route Schedules
+                // Only show the full route schedule option if the region supports the schedule-for-route API.
+                if stopViewModel.selectedRouteID != nil && (application.currentRegion?.supportsScheduleForRoute ?? true) {
+                    Picker(StopScheduleStrings.chooseScheduleType, selection: $isShowingFullRouteSchedule) {
+                        Text(StopScheduleStrings.stopSchedule).tag(false)
+                        Text(StopScheduleStrings.fullRouteSchedule).tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityLabel(StopScheduleStrings.chooseScheduleType)
+                    .padding(.horizontal)
+                    .padding(.bottom, 12)
                 }
-                .pickerStyle(.segmented)
-                .accessibilityLabel(StopScheduleStrings.chooseScheduleType)
-                .padding(.horizontal)
-                .padding(.bottom, 12)
             }
         }
         .background(Color(.systemGroupedBackground))
@@ -212,7 +223,8 @@ struct ScheduleForStopView: View {
                     Text(String(format: StopScheduleStrings.toDestination, departure.headsign))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        // The destination decides the row; don't cut it off at large text sizes.
+                        .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 }
                 .padding(.vertical, 4)
             }

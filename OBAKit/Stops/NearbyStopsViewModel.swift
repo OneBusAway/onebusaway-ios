@@ -57,7 +57,7 @@ final class NearbyStopsViewModel: ObservableObject {
     }
 
     func loadStops() async {
-        guard !isLoading else { return }
+        guard !Task.isCancelled, !isLoading else { return }
         guard let apiService else {
             // Misconfiguration (no API service available, e.g. region not selected). Surface
             // it through the same error channel as a load failure so the screen doesn't
@@ -76,8 +76,14 @@ final class NearbyStopsViewModel: ObservableObject {
         defer { isLoading = false }
 
         do {
-            stops = try await apiService.getStops(coordinate: coordinate).list
+            let fetchedStops = try await apiService.getStops(coordinate: coordinate).list
+            guard !Task.isCancelled else { return }
+            stops = fetchedStops
         } catch {
+            // The task's flag, not the error: a `URLError.cancelled` this task
+            // didn't ask for is an ordinary failure. Returning on it would leave
+            // Nearby Stops empty with no error or Retry.
+            if Task.isCancelled { return }
             operationError = error
         }
     }

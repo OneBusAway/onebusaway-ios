@@ -52,22 +52,32 @@ public final class WatchBookmarksModel {
     public enum Phase: Equatable {
         case loading
         case empty
-        case loaded([WatchBookmarkSection])
+        case loaded([WatchBookmarkSection], stale: Bool)
+        case offline
+        case failed(String)
         case noRegion
+
+        public static func loaded(_ sections: [WatchBookmarkSection]) -> Phase {
+            .loaded(sections, stale: false)
+        }
     }
 
     public private(set) var phase: Phase
+    public private(set) var lastUpdatedAt: Date?
+    public private(set) var lastRefreshOutcome: WatchRefreshOutcome?
 
     @ObservationIgnored private let host: WatchAppHost?
     @ObservationIgnored private let loader: BookmarkArrivalsLoader
+    @ObservationIgnored private var offlineTracker = WatchBookmarkOfflineStateTracker()
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var autoRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshSequence: UInt64 = 0
 
-    /// The default loader saves each stop's departures on the watch, and shows
-    /// them when the watch can't reach the server.
-    public init(host: WatchAppHost, loader: BookmarkArrivalsLoader = BookmarkArrivalsLoader(savedArrivals: .appDefault, agencyTimeZoneProvider: .shared)) {
+    /// The default loader shares the host's `SavedArrivalsStore` with background
+    /// refresh so arrivals prefetched in the background appear when offline.
+    public init(host: WatchAppHost, loader: BookmarkArrivalsLoader? = nil) {
         self.host = host
-        self.loader = loader
+        self.loader = loader ?? BookmarkArrivalsLoader(savedArrivals: host.savedArrivalsStore, agencyTimeZoneProvider: .shared)
         self.phase = .loading
     }
 
@@ -87,6 +97,17 @@ public final class WatchBookmarksModel {
         autoRefreshTask?.cancel()
     }
 
+    /// Triggers a user-initiated reload from the offline or stale banner.
+    public func retry() {
+        switch phase {
+        case .offline, .failed, .noRegion, .empty:
+            phase = .loading
+        case .loading, .loaded:
+            break
+        }
+        refresh()
+    }
+
     public func refresh() {
         guard let host else { return }
         refreshTask?.cancel()
@@ -97,23 +118,39 @@ public final class WatchBookmarksModel {
         }
     }
 
+    /// Starts a bookmark reload and awaits its completion so `.refreshable`
+    /// keeps the indicator visible until sections update.
+    public func refreshAndWait() async {
+        refresh()
+        await refreshTask?.value
+    }
+
     private func loadBookmarks(from host: WatchAppHost) async {
         let allBookmarks = host.bookmarkStore.bookmarks
         guard !allBookmarks.isEmpty else {
+            offlineTracker.reset()
             self.phase = .empty
+            recordRefreshOutcome(succeeded: true)
             return
         }
 
         guard let apiService = host.apiService,
-              let bookmarks = host.bookmarkStore.bookmarks(for: host.currentRegion, apiService: apiService) else {
+              let region = host.currentRegion,
+              let bookmarks = host.bookmarkStore.bookmarks(for: region, apiService: apiService) else {
+            offlineTracker.reset()
             self.phase = .noRegion
+            recordRefreshOutcome(succeeded: false)
             return
         }
 
         guard !bookmarks.isEmpty else {
+            offlineTracker.reset()
             self.phase = .empty
+            recordRefreshOutcome(succeeded: true)
             return
         }
+
+        offlineTracker.setRegion(region.regionIdentifier)
 
         if case .loaded = self.phase {
             // Keep existing sections visible during refresh to avoid a spinner flash.
@@ -122,18 +159,66 @@ public final class WatchBookmarksModel {
         }
 
         let groups = host.bookmarkStore.groups
-        for await departures in loader.nextDeparturesByWatchBookmark(for: bookmarks, using: apiService) {
+        var latestEvaluation: WatchBookmarkOfflineStateTracker.Evaluation?
+        for await batch in loader.nextDepartureBatchByWatchBookmark(for: bookmarks, using: apiService) {
             guard !Task.isCancelled else { return }
-            self.publishSections(bookmarks: bookmarks, groups: groups, departures: departures)
+            let now = Date()
+            let evaluation = offlineTracker.evaluate(batch: batch, now: now)
+            latestEvaluation = evaluation
+            switch evaluation.status {
+            case .offline:
+                // Stop background polling while offline so the watch waits for an
+                // explicit Retry tap or next app activation rather than burning battery.
+                self.autoRefreshTask?.cancel()
+                self.lastUpdatedAt = nil
+                self.phase = .offline
+            case .failed:
+                // Stop automatic retries on terminal server/non-connectivity errors until
+                // the user taps Retry or the view refreshes on next activation.
+                self.autoRefreshTask?.cancel()
+                self.lastUpdatedAt = nil
+                self.phase = .failed(batch.firstFailureMessage ?? Strings.error)
+            case .loaded(let stale, let updatedAt):
+                self.lastUpdatedAt = updatedAt
+                self.publishSections(
+                    bookmarks: bookmarks,
+                    groups: groups,
+                    departures: evaluation.departures,
+                    stale: stale,
+                    now: now
+                )
+            }
         }
+        guard !Task.isCancelled else { return }
+        switch latestEvaluation?.status {
+        case .loaded(let stale, _) where !stale:
+            let departures = latestEvaluation?.departures ?? [:]
+            let allLive = bookmarks.allSatisfy { bookmark in
+                guard let departure = departures[bookmark.id] else { return false }
+                return departure.savedAt == nil
+            }
+            recordRefreshOutcome(succeeded: allLive)
+        case .loaded, .offline, .failed, .none:
+            recordRefreshOutcome(succeeded: false)
+        }
+    }
+
+    private func recordRefreshOutcome(succeeded: Bool) {
+        refreshSequence &+= 1
+        lastRefreshOutcome = WatchRefreshOutcome(id: refreshSequence, succeeded: succeeded)
     }
 
     /// Rebuilds the tab's sections from the departures and schedules the next
     /// refresh from them. Runs once every stop has reported, while the day's
     /// timetables may still be downloading.
-    private func publishSections(bookmarks: [WatchBookmark], groups: [WatchBookmarkGroup], departures: [UUID: WatchBookmarkDeparture]) {
+    private func publishSections(
+        bookmarks: [WatchBookmark],
+        groups: [WatchBookmarkGroup],
+        departures: [UUID: WatchBookmarkDeparture],
+        stale: Bool,
+        now: Date
+    ) {
         var sections: [WatchBookmarkSection] = []
-        let now = Date()
 
         for group in groups {
             let groupBookmarks = bookmarks.filter { $0.groupID == group.id }
@@ -150,7 +235,7 @@ public final class WatchBookmarksModel {
             sections.append(WatchBookmarkSection(id: sectionID, title: title, bookmarks: bookmarkArrivals))
         }
 
-        self.phase = sections.isEmpty ? .empty : .loaded(sections)
+        self.phase = sections.isEmpty ? .empty : .loaded(sections, stale: stale)
         let upcomingDepartureDates = sections.flatMap(\.bookmarks).compactMap { $0.nextArrival?.arrivalDepartureDate ?? $0.nextScheduledDeparture?.date }
         let nextRefreshDate = upcomingDepartureDates.min() ?? (sections.isEmpty ? nil : now.addingTimeInterval(60.0))
         scheduleAutoRefresh(at: nextRefreshDate)

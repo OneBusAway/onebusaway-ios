@@ -41,32 +41,33 @@ enum StopAnnotationSync {
         /// back. Bookmark identity changes still apply.
         preserveStopsOutsideIncoming: Bool = false
     ) -> Changes {
-        let wantedBookmarkIDs = Set(bookmarksByStopID.values)
-        let existingBookmarkIDs = Set(existingBookmarks.map(\.id))
+        Logger.Signpost.measure("StopAnnotationSyncDiff") {
+            let wantedBookmarkIDs = Set(bookmarksByStopID.values)
+            let existingBookmarkIDs = Set(existingBookmarks.map(\.id))
 
-        // Identity diff only — deleted bookmark, or a different bookmark now
-        // representing this stop. Do not exempt selection here; open-callout
-        // protection lives in `MapRegionManager` via
-        // `affectedStopIDs.subtract(selectedBookmarkStopIDs)`.
-        let bookmarkIDsToRemove = existingBookmarkIDs.subtracting(wantedBookmarkIDs)
-        let bookmarkIDsToAdd = wantedBookmarkIDs.subtracting(existingBookmarkIDs)
+            // Identity diff only — deleted bookmark, or a different bookmark now
+            // representing this stop. Do not exempt selection here: `MapRegionManager`
+            // deselects a bookmark that leaves before it removes it.
+            let bookmarkIDsToRemove = existingBookmarkIDs.subtracting(wantedBookmarkIDs)
+            let bookmarkIDsToAdd = wantedBookmarkIDs.subtracting(existingBookmarkIDs)
 
-        let bookmarkedStopIDs = Set(bookmarksByStopID.keys)
-        var wantedStopIDs: Set<StopID> = []
-        if preserveStopsOutsideIncoming {
-            // Keep pins that didn't come from the region fetch. Only drop a
-            // stop when a bookmark now shadows it.
-            wantedStopIDs = existingStopIDs.subtracting(bookmarkedStopIDs)
-        } else if isStopsLayerEnabled {
-            wantedStopIDs = incomingStopIDs.subtracting(bookmarkedStopIDs)
+            let bookmarkedStopIDs = Set(bookmarksByStopID.keys)
+            var wantedStopIDs: Set<StopID> = []
+            if preserveStopsOutsideIncoming {
+                // Keep pins that didn't come from the region fetch. Only drop a
+                // stop when a bookmark now shadows it.
+                wantedStopIDs = existingStopIDs.subtracting(bookmarkedStopIDs)
+            } else if isStopsLayerEnabled {
+                wantedStopIDs = incomingStopIDs.subtracting(bookmarkedStopIDs)
+            }
+            wantedStopIDs.formUnion(selectedStopIDs.subtracting(bookmarkedStopIDs))
+
+            return Changes(
+                stopIDsToRemove: existingStopIDs.subtracting(wantedStopIDs),
+                bookmarkIDsToRemove: bookmarkIDsToRemove,
+                stopIDsToAdd: wantedStopIDs.subtracting(existingStopIDs),
+                bookmarkIDsToAdd: bookmarkIDsToAdd
+            )
         }
-        wantedStopIDs.formUnion(selectedStopIDs.subtracting(bookmarkedStopIDs))
-
-        return Changes(
-            stopIDsToRemove: existingStopIDs.subtracting(wantedStopIDs),
-            bookmarkIDsToRemove: bookmarkIDsToRemove,
-            stopIDsToAdd: wantedStopIDs.subtracting(existingStopIDs),
-            bookmarkIDsToAdd: bookmarkIDsToAdd
-        )
     }
 }

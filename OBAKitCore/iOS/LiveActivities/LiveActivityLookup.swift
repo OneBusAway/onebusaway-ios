@@ -13,6 +13,18 @@ import ActivityKit
 
 extension TripAttributes.StaticData {
 
+    /// The route name and headsign a bookmark's Live Activity is keyed on.
+    ///
+    /// Every place that builds or matches a bookmark's `StaticData` uses this,
+    /// so an activity started in the app and the Track Trip control agree on
+    /// identity. The route short name stays raw, as the stop-page and trip-page
+    /// start paths and refresh arrival matching compare it raw too. Only a
+    /// missing one falls back to the bookmark's name; a missing headsign
+    /// becomes empty.
+    public static func bookmarkKeys(for bookmark: Bookmark) -> (routeShortName: String, routeHeadsign: String) {
+        (bookmark.routeShortName ?? bookmark.name, bookmark.tripHeadsign ?? "")
+    }
+
     /// Whether two `StaticData` describe the same tracked trip: the same route
     /// and headsign arriving at the same stop, with compatible trip IDs.
     ///

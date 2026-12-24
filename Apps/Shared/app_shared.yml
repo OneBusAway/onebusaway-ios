@@ -56,6 +56,8 @@ targets:
       # app with an intent that both define.
       - path: ../../OBAWidget/Controls/OpenBookmarkControlIntent.swift
         group: Shared
+      - path: ../../OBAWidget/Controls/TrackTripControlIntent.swift
+        group: Shared
     dependencies:
       - package: OBAKit
         product: OBAKitCore
@@ -95,6 +97,8 @@ targets:
         NSLocationTemporaryUsageDescriptionDictionary:
           MapStatusView: See where you are in relation to transit, and help you navigate more easily.
         UILaunchStoryboardName: LaunchScreen
+        UIBackgroundModes:
+          - processing
         UIRequiredDeviceCapabilities:
           - armv7
         UISupportedInterfaceOrientations:

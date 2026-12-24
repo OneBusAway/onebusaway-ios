@@ -5,7 +5,7 @@
 "api_error.cellular_data_restricted_fmt" = "Kasalukuyang hindi pinapayagan ang %1$@ app na ma-access ang cellular data. Para ayusin ito, pumunta sa Settings > Cellular at i-enable ang cellular data para sa %2$@ app, o kumonekta sa isang WiFi network.";
 
 /* An error shown when the server returns data the app can't understand, indicating a likely server-side issue. */
-"api_error.decoding_failure" = "Hindi inaasahang data ang ibinalik ng server. Kadalasan ay nangangahulugan itong may problema ang server. Pakisubukang muli sa ilang sandali.";
+"api_error.decoding_failure" = "Nagbalik ang server ng data na hindi mabasa ng app na ito. Kadalasan ay problema ito sa stop o agency feed. Pakisubukang muli sa ilang sandali.";
 
 /* An error message that informs the user that the wrong kind of content was received from the server. */
 "api_error.invalid_content_type_fmt" = "Inaasahan naming makatanggap ng %1$@ na data mula sa server, pero %2$@ ang natanggap namin.";
@@ -31,7 +31,7 @@
 "api_error.server_error_fmt" = "Nagkaroon ng error ang server para sa %@ habang pinoproseso ang iyong kahilingan. Pakisubukang muli.";
 
 /* An error shown when the regional transit server is unavailable. The first substituted value is the region name, the second is the app name. */
-"api_error.server_unavailable_fmt" = "Mukhang down ngayon ang server para sa %1$@, kaya hindi maipakita ng %2$@ app ang impormasyon ng transit para sa rehiyong ito. Gagana muli ang app kapag bumalik na ang server.";
+"api_error.server_unavailable_fmt" = "Hindi maabot ang server para sa %1$@. Hindi maipakita ng %2$@ app ang impormasyon ng transit para sa rehiyong ito ngayon. Maaaring down ang server, o hinaharangan ito ng VPN o firewall.";
 
 /* An error message that tells the user that surveys are not available. */
 "api_error.survey_service_not_configured" = "Hindi available ang serbisyo ng survey sa rehiyong ito.";
@@ -391,11 +391,65 @@
 /* Formatted time text for arrivals/departures. Used for accessibility labels, so be sure to spell out the word for 'minute'. Example: 7 minutes means that this event happens 7 minutes in the future. -7 minutes means 7 minutes in the past. */
 "formatters.time_fmt" = "%d minuto";
 
+/* Said about a transit stop where a rider in a wheelchair can board (GTFS wheelchair_boarding 1: some vehicles at the stop can be boarded in a wheelchair). Read by VoiceOver. */
+"formatters.wheelchair_boarding.accessible" = "Accessible sa wheelchair";
+
+/* Said about a transit stop where a rider in a wheelchair cannot board (GTFS wheelchair_boarding 2). Shown next to the wheelchair symbol on the stop page, and read by VoiceOver. */
+"formatters.wheelchair_boarding.not_accessible" = "Hindi accessible sa wheelchair";
+
 /* The body of the tip pointing at the map toolbar's basemap button, which opens the Map sheet where the rental layers are turned on and off */
 "map_layers_tip.message" = "Pindutin dito para ipakita ang mga bisikleta at scooter sa mapa.";
 
 /* Title for the tip pointing at the map toolbar's basemap button when a region gains bike and scooter rental map layers */
 "map_layers_tip.title" = "Bago: Mga Bisikleta at Scooter";
+
+/* Vehicle occupancy is very high */
+"occupancy_status.crushed_standing_room_only" = "Sobrang siksikan, tayuan na lang";
+
+/* Vehicle occupancy is zero */
+"occupancy_status.empty" = "Walang sakay";
+
+/* Vehicle occupancy is medium */
+"occupancy_status.few_seats_available" = "Kaunting upuan na lang";
+
+/* Vehicle occupancy is full */
+"occupancy_status.full" = "Puno";
+
+/* Vehicle occupancy is low */
+"occupancy_status.many_seats_available" = "Maraming upuan";
+
+/* Vehicle is not accepting any passengers */
+"occupancy_status.not_accepting_passengers" = "Hindi tumatanggap ng pasahero";
+
+/* Short occupancy label: crushed standing room only */
+"occupancy_status.short.crowded" = "Siksikan";
+
+/* Short occupancy label: vehicle is empty */
+"occupancy_status.short.empty" = "Walang sakay";
+
+/* Short occupancy label: vehicle is full */
+"occupancy_status.short.full" = "Puno";
+
+/* Short occupancy label: many seats available */
+"occupancy_status.short.many_seats" = "Maraming upuan";
+
+/* Short occupancy label: vehicle is not accepting passengers */
+"occupancy_status.short.not_boarding" = "Di tumatanggap";
+
+/* Short occupancy label: few seats available */
+"occupancy_status.short.some_seats" = "Kaunting upuan";
+
+/* Short occupancy label: standing room only */
+"occupancy_status.short.standing_room" = "Tayuan";
+
+/* Short occupancy label: occupancy is unknown */
+"occupancy_status.short.unknown" = "Hindi alam";
+
+/* Vehicle occupancy is high */
+"occupancy_status.standing_room_only" = "Tayuan na lang";
+
+/* Vehicle occupancy status is unknown. */
+"occupancy_status.unknown" = "Hindi alam";
 
 /* Bus. Used for short- and long-distance bus routes. */
 "route_type.bus" = "Bus";
@@ -444,6 +498,9 @@
 
 /* Shown in place of the minutes countdown when the vehicle is departing now */
 "stop_page.countdown.now" = "NGAYON";
+
+/* VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves. */
+"stop_page.row.a11y_missed" = "malamang na hindi maaabutan — mas maaga itong aalis kaysa sa lakad mo papunta sa hintuan";
 
 /* User-facing string that means the location of the stop on the map is wrong. */
 "stop_problem_code.user_description.location_wrong" = "Mali ang lokasyon";
@@ -523,6 +580,39 @@
 /* GMT offset with hours and minutes, e.g. GMT+5:30. Arguments are sign, hours, and the two-digit minutes. */
 "timezone.gmt_offset_hours_minutes_fmt" = "GMT%1$@%2$d:%3$@";
 
+/* When a service alert that no longer applies stopped applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.ended_fmt" = "Natapos noong %@";
+
+/* When a service alert with no end date started applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.since_fmt" = "May bisa mula %@";
+
+/* When a future service alert with no end date starts applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.starts_fmt" = "Magsisimula sa %@";
+
+/* When a service alert that applies now stops applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.until_fmt" = "May bisa hanggang %@";
+
+/* Trip card line shown in place of the vehicle's distance once its next stop is the rider's stop. */
+"trip_page.card.arriving_at_stop" = "Paparating na sa hintuan mo";
+
+/* VoiceOver version of the trip card's distance line. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"trip_page.card.distance_stops_a11y_fmt" = "%1$@ ang layo, %2$d na hintuan ang layo";
+
+/* Trip card line: how far the vehicle is from the rider's stop. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"trip_page.card.distance_stops_fmt" = "%1$@ ang layo · %2$d na hintuan";
+
+/* How stale the vehicle's last reported position is, when the map shows where the vehicle is estimated to be now rather than where it last reported. %@ is a relative time like '12s ago'. */
+"trip_page.position_estimated_fmt" = "tinatayang posisyon, na-update %@";
+
+/* How stale the vehicle's reported position is. %@ is a relative time like '12s ago'. */
+"trip_page.position_updated_fmt" = "na-update ang posisyon %@";
+
+/* Identifies a trip by its public short name on the trip page, such as a commuter rail train number, e.g. 'Trip 1519'. */
+"trip_page.trip_short_name_fmt" = "Biyahe %@";
+
+/* Identifies a vehicle by its ID on the trip page, e.g. 'Vehicle 6821'. */
+"trip_page.vehicle_label_fmt" = "Sasakyan %@";
+
 /* Message for the trip planner tip */
 "trip_planner_tip.message" = "I-tap dito para maghanap ng mga lugar at planuhin ang iyong biyahe gamit ang mga direksyon sa transit.";
 
@@ -601,8 +691,18 @@
 /* Weather condition label for windy conditions. */
 "weather.condition.wind" = "Mahangin";
 
+/* Bookmarks widget message when the bookmark group chosen in its settings was deleted. Riders change the group with Edit Widget. */
+"widget.choose_bookmark_group" = "I-edit ang widget para pumili ng grupo ng bookmark.";
+
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "Pumili ng Bookmark";
+
+/* Subtitle of the Primary Bookmark Control Center control prompting the rider to add a bookmark. */
+"widget.control.next_bus.empty_subtitle" = "Magdagdag ng bookmark";
+
+/* Title of the Primary Bookmark Control Center control when no bookmarks are saved. */
+"widget.control.next_bus.empty_title" = "Pangunahing Bookmark";
+
 
 /* Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical. */
 "widget.empty_state" = "I-on ang “Ipakita sa Today View widget” para sa isang bookmark para makita ito rito.";
@@ -798,3 +898,18 @@
 
 /* VoiceOver accessibility label for the End button on a Live Activity card. */
 "live_activity.a11y_end" = "Tapusin ang Live Activity";
+
+/* How long the walk to a stop or a rental vehicle takes, e.g. '4 min walk'. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"walk_time.minutes_fmt" = "%d min lakad";
+
+/* Title of the Track Trip Control Center toggle when no trip bookmarks are saved. */
+"widget.control.track_trip.empty_title" = "Subaybayan ang Biyahe";
+
+/* On-state value label for the Track Trip Control Center toggle while a Live Activity is running. */
+"widget.control.track_trip.tracking_value" = "Sinusubaybayan";
+
+/* Off-state value label for the Track Trip Control Center toggle when no Live Activity is running. */
+"widget.control.track_trip.idle_value" = "Naka-off";
+
+/* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
+"widget.control.track_trip.no_bookmarks_error" = "Magdagdag ng trip bookmark sa app upang masimulan ang pagsubaybay sa Live Activity.";

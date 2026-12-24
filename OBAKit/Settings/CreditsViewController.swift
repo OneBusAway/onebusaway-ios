@@ -7,63 +7,63 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import SwiftUI
 import UIKit
 import WebKit
 import OBAKitCore
 
-/// Displays the app's third party credits.
-class CreditsViewController: UIViewController, AppContext, OBAListViewDataSource {
+/// One third-party dependency credit entry.
+struct CreditEntry: Identifiable, Hashable {
+    let title: String
+    let licenseText: String
 
-    let listView = OBAListView()
+    var id: String { title }
+
+    static func loadEntries(application: Application) -> [CreditEntry] {
+        let creditsPath = Bundle.module.path(forResource: "OBAKit_Credits", ofType: "plist")!
+        let dict = (try? Dictionary<String, Any>(plistPath: creditsPath)) ?? [:] // swiftlint:disable:this syntactic_sugar
+        let merged = dict.merging(application.credits) { _, new in new }
+        return merged.keys.localizedStandardSorted().compactMap { key in
+            guard let text = merged[key] as? String else { return nil }
+            return CreditEntry(title: key, licenseText: text)
+        }
+    }
+}
+
+/// The classic layout's list of third party credits.
+///
+/// The list is `MoreCreditsView`, the screen the map panel's More sheet shows.
+/// This controller pushes a tapped library's license.
+final class CreditsViewController: UIHostingController<MoreCreditsView>, AppContext {
     let application: Application
-
-    private let credits: [String: Any]
 
     init(application: Application) {
         self.application = application
-
-        let creditsPath = Bundle.module.path(forResource: "OBAKit_Credits", ofType: "plist")!
-        let dict = (try? Dictionary<String, Any>(plistPath: creditsPath)) ?? [:] // swiftlint:disable:this syntactic_sugar
-        credits = dict.merging(application.credits) { (_, new) in new }
-
-        super.init(nibName: nil, bundle: nil)
+        weak var weakSelf: CreditsViewController?
+        super.init(rootView: MoreCreditsView(application: application, onSelect: { entry in
+            weakSelf?.navigateTo(entry: entry)
+        }))
+        weakSelf = self
 
         title = OBALoc("credits_controller.title", value: "Credits", comment: "Title of the Credits controller")
     }
 
-    required init?(coder aDecoder: NSCoder) {
+    @MainActor required dynamic init?(coder aDecoder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
-
-    // MARK: - UIViewController
 
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        view.backgroundColor = ThemeColors.shared.systemBackground
-
-        view.addSubview(listView)
-        listView.pinToSuperview(.edges)
-        listView.obaDataSource = self
-        listView.applyData()
+        // The grouped colour, so the list's cards keep their edges.
+        view.backgroundColor = .systemGroupedBackground
     }
 
     // MARK: - Actions
 
-    private func navigateTo(key: String) {
-        guard let licenseText = credits[key] as? String else { return }
-        let viewer = CreditViewerController(title: key, licenseText: licenseText)
+    private func navigateTo(entry: CreditEntry) {
+        let viewer = CreditViewerController(title: entry.title, licenseText: entry.licenseText)
         application.viewRouter.navigate(to: viewer, from: self)
-    }
-
-    func items(for listView: OBAListView) -> [OBAListViewSection] {
-        let items = credits.keys.localizedCaseInsensitiveSort().map { key in
-            OBAListRowView.DefaultViewModel(title: key, onSelectAction: { [weak self] _ in
-                self?.navigateTo(key: key)
-            })
-        }
-
-        return [OBAListViewSection(id: "credits", contents: items)]
     }
 }
 

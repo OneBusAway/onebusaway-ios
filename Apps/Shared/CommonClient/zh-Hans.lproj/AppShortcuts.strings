@@ -1,7 +1,8 @@
 /*
  * App Shortcuts phrases (Siri). Keys are the English phrases from OBAAppShortcuts in
- * OBAAppShortcuts.swift, with ${applicationName}, ${bookmark} and ${stop} tokens. Every
- * value must keep ${applicationName}, or Siri drops the phrase. Hand-maintained.
+ * OBAAppShortcuts.swift, with ${applicationName}, ${bookmark}, ${stop} and ${destination}
+ * tokens. Every value must keep ${applicationName}, or Siri drops the phrase.
+ * Hand-maintained.
  */
 
 "Track ${bookmark} with ${applicationName}" = "用${applicationName}追踪${bookmark}";
@@ -21,3 +22,13 @@
 "When is the next bus at ${stop} in ${applicationName}" = "${applicationName}里${stop}的下一班公交车什么时候来";
 
 "Next departures at ${stop} in ${applicationName}" = "${applicationName}里${stop}的下一班发车时间";
+
+"Plan a trip to ${destination} with ${applicationName}" = "用${applicationName}规划去${destination}的行程";
+
+"Get directions to ${destination} with ${applicationName}" = "用${applicationName}查看去${destination}的路线";
+
+"Plan a trip with ${applicationName}" = "用${applicationName}规划行程";
+
+"Search ${applicationName}" = "在${applicationName}中搜索";
+
+"Search in ${applicationName}" = "用${applicationName}搜索";

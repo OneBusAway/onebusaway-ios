@@ -49,27 +49,9 @@ class EditBookmarkViewController: UIHostingController<EditBookmarkView>, Destina
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(close))
     }
 
-    /// A checkmark rather than "Save" (#1597). On iOS 26 it sits on a prominent
-    /// capsule filled with the item's tint. The system picks a dark glyph for the
-    /// bar's light `brandTint`, so the checkmark is drawn white, on `brandAccent`:
-    /// `brandTint` lightens in dark mode, leaving white at 2.7:1, and the accent
-    /// keeps it above 3:1 in both.
+    /// A checkmark rather than "Save" (#1597); see `UIBarButtonItem.confirm`.
     private func makeSaveButton() -> UIBarButtonItem {
-        var image = Icons.checkmark
-        var style = UIBarButtonItem.Style.done
-        var tint: UIColor?
-        if #available(iOS 26.0, *) {
-            image = image.withTintColor(.white, renderingMode: .alwaysOriginal)
-            style = .prominent
-            tint = ThemeColors.shared.brandAccent
-        }
-        let item = UIBarButtonItem(image: image, style: style, target: self, action: #selector(save))
-        item.tintColor = tint
-        item.accessibilityLabel = Strings.save
-        // The bar draws the image; the title is what Large Content Viewer shows
-        // under the glyph.
-        item.title = Strings.save
-        return item
+        .confirm(title: Strings.save, target: self, action: #selector(save))
     }
 
     required init?(coder aDecoder: NSCoder) {
@@ -124,16 +106,12 @@ class EditBookmarkViewController: UIHostingController<EditBookmarkView>, Destina
     }
 
     @objc func save() {
-        let rawName = viewModel.name
-        let isFavorite = viewModel.isFavorite
-        let selectedGroupID = viewModel.selectedGroupID
-
         let notifyEdited: (Bookmark, Bool) -> Void = { [weak self] bookmark, isNew in
             guard let self else { return }
             self.delegate?.bookmarkEditor(self, editedBookmark: bookmark, isNewBookmark: isNew)
         }
 
-        switch viewModel.prepareToSave(name: rawName) {
+        switch viewModel.prepareToSave() {
         case .regionUnavailable:
             let alert = UIAlertController(
                 title: OBALoc("edit_bookmark_controller.region_error.title", value: "Unable to Save", comment: "Title of an alert shown when a bookmark cannot be saved because the current region is unavailable."),
@@ -153,11 +131,11 @@ class EditBookmarkViewController: UIHostingController<EditBookmarkView>, Destina
             present(alert, animated: true, completion: nil)
 
         case .readyToSaveNew(let bookmark):
-            viewModel.persistNew(bookmark, name: rawName, isFavorite: isFavorite, to: selectedGroupID)
+            viewModel.persistNew(bookmark)
             notifyEdited(bookmark, true)
 
         case .readyToSaveExisting(let bookmark):
-            viewModel.persistExisting(bookmark, name: rawName, isFavorite: isFavorite, to: selectedGroupID)
+            viewModel.persistExisting(bookmark)
             notifyEdited(bookmark, false)
 
         case .duplicateRequiresConfirmation(let bookmark):
@@ -166,16 +144,11 @@ class EditBookmarkViewController: UIHostingController<EditBookmarkView>, Destina
                 message: OBALoc("edit_bookmark_controller.duplicate_alert.body", value: "You already have this bookmarked. Did you mean to create a duplicate?", comment: "Body of an alert telling the user they have already bookmarked this thing."), preferredStyle: .alert
             )
             alert.addAction(UIAlertAction(title: Strings.cancel, style: .cancel, handler: { [weak self] _ in
-                self?.viewModel.resolveDuplicate(.cancelled, name: rawName, isFavorite: isFavorite, to: selectedGroupID)
+                self?.viewModel.resolveDuplicate(.cancelled)
             }))
             alert.addAction(UIAlertAction(title: OBALoc("edit_bookmark_controller.duplicate_alert.affirmative_button", value: "Create Duplicate", comment: "Indicates that the user wants to create a duplicate bookmark."), style: .default, handler: { [weak self] _ in
                 guard let self else { return }
-                self.viewModel.resolveDuplicate(
-                    .createDuplicate(bookmark),
-                    name: rawName,
-                    isFavorite: isFavorite,
-                    to: selectedGroupID
-                )
+                self.viewModel.resolveDuplicate(.createDuplicate(bookmark))
                 notifyEdited(bookmark, true)
             }))
             present(alert, animated: true, completion: nil)

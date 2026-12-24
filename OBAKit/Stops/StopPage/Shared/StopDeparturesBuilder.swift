@@ -50,9 +50,9 @@ struct StopDeparturesBuilder {
         StopDeparturesSections(
             content: content,
             survey: viewModel.currentSurvey,
-            stopID: viewModel.stopID,
             serviceAlerts: viewModel.stopArrivals?.serviceAlerts ?? [],
             onDemandServices: viewModel.onDemandServices,
+            stationSiblings: viewModel.stationSiblings,
             sortType: viewModel.stopPreferences.sortType,
             walkMinutes: walkTime?.walkMinutes,
             // Read straight off the view model, unlike `walkTime`: it has no
@@ -83,6 +83,7 @@ struct StopDeparturesBuilder {
             onDonationClose: hideDonation,
             onSelectAlert: navigation.showAlertDetail,
             onSelectOnDemandService: navigation.showOnDemandService,
+            onSelectStationSibling: navigation.showStop,
             onChangeMode: change(sortType:),
             onTogglePast: togglePast,
             onToggleGroup: toggleExpandedGroup(_:),

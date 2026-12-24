@@ -115,18 +115,71 @@ final class StopTests: OBATestCase {
 
     // MARK: - WheelchairBoarding Decoding
 
-    @Test func `WheelchairBoarding decoding fallback`() throws {
+    /// The REST API spells the cases in capitals; bookmarks, recent stops, the stop
+    /// cache and watch sync hold the case names `Stop.encode(to:)` writes. Both decode.
+    @Test func `WheelchairBoarding decodes the server's spelling and the stored one`() throws {
         let cases: [(String, WheelchairBoarding)] = [
+            ("ACCESSIBLE", .accessible),
+            ("NOT_ACCESSIBLE", .notAccessible),
+            ("UNKNOWN", .unknown),
             ("accessible", .accessible),
             ("notAccessible", .notAccessible),
             ("unknown", .unknown),
+            ("Accessible", .unknown),
             ("any_unrecognized_value", .unknown)
         ]
         for (raw, expected) in cases {
             let json = "\"\(raw)\""
             let decoded = try JSONDecoder().decode(WheelchairBoarding.self, from: Data(json.utf8))
-            #expect(decoded == expected)
+            #expect(decoded == expected, "\(raw)")
         }
+    }
+
+    /// From a recorded San Diego response, so the test can't drift from what the
+    /// server really sends.
+    @Test func `A server response's stops carry their wheelchair boarding`() throws {
+        let data = Fixtures.loadData(file: "arrivals_and_departures_for_stop_mts_13353_route_and_stop_alerts.json")
+        let payload = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let references = try #require((payload["data"] as? [String: Any])?["references"] as? [String: Any])
+        let stops = try #require(references["stops"] as? [[String: Any]])
+
+        func boarding(_ id: String) throws -> WheelchairBoarding {
+            let stop = try #require(stops.first { $0["id"] as? String == id })
+            return try Fixtures.dictionaryToModel(type: Stop.self, dictionary: stop).wheelchairBoarding
+        }
+
+        #expect(try boarding("MTS_13353") == .accessible)
+        #expect(try boarding("MTS_13356") == .notAccessible)
+    }
+
+    /// The stored form stays the case name, so a copy saved by this version still
+    /// reads in one that only knows the case names, such as an older watch app.
+    @Test func `A stop's wheelchair boarding survives being stored and read back`() throws {
+        let cases: [(server: String, stored: String, expected: WheelchairBoarding)] = [
+            ("ACCESSIBLE", "accessible", .accessible),
+            ("NOT_ACCESSIBLE", "notAccessible", .notAccessible),
+            ("UNKNOWN", "unknown", .unknown)
+        ]
+        for (server, storedSpelling, expected) in cases {
+            let stop = try Fixtures.dictionaryToModel(type: Stop.self, dictionary: [
+                "id": "1_68348", "code": "68348", "name": "116th Ave NE & NE 20th St",
+                "lat": 47.6264, "lon": -122.1859, "locationType": 0, "routeIds": [String](),
+                "wheelchairBoarding": server
+            ])
+            let stored = try JSONEncoder().encode(stop)
+            let storedValue = try #require(try JSONSerialization.jsonObject(with: stored) as? [String: Any])["wheelchairBoarding"] as? String
+            #expect(storedValue == storedSpelling)
+            #expect(try JSONDecoder().decode(Stop.self, from: stored).wheelchairBoarding == expected)
+        }
+    }
+
+    /// Copies saved before the server's spelling was understood hold "unknown",
+    /// and still read.
+    @Test func `An old stored stop still decodes`() throws {
+        let old = Data(#"{"id":"1_75403","code":"75403","name":"E Pine St & 15th Ave","lat":47.6153,"lon":-122.3148,"locationType":0,"routeIds":["1_10"],"wheelchairBoarding":"unknown"}"#.utf8)
+        let stop = try JSONDecoder().decode(Stop.self, from: old)
+        #expect(stop.id == "1_75403")
+        #expect(stop.wheelchairBoarding == .unknown)
     }
 
     // MARK: - StopLocationType Decoding

@@ -26,10 +26,6 @@ nonisolated final class AnalyticsReportingState: Sendable {
     func set(_ value: Bool) {
         state.withLock { $0 = value }
     }
-
-    func toggle() {
-        state.withLock { $0.toggle() }
-    }
 }
 
 @objc(OBAAnalyticsOrchestrator) public class AnalyticsOrchestrator: NSObject, OBAKit.Analytics {

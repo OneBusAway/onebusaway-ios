@@ -261,7 +261,8 @@ final class DataMigrator_Tests: OBATestCase {
     }
 
     @Test func `Migration throws noMigrationPending when migration not pending and forceMigration is false`() async throws {
-        // When forceMigration is true, it proceeds even if subsequent runs are not pending
+        // `isMigrationPending` is still true from the registered default here, so
+        // this first run would proceed without `forceMigration` too.
         let forcedParams = DataMigrator.MigrationParameters(
             forceMigration: true,
             regionIdentifier: pugetSoundRegionIdentifier,
@@ -286,6 +287,63 @@ final class DataMigrator_Tests: OBATestCase {
             guard case DataMigrationError.noMigrationPending = error else { return false }
             return true
         }
+
+        // With the flag cleared, `forceMigration` still proceeds.
+        let forcedAgain = try await self.migrator.performMigration(forcedParams, apiService: self.restService)
+        #expect(forcedAgain.isFinished)
+    }
+
+    @Test func `Interrupted migration resumes from checkpoint without duplicating items or touching UserDefaults.standard`() async throws {
+        // First run fails critically mid-way (after userID & region already checkpointed)
+        let failingLoader = MockDataLoader(testName: "\(name)-failing")
+        stubRegions(dataLoader: failingLoader)
+        stubAgenciesWithCoverage(dataLoader: failingLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+        Fixtures.stubAllAgencyAlerts(dataLoader: failingLoader)
+        failingLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.notConnectedToInternet)) {
+            $0.url?.path.contains("/where/stop/") == true || $0.url?.path.contains("arrivals-and-departures-for-stop") == true
+        })
+
+        let failingService = buildRESTService(dataLoader: failingLoader)
+        await #expect(throws: URLError.self) {
+            _ = try await self.migrator.performMigration(self.migrationParameters, apiService: failingService)
+        }
+
+        #expect(migrator.isMigrationPending)
+        #expect(migrator.hasCheckpoint)
+        #expect(dataStore.userID == "B72C5F1A-B8E5-4FB3-A857-CAC6EAC86DE0")
+        #expect(dataStore.region?.identifier == pugetSoundRegionIdentifier)
+
+        let countingStore = CountingDelegate()
+        let resumeParams = DataMigrator.MigrationParameters(
+            forceMigration: false,
+            regionIdentifier: pugetSoundRegionIdentifier,
+            delegate: countingStore
+        )
+
+        let resumed = try await self.migrator.performMigration(resumeParams, apiService: self.restService)
+        #expect(resumed.isFinished)
+        #expect(!migrator.isMigrationPending)
+        #expect(!migrator.hasCheckpoint)
+
+        // Checkpointed userID and region were skipped on resume.
+        #expect(countingStore.userIDCalls == 0)
+        #expect(countingStore.regionCalls == 0)
+        // Remaining items were migrated cleanly once each.
+        #expect(countingStore.recentStops.count == 6)
+        #expect(countingStore.bookmarks.count == 5)
+        #expect(UserDefaults.standard.data(forKey: "DataMigrator.checkpoint") == nil)
+    }
+
+    private final class CountingDelegate: DataMigrationDelegate {
+        var userIDCalls = 0
+        var regionCalls = 0
+        var recentStops: [Stop] = []
+        var bookmarks: [Bookmark] = []
+
+        func migrate(userID: String) { userIDCalls += 1 }
+        func migrate(region: MigrationRegion) { regionCalls += 1 }
+        func migrate(recentStop: Stop) { recentStops.append(recentStop) }
+        func migrate(bookmark: Bookmark, group: BookmarkGroup?) { bookmarks.append(bookmark) }
     }
 
     // MARK: - TestDelegate

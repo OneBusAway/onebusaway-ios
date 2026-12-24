@@ -10,7 +10,7 @@
 import Foundation
 import MapKit
 import Testing
-@testable import OBAKit
+@testable import OBAKitCore
 
 @Suite(.serialized)
 struct TripETADistanceTests {

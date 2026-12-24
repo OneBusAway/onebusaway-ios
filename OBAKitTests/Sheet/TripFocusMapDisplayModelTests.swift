@@ -9,6 +9,7 @@
 
 import Foundation
 import MapKit
+import SwiftUI
 import Testing
 @testable import OBAKitCore
 @testable import OBAKit
@@ -21,6 +22,26 @@ final class TripFocusMapDisplayModelTests {
 
     private func owner(tripID: String = "trip_1") throws -> AppSheetRoute {
         .tripDetails(try Fixtures.tripConvertible(tripID: tripID))
+    }
+
+    /// Waits for the model to redraw the trip, which builds new lines: it
+    /// observes the focus on a later main actor turn, not inside the change.
+    /// `drawn` keeps the old line alive, so a new one can't reuse its address.
+    private func waitForRedraw(
+        of model: TripFocusMapDisplayModel,
+        replacing drawn: MKPolyline?,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) async {
+        await poll(
+            until: { model.display?.ahead?.core !== drawn },
+            "the panel never redrew the trip",
+            sourceLocation: sourceLocation
+        )
+    }
+
+    /// Where the panel's travelled line ends, as a longitude along the fixture's shape.
+    private func spentEnd(_ model: TripFocusMapDisplayModel) -> Double? {
+        model.display?.spent.map { $0.core.points()[$0.core.pointCount - 1].coordinate.longitude }
     }
 
     /// A model showing a fresh focus, and the focus, so a test can push values
@@ -38,10 +59,39 @@ final class TripFocusMapDisplayModelTests {
 
     // MARK: - What's drawn
 
+    @Test(arguments: [
+        (60, ScheduleStatus.onTime, 1), (89, .onTime, 1), (90, .delayed, 2),
+        (116, .delayed, 2), (178, .delayed, 3), (-90, .onTime, -2), (-116, .early, -2)
+    ])
+    func `Trip delay matches the card at schedule boundaries`(seconds: Int, expected: ScheduleStatus, minutes: Int) throws {
+        let scheduled = 1_700_000_000
+        let arrival = try Fixtures.arrivalDeparture(scheduledArrival: scheduled, predictedArrival: scheduled + seconds)
+        let status = TripStatus(activeTripID: arrival.tripID, isRealTime: true, scheduleDeviation: TimeInterval(seconds))
+        let delay = try #require(TripDelay(status: status, thresholds: TripDelayThresholds()))
+
+        #expect(arrival.scheduleStatus == expected)
+        #expect(arrival.deviationFromScheduleInMinutes == minutes)
+        #expect(delay.label == DepartureStatus(arrivalDeparture: arrival).label)
+        #expect(delay.color == (minutes >= 2 ? .systemYellow : .systemGreen))
+    }
+
+    @Test func `Custom delay cutoffs change the line but preserve the route identity`() async throws {
+        let status = try TripMapFocusFixture.vehicle().updating(isRealTime: true, scheduleDeviation: 240)
+        var content = TripMapFocusFixture.content(shape: TripMapFocusFixture.shape(), progress: 0.5, vehicle: status)
+        content.delay = TripDelay(status: status, thresholds: TripDelayThresholds(yellow: 4, red: 8))
+        let (model, focus) = try show(content)
+        #expect(model.display?.aheadColor == Color(uiColor: .systemYellow))
+        #expect(model.display?.routeColor == Color(uiColor: .systemBlue))
+
+        content.delay = TripDelay(status: status, thresholds: TripDelayThresholds(yellow: 2, red: 4))
+        focus.apply(content)
+        await poll(until: { model.display?.aheadColor == Color(uiColor: .systemRed) })
+    }
+
     /// The page publishes its focus as soon as it loads, before the trip has: no
     /// shape, no stops, no vehicle. Until there is something to draw, the ambient
     /// stops stay.
-    @Test func `A focus with nothing to draw yet keeps the ambient stops until the trip loads`() throws {
+    @Test func `A focus with nothing to draw yet keeps the ambient stops until the trip loads`() async throws {
         let (model, focus) = try show(TripMapFocusFixture.content(shape: [], progress: nil))
 
         #expect(model.display == nil)
@@ -49,7 +99,7 @@ final class TripFocusMapDisplayModelTests {
 
         focus.apply(TripMapFocusFixture.content(shape: TripMapFocusFixture.shape(), progress: nil))
 
-        #expect(model.isShowingTrip)
+        await poll(until: { model.isShowingTrip })
     }
 
     @Test func `A trip in progress draws both halves, its stops and its vehicle, and hides the ambient stops`() throws {
@@ -130,15 +180,17 @@ final class TripFocusMapDisplayModelTests {
     /// Framing is once per trip. The position refreshes every 30s, and a camera
     /// that re-framed on each tick would snatch the map back from a rider who had
     /// panned away.
-    @Test func `A refresh doesn't frame the camera again`() throws {
+    @Test func `A refresh doesn't frame the camera again`() async throws {
         let vehicle = try TripMapFocusFixture.vehicle()
         let (model, focus) = try show(
             TripMapFocusFixture.content(shape: TripMapFocusFixture.shape(), progress: 0.5, vehicle: vehicle)
         )
         #expect(model.cameraTarget != nil)
         model.consumeCameraTarget()
+        let drawn = model.display?.ahead?.core
 
         focus.apply(TripMapFocusFixture.content(shape: TripMapFocusFixture.shape(), progress: 0.6, vehicle: vehicle))
+        await waitForRedraw(of: model, replacing: drawn)
 
         #expect(model.cameraTarget == nil)
         #expect(model.isShowingTrip)
@@ -232,11 +284,15 @@ final class TripFocusMapDisplayModelTests {
         #expect(model.isShowingTrip == false)
     }
 
-    @Test func `A cleared drawing stops listening to the page`() throws {
+    @Test func `A cleared drawing stops listening to the page`() async throws {
         let (model, focus) = try show(TripMapFocusFixture.content(shape: TripMapFocusFixture.shape(), progress: 0.5))
 
         model.clear()
         focus.apply(TripMapFocusFixture.content(shape: TripMapFocusFixture.shape(), progress: 0.6))
+        // Nothing should arrive, so there is nothing to wait for. A few turns give
+        // a change that does arrive the time to show; too few could only let one
+        // through, never fail this test when it holds.
+        for _ in 0..<5 { await Task { @MainActor in }.value }
 
         #expect(model.display == nil)
     }
@@ -245,56 +301,57 @@ final class TripFocusMapDisplayModelTests {
 
     private let alongShape = CLLocationCoordinate2D(latitude: 47, longitude: -121.975)
 
-    @Test func `An estimate moves the vehicle`() throws {
+    @Test func `An estimate moves the vehicle`() async throws {
         let (model, focus) = try show(TripMapFocusFixture.content(
             shape: TripMapFocusFixture.shape(), progress: 0.2, vehicle: try TripMapFocusFixture.vehicle()
         ))
 
         focus.applyVehicleEstimate(TripMapFocusFixture.estimate(at: alongShape, progress: 0.21, shouldSnap: false))
 
-        #expect(model.vehicle?.coordinate.longitude == alongShape.longitude)
+        await poll(until: { model.vehicle?.coordinate.longitude == alongShape.longitude })
         expectClose(model.vehicle?.orientation, 0, within: 0.001)
     }
 
-    @Test func `Without an estimate the vehicle is where the feed says`() throws {
+    @Test func `Without an estimate the vehicle is where the feed says`() async throws {
         let status = try TripMapFocusFixture.vehicle()
         let (model, focus) = try show(TripMapFocusFixture.content(shape: TripMapFocusFixture.shape(), progress: 0.2, vehicle: status))
         focus.applyVehicleEstimate(TripMapFocusFixture.estimate(at: alongShape))
+        await poll(until: { model.vehicle?.coordinate.longitude == alongShape.longitude })
 
         focus.applyVehicleEstimate(nil)
+        await poll(until: { model.vehicle?.coordinate.longitude == status.coordinate.longitude })
 
         #expect(model.vehicle?.coordinate.latitude == status.coordinate.latitude)
         #expect(model.vehicle?.staleness == .live)
     }
 
-    @Test func `A poll does not move an estimated vehicle back`() throws {
+    @Test func `A poll does not move an estimated vehicle back`() async throws {
         let status = try TripMapFocusFixture.vehicle()
         let (model, focus) = try show(TripMapFocusFixture.content(shape: TripMapFocusFixture.shape(), progress: 0.2, vehicle: status))
         focus.applyVehicleEstimate(TripMapFocusFixture.estimate(at: alongShape))
+        await poll(until: { model.vehicle?.coordinate.longitude == alongShape.longitude })
+        let drawn = model.display?.ahead?.core
 
         focus.apply(TripMapFocusFixture.content(shape: TripMapFocusFixture.shape(), progress: 0.25, vehicle: status))
+        await waitForRedraw(of: model, replacing: drawn)
 
         #expect(model.vehicle?.coordinate.longitude == alongShape.longitude)
     }
 
     /// The colored line never trails behind the marker.
-    @Test func `Every tick re-splits the panel's line at the marker`() throws {
+    @Test func `Every tick re-splits the panel's line at the marker`() async throws {
         let (model, focus) = try show(TripMapFocusFixture.content(
             shape: TripMapFocusFixture.shape(), progress: 0.2, vehicle: try TripMapFocusFixture.vehicle()
         ))
 
-        func spentEnd() -> Double? {
-            model.display?.spent.map { $0.core.points()[$0.core.pointCount - 1].coordinate.longitude }
-        }
-
         focus.applyVehicleEstimate(TripMapFocusFixture.estimate(at: alongShape, progress: 0.6))
-        expectClose(spentEnd(), -121.976, within: 0.0005)
+        await poll(until: { spentEnd(model).map { abs($0 - (-121.976)) < 0.0005 } ?? false })
 
         focus.applyVehicleEstimate(TripMapFocusFixture.estimate(at: alongShape, progress: 0.7, shouldSnap: false))
-        expectClose(spentEnd(), -121.972, within: 0.0005)
+        await poll(until: { spentEnd(model).map { abs($0 - (-121.972)) < 0.0005 } ?? false })
     }
 
-    @Test func `The debug overlay marks the reported fix and the server's position beside an estimate`() throws {
+    @Test func `The debug overlay marks the reported fix and the server's position beside an estimate`() async throws {
         let status = try TripMapFocusFixture.vehicle()
         let (model, focus) = try show(TripMapFocusFixture.content(
             shape: TripMapFocusFixture.shape(), progress: 0.2, vehicle: status, showsReportedPositions: true
@@ -303,10 +360,10 @@ final class TripFocusMapDisplayModelTests {
 
         focus.applyVehicleEstimate(TripMapFocusFixture.estimate(at: alongShape))
 
-        #expect(model.reportedPositions.map(\.kind) == [.lastKnownLocation, .serverPosition])
+        await poll(until: { model.reportedPositions.map(\.kind) == [.lastKnownLocation, .serverPosition] })
 
         focus.applyVehicleEstimate(nil)
-        #expect(model.reportedPositions.isEmpty)
+        await poll(until: { model.reportedPositions.isEmpty })
     }
 
     @Test func `Showing a focus that is already estimating places the vehicle and reported positions from its estimate`() throws {

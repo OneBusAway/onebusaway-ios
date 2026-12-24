@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""
+scripts/validate_privacy_manifests
+
+Validates that every first-party framework and app target declares matching
+Apple Required-Reason API entries (`NSPrivacyAccessedAPITypes`) in its
+`PrivacyInfo.xcprivacy` for all detected API usages in Swift sources.
+
+Usage:
+  scripts/validate_privacy_manifests [ROOT_DIR]
+  scripts/validate_privacy_manifests --self-test
+  scripts/validate_privacy_manifests --verbose
+"""
+
+import argparse
+import dataclasses
+import plistlib
+import re
+import sys
+from pathlib import Path
+from typing import Dict, List, Optional, Set, Tuple
+
+
+@dataclasses.dataclass(frozen=True)
+class PrivacyRule:
+    category: str
+    pattern: re.Pattern
+    description: str
+
+
+REQUIRED_REASON_RULES: Tuple[PrivacyRule, ...] = (
+    PrivacyRule(
+        category="NSPrivacyAccessedAPICategoryUserDefaults",
+        pattern=re.compile(r"\b(?:NS)?UserDefaults\b"),
+        description="UserDefaults access",
+    ),
+    PrivacyRule(
+        category="NSPrivacyAccessedAPICategoryFileTimestamp",
+        pattern=re.compile(
+            r"\.(?:modificationDate|creationDate|contentModificationDateKey|creationDateKey|fileModificationDate)\b"
+        ),
+        description="File timestamp metadata access",
+    ),
+    PrivacyRule(
+        category="NSPrivacyAccessedAPICategorySystemBootTime",
+        pattern=re.compile(r"\bsystemUptime\b"),
+        description="System boot time (systemUptime) access",
+    ),
+    PrivacyRule(
+        category="NSPrivacyAccessedAPICategoryDiskSpace",
+        pattern=re.compile(
+            r"\b(?:volumeAvailableCapacity(?:ForImportantUsage|ForOpportunisticUsage)?(?:Key)?|systemFreeSize)\b"
+        ),
+        description="Disk space capacity access",
+    ),
+)
+
+
+@dataclasses.dataclass(frozen=True)
+class TargetManifestSpec:
+    name: str
+    manifest_rel_path: str
+    source_dirs: Tuple[str, ...]
+
+
+DEFAULT_TARGETS: Tuple[TargetManifestSpec, ...] = (
+    TargetManifestSpec("OBAKitCore", "OBAKitCore/PrivacyInfo.xcprivacy", ("OBAKitCore",)),
+    TargetManifestSpec("OBAKit", "OBAKit/PrivacyInfo.xcprivacy", ("OBAKit",)),
+    TargetManifestSpec("OBAKitWatch", "OBAKitWatch/PrivacyInfo.xcprivacy", ("OBAKitWatch",)),
+    TargetManifestSpec("OBAWidget", "OBAWidget/PrivacyInfo.xcprivacy", ("OBAWidget",)),
+    TargetManifestSpec("WatchApp", "WatchApp/PrivacyInfo.xcprivacy", ("WatchApp",)),
+    TargetManifestSpec("OneBusAway", "Apps/OneBusAway/PrivacyInfo.xcprivacy", ("Apps/OneBusAway", "Apps/Shared")),
+    TargetManifestSpec("KiedyBus", "Apps/KiedyBus/PrivacyInfo.xcprivacy", ("Apps/KiedyBus", "Apps/Shared")),
+)
+
+
+def strip_comments_and_strings(source: str) -> str:
+    """Strips Swift line/block comments and string literals to prevent false positives."""
+    # Remove block comments (non-nested fast pass) and line comments, plus quoted strings
+    result: List[str] = []
+    i = 0
+    n = len(source)
+    while i < n:
+        if source.startswith("//", i):
+            end = source.find("\n", i)
+            if end == -1:
+                break
+            i = end
+        elif source.startswith("/*", i):
+            depth = 1
+            j = i + 2
+            while j < n and depth > 0:
+                if source.startswith("/*", j):
+                    depth += 1
+                    j += 2
+                elif source.startswith("*/", j):
+                    depth -= 1
+                    j += 2
+                else:
+                    if source[j] == "\n":
+                        result.append("\n")
+                    j += 1
+            i = j
+        elif source[i] == '"':
+            if source.startswith('"""', i):
+                end = source.find('"""', i + 3)
+                if end == -1:
+                    break
+                result.append("\n" * source[i:end + 3].count("\n"))
+                i = end + 3
+            else:
+                j = i + 1
+                while j < n:
+                    if source[j] == "\\":
+                        j += 2
+                    elif source[j] == '"':
+                        j += 1
+                        break
+                    elif source[j] == "\n":
+                        break
+                    else:
+                        j += 1
+                i = j
+        else:
+            result.append(source[i])
+            i += 1
+    return "".join(result)
+
+
+def parse_privacy_manifest(manifest_path: Path) -> Dict[str, List[str]]:
+    """Returns mapping of NSPrivacyAccessedAPIType -> list of declared reason codes."""
+    with manifest_path.open("rb") as f:
+        plist = plistlib.load(f)
+
+    declared: Dict[str, List[str]] = {}
+    for entry in plist.get("NSPrivacyAccessedAPITypes", []):
+        if not isinstance(entry, dict):
+            continue
+        api_type = entry.get("NSPrivacyAccessedAPIType")
+        reasons = [str(r) for r in entry.get("NSPrivacyAccessedAPITypeReasons", []) if str(r).strip()]
+        if api_type:
+            declared[str(api_type)] = reasons
+    return declared
+
+
+def detect_required_categories(root_dir: Path, source_dirs: Tuple[str, ...]) -> Dict[str, List[str]]:
+    """Scans Swift files under source_dirs and returns {category: [relative_paths]}."""
+    found: Dict[str, List[str]] = {}
+    for rel_dir in source_dirs:
+        base = root_dir / rel_dir
+        if not base.is_dir():
+            continue
+        for swift_file in sorted(base.rglob("*.swift")):
+            rel_file = swift_file.relative_to(root_dir).as_posix()
+            raw = swift_file.read_text(encoding="utf-8", errors="replace")
+            code = strip_comments_and_strings(raw)
+            for rule in REQUIRED_REASON_RULES:
+                if rule.pattern.search(code):
+                    found.setdefault(rule.category, []).append(rel_file)
+    return found
+
+
+def validate_repo(root_dir: Path, verbose: bool = False) -> List[str]:
+    """Validates all target privacy manifests under root_dir and returns error messages."""
+    errors: List[str] = []
+    for spec in DEFAULT_TARGETS:
+        manifest_path = root_dir / spec.manifest_rel_path
+        if not manifest_path.is_file():
+            errors.append(f"[{spec.name}] Missing PrivacyInfo.xcprivacy at {spec.manifest_rel_path}")
+            continue
+
+        try:
+            declared = parse_privacy_manifest(manifest_path)
+        except Exception as exc:
+            errors.append(f"[{spec.name}] Failed to parse {spec.manifest_rel_path}: {exc}")
+            continue
+
+        used = detect_required_categories(root_dir, spec.source_dirs)
+        if verbose:
+            print(f"  {spec.name}: declared={sorted(declared.keys())}, detected={sorted(used.keys())}")
+
+        for category, files in sorted(used.items()):
+            if category not in declared:
+                sample = ", ".join(files[:3])
+                errors.append(
+                    f"[{spec.name}] Missing '{category}' in {spec.manifest_rel_path} "
+                    f"(used in {len(files)} file(s), e.g. {sample})"
+                )
+            elif not declared[category]:
+                errors.append(
+                    f"[{spec.name}] '{category}' in {spec.manifest_rel_path} has empty NSPrivacyAccessedAPITypeReasons"
+                )
+    return errors
+
+
+def run_self_tests() -> bool:
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        root = Path(tmpdir)
+        for spec in DEFAULT_TARGETS:
+            (root / spec.manifest_rel_path).parent.mkdir(parents=True, exist_ok=True)
+            for sdir in spec.source_dirs:
+                (root / sdir).mkdir(parents=True, exist_ok=True)
+            manifest = {
+                "NSPrivacyAccessedAPITypes": [],
+                "NSPrivacyCollectedDataTypes": [],
+                "NSPrivacyTracking": False,
+                "NSPrivacyTrackingDomains": [],
+            }
+            with (root / spec.manifest_rel_path).open("wb") as f:
+                plistlib.dump(manifest, f)
+
+        # Case 1: UserDefaults without declaration fails
+        (root / "OBAKitCore" / "Sample.swift").write_text("let d = UserDefaults.standard\n", encoding="utf-8")
+        errs = validate_repo(root)
+        if not any("NSPrivacyAccessedAPICategoryUserDefaults" in e for e in errs):
+            print("Self-test failed: expected missing UserDefaults error", file=sys.stderr)
+            return False
+
+        # Case 2: Adding reason fixes it
+        with (root / "OBAKitCore" / "PrivacyInfo.xcprivacy").open("wb") as f:
+            plistlib.dump({
+                "NSPrivacyAccessedAPITypes": [{
+                    "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+                    "NSPrivacyAccessedAPITypeReasons": ["CA92.1"],
+                }]
+            }, f)
+        if validate_repo(root):
+            print("Self-test failed: valid manifest unexpectedly failed", file=sys.stderr)
+            return False
+
+        # Case 3: Comment-only reference does not trigger false positive
+        (root / "OBAKitWatch" / "Note.swift").write_text("// Do not use systemUptime here\n", encoding="utf-8")
+        if validate_repo(root):
+            print("Self-test failed: comment triggered false positive", file=sys.stderr)
+            return False
+
+    print("✔ Privacy manifest auditor self-tests passed.")
+    return True
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Validate PrivacyInfo.xcprivacy Required-Reason API coverage.")
+    parser.add_argument("root_dir", nargs="?", default=None, help="Repository root (defaults to parent of scripts/)")
+    parser.add_argument("--self-test", action="store_true", help="Run built-in synthetic tests")
+    parser.add_argument("--verbose", "-v", action="store_true", help="Print per-target details")
+    args = parser.parse_args()
+
+    if args.self_test:
+        sys.exit(0 if run_self_tests() else 1)
+
+    repo_root = Path(args.root_dir).resolve() if args.root_dir else Path(__file__).resolve().parent.parent
+    errors = validate_repo(repo_root, verbose=args.verbose)
+    if errors:
+        print("✗ Privacy manifest audit failed:", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
+        sys.exit(1)
+
+    print("✔ Privacy manifest audit passed: all targets declare required API reasons.")
+
+
+if __name__ == "__main__":
+    main()

@@ -36,13 +36,19 @@ public enum BookmarkControlOpenRequest {
 /// Reads bookmarks and the current region from the app-group suite, for the
 /// Bookmark control's picker (in the extension) and its tap (in the app).
 public enum BookmarkControlStore {
-    private static func stored() -> (bookmarks: [Bookmark], regionIdentifier: Int?) {
+    public static func storedState() -> (bookmarks: [Bookmark], groups: [BookmarkGroup], region: Region?) {
         guard let suite = Bundle.main.appGroup, let defaults = UserDefaults(suiteName: suite) else {
-            return ([], nil)
+            return ([], [], nil)
         }
+        let store = UserDefaultsStore(userDefaults: defaults)
         let region = ResolvedRegionStore(userDefaults: defaults)
             .region(bundledRegionsFilePath: Bundle.main.path(forResource: "regions", ofType: "json"))
-        return (UserDefaultsStore(userDefaults: defaults).bookmarks, region?.regionIdentifier)
+        return (store.bookmarks, store.bookmarkGroups, region)
+    }
+
+    private static func stored() -> (bookmarks: [Bookmark], regionIdentifier: Int?) {
+        let state = storedState()
+        return (state.bookmarks, state.region?.regionIdentifier)
     }
 
     public static func bookmarks() -> [Bookmark] {

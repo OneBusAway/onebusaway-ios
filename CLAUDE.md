@@ -166,7 +166,8 @@ scripts/pre_pr_check --boundaries-only  # Run module boundary check and fixture 
 scripts/pre_pr_check --lint-only        # Run SwiftLint error and custom rules checks only
 scripts/pre_pr_check --localizations-only  # Run app and watch localization validation only
 scripts/pre_pr_check --docc-only        # Run DocC catalog structure and <doc:> link checks only
-scripts/pre_pr_check --skip-localizations  # Skip localization validation (also --skip-docc, --skip-lint, --skip-boundaries, --skip-project)
+scripts/pre_pr_check --resources-only   # Run bundle resource and asset catalog audit only
+scripts/pre_pr_check --skip-localizations  # Skip localization validation (also --skip-docc, --skip-lint, --skip-boundaries, --skip-resources, --skip-project)
 scripts/pre_pr_check --project-only     # Run project generation matrix & watch target assertions only
 scripts/pre_pr_check --targets-only     # Run target classification and working tree checks only
 scripts/swiftlint.sh                    # Run SwiftLint (skips in CI; supports args or --pre-pr)
@@ -289,7 +290,6 @@ scripts/app_store_screenshots         # App Store slides: capture, frame, captio
 ## Third-Party Dependencies
 
 **UI Libraries**: FloatingPanel
-**Vendored**: BulletinBoard 5.0.0 (`e8ba81d`) lives in `OBAKit/ThirdParty/BulletinBoard/`, compiled into OBAKit with internal access, so there is no `import BLTNBoard`. It has been modified for Swift 6 and fixes; changes are marked `OBA:` in comments. Its MIT license is in that directory and on the Credits screen (`OBAKit/Settings/OBAKit_Credits.plist`). Hyperconnectivity 1.2.0 (`0503595`) is vendored the same way in `OBAKit/ThirdParty/Hyperconnectivity/` (no `import Hyperconnectivity`), trimmed to the connectivity publisher, with the same `OBA:` markers and Credits entry. MarqueeLabel 4.5.3 (`c6b4da4`, the last upstream release) is vendored the same way in `OBAKit/ThirdParty/MarqueeLabel/` (no `import MarqueeLabel`), with Interface Builder support and deprecated API removed. Unlike upstream, it does not scroll while Reduce Motion is on
 **Networking**: CocoaLumberjack, SwiftProtobuf
 **Testing**: Swift Testing (first-party; Nimble was removed)
 

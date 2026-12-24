@@ -23,6 +23,12 @@ struct NextDeparturesIntentTests {
         #expect(TrackBookmarkIntent(bookmark: bookmark).bookmark.id == bookmark.id)
     }
 
+    /// iOS 26 traps if perform returns a card without declaring OpensIntent.
+    @Test func `Bookmark departures declare OpensIntent for the card`() {
+        func requireCardResult<I: AppIntent>(_: I.Type) where I.PerformResult: OpensIntent & ReturnsValue<String> & ProvidesDialog {}
+        requireCardResult(NextDeparturesIntent.self)
+    }
+
     // MARK: - Execution Modes (#1557)
 
     @Test func `App intents declare supportedModes matching their execution mode`() {
@@ -47,19 +53,21 @@ struct NextDeparturesIntentTests {
             #expect((metadata["openAppWhenRun"] as? Bool ?? false) == false)
             #expect(metadata["supportedModes"] as? Int == 1)
         }
-        for intentName in ["TrackBookmarkIntent", "OpenBookmarkControlIntent"] {
+        for intentName in ["TrackBookmarkIntent", "OpenBookmarkControlIntent", "TrackTripControlIntent"] {
             let metadata = try #require(appActions[intentName] as? [String: Any], "Missing \(intentName) in App metadata")
             #expect(metadata["openAppWhenRun"] as? Bool == true)
             #expect(metadata["supportedModes"] as? Int == 2)
         }
 
         let widgetActions = try loadExtractedActions(at: widgetActionsDataURL, label: "OBAWidget")
-        let controlMetadata = try #require(
-            widgetActions["OpenBookmarkControlIntent"] as? [String: Any],
-            "Missing OpenBookmarkControlIntent in OBAWidget metadata"
-        )
-        #expect(controlMetadata["openAppWhenRun"] as? Bool == true)
-        #expect(controlMetadata["supportedModes"] as? Int == 2)
+        for controlIntent in ["OpenBookmarkControlIntent", "TrackTripControlIntent"] {
+            let controlMetadata = try #require(
+                widgetActions[controlIntent] as? [String: Any],
+                "Missing \(controlIntent) in OBAWidget metadata"
+            )
+            #expect(controlMetadata["openAppWhenRun"] as? Bool == true)
+            #expect(controlMetadata["supportedModes"] as? Int == 2)
+        }
     }
 
     private func loadExtractedActions(at url: URL, label: String) throws -> [String: Any] {
@@ -108,7 +116,9 @@ struct NextDeparturesIntentTests {
         let candidate1 = BookmarkEntity(id: UUID(), name: "49 to Downtown")
         let candidate2 = BookmarkEntity(id: UUID(), name: "8 to Seattle Center")
 
-        #expect(throws: (any Error).self) {
+        let prompt = "Which bookmark?"
+
+        #expect(throws: intent.$bookmark.needsValueError("\(prompt)")) {
             try intent.resolveBookmarkID(candidates: [candidate1, candidate2])
         }
     }

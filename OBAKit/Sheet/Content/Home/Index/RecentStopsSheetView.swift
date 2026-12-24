@@ -23,7 +23,7 @@ struct RecentStopsSheetView: View {
     let application: Application
 
     @StateObject private var viewModel: RecentStopsViewModel
-    @EnvironmentObject var coordinator: SheetCoordinator<AppSheetRoute>
+    @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
     @Environment(\.dismiss) private var dismiss
     @Environment(\.isHomeSheetTab) private var isHomeSheetTab
 
@@ -98,7 +98,7 @@ struct RecentStopsSheetView: View {
                         }
                         .recentStopSwipeActions(for: stop, viewModel: viewModel)
                     }
-                    .homeRowInsets()
+                    .homeRowStyle()
                 }
             } header: {
                 // Over the sheet, the navigation bar has the title.

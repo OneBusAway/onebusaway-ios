@@ -247,7 +247,7 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
         tripID = try container.decode(TripIdentifier.self, forKey: .tripID)
 
         tripStatus = try? container.decodeIfPresent(TripStatus.self, forKey: .tripStatus)
-        vehicleID = String.nilifyBlankValue(try container.decode(String.self, forKey: .vehicleID))
+        vehicleID = String.nilifyBlankValue(try container.decodeIfPresent(String.self, forKey: .vehicleID))
 
         occupancyStatus = try container.decodeIfPresent(OccupancyStatus.self, forKey: .occupancyStatus)
         historicalOccupancyStatus = try container.decodeIfPresent(OccupancyStatus.self, forKey: .historicalOccupancyStatus)
@@ -401,37 +401,20 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
     /// This is the number of minutes that the predicted arrival/departure time deviates
     /// from the official, scheduled arrival/departure time for this vehicle on this trip.
     ///
-    /// - Note: This value is an approximation, and is calculated by rounding and then
-    ///         truncating the raw deviation.
+    /// - Note: Rounded to the nearest whole minute.
     public var deviationFromScheduleInMinutes: Int {
-        return Int(round(rawDeviationFromScheduleInMinutes))
+        scheduleDeviation?.minutes ?? 0
     }
 
-    /// A more precise (but maybe not as useful?) calculation of the deviation of this trip from schedule.
-    ///
-    /// - Note: Measured against `scheduledDate` so that arrivals compare against
-    ///         `scheduledArrival`. Using `scheduledDeparture` unconditionally reports a
-    ///         late arrival as early by the length of the layover.
-    private var rawDeviationFromScheduleInMinutes: Double {
-        return (arrivalDepartureDate.timeIntervalSinceNow - scheduledDate.timeIntervalSinceNow) / 60.0
+    /// Compare arrivals against scheduled arrival to exclude any layover.
+    private var scheduleDeviation: ScheduleDeviation? {
+        ScheduleDeviation(seconds: arrivalDepartureDate.timeIntervalSince(scheduledDate))
     }
 
     /// Is this trip early, on time, delayed, or of an unknown status?
     public var scheduleStatus: ScheduleStatus {
-        guard predicted else {
-            return .unknown
-        }
-
-        let minutesDiff = rawDeviationFromScheduleInMinutes
-        if minutesDiff < -1.5 {
-            return .early
-        }
-        else if minutesDiff < 1.5 {
-            return .onTime
-        }
-        else {
-            return .delayed
-        }
+        guard predicted else { return .unknown }
+        return scheduleDeviation?.status ?? .unknown
     }
 
     // MARK: - Occupancy Status
@@ -446,7 +429,7 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
     /// of the vehicle represented by this ArrivalDeparture object.
     public let historicalOccupancyStatus: OccupancyStatus?
 
-    public enum OccupancyStatus: String, Codable {
+    public enum OccupancyStatus: String, Codable, Sendable {
         case unknown = ""
         case empty = "EMPTY"
         case manySeatsAvailable = "MANY_SEATS_AVAILABLE"
@@ -571,6 +554,24 @@ public enum ArrivalDepartureStatus: Int {
 
 public enum ScheduleStatus: Int, Sendable {
     case unknown, early, onTime, delayed
+}
+
+/// Classify the unrounded delay, but display it in whole minutes.
+package struct ScheduleDeviation {
+    package let minutes: Int
+    package let status: ScheduleStatus
+
+    package init?(seconds: TimeInterval) {
+        guard let minutes = Int(exactly: (seconds / 60).rounded()), minutes != Int.min else { return nil }
+        self.minutes = minutes
+        if seconds < -90 {
+            status = .early
+        } else if seconds < 90 {
+            status = .onTime
+        } else {
+            status = .delayed
+        }
+    }
 }
 
 public enum TemporalState: Int {
