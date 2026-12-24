@@ -20,6 +20,33 @@ struct StopArrivalsView: View {
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @State private var isVisible = false
     @State private var haptics = WatchHapticController()
+    @State private var isAlertsSheetPresented = false
+
+    private var activeAlerts: [WatchServiceAlert] {
+        let loadedArrivals: [ArrivalDeparture]
+        if case .loaded(let arrivals, _, _) = model.phase {
+            loadedArrivals = arrivals
+        } else {
+            loadedArrivals = []
+        }
+
+        let now = Date()
+        let syncedAlerts = host.alerts(for: model.stop, arrivals: loadedArrivals)
+        let arrivalAlerts = loadedArrivals
+            .flatMap(\.serviceAlerts)
+            .compactMap { WatchServiceAlert(serviceAlert: $0, now: now) }
+            .filter { $0.isActive(at: now) }
+
+        var seenIDs = Set<String>()
+        return (syncedAlerts + arrivalAlerts)
+            .filter { seenIDs.insert($0.id).inserted }
+            .sorted { lhs, rhs in
+                if lhs.severity != rhs.severity {
+                    return lhs.severity > rhs.severity
+                }
+                return lhs.id < rhs.id
+            }
+    }
 
     var body: some View {
         content
@@ -39,6 +66,10 @@ struct StopArrivalsView: View {
             .onAppear {
                 isVisible = true
                 model.startPolling()
+            }
+            .sheet(isPresented: $isAlertsSheetPresented) {
+                WatchAlertDetailView(alerts: activeAlerts)
+                    .environment(host)
             }
             .onDisappear {
                 isVisible = false
@@ -123,6 +154,11 @@ struct StopArrivalsView: View {
                 // the Crown on a 40 mm watch at large text sizes.
                 ScrollView {
                     VStack(spacing: 8) {
+                        if !activeAlerts.isEmpty {
+                            WatchAlertBannerButton(alerts: activeAlerts) {
+                                isAlertsSheetPresented = true
+                            }
+                        }
                         if let tripTitle {
                             // Names the route, so the message isn't read as
                             // the whole stop having no service.
@@ -166,6 +202,13 @@ struct StopArrivalsView: View {
                 )
             case .loaded(let arrivals, let updatedAt, let stale):
                 List {
+                    if !activeAlerts.isEmpty {
+                        Section {
+                            WatchAlertBannerButton(alerts: activeAlerts) {
+                                isAlertsSheetPresented = true
+                            }
+                        }
+                    }
                     Section {
                         ForEach(arrivals) { arrival in
                             NavigationLink(value: arrival) {
