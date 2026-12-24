@@ -31,11 +31,16 @@ class RouteStopsViewController: UIViewController, AppContext {
 
     private(set) lazy var hostingController = UIHostingController(rootView: makeListView())
 
+    /// The route's running vehicles, placed in the list. This layout's map doesn't
+    /// draw them.
+    let routeVehicles: RouteVehiclesModel
+
     init(application: Application, stopsForRoute: StopsForRoute, delegate: ModalDelegate?) {
         self.application = application
         self.stopsForRoute = stopsForRoute
         self.delegate = delegate
         self.selectedDirectionID = stopsForRoute.directions.first?.id
+        self.routeVehicles = RouteVehiclesModel(stopsForRoute: stopsForRoute, application: application)
 
         super.init(nibName: nil, bundle: nil)
     }
@@ -47,6 +52,7 @@ class RouteStopsViewController: UIViewController, AppContext {
             stopsForRoute: stopsForRoute,
             application: application,
             selectedDirectionID: selectedDirectionID,
+            routeVehicles: routeVehicles,
             onClose: { [weak self] in
                 self?.close()
             },
@@ -59,6 +65,11 @@ class RouteStopsViewController: UIViewController, AppContext {
             },
             onSelectDirection: { [weak self] direction in
                 self?.select(direction)
+            },
+            onSelectVehicle: { [weak self] vehicle in
+                guard let self else { return }
+                let trip = application.viewRouter.makeTripController(tripConvertible: TripConvertible(tripDetails: vehicle.trip))
+                application.viewRouter.navigate(to: trip, from: self)
             }
         )
     }
@@ -86,6 +97,16 @@ class RouteStopsViewController: UIViewController, AppContext {
         view.addSubview(hostingController.view)
         hostingController.view.pinToSuperview(.edges)
         hostingController.didMove(toParent: self)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        routeVehicles.isOnScreen = true
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        routeVehicles.isOnScreen = false
     }
 
     /// Lets the panel follow the list, so a flick at the half detent expands it, as

@@ -41,7 +41,7 @@ public final class MapPanelRootController: UIViewController {
         let coordinator = SheetCoordinator<AppSheetRoute>(root: .home)
         self.coordinator = coordinator
         let bridge = TripPresentationBridge(coordinator: coordinator)
-        let displayModel = MapSearchDisplayModel()
+        let displayModel = MapSearchDisplayModel(makeRouteVehicles: RouteVehiclesModel.maker(application: application))
         // Built here, not inside `MapPanelRootView`, because the factory is
         // constructed first and the home sheet's nearby section must observe
         // the same instance the map renders from. Same reasoning as

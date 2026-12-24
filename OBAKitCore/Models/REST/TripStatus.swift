@@ -74,7 +74,7 @@ public class TripStatus: NSObject, Identifiable, Decodable, HasReferences {
 
     /// Similar to `closestStopID`, except that it always captures the next stop, not the closest stop.
     /// Optional, as a vehicle may have progressed past the last stop in a trip.
-    let nextStopID: StopID?
+    public let nextStopID: StopID?
 
     /// Similar to `closestStop`, except that it always captures the next stop, not the closest stop.
     /// Optional, as a vehicle may have progressed past the last stop in a trip.

@@ -268,6 +268,17 @@ class Fixtures {
         stubStop(dataLoader: dataLoader, data: Data("null".utf8))
     }
 
+    /// Answers every `trips-for-route` request with route 1_102574's trips, so any
+    /// other route's page shows no vehicles. Needed by any test that puts a route
+    /// page on screen with a live `Application`: the page polls for its vehicles
+    /// once on screen, in a task of its own, so without this a `MockDataLoader`
+    /// fatalError can land after the test that opened the page has finished.
+    class func stubTripsForRoute(dataLoader: MockDataLoader) {
+        dataLoader.mock(data: loadData(file: "trips_for_route_1_102574.json")) { request in
+            request.url?.path.contains("/api/where/trips-for-route/") ?? false
+        }
+    }
+
     /// Answers the on-demand zones layer's `services-for-location` probe with
     /// one Alexandria zone. Needed by any suite that pushes a viewport through
     /// an `Application` whose `MapLayerRegistrar` has registered that layer:

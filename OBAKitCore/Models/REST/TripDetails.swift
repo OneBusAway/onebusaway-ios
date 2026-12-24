@@ -78,6 +78,19 @@ public final class TripDetails: NSObject, Identifiable, Decodable, HasReferences
         serviceDate = try container.decode(Date.self, forKey: .serviceDate)
         status = try container.decodeIfPresent(TripStatus.self, forKey: .status)
 
+        situationIDs = try container.decode([String].self, forKey: .situationIDs)
+
+        // trips-for-route leaves the schedule out when asked to, which leaves no
+        // stop times and no zone to read them in.
+        let hasSchedule = try container.contains(.schedule) && !container.decodeNil(forKey: .schedule)
+        if !hasSchedule {
+            timeZone = ""
+            stopTimes = []
+            previousTripID = nil
+            nextTripID = nil
+            return
+        }
+
         let schedule = try container.nestedContainer(keyedBy: CodingKeys.self, forKey: .schedule)
         timeZone = try schedule.decode(String.self, forKey: .timeZone)
         stopTimes = try schedule.decode([TripStopTime].self, forKey: .stopTimes)
@@ -90,7 +103,6 @@ public final class TripDetails: NSObject, Identifiable, Decodable, HasReferences
 
         previousTripID = try schedule.decodeIfPresent(String.self, forKey: .previousTripID)
         nextTripID = try schedule.decodeIfPresent(String.self, forKey: .nextTripID)
-        situationIDs = try container.decode([String].self, forKey: .situationIDs)
     }
 
     // MARK: - HasReferences
