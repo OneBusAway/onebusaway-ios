@@ -196,4 +196,28 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
         lhs.destinationStopName == rhs.destinationStopName &&
         lhs.destinationStatus == rhs.destinationStatus
     }
+
+    /// Rider-facing text for the route pill on bookmark cards. Prefers a non-blank
+    /// `routeShortName`, then falls back through the first upcoming live or saved
+    /// departure's route name before using `name` so long-name-only routes don't
+    /// render a blank badge.
+    private static func nonBlank(_ value: String?) -> String? {
+        String.nilifyBlankValue(value?.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    var routeBadgeName: String {
+        if let shortName = Self.nonBlank(routeShortName) {
+            return shortName
+        }
+        if let arrivalName = Self.nonBlank(upcomingArrivalDepartures.first?.routeDisplayName)
+            ?? Self.nonBlank(arrivalDepartures.first?.routeDisplayName) {
+            return arrivalName
+        }
+        if let scheduled = upcomingScheduledDepartures.first {
+            return Self.nonBlank(scheduled.route?.displayName)
+                ?? Self.nonBlank(scheduled.routeID)
+                ?? name
+        }
+        return name
+    }
 }

@@ -104,7 +104,7 @@ struct BookmarkCardView: View {
     private var primaryRow: some View {
         HStack(alignment: .center, spacing: 12) {
             RouteBadgeView(
-                routeShortName: row.routeShortName ?? row.name,
+                routeShortName: row.routeBadgeName,
                 routeColor: routeColor,
                 routeTextColor: routeTextColor
             )
@@ -146,7 +146,7 @@ struct BookmarkCardView: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .center) {
                 RouteBadgeView(
-                    routeShortName: row.routeShortName ?? row.name,
+                    routeShortName: row.routeBadgeName,
                     routeColor: routeColor,
                     routeTextColor: routeTextColor
                 )

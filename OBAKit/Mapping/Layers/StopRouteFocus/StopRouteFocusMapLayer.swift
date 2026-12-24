@@ -648,8 +648,8 @@ final class StopRouteFocusMapLayer: NSObject, MapLayer {
         // the marker silent. Set here, unconditionally, for the same reuse reason
         // as the callout above.
         view.accessibilityLabel = Self.accessibilityLabel(
-            routeShortName: departure?.route?.shortName,
-            headsign: departure?.tripHeadsign,
+            routeShortName: departure.map(Self.displayRouteName(for:)),
+            headsign: departure.flatMap { Self.nonBlank($0.tripHeadsign) },
             vehicleID: annotation.id,
             formatters: formatters
         )
@@ -659,8 +659,8 @@ final class StopRouteFocusMapLayer: NSObject, MapLayer {
     /// "Route 8 - Seattle Center, Vehicle 1234", falling back to the vehicle
     /// alone when the departure it serves didn't resolve.
     ///
-    /// Built from `route?.shortName` rather than `ArrivalDeparture.routeAndHeadsign`,
-    /// which force-unwraps `route` through `routeShortName`.
+    /// Built from `displayRouteName(for:)` so long-name-only routes and
+    /// route-description fallbacks are announced rather than empty.
     static func accessibilityLabel(routeShortName: String?, headsign: String?, vehicleID: String, formatters: Formatters) -> String {
         let vehicle = String(format: vehicleLabelFormat, vehicleID)
         let routeAndHeadsign = [routeShortName, headsign]
@@ -677,19 +677,28 @@ final class StopRouteFocusMapLayer: NSObject, MapLayer {
         comment: "Label identifying a vehicle by its ID in the map's vehicle callout, e.g. 'Vehicle 1234'."
     )
 
+    private static func nonBlank(_ value: String?) -> String? {
+        String.nilifyBlankValue(value?.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// Best rider-facing route name for a stop/route focus vehicle: prefers any
+    /// non-blank short name, then long name, then `Route.displayName` (including
+    /// `routeDescription` and route ID), then `ArrivalDeparture.routeDisplayName`.
+    static func displayRouteName(for departure: ArrivalDeparture) -> String {
+        nonBlank(departure.routeShortName)
+            ?? nonBlank(departure.routeLongName)
+            ?? departure.route?.displayName
+            ?? departure.routeDisplayName
+    }
+
     private func makeCallout(for departure: ArrivalDeparture, annotation: StopVehicleAnnotation) -> UIView {
         // `DepartureStatus`'s members are `label` and `color` — NOT statusLabel /
         // statusColor. Verified at DepartureStatus.swift:52 and :35.
         let status = DepartureStatus(arrivalDeparture: departure)
-        // `route` is declared `Route!` (ArrivalDeparture.swift:53). `routeShortName`
-        // (:220) still force-unwraps through it when `_routeShortName` is nil, so
-        // reach for `route?` directly here rather than through that property —
-        // optional-chaining an implicitly-unwrapped optional never traps.
-        let headsign = departure.tripHeadsign ?? departure.route?.shortName ?? ""
+        let routeName = Self.displayRouteName(for: departure)
+        let headsign = Self.nonBlank(departure.tripHeadsign) ?? routeName
         return VehicleCalloutView(
-            // Same optional-chained reach as `headsign` above, and for the same
-            // reason: `ArrivalDeparture.routeShortName` force-unwraps `route`.
-            routeShortName: departure.route?.shortName ?? "",
+            routeShortName: routeName,
             headsign: headsign,
             vehicleLabel: String(format: Self.vehicleLabelFormat, annotation.id),
             countdownText: formatters.shortFormattedTime(until: departure),

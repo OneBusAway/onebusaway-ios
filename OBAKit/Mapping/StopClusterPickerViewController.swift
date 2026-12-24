@@ -177,21 +177,20 @@ final class StopClusterPickerViewController: UITableViewController {
 
     // MARK: - Helpers
 
-    private static func routeIdentifiers(for stop: Stop) -> [String] {
+    static func routeIdentifiers(for stop: Stop) -> [String] {
         let resolvedRoutes = stop.routes ?? []
         if !resolvedRoutes.isEmpty {
             return resolvedRoutes
-                .sorted { $0.shortName.localizedStandardCompare($1.shortName) == .orderedAscending }
-                .map { $0.shortName.isEmpty ? $0.id : $0.shortName }
+                .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+                .map(\.displayName)
         }
         return stop.routeIDs
     }
 
-    private static func primaryRouteBadge(for stop: Stop) -> (text: String, color: UIColor)? {
+    static func primaryRouteBadge(for stop: Stop) -> (text: String, color: UIColor)? {
         let resolvedRoutes = stop.routes ?? []
-        if let first = resolvedRoutes.sorted(by: { $0.shortName.localizedStandardCompare($1.shortName) == .orderedAscending }).first {
-            let text = first.shortName.isEmpty ? first.id : first.shortName
-            return (text, first.color ?? ThemeColors.shared.brand)
+        if let first = resolvedRoutes.sorted(by: { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }).first {
+            return (first.displayName, first.color ?? ThemeColors.shared.brand)
         }
         if let firstID = stop.routeIDs.first, !firstID.isEmpty {
             return (firstID, ThemeColors.shared.brand)
