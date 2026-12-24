@@ -42,6 +42,10 @@ class DocumentWebView: WKWebView, WKNavigationDelegate {
 
     static let actionButtonHandlerName = "actionButtonClicked"
 
+    /// Optional handler invoked when the user taps an allowed external HTTP(S) link
+    /// while `DocumentWebView` remains its own `WKNavigationDelegate`.
+    var onLinkActivated: ((URL) -> Void)?
+
     override init(frame: CGRect, configuration: WKWebViewConfiguration) {
         let hardenedConfig = Self.hardenedConfiguration(basedOn: configuration)
         super.init(frame: frame, configuration: hardenedConfig)
@@ -56,9 +60,14 @@ class DocumentWebView: WKWebView, WKNavigationDelegate {
     /// Returns a copy/hardened configuration using ephemeral non-persistent website storage
     /// and disabling programmatic popup windows.
     static func hardenedConfiguration(basedOn configuration: WKWebViewConfiguration = WKWebViewConfiguration()) -> WKWebViewConfiguration {
-        configuration.websiteDataStore = .nonPersistent()
-        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-        return configuration
+        let hardened = (configuration.copy() as? WKWebViewConfiguration) ?? WKWebViewConfiguration()
+        hardened.websiteDataStore = .nonPersistent()
+        let copiedPreferences = (try? NSKeyedArchiver.archivedData(withRootObject: configuration.preferences, requiringSecureCoding: true))
+            .flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: WKPreferences.self, from: $0) }
+            ?? WKPreferences()
+        copiedPreferences.javaScriptCanOpenWindowsAutomatically = false
+        hardened.preferences = copiedPreferences
+        return hardened
     }
 
     /// Pass along either a plain string or an HTML fragment to render it in the web view.
@@ -95,12 +104,23 @@ class DocumentWebView: WKWebView, WKNavigationDelegate {
         decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
     ) {
         let isMainFrame = navigationAction.targetFrame?.isMainFrame ?? true
-        decisionHandler(
-            DocumentWebViewNavigationPolicy.navigationActionPolicy(
-                for: navigationAction.request.url,
-                isMainFrame: isMainFrame
-            )
+        let url = navigationAction.request.url
+        let policy = DocumentWebViewNavigationPolicy.navigationActionPolicy(
+            for: url,
+            isMainFrame: isMainFrame
         )
+
+        if policy == .allow,
+           navigationAction.navigationType == .linkActivated,
+           let url,
+           url.host != nil,
+           let onLinkActivated {
+            onLinkActivated(url)
+            decisionHandler(.cancel)
+            return
+        }
+
+        decisionHandler(policy)
     }
 
     private var accentForegroundColor: String {
