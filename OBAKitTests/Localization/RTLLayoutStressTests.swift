@@ -14,12 +14,6 @@ import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
 
-private struct RTLRenderRGB {
-    let r: Int
-    let g: Int
-    let b: Int
-}
-
 /// Stress-tests RTL (`ar_SA`) layout direction, bidirectional Latin+Arabic strings,
 /// and expanded pseudolocalized text across core SwiftUI components.
 @MainActor
@@ -27,76 +21,6 @@ private struct RTLRenderRGB {
 struct RTLLayoutStressTests {
     private let arabicLocale = Locale(identifier: "ar_SA")
     private let englishLocale = Locale(identifier: "en_US")
-
-    private struct RenderedPixels {
-        let width: Int
-        let height: Int
-        let scale: CGFloat
-        private let bytes: [UInt8]
-
-        init<V: View>(_ view: V, size: CGSize, style: UIUserInterfaceStyle = .light) throws {
-            let host = UIHostingController(rootView: view)
-            let window = UIWindow(windowScene: try testWindowScene())
-            window.overrideUserInterfaceStyle = style
-            window.frame = CGRect(origin: .zero, size: size)
-            window.rootViewController = host
-            window.isHidden = false
-            defer {
-                window.isHidden = true
-                window.rootViewController = nil
-            }
-            host.view.layoutIfNeeded()
-            RunLoop.main.run(until: Date())
-
-            let format = UIGraphicsImageRendererFormat()
-            format.preferredRange = .standard
-            let scale = format.scale
-            let uiImage = UIGraphicsImageRenderer(bounds: host.view.bounds, format: format).image { _ in
-                host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
-            }
-            let cgImage = try #require(uiImage.cgImage)
-
-            let width = cgImage.width
-            let height = cgImage.height
-            var buffer = [UInt8](repeating: 0, count: width * height * 4)
-            let context = try #require(CGContext(
-                data: &buffer,
-                width: width,
-                height: height,
-                bitsPerComponent: 8,
-                bytesPerRow: width * 4,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ))
-            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
-
-            self.width = width
-            self.height = height
-            self.scale = scale
-            self.bytes = buffer
-        }
-
-        func rgb(x: Int, y: Int) -> RTLRenderRGB {
-            let i = (y * width + x) * 4
-            return RTLRenderRGB(r: Int(bytes[i]), g: Int(bytes[i + 1]), b: Int(bytes[i + 2]))
-        }
-
-        func boundingBox(where predicate: (Int, Int, Int) -> Bool) -> CGRect? {
-            var minX = Int.max, minY = Int.max, maxX = Int.min, maxY = Int.min
-            for y in 0..<height {
-                for x in 0..<width {
-                    let c = rgb(x: x, y: y)
-                    guard predicate(c.r, c.g, c.b) else { continue }
-                    minX = min(minX, x)
-                    minY = min(minY, y)
-                    maxX = max(maxX, x)
-                    maxY = max(maxY, y)
-                }
-            }
-            guard minX <= maxX else { return nil }
-            return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
-        }
-    }
 
     /// Deterministic pseudolocale expansion simulating ~140% longer strings with accented vowels.
     private static func pseudolocalize(_ input: String) -> String {
@@ -121,47 +45,56 @@ struct RTLLayoutStressTests {
         #expect(Formatters.isolateRTLString(mixed, locale: englishLocale) == mixed)
     }
 
-    @Test func `OBAKit RouteBadgeView mirrors reducedColors bar and renders non-collapsed in RTL mode`() throws {
-        for reducedColors in [false, true] {
-            @ViewBuilder
-            func makeBadge(_ direction: LayoutDirection) -> some View {
-                OBAKit.RouteBadgeView(
-                    routeShortName: "554X",
-                    routeColor: .blue,
-                    routeTextColor: .white,
-                    size: 44,
-                    reducedColors: reducedColors
-                )
-                .padding(20)
-                .environment(\.layoutDirection, direction)
-                .environment(\.locale, direction == .rightToLeft ? arabicLocale : englishLocale)
-            }
-
-            let rtlBadge = makeBadge(.rightToLeft)
-            let size = fittingSize(for: rtlBadge, width: 120)
-            #expect(size.width >= 44 && size.height >= 44)
-
-            let canvasSize = CGSize(width: 120, height: 90)
-            let rtlRender = try RenderedPixels(rtlBadge, size: canvasSize)
-            #expect(abs(Double(rtlRender.width) / Double(rtlRender.scale) - 120.0) <= 1.0)
-
-            let isBlue: (Int, Int, Int) -> Bool = { r, g, b in b > r + 40 && b > g }
-            let rtlBlueBox = try #require(rtlRender.boundingBox(where: isBlue))
-            #expect(rtlBlueBox.height > 20)
-            #expect(rtlBlueBox.minX >= 0 && rtlBlueBox.maxX <= Double(rtlRender.width))
-
-            if reducedColors {
-                // In reducedColors mode the 5pt bar sits outward on the leading edge:
-                // right of center in RTL, left of center in LTR.
-                #expect(rtlBlueBox.width >= 4)
-                let ltrRender = try RenderedPixels(makeBadge(.leftToRight), size: canvasSize)
-                let ltrBlueBox = try #require(ltrRender.boundingBox(where: isBlue))
-                #expect(rtlBlueBox.midX > Double(rtlRender.width) / 2.0)
-                #expect(ltrBlueBox.midX < Double(ltrRender.width) / 2.0)
-            } else {
-                #expect(rtlBlueBox.width > 20)
-            }
+    @Test func `OBAKit RouteBadgeView mirrors reducedColors bar outward on leading edge in RTL mode`() throws {
+        @ViewBuilder
+        func makeBadge(direction: LayoutDirection, reducedColors: Bool) -> some View {
+            OBAKit.RouteBadgeView(
+                routeShortName: "554X",
+                routeColor: .blue,
+                routeTextColor: .white,
+                size: 44,
+                reducedColors: reducedColors
+            )
+            .padding(20)
+            .environment(\.layoutDirection, direction)
+            .environment(\.locale, direction == .rightToLeft ? arabicLocale : englishLocale)
         }
+
+        let canvasSize = CGSize(width: 120, height: 90)
+        let isBlue: (Int, Int, Int) -> Bool = { r, g, b in b > r + 40 && b > g }
+
+        let standardBadge = makeBadge(direction: .rightToLeft, reducedColors: false)
+        let standardSize = fittingSize(for: standardBadge, width: canvasSize.width)
+        #expect(standardSize.width >= 44 && standardSize.height >= 44)
+
+        let standardRender = try HostedRender(standardBadge, size: canvasSize)
+        #expect(abs(Double(standardRender.width) / Double(standardRender.scale) - Double(canvasSize.width)) <= 1.0)
+        let standardBadgeBox = try #require(standardRender.boundingBox(where: isBlue))
+        #expect(standardBadgeBox.width > 20 && standardBadgeBox.height > 20)
+
+        let rtlReducedRender = try HostedRender(makeBadge(direction: .rightToLeft, reducedColors: true), size: canvasSize)
+        let ltrReducedRender = try HostedRender(makeBadge(direction: .leftToRight, reducedColors: true), size: canvasSize)
+
+        let rtlBarBox = try #require(rtlReducedRender.boundingBox(where: isBlue))
+        let ltrBarBox = try #require(ltrReducedRender.boundingBox(where: isBlue))
+
+        // Measure the dark route label pixels from the same reduced-color renders so
+        // an inward-shifted bar overlapping the label would fail even without standardBadgeBox.
+        let isDarkText: (Int, Int, Int) -> Bool = { r, g, b in r < 80 && g < 80 && b < 80 }
+        let rtlTextBox = try #require(rtlReducedRender.boundingBox(where: isDarkText))
+        let ltrTextBox = try #require(ltrReducedRender.boundingBox(where: isDarkText))
+
+        // In reducedColors mode the 5pt bar must clear the badge's outer edge:
+        // right of the label/badge in RTL, left of the label/badge in LTR.
+        #expect(rtlBarBox.height > 20 && rtlBarBox.width >= 4)
+        #expect(
+            rtlBarBox.minX >= rtlTextBox.maxX && rtlBarBox.minX >= standardBadgeBox.maxX,
+            "rtlBarBox=\(rtlBarBox) rtlTextBox=\(rtlTextBox) standardBadgeBox=\(standardBadgeBox)"
+        )
+        #expect(
+            ltrBarBox.maxX <= ltrTextBox.minX && ltrBarBox.maxX <= standardBadgeBox.minX,
+            "ltrBarBox=\(ltrBarBox) ltrTextBox=\(ltrTextBox) standardBadgeBox=\(standardBadgeBox)"
+        )
     }
 
     @Test func `CountdownView and DepartureTimeText mirror correctly between LTR and RTL`() throws {
@@ -203,8 +136,8 @@ struct RTLLayoutStressTests {
         #expect(size.height >= 44 && size.height <= 160)
 
         let canvasSize = CGSize(width: 340, height: ceil(size.height))
-        let ltrRender = try RenderedPixels(makeRow(.leftToRight), size: canvasSize)
-        let rtlRender = try RenderedPixels(rtlRow, size: canvasSize)
+        let ltrRender = try HostedRender(makeRow(.leftToRight), size: canvasSize)
+        let rtlRender = try HostedRender(rtlRow, size: canvasSize)
 
         let isBlue: (Int, Int, Int) -> Bool = { r, g, b in b > r + 40 && b > g + 15 }
         let isGreen: (Int, Int, Int) -> Bool = { r, g, b in g > r + 35 && g > b + 20 }
@@ -216,8 +149,6 @@ struct RTLLayoutStressTests {
 
         #expect(ltrBadge.midX < ltrCountdown.midX)
         #expect(rtlBadge.midX > rtlCountdown.midX)
-        #expect(rtlBadge.maxX <= Double(rtlRender.width))
-        #expect(rtlCountdown.minX >= 0)
     }
 
     @Test func `TripLiveActivityCardView mirrors route badge to trailing edge under Arabic RTL and expanded pseudolocalization`() throws {
@@ -253,8 +184,8 @@ struct RTLLayoutStressTests {
         #expect(size.height > 50 && size.height <= 220)
 
         let canvasSize = CGSize(width: 360, height: ceil(size.height))
-        let ltrRender = try RenderedPixels(makeCard(.leftToRight), size: canvasSize)
-        let rtlRender = try RenderedPixels(rtlCard, size: canvasSize)
+        let ltrRender = try HostedRender(makeCard(.leftToRight), size: canvasSize)
+        let rtlRender = try HostedRender(rtlCard, size: canvasSize)
 
         let isBadgeBlue: (Int, Int, Int) -> Bool = { r, g, b in b > r + 50 && b > g + 30 }
         let ltrBadge = try #require(ltrRender.boundingBox(where: isBadgeBlue))
@@ -262,6 +193,5 @@ struct RTLLayoutStressTests {
 
         #expect(ltrBadge.midX < Double(ltrRender.width) / 2.0)
         #expect(rtlBadge.midX > Double(rtlRender.width) / 2.0)
-        #expect(rtlBadge.minX >= 0 && rtlBadge.maxX <= Double(rtlRender.width))
     }
 }

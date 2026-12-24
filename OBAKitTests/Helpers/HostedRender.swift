@@ -20,6 +20,7 @@ import UIKit
 struct HostedRender {
     let width: Int
     let height: Int
+    let scale: CGFloat
     /// RGBA8, row-major from the top-left.
     private let bytes: [UInt8]
 
@@ -40,6 +41,7 @@ struct HostedRender {
 
         let format = UIGraphicsImageRendererFormat()
         format.preferredRange = .standard
+        let scale = format.scale
         let uiImage = UIGraphicsImageRenderer(bounds: host.view.bounds, format: format).image { _ in
             host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
         }
@@ -58,6 +60,7 @@ struct HostedRender {
 
         self.width = width
         self.height = height
+        self.scale = scale
         self.bytes = buffer
     }
 
@@ -66,6 +69,17 @@ struct HostedRender {
     func luminance(x: Int, y: Int) -> Int {
         let i = (y * width + x) * 4
         return (Int(bytes[i]) + Int(bytes[i + 1]) + Int(bytes[i + 2])) / 3
+    }
+
+    /// The bounding box, in pixels, of every pixel satisfying `predicate`. `nil` if none match.
+    func boundingBox(where predicate: (_ red: Int, _ green: Int, _ blue: Int) -> Bool) -> CGRect? {
+        var minX = Int.max, minY = Int.max, maxX = Int.min, maxY = Int.min
+        forEachPixel(in: CGRect(x: 0, y: 0, width: width, height: height)) { x, y, red, green, blue in
+            guard predicate(red, green, blue) else { return }
+            minX = min(minX, x); minY = min(minY, y); maxX = max(maxX, x); maxY = max(maxY, y)
+        }
+        guard minX <= maxX else { return nil }
+        return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
     }
 
     /// The bounding box, in pixels, of every pixel within 6/255 of `color` on each
