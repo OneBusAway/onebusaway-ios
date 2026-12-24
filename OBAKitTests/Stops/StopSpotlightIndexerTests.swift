@@ -60,9 +60,10 @@ final class StopSpotlightIndexerTests: OBATestCase {
     }
 
     /// Runs a replace of `region` to the end at `date`, as an earlier launch,
-    /// region change or sync would have.
-    private func finishReplace(of region: Region, store: UserDataStore, at date: Date) async {
-        let indexer = makeIndexer(FakeStopIndex(), store: store, region: region, now: date)
+    /// region change or sync would have. The indexer is gone when this returns, so
+    /// it can't answer a later bookmark change by writing to `cache` again.
+    private func finishReplace(of region: Region, store: UserDataStore, cache: StopCacheRepository? = nil, at date: Date) async {
+        let indexer = makeIndexer(FakeStopIndex(), store: store, cache: cache, region: region, now: date)
         indexer.replaceAll()
         _ = await indexer.currentRun?.result
         // The run records itself through a weak reference to the indexer.
@@ -760,10 +761,7 @@ final class StopSpotlightIndexerTests: OBATestCase {
         let store = makeStore(bookmarked: [stopA, stopB], region: puget)
         let cache = try makeCache([], region: puget)
 
-        let firstIndexer = makeIndexer(FakeStopIndex(), store: store, cache: cache, region: puget, now: start)
-        firstIndexer.replaceAll()
-        _ = await firstIndexer.currentRun?.result
-        withExtendedLifetime(firstIndexer) {}
+        await finishReplace(of: puget, store: store, cache: cache, at: start)
 
         // Update stopA's stop metadata and remove stopB's bookmark (with no recent/cache fallback).
         if let bmA = store.bookmarks.first(where: { $0.stopID == "1_a" }) {
@@ -787,10 +785,7 @@ final class StopSpotlightIndexerTests: OBATestCase {
         let store = makeStore(bookmarked: [stopA], region: puget)
         let cache = try makeCache([stopA], region: puget)
 
-        let pugetIndexer = makeIndexer(FakeStopIndex(), store: store, cache: cache, region: puget, now: start)
-        pugetIndexer.replaceAll()
-        _ = await pugetIndexer.currentRun?.result
-        withExtendedLifetime(pugetIndexer) {}
+        await finishReplace(of: puget, store: store, cache: cache, at: start)
         #expect(try !cache.spotlightSignatures(regionId: puget.regionIdentifier).isEmpty)
 
         let tampaStop = makeStop("2_t", in: tampa)
