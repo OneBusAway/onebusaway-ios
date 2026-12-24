@@ -24,10 +24,11 @@ struct HomeBookmarkCards: View {
         ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 10) {
                 ForEach(rows) { row in
-                    if row.savedArrivalsDate != nil {
+                    if row.redrawsWithClock {
                         // Offline, a refresh brings back the same saved or
-                        // timetable departures, so nothing else redraws the
-                        // card, or its spoken value, as the minutes count down.
+                        // timetable departures, and after a failed one a stop
+                        // bookmark keeps its last ones, so nothing else redraws
+                        // the card, or its spoken value, as the minutes count down.
                         TimelineView(.periodic(from: .now, by: 15)) { _ in
                             cardButton(for: row)
                         }
@@ -60,7 +61,7 @@ struct HomeBookmarkCards: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.accessibilityLabel(base: formatters.accessibilityLabel(for: row)))
         .accessibilityValue(HomeBookmarkCard.accessibilityValue(for: row, formatters: formatters))
-        .accessibilityAddTraits(row.isTripBookmark ? [.isButton, .updatesFrequently] : .isButton)
+        .accessibilityAddTraits([.isButton, .updatesFrequently])
         .contextMenu {
             // Pinning is reachable from the card it affects, not only
             // from the Bookmarks tab: this row is where the result shows.
@@ -72,10 +73,14 @@ struct HomeBookmarkCards: View {
 }
 
 /// One bookmark in `HomeBookmarkCards`. A trip bookmark shows its route, name,
-/// countdown and the departures after it; a stop bookmark, which has no one trip
-/// to count down to, its name and routes.
+/// countdown and the departures after it; a stop bookmark, its name and its
+/// next departures across its routes.
 struct HomeBookmarkCard: View {
     let row: BookmarkRowViewModel
+
+    /// How many departures a stop bookmark's card lists: fewer than its
+    /// Bookmarks row, so the card is no taller than a trip bookmark's.
+    static let stopDepartureLimit = 2
 
     @Environment(\.obaFormatters) private var formatters
     @ScaledMetric(relativeTo: .subheadline) private var width: CGFloat = 164
@@ -191,8 +196,9 @@ struct HomeBookmarkCard: View {
         for row: BookmarkRowViewModel,
         formatters: Formatters
     ) -> String {
-        let base = formatters.accessibilityValue(for: row) ?? ""
-        guard let primary = row.upcomingArrivalDepartures.first else {
+        let base = formatters.accessibilityValue(for: row, stopDepartureLimit: stopDepartureLimit) ?? ""
+        // A stop bookmark's card shows no occupancy.
+        guard row.isTripBookmark, let primary = row.upcomingArrivalDepartures.first else {
             return base
         }
         let status = DepartureStatus(arrivalDeparture: primary)
@@ -210,7 +216,9 @@ struct HomeBookmarkCard: View {
 
     @ViewBuilder
     private var footer: some View {
-        if let primary {
+        if !row.isTripBookmark {
+            stopFooter
+        } else if let primary {
             let status = DepartureStatus(arrivalDeparture: primary)
             let occupancy = Self.visibleOccupancy(
                 for: primary,
@@ -254,16 +262,40 @@ struct HomeBookmarkCard: View {
                         .lineLimit(1)
                 }
             }
-        } else if row.isTripBookmark, row.savedArrivalsDate == nil {
+        } else if row.savedArrivalsDate == nil {
             Text(BookmarkCardView.noDeparturesMessage(hasLoadedArrivalData: row.hasLoadedArrivalData))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
-        } else if let subtitle = row.routesSubtitle {
-            Text(subtitle)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
+        }
+    }
+
+    /// A stop bookmark's next departures, and under them a failed refresh;
+    /// without any to list, its routes and what's happening instead.
+    @ViewBuilder
+    private var stopFooter: some View {
+        let lines = row.stopDepartureLines(limit: Self.stopDepartureLimit, formatters: formatters)
+        if !lines.isEmpty {
+            StopDepartureLines(lines: lines)
+            if let statusText = row.stopStatusText(hasLines: true) {
+                Text(statusText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 2) {
+                if let subtitle = row.routesSubtitle {
+                    Text(subtitle)
+                        .lineLimit(2)
+                }
+                if let statusText = row.stopStatusText(hasLines: false) {
+                    Text(statusText)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
         }
     }
 }
