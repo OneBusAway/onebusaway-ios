@@ -30,13 +30,10 @@ struct StopSearchCandidate: Sendable {
 /// with bounded Damerau-Levenshtein typo tolerance.
 public enum StopSearchMatcher {
 
-    private static let acronymExpansions: [String: [String]] = [
-        "uw": ["university of washington", "u district"],
-        "seatac": ["sea-tac", "seattle tacoma", "airport"],
-        "slc": ["south lake union", "salt lake"],
-        "slu": ["south lake union"],
-        "sccc": ["seattle central"],
-        "cc": ["community college", "convention center"],
+    /// Abbreviations that mean the same in every region. An acronym for a place
+    /// belongs in the app's `OBAKitConfig.StopSearchAcronyms`, under its region:
+    /// anywhere else it would match an unrelated stop.
+    private static let genericExpansions: [String: [String]] = [
         "st": ["street", "station"],
         "ave": ["avenue"],
         "blvd": ["boulevard"],
@@ -109,9 +106,11 @@ public enum StopSearchMatcher {
     }
 
     /// Evaluates how well `stop` matches `query`. Returns `nil` when all matching signals miss.
+    /// - Parameter acronyms: The region's own acronyms, from ``StopSearchAcronyms``.
     public static func score(
         stop: Stop,
         query: String,
+        acronyms: StopSearchAcronyms = .none,
         coordinate: CLLocationCoordinate2D? = nil,
         allowTypoTolerance: Bool = true
     ) -> StopSearchMatch? {
@@ -121,6 +120,7 @@ public enum StopSearchMatcher {
             latitude: stop.location.coordinate.latitude,
             longitude: stop.location.coordinate.longitude,
             query: query,
+            acronyms: acronyms,
             coordinate: coordinate,
             allowTypoTolerance: allowTypoTolerance
         ) else {
@@ -133,13 +133,14 @@ public enum StopSearchMatcher {
     public static func rank(
         stops: [Stop],
         query: String,
+        acronyms: StopSearchAcronyms = .none,
         around coordinate: CLLocationCoordinate2D? = nil,
         limit: Int = 50,
         allowTypoTolerance: Bool = true
     ) -> [Stop] {
         guard limit > 0 else { return [] }
         let matches = stops.compactMap {
-            score(stop: $0, query: query, coordinate: coordinate, allowTypoTolerance: allowTypoTolerance)
+            score(stop: $0, query: query, acronyms: acronyms, coordinate: coordinate, allowTypoTolerance: allowTypoTolerance)
         }
         let sorted = matches.sorted { lhs, rhs in
             if lhs.score != rhs.score {
@@ -164,6 +165,7 @@ public enum StopSearchMatcher {
     static func rankCandidateIDs(
         candidates: [StopSearchCandidate],
         query: String,
+        acronyms: StopSearchAcronyms,
         around coordinate: CLLocationCoordinate2D? = nil,
         limit: Int = 50,
         allowTypoTolerance: Bool = true
@@ -176,6 +178,7 @@ public enum StopSearchMatcher {
                 latitude: candidate.latitude,
                 longitude: candidate.longitude,
                 query: query,
+                acronyms: acronyms,
                 coordinate: coordinate,
                 allowTypoTolerance: allowTypoTolerance
             ) else {
@@ -210,6 +213,7 @@ public enum StopSearchMatcher {
         latitude: Double,
         longitude: Double,
         query: String,
+        acronyms: StopSearchAcronyms,
         coordinate: CLLocationCoordinate2D?,
         allowTypoTolerance: Bool
     ) -> (score: Int, distanceMeters: CLLocationDistance?)? {
@@ -241,6 +245,7 @@ public enum StopSearchMatcher {
                     foldedName: foldedName,
                     nameTokens: nameTokens,
                     initialism: initialism,
+                    acronyms: acronyms,
                     allowTypoTolerance: allowTypoTolerance
                 ) {
                     score += tokenScore
@@ -265,6 +270,7 @@ public enum StopSearchMatcher {
         foldedName: String,
         nameTokens: [String],
         initialism: String,
+        acronyms: StopSearchAcronyms,
         allowTypoTolerance: Bool
     ) -> Int? {
         if nameTokens.contains(token) {
@@ -276,8 +282,9 @@ public enum StopSearchMatcher {
         if token.count >= 2 && initialism.contains(token) {
             return 120
         }
-        if let expansions = acronymExpansions[token],
-           expansions.contains(where: { foldedName.contains($0) || nameTokens.contains($0) }) {
+        let isExpansionOfToken = { (expansion: String) in foldedName.contains(expansion) || nameTokens.contains(expansion) }
+        if genericExpansions[token]?.contains(where: isExpansionOfToken) == true
+            || acronyms.expansions(of: token).contains(where: isExpansionOfToken) {
             return 110
         }
         if token.count >= 3 && foldedName.contains(token) {

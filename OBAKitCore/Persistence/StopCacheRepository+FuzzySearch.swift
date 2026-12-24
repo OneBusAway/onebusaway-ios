@@ -32,9 +32,12 @@ extension StopCacheRepository {
     /// across short paged transactions (starting with the code-prefix index so exact code
     /// hits stay ordered first), ranks in memory outside the database lock, and hydrates
     /// only the winning `limit` stops with their routes.
+    ///
+    /// `acronyms` are the region's own, from ``StopSearchAcronyms``.
     public func searchStopsMatching(
         _ query: String,
         regionId: Int,
+        acronyms: StopSearchAcronyms = .none,
         around coordinate: CLLocationCoordinate2D? = nil,
         limit: Int = 50
     ) -> [Stop] {
@@ -55,6 +58,7 @@ extension StopCacheRepository {
             let rankedIDs = StopSearchMatcher.rankCandidateIDs(
                 candidates: candidates,
                 query: trimmed,
+                acronyms: acronyms,
                 around: validCoordinate,
                 limit: limit
             )
