@@ -318,6 +318,7 @@ final class HomeSheetMetrics {
 struct HomeTabBar: View {
     let selection: HomeTab
     let onSelect: (HomeTab) -> Void
+    var reduceTransparencyOverride: Bool? = nil
 
     /// A tab's least touch target.
     private static let minimumHeight: CGFloat = 44
@@ -390,9 +391,10 @@ struct HomeTabBar: View {
         .padding(.top, 4)
         .padding(.bottom, HomeTabs.tabBarBottomPadding)
         .overlay(alignment: .bottom) {
+            let effectiveReduceTransparency = reduceTransparencyOverride ?? reduceTransparency
             let hairlineWidth = HomeTabs.surfaceHairlineWidth(
                 increaseContrast: colorSchemeContrast == .increased,
-                reduceTransparency: reduceTransparency
+                reduceTransparency: effectiveReduceTransparency
             )
             if hairlineWidth > 0 {
                 Rectangle()
@@ -401,7 +403,7 @@ struct HomeTabBar: View {
                             uiColor: ThemeColors.shared.adaptiveSurfaceBorderColor(
                                 isDark: colorScheme == .dark,
                                 increaseContrast: colorSchemeContrast == .increased,
-                                reduceTransparency: reduceTransparency
+                                reduceTransparency: effectiveReduceTransparency
                             )
                         )
                     )

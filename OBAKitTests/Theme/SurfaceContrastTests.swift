@@ -126,19 +126,23 @@ struct SurfaceContrastTests {
         #expect(HomeTabs.surfaceHairlineWidth(increaseContrast: true, reduceTransparency: true) == 1.5)
 
         func bottomRowDarkPixelCount(increaseContrast: Bool, reduceTransparency: Bool) throws -> Int {
-            let bar = HomeTabBar(selection: .home, onSelect: { _ in })
+            let bar = HomeTabBar(
+                selection: .home,
+                onSelect: { _ in },
+                reduceTransparencyOverride: reduceTransparency
+            )
                 .frame(width: 360)
                 .background(Color.white)
-                .environment(\.accessibilityReduceTransparency, reduceTransparency)
 
+            let contrast: UIAccessibilityContrast = increaseContrast ? .high : .normal
             let host = UIHostingController(rootView: bar)
             host.safeAreaRegions = []
-            host.traitOverrides.accessibilityContrast = increaseContrast ? .high : .normal
+            host.traitOverrides.accessibilityContrast = contrast
             let fitted = host.sizeThatFits(in: CGSize(width: 360, height: CGFloat.greatestFiniteMagnitude))
             let size = CGSize(width: 360, height: ceil(fitted.height))
             let window = UIWindow(windowScene: try testWindowScene())
             window.overrideUserInterfaceStyle = .light
-            window.traitOverrides.accessibilityContrast = increaseContrast ? .high : .normal
+            window.traitOverrides.accessibilityContrast = contrast
             window.frame = CGRect(origin: .zero, size: size)
             window.rootViewController = host
             window.isHidden = false
@@ -173,8 +177,10 @@ struct SurfaceContrastTests {
             for y in yStart..<cgImage.height {
                 for x in 0..<cgImage.width {
                     let i = (y * cgImage.width + x) * 4
-                    let avg = (Int(buffer[i]) + Int(buffer[i + 1]) + Int(buffer[i + 2])) / 3
-                    if avg < 245 { nonWhitePixels += 1 }
+                    let r = Int(buffer[i])
+                    let g = Int(buffer[i + 1])
+                    let b = Int(buffer[i + 2])
+                    if (r + g + b) / 3 < 245 { nonWhitePixels += 1 }
                 }
             }
             return nonWhitePixels
