@@ -39,6 +39,7 @@ struct LayoutInvariantTests {
             contrast: UIAccessibilityContrast = .normal
         ) throws {
             let host = UIHostingController(rootView: view)
+            host.safeAreaRegions = []
             host.traitOverrides.accessibilityContrast = contrast
             let window = UIWindow(windowScene: try testWindowScene())
             window.overrideUserInterfaceStyle = style
@@ -91,22 +92,29 @@ struct LayoutInvariantTests {
             return (c.r + c.g + c.b) / 3
         }
 
-        func contentBounds(differingFrom bg: InvariantRGB, tolerance: Int = 18) -> CGRect? {
-            var minX = Int.max, minY = Int.max, maxX = Int.min, maxY = Int.min
-            for y in 0..<height {
-                for x in 0..<width {
+        func hasContent(differingFrom bg: InvariantRGB, tolerance: Int = 18) -> Bool {
+            for y in stride(from: 0, to: height, by: 2) {
+                for x in stride(from: 0, to: width, by: 2) {
                     let c = rgb(x: x, y: y)
-                    guard abs(c.r - bg.r) > tolerance || abs(c.g - bg.g) > tolerance || abs(c.b - bg.b) > tolerance else {
-                        continue
+                    if abs(c.r - bg.r) > tolerance || abs(c.g - bg.g) > tolerance || abs(c.b - bg.b) > tolerance {
+                        return true
                     }
-                    minX = min(minX, x)
-                    minY = min(minY, y)
-                    maxX = max(maxX, x)
-                    maxY = max(maxY, y)
                 }
             }
-            guard minX <= maxX else { return nil }
-            return CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)
+            return false
+        }
+
+        func hasContentOutside(_ region: CGRect, differingFrom bg: InvariantRGB, tolerance: Int = 18) -> Bool {
+            for y in 0..<height {
+                for x in 0..<width {
+                    guard !region.contains(CGPoint(x: Double(x) + 0.5, y: Double(y) + 0.5)) else { continue }
+                    let c = rgb(x: x, y: y)
+                    if abs(c.r - bg.r) > tolerance || abs(c.g - bg.g) > tolerance || abs(c.b - bg.b) > tolerance {
+                        return true
+                    }
+                }
+            }
+            return false
         }
 
         func boundingBox(where predicate: (Int, Int, Int) -> Bool) -> CGRect? {
@@ -141,6 +149,30 @@ struct LayoutInvariantTests {
         }
     }
 
+    private func renderInOversizedCanvas<V: View>(
+        _ view: V,
+        proposedWidth: CGFloat,
+        proposedHeight: CGFloat,
+        gutter: CGFloat = 40,
+        style: UIUserInterfaceStyle = .light,
+        contrast: UIAccessibilityContrast = .normal
+    ) throws -> (render: RenderedView, innerPixelRect: CGRect) {
+        let canvasSize = CGSize(width: proposedWidth + gutter * 2, height: proposedHeight + gutter * 2)
+        let framed = view
+            .frame(width: proposedWidth, height: proposedHeight, alignment: .topLeading)
+            .frame(width: canvasSize.width, height: canvasSize.height)
+            .background(Color(uiColor: .systemBackground))
+        let render = try RenderedView(framed, size: canvasSize, style: style, contrast: contrast)
+        let gutterPx = gutter * render.scale
+        let innerRect = CGRect(
+            x: gutterPx - 2,
+            y: gutterPx - 2,
+            width: proposedWidth * render.scale + 4,
+            height: proposedHeight * render.scale + 4
+        )
+        return (render, innerRect)
+    }
+
     @discardableResult
     private func assertInvariant<V: View>(
         _ view: V,
@@ -152,16 +184,21 @@ struct LayoutInvariantTests {
         sourceLocation: SourceLocation = #_sourceLocation
     ) throws -> RenderedView {
         let host = UIHostingController(rootView: view)
+        host.safeAreaRegions = []
         host.traitOverrides.accessibilityContrast = contrast
         let size = host.sizeThatFits(in: CGSize(width: proposedWidth, height: CGFloat.greatestFiniteMagnitude))
 
         #expect(size.width > 0 && size.width <= proposedWidth + 1, sourceLocation: sourceLocation)
         #expect(size.height >= minHeight && size.height <= maxHeight, sourceLocation: sourceLocation)
 
-        let canvasSize = CGSize(width: proposedWidth, height: max(ceil(size.height), minHeight))
-        let render = try RenderedView(view, size: canvasSize, style: style, contrast: contrast)
-        #expect(abs(Double(render.width) / Double(render.scale) - Double(proposedWidth)) <= 1.0, sourceLocation: sourceLocation)
-        #expect(abs(Double(render.height) / Double(render.scale) - Double(canvasSize.height)) <= 1.0, sourceLocation: sourceLocation)
+        let fittedHeight = max(ceil(size.height), minHeight)
+        let (render, innerRect) = try renderInOversizedCanvas(
+            view,
+            proposedWidth: proposedWidth,
+            proposedHeight: fittedHeight,
+            style: style,
+            contrast: contrast
+        )
 
         let cornerLuminance = render.luminance(x: 2, y: 2)
         if style == .light {
@@ -170,9 +207,10 @@ struct LayoutInvariantTests {
             #expect(cornerLuminance < 55, sourceLocation: sourceLocation)
         }
 
-        let bounds = try #require(render.contentBounds(differingFrom: render.rgb(x: 2, y: 2)), sourceLocation: sourceLocation)
-        #expect(bounds.minX >= 0 && bounds.maxX <= Double(render.width), sourceLocation: sourceLocation)
-        #expect(bounds.minY >= 0 && bounds.maxY <= Double(render.height), sourceLocation: sourceLocation)
+        let bg = render.rgb(x: 2, y: 2)
+        #expect(render.hasContent(differingFrom: bg), sourceLocation: sourceLocation)
+        // Verifies no ink spills into the 40pt outer gutter beyond the proposed frame.
+        #expect(!render.hasContentOutside(innerRect, differingFrom: bg), sourceLocation: sourceLocation)
 
         return render
     }
@@ -198,7 +236,7 @@ struct LayoutInvariantTests {
         #expect(render.diffPixelCount(against: oppositeRender) > 100)
     }
 
-    @Test func `RouteBadgeView and ScheduleStatusGlyph satisfy AX3 and High Contrast invariants`() throws {
+    @Test func `RouteBadgeView, ScheduleStatusGlyph, and DepartureTimeText satisfy AX3 bounds and High Contrast invariants`() throws {
         let formatters = Formatters(
             locale: Locale(identifier: "en_US"),
             calendar: Calendar(identifier: .gregorian),
@@ -211,12 +249,13 @@ struct LayoutInvariantTests {
             isRealTime: true,
             formatters: formatters
         )
-        let view = VStack(alignment: .leading, spacing: 8) {
+
+        // Static view (omits animated RealtimeGlyph) so normal-vs-high contrast diff cannot depend on animation phase.
+        let contrastView = VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 OBAKitCore.RouteBadgeView(routeShortName: "554X", routeColor: .yellow, routeTextColor: .white)
                 Image(systemName: ScheduleStatus.delayed.differentiateWithoutColorGlyphName(isRealTime: true))
                     .foregroundStyle(.red)
-                OBAKitCore.RealtimeGlyph(isRealTime: true, color: .green, size: 12)
             }
             DepartureTimeText(display: display)
                 .font(.body)
@@ -225,14 +264,39 @@ struct LayoutInvariantTests {
         .environment(\.dynamicTypeSize, .accessibility3)
 
         for style in [UIUserInterfaceStyle.light, UIUserInterfaceStyle.dark] {
-            let normalRender = try assertInvariant(view, proposedWidth: 340, minHeight: 50, maxHeight: 260, style: style, contrast: .normal)
-            let highRender = try assertInvariant(view, proposedWidth: 340, minHeight: 50, maxHeight: 260, style: style, contrast: .high)
+            let normalRender = try assertInvariant(contrastView, proposedWidth: 340, minHeight: 50, maxHeight: 260, style: style, contrast: .normal)
+            let highRender = try assertInvariant(contrastView, proposedWidth: 340, minHeight: 50, maxHeight: 260, style: style, contrast: .high)
 
             // High Contrast changes RouteBadgeStyle fill (gradient -> flat) and text contrast tier (AA -> AAA).
-            #expect(highRender.diffPixelCount(against: normalRender) > 0)
+            #expect(highRender.diffPixelCount(against: normalRender) > 20)
 
             let yellowBadge = highRender.boundingBox { r, g, b in r > 180 && g > 150 && b < 100 }
             #expect(yellowBadge != nil)
         }
+
+        // Also check RealtimeGlyph stays within AX3 bounds.
+        let glyphRow = HStack(spacing: 8) {
+            OBAKitCore.RealtimeGlyph(isRealTime: true, color: .green, size: 12)
+            DepartureTimeText(display: display).font(.body)
+        }
+        .padding(12)
+        .environment(\.dynamicTypeSize, .accessibility3)
+        try assertInvariant(glyphRow, proposedWidth: 340, minHeight: 24, maxHeight: 160, style: .light, contrast: .high)
+    }
+
+    @Test func `Oversized canvas bounds check catches AX3 text overflowing a narrower fixed frame`() throws {
+        let overflowing = Text("Express Waterfront Terminal Departure")
+            .font(.body)
+            .fixedSize(horizontal: true, vertical: false)
+            .environment(\.dynamicTypeSize, .accessibility3)
+
+        let (render, innerRect) = try renderInOversizedCanvas(
+            overflowing,
+            proposedWidth: 120,
+            proposedHeight: 60,
+            style: .light
+        )
+        let bg = render.rgb(x: 2, y: 2)
+        #expect(render.hasContentOutside(innerRect, differingFrom: bg))
     }
 }
