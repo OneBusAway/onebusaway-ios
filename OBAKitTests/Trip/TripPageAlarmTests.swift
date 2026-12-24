@@ -269,4 +269,28 @@ final class TripPageAlarmTests: OBATestCase {
         await poll(until: { presenter.existingAlarm != nil }, "The alarm was never created")
         #expect(app.userDataStore.alarms.count == 1)
     }
+
+    /// On an iPad with two windows the button can be pressed again while the card is up in the
+    /// other. A second builder used to take the first one's place, and the card's Add Alarm
+    /// then did nothing.
+    @Test(.timeLimit(.minutes(1)))
+    func `The alarm button leaves an open picker's Add Alarm working`() async throws {
+        let (app, _, departure) = try makePresentedPage(alarmStatusCode: 200)
+        let host = UIViewController()
+        let presenter = TripPageActionPresenter(application: app, presentingController: { host })
+        let cards = PromptCardPresenter.shared
+        defer { cards.dismiss(animated: false) }
+
+        presenter.toggleAlarm(for: departure)
+        // On any scene: a CI runner's test host has no foreground-active one, so there the
+        // card isn't up yet. Where it is, this does nothing.
+        presenter.alarmBuilder?.showPicker(in: try testWindowScene())
+        let addAlarm = try #require(cards.card?.primary)
+
+        presenter.toggleAlarm(for: departure)
+        cards.press(addAlarm)
+
+        await poll(until: { presenter.existingAlarm != nil }, "Add Alarm on the open card created no alarm")
+        #expect(app.userDataStore.alarms.count == 1)
+    }
 }
