@@ -614,6 +614,54 @@ final class OnDemandServiceViewTests: OBATestCase {
         #expect(noZoneView.upcomingServiceWindows(now: now).isEmpty)
         #expect(noZoneView.upcomingWindowRows.isEmpty)
     }
+
+    @Test func `Upcoming booking windows fail closed when any rule references a missing booking rule`() throws {
+        let data = Fixtures.loadData(file: "ondemand_service_alexandria.json")
+        var json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var body = try #require(json["data"] as? [String: Any])
+        var entry = try #require(body["entry"] as? [String: Any])
+        var rules = try #require(entry["rules"] as? [[String: Any]])
+        var danglingRule = try #require(rules.first)
+        danglingRule["pickupBookingRuleId"] = "missing_booking_rule"
+        rules.append(danglingRule)
+        entry["rules"] = rules
+        body["entry"] = entry
+        json["data"] = body
+
+        let service = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<OnDemandService>.self, from: JSONSerialization.data(withJSONObject: json)).entry
+        let view = makeView(service, now: now)
+        #expect(view.upcomingServiceWindows(now: now).isEmpty)
+        #expect(view.upcomingWindowRows.isEmpty)
+    }
+
+    @Test func `No-notice service after today's last pickup marks today closed in upcoming rows`() throws {
+        let data = Fixtures.loadData(file: "ondemand_service_alexandria.json")
+        var json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var body = try #require(json["data"] as? [String: Any])
+        var entry = try #require(body["entry"] as? [String: Any])
+        let rules = try #require(entry["rules"] as? [[String: Any]])
+        entry["rules"] = rules.map { rule in
+            var updated = rule
+            updated["pickupBookingRuleId"] = NSNull()
+            updated["dropOffBookingRuleId"] = NSNull()
+            updated["startPickupTime"] = "09:00:00"
+            updated["endPickupTime"] = "17:00:00"
+            return updated
+        }
+        body["entry"] = entry
+        json["data"] = body
+
+        let service = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<OnDemandService>.self, from: JSONSerialization.data(withJSONObject: json)).entry
+        // Tuesday 18:00 PDT (2026-03-11T01:00:00Z): after today's 17:00 last pickup.
+        let afterCutoff = instant("2026-03-11T01:00:00Z")
+        let view = makeView(service, now: afterCutoff)
+        let rows = view.upcomingWindowRows
+        #expect(rows.count >= 2)
+        #expect(rows[0].isOpen == false)
+        #expect(rows[0].statusText == Strings.onDemandStatusClosed)
+        #expect(rows[1].isOpen == true)
+        #expect(rows[1].statusText == Strings.onDemandNoNoticeRequired)
+    }
 }
 
 // swiftlint:enable force_cast

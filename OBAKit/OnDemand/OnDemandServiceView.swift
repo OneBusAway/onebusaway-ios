@@ -99,14 +99,15 @@ struct OnDemandServiceView: View {
     /// and deadline always describe the same service rule.
     func upcomingServiceWindows(now: Date? = nil, limit: Int = 5) -> [(date: ServiceDate, evaluation: BookingEvaluation)] {
         guard let timeZone = service.timeZone else { return [] }
-        guard let rule = service.rules.first(where: { service.bookingRule(id: $0.pickupBookingRuleID) != nil }) ?? service.rules.first else {
+        // Referenced but missing is not "no notice": nothing can be promised
+        // when any rule references an unresolved pickup booking rule.
+        if service.rules.contains(where: { $0.pickupBookingRuleID != nil && service.bookingRule(id: $0.pickupBookingRuleID) == nil }) {
+            return []
+        }
+        guard let rule = service.rules.first(where: { $0.pickupBookingRuleID != nil }) ?? service.rules.first else {
             return []
         }
         let bookingRule = service.bookingRule(id: rule.pickupBookingRuleID)
-        // Referenced but missing is not "no notice": nothing can be promised.
-        if rule.pickupBookingRuleID != nil, bookingRule == nil {
-            return []
-        }
         let evaluator = BookingDeadlineEvaluator(timeZone: timeZone, calendars: service.calendars)
         return evaluator.upcomingServiceWindows(rule: rule, bookingRule: bookingRule, from: now ?? self.now, limit: limit)
     }

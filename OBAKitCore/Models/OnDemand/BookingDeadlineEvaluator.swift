@@ -337,7 +337,15 @@ public struct BookingDeadlineEvaluator: Sendable {
         bookingRule: OnDemandBookingRule?,
         now: Date
     ) -> ServiceDate? {
-        nextServiceDate(in: .open, rule: rule, bookingRule: bookingRule, now: now)?.date
+        var found: ServiceDate?
+        walkServiceDates(rule: rule, bookingRule: bookingRule, now: now) { date, evaluation in
+            guard isBookable(rule: rule, bookingRule: bookingRule, travelDate: date, evaluation: evaluation, now: now) else {
+                return true
+            }
+            found = date
+            return false
+        }
+        return found
     }
 
     /// Returns up to `limit` upcoming active service dates together with their
@@ -351,7 +359,15 @@ public struct BookingDeadlineEvaluator: Sendable {
         guard limit > 0 else { return [] }
         var windows: [(date: ServiceDate, evaluation: BookingEvaluation)] = []
         walkServiceDates(rule: rule, bookingRule: bookingRule, now: now) { date, evaluation in
-            windows.append((date: date, evaluation: evaluation))
+            let resolvedEvaluation: BookingEvaluation
+            if evaluation.state == .open,
+               !isBookable(rule: rule, bookingRule: bookingRule, travelDate: date, evaluation: evaluation, now: now) {
+                let cutoff = bookingRule == nil ? latestPickup(rule: rule, travelDate: date) : evaluation.cutoffInstant
+                resolvedEvaluation = BookingEvaluation(state: .closedForDate, cutoffInstant: cutoff, openInstant: evaluation.openInstant)
+            } else {
+                resolvedEvaluation = evaluation
+            }
+            windows.append((date: date, evaluation: resolvedEvaluation))
             return windows.count < limit
         }
         return windows
