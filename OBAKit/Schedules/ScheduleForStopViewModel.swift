@@ -8,26 +8,28 @@
 //
 
 import Foundation
-import Combine
+import Observation
 import SwiftUI
 import OBAKitCore
 
 /// View model that manages schedule data for a specific stop
 @MainActor
-class ScheduleForStopViewModel: ObservableObject {
+@Observable
+class ScheduleForStopViewModel {
 
-    // MARK: - Published Properties
+    // MARK: - Observed Properties
 
-    @Published var scheduleData: ScheduleForStop?
-    @Published var selectedRouteID: RouteID?
-    @Published var selectedDate: Date
-    @Published var isLoading: Bool = false
-    @Published var error: Error?
+    var scheduleData: ScheduleForStop?
+    var selectedRouteID: RouteID?
+    var selectedDate: Date
+    var isLoading: Bool = false
+    var error: Error?
 
     /// Bumped when `formatters.timeZone` changes so date controls and departure times stay aligned.
-    @Published private(set) var formattersTimeZoneGeneration = 0
+    private(set) var formattersTimeZoneGeneration = 0
 
-    private var formattersTimeZoneCancellable: AnyCancellable?
+    /// Listens for `formatters.timeZone` changes until this model goes away.
+    @ObservationIgnored private(set) var timeZoneTask: Task<Void, Never>?
 
     // MARK: - Public Properties
 
@@ -36,7 +38,7 @@ class ScheduleForStopViewModel: ObservableObject {
 
     /// Bumped at the start of each fetch so a cancelled request cannot clear
     /// `isLoading` or set `error` after a newer fetch has begun.
-    private var fetchGeneration = 0
+    @ObservationIgnored private var fetchGeneration = 0
 
     /// What the stop schedule screen shows.
     var contentState: ScheduleContentState {
@@ -116,12 +118,17 @@ class ScheduleForStopViewModel: ObservableObject {
         self.application = application
         self.selectedDate = initialDate
 
-        formattersTimeZoneCancellable = NotificationCenter.default
-            .publisher(for: .formattersTimeZoneDidChange, object: application.formatters)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.formattersTimeZoneGeneration += 1
+        let timeZoneChanges = NotificationCenter.default.notifications(named: .formattersTimeZoneDidChange, object: application.formatters)
+        timeZoneTask = Task { [weak self] in
+            for await _ in timeZoneChanges {
+                guard !Task.isCancelled, let self else { return }
+                self.formattersTimeZoneGeneration += 1
             }
+        }
+    }
+
+    isolated deinit {
+        timeZoneTask?.cancel()
     }
 
     // MARK: - Public Methods
