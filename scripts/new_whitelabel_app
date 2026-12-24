@@ -42,11 +42,31 @@ INFOPLIST_STRINGS = """/* Localized display name for {brand_name} */
 "CFBundleDisplayName" = "{brand_name}";
 """
 
-LOCAL_YML_EXAMPLE = """# Optional local signing overrides (copy to local.yml; never commit local.yml).
-# settings:
-#   base:
-#     DEVELOPMENT_TEAM: YOUR_TEAM_ID
+LOCAL_YML_EXAMPLE_BASE = """# Optional local signing overrides (copy to local.yml; never commit local.yml).
+# `scripts/generate_project` copies DEVELOPMENT_TEAM into the generated project.
+
+targets:
+  App:
+    settings:
+      base:
+        DEVELOPMENT_TEAM: YOUR_TEAM_ID
+  OBAWidget:
+    settings:
+      base:
+        DEVELOPMENT_TEAM: YOUR_TEAM_ID
 """
+
+LOCAL_YML_EXAMPLE_WATCH = """  WatchApp:
+    settings:
+      base:
+        DEVELOPMENT_TEAM: YOUR_TEAM_ID
+"""
+
+RESERVED_APP_NAMES = {"onebusaway", "kiedybus", "shared"}
+
+
+def build_local_yml_example(with_watch: bool) -> str:
+    return LOCAL_YML_EXAMPLE_BASE + (LOCAL_YML_EXAMPLE_WATCH if with_watch else "")
 
 
 def build_project_yml(
@@ -213,8 +233,8 @@ def scaffold_app(
 ) -> Path:
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", brand_name):
         raise ValueError(f"Invalid brand name '{brand_name}': must start with a letter and contain only A-Za-z0-9_-")
-    if brand_name == "Shared":
-        raise ValueError("'Shared' is reserved for Apps/Shared")
+    if brand_name.lower() in RESERVED_APP_NAMES:
+        raise ValueError(f"'{brand_name}' is a reserved first-party directory name")
     parsed = urlparse(regions_url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError(f"Invalid --regions-url '{regions_url}': must be an http(s) URL")
@@ -240,6 +260,11 @@ def scaffold_app(
     (app_dir / "en.lproj").mkdir(exist_ok=True)
 
     shutil.copytree(template_dir / "Assets.xcassets", app_dir / "Assets.xcassets", dirs_exist_ok=True)
+    if with_watch:
+        watch_icon_src = repo_root / "Apps" / "OneBusAway" / "Assets.xcassets" / "WatchAppIcon.appiconset"
+        if not watch_icon_src.is_dir():
+            raise FileNotFoundError(f"Watch icon template missing: {watch_icon_src}")
+        shutil.copytree(watch_icon_src, app_dir / "Assets.xcassets" / "WatchAppIcon.appiconset", dirs_exist_ok=True)
     shutil.copy2(template_dir / "Base.lproj" / "LaunchScreen.storyboard", app_dir / "Base.lproj" / "LaunchScreen.storyboard")
     shutil.copy2(template_dir / "Package.resolved", app_dir / "Package.resolved")
     shutil.copy2(template_dir / "Resources" / "regions.json", app_dir / "Resources" / "regions.json")
@@ -256,7 +281,7 @@ def scaffold_app(
     (app_dir / "PrivacyInfo.xcprivacy").write_text(privacy_xml, encoding="utf-8")
 
     (app_dir / "AppDelegate.swift").write_text(APP_DELEGATE_SWIFT, encoding="utf-8")
-    (app_dir / "local.yml.example").write_text(LOCAL_YML_EXAMPLE, encoding="utf-8")
+    (app_dir / "local.yml.example").write_text(build_local_yml_example(with_watch), encoding="utf-8")
     (app_dir / "en.lproj" / "InfoPlist.strings").write_text(
         INFOPLIST_STRINGS.format(brand_name=brand_name),
         encoding="utf-8",
@@ -330,10 +355,15 @@ def main() -> None:
     print(f"✔ Created white-label app skeleton at {app_dir}")
     print("Next steps:")
     print(f"  1. Replace copied KiedyBus app icon and colors in {app_dir}/Assets.xcassets")
-    print(f"  2. Replace copied Polish regions fallback in {app_dir}/Resources/regions.json")
-    print(f"  3. Update {app_dir}/PrivacyInfo.xcprivacy if you add Firebase or other analytics")
-    print("  4. scripts/validate_whitelabel_config")
-    print(f"  5. scripts/generate_project {args.brand_name}")
+    if args.with_watch:
+        print(f"  2. Also replace the watch icon copied from OneBusAway in {app_dir}/Assets.xcassets/WatchAppIcon.appiconset")
+        step = 3
+    else:
+        step = 2
+    print(f"  {step}. Replace copied Polish regions fallback in {app_dir}/Resources/regions.json")
+    print(f"  {step + 1}. Update {app_dir}/PrivacyInfo.xcprivacy if you add Firebase or other analytics")
+    print(f"  {step + 2}. scripts/validate_whitelabel_config")
+    print(f"  {step + 3}. scripts/generate_project {args.brand_name}")
 
 
 if __name__ == "__main__":

@@ -38,6 +38,14 @@ class NewWhitelabelAppTests(unittest.TestCase):
             )
             self.assertTrue((created / "project.yml").is_file())
             self.assertFalse((created / "watch.yml").exists())
+            self.assertFalse((created / "Assets.xcassets" / "WatchAppIcon.appiconset").exists())
+
+            local_example = (created / "local.yml.example").read_text(encoding="utf-8")
+            self.assertIn("targets:", local_example)
+            self.assertIn("  App:", local_example)
+            self.assertIn("  OBAWidget:", local_example)
+            self.assertNotIn("WatchApp:", local_example)
+            self.assertNotIn("\n# settings:", local_example)
             with (created / "PrivacyInfo.xcprivacy").open("rb") as f:
                 manifest = plistlib.load(f)
             reasons = manifest["NSPrivacyAccessedAPITypes"][0]["NSPrivacyAccessedAPITypeReasons"]
@@ -69,6 +77,13 @@ class NewWhitelabelAppTests(unittest.TestCase):
                 apps_dir=apps_dir,
             )
             self.assertTrue((created / "watch.yml").is_file())
+            self.assertTrue((created / "Assets.xcassets" / "WatchAppIcon.appiconset").is_dir())
+            self.assertTrue((created / "Assets.xcassets" / "WatchAppIcon.appiconset" / "Contents.json").is_file())
+
+            local_example = (created / "local.yml.example").read_text(encoding="utf-8")
+            self.assertIn("  App:", local_example)
+            self.assertIn("  OBAWidget:", local_example)
+            self.assertIn("  WatchApp:", local_example)
 
             res = subprocess.run(
                 [str(REPO_ROOT / "scripts" / "validate_whitelabel_config"), "--apps-dir", str(apps_dir)],
@@ -96,6 +111,47 @@ class NewWhitelabelAppTests(unittest.TestCase):
             )
             self.assertFalse(stale_file.exists())
             self.assertTrue((created / "project.yml").is_file())
+
+    def test_cli_with_watch_prints_replace_watch_icon_step(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            apps_dir = self._create_temp_workspace_with_widget(Path(tmpdir))
+            res = subprocess.run(
+                [
+                    str(_script_path),
+                    "SoundBus",
+                    "--bundle-id",
+                    "org.soundbus",
+                    "--regions-url",
+                    "https://regions.soundbus.org",
+                    "--with-watch",
+                    "--apps-dir",
+                    str(apps_dir),
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, f"CLI failed:\n{res.stdout}\n{res.stderr}")
+            self.assertIn("replace the watch icon", res.stdout.lower())
+
+    def test_force_rejects_first_party_names_without_deleting(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            apps_dir = Path(tmpdir)
+            for name in ("OneBusAway", "onebusaway", "KiedyBus", "kiedybus", "Shared", "shared"):
+                existing = apps_dir / name
+                existing.mkdir(parents=True, exist_ok=True)
+                marker = existing / "keep.txt"
+                marker.write_text("do not delete", encoding="utf-8")
+
+                with self.assertRaises(ValueError):
+                    cli.scaffold_app(
+                        REPO_ROOT,
+                        name,
+                        "org.bad",
+                        "https://example.org",
+                        apps_dir=apps_dir,
+                        force=True,
+                    )
+                self.assertTrue(marker.is_file(), f"--force deleted existing {name} before rejecting")
 
     def test_rejects_reserved_or_invalid_inputs(self):
         with tempfile.TemporaryDirectory() as tmpdir:
