@@ -483,7 +483,7 @@ final class RootInterfaceSwapTests: OBATestCase {
 
         #expect(recorder.regionChanges == 1)
         #expect(!panel.stopsObserver.stops.isEmpty)
-        // One for the bookmarks notification, one for the region change.
+        // One for the added bookmark, one for the region change, which has none.
         #expect(recorder.bookmarkReloads == 2)
         #expect(application.locationService.delegates.contains(panel.probeController))
         // A region change rebuilds the shared map layers.
@@ -573,16 +573,13 @@ final class RootInterfaceSwapTests: OBATestCase {
             latitudinalMeters: 5000,
             longitudinalMeters: 5000
         ))
+        // A real bookmark: an observer isn't told about a reload that finds the same ones.
+        let stop = try #require(try Fixtures.loadSomeStops().first)
+        let regionID = try #require(application.currentRegion?.regionIdentifier)
+        application.userDataStore.add(Bookmark(name: "Added", regionIdentifier: regionID, stop: stop), to: nil)
         if let observer {
-            var reload: AnyCancellable?
-            try await withDeadline("The stops observer never reloaded bookmarks for the notification") { done in
-                // `dropFirst`: `@Published` replays the current value to a new subscriber.
-                reload = observer.$bookmarks.dropFirst().sink { _ in done() }
-                NotificationCenter.default.post(name: .bookmarksDidChange, object: nil)
-            }
-            reload?.cancel()
+            await poll(until: { observer.bookmarks.count == 1 }, "The stops observer never reloaded bookmarks for the notification")
         } else {
-            NotificationCenter.default.post(name: .bookmarksDidChange, object: nil)
             // No reload to wait for; a run loop turn gives one that shouldn't happen the chance.
             await nextRunLoopTurn()
         }
@@ -734,13 +731,13 @@ private final class DeferredDismissViewController: UIViewController {
 /// Counts what a stops observer publishes.
 private final class ObserverRecorder {
     private(set) var regionChanges = 0
-    private(set) var bookmarkReloads = 0
+    var bookmarkReloads: Int { bookmarkChanges.count }
+    private let bookmarkChanges: ObservedChangeCounter
     private var subscriptions = Set<AnyCancellable>()
 
     init(_ observer: MapStopsObserver) {
+        bookmarkChanges = ObservedChangeCounter { [weak observer] in _ = observer?.bookmarks }
         observer.regionChanged.sink { [unowned self] _ in regionChanges += 1 }.store(in: &subscriptions)
-        // `dropFirst`: `@Published` replays the current value to a new subscriber.
-        observer.$bookmarks.dropFirst().sink { [unowned self] _ in bookmarkReloads += 1 }.store(in: &subscriptions)
     }
 }
 

@@ -7,10 +7,10 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import Combine
 import CoreLocation
 import MapKit
 import OBAKitCore
+import Observation
 import OTPKit
 import SwiftUI
 
@@ -23,12 +23,13 @@ import SwiftUI
 /// the two by alpha when a trip starts.
 ///
 /// The panel has no `MKMapView` to hand over, so it implements the protocol a second way:
-/// calls land in published state and `MapPanelRootView` renders it declaratively. This is
+/// calls land in observed state and `MapPanelRootView` renders it declaratively. This is
 /// the same move `MapSearchDisplayModel` makes for search results, and it is why nothing
 /// here needs to fork OTPKit — the protocol is the seam, and `MKMapViewAdapter` is only
 /// one implementation of it.
 @MainActor
-final class TripPlannerMapDisplayModel: ObservableObject, OTPMapProvider {
+@Observable
+final class TripPlannerMapDisplayModel: OTPMapProvider {
 
     // MARK: - Drawn content
 
@@ -85,16 +86,25 @@ final class TripPlannerMapDisplayModel: ObservableObject, OTPMapProvider {
     /// the coloured line on top, so the order it adds them in *is* the z-order. A
     /// dictionary would lose that and the halos would paint over the routes.
     ///
-    /// Deliberately not `@Published` — see `scheduleChangeNotification()`.
-    private(set) var routes: [Route] = []
+    /// Reads the stored value and `changeCount`, so observers hear of a change a
+    /// turn after it's made — see `scheduleChangeNotification()`.
+    private(set) var routes: [Route] {
+        get { _ = changeCount; return storedRoutes }
+        set { storedRoutes = newValue }
+    }
+    @ObservationIgnored private var storedRoutes: [Route] = []
 
-    /// Insertion-ordered for the same reason. Not `@Published`, same reason.
-    private(set) var annotations: [Annotation] = []
+    /// Insertion-ordered, and observed through `changeCount`, for the same reasons.
+    private(set) var annotations: [Annotation] {
+        get { _ = changeCount; return storedAnnotations }
+        set { storedAnnotations = newValue }
+    }
+    @ObservationIgnored private var storedAnnotations: [Annotation] = []
 
     /// Whether OTPKit currently wants the user's location shown. The panel already shows
     /// it unconditionally, so this is recorded rather than acted on — see `setMapType`
     /// below for the general rule.
-    private(set) var wantsUserLocation = false
+    @ObservationIgnored private(set) var wantsUserLocation = false
 
     /// True once anything is drawn. Lets the view suppress the ambient stop layer while a
     /// trip is on the map, the way `MapSearchDisplayModel.suppressesAmbientStops` does
@@ -134,40 +144,48 @@ final class TripPlannerMapDisplayModel: ObservableObject, OTPMapProvider {
         }
     }
 
-    private(set) var cameraTarget: CameraTarget?
+    /// Observed through `changeCount`, as `routes` is.
+    private(set) var cameraTarget: CameraTarget? {
+        get { _ = changeCount; return storedCameraTarget }
+        set { storedCameraTarget = newValue }
+    }
+    @ObservationIgnored private var storedCameraTarget: CameraTarget?
 
     /// The map's current visible region, pushed in by the view on every camera settle.
     ///
     /// `getCurrentRegion()` is a synchronous read in OTPKit's protocol, and a SwiftUI
     /// `Map` has no equivalent to ask. Recording what the view last reported is the only
-    /// way to answer it honestly.
-    private(set) var visibleRegion: MKCoordinateRegion?
+    /// way to answer it honestly. Not observed, because it changes on every settle.
+    @ObservationIgnored private(set) var visibleRegion: MKCoordinateRegion?
 
     // MARK: - Interaction
 
-    private var mapTapHandler: ((CLLocationCoordinate2D) -> Void)?
-    private var annotationSelectionHandler: ((String) -> Void)?
+    @ObservationIgnored private var mapTapHandler: ((CLLocationCoordinate2D) -> Void)?
+    @ObservationIgnored private var annotationSelectionHandler: ((String) -> Void)?
 
     // MARK: - Change notification
 
+    /// The one observed property. Everything the map draws from this model is read
+    /// through it, and it moves a turn after they change.
+    private var changeCount = 0
+
     /// True while a notification is already queued for this turn.
-    private var changeNotificationScheduled = false
+    @ObservationIgnored private var changeNotificationScheduled = false
 
     /// Tells observers to re-read, one runloop turn later.
     ///
     /// OTPKit drives this model from inside SwiftUI's own update pass: `DirectionsSheetView`
     /// calls `MapCoordinator.showItinerary` / `focusOnLeg` from `onAppear` and from
     /// `onChange(of:)` on the detent, the focused leg and the trip phase, and every one of
-    /// those lands here as a mutation. Publishing synchronously from those call sites is
-    /// what SwiftUI reports as "Publishing changes from within view updates is not allowed"
-    /// — on *every* interaction with the directions sheet, because every interaction moves
-    /// the map.
+    /// those lands here as a mutation. Notifying synchronously from those call sites would
+    /// invalidate the map in the middle of that pass — on *every* interaction with the
+    /// directions sheet, because every interaction moves the map.
     ///
     /// This is specific to a state-backed `OTPMapProvider`. `MKMapViewAdapter` writes to an
     /// `MKMapView`, which no SwiftUI view observes, so the same calls are invisible there.
     /// The seam is ours, so the deferral belongs here rather than in OTPKit.
     ///
-    /// The properties stay plain stored values so reads remain synchronous and truthful in
+    /// The values themselves are stored at once, so reads remain synchronous and truthful in
     /// the same turn as the write — `isShowingTrip` gates the ambient stop layer, and
     /// `getCurrentRegion()` answers OTPKit synchronously. Only the *notification* moves.
     /// Coalesced because OTPKit draws a halo and a line per leg plus an annotation per
@@ -179,7 +197,7 @@ final class TripPlannerMapDisplayModel: ObservableObject, OTPMapProvider {
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.changeNotificationScheduled = false
-            self.objectWillChange.send()
+            self.changeCount &+= 1
         }
     }
 
@@ -194,7 +212,7 @@ final class TripPlannerMapDisplayModel: ObservableObject, OTPMapProvider {
     ///
     /// No change notification: the view calls this from its own `onChange` handler, having
     /// just applied the target, so nothing needs to re-read on account of the clear — and
-    /// notifying from there would be the very mid-update publish this model exists to avoid.
+    /// notifying from there would be the very mid-update notification this model exists to avoid.
     func consumeCameraTarget() {
         cameraTarget = nil
     }

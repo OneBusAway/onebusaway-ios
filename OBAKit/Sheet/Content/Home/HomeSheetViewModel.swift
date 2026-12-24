@@ -105,10 +105,11 @@ final class HomeSheetViewModel: NSObject, ObservableObject, RegionsServiceDelega
         .sink { [weak self] _ in self?.objectWillChange.send() }
         .store(in: &cancellables)
 
-        // Latched in the observer, so this fires at most once with `true` — and
-        // fires immediately with `true` when the sheet is rebuilt against an
-        // observer that has already settled.
-        stopsObserver.$hasSettledOnce
+        // Latched, so this fires at most once with `true` — and fires immediately
+        // with `true` when the sheet is rebuilt against an observer that has
+        // already settled. Taken from the nearby model, not the observer, because
+        // that one says so only once it has the settle's stops.
+        nearby.$hasSettled
             .sink { [weak self] hasSettled in
                 guard let self, hasSettled, !self.hasLoadedInitialContent else { return }
                 self.hasLoadedInitialContent = true

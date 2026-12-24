@@ -300,4 +300,42 @@ extension MapPanelLayersModelTests {
 
         #expect(oldLayer2.activateCallCount == old2ActivateBefore)
     }
+
+    // MARK: - Observation
+
+    /// An open rental sheet looks its vehicle up by ID each time it draws, so the
+    /// lookup itself has to follow the feed.
+    @Test func `A refreshed vehicle reaches the sheet that looked it up`() throws {
+        let coordinator = try #require(model.registrar.rentalCoordinator)
+        coordinator.setLayer(id: RentalMapLayer.bikesLayerID, enabled: true, formFactors: [.bicycle])
+        coordinator.viewportDidChange(TestData.seattleMapRect)
+        let changes = ObservedChangeCounter { [model] in _ = model?.rental(withID: "b7") }
+
+        coordinator.apply(RentalFixtures.snapshot(added: [
+            try RentalFixtures.vehicle(id: "b7", formFactor: "BICYCLE")
+        ]))
+
+        #expect(changes.count > 0)
+        #expect(model.rental(withID: "b7") != nil)
+    }
+
+    /// The Map sheet and the panel's map read different switches from here.
+    @Test func `Switching points of interest reaches only its readers`() {
+        let pointsOfInterest = ObservedChangeCounter { [model] in _ = model?.showsPointsOfInterest }
+        let mapContent = ObservedChangeCounter { [model] in
+            _ = model?.isStopsLayerEnabled
+            _ = model?.rentalItems
+            _ = model?.showsFuelLabels
+        }
+
+        application.mapRegionManager.mapViewShowsPointsOfInterest = false
+        #expect(pointsOfInterest.count == 1)
+        #expect(mapContent.count == 0)
+
+        // Off and on again in one turn ends where the switches say.
+        application.mapRegionManager.setMapLayerEnabled(false, id: StopsMapLayer.layerID)
+        application.mapRegionManager.setMapLayerEnabled(true, id: StopsMapLayer.layerID)
+        #expect(mapContent.count == 2)
+        #expect(model.isStopsLayerEnabled)
+    }
 }

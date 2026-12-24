@@ -61,9 +61,7 @@ final class MapStopsObserverTests: OBATestCase {
 
         let observer = MapStopsObserver(application: application)
 
-        var publishCount = 0
-        let cancellable = observer.$stops.dropFirst().sink { _ in publishCount += 1 }
-        defer { cancellable.cancel() }
+        let changes = ObservedChangeCounter { _ = observer.stops }
 
         let region = MKCoordinateRegion(
             center: TestData.mockSeattleLocation.coordinate,
@@ -75,12 +73,12 @@ final class MapStopsObserverTests: OBATestCase {
         await application.mapRegionManager.requestStops(in: region)
         let firstStops = observer.stops
         #expect(!firstStops.isEmpty)
-        #expect(publishCount == 1)
+        #expect(changes.count == 1)
 
         // Re-loading the same region returns the same stop set; the observer must
         // not republish, so the SwiftUI map doesn't tear down and re-add pins.
         await application.mapRegionManager.requestStops(in: region)
-        #expect(publishCount == 1)
+        #expect(changes.count == 1)
         // Stop instances are preserved (identity stable), not swapped for new decodes.
         #expect(observer.stops.first === firstStops.first)
     }
@@ -341,17 +339,16 @@ final class MapStopsObserverTests: OBATestCase {
         let application = buildApplication(queue: queue, dataLoader: dataLoader)
         let center = NotificationCenter()
         let observer = MapStopsObserver(application: application, notificationCenter: center)
-        var reloadCount = 0
-        let cancellable = observer.$bookmarks.dropFirst().sink { _ in reloadCount += 1 }
-        defer { cancellable.cancel() }
+        // Moves once per reload, even one that finds the same bookmarks.
+        let versionBefore = observer.renderVersion
 
         center.post(name: .bookmarksDidChange, object: nil)
-        await poll(until: { reloadCount == 1 }, "the first bookmark notification was not delivered")
+        await poll(until: { observer.renderVersion == versionBefore + 1 }, "the first bookmark notification was not delivered")
 
         center.post(name: .bookmarksDidChange, object: nil)
-        await poll(until: { reloadCount == 2 }, "the second bookmark notification was not delivered")
+        await poll(until: { observer.renderVersion == versionBefore + 2 }, "the second bookmark notification was not delivered")
 
-        #expect(reloadCount == 2)
+        #expect(observer.renderVersion == versionBefore + 2)
     }
 
     @Test func `Observer task does not retain observer after deallocation`() async throws {
@@ -428,11 +425,11 @@ final class MapStopsObserverTests: OBATestCase {
 
     /// A re-fired settle at the same center publishes nothing.
     ///
-    /// `CLLocationCoordinate2D` isn't `Equatable`, so `@Published` won't drop a
+    /// `CLLocationCoordinate2D` isn't `Equatable`, so `@Observable` won't drop a
     /// same-value write on its own — without the explicit guard in
-    /// `updateViewport`, every settle would fire `objectWillChange` and invalidate
-    /// `MapPanelRootView`. The map re-serves the same region often enough that the
-    /// rest of this class is built around not republishing on a no-op.
+    /// `updateViewport`, every settle would have the nearby section sort its stops
+    /// again. The map re-serves the same region often enough that the rest of this
+    /// class is built around not republishing on a no-op.
     @Test @MainActor
     func `Repeat settle at the same center does not republish`() async {
         let dataLoader = MockDataLoader(testName: name)
@@ -446,9 +443,7 @@ final class MapStopsObserverTests: OBATestCase {
         )
         observer.updateViewport(region)
 
-        let counter = ChangeCounter()
-        let cancellable = observer.objectWillChange.sink { _ in counter.increment() }
-        defer { cancellable.cancel() }
+        let counter = changeCounter(for: observer)
 
         observer.updateViewport(region)
         #expect(counter.count == 0, "A same-center settle must not invalidate observers")
@@ -469,11 +464,10 @@ final class MapStopsObserverTests: OBATestCase {
     ///
     /// `MapPanelRootView.onMapCameraChange(frequency: .onEnd)` calls `reset()` on
     /// the zoomed-out branch of *every* settle, not only on the zoom-out
-    /// transition. `viewportCenter` is `@Published` and `CLLocationCoordinate2D`
-    /// isn't `Equatable`, so without the explicit nil guard each pan while zoomed
-    /// out would fire `objectWillChange` and cascade through
-    /// `HomeNearbyStopsSectionModel` into the home sheet. This is the `reset()`
-    /// counterpart of `Repeat settle at the same center does not republish`.
+    /// transition. `CLLocationCoordinate2D` isn't `Equatable`, so without the
+    /// explicit nil guard each pan while zoomed out would reach
+    /// `HomeNearbyStopsSectionModel`. This is the `reset()` counterpart of
+    /// `Repeat settle at the same center does not republish`.
     @Test @MainActor
     func `Repeat reset does not republish`() async {
         let dataLoader = MockDataLoader(testName: name)
@@ -488,25 +482,43 @@ final class MapStopsObserverTests: OBATestCase {
         observer.reset()
         #expect(observer.viewportCenter == nil)
 
-        let counter = ChangeCounter()
-        let cancellable = observer.objectWillChange.sink { _ in counter.increment() }
-        defer { cancellable.cancel() }
+        let counter = changeCounter(for: observer)
 
         observer.reset()
         observer.reset()
         #expect(counter.count == 0, "A repeated reset must not invalidate observers")
     }
 
-    /// Thread-safe counter — `objectWillChange` delivery isn't actor-isolated.
-    private final class ChangeCounter {
-        private let lock = NSLock()
-        nonisolated(unsafe) private(set) var count: Int = 0
-
-        nonisolated func increment() {
-            lock.lock()
-            defer { lock.unlock() }
-            count += 1
+    /// Counts changes to anything the panel or the home sheet can observe.
+    private func changeCounter(for observer: MapStopsObserver) -> ObservedChangeCounter {
+        ObservedChangeCounter {
+            _ = observer.stops
+            _ = observer.renderStops
+            _ = observer.renderVersion
+            _ = observer.bookmarks
+            _ = observer.viewportCenter
+            _ = observer.hasSettledOnce
         }
+    }
+
+    /// A settle after `reset()` changes the center, the flag or both, and the home
+    /// sheet's Nearby index reads the center without following it.
+    @Test func `The unobserved center matches the observed one without following it`() {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let observer = MapStopsObserver(application: application)
+        let counter = ObservedChangeCounter { _ = observer.unobservedViewportCenter }
+
+        observer.updateViewport(MKCoordinateRegion(
+            center: TestData.mockSeattleLocation.coordinate,
+            latitudinalMeters: 5000,
+            longitudinalMeters: 5000
+        ))
+        #expect(observer.unobservedViewportCenter?.latitude == observer.viewportCenter?.latitude)
+        #expect(observer.unobservedViewportCenter?.longitude == observer.viewportCenter?.longitude)
+
+        observer.reset()
+        #expect(observer.unobservedViewportCenter == nil)
+        #expect(counter.count == 0)
     }
 
     /// The panel's map moves on this. Before it, picking a region in More left

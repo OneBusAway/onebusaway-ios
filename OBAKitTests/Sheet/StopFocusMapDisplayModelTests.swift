@@ -147,6 +147,41 @@ final class StopFocusMapDisplayModelTests {
         #expect(before.distance(to: after) == 0)
     }
 
+    /// Every camera settle reports its zoom here, and most change nothing drawn.
+    @Test func `Only a zoom that moves the lanes reaches the map`() async throws {
+        let model = makeModel()
+        try await showFixture(on: model)
+        model.updateScreenScale(Self.screenScale)
+        let drawn = ObservedChangeCounter { _ = model.display }
+
+        model.updateScreenScale(Self.screenScale)
+        model.updateScreenScale(Self.screenScale * 1.05)
+        #expect(drawn.count == 0)
+
+        model.updateScreenScale(Self.screenScale * 4)
+        #expect(drawn.count == 1)
+    }
+
+    /// The panel's map draws from `display` and `openStop`, and asks `owner` who has it.
+    @Test func `Opening and closing a stop reach the map`() async throws {
+        let model = makeModel()
+        let focus = StopMapFocus()
+        let owner = ObservedChangeCounter { _ = model.owner }
+        let drawn = ObservedChangeCounter { _ = model.display }
+        let pinned = ObservedChangeCounter { _ = model.openStop }
+
+        try await showFixture(on: model, focus: focus)
+        #expect(owner.count > 0)
+        #expect(drawn.count > 0)
+        #expect(pinned.count > 0)
+
+        let (ownerBefore, drawnBefore, pinnedBefore) = (owner.count, drawn.count, pinned.count)
+        model.clearIfOwnerAbsent(from: [.home])
+        #expect(owner.count > ownerBefore)
+        #expect(drawn.count > drawnBefore)
+        #expect(pinned.count > pinnedBefore)
+    }
+
     /// Screen points per map point at about zoom 16 in Seattle.
     private static let screenScale: CGFloat = 1 / (0.3 * MKMapPointsPerMeterAtLatitude(47.61))
 

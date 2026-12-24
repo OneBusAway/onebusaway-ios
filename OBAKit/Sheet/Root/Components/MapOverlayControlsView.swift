@@ -18,7 +18,7 @@ struct MapOverlayControlsView: View {
 
     let application: Application
     @ObservedObject var mapViewModel: MapViewModel
-    @ObservedObject var layersModel: MapPanelLayersModel
+    let layersModel: MapPanelLayersModel
     @ObservedObject var probeController: OnDemandProbeController
     @ObservedObject var coordinator: SheetCoordinator<AppSheetRoute>
     let factory: AppSheetViewFactory

@@ -7,7 +7,6 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import Combine
 import CoreLocation
 import Foundation
 import MapKit
@@ -457,17 +456,24 @@ struct TripPlannerMapDisplayModelTests {
 
     // MARK: - Deferred change notification
 
+    /// Counts changes to anything the map draws from the model.
+    private func changeCounter(for model: TripPlannerMapDisplayModel) -> ObservedChangeCounter {
+        ObservedChangeCounter {
+            _ = model.routes
+            _ = model.annotations
+            _ = model.cameraTarget
+        }
+    }
+
     /// OTPKit drives this model from inside SwiftUI's update pass — `DirectionsSheetView`
     /// calls into `MapCoordinator` from `onAppear` and from three `onChange` handlers — so
-    /// a synchronous publish here is "Publishing changes from within view updates is not
-    /// allowed" on every interaction with the directions sheet. The notification has to
+    /// a synchronous notification here would invalidate the map mid-pass on every
+    /// interaction with the directions sheet. The notification has to
     /// land after the pass, and only the notification: reads stay synchronous.
     @Test("Drawing does not notify observers synchronously")
     func drawingDefersChangeNotification() {
         let model = TripPlannerMapDisplayModel()
-        var notifications = 0
-        let cancellable = model.objectWillChange.sink { _ in notifications += 1 }
-        defer { cancellable.cancel() }
+        let notifications = changeCounter(for: model)
 
         model.addRoute(
             coordinates: [CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3)],
@@ -477,7 +483,7 @@ struct TripPlannerMapDisplayModelTests {
             lineDashPattern: nil
         )
 
-        #expect(notifications == 0)
+        #expect(notifications.count == 0)
         // The write itself is not deferred — the ambient-stop gate reads this in the same
         // turn OTPKit draws.
         #expect(model.routes.count == 1)
@@ -489,9 +495,7 @@ struct TripPlannerMapDisplayModelTests {
     @Test("A burst of drawing calls coalesces into a single notification")
     func drawingBurstCoalescesIntoOneNotification() async {
         let model = TripPlannerMapDisplayModel()
-        var notifications = 0
-        let cancellable = model.objectWillChange.sink { _ in notifications += 1 }
-        defer { cancellable.cancel() }
+        let notifications = changeCounter(for: model)
 
         for index in 0..<10 {
             model.addRoute(
@@ -509,12 +513,12 @@ struct TripPlannerMapDisplayModelTests {
             animated: true
         )
 
-        #expect(notifications == 0)
+        #expect(notifications.count == 0)
 
         // Let the scheduled hop run.
         await Task.yield()
 
-        #expect(notifications == 1)
+        #expect(notifications.count == 1)
         #expect(model.routes.count == 10)
     }
 
@@ -534,15 +538,67 @@ struct TripPlannerMapDisplayModelTests {
         )
         await Task.yield()
 
-        var notifications = 0
-        let cancellable = model.objectWillChange.sink { _ in notifications += 1 }
-        defer { cancellable.cancel() }
+        let notifications = changeCounter(for: model)
 
         model.clear()
-        #expect(notifications == 0)
+        #expect(notifications.count == 0)
         #expect(model.isShowingTrip == false)
 
         await Task.yield()
-        #expect(notifications == 1)
+        #expect(notifications.count == 1)
+    }
+
+    /// The line, the pins and the camera are read by different views, so each has to
+    /// hear of a change without reading the others.
+    @Test("Each drawn property reaches its own reader")
+    func eachPropertyReachesItsOwnReader() async {
+        let model = TripPlannerMapDisplayModel()
+        let routes = ObservedChangeCounter { _ = model.routes }
+        let annotations = ObservedChangeCounter { _ = model.annotations }
+        let camera = ObservedChangeCounter { _ = model.cameraTarget }
+        let hidesStops = ObservedChangeCounter { _ = model.isShowingTrip }
+
+        model.addRoute(
+            coordinates: [CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3)],
+            color: .blue,
+            lineWidth: 4,
+            identifier: "leg_0",
+            lineDashPattern: nil
+        )
+        model.centerOnUserLocation(animated: true)
+        await Task.yield()
+
+        #expect(routes.count == 1)
+        #expect(annotations.count == 1)
+        #expect(camera.count == 1)
+        #expect(hidesStops.count == 1)
+    }
+
+    /// Every camera settle reports its region, and the view clears each camera target
+    /// from its own update; neither may redraw the map.
+    @Test("A camera settle and a used camera target notify no one")
+    func settlingAndConsumingNotifyNoOne() async {
+        let model = TripPlannerMapDisplayModel()
+        let region = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3),
+            latitudinalMeters: 1000,
+            longitudinalMeters: 1000
+        )
+        model.setRegion(region, animated: true)
+        await Task.yield()
+        let notifications = ObservedChangeCounter {
+            _ = model.routes
+            _ = model.annotations
+            _ = model.cameraTarget
+            _ = model.visibleRegion
+        }
+
+        model.updateVisibleRegion(region)
+        model.consumeCameraTarget()
+        await Task.yield()
+
+        #expect(notifications.count == 0)
+        #expect(model.cameraTarget == nil)
+        #expect(model.getCurrentRegion().center.latitude == region.center.latitude)
     }
 }

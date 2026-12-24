@@ -202,7 +202,7 @@ final class HomeSheetViewModelTests: OBATestCase {
     /// open with nothing saved paints "Nothing Here Yet" for a frame or two and
     /// then replaces it with the nearby stops.
     @Test @MainActor
-    func `Initial content is withheld until the map settles`() {
+    func `Initial content is withheld until the map settles`() async {
         let dataLoader = MockDataLoader(testName: name)
         let application = buildApplication(queue: queue, dataLoader: dataLoader)
 
@@ -218,14 +218,46 @@ final class HomeSheetViewModelTests: OBATestCase {
             longitudinalMeters: 5000
         ))
 
-        #expect(viewModel.hasLoadedInitialContent)
+        await poll(until: { viewModel.hasLoadedInitialContent }, "the settle never released the empty state")
+    }
+
+    /// "Nothing Here Yet" must not flash before the stops a first settle brings:
+    /// the flag that allows it follows them, whichever the map reports first.
+    @Test(arguments: [true, false]) @MainActor
+    func `A first settle that brings stops never shows the empty state`(stopsArriveFirst: Bool) async throws {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let observer = MapStopsObserver(application: application)
+        let viewModel = HomeSheetViewModel(application: application, stopsObserver: observer)
+        var seen: [(hasLoaded: Bool, sections: [HomeSheetSection])] = []
+        let subscription = viewModel.$hasLoadedInitialContent
+            .combineLatest(viewModel.$visibleSections)
+            .sink { seen.append((hasLoaded: $0, sections: $1)) }
+        defer { subscription.cancel() }
+
+        let stops = try Fixtures.loadSomeStops()
+        let center = try #require(stops.first?.coordinate)
+        let region = MKCoordinateRegion(center: center, latitudinalMeters: 5000, longitudinalMeters: 5000)
+        if stopsArriveFirst {
+            observer.mapRegionManager(application.mapRegionManager, stopsUpdated: stops)
+            observer.updateViewport(region)
+        } else {
+            observer.updateViewport(region)
+            observer.mapRegionManager(application.mapRegionManager, stopsUpdated: stops)
+        }
+
+        await poll(
+            until: { viewModel.hasLoadedInitialContent && viewModel.visibleSections.contains(.nearby) },
+            "the settle and its stops never reached the home sheet"
+        )
+        let emptyStates = seen.filter { $0.hasLoaded && $0.sections.isEmpty }.count
+        #expect(emptyStates == 0)
     }
 
     /// A map parked at region-level zoom settles through `reset()`, never
     /// `updateViewport(_:)` — and that is exactly a case where the empty state is
     /// the right answer, so it has to open the gate too.
     @Test @MainActor
-    func `A zoomed out settle also releases the empty state`() {
+    func `A zoomed out settle also releases the empty state`() async {
         let dataLoader = MockDataLoader(testName: name)
         let application = buildApplication(queue: queue, dataLoader: dataLoader)
 
@@ -235,7 +267,7 @@ final class HomeSheetViewModelTests: OBATestCase {
 
         observer.reset()
 
-        #expect(viewModel.hasLoadedInitialContent)
+        await poll(until: { viewModel.hasLoadedInitialContent }, "the settle never released the empty state")
         #expect(viewModel.visibleSections.isEmpty, "Precondition: this is the all-empty case")
     }
 

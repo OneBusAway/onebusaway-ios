@@ -87,7 +87,7 @@ struct RouteStopsSheetView: View {
     /// follows the direction on the map: the sheet system rebuilds this view
     /// without the rider leaving, and a direction kept in view state would fall
     /// back to the first one while the map still drew the other.
-    @ObservedObject var displayModel: MapSearchDisplayModel
+    let displayModel: MapSearchDisplayModel
 
     let application: Application
 

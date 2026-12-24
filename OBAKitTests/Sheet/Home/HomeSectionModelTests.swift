@@ -113,7 +113,86 @@ final class HomeSectionModelTests: OBATestCase {
 
         observer.reset()
 
-        #expect(model.stops.isEmpty)
+        await poll(until: { model.stops.isEmpty }, "the section kept its stops after the reset")
+    }
+
+    /// A settle prunes the stops and moves the center in one turn, and the section
+    /// picks its rows once, from both.
+    @Test @MainActor
+    func `One settle picks the nearest stops once`() async throws {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let observer = MapStopsObserver(application: application)
+        let model = HomeNearbyStopsSectionModel(observer: observer, limit: 2)
+        var published: [[StopID]] = []
+        let subscription = model.$stops.dropFirst().sink { published.append($0.map(\.id)) }
+        defer { subscription.cancel() }
+
+        let stops = try Fixtures.loadSomeStops()
+        let last = try #require(stops.last)
+        observer.mapRegionManager(application.mapRegionManager, stopsUpdated: stops)
+        observer.updateViewport(settledRegion(at: last.coordinate))
+
+        let expected = Stop.nearest(stops, to: last.coordinate, limit: 2).map(\.id)
+        let unsettled = observer.stops.prefix(2).map(\.id)
+        try #require(expected != unsettled, "Precondition: the center must decide which stops are picked")
+        await poll(until: { !published.isEmpty }, "the settle never reached the section")
+        #expect(published == [expected])
+    }
+
+    /// Every pan reaches the section, but the home sheet hears only of new rows.
+    @Test @MainActor
+    func `A settle that keeps the same nearest stops publishes nothing`() async throws {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let observer = MapStopsObserver(application: application)
+        let stops = try Fixtures.loadSomeStops()
+        let (first, last) = (try #require(stops.first), try #require(stops.last))
+        observer.mapRegionManager(application.mapRegionManager, stopsUpdated: stops)
+        observer.updateViewport(settledRegion(at: first.coordinate))
+        let model = HomeNearbyStopsSectionModel(observer: observer, limit: 1)
+        var published: [[StopID]] = []
+        let subscription = model.$stops.dropFirst().sink { published.append($0.map(\.id)) }
+        defer { subscription.cancel() }
+
+        // Started after the model's own observation, so it hears of the nudge after it.
+        var heardNudge = false
+        let nudge = observeTracking(
+            appliesInitial: false,
+            track: { _ = observer.viewportCenter },
+            apply: { heardNudge = true }
+        )
+        defer { nudge.cancel() }
+        let nudged = CLLocationCoordinate2D(latitude: first.coordinate.latitude + 1e-7, longitude: first.coordinate.longitude)
+        observer.updateViewport(settledRegion(at: nudged))
+        await poll(until: { heardNudge }, "the nudge was never observed")
+
+        observer.updateViewport(settledRegion(at: last.coordinate))
+        await poll(until: { model.stops.map(\.id) == [last.id] }, "the section never followed the map")
+        #expect(published == [[last.id]])
+    }
+
+    /// The observation holds the observer, and must end with the section.
+    @Test @MainActor
+    func `The nearby section and its observer are freed together`() async {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        weak var weakObserver: MapStopsObserver?
+        weak var weakModel: HomeNearbyStopsSectionModel?
+
+        do {
+            let observer = MapStopsObserver(application: application)
+            let model = HomeNearbyStopsSectionModel(observer: observer)
+            weakObserver = observer
+            weakModel = model
+            // Once more round the observation, past the value it starts with.
+            observer.updateViewport(settledRegion(at: TestData.mockSeattleLocation.coordinate))
+            await poll(until: { model.hasSettled }, "the settle never reached the section")
+        }
+
+        await poll(until: { weakModel == nil }, "the observation kept the section alive")
+        await poll(until: { weakObserver == nil }, "the observation kept the stops observer alive")
+    }
+
+    private func settledRegion(at center: CLLocationCoordinate2D) -> MKCoordinateRegion {
+        MKCoordinateRegion(center: center, latitudinalMeters: 50_000, longitudinalMeters: 50_000)
     }
 
     /// Before the first settle there is no center to sort by, so the section
