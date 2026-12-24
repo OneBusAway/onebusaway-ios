@@ -11,7 +11,7 @@ import Foundation
 import SwiftUI
 
 /// `8m` that self-updates on a Live Activity, read by VoiceOver as "in 8
-/// minutes". Both use Apple's format styles (see `visibleFormat` and
+/// minutes". Both use Apple's format styles (see `tickingFormat` and
 /// `spokenFormat`); dim Lock Screen draws a static snapshot of the same text.
 ///
 /// `opacity` and `accessibilityLabel` are first-class so Live Activity stale
@@ -56,11 +56,13 @@ public struct TickingCountdownText: View {
                 // Drawn out of process, a ticking Text claims the width of the
                 // widest value its format can reach, digits at the leading edge.
                 // The hidden snapshot sizes the slot instead; the count only
-                // falls, so it never outgrows it.
+                // falls, so it never outgrows it. A timer otherwise picks a
+                // shorter variant ("8…") for a slot it could fill.
                 snapshot
                     .hidden()
                     .overlay(alignment: .trailing) {
-                        Text(.dateRange(endingAt: departure), format: Self.visibleFormat(locale: locale))
+                        Text(.currentDate, format: Self.tickingFormat(departure: departure, locale: locale))
+                            .textVariant(.sizeDependent)
                             .multilineTextAlignment(.trailing)
                             .lineLimit(1)
                     }
@@ -80,12 +82,30 @@ public struct TickingCountdownText: View {
 
     // MARK: - Visible: "8m"
 
-    /// `8m`, ticking on its own over the time left before departure. Whole
-    /// minutes, truncated like the Stop page; `0m` in the final minute.
+    /// `8m`, ticking on its own over the time left before departure: a timer
+    /// counting down to it, shown in whole minutes, truncated like the Stop
+    /// page; `0m` in the final minute and after. SwiftUI asks it for its next
+    /// change and gets the instant just after each whole minute.
     ///
     /// It must be one of Apple's format styles. The Lock Screen renders a
     /// ticking `Text` out of process; at full brightness it drew our own
     /// custom `DiscreteFormatStyle` as a redacted placeholder card (#1583).
+    ///
+    /// `visibleFormat` over `.dateRange(endingAt:)` read the same but never
+    /// ticked: to find its next change it moves the range's end, which that
+    /// source holds fixed, so SwiftUI logged "Misconfigured Text(_:format:)"
+    /// and left the first value on screen.
+    public nonisolated static func tickingFormat(departure: Date, locale: Locale = .autoupdatingCurrent) -> SystemFormatStyle.Timer {
+        SystemFormatStyle.Timer(
+            countingDownIn: Date.distantPast..<departure,
+            showsHours: false,
+            maxFieldCount: 1,
+            maxPrecision: .seconds(60)
+        )
+        .locale(locale)
+    }
+
+    /// `8m` as a static string: what `tickingFormat` shows at the same instant.
     public nonisolated static func visibleFormat(locale: Locale = .autoupdatingCurrent) -> Date.ComponentsFormatStyle {
         Date.ComponentsFormatStyle(style: .narrow, locale: locale, fields: [.minute])
     }

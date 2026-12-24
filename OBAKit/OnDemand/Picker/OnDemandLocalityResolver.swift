@@ -9,6 +9,7 @@
 
 import CoreLocation
 import Foundation
+import Synchronization
 
 /// Spec 2.8 Locality: the reverse-geocoded locality of a point when it
 /// arrives within a second; otherwise nil and the copy falls back.
@@ -57,18 +58,17 @@ struct OnDemandLocalityResolver {
 }
 
 /// Resumes a continuation with the first answer only.
-private final class FirstAnswer: @unchecked Sendable {
-    private let lock = NSLock()
-    private var continuation: CheckedContinuation<String?, Never>?
+private final class FirstAnswer: Sendable {
+    private let continuation: Mutex<CheckedContinuation<String?, Never>?>
 
     init(_ continuation: CheckedContinuation<String?, Never>) {
-        self.continuation = continuation
+        self.continuation = Mutex(continuation)
     }
 
     func resume(with locality: String?) {
-        let pending = lock.withLock { () -> CheckedContinuation<String?, Never>? in
-            defer { continuation = nil }
-            return continuation
+        let pending = continuation.withLock { slot -> CheckedContinuation<String?, Never>? in
+            defer { slot = nil }
+            return slot
         }
         pending?.resume(returning: locality)
     }

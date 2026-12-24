@@ -43,7 +43,7 @@ struct TripPageSheetView: View {
 
     var body: some View {
         TripPageSheetContent(
-            viewModel: makeViewModel(),
+            makeViewModel: makeViewModel,
             presenter: makePresenter(),
             userDefaults: userDefaults,
             onMapFocusChanged: onMapFocusChanged,
@@ -95,15 +95,25 @@ struct TripPageSheetView: View {
     }
 }
 
-/// Owns the `@StateObject` lifetimes for `TripViewModel`, `TripPageActionPresenter`,
-/// and `TripMapFocusDriver` across parent sheet-stack re-evaluations.
+/// Owns the lifetimes of `TripViewModel`, `TripPageActionPresenter`, and
+/// `TripMapFocusDriver` across parent sheet-stack re-evaluations.
 private struct TripPageSheetContent: View {
     @Environment(\.isCoveredBySheet) private var isCoveredBySheet
-    @StateObject private var viewModel: TripViewModel
+
+    /// The page's two `@Observable` models, which live and go together.
+    private struct Models {
+        let viewModel: TripViewModel
+        let focusDriver: TripMapFocusDriver
+    }
+
+    /// Built on first appear rather than in `init`, as `StopDetailsSheetView`
+    /// builds its model: `@State`'s initial value would be built, and thrown
+    /// away, on every parent body pass during map drags.
+    @State private var models: Models?
     @StateObject private var presenter: TripPageActionPresenter
-    @StateObject private var focusDriver: TripMapFocusDriver
     @State private var userActivity: NSUserActivity?
 
+    private let makeViewModel: () -> TripViewModel
     private let userDefaults: UserDefaults
     private let onMapFocusChanged: (TripMapFocus?) -> Void
     private let onSelectStop: (StopID, TransferContext?) -> Void
@@ -111,7 +121,7 @@ private struct TripPageSheetContent: View {
     private let onClose: () -> Void
 
     init(
-        viewModel: @autoclosure @escaping () -> TripViewModel,
+        makeViewModel: @escaping () -> TripViewModel,
         presenter: @autoclosure @escaping () -> TripPageActionPresenter,
         userDefaults: UserDefaults,
         onMapFocusChanged: @escaping (TripMapFocus?) -> Void,
@@ -119,11 +129,8 @@ private struct TripPageSheetContent: View {
         onSelectTrip: @escaping (TripConvertible) -> Void,
         onClose: @escaping () -> Void
     ) {
-        _viewModel = StateObject(wrappedValue: viewModel())
+        self.makeViewModel = makeViewModel
         _presenter = StateObject(wrappedValue: presenter())
-        _focusDriver = StateObject(wrappedValue: TripMapFocusDriver(isEstimationEnabled: {
-            FeatureFlags.isVehicleEstimationEnabled(userDefaults: userDefaults)
-        }))
         self.userDefaults = userDefaults
         self.onMapFocusChanged = onMapFocusChanged
         self.onSelectStop = onSelectStop
@@ -132,18 +139,36 @@ private struct TripPageSheetContent: View {
     }
 
     var body: some View {
-        let actions = TripPageSheetView.makeActions(
-            viewModel: viewModel,
-            presenter: presenter,
-            onSelectStop: onSelectStop,
-            onSelectTrip: onSelectTrip,
-            onClose: onClose
-        )
+        Group {
+            if let models {
+                page(viewModel: models.viewModel, focusDriver: models.focusDriver)
+            } else {
+                Color.clear
+            }
+        }
+        .onAppear {
+            guard models == nil else { return }
+            let userDefaults = userDefaults
+            models = Models(
+                viewModel: makeViewModel(),
+                focusDriver: TripMapFocusDriver(isEstimationEnabled: {
+                    FeatureFlags.isVehicleEstimationEnabled(userDefaults: userDefaults)
+                })
+            )
+        }
+    }
 
+    private func pageView(viewModel: TripViewModel, focusDriver: TripMapFocusDriver) -> TripPageView {
         TripPageView(
             viewModel: viewModel,
             originTitle: nil,
-            actions: actions,
+            actions: TripPageSheetView.makeActions(
+                viewModel: viewModel,
+                presenter: presenter,
+                onSelectStop: onSelectStop,
+                onSelectTrip: onSelectTrip,
+                onClose: onClose
+            ),
             backBehavior: .dismiss,
             showsBackRow: true,
             hasAlarm: presenter.existingAlarm != nil,
@@ -151,6 +176,10 @@ private struct TripPageSheetContent: View {
             isCollapsed: false,
             isVehiclePositionEstimated: focusDriver.isVehiclePositionEstimated
         )
+    }
+
+    private func page(viewModel: TripViewModel, focusDriver: TripMapFocusDriver) -> some View {
+        pageView(viewModel: viewModel, focusDriver: focusDriver)
         .accessibilityAction(.escape) { onClose() }
         .keepsScreenAwake()
         .refreshesOnForeground(
@@ -187,7 +216,9 @@ private struct TripPageSheetContent: View {
                 focusDriver.resume()
             }
         }
-        .onReceive(viewModel.$tripConvertible) { convertible in
+        // Each load brings a new `TripConvertible`, an `NSObject` compared by
+        // identity, so this runs once per load, as the old publisher did.
+        .onChange(of: viewModel.tripConvertible) { _, convertible in
             presenter.refreshAlarmState(for: convertible.arrivalDeparture)
             publishUserActivity(for: convertible)
         }

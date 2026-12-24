@@ -340,6 +340,62 @@ final class ExternalSurveyURLBuilderTests: OBATestCase {
         #expect(self.queryValue(in: url, for: "user_id") == testUserID)
     }
 
+    // MARK: - Question Ordering
+
+    @Test func `Build URL reads position-1 external hero question regardless of JSON array order`() throws {
+        applicationContext.currentRegionIdentifier = 1
+
+        var root = try #require(try JSONSerialization.jsonObject(with: Fixtures.loadData(file: "surveys_always_visible_one_time.json")) as? [String: Any])
+        var surveys = try #require(root["surveys"] as? [[String: Any]])
+
+        let labelPos2: [String: Any] = [
+            "id": 201,
+            "position": 2,
+            "required": false,
+            "content": [
+                "type": "label",
+                "label_text": "Intro label"
+            ]
+        ]
+        let externalPos1: [String: Any] = [
+            "id": 202,
+            "position": 1,
+            "required": true,
+            "content": [
+                "type": "external_survey",
+                "label_text": "Take Survey",
+                "url": "https://oba.co/hero-external?campaign=winter",
+                "embedded_data_fields": ["user_id", "region_id"],
+                "survey_provider": "qualtrics"
+            ]
+        ]
+
+        func decodeSurvey(questions: [[String: Any]]) throws -> Survey {
+            var surveyDict = surveys[0]
+            surveyDict["questions"] = questions
+            surveys[0] = surveyDict
+            root["surveys"] = surveys
+            let data = try JSONSerialization.data(withJSONObject: root)
+            let response = try JSONDecoder.obacoServiceDecoder.decode(StudyResponse.self, from: data)
+            return try #require(response.surveys.first)
+        }
+
+        let canonicalSurvey = try decodeSurvey(questions: [externalPos1, labelPos2])
+        let outOfOrderSurvey = try decodeSurvey(questions: [labelPos2, externalPos1])
+
+        #expect(canonicalSurvey.isExternalSurvey)
+        #expect(outOfOrderSurvey.isExternalSurvey)
+
+        let canonicalURL = try #require(builder.buildURL(for: canonicalSurvey, stop: nil))
+        let outOfOrderURL = try #require(builder.buildURL(for: outOfOrderSurvey, stop: nil))
+        #expect(canonicalURL == outOfOrderURL)
+        #expect(outOfOrderURL.host == "oba.co")
+        #expect(outOfOrderURL.path == "/hero-external")
+        #expect(self.queryValue(in: outOfOrderURL, for: "campaign") == "winter")
+        #expect(self.queryValue(in: outOfOrderURL, for: "user_id") == testUserID)
+        #expect(self.queryValue(in: outOfOrderURL, for: "region_id") == "1")
+    }
+
     // MARK: - Helpers
 
     private func makeQuestionWithFields(_ fields: [String], baseURL: String = "https://oba.co/survey") -> SurveyQuestion {

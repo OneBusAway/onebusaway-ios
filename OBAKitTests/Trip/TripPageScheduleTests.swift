@@ -269,7 +269,7 @@ final class TripPageScheduleTests: OBATestCase {
         dataLoader.mock(data: tripData) { request in
             request.url?.path.contains("/trip-details") ?? false
         }
-        // Fail the shape request so `$tripDetails` is the final `combineLatest` emission.
+        // Fail the shape request, so the page has only the details to render from.
         dataLoader.mock(data: Data(), statusCode: 404) { request in
             request.url?.path.contains("/shape") ?? false
         }
@@ -287,7 +287,7 @@ final class TripPageScheduleTests: OBATestCase {
         await page.viewModel.loadDataTask?.value
 
         #expect(page.viewModel.tripDetails != nil)
-        #expect(page.rootView.actions.canSchedule)
+        await poll(until: { page.rootView.actions.canSchedule })
     }
 
     @Test func `Page title updates immediately when tripConvertible refreshes without a shape`() async throws {
@@ -318,7 +318,7 @@ final class TripPageScheduleTests: OBATestCase {
         dataLoader.mock(data: refreshedData) { request in
             request.url?.path.contains("/arrival-and-departure-for-stop") ?? false
         }
-        // Fail the shape request so `$tripConvertible` is the final `combineLatest` emission.
+        // Fail the shape request, so the page has only the refreshed arrival to render from.
         dataLoader.mock(data: Data(), statusCode: 404) { request in
             request.url?.path.contains("/shape") ?? false
         }
@@ -333,6 +333,7 @@ final class TripPageScheduleTests: OBATestCase {
         page.viewModel.loadData()
         await page.viewModel.loadDataTask?.value
 
-        #expect(page.title == expectedUpdatedTitle)
+        // The page renders on a turn after the load stores what it renders from.
+        await poll(until: { page.title == expectedUpdatedTitle })
     }
 }

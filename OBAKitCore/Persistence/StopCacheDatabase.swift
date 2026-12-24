@@ -337,6 +337,17 @@ public final class StopCacheDatabase: Sendable {
             )
         }
 
+        // v6: Per-stop Spotlight content signatures, kept in SQLite rather than
+        // shared app-group UserDefaults so widgets/extensions never load them.
+        migrator.registerMigration("v6_spotlightIndexedStops") { db in
+            try db.create(table: "spotlightIndexedStop") { t in
+                t.column("regionId", .integer).notNull()
+                t.column("entityId", .text).notNull()
+                t.column("signature", .text).notNull()
+                t.primaryKey(["regionId", "entityId"])
+            }
+        }
+
         return migrator
     }
 }

@@ -298,7 +298,7 @@ struct RegionPickerView_Previews: PreviewProvider {
     static var previews: some View {
         Text("Hello, World!")
             .sheet(isPresented: .constant(true)) {
-                NavigationView {
+                NavigationStack {
                     RegionPickerView(regionProvider: Previews_SampleRegionProvider())
                 }
             }

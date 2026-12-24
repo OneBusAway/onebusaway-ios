@@ -90,10 +90,17 @@ private struct StopVehicleButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel(vehicle.accessibilityLabel)
         .accessibilityValue(vehicle.accessibilityValue)
-        .accessibilityHint(OBALoc(
+        .accessibilityHint(PanelVehicleMarker.opensTripHint)
+    }
+}
+
+extension PanelVehicleMarker {
+    /// On a vehicle a tap follows, here and in a route's stop list.
+    static var opensTripHint: String {
+        OBALoc(
             "map_panel.stop_vehicle.hint",
             value: "Shows this trip.",
             comment: "VoiceOver hint on a vehicle marker drawn for an open stop on the map panel. Tapping it opens the vehicle's trip."
-        ))
+        )
     }
 }

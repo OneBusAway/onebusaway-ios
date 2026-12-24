@@ -49,6 +49,23 @@ public final class DataMigrator: @unchecked Sendable {
 
     private struct UserDefaultsKeys {
         static let migrationPending = "DataMigrator.migrationPending"
+        static let migrationCheckpoint = "DataMigrator.checkpoint"
+    }
+
+    private struct MigrationCheckpoint: Codable, Sendable, Equatable {
+        var userIDMigrated = false
+        var regionMigrated = false
+        var migratedRecentStopIDs: Set<String> = []
+        var migratedBookmarkGroupIDs: Set<String> = []
+        var migratedBookmarkKeys: Set<String> = []
+
+        var hasProgress: Bool {
+            userIDMigrated ||
+            regionMigrated ||
+            !migratedRecentStopIDs.isEmpty ||
+            !migratedBookmarkGroupIDs.isEmpty ||
+            !migratedBookmarkKeys.isEmpty
+        }
     }
 
     // MARK: - DataMigrator properties -
@@ -85,6 +102,38 @@ public final class DataMigrator: @unchecked Sendable {
     /// Returns whether the `UserDefaults.standard` has data to migrate.
     public var hasDataToMigrate: Bool {
         return extractor.hasDataToMigrate
+    }
+
+    /// Returns whether the injected `UserDefaults` contains partial migration
+    /// progress from an interrupted or partially failed run.
+    public var hasCheckpoint: Bool {
+        loadCheckpoint().hasProgress
+    }
+
+    /// Clears any saved partial-migration checkpoint in the injected `UserDefaults`.
+    public func resetCheckpoint() {
+        userDefaults.removeObject(forKey: UserDefaultsKeys.migrationCheckpoint)
+    }
+
+    private func loadCheckpoint() -> MigrationCheckpoint {
+        guard let data = userDefaults.data(forKey: UserDefaultsKeys.migrationCheckpoint),
+              let decoded = try? JSONDecoder().decode(MigrationCheckpoint.self, from: data) else {
+            return MigrationCheckpoint()
+        }
+        return decoded
+    }
+
+    private func saveCheckpoint(_ checkpoint: MigrationCheckpoint) {
+        if let data = try? JSONEncoder().encode(checkpoint) {
+            userDefaults.set(data, forKey: UserDefaultsKeys.migrationCheckpoint)
+        }
+    }
+
+    private static func bookmarkCheckpointKey(_ bookmark: MigrationBookmark, groupUUID: String?) -> String {
+        let groupPart = groupUUID ?? "ungrouped"
+        let routePart = bookmark.routeID ?? bookmark.routeShortName ?? ""
+        let headsignPart = bookmark.tripHeadsign ?? ""
+        return "\(groupPart)|\(bookmark.stopID)|\(bookmark.name)|\(routePart)|\(headsignPart)"
     }
 
     /// Perform migration, with the specified `parameters`, against the provided `apiService`. See source code for implementation details.
@@ -162,14 +211,27 @@ public final class DataMigrator: @unchecked Sendable {
             throw DataMigrationError.noMigrationPending
         }
 
+        // A forced re-run after migration already completed starts clean.
+        // While migration is still pending, preserve checkpoints so interrupted runs resume cleanly.
+        if parameters.forceMigration && !isMigrationPending {
+            resetCheckpoint()
+        }
+
+        var checkpoint = loadCheckpoint()
         var results = MigrationReport(dateStarted: Date())
 
         if let userID = extractor.oldUserID {
-            do {
-                try await parameters.delegate?.migrate(userID: userID)
+            if checkpoint.userIDMigrated {
                 results.userIDMigrationResult = .success(())
-            } catch {
-                results.userIDMigrationResult = .failure(error)
+            } else {
+                do {
+                    try await parameters.delegate?.migrate(userID: userID)
+                    results.userIDMigrationResult = .success(())
+                    checkpoint.userIDMigrated = true
+                    saveCheckpoint(checkpoint)
+                } catch {
+                    results.userIDMigrationResult = .failure(error)
+                }
             }
         }
 
@@ -177,22 +239,38 @@ public final class DataMigrator: @unchecked Sendable {
         // might change the application's current region, which may be a prerequisite
         // of the other migration operations below.
         if let region = extractor.extractRegion() {
-            do {
-                try await parameters.delegate?.migrate(region: region)
+            if checkpoint.regionMigrated {
                 results.regionMigrationResult = .success(())
-            } catch {
-                results.regionMigrationResult = .failure(error)
+            } else {
+                do {
+                    try await parameters.delegate?.migrate(region: region)
+                    results.regionMigrationResult = .success(())
+                    checkpoint.regionMigrated = true
+                    saveCheckpoint(checkpoint)
+                } catch {
+                    results.regionMigrationResult = .failure(error)
+                }
             }
         }
 
-        let recentStopsToMigrate = extractor.extractRecentStops() ?? []
-        let bookmarksToMigrate = extractor.extractBookmarks() ?? []
-        let bookmarkGroupsToMigrate = extractor.extractBookmarkGroups() ?? []
+        let recentStopsToMigrate = deduplicateRecentStops(
+            extractor.extractRecentStops() ?? [],
+            excluding: checkpoint.migratedRecentStopIDs
+        )
+        let bookmarksToMigrate = deduplicateBookmarks(
+            extractor.extractBookmarks() ?? [],
+            groupUUID: nil,
+            excluding: checkpoint.migratedBookmarkKeys
+        )
+        let bookmarkGroupsToMigrate = deduplicateBookmarkGroups(
+            extractor.extractBookmarkGroups() ?? []
+        )
 
         // Migration is making network calls, which may be parallelized.
         async let migratedRecentStops = await migrateRecentStops(recentStopsToMigrate, apiService: apiService)
         async let migratedBookmarkGroups = await migrateBookmarkGroups(
             bookmarkGroupsToMigrate,
+            excludingBookmarkKeys: checkpoint.migratedBookmarkKeys,
             regionIdentifier: parameters.regionIdentifier,
             apiService: apiService
         )
@@ -216,8 +294,13 @@ public final class DataMigrator: @unchecked Sendable {
 
         // If the network operations seem OK, proceed with actually migrating.
         for migratedRecentStop in await migratedRecentStops {
-            results.recentStopsMigrationResult[migratedRecentStop.key] = await doTaskIfNoError(migratedRecentStop.value) { stop in
+            let result = await doTaskIfNoError(migratedRecentStop.value) { stop in
                 try await parameters.delegate?.migrate(recentStop: stop)
+            }
+            results.recentStopsMigrationResult[migratedRecentStop.key] = result
+            if case .success = result {
+                checkpoint.migratedRecentStopIDs.insert(migratedRecentStop.key.stopID)
+                saveCheckpoint(checkpoint)
             }
         }
 
@@ -225,8 +308,16 @@ public final class DataMigrator: @unchecked Sendable {
             let bookmarkGroup = BookmarkGroup(migrationGroup: migratedBookmarkGroup.bookmarkGroup)
             var newResults = MigrationBookmarkGroupResult(bookmarkGroup: migratedBookmarkGroup.bookmarkGroup, bookmarks: [:])
             for migratedBookmark in migratedBookmarkGroup.bookmarks {
-                newResults.bookmarks[migratedBookmark.key] = await doTaskIfNoError(migratedBookmark.value) { bookmark in
+                let result = await doTaskIfNoError(migratedBookmark.value) { bookmark in
                     try await parameters.delegate?.migrate(bookmark: bookmark, group: bookmarkGroup)
+                }
+                newResults.bookmarks[migratedBookmark.key] = result
+                if case .success = result {
+                    checkpoint.migratedBookmarkKeys.insert(
+                        Self.bookmarkCheckpointKey(migratedBookmark.key, groupUUID: migratedBookmarkGroup.bookmarkGroup.uuid)
+                    )
+                    checkpoint.migratedBookmarkGroupIDs.insert(migratedBookmarkGroup.bookmarkGroup.uuid)
+                    saveCheckpoint(checkpoint)
                 }
             }
 
@@ -234,8 +325,15 @@ public final class DataMigrator: @unchecked Sendable {
         }
 
         for migratedBookmark in await migratedBookmarks {
-            results.bookmarksMigrationResult[migratedBookmark.key] = await doTaskIfNoError(migratedBookmark.value) { bookmark in
+            let result = await doTaskIfNoError(migratedBookmark.value) { bookmark in
                 try await parameters.delegate?.migrate(bookmark: bookmark, group: nil)
+            }
+            results.bookmarksMigrationResult[migratedBookmark.key] = result
+            if case .success = result {
+                checkpoint.migratedBookmarkKeys.insert(
+                    Self.bookmarkCheckpointKey(migratedBookmark.key, groupUUID: nil)
+                )
+                saveCheckpoint(checkpoint)
             }
         }
 
@@ -243,8 +341,28 @@ public final class DataMigrator: @unchecked Sendable {
         results.dateFinished = Date()
 
         self.isMigrationPending = false
+        resetCheckpoint()
 
         return results
+    }
+
+    private func deduplicateRecentStops(_ stops: [MigrationRecentStop], excluding completedIDs: Set<String>) -> [MigrationRecentStop] {
+        var seen = completedIDs
+        return stops.filter { seen.insert($0.stopID).inserted }
+    }
+
+    private func deduplicateBookmarks(
+        _ bookmarks: [MigrationBookmark],
+        groupUUID: String?,
+        excluding completedKeys: Set<String>
+    ) -> [MigrationBookmark] {
+        var seen = completedKeys
+        return bookmarks.filter { seen.insert(Self.bookmarkCheckpointKey($0, groupUUID: groupUUID)).inserted }
+    }
+
+    private func deduplicateBookmarkGroups(_ groups: [MigrationBookmarkGroup]) -> [MigrationBookmarkGroup] {
+        var seenGroups: Set<String> = []
+        return groups.filter { seenGroups.insert($0.uuid).inserted }
     }
 
     /// An `NSURLError` is considered a "critical error".
@@ -279,15 +397,22 @@ public final class DataMigrator: @unchecked Sendable {
         public internal(set) var bookmarks: [MigrationBookmark: Result<Bookmark, Error>]
     }
 
-    private func migrateBookmarkGroups(_ bookmarkGroups: [MigrationBookmarkGroup], regionIdentifier: RegionIdentifier, apiService: RESTAPIService) async -> [MigrationBookmarkGroupResult] {
-        var results: [MigrationBookmarkGroupResult] = []
-        results.reserveCapacity(bookmarkGroups.count)
-
+    private func migrateBookmarkGroups(
+        _ bookmarkGroups: [MigrationBookmarkGroup],
+        excludingBookmarkKeys completedKeys: Set<String>,
+        regionIdentifier: RegionIdentifier,
+        apiService: RESTAPIService
+    ) async -> [MigrationBookmarkGroupResult] {
         // Parallelize migrationBookmarks.
         return await withTaskGroup(of: MigrationBookmarkGroupResult.self) { taskGroup in
             for bookmarkGroup in bookmarkGroups {
+                let pending = deduplicateBookmarks(
+                    bookmarkGroup.bookmarks,
+                    groupUUID: bookmarkGroup.uuid,
+                    excluding: completedKeys
+                )
                 taskGroup.addTask {
-                    let bookmarks = await self.migrateBookmarks(bookmarkGroup.bookmarks, group: bookmarkGroup, regionIdentifier: regionIdentifier, apiService: apiService)
+                    let bookmarks = await self.migrateBookmarks(pending, group: bookmarkGroup, regionIdentifier: regionIdentifier, apiService: apiService)
                     return MigrationBookmarkGroupResult(bookmarkGroup: bookmarkGroup, bookmarks: bookmarks)
                 }
             }

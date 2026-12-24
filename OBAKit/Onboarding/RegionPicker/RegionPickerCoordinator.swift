@@ -26,14 +26,6 @@ public class RegionPickerCoordinator: ObservableObject, RegionProvider, RegionsS
         regionsService.addDelegate(self)
     }
 
-    /// Convenience initializer for backward compatibility
-    public convenience init(regionsService: RegionsService) {
-        // Get userDataStore from the regionsService's parent application
-        // This is a temporary solution - in practice, pass userDataStore explicitly
-        let userDataStore = UserDefaultsStore(userDefaults: UserDefaults.standard)
-        self.init(regionsService: regionsService, userDataStore: userDataStore)
-    }
-
     isolated deinit {
         regionsService.removeDelegate(self)
     }

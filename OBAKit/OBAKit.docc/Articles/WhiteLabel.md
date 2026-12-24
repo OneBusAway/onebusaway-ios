@@ -232,6 +232,18 @@ It is offered once per launch, and only when nothing else has already decided wh
 
 Omit the key, or leave it empty, to keep the default behavior.
 
+### Stop Search Acronyms
+
+* `StopSearchAcronyms` - Optional dictionary. The acronyms riders use for places in each region, so searching for one finds its stops.
+
+The first level is the region's `id` in the regions file, in quotes. Below it, each acronym lists the names it stands for, spelled as they appear in stop names. Case and accents don't matter.
+
+    StopSearchAcronyms:
+      "1":
+        uw: ["university of washington", "u district"]
+
+A region without an entry has no acronyms. Common abbreviations, such as `st`, `ave` and `nw`, always work and don't belong here.
+
 ### More Tab
 
 * `MoreTab` - Optional dictionary. Customizes the More (settings) tab header and menu items without forking the UI. Omit the whole key to keep OneBusAway defaults. KiedyBus is a working example.

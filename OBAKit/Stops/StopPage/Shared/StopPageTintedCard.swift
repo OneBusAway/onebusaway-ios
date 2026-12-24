@@ -45,6 +45,8 @@ struct StopPageCardHeader: View {
 
     /// The badge scales with Dynamic Type so its glyph never clips.
     @ScaledMetric(relativeTo: .subheadline) private var badgeSize: CGFloat = 30
+    /// The corner grows with the badge, so it keeps its shape.
+    @ScaledMetric(relativeTo: .subheadline) private var badgeCornerRadius: CGFloat = 8
 
     var body: some View {
         HStack(spacing: 12) {
@@ -52,7 +54,7 @@ struct StopPageCardHeader: View {
                 .font(.subheadline.weight(.bold))
                 .foregroundStyle(.white)
                 .frame(width: badgeSize, height: badgeSize)
-                .background(tint.gradient, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(tint.gradient, in: RoundedRectangle(cornerRadius: badgeCornerRadius, style: .continuous))
             Text(title)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.primary)
@@ -81,6 +83,8 @@ struct StopPageCardRow<Label: View>: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 11)
+            // A one-line row is a point or two short of the HIG's 44pt.
+            .frame(minHeight: GlassCircleMetrics.minimumTouchTarget)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -144,4 +144,36 @@ import OSLog
     func error(_ message: String) {
         logger.error("\(Self.redactingSensitiveURLParts(in: message), privacy: .public)")
     }
+
+    // MARK: - Performance Signposts
+
+    /// Lightweight `OSSignposter` helpers for Instruments Points of Interest spans.
+    public enum Signpost {
+        private static let signposter = OSSignposter(subsystem: Logger.subsystem, category: "PointsOfInterest")
+
+        public static func beginInterval(_ name: StaticString) -> OSSignpostIntervalState {
+            let id = signposter.makeSignpostID()
+            return signposter.beginInterval(name, id: id)
+        }
+
+        public static func endInterval(_ name: StaticString, _ state: OSSignpostIntervalState) {
+            signposter.endInterval(name, state)
+        }
+
+        public static func emitEvent(_ name: StaticString) {
+            signposter.emitEvent(name)
+        }
+
+        public static func measure<T>(_ name: StaticString, _ work: () throws -> T) rethrows -> T {
+            let state = beginInterval(name)
+            defer { endInterval(name, state) }
+            return try work()
+        }
+
+        public static func measureAsync<T>(_ name: StaticString, _ work: () async throws -> T) async rethrows -> T {
+            let state = beginInterval(name)
+            defer { endInterval(name, state) }
+            return try await work()
+        }
+    }
 }

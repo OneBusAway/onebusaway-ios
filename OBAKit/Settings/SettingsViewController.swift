@@ -25,7 +25,7 @@ class SettingsViewController: UIHostingController<SettingsView> {
         super.init(rootView: SettingsView(viewModel: viewModel))
 
         title = Strings.settings
-        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(dismissModal))
+        navigationItem.rightBarButtonItem = .confirm(title: Strings.done, target: self, action: #selector(dismissModal))
 
         viewModel.showErrorToast = { [weak application] message in
             application?.showNotice(message)

@@ -403,6 +403,54 @@
 /* Title for the tip pointing at the map toolbar's basemap button when a region gains bike and scooter rental map layers */
 "map_layers_tip.title" = "Nouveau : vélos et trottinettes";
 
+/* Vehicle occupancy is very high */
+"occupancy_status.crushed_standing_room_only" = "Bondé, places debout uniquement";
+
+/* Vehicle occupancy is zero */
+"occupancy_status.empty" = "Vide";
+
+/* Vehicle occupancy is medium */
+"occupancy_status.few_seats_available" = "Peu de places assises disponibles";
+
+/* Vehicle occupancy is full */
+"occupancy_status.full" = "Complet";
+
+/* Vehicle occupancy is low */
+"occupancy_status.many_seats_available" = "Nombreuses places assises disponibles";
+
+/* Vehicle is not accepting any passengers */
+"occupancy_status.not_accepting_passengers" = "N'accepte pas de passagers";
+
+/* Short occupancy label: crushed standing room only */
+"occupancy_status.short.crowded" = "Bondé";
+
+/* Short occupancy label: vehicle is empty */
+"occupancy_status.short.empty" = "Vide";
+
+/* Short occupancy label: vehicle is full */
+"occupancy_status.short.full" = "Complet";
+
+/* Short occupancy label: many seats available */
+"occupancy_status.short.many_seats" = "Nombreuses places";
+
+/* Short occupancy label: vehicle is not accepting passengers */
+"occupancy_status.short.not_boarding" = "Pas d'embarquement";
+
+/* Short occupancy label: few seats available */
+"occupancy_status.short.some_seats" = "Peu de places";
+
+/* Short occupancy label: standing room only */
+"occupancy_status.short.standing_room" = "Places debout";
+
+/* Short occupancy label: occupancy is unknown */
+"occupancy_status.short.unknown" = "Inconnu";
+
+/* Vehicle occupancy is high */
+"occupancy_status.standing_room_only" = "Places debout uniquement";
+
+/* Vehicle occupancy status is unknown. */
+"occupancy_status.unknown" = "Inconnu";
+
 /* Bus. Used for short- and long-distance bus routes. */
 "route_type.bus" = "Bus";
 
@@ -450,6 +498,9 @@
 
 /* Shown in place of the minutes countdown when the vehicle is departing now */
 "stop_page.countdown.now" = "MAINT.";
+
+/* VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves. */
+"stop_page.row.a11y_missed" = "probablement manqué — part avant que vous n'ayez le temps de rejoindre l'arrêt à pied";
 
 /* User-facing string that means the location of the stop on the map is wrong. */
 "stop_problem_code.user_description.location_wrong" = "L'emplacement est incorrect";
@@ -529,6 +580,39 @@
 /* GMT offset with hours and minutes, e.g. GMT+5:30. Arguments are sign, hours, and the two-digit minutes. */
 "timezone.gmt_offset_hours_minutes_fmt" = "GMT%1$@%2$d:%3$@";
 
+/* When a service alert that no longer applies stopped applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.ended_fmt" = "Terminé le %@";
+
+/* When a service alert with no end date started applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.since_fmt" = "En vigueur depuis le %@";
+
+/* When a future service alert with no end date starts applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.starts_fmt" = "Commence le %@";
+
+/* When a service alert that applies now stops applying. The argument is a date and time, e.g. Sat, Dec 26 at 3:00 AM. */
+"transit_alert.timeframe.until_fmt" = "En vigueur jusqu'au %@";
+
+/* Trip card line shown in place of the vehicle's distance once its next stop is the rider's stop. */
+"trip_page.card.arriving_at_stop" = "Arrive à votre arrêt";
+
+/* VoiceOver version of the trip card's distance line. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"trip_page.card.distance_stops_a11y_fmt" = "à %1$@, à %2$d arrêts";
+
+/* Trip card line: how far the vehicle is from the rider's stop. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"trip_page.card.distance_stops_fmt" = "à %1$@ · %2$d arrêts";
+
+/* How stale the vehicle's last reported position is, when the map shows where the vehicle is estimated to be now rather than where it last reported. %@ is a relative time like '12s ago'. */
+"trip_page.position_estimated_fmt" = "position estimée, mise à jour %@";
+
+/* How stale the vehicle's reported position is. %@ is a relative time like '12s ago'. */
+"trip_page.position_updated_fmt" = "position mise à jour %@";
+
+/* Identifies a trip by its public short name on the trip page, such as a commuter rail train number, e.g. 'Trip 1519'. */
+"trip_page.trip_short_name_fmt" = "Trajet %@";
+
+/* Identifies a vehicle by its ID on the trip page, e.g. 'Vehicle 6821'. */
+"trip_page.vehicle_label_fmt" = "Véhicule %@";
+
 /* Message for the trip planner tip */
 "trip_planner_tip.message" = "Touchez ici pour rechercher des lieux et planifier votre voyage avec des itinéraires en transports en commun.";
 
@@ -606,6 +690,9 @@
 
 /* Weather condition label for windy conditions. */
 "weather.condition.wind" = "Venteux";
+
+/* Bookmarks widget message when the bookmark group chosen in its settings was deleted. Riders change the group with Edit Widget. */
+"widget.choose_bookmark_group" = "Modifiez le widget pour choisir un groupe de favoris.";
 
 /* Short fallback text on a Lock Screen accessory widget when no bookmarks are configured. */
 "widget.complication.no_bookmarks" = "Aucun favori";
@@ -829,6 +916,9 @@
 
 /* VoiceOver accessibility label for the End button on a Live Activity card. */
 "live_activity.a11y_end" = "Terminer l’activité en direct";
+
+/* How long the walk to a stop or a rental vehicle takes, e.g. '4 min walk'. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
+"walk_time.minutes_fmt" = "%d min à pied";
 
 /* Title of the Track Trip Control Center toggle when no trip bookmarks are saved. */
 "widget.control.track_trip.empty_title" = "Suivre le trajet";

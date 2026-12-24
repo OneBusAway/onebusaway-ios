@@ -97,8 +97,10 @@ struct GroupedListView: View {
         .padding(.vertical, 4)
         .overlay(alignment: .leading) {
             if isTransferTrip(next) {
+                // `brandTint`, not `brand`: on the highlighted row `brand` is
+                // 2.4:1 in light mode, short of the 3:1 a visual cue needs.
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(Color(uiColor: ThemeColors.shared.brand))
+                    .fill(Color(uiColor: ThemeColors.shared.brandTint))
                     .frame(width: 4)
                     .padding(.vertical, 4)
             }
@@ -187,12 +189,13 @@ struct GroupedListView: View {
         )
     }
 
-    /// Clamped to two lines at every size (the guide's committed "clamp + tap"
-    /// choice); expanding the card reveals rows that lead to the full name.
+    /// Clamped to two lines (the guide's "clamp + tap" choice); expanding the
+    /// card reveals rows that lead to the full name. Not at accessibility
+    /// sizes, where two lines hold only a word or two.
     private func headsignText(_ next: ArrivalDeparture) -> some View {
         Text(next.tripHeadsign ?? next.routeDisplayName)
             .font(.stopRowTitle)
-            .lineLimit(2)
+            .lineLimit(isAccessibilitySize ? nil : 2)
     }
 
     /// Upcoming-trip chips (each tinted by its own departure's status), the
@@ -323,7 +326,7 @@ struct GroupedListView: View {
             .overlay(alignment: .leading) {
                 if isTransferTrip(departure) {
                     RoundedRectangle(cornerRadius: 2)
-                        .fill(Color(uiColor: ThemeColors.shared.brand))
+                        .fill(Color(uiColor: ThemeColors.shared.brandTint))
                         .frame(width: 4)
                         .padding(.vertical, 4)
                 }

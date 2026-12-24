@@ -22,6 +22,14 @@ struct OBAWidgetEntryView: View {
     }
 
     var body: some View {
+        if widgetFamily == .systemSmall {
+            SmallBookmarkView(entry: entry, formatters: formatters)
+        } else {
+            bookmarkList
+        }
+    }
+
+    private var bookmarkList: some View {
         VStack(alignment: .leading) {
             // MARK: Header View
             HStack(spacing: 6) {
@@ -40,7 +48,8 @@ struct OBAWidgetEntryView: View {
                 if widgetFamily == .systemMedium, entry.totalPages > 1 {
                     WidgetPaginationControls(
                         currentPage: entry.currentPage,
-                        totalPages: entry.totalPages
+                        totalPages: entry.totalPages,
+                        groupID: entry.groupID
                     )
                 }
 
@@ -91,7 +100,7 @@ struct OBAWidgetEntryView: View {
     private var emptyStateView: some View {
         VStack {
             Spacer()
-            Text(LocalizationKeys.emptyStateString)
+            Text(entry.emptyStateMessage)
             Spacer()
         }
         .frame(maxWidth: .infinity)

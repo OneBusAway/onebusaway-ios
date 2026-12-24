@@ -60,10 +60,6 @@ public protocol LocationServiceDelegate: NSObjectProtocol {
 
     private let startsUpdatesOnAuthorization: Bool
 
-    public convenience override init() {
-        self.init(userDefaults: UserDefaults.standard, locationManager: CLLocationManager())
-    }
-
     /// - parameter startsUpdatesOnAuthorization: When `true` (the iOS default),
     ///   a grant starts continuous location and heading updates immediately —
     ///   Core Location fires the authorization callback the moment the delegate

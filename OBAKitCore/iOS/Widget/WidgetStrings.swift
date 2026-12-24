@@ -55,6 +55,11 @@ public enum WidgetStrings {
         OBALoc("widget.empty_state", value: "Turn on “Show in Today View widget” for a bookmark to see it here.", comment: "Widget empty state. Quotes the bookmark editor's switch title (edit_bookmark_controller.show_in_today_view_switch_title); keep the two identical.")
     }
 
+    /// What a bookmarks widget says when the bookmark group it was set to has been deleted.
+    public static var chooseBookmarkGroup: String {
+        OBALoc("widget.choose_bookmark_group", value: "Edit the widget to choose a bookmark group.", comment: "Bookmarks widget message when the bookmark group chosen in its settings was deleted. Riders change the group with Edit Widget.")
+    }
+
     /// Header label: when the widget's data was fetched.
     /// - Parameter time: An already-formatted clock time, e.g. "9:41 AM".
     public static func lastUpdated(at time: String) -> String {

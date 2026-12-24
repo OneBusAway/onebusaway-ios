@@ -79,17 +79,10 @@ enum TripSuggestionCopy {
 
     static func vehicle(_ candidate: TripSuggestionCandidate) -> String? {
         guard let vehicleID = candidate.vehicleID, !vehicleID.isEmpty else { return nil }
-        let number = displayVehicleNumber(vehicleID)
+        let number = TripProvenanceLine.displayVehicleNumber(vehicleID)
         return candidate.routeType == .bus
             ? String(format: OBALoc("trip_suggestion.bus_number_fmt", value: "Bus %@", comment: "A bus's fleet number in the Choose a Bus list, e.g. 'Bus 4521'."), number)
             : String(format: OBALoc("trip_suggestion.vehicle_number_fmt", value: "Vehicle %@", comment: "A non-bus transit vehicle's fleet number in the Choose a Vehicle list, e.g. 'Vehicle 112'."), number)
-    }
-
-    /// OBA vehicle IDs carry the agency prefix (`1_4521`); riders know the number.
-    static func displayVehicleNumber(_ vehicleID: String) -> String {
-        guard let separator = vehicleID.firstIndex(of: "_") else { return vehicleID }
-        let number = vehicleID[vehicleID.index(after: separator)...]
-        return number.isEmpty ? vehicleID : String(number)
     }
 }
 

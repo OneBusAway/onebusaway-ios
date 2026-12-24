@@ -347,6 +347,29 @@ extension RESTAPIService {
         )
     }
 
+    // MARK: - Trips for Route
+    /// Get the trips running on a route right now, each with its vehicle's status.
+    ///
+    /// - API Endpoint: `/api/where/trips-for-route/{id}.json`
+    /// - [View REST API documentation](http://developer.onebusaway.org/modules/onebusaway-application-modules/current/api/where/methods/trips-for-route.html)
+    ///
+    /// The schedules are left out, so every ``TripDetails`` has empty `stopTimes`. A trip
+    /// of another route can appear too, when a vehicle runs both in one block.
+    ///
+    /// - parameter routeID: The route ID.
+    /// - throws: ``APIError`` or other errors.
+    /// - returns: The ``RESTAPIResponse`` for [``TripDetails``].
+    public nonisolated func getTripsForRoute(
+        routeID: RouteID,
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
+    ) async throws -> RESTAPIResponse<[TripDetails]> {
+        return try await getData(
+            for: urlBuilder.getTripsForRoute(routeID: routeID),
+            decodeRESTAPIResponseAs: [TripDetails].self,
+            cachePolicy: cachePolicy
+        )
+    }
+
     // MARK: - Search
     /// Search for routes within a region, by name
     ///

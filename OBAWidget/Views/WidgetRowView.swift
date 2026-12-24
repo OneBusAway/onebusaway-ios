@@ -130,18 +130,18 @@ struct WidgetRowView: View {
             } else if !timetable.isEmpty {
                 ForEach(timetable.prefix(Constants.maxStopDeparturesToShow), id: \.self) { departure in
                     HStack {
-                        Text(Self.routeAndHeadsign(departure))
+                        Text(departure.routeAndHeadsign)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.tail)
                         Spacer()
-                        Text(Self.shortTime(departure, formatters: formatters, now: entryDate))
+                        Text(formatters.shortFormattedTime(until: departure, now: entryDate))
                             .font(.footnote.weight(.bold))
                             .foregroundStyle(Color(formatters.colorForScheduleStatus(.unknown)))
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(Self.routeAndHeadsign(departure)), \(Self.explanation(departure, formatters: formatters, now: entryDate)), \(Strings.scheduledNotRealTime)")
+                    .accessibilityLabel("\(departure.routeAndHeadsign), \(formatters.explanation(from: departure, now: entryDate)), \(Strings.scheduledNotRealTime)")
                 }
             } else {
                 Text(fallbackLabel)
@@ -205,46 +205,14 @@ struct WidgetRowView: View {
 
     // MARK: - Timetable Departures
 
-    /// A timetable row reads like a live one: "75 - Northgate".
-    private static func routeAndHeadsign(_ departure: ScheduledDeparture) -> String {
-        [departure.route?.shortName, departure.tripHeadsign]
-            .compactMap { $0 }
-            .filter { !$0.isEmpty }
-            .joined(separator: " - ")
-    }
-
-    private static func temporalState(forMinutes minutes: Int) -> TemporalState {
-        if minutes < 0 {
-            return .past
-        } else if minutes == 0 {
-            return .present
-        } else {
-            return .future
-        }
-    }
-
-    static func shortTime(_ departure: ScheduledDeparture, formatters: Formatters, now: Date = .now) -> String {
-        let minutes = departure.minutes(from: now)
-        return formatters.shortFormattedTime(untilMinutes: minutes, temporalState: temporalState(forMinutes: minutes))
-    }
-
-    static func explanation(_ departure: ScheduledDeparture, formatters: Formatters, now: Date = .now) -> String {
-        let minutes = departure.minutes(from: now)
-        return formatters.explanationForArrivalDeparture(
-            tempuraState: temporalState(forMinutes: minutes),
-            arrivalDepartureStatus: .departing,
-            arrivalDepartureMinutes: minutes
-        )
-    }
-
     /// Gray, like a live departure with no real-time data: nothing tracks a
     /// timetable time.
     private var timetableBadges: some View {
         HStack(spacing: 5) {
             ForEach(timetable.prefix(Constants.maxDeparturesToShow), id: \.self) { departure in
                 DepartureTimeBadgeView(
-                    displayText: Self.shortTime(departure, formatters: formatters, now: entryDate),
-                    accessibilityLabel: Self.explanation(departure, formatters: formatters, now: entryDate),
+                    displayText: formatters.shortFormattedTime(until: departure, now: entryDate),
+                    accessibilityLabel: formatters.explanation(from: departure, now: entryDate),
                     scheduleStatus: .unknown,
                     formatters: formatters
                 )

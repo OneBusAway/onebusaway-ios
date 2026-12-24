@@ -25,8 +25,8 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
     func snapshot(for configuration: ConfigurationAppIntent, in context: Context) async -> BookmarkEntry {
         let now = Date()
         let content = context.isPreview
-            ? dataProvider.localContent(for: context.family)
-            : await dataProvider.load(for: context.family)
+            ? dataProvider.localContent(for: context.family, groupID: configuration.groupID)
+            : await dataProvider.load(for: context.family, groupID: configuration.groupID)
         let relevance = Self.timelineRelevance(
             departures: content.departures,
             scheduledDepartures: content.scheduledDepartures,
@@ -41,7 +41,9 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
             savedAt: content.savedAt,
             currentPage: content.currentPage,
             totalPages: content.totalPages,
-            relevance: relevance
+            relevance: relevance,
+            groupID: configuration.groupID,
+            isMissingGroup: content.isMissingGroup
         )
     }
 
@@ -52,14 +54,14 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
     /// widget drops a bus as it leaves without asking for a reload, and sets the
     /// reload 30 minutes out (60 when nothing is coming). Never reload on the
     /// next departure: WidgetKit budgets 40–70 reloads a day.
+    ///
+    /// The small widget's countdown is drawn as it reads at each entry's date
+    /// when the screen is dimmed, so `CountdownTimelinePlanner` gives it an
+    /// entry every time that changes, on the same reload interval.
     func timeline(for configuration: ConfigurationAppIntent, in context: Context) async -> Timeline<BookmarkEntry> {
-        let content = await dataProvider.load(for: context.family)
+        let content = await dataProvider.load(for: context.family, groupID: configuration.groupID)
         let now = Date()
         let isAccessory = BookmarkEntry.isAccessoryFamily(context.family)
-
-        let planner = isAccessory
-            ? WidgetTimelinePlanner.singleBookmarkComplication()
-            : WidgetTimelinePlanner()
 
         // Offline, timetable departures count too once a bookmark's saved arrivals pass,
         // so each one drops off the widget as it leaves without hiding or boosting saved rows.
@@ -75,7 +77,14 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
                 after: now
             )
 
-        let plan = planner.plan(departureDates: departureDates, now: now)
+        let plan: WidgetTimelinePlanner.Plan
+        if isAccessory {
+            plan = WidgetTimelinePlanner.singleBookmarkComplication().plan(departureDates: departureDates, now: now)
+        } else if context.family == .systemSmall {
+            plan = CountdownTimelinePlanner().plan(departureDates: departureDates, now: now)
+        } else {
+            plan = WidgetTimelinePlanner().plan(departureDates: departureDates, now: now)
+        }
 
         let entries = plan.entryDates.map { date in
             let visibleDepartures = content.departures.mapValues { departures in
@@ -99,7 +108,9 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
                 savedAt: content.savedAt,
                 currentPage: content.currentPage,
                 totalPages: content.totalPages,
-                relevance: relevance
+                relevance: relevance,
+                groupID: configuration.groupID,
+                isMissingGroup: content.isMissingGroup
             )
         }
 
