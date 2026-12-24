@@ -41,6 +41,10 @@ struct RouteBadgeView: View {
         RouteBadgeStyle.borderColor(routeColor: routeColor, contrast: contrast)
     }
 
+    /// A point size times `scale` rather than a text style: the number has to
+    /// keep its proportion to the square, which scales by `scale` too. A text
+    /// style follows its own curve, and would outgrow the square or shrink
+    /// inside it as the text size changes.
     private var badgeFont: Font {
         .system(size: (routeShortName.count <= 2 ? 18 : 13) * scale, weight: .heavy)
     }
@@ -64,6 +68,8 @@ struct RouteBadgeView: View {
             .monospacedDigit()
             .foregroundStyle(resolvedTextColor)
             .minimumScaleFactor(0.6)
+            // A route code in a fixed square: it shrinks to fit rather than
+            // wrapping. The row's label carries the name in full.
             .lineLimit(1)
             .frame(width: size * scale, height: size * scale)
             .background(backgroundStyle, in: shape)
@@ -90,6 +96,7 @@ struct RouteBadgeView: View {
             .monospacedDigit()
             .foregroundStyle(.primary)
             .minimumScaleFactor(0.6)
+            // As in `standardBody`: a route code, shrunk rather than wrapped.
             .lineLimit(1)
             .frame(width: size * scale, height: size * scale, alignment: .leading)
             .overlay(alignment: .leading) {
