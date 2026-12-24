@@ -262,9 +262,10 @@ final class SurveyViewModel {
         let answeredQuestionIDs = Set(responses.map { $0.questionId })
         return questionsToShow
             // External-survey questions are answered out-of-app (tapping "Open
-            // Survey" launches the URL and dismisses this form), so they can
-            // never be satisfied in-form. Exclude them from required checks.
-            .filter { $0.required && $0.content.type != .externalSurvey }
+            // Survey" launches the URL and dismisses this form), and informational
+            // `.label` rows render plain text with no input control; exclude both
+            // from required checks so they cannot block submission indefinitely.
+            .filter { $0.required && $0.content.type != .externalSurvey && $0.content.type != .label }
             .allSatisfy { answeredQuestionIDs.contains($0.id) }
     }
 }
