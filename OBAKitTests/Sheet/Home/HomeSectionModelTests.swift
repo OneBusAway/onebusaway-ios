@@ -219,6 +219,12 @@ final class HomeSectionModelTests: OBATestCase {
         }
     }
 
+    /// Saved stops fetch too, and an unmocked request is fatal: an old
+    /// response, whose one departure has left.
+    private func mockStopArrivals(_ dataLoader: MockDataLoader) {
+        dataLoader.mock(data: Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_75414.json")) { $0.url?.path.contains("/api/where/arrivals-and-departures-for-stop") ?? false }
+    }
+
     /// Thread-safe counter — `MockDataLoader` matches requests off the main actor.
     private final class RequestCounter {
         private let lock = NSLock()
@@ -231,9 +237,8 @@ final class HomeSectionModelTests: OBATestCase {
         }
     }
 
-    /// Real *trip* bookmarks. `BookmarkDataLoader` skips anything that isn't one
-    /// without issuing a request, so the stop bookmarks `seedBookmarks` builds
-    /// would silently zero out any request-count assertion.
+    /// Real *trip* bookmarks, which fetch their stop's departures the way the
+    /// stop bookmarks `seedBookmarks` builds do, and also count down.
     ///
     /// Each bookmark gets its **own stop**, the way `seedBookmarks` does. The
     /// loader fetches a stop once however many bookmarks share it, so bookmarks
@@ -289,6 +294,7 @@ final class HomeSectionModelTests: OBATestCase {
     func `A newly created bookmark enters an already full preview`() throws {
         let dataLoader = MockDataLoader(testName: name)
         let application = buildApplicationWithRegion(queue: queue, dataLoader: dataLoader)
+        mockStopArrivals(dataLoader)
         _ = try seedBookmarks(count: 4, application: application)
 
         try #require(application.currentRegion != nil)
@@ -353,6 +359,7 @@ final class HomeSectionModelTests: OBATestCase {
     func `Toggling a pin reorders the section through the notification`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         let application = buildApplicationWithRegion(queue: queue, dataLoader: dataLoader)
+        mockStopArrivals(dataLoader)
         let seeded = try seedBookmarks(count: 6, application: application)
 
         try #require(application.currentRegion != nil)
@@ -399,29 +406,12 @@ final class HomeSectionModelTests: OBATestCase {
         #expect(model.rows.map(\.bookmark.id) == legacy.map(\.id))
     }
 
-    /// Whole-stop bookmarks have no trip to fetch, so they never report as
-    /// having loaded arrival data and never carry departures.
-    @Test @MainActor
-    func `Bookmarks section leaves stop bookmarks without arrival data`() throws {
-        let dataLoader = MockDataLoader(testName: name)
-        let application = buildApplicationWithRegion(queue: queue, dataLoader: dataLoader)
-        _ = try seedBookmarks(count: 2, application: application)
-
-        try #require(application.currentRegion != nil)
-        let model = HomeBookmarksSectionModel(application: application, limit: 4)
-
-        for row in model.rows {
-            #expect(row.isTripBookmark == false)
-            #expect(row.arrivalDepartures.isEmpty)
-            #expect(row.hasLoadedArrivalData == false)
-        }
-    }
-
     /// A second activation inside the staleness window does not re-fetch.
     @Test @MainActor
     func `Bookmarks section skips a repeat load inside the staleness window`() throws {
         let dataLoader = MockDataLoader(testName: name)
         let application = buildApplicationWithRegion(queue: queue, dataLoader: dataLoader)
+        mockStopArrivals(dataLoader)
         _ = try seedBookmarks(count: 2, application: application)
 
         try #require(application.currentRegion != nil)
@@ -437,6 +427,7 @@ final class HomeSectionModelTests: OBATestCase {
     func `Bookmarks section reloads after the staleness window lapses`() throws {
         let dataLoader = MockDataLoader(testName: name)
         let application = buildApplicationWithRegion(queue: queue, dataLoader: dataLoader)
+        mockStopArrivals(dataLoader)
         _ = try seedBookmarks(count: 2, application: application)
 
         try #require(application.currentRegion != nil)
@@ -552,6 +543,7 @@ final class HomeSectionModelTests: OBATestCase {
     func `Bookmarks section does not republish when the rows are unchanged`() throws {
         let dataLoader = MockDataLoader(testName: name)
         let application = buildApplicationWithRegion(queue: queue, dataLoader: dataLoader)
+        mockStopArrivals(dataLoader)
         _ = try seedBookmarks(count: 2, application: application)
 
         try #require(application.currentRegion != nil)
@@ -589,6 +581,7 @@ final class HomeSectionModelTests: OBATestCase {
     func `Bookmarks section reloads when the selection changes`() throws {
         let dataLoader = MockDataLoader(testName: name)
         let application = buildApplicationWithRegion(queue: queue, dataLoader: dataLoader)
+        mockStopArrivals(dataLoader)
         _ = try seedBookmarks(count: 2, application: application)
 
         try #require(application.currentRegion != nil)
@@ -614,6 +607,7 @@ final class HomeSectionModelTests: OBATestCase {
     func `Bookmarks section updates when bookmarks did change notification is posted`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         let application = buildApplicationWithRegion(queue: queue, dataLoader: dataLoader)
+        mockStopArrivals(dataLoader)
         _ = try seedBookmarks(count: 2, application: application)
 
         try #require(application.currentRegion != nil)

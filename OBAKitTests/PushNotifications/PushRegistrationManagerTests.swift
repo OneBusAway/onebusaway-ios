@@ -112,6 +112,38 @@ final class PushRegistrationManagerTests: OBATestCase {
         dataLoader.recordedRequestURLs.filter { $0.path.hasSuffix("/push_registrations") }.count
     }
 
+    // MARK: - Region change helpers
+
+    private func mockRemovalResponse(statusCode: Int = 204) {
+        dataLoader.mock(data: Data(), statusCode: statusCode) { request in
+            request.httpMethod == "DELETE" && (request.url?.path.hasSuffix("/push_registrations") ?? false)
+        }
+    }
+
+    /// Same host as `buildObacoService`, another region, like the service `CoreApplication`
+    /// builds after a switch.
+    private func makeService(regionID: Int, dataLoader: URLDataLoader? = nil) -> ObacoAPIService {
+        let config = APIServiceConfiguration(baseURL: obacoURL, apiKey: apiKey, uuid: uuid, appVersion: appVersion, regionIdentifier: regionID)
+        return ObacoAPIService(regionID: regionID, delegate: nil, configuration: config, dataLoader: dataLoader ?? self.dataLoader)
+    }
+
+    /// In the order `Application` sees a switch: `RegionsService` stores the new region,
+    /// `willUpdateToRegion` hands over the old service, then a new one replaces it.
+    private func switchRegion(_ manager: PushRegistrationManager, to regionID: Int, service: ObacoAPIService?) {
+        controls.currentRegionID = regionID
+        manager.regionWillChange(to: regionID, leaving: currentService)
+        currentService = service
+    }
+
+    /// The push registration calls that reached the server, in order, as "POST 1" or
+    /// "DELETE 2" (method and region).
+    private var registrationCalls: [String] {
+        dataLoader.recordedRequests.compactMap { request in
+            guard let url = request.url, url.path.hasSuffix("/push_registrations") else { return nil }
+            return "\(request.httpMethod ?? "GET") \(url.pathComponents.dropLast().last ?? "?")"
+        }
+    }
+
     // MARK: - Registration
 
     @Test func `Register if needed posts token once`() async {
@@ -410,6 +442,219 @@ final class PushRegistrationManagerTests: OBATestCase {
         await manager.registerIfNeeded()
 
         #expect(registrationRequestCount == 0)
+    }
+
+    // MARK: - Region change
+
+    @Test func `Switching regions deletes the token from the old region and registers with the new one`() async throws {
+        mockRegistrationResponse()
+        mockRemovalResponse()
+        let manager = makeManager()
+        manager.updateDeviceToken("01abff007f")
+        await manager.registerIfNeeded()
+
+        switchRegion(manager, to: 2, service: makeService(regionID: 2))
+        await manager.registerIfNeeded()
+
+        #expect(registrationCalls == ["POST 1", "DELETE 1", "POST 2"])
+        let delete = try #require(dataLoader.recordedRequests.first { $0.httpMethod == "DELETE" }?.url)
+        let token = URLComponents(url: delete, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "token" }?.value
+        #expect(token == "01abff007f")
+    }
+
+    @Test func `Switching regions before a token exists sends nothing`() async {
+        let manager = makeManager()
+
+        switchRegion(manager, to: 2, service: makeService(regionID: 2))
+        await manager.registerIfNeeded()
+
+        #expect(registrationCalls.isEmpty)
+    }
+
+    /// Denied authorization keeps the known token from ever being registered, so the
+    /// region left has nothing to delete.
+    @Test func `Switching regions without a registration sends no delete`() async {
+        mockRegistrationResponse()
+        controls.authorizationStatus = .denied
+        let manager = makeManager()
+        manager.updateDeviceToken("01abff007f")
+        await manager.registerIfNeeded()
+
+        switchRegion(manager, to: 2, service: makeService(regionID: 2))
+        controls.authorizationStatus = .authorized
+        await manager.registerIfNeeded()
+
+        #expect(registrationCalls == ["POST 2"])
+    }
+
+    @Test func `Leaving a region without an Obaco service sends no delete`() async {
+        mockRegistrationResponse()
+        let manager = makeManager()
+        manager.updateDeviceToken("01abff007f")
+        await manager.registerIfNeeded()
+
+        currentService = nil
+        switchRegion(manager, to: 2, service: makeService(regionID: 2))
+        await manager.registerIfNeeded()
+
+        #expect(registrationCalls == ["POST 1", "POST 2"])
+    }
+
+    /// Saving an edit to the current custom region sends the region-change callbacks with
+    /// the same region: no DELETE, and the registration still dedupes.
+    @Test func `Saving the current region again sends nothing`() async {
+        mockRegistrationResponse()
+        let manager = makeManager()
+        manager.updateDeviceToken("01abff007f")
+        await manager.registerIfNeeded()
+
+        switchRegion(manager, to: 1, service: makeService(regionID: 1))
+        await manager.registerIfNeeded()
+
+        #expect(registrationCalls == ["POST 1"])
+    }
+
+    /// 404 means the server no longer has the token; anything else is logged. Either way the
+    /// DELETE is never retried and the new region still registers.
+    @Test(arguments: [404, 500])
+    func `A failed delete is dropped and the new region still registers`(statusCode: Int) async {
+        mockRegistrationResponse()
+        mockRemovalResponse(statusCode: statusCode)
+        let manager = makeManager()
+        manager.updateDeviceToken("01abff007f")
+        await manager.registerIfNeeded()
+
+        switchRegion(manager, to: 2, service: makeService(regionID: 2))
+        await manager.registerIfNeeded()
+        await manager.registerIfNeeded()
+
+        #expect(registrationCalls == ["POST 1", "DELETE 1", "POST 2"])
+        #expect(controls.reportedErrors.isEmpty)
+    }
+
+    /// The DELETE removed the registration there, so the 24-hour dedupe must not skip it.
+    /// The region in between has no sidecar, so no other registration replaces the record.
+    @Test func `Switching back registers again however recent the last registration there`() async {
+        mockRegistrationResponse()
+        mockRemovalResponse()
+        let manager = makeManager()
+        manager.updateDeviceToken("01abff007f")
+        await manager.registerIfNeeded()
+
+        switchRegion(manager, to: 2, service: nil)
+        await manager.registerIfNeeded()
+        switchRegion(manager, to: 1, service: makeService(regionID: 1))
+        await manager.registerIfNeeded()
+        await manager.registerIfNeeded()
+
+        #expect(registrationCalls == ["POST 1", "DELETE 1", "POST 1"])
+    }
+
+    @Test func `Switching between two sidecar regions and back deletes from each one left`() async {
+        mockRegistrationResponse()
+        mockRemovalResponse()
+        let manager = makeManager()
+        manager.updateDeviceToken("01abff007f")
+        await manager.registerIfNeeded()
+
+        switchRegion(manager, to: 2, service: makeService(regionID: 2))
+        await manager.registerIfNeeded()
+        switchRegion(manager, to: 1, service: makeService(regionID: 1))
+        await manager.registerIfNeeded()
+
+        #expect(registrationCalls == ["POST 1", "DELETE 1", "POST 2", "DELETE 2", "POST 1"])
+    }
+
+    /// A switch there and back before any pass runs: the region the rider is in keeps its
+    /// registration.
+    @Test func `Switching away and straight back sends no delete`() async {
+        mockRegistrationResponse()
+        mockRemovalResponse()
+        let manager = makeManager()
+        manager.updateDeviceToken("01abff007f")
+        await manager.registerIfNeeded()
+
+        switchRegion(manager, to: 2, service: makeService(regionID: 2))
+        switchRegion(manager, to: 1, service: makeService(regionID: 1))
+        await manager.registerIfNeeded()
+
+        #expect(registrationCalls == ["POST 1", "POST 1"])
+    }
+
+    /// Switching back while the DELETE is on the wire: the new POST there has to wait for
+    /// it, or the DELETE could land last and leave the rider unregistered.
+    @Test(.timeLimit(.minutes(1)))
+    func `Switching back while the delete is in flight registers again after it`() async {
+        mockRegistrationResponse()
+        mockRemovalResponse()
+        let gate = GatedDataLoader(dataLoader) { $0.httpMethod == "DELETE" }
+        currentService = makeService(regionID: 1, dataLoader: gate)
+        let manager = makeManager()
+        manager.updateDeviceToken("01abff007f")
+        await manager.registerIfNeeded()
+
+        switchRegion(manager, to: 2, service: makeService(regionID: 2, dataLoader: gate))
+        let pass = Task { await manager.registerIfNeeded() }
+        await gate.waitForRequest()
+
+        switchRegion(manager, to: 1, service: makeService(regionID: 1, dataLoader: gate))
+        await manager.registerIfNeeded()
+        #expect(registrationCalls == ["POST 1"], "Nothing may reach the server while the DELETE is held")
+
+        gate.releaseRequest()
+        await pass.value
+        await manager.registerIfNeeded()
+
+        #expect(registrationCalls == ["POST 1", "DELETE 1", "POST 1"])
+    }
+
+    /// The daily refresh POST is on the wire when the rider switches away and back. The
+    /// DELETE queued by the first switch must not follow that POST, or the region would end
+    /// unregistered while the dedupe believes otherwise.
+    @Test(.timeLimit(.minutes(1)))
+    func `Switching away and back during a refresh keeps the registration`() async {
+        mockRegistrationResponse()
+        mockRemovalResponse()
+        let manager = makeManager()
+        manager.updateDeviceToken("01abff007f")
+        await manager.registerIfNeeded()
+
+        controls.now = controls.now.addingTimeInterval(PushRegistrationManager.refreshInterval + 60)
+        let gate = GatedDataLoader(dataLoader) { $0.httpMethod == "POST" }
+        currentService = makeService(regionID: 1, dataLoader: gate)
+        let pass = Task { await manager.registerIfNeeded() }
+        await gate.waitForRequest()
+
+        switchRegion(manager, to: 2, service: makeService(regionID: 2, dataLoader: gate))
+        switchRegion(manager, to: 1, service: makeService(regionID: 1, dataLoader: gate))
+        await manager.registerIfNeeded()
+        gate.releaseRequest()
+        await pass.value
+        await manager.registerIfNeeded()
+
+        #expect(registrationCalls == ["POST 1", "POST 1"])
+    }
+
+    /// The first POST is on the wire when the rider switches away, too early for the switch
+    /// to see a registration to remove.
+    @Test(.timeLimit(.minutes(1)))
+    func `A registration that lands after the rider left is deleted`() async {
+        mockRegistrationResponse()
+        mockRemovalResponse()
+        let manager = makeManager()
+        manager.updateDeviceToken("01abff007f")
+
+        let gate = GatedDataLoader(dataLoader) { $0.httpMethod == "POST" }
+        currentService = makeService(regionID: 1, dataLoader: gate)
+        let pass = Task { await manager.registerIfNeeded() }
+        await gate.waitForRequest()
+
+        switchRegion(manager, to: 2, service: makeService(regionID: 2, dataLoader: gate))
+        await manager.registerIfNeeded()
+        gate.releaseRequest()
+        await pass.value
+
+        #expect(registrationCalls == ["POST 1", "DELETE 1", "POST 2"])
     }
 
     /// Server rejections reach the injected error reporter (Crashlytics in production);

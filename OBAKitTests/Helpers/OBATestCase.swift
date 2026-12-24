@@ -47,6 +47,7 @@ class OBATestCase {
     nonisolated private let createdSuitesLock = NSLock()
     nonisolated(unsafe) private var createdUserDefaultsSuites: Set<String> = []
     nonisolated private let directoryTracker: TemporaryDirectoryTracker
+    private var trackedInstances: [TrackedLeakCandidate] = []
 
     /// Replaces `setUp`. Swift Testing calls this once per test function.
     init() async throws {
@@ -256,7 +257,8 @@ class OBATestCase {
         onDemandSupport: OnDemandSupport = OnDemandSupport(),
         retryPolicy: RetryPolicy = .disabled,
         regionsFileStorage: RegionsFileStorageProtocol? = nil,
-        savedArrivals: SavedArrivalsStore? = nil
+        savedArrivals: SavedArrivalsStore? = nil,
+        stopSearchAcronyms: [RegionIdentifier: StopSearchAcronyms] = [:]
     ) -> Application {
         stubRegions(dataLoader: dataLoader)
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
@@ -274,6 +276,7 @@ class OBATestCase {
             bundledRegionsFilePath: bundledRegionsFilePath ?? Fixtures.path(to: "regions-v3.json"),
             dataLoader: transport ?? dataLoader,
             fixedRegionName: Fixtures.pugetSoundRegion.name,
+            stopSearchAcronyms: stopSearchAcronyms,
             onDemandSupport: onDemandSupport,
             savedArrivals: savedArrivals,
             retryPolicy: retryPolicy,
@@ -327,6 +330,7 @@ class OBATestCase {
         fixedRegionOBABaseURL: URL? = nil,
         defaultArrivalDepartureFilter: ArrivalDepartureFilter = .all,
         launchRouteID: String? = nil,
+        stopSearchAcronyms: [RegionIdentifier: StopSearchAcronyms] = [:],
         onDemandSupport: OnDemandSupport = OnDemandSupport(),
         stopCacheDatabase: StopCacheDatabase? = nil,
         savedArrivals: SavedArrivalsStore? = nil,
@@ -348,6 +352,7 @@ class OBATestCase {
             fixedRegionOBABaseURL: fixedRegionOBABaseURL,
             defaultArrivalDepartureFilter: defaultArrivalDepartureFilter,
             launchRouteID: launchRouteID,
+            stopSearchAcronyms: stopSearchAcronyms,
             onDemandSupport: onDemandSupport,
             stopCacheDatabase: stopCacheDatabase ?? makeStopCacheDatabase(),
             savedArrivals: savedArrivals,
@@ -415,6 +420,49 @@ class OBATestCase {
     /// that any tasks enqueued before it have finished executing.
     func drainMainActor() async {
         await Task { @MainActor in }.value
+    }
+
+    // MARK: - Memory Leak Tracking
+
+    private struct TrackedLeakCandidate {
+        weak var instance: AnyObject?
+        let description: String
+        let sourceLocation: SourceLocation
+    }
+
+    /// Registers `instance` to be verified as deallocated when `assertNoMemoryLeaks()`
+    /// runs (or returns its weak wrapper for inline inspection).
+    func trackForMemoryLeak(
+        _ instance: AnyObject,
+        description: String? = nil,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        let label = description ?? String(describing: type(of: instance))
+        trackedInstances.append(
+            TrackedLeakCandidate(instance: instance, description: label, sourceLocation: sourceLocation)
+        )
+    }
+
+    /// Drains pending main-actor work and asserts that every object passed to
+    /// `trackForMemoryLeak(_:description:sourceLocation:)` has been deallocated.
+    @discardableResult
+    func assertNoMemoryLeaks(recordIssues: Bool = true) async -> [String] {
+        await drainMainActor()
+        // A second main-actor hop lets weak/deinit cleanup tasks complete.
+        await drainMainActor()
+
+        var leaked: [String] = []
+        for candidate in trackedInstances where candidate.instance != nil {
+            leaked.append(candidate.description)
+            if recordIssues {
+                Issue.record(
+                    "Memory leak detected: \(candidate.description) was not deallocated.",
+                    sourceLocation: candidate.sourceLocation
+                )
+            }
+        }
+        trackedInstances.removeAll()
+        return leaked
     }
 }
 

@@ -348,6 +348,28 @@ final class TripPageSheetViewTests: OBATestCase {
         #expect(darkPixelCount > 100, "Expected rendered ink at \(dynamicTypeSize)")
     }
 
+    @Test func `TripPageView displayRouteName and displayHeadsign fall back through Route displayName when shortName is blank`() throws {
+        let ferryRoute = try Fixtures.dictionaryToModel(type: Route.self, dictionary: [
+            "id": "95_73",
+            "agencyId": "95",
+            "shortName": "",
+            "longName": "Seattle - Bainbridge Island",
+            "type": 4
+        ])
+        let blankHeadsignTrip = try Fixtures.dictionaryToModel(type: Trip.self, dictionary: [
+            "id": "95_trip_1",
+            "blockId": "b1",
+            "routeId": "95_73",
+            "serviceId": "s1",
+            "tripHeadsign": ""
+        ])
+
+        let routeName = TripPageView.displayRouteName(activeDeparture: nil, departure: nil, route: ferryRoute)
+        #expect(routeName == "Seattle - Bainbridge Island")
+        #expect(TripPageView.displayHeadsign(departure: nil, trip: blankHeadsignTrip, fallbackRouteName: routeName) == "Seattle - Bainbridge Island")
+        #expect(TripPageView.displayHeadsign(departure: nil, trip: nil, fallbackRouteName: routeName) == "Seattle - Bainbridge Island")
+    }
+
     private func countInkPixels(in render: HostedRender) -> Int {
         var count = 0
         for y in stride(from: 0, to: render.height, by: 4) {

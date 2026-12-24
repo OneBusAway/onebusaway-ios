@@ -231,8 +231,8 @@ final class ArrivalDepartureDeduplicationTests: OBATestCase {
     /// same (tripID, stopID, routeID) at different stop sequences. Both are
     /// real, distinct visits and must survive the filter.
     @Test func `Filtering terminal duplicates preserves loop-route double visits`() throws {
-        let firstVisit = try Fixtures.arrivalDeparture(predictedArrival: 1_700_000_600, stopSequence: 5)
-        let secondVisit = try Fixtures.arrivalDeparture(scheduledArrival: 1_700_002_400, predictedArrival: 1_700_003_000, stopSequence: 20)
+        let firstVisit = try Fixtures.arrivalDeparture(predictedArrival: 1_700_000_600, stopSequence: 5, serviceDate: 1_700_000_000)
+        let secondVisit = try Fixtures.arrivalDeparture(scheduledArrival: 1_700_002_400, predictedArrival: 1_700_003_000, stopSequence: 20, serviceDate: 1_700_000_000)
 
         let filtered = [firstVisit, secondVisit].filteringTerminalDuplicates()
 
@@ -271,9 +271,9 @@ final class ArrivalDepartureDeduplicationTests: OBATestCase {
     /// non-zero sequence, not the first slot waiting for a terminal partner.
     @Test func `Filtering terminal duplicates prefers exact sequence over terminal fallback`() throws {
         let scheduledFirstVisit = try Fixtures.arrivalDeparture(predicted: false, stopSequence: 5)
-        let scheduledSecondVisit = try Fixtures.arrivalDeparture(predicted: false, scheduledArrival: 1_700_002_400, stopSequence: 20)
+        let scheduledSecondVisit = try Fixtures.arrivalDeparture(predicted: false, scheduledArrival: 1_700_002_400, stopSequence: 20, serviceDate: 1_700_000_000)
         let predictedDeparture = try Fixtures.arrivalDeparture(predictedDeparture: 1_700_000_900, stopSequence: 0)
-        let predictedSecondVisit = try Fixtures.arrivalDeparture(predictedArrival: 1_700_003_000, stopSequence: 20)
+        let predictedSecondVisit = try Fixtures.arrivalDeparture(predictedArrival: 1_700_003_000, stopSequence: 20, serviceDate: 1_700_000_000)
 
         let filtered = [scheduledFirstVisit, scheduledSecondVisit, predictedDeparture, predictedSecondVisit].filteringTerminalDuplicates()
 
@@ -339,5 +339,81 @@ final class ArrivalDepartureDeduplicationTests: OBATestCase {
         #expect(filtered.count == 2)
         #expect(filtered.map(\.stopSequence) == [0, 20])
         #expect(filtered[0].predictedDeparture == Date(timeIntervalSinceReferenceDate: 1_700_005_000))
+    }
+
+    @Test func `Filtering terminal duplicates preserves separate service dates for the same trip and sequence`() throws {
+        let day1ServiceDate = 1_700_000_000
+        let day2ServiceDate = day1ServiceDate + 86_400
+
+        let delayedPreviousRun = try Fixtures.arrivalDeparture(
+            predicted: true,
+            scheduledArrival: day1ServiceDate,
+            predictedArrival: day2ServiceDate + 120,
+            scheduledDeparture: day1ServiceDate,
+            predictedDeparture: day2ServiceDate + 120,
+            stopSequence: 5,
+            stopID: "stop_1",
+            routeID: "route_1",
+            tripID: "trip_1"
+        )
+        let currentRun = try Fixtures.arrivalDeparture(
+            predicted: false,
+            scheduledArrival: day2ServiceDate,
+            scheduledDeparture: day2ServiceDate,
+            stopSequence: 5,
+            stopID: "stop_1",
+            routeID: "route_1",
+            tripID: "trip_1"
+        )
+
+        let filtered = [delayedPreviousRun, currentRun].filteringTerminalDuplicates()
+
+        #expect(filtered.count == 2)
+        #expect(filtered.map(\.serviceDate) == [
+            Date(timeIntervalSinceReferenceDate: TimeInterval(day1ServiceDate)),
+            Date(timeIntervalSinceReferenceDate: TimeInterval(day2ServiceDate))
+        ])
+    }
+
+    @Test func `Filtering terminal duplicates merges same-date terminal reports across separate service dates`() throws {
+        let day1ServiceDate = 1_700_000_000
+        let day2ServiceDate = day1ServiceDate + 86_400
+
+        let day1Arrival = try Fixtures.arrivalDeparture(
+            predicted: false,
+            scheduledArrival: day1ServiceDate,
+            scheduledDeparture: day1ServiceDate,
+            stopSequence: 5,
+            stopID: "stop_1",
+            routeID: "route_1",
+            tripID: "trip_1"
+        )
+        let day1TerminalDeparture = try Fixtures.arrivalDeparture(
+            predicted: true,
+            scheduledArrival: day1ServiceDate,
+            scheduledDeparture: day1ServiceDate,
+            predictedDeparture: day1ServiceDate + 300,
+            stopSequence: 0,
+            stopID: "stop_1",
+            routeID: "route_1",
+            tripID: "trip_1"
+        )
+        let day2Arrival = try Fixtures.arrivalDeparture(
+            predicted: false,
+            scheduledArrival: day2ServiceDate,
+            scheduledDeparture: day2ServiceDate,
+            stopSequence: 5,
+            stopID: "stop_1",
+            routeID: "route_1",
+            tripID: "trip_1"
+        )
+
+        let filtered = [day1Arrival, day1TerminalDeparture, day2Arrival].filteringTerminalDuplicates()
+
+        #expect(filtered.count == 2)
+        #expect(filtered[0].serviceDate == Date(timeIntervalSinceReferenceDate: TimeInterval(day1ServiceDate)))
+        #expect(filtered[0].stopSequence == 0)
+        #expect(filtered[1].serviceDate == Date(timeIntervalSinceReferenceDate: TimeInterval(day2ServiceDate)))
+        #expect(filtered[1].stopSequence == 5)
     }
 }

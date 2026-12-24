@@ -20,7 +20,8 @@ import OBAKitCore
 /// lets tokens age out of the server's inactivity prune. This manager registers proactively:
 /// `Application` calls ``refreshRegistration()`` on every foreground, feeds rotated tokens in
 /// via ``updateDeviceToken(_:)`` + ``registerIfNeeded()``, and calls ``registerIfNeeded()``
-/// again after a region change.
+/// again after a region change. A region switch also removes the token from the region left
+/// (``regionWillChange(to:leaving:)``), so its agencies' alerts stop reaching a rider who moved.
 ///
 /// The last successful registration (token, region, locale, test-device flag, timestamp) is
 /// persisted to user defaults; an unchanged registration is re-POSTed only after
@@ -33,7 +34,8 @@ public final class PushRegistrationManager {
     public typealias AuthorizationStatusProvider = @Sendable () async -> UNAuthorizationStatus
 
     /// The inputs that determine whether a new POST is needed, plus when the last one happened.
-    private struct Registration: Codable {
+    /// Internal so tests can stand in for an earlier launch's registration.
+    struct Registration: Codable {
         let token: String
         let regionID: RegionIdentifier
         let locale: String
@@ -83,6 +85,11 @@ public final class PushRegistrationManager {
     /// loops once more (the dedupe check makes a redundant pass a no-op).
     private var registrationInProgress = false
     private var needsAnotherPass = false
+
+    /// Registrations in regions the rider switched away from, each waiting for its DELETE.
+    /// Kept in memory only: one lost to a relaunch, or one whose DELETE fails, is left to the
+    /// server's 180-day prune.
+    private var pendingRemovals: [(token: String, service: ObacoAPIService)] = []
 
     /// - Parameters:
     ///   - obacoServiceProvider: Resolves the current region's Obaco service on each call —
@@ -155,7 +162,8 @@ public final class PushRegistrationManager {
     /// POST is older than ``refreshInterval``. No-ops without a token, an Obaco service
     /// matching the current region, or notification permission. Concurrent calls coalesce: on
     /// the first foreground after a permission grant, the becomeActive trigger and the APNs
-    /// token callback can overlap, and only one POST should result.
+    /// token callback can overlap, and only one POST should result. Each pass first sends the
+    /// DELETEs that ``regionWillChange(to:leaving:)`` queued.
     public func registerIfNeeded() async {
         guard !registrationInProgress else {
             // An in-flight pass will loop and re-read all inputs (including a token that
@@ -169,8 +177,49 @@ public final class PushRegistrationManager {
 
         repeat {
             needsAnotherPass = false
+            await performPendingRemovals()
             await performRegistrationIfNeeded()
         } while needsAnotherPass
+    }
+
+    /// Call when the rider switches to another region, before the new region's Obaco service
+    /// replaces `oldService`, the service of the region being left. When this device's token
+    /// is registered there, queues its DELETE for the next ``registerIfNeeded()`` pass and
+    /// forgets the registration, so coming back registers again however recent the last POST
+    /// was. Otherwise that region would keep sending its alerts until the server's prune.
+    ///
+    /// Not for saving an edit to the current region: the rider hasn't left it.
+    public func regionWillChange(to newRegionID: RegionIdentifier, leaving oldService: ObacoAPIService?) {
+        guard let oldService,
+              let last = lastRegistration,
+              last.regionID == oldService.regionID,
+              last.regionID != newRegionID else { return }
+
+        lastRegistration = nil
+        pendingRemovals.append((token: last.token, service: oldService))
+    }
+
+    /// Sends the queued DELETEs ahead of the POST, in the same pass. A failed POST is retried
+    /// on the next trigger but a DELETE never is, so the DELETE goes first; a slow old server
+    /// holds up the new registration only until the request times out. Passes never overlap,
+    /// so a DELETE always lands before any later POST to its region.
+    private func performPendingRemovals() async {
+        while !pendingRemovals.isEmpty {
+            let (token, service) = pendingRemovals.removeFirst()
+
+            // The rider came back before this went out: the registration there is wanted,
+            // and this pass re-registers if it was forgotten.
+            guard service.regionID != currentRegionIdentifierProvider() else { continue }
+
+            do {
+                try await service.deletePushRegistration(token: token)
+                Logger.info("Removed push token from region \(service.regionID), which the rider left.")
+            } catch APIError.requestNotFound {
+                // The server no longer has it: already done.
+            } catch {
+                Logger.error("Removing push token from region \(service.regionID) failed: \(error)")
+            }
+        }
     }
 
     private func performRegistrationIfNeeded() async {
@@ -212,6 +261,12 @@ public final class PushRegistrationManager {
                 locale: candidate.locale,
                 testDevice: candidate.testDevice,
                 description: candidate.description)
+            if let currentRegionID = currentRegionIdentifierProvider(), currentRegionID != candidate.regionID {
+                // The rider switched regions while this POST was in flight, too early for
+                // `regionWillChange(to:leaving:)` to know about it.
+                pendingRemovals.append((token: candidate.token, service: obacoService))
+                return
+            }
             lastRegistration = candidate
             Logger.info("Registered push token with region \(candidate.regionID) (locale \(candidate.locale), testDevice \(candidate.testDevice)).")
         } catch is CancellationError {

@@ -317,13 +317,18 @@ public final class StopArrivalsModel {
             recordRefreshOutcome(succeeded: true)
         case .failure(let fallback as SavedArrivalsFallback):
             let errorCategory = ErrorClassifier.category(for: fallback.underlyingError)
-            if !fallback.arrivals.isEmpty || !fallback.scheduledDepartures.isEmpty {
-                scheduledDepartures = fallback.arrivals.isEmpty
-                    ? Array(fallback.scheduledDepartures.prefix(Self.maxScheduledDepartures))
+            let shown = shownArrivals(fallback.arrivals, at: currentNow)
+            let shownScheduled = shownScheduledDepartures(
+                fallback.scheduledDepartures,
+                timetableHeadsigns: fallback.timetableHeadsigns
+            )
+            if !shown.isEmpty || !shownScheduled.isEmpty {
+                scheduledDepartures = shown.isEmpty
+                    ? Array(shownScheduled.prefix(Self.maxScheduledDepartures))
                     : []
                 offlineSavedAt = fallback.savedAt
                 lastErrorCategory = errorCategory
-                phase = .loaded(fallback.arrivals, updatedAt: fallback.savedAt, stale: true)
+                phase = .loaded(shown, updatedAt: fallback.savedAt, stale: true)
             } else {
                 // Saved fallback returned zero live and zero scheduled departures
                 // (every saved departure has already left): drop stale rows so
@@ -384,6 +389,14 @@ public final class StopArrivalsModel {
     private func shownArrivals(_ arrivals: [ArrivalDeparture], at date: Date) -> [ArrivalDeparture] {
         guard let tripKey else { return arrivals }
         return BookmarkArrivalsRequest(stopID: stop.id, tripKey: tripKey).matching(arrivals, at: date)
+    }
+
+    private func shownScheduledDepartures(
+        _ departures: [ScheduledDeparture],
+        timetableHeadsigns: [TripBookmarkKey: Set<String>]
+    ) -> [ScheduledDeparture] {
+        guard let tripKey else { return departures }
+        return departures.filter { $0.matches(tripKey, timetableHeadsigns: timetableHeadsigns[tripKey] ?? []) }
     }
 
     private func recordRefreshOutcome(succeeded: Bool) {

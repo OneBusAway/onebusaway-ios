@@ -19,6 +19,9 @@ struct HomeSectionHeader: View {
     let title: String
     let onSeeAll: () -> Void
 
+    /// The header's least touch target.
+    private static let minimumHeight: CGFloat = 44
+
     var body: some View {
         Button(action: onSeeAll) {
             HStack(spacing: 8) {
@@ -26,6 +29,8 @@ struct HomeSectionHeader: View {
                 Spacer()
                 HomeRowChevron()
             }
+            // The title alone is about 28 points tall.
+            .frame(minHeight: Self.minimumHeight)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

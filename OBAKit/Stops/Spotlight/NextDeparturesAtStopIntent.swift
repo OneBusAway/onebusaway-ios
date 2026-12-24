@@ -32,7 +32,7 @@ public struct NextDeparturesAtStopIntent: AppIntent {
     public var stop: StopEntity?
 
     @MainActor
-    public func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+    public func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog & OpensIntent {
         guard let stop else {
             let prompt = OBALoc("next_departures_at_stop_intent.choose_stop", value: "Which stop?", comment: "Siri asks which stop to report departures for when the user didn't name one.")
             throw $stop.needsValueError("\(prompt)")
@@ -114,12 +114,19 @@ extension NextDeparturesLoader {
     /// in `departureEnabled`, which, unlike `isLastStopOnTrip`, doesn't need
     /// the feed to send `totalStopsInTrip`.
     static func boardable(_ arrivals: [ArrivalDeparture], filter: ArrivalDepartureFilter, preferences: StopPreferences, stopRouteIDs: [RouteID]) -> [ArrivalDeparture] {
-        // As `StopViewModel` does, an empty route list counts as all hidden,
-        // so a stop the server sent without routes hides nothing.
-        let hidesRoutes = !stopRouteIDs.allSatisfy(preferences.isRouteIDHidden)
+        let isShown = shownRoutes(preferences: preferences, stopRouteIDs: stopRouteIDs)
         return arrivals
             .filter(by: filter)
             .filter(\.departureEnabled)
-            .filter { !hidesRoutes || !preferences.isRouteIDHidden($0.routeID) }
+            .filter { isShown($0.routeID) }
+    }
+
+    /// Whether a route's departures show at the stop: a hidden route's don't,
+    /// unless every route the stop serves is hidden. As `StopViewModel` does,
+    /// an empty route list counts as all hidden, so a stop the server sent
+    /// without routes hides nothing.
+    static func shownRoutes(preferences: StopPreferences, stopRouteIDs: [RouteID]) -> (RouteID) -> Bool {
+        let hidesRoutes = !stopRouteIDs.allSatisfy(preferences.isRouteIDHidden)
+        return { !hidesRoutes || !preferences.isRouteIDHidden($0) }
     }
 }

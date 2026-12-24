@@ -18,9 +18,9 @@ import OTPKit
 ///
 /// The `view(for:)` dispatcher provides compiler-enforced exhaustiveness for routing call sites.
 ///
-/// Sheet views own their VM via `@StateObject` + `@autoclosure`, so
-/// per-route view builders look eager but are evaluated lazily — SwiftUI
-/// invokes the underlying VM builder exactly once per view identity.
+/// Sheet views own their VM via `@StateObject` + `@autoclosure`, or an
+/// optional `@State` filled on first appear, so per-route view builders look
+/// eager but are evaluated lazily: the VM builder runs once per view identity.
 @MainActor
 final class AppSheetViewFactory {
 
@@ -108,6 +108,9 @@ final class AppSheetViewFactory {
         displayModel: searchDisplayModel,
         onPresentVehicleTrip: onPresentVehicleTrip
     )
+
+    /// Text the Search intent asked the search sheet to show; see `SearchQueryInbox`.
+    let searchQueryInbox = SearchQueryInbox()
 
     // MARK: - Dispatcher
 
@@ -232,11 +235,11 @@ final class AppSheetViewFactory {
         }
     }
 
-    /// Builds the `TransitAlertSheetHost` for the given alert ID if found in
-    /// `application.alertsStore`.
-    func transitAlertHost(alertID: String) -> TransitAlertSheetHost? {
+    /// The alert page for the given alert ID if found in `application.alertsStore`,
+    /// with a Close button that pops it.
+    func transitAlertPage(alertID: String) -> TransitAlertDetailView? {
         guard let alert = findTransitAlert(alertID: alertID) else { return nil }
-        return TransitAlertSheetHost(alert: alert) { [coordinator] in
+        return TransitAlertDetailView(model: TransitAlertDetailModel(alert: alert, application: application)) { [coordinator] in
             coordinator.pop()
         }
     }
@@ -245,8 +248,8 @@ final class AppSheetViewFactory {
     /// `application.alertsStore`, or a fallback notice if absent.
     @ViewBuilder
     func transitAlertView(alertID: String) -> some View {
-        if let host = transitAlertHost(alertID: alertID) {
-            host
+        if let page = transitAlertPage(alertID: alertID) {
+            page
         } else {
             alertNotFoundView
         }
@@ -313,6 +316,9 @@ final class AppSheetViewFactory {
                 }
                 presenter.onShowOnDemandServiceInSheet = { [coordinator = self.coordinator] service in
                     coordinator.open(.onDemandService(service), from: .stopDetails(stopID: stopID))
+                }
+                presenter.onShowStopInSheet = { [coordinator = self.coordinator] stop in
+                    coordinator.open(.stopDetails(stopID: stop.id), from: .stopDetails(stopID: stopID))
                 }
                 presenter.onShowTripPlannerInSheet = { [coordinator = self.coordinator] action, stop, mode in
                     coordinator.open(.tripPlanner(action.request(stop: stop, mode: mode)), from: .stopDetails(stopID: stopID))
@@ -712,7 +718,8 @@ final class AppSheetViewFactory {
             viewModel: SearchSheetViewModel(
                 application: self.application,
                 coordinator: self.coordinator,
-                router: self.searchResultRouter
+                router: self.searchResultRouter,
+                queryInbox: self.searchQueryInbox
             ),
             placeholder: SearchPlaceholder.text(for: self.application)
         )

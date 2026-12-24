@@ -381,7 +381,11 @@ public struct StopArrivalsPoller: Sendable {
 
         let drainTask = Task {
             defer { scheduleDrainState.finish() }
-            await fetchTask.value
+            await withTaskCancellationHandler {
+                await fetchTask.value
+            } onCancel: {
+                fetchTask.cancel()
+            }
         }
         return (firstResult, drainTask)
     }

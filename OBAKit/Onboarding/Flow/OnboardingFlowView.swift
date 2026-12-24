@@ -27,7 +27,12 @@ struct OnboardingFlowView: View {
         self.steps = steps
         self.store = store
         self.onFinished = onFinished
-        self._regionPickerCoordinator = StateObject(wrappedValue: RegionPickerCoordinator(regionsService: application.regionsService))
+        self._regionPickerCoordinator = StateObject(
+            wrappedValue: RegionPickerCoordinator(
+                regionsService: application.regionsService,
+                userDataStore: application.userDataStore
+            )
+        )
     }
 
     /// Single-step mode: no progress bar; step views may adapt further

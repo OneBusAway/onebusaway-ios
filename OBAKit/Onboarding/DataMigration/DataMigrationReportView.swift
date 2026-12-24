@@ -111,7 +111,7 @@ struct DataMigrationReportView: View {
 
 struct DataMigrationReportView_Previews: PreviewProvider {
     static var previews: some View {
-        NavigationView {
+        NavigationStack {
             DataMigrationReportView(reports: Self.sampleData)
         }
     }

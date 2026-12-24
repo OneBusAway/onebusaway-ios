@@ -597,6 +597,18 @@ public class MapRegionManager: NSObject,
         set { selectionCoordinator.searchResponse = newValue }
     }
 
+    /// Narrows the searched route on the map to one of its directions. See
+    /// `MapSelectionCoordinator.show(direction:of:)`.
+    func show(direction: StopsForRoute.Direction, of stopsForRoute: StopsForRoute) {
+        selectionCoordinator.show(direction: direction, of: stopsForRoute)
+    }
+
+    /// Takes a searched route's lines and stops off the map and leaves the rest.
+    /// See `MapSelectionCoordinator.removeRouteContent(of:)`.
+    func removeRouteContent(of stopsForRoute: StopsForRoute) {
+        selectionCoordinator.removeRouteContent(of: stopsForRoute)
+    }
+
     func _loadSearchResponse(_ searchResponse: SearchResponse, route: Route) async {
         await selectionCoordinator._loadSearchResponse(searchResponse, route: route)
     }

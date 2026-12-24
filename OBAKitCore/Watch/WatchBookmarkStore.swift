@@ -56,6 +56,43 @@ public final class WatchBookmarkStore {
         payload?.region
     }
 
+    public var alerts: [WatchServiceAlert] {
+        alerts(at: Date())
+    }
+
+    public func alerts(at date: Date) -> [WatchServiceAlert] {
+        (payload?.alerts ?? []).filter { $0.isActive(at: date) }
+    }
+
+    /// True when the synced payload's region matches `currentRegionIdentifier`
+    /// (or when either region is unknown so legacy/test payloads still work).
+    public func isAlertScopeCompatible(withRegionIdentifier currentRegionIdentifier: Int?) -> Bool {
+        guard let currentRegionIdentifier, let syncedRegion = payload?.region else {
+            return true
+        }
+        return currentRegionIdentifier == syncedRegion.regionIdentifier
+    }
+
+    public func alerts(forRegionIdentifier currentRegionIdentifier: Int?, at date: Date = Date()) -> [WatchServiceAlert] {
+        guard isAlertScopeCompatible(withRegionIdentifier: currentRegionIdentifier) else {
+            return []
+        }
+        return alerts(at: date)
+    }
+
+    public func alerts(for bookmark: WatchBookmark, currentRegionIdentifier: Int? = nil, at date: Date = Date()) -> [WatchServiceAlert] {
+        alerts(forRegionIdentifier: currentRegionIdentifier, at: date).filter { $0.matches(bookmark: bookmark) }
+    }
+
+    public func alerts(
+        for stop: Stop,
+        arrivals: [ArrivalDeparture] = [],
+        currentRegionIdentifier: Int? = nil,
+        at date: Date = Date()
+    ) -> [WatchServiceAlert] {
+        alerts(forRegionIdentifier: currentRegionIdentifier, at: date).filter { $0.matches(stop: stop, arrivals: arrivals) }
+    }
+
     /// Filters stored bookmarks for the active watch region.
     ///
     /// Returns `nil` when either `currentRegion` or `apiService` is unavailable so

@@ -23,6 +23,10 @@ extension MapViewController {
     /// while the Map sheet is still animating away.
     ///
     /// See: https://github.com/OneBusAway/onebusaway-ios/issues/1414
+    static func routeSearchRequest(for route: Route) -> SearchRequest {
+        SearchRequest(query: route.displayName, type: .route)
+    }
+
     func showRouteOnMap(_ route: Route) {
         // `displaySearchResult(stopsForRoute:)` clears annotations but not
         // overlays, so a route already on screen would leave its polyline behind.
@@ -30,7 +34,7 @@ extension MapViewController {
             mapRegionManager.cancelSearch()
         }
 
-        let request = SearchRequest(query: route.shortName, type: .route)
+        let request = Self.routeSearchRequest(for: route)
         mapRegionManager.searchResponse = SearchResponse(request: request, results: [route], boundingRegion: nil, error: nil)
     }
 }

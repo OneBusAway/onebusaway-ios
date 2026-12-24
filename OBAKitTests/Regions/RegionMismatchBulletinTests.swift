@@ -19,10 +19,8 @@ import Testing
 ///
 /// The rider's region comes from the location the test gives its own
 /// `LocationManagerMock`, so `physicallyLocatedRegion` is the real computation.
-/// The bulletin keeps its page private; the tests read it through `Mirror` and
-/// call the page's button handlers, which is what tapping the buttons does.
-/// Never showing the bulletin is safe: `dismissBulletin` returns early when it
-/// isn't on screen.
+/// The tests run the card's button actions, which is what tapping the buttons
+/// does before the card closes; `PromptCardPresenterTests` covers the closing.
 @Suite(.serialized)
 final class RegionMismatchBulletinTests: OBATestCase {
 
@@ -87,10 +85,6 @@ final class RegionMismatchBulletinTests: OBATestCase {
         return Application(config: config)
     }
 
-    private func page(of bulletin: RegionMismatchBulletin) throws -> ThemedBulletinPage {
-        try #require(Mirror(reflecting: bulletin).descendant("page") as? ThemedBulletinPage)
-    }
-
     // MARK: - When it appears
 
     @Test func `No card without a selected region`() throws {
@@ -117,19 +111,18 @@ final class RegionMismatchBulletinTests: OBATestCase {
         let application = buildApplication()
         locationManager.location = tampa
 
-        let bulletin = try #require(RegionMismatchBulletin(application: application))
-        let page = try page(of: bulletin)
+        let card = try #require(RegionMismatchBulletin(application: application)).card
 
-        let body = try #require(page.descriptionText)
+        let body = try #require(card.message)
         let selected = try #require(body.range(of: "Puget Sound"))
         let physical = try #require(body.range(of: "Tampa Bay"))
         #expect(selected.lowerBound < physical.lowerBound)
 
-        let change = try #require(page.actionButtonTitle)
+        let change = try #require(card.primary?.title)
         #expect(change.contains("Tampa Bay"))
         #expect(!change.contains("Puget Sound"))
 
-        let showOnMap = try #require(page.alternativeButtonTitle)
+        let showOnMap = try #require(card.secondary?.title)
         #expect(showOnMap.contains("Puget Sound"))
         #expect(!showOnMap.contains("Tampa Bay"))
     }
@@ -148,14 +141,14 @@ final class RegionMismatchBulletinTests: OBATestCase {
             onChangedPhysicalRegion: { changed += 1 },
             onShowSelectedRegionOnMap: { shownOnMap += 1 }
         ))
-        let page = try page(of: bulletin)
+        let change = try #require(bulletin.card.primary)
 
         // Leave every region before tapping, so turning automatic selection on
         // can't pick Tampa Bay by itself: only the button's own switch can.
         locationManager.location = openOcean
 
         withExtendedLifetime(bulletin) {
-            page.actionHandler?(page)
+            change.perform()
         }
 
         #expect(application.regionsService.currentRegion?.name == "Tampa Bay")
@@ -175,10 +168,10 @@ final class RegionMismatchBulletinTests: OBATestCase {
             onChangedPhysicalRegion: { changed += 1 },
             onShowSelectedRegionOnMap: { shownOnMap += 1 }
         ))
-        let page = try page(of: bulletin)
+        let showOnMap = try #require(bulletin.card.secondary)
 
         withExtendedLifetime(bulletin) {
-            page.alternativeHandler?(page)
+            showOnMap.perform()
         }
 
         #expect(shownOnMap == 1)
@@ -199,10 +192,10 @@ final class RegionMismatchBulletinTests: OBATestCase {
         #expect(!pugetSound.serviceRect.contains(MKMapPoint(mapView.centerCoordinate)))
 
         let bulletin = try #require(RegionMismatchBulletin(application: application))
-        let page = try page(of: bulletin)
+        let showOnMap = try #require(bulletin.card.secondary)
 
         withExtendedLifetime(bulletin) {
-            page.alternativeHandler?(page)
+            showOnMap.perform()
         }
 
         #expect(pugetSound.serviceRect.contains(MKMapPoint(mapView.centerCoordinate)))

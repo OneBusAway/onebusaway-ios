@@ -154,13 +154,13 @@ struct WatchTripView: View {
             case .loaded(let stops, let updatedAt, let stale):
                 List {
                     Section {
-                        header(progress: stops.progress, stale: stale)
+                        header(stops: stops, updatedAt: updatedAt, stale: stale)
                     }
                     Section {
                         ForEach(items) { item in
                             switch item {
                             case .stop(let row):
-                                WatchTripStopRow(row: row, routeColor: routeColor, routeTextColor: routeTextColor, formatters: host.formatters)
+                                stopRow(row, opening: stops.stopOpened(by: row))
                                     .watchCrownRow(id: item.id, scrollState: scrollState)
                             case .group(let group, let isExpanded):
                                 WatchTripRunRow(group: group, isExpanded: isExpanded) {
@@ -170,7 +170,7 @@ struct WatchTripView: View {
                             }
                         }
                     } footer: {
-                        updatedFooter(updatedAt: updatedAt, stale: stale)
+                        updatedFooter(vehicle: stops.vehicleStatus, updatedAt: updatedAt, stale: stale)
                     }
                 }
                 .watchCrownList(
@@ -191,15 +191,33 @@ struct WatchTripView: View {
 
     // MARK: - Header
 
-    /// The stale line sits here as well as in the footer: the footer can be
-    /// twenty stops down, under a vehicle row that would otherwise look live.
-    private func header(progress: WatchTripStops.Progress, stale: Bool) -> some View {
-        let metrics = WatchRowLayoutMetrics(
+    private var metrics: WatchRowLayoutMetrics {
+        WatchRowLayoutMetrics(
             screenWidth: WatchScreenMetrics.width,
             dynamicTypeSize: dynamicTypeSize,
             cardBadge: true
         )
-        let status = Self.statusLine(for: progress)
+    }
+
+    /// The vehicle line wraps to three lines on a 40 mm watch, and to more at
+    /// accessibility sizes. In the header that would leave no room for a stop
+    /// on the first screen, so there it moves to the footer.
+    private var showsVehicleLineInFooter: Bool {
+        metrics.displaySize == .compact || metrics.usesStackedLayout
+    }
+
+    /// The route, then where the trip stands for the rider: the distance left
+    /// or the status line, never both. How full the vehicle is and which one
+    /// it is come after.
+    ///
+    /// The stale line sits here as well as in the footer: the footer can be
+    /// twenty stops down, under a vehicle row that would otherwise look live.
+    private func header(stops: WatchTripStops, updatedAt: Date, stale: Bool) -> some View {
+        let metrics = self.metrics
+        let status = Self.statusLine(for: stops.progress)
+        let vehicle = stops.vehicleStatus
+        let distance = vehicle?.distance(formatter: host.formatters.distanceFormatter)
+        let vehicleInHeader = vehicle.flatMap { $0.hasProvenance && !showsVehicleLineInFooter ? $0 : nil }
         return VStack(alignment: .leading, spacing: metrics.verticalSpacing) {
             if metrics.usesStackedLayout {
                 badge(metrics: metrics)
@@ -215,6 +233,18 @@ struct WatchTripView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+            if let distance {
+                Text(distance.text)
+                    .font(.caption2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let occupancy = vehicle?.occupancy {
+                OccupancyBadge(occupancy: occupancy, font: .caption2)
+            }
+            if let vehicleInHeader {
+                WatchVehicleLine(vehicle: vehicleInHeader, receivedAt: updatedAt, formatters: host.formatters)
+                    .foregroundStyle(.secondary)
+            }
             if stale {
                 Text(staleText)
                     .font(.caption2)
@@ -223,7 +253,13 @@ struct WatchTripView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(RouteDirectionBadge.accessibilityLabel(routeShortName: routeName, headsign: headsign))
-        .accessibilityValue([status, stale ? staleText : nil].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityValue([
+            status,
+            vehicle?.distance(formatter: Formatters.spokenDistanceFormatter)?.accessibilityText,
+            vehicle?.occupancy.map(OccupancyBadge.localizedDescription),
+            vehicleInHeader.map { WatchVehicleLine.spokenText(for: $0, formatters: host.formatters) },
+            stale ? staleText : nil
+        ].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(.isHeader)
     }
 
@@ -262,8 +298,11 @@ struct WatchTripView: View {
 
     // MARK: - Footer
 
-    private func updatedFooter(updatedAt: Date, stale: Bool) -> some View {
+    private func updatedFooter(vehicle: WatchVehicleStatus?, updatedAt: Date, stale: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
+            if showsVehicleLineInFooter, let vehicle, vehicle.hasProvenance {
+                WatchVehicleLine(vehicle: vehicle, receivedAt: updatedAt, formatters: host.formatters)
+            }
             Text(String(
                 format: OBALoc("arrivals.updated_at_fmt", value: "Updated at %@", comment: "%@ is a short time, e.g. 3:42 PM"),
                 host.formatters.timeFormatter.string(from: updatedAt)
@@ -307,6 +346,20 @@ struct WatchTripView: View {
             if expandedGroups.remove(group.id) == nil {
                 expandedGroups.insert(group.id)
             }
+        }
+    }
+
+    /// A stop opens its departures, as a departure on the stop screen opens
+    /// its trip; `WatchTripStops.stopOpened(by:)` says which rows don't.
+    @ViewBuilder
+    private func stopRow(_ row: TripStopListModel.Row, opening stop: Stop?) -> some View {
+        let label = WatchTripStopRow(row: row, routeColor: routeColor, routeTextColor: routeTextColor, formatters: host.formatters)
+        if let stop {
+            NavigationLink(value: stop) {
+                label
+            }
+        } else {
+            label
         }
     }
 }

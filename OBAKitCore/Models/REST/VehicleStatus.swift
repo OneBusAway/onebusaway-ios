@@ -75,6 +75,17 @@ public final class VehicleStatus: NSObject, Identifiable, Decodable, HasReferenc
         phase = try container.decode(String.self, forKey: .phase)
         status = try container.decode(String.self, forKey: .status)
         location = try? CLLocation(container: container, key: .location)
+
+        // A vehicle that isn't on a trip can come back with a blank `tripId` and
+        // no `tripStatus`. Report that as a missing `tripId`, the error a vehicle
+        // without a trip already gives, so it isn't read as a broken payload. A
+        // vehicle with a real `tripId` and no `tripStatus` still fails on `tripStatus`.
+        if tripID == nil, !container.contains(.tripStatus) {
+            throw DecodingError.keyNotFound(CodingKeys.tripID, DecodingError.Context(
+                codingPath: container.codingPath,
+                debugDescription: "The vehicle isn't on a trip: tripId is blank and there is no tripStatus."
+            ))
+        }
         tripStatus = try container.decode(TripStatus.self, forKey: .tripStatus)
     }
 
