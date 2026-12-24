@@ -44,6 +44,9 @@ extension Application {
     /// the rider told why, only once there is a window to say it in. Said
     /// before then, the message would only be logged.
     ///
+    /// A search still held is dropped too: the newest request of any kind
+    /// wins, Search included.
+    ///
     /// - Parameter isUIReady: Whether the root UI can show the planner now. Nil
     ///   asks the window; tests, which have none, pass it.
     func queueOrPlanTrip(_ destination: TripDestination, isUIReady: Bool? = nil) {
@@ -52,6 +55,7 @@ extension Application {
         pendingRouteDestination = nil
         launchRouteGate.suppress()
         pendingTripPlannerDestination = destination
+        pendingSearchText = nil
         drainPendingTripPlanner(isUIReady: isUIReady)
     }
 

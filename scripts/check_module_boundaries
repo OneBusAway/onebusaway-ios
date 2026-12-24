@@ -66,8 +66,6 @@ ALLOWED_UIKIT_PORTABLE_FILES: Set[str] = {
 # and documented in docs/swift6-escape-hatches.md. Removing a hatch from an allowlisted
 # file is always allowed and encouraged.
 ALLOWED_ESCAPE_HATCH_FILES: Set[str] = {
-    "OBAKit/Controls/ListView/ViewModels/OBAListViewItem.swift",
-    "OBAKit/Controls/ListView/ViewModels/OBAListViewSection.swift",
     "OBAKit/Mapping/NearbyStopsListViewController.swift",
     "OBAKit/OnDemand/Picker/OnDemandLocalityResolver.swift",
     "OBAKitCore/Bookmarks/AgencyTimeZoneProvider.swift",

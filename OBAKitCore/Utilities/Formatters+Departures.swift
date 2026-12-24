@@ -233,8 +233,9 @@ extension Formatters {
     }
 
     /// The component form, for callers holding a view model rather than the
-    /// `ArrivalDeparture` it came from — `DepartureTimeBadge.Configuration` carries
-    /// these four values and not the model.
+    /// `ArrivalDeparture` it came from. `DepartureTimeBadge.Configuration` takes
+    /// these four values into its initializer and stores only the derived label,
+    /// display text, and background color.
     ///
     /// Gating on `scheduleStatus == .unknown` rather than `predicted` is the same
     /// condition, not a looser one: `ArrivalDeparture.scheduleStatus` opens with

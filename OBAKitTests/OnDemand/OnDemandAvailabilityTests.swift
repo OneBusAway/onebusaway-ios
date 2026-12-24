@@ -966,4 +966,175 @@ final class OnDemandAvailabilityTests: OBATestCase {
         #expect(result.eligibilityReason == .tooLate(cutoffInstant: instant("2026-03-11T07:00:00Z")))
         #expect(result.bookingResolution == .closed)
     }
+
+    // MARK: - Multi-window overlap and chaining
+
+    /// Builds a single-day (`2026-03-10`, UTC) Alexandria-shaped service with custom windows and booking rules.
+    private func singleDayUTCService(
+        rulesSpecification: [(start: String, end: String, bookingRuleID: String?)],
+        bookingRules: [[String: Any]] = []
+    ) throws -> OnDemandService {
+        try alexandria { json in
+            self.rewriteReferences(&json, "agencies") { agency in
+                agency["timezone"] = "UTC"
+            }
+            self.rewriteReferences(&json, "calendars") { calendar in
+                calendar["startDate"] = "2026-03-10"
+                calendar["endDate"] = "2026-03-10"
+                calendar["days"] = calendar["id"] as? String == "5088_c_71675_b_85952_d_63" ? ["tue"] : []
+            }
+            var body = json["data"] as! [String: Any]
+            var references = body["references"] as! [String: Any]
+            references["bookingRules"] = bookingRules
+            body["references"] = references
+
+            var entry = body["entry"] as! [String: Any]
+            let templateRule = (entry["rules"] as! [[String: Any]])[0]
+            entry["rules"] = rulesSpecification.map { spec in
+                var rule = templateRule
+                rule["calendarIds"] = ["5088_c_71675_b_85952_d_63"]
+                rule["startPickupTime"] = spec.start
+                rule["endPickupTime"] = spec.end
+                let ruleID: Any = spec.bookingRuleID ?? NSNull()
+                rule["pickupBookingRuleId"] = ruleID
+                rule["dropOffBookingRuleId"] = ruleID
+                return rule
+            }
+            body["entry"] = entry
+            json["data"] = body
+        }
+    }
+
+    @Test func `Overlapping bookable window after cutoff opens instead of reporting closed on final service day`() throws {
+        let sameDayNoticeRule: [String: Any] = [
+            "id": "same_day_120m",
+            "bookingType": 1,
+            "priorNoticeDurationMin": 120
+        ]
+        let service = try singleDayUTCService(
+            rulesSpecification: [
+                ("08:00:00", "18:00:00", "same_day_120m"),
+                ("17:00:00", "19:00:00", nil)
+            ],
+            bookingRules: [sameDayNoticeRule]
+        )
+
+        // At 16:30 UTC, rule A (08:00–18:00, cutoff 16:00) is past its cutoff while
+        // overlapping rule B opens at 17:00 UTC without notice.
+        let beforeOpening = availability(service, at: instant("2026-03-10T16:30:00Z"))
+        let expectedOpening = instant("2026-03-10T17:00:00Z")
+        #expect(beforeOpening.runningNow)
+        #expect(!beforeOpening.bookableNow)
+        #expect(beforeOpening.status == .opensAt(expectedOpening))
+        #expect(beforeOpening.nextChangeInstant == expectedOpening)
+
+        let afterOpening = availability(service, at: instant("2026-03-10T17:01:00Z"))
+        let expectedEnd = instant("2026-03-10T19:00:00Z")
+        #expect(afterOpening.runningNow)
+        #expect(afterOpening.bookableNow)
+        #expect(afterOpening.status == .openNow(until: expectedEnd))
+    }
+
+    @Test func `Overlapping already-expired rule does not mask a later bookable window when past cutoff`() throws {
+        let noticeRule: [String: Any] = [
+            "id": "same_day_120m",
+            "bookingType": 1,
+            "priorNoticeDurationMin": 120
+        ]
+        let service = try singleDayUTCService(
+            rulesSpecification: [
+                ("08:00:00", "18:00:00", "same_day_120m"),
+                ("16:45:00", "17:30:00", "same_day_120m"), // cutoff 15:30 UTC
+                ("17:00:00", "19:00:00", nil)
+            ],
+            bookingRules: [noticeRule]
+        )
+
+        let result = availability(service, at: instant("2026-03-10T16:30:00Z"))
+        #expect(result.status == .opensAt(instant("2026-03-10T17:00:00Z")))
+    }
+
+    @Test func `Continuous same-day windows extend runningUntil across overlapping or abutting windows`() throws {
+        let overlapping = try singleDayUTCService(rulesSpecification: [
+            ("08:00:00", "12:00:00", nil),
+            ("11:00:00", "16:00:00", nil)
+        ])
+        let abutting = try singleDayUTCService(rulesSpecification: [
+            ("08:00:00", "12:00:00", nil),
+            ("12:00:00", "16:00:00", nil)
+        ])
+        let gapped = try singleDayUTCService(rulesSpecification: [
+            ("08:00:00", "12:00:00", nil),
+            ("12:01:00", "16:00:00", nil)
+        ])
+
+        let now = instant("2026-03-10T10:00:00Z")
+        let fourPM = instant("2026-03-10T16:00:00Z")
+        let noon = instant("2026-03-10T12:00:00Z")
+
+        let overlapResult = availability(overlapping, at: now)
+        #expect(overlapResult.runningUntil == fourPM)
+        #expect(overlapResult.status == .openNow(until: fourPM))
+
+        let abutResult = availability(abutting, at: now)
+        #expect(abutResult.runningUntil == fourPM)
+        #expect(abutResult.status == .openNow(until: fourPM))
+
+        let gapResult = availability(gapped, at: now)
+        #expect(gapResult.runningUntil == noon)
+        #expect(gapResult.status == .openNow(until: noon))
+    }
+
+    @Test func `Abutting window past cutoff does not extend openNow or hide noon refresh`() throws {
+        // Same-day priorNoticeDurationMin counts back from endPickupTime,
+        // so 16:00 minus 360 min puts the second window's cutoff at 10:00 UTC.
+        let noticeRule: [String: Any] = [
+            "id": "same_day_360m",
+            "bookingType": 1,
+            "priorNoticeDurationMin": 360
+        ]
+        let service = try singleDayUTCService(
+            rulesSpecification: [
+                ("08:00:00", "12:00:00", nil),
+                ("12:00:00", "16:00:00", "same_day_360m") // cutoff 10:00 UTC
+            ],
+            bookingRules: [noticeRule]
+        )
+
+        let nineAM = instant("2026-03-10T09:00:00Z")
+        let tenAM = instant("2026-03-10T10:00:00Z")
+        let elevenAM = instant("2026-03-10T11:00:00Z")
+        let noon = instant("2026-03-10T12:00:00Z")
+        let fourPM = instant("2026-03-10T16:00:00Z")
+
+        // Before the second window's 10:00 cutoff, service chains to 16:00 and refreshes at cutoff.
+        let beforeCutoff = availability(service, at: nineAM)
+        #expect(beforeCutoff.status == .openNow(until: fourPM))
+        #expect(beforeCutoff.nextChangeInstant == tenAM)
+
+        // At 11:00, the 12:00–16:00 window is already past its 10:00 cutoff, so openNow ends at 12:00
+        // and nextChangeInstant refreshes at 12:00 rather than staying stale until 16:00.
+        let afterCutoff = availability(service, at: elevenAM)
+        #expect(afterCutoff.runningUntil == noon)
+        #expect(afterCutoff.status == .openNow(until: noon))
+        #expect(afterCutoff.nextChangeInstant == noon)
+    }
+
+    @Test func `Running past cutoff with unresolved future booking rule reports opensAt rather than closed`() throws {
+        let noticeRule: [String: Any] = [
+            "id": "same_day_120m",
+            "bookingType": 1,
+            "priorNoticeDurationMin": 120
+        ]
+        let service = try singleDayUTCService(
+            rulesSpecification: [
+                ("08:00:00", "18:00:00", "same_day_120m"), // cutoff 16:00 UTC
+                ("17:00:00", "19:00:00", "missing_booking_rule")
+            ],
+            bookingRules: [noticeRule]
+        )
+
+        let result = availability(service, at: instant("2026-03-10T16:30:00Z"))
+        #expect(result.status == .opensAt(instant("2026-03-10T17:00:00Z")))
+    }
 }

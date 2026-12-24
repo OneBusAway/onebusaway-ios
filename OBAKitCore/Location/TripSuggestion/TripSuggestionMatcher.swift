@@ -105,6 +105,8 @@ public enum TripSuggestionMatcher {
         public var maximumProjection: TimeInterval = 120
         /// A fix older than this is too stale to say anything.
         public var maximumFixAge: TimeInterval = 180
+        /// A fix further in the future than this (clock skew or bad vehicle telemetry) is rejected.
+        public var maximumFutureFixAge: TimeInterval = 120
         /// The vehicle must move at least this far between readings for its own
         /// direction of travel to be compared with the rider's.
         public var minimumTravelForBearing: CLLocationDistance = 25
@@ -168,7 +170,7 @@ public enum TripSuggestionMatcher {
         thresholds: Thresholds = Thresholds()
     ) -> CLLocationCoordinate2D? {
         let age = rider.timestamp.timeIntervalSince(sighting.fixTime)
-        guard age <= thresholds.maximumFixAge else { return nil }
+        guard age <= thresholds.maximumFixAge, age >= -thresholds.maximumFutureFixAge else { return nil }
         // Carried to the rider's timestamp, either way: a fix newer than the rider's
         // (LocationService can hold an older reading for up to a minute) moves back.
         let projection = min(max(age, -thresholds.maximumProjection), thresholds.maximumProjection)

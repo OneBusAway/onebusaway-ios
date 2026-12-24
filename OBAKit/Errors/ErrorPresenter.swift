@@ -18,7 +18,7 @@ import OBAKitCore
 /// Both live in a window of their own rather than being presented from
 /// `topViewController`: that walk lands inside the map-panel home sheet's
 /// hosting controller, which is held to its current detent and squeezes
-/// anything presented from it (see `BulletinOverlayWindow`). The window passes
+/// anything presented from it (see `PromptCardPresenter`). The window passes
 /// through every touch that misses the toast, so the screen underneath stays
 /// usable while the toast is up.
 @MainActor
@@ -302,11 +302,11 @@ extension ErrorPresenter: MFMailComposeViewControllerDelegate {
 // MARK: - Target Scene
 
 extension UIApplication {
-    /// The scene an error toast goes to: `bulletinTargetScene`, or failing that
+    /// The scene an error toast goes to: `promptTargetScene`, or failing that
     /// a foreground-inactive app scene (at launch, or with Control Center pulled
     /// down), so an error arriving then still reaches the rider.
     var errorToastTargetScene: UIWindowScene? {
-        bulletinTargetScene ?? connectedScenes
+        promptTargetScene ?? connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundInactive && $0.session.role == .windowApplication }
     }

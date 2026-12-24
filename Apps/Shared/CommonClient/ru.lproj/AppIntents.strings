@@ -102,3 +102,18 @@
 
 /* App Intents: label of the destination parameter on the Plan Trip action. */
 "trip_destination_entity.parameter_title" = "Пункт назначения";
+
+/* App Intents: name of the Shortcuts action that opens the app's search with text typed in. */
+"search_intent.title" = "Поиск";
+
+/* App Intents: description of the Search action in Shortcuts. */
+"search_intent.description" = "Открывает поиск с уже введённым текстом.";
+
+/* App Shortcuts: short tile label for Search in Shortcuts and Spotlight. */
+"search_intent.short_title" = "Поиск";
+
+/* App Intents: label of the text parameter on the Search action: what to search for. */
+"search_intent.criteria_title" = "Текст для поиска";
+
+/* App Intents: what Siri asks when the rider asks to search without saying for what. */
+"search_intent.criteria_prompt" = "Что вы хотите найти?";

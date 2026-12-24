@@ -27,7 +27,8 @@ final public class ExternalSurveyURLBuilder: ExternalSurveyURLBuilderProtocol {
     }
 
     public func buildURL(for survey: Survey, stop: Stop?) -> URL? {
-        guard let baseURL = survey.questions.first?.content.url,
+        let question = targetQuestion(in: survey)
+        guard let baseURL = question?.content.url,
               isValidURL(baseURL),
               var components = URLComponents(string: baseURL)
         else {
@@ -37,7 +38,7 @@ final public class ExternalSurveyURLBuilder: ExternalSurveyURLBuilderProtocol {
 
         var queryItems: [URLQueryItem] = components.queryItems ?? []
 
-        if let keys = survey.questions.first?.content.embeddedDataFields {
+        if let keys = question?.content.embeddedDataFields {
             setEmbeddedKeyValue(to: &queryItems, for: keys, stop: stop)
         }
 
@@ -45,6 +46,19 @@ final public class ExternalSurveyURLBuilder: ExternalSurveyURLBuilderProtocol {
         // URLComponents emit a trailing "?" (e.g. "https://oba.co/s?").
         components.queryItems = queryItems.isEmpty ? nil : queryItems
         return components.url
+    }
+
+    /// Selects the survey question supplying the external survey URL and embedded fields.
+    /// Prefers the external `heroQuestion` (`position == 1`) regardless of JSON array
+    /// ordering, falling back to any `.externalSurvey` question, `heroQuestion`, or the
+    /// first question when tests omit positions.
+    private func targetQuestion(in survey: Survey) -> SurveyQuestion? {
+        if let hero = survey.heroQuestion, hero.content.type == .externalSurvey {
+            return hero
+        }
+        return survey.questions.first { $0.content.type == .externalSurvey }
+            ?? survey.heroQuestion
+            ?? survey.questions.first
     }
 
     private func setEmbeddedKeyValue(to items: inout [URLQueryItem], for keys: [String], stop: Stop?) {

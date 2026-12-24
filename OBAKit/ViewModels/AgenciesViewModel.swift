@@ -61,6 +61,10 @@ final class AgenciesViewModel: ObservableObject {
 
     private let application: Application
 
+    /// Whether a load has ended with a list or an error to show. One that was
+    /// cancelled has neither.
+    private var hasFinishedLoad = false
+
     // MARK: - Init
 
     init(application: Application) {
@@ -175,6 +179,14 @@ final class AgenciesViewModel: ObservableObject {
 
     // MARK: - Intent
 
+    /// Loads the agencies when the screen appears, unless an earlier load
+    /// finished. Switching tabs hides the screen, which cancels its load, so
+    /// coming back has to start over.
+    func loadIfNeeded() async {
+        guard !hasFinishedLoad else { return }
+        await reload()
+    }
+
     /// Loads the agencies for the screen, keeping `isLoading` and `loadError`
     /// up to date.
     func reload() async {
@@ -183,6 +195,7 @@ final class AgenciesViewModel: ObservableObject {
         defer { isLoading = false }
         do {
             _ = try await loadData()
+            hasFinishedLoad = true
         } catch {
             // Leaving the screen cancels the load, which isn't a failure to
             // show. The task's flag decides, not the error: a
@@ -190,6 +203,7 @@ final class AgenciesViewModel: ObservableObject {
             // failure, with Retry.
             if Task.isCancelled { return }
             loadError = error
+            hasFinishedLoad = true
         }
     }
 

@@ -1518,6 +1518,9 @@
 /* Title of the card shown above a stop's departures when refreshing them failed, so the times on screen are from the last successful update. */
 "stop_page.stale.title" = "Não foi possível atualizar as partidas";
 
+/* Title of the stop page card listing the other platforms or bays of the station the stop is in. */
+"stop_page.station_siblings.title" = "Também nesta estação";
+
 /* VoiceOver status suffix for a live departure. %@ is the adherence label. */
 "stop_page.status.a11y_live_fmt" = "rastreamento em tempo real, %@";
 
@@ -1704,6 +1707,9 @@
 
 /* Title for incomplete survey alert */
 "survey_vc.validation_error.title" = "Pesquisa Incompleta";
+
+/* Heading above the routes a service alert is about, on the alert's page. */
+"transit_alert.affected_routes" = "Linhas afetadas";
 
 /* A notice when a transit alert doesn't have body text. */
 "transit_alert.no_additional_details.body" = "Nenhum detalhe adicional disponível.";

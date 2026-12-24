@@ -11,8 +11,8 @@ import Foundation
 import OBAKitCore
 
 /// A section of the Bookmarks list: one bookmark group, the ungrouped bucket,
-/// or the single distance-sorted bucket. `id` values match the legacy
-/// `OBAListViewSection` IDs (group UUID string, `"unknown_group"`,
+/// or the single distance-sorted bucket. `id` values match the section IDs
+/// the old UIKit Bookmarks list used (group UUID string, `"unknown_group"`,
 /// `"distance_sorted_group"`) so collapse state persisted by the old screen
 /// carries over unchanged.
 struct BookmarkListSection: Identifiable, Equatable {

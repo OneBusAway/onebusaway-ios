@@ -29,11 +29,7 @@ struct RecentStopsListView: View {
 
     var alarmRows: [RecentStopsViewController.AlarmViewModel] {
         viewModel.alarms.compactMap { alarm in
-            RecentStopsViewController.AlarmViewModel(
-                withAlarm: alarm,
-                onSelect: navigation.selectAlarm,
-                onDelete: navigation.deleteAlarm
-            )
+            RecentStopsViewController.AlarmViewModel(withAlarm: alarm)
         }
     }
 

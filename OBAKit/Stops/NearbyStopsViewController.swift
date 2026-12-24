@@ -7,43 +7,46 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import SwiftUI
 import UIKit
-import Combine
 import CoreLocation
 import OBAKitCore
 
-class NearbyStopsViewController: UIViewController,
+/// The classic layout's Nearby Stops screen, pushed from a stop. The list is
+/// `NearbyStopsList`, the same one the map panel's Nearby Stops sheet shows.
+/// The search field stays a UIKit `UISearchController`, so searching works as
+/// it did.
+final class NearbyStopsViewController: UIHostingController<NearbyStopsPage>,
     AppContext,
-    OBAListViewDataSource,
     UISearchResultsUpdating {
 
     let application: Application
     private let viewModel: NearbyStopsViewModel
+    private let pageState: NearbyStopsPageState
 
-    private var searchFilter: String? {
-        didSet {
-            guard oldValue != searchFilter else { return }
-            let animated = searchFilter != nil
-            listView.applyData(animated: animated)
-        }
-    }
-
-    private let listView = OBAListView()
-    private var cancellables = Set<AnyCancellable>()
     private(set) var loadTask: Task<Void, Never>?
 
     // MARK: - Init
 
     public init(coordinate: CLLocationCoordinate2D, application: Application) {
+        let viewModel = NearbyStopsViewModel(coordinate: coordinate, application: application)
+        let pageState = NearbyStopsPageState()
         self.application = application
-        self.viewModel = NearbyStopsViewModel(coordinate: coordinate, application: application)
+        self.viewModel = viewModel
+        self.pageState = pageState
 
-        super.init(nibName: nil, bundle: nil)
+        super.init(rootView: NearbyStopsPage(viewModel: viewModel, state: pageState, onSelect: { _ in }))
+
+        // A tapped stop opens from this controller, which exists only now.
+        rootView = NearbyStopsPage(viewModel: viewModel, state: pageState) { [weak self] stopID in
+            guard let self else { return }
+            self.application.viewRouter.navigateTo(stopID: stopID, from: self)
+        }
 
         title = OBALoc("nearby_stops_controller.title", value: "Nearby Stops", comment: "The title of the Nearby Stops controller.")
     }
 
-    required init?(coder aDecoder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     // MARK: - UIViewController
 
@@ -54,66 +57,25 @@ class NearbyStopsViewController: UIViewController,
     public override func viewDidLoad() {
         super.viewDidLoad()
 
-        view.backgroundColor = ThemeColors.shared.systemBackground
-        view.addSubview(listView)
-        listView.pinToSuperview(.edges)
-        listView.obaDataSource = self
-
+        // The list's own background is hidden so the map panel's glass shows
+        // through it; here it sits on the grouped grey the UIKit list had.
+        view.backgroundColor = ThemeColors.shared.groupedTableBackground
         configureSearchController()
-        bindViewModel()
 
+        // Started here rather than in a SwiftUI `.task`, so the stops load as
+        // soon as the screen is built and stop when it goes away.
         loadTask = Task(priority: .userInitiated) { [weak self] in
             await self?.viewModel.loadStops()
+            self?.pageState.hasCompletedFirstLoad = true
         }
     }
 
-    private func bindViewModel() {
-        viewModel.$isLoading
-            .sink { [weak self] isLoading in
-                if isLoading {
-                    self?.startLoading()
-                } else {
-                    self?.finishLoading()
-                }
-            }
-            .store(in: &cancellables)
-
-        // `@Published` fires from `willSet`, so a synchronous sink would read the *old*
-        // stored value via `items(for:)`. The main-queue hop defers the closure until
-        // after the property write completes. Apply directly rather than routing through
-        // `searchFilter`, whose `oldValue != searchFilter` guard would swallow the
-        // refresh on first load when both are nil.
-        viewModel.$stops
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.listView.applyData(animated: false)
-            }
-            .store(in: &cancellables)
-
-        // Sink on the full optional (not `.compactMap`): an explicit reset to nil at the
-        // start of `loadStops()` is a valid signal that the previous error is no longer
-        // current. Filtering nils means a retry leaves the prior alert state stale.
-        viewModel.$operationError
-            .sink { [weak self] error in
-                guard let self, let error else { return }
-                Task { await self.application.displayError(error) }
-            }
-            .store(in: &cancellables)
-    }
-
-    func startLoading() {
-        navigationItem.rightBarButtonItem = UIActivityIndicatorView.asNavigationItem()
-    }
-
-    func finishLoading() {
-        navigationItem.rightBarButtonItem = nil
-    }
-
     // MARK: - Search
+
     private lazy var searchController = UISearchController(searchResultsController: nil)
 
     func updateSearchResults(for searchController: UISearchController) {
-        searchFilter = searchController.searchBar.text
+        pageState.searchText = searchController.searchBar.text ?? ""
     }
 
     private func configureSearchController() {
@@ -122,42 +84,28 @@ class NearbyStopsViewController: UIViewController,
         navigationItem.searchController = searchController
         definesPresentationContext = true
     }
+}
 
-    // MARK: - Data and Collection Controller
-    func items(for listView: OBAListView) -> [OBAListViewSection] {
-        let stops = viewModel.stops
-        guard !stops.isEmpty else { return [] }
+/// What `NearbyStopsViewController` tells its list.
+@Observable
+final class NearbyStopsPageState {
+    /// The search field's text.
+    var searchText = ""
+    var hasCompletedFirstLoad = false
+}
 
-        let filter = String.nilifyBlankValue(searchFilter?.localizedLowercase.trimmingCharacters(in: .whitespacesAndNewlines)) ?? nil
+/// The classic screen's list, fed by `NearbyStopsViewController`.
+struct NearbyStopsPage: View {
+    let viewModel: NearbyStopsViewModel
+    let state: NearbyStopsPageState
+    let onSelect: (StopID) -> Void
 
-        var directions: [Direction: [Stop]] = [:]
-
-        for stop in stops {
-            if !stop.matchesQuery(filter) {
-                continue
-            }
-            var list = directions[stop.direction, default: [Stop]()]
-            list.append(stop)
-            directions[stop.direction] = list
-        }
-
-        let tapHandler = { [weak self] (vm: StopRowItem) in
-            guard let self else { return }
-            self.application.viewRouter.navigateTo(stopID: vm.stopID, from: self)
-        }
-
-        return directions.sorted(by: \.key).map { (direction, _) -> OBAListViewSection in
-            let stops = directions[direction] ?? []
-            let cells = stops.map { StopRowItem(withStop: $0, showDirectionInTitle: false, onSelect: tapHandler, onDelete: nil) }
-            let header = Formatters.adjectiveFormOfCardinalDirection(direction) ?? ""
-            return OBAListViewSection(id: "\(direction.rawValue)", title: header, contents: cells)
-        }
-    }
-
-    func emptyData(for listView: OBAListView) -> OBAListView.EmptyData? {
-        let title = OBALoc("nearby_stops_controller.empty_set.title", value: "No Nearby Stops", comment: "Title for the empty set indicator on the Nearby Stops controller.")
-        let body = OBALoc("nearby_stops_controller.empty_set.body", value: "There are no other stops in the vicinity.", comment: "Body for the empty set indicator on the Nearby Stops controller.")
-
-        return .standard(.init(title: title, body: body))
+    var body: some View {
+        NearbyStopsList(
+            viewModel: viewModel,
+            searchText: state.searchText,
+            hasCompletedFirstLoad: state.hasCompletedFirstLoad,
+            onSelect: onSelect
+        )
     }
 }

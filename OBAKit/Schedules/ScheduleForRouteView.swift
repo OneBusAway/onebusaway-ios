@@ -34,6 +34,7 @@ enum ScheduleStrings {
 /// Use this when embedding the route schedule inside another view (e.g., ScheduleForStopView)
 struct RouteScheduleContentView: View {
     @ObservedObject var viewModel: ScheduleForRouteViewModel
+    @State private var hasLoadedOnce = false
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
 
     /// Whether to show the date picker (false when embedded in ScheduleForStopView which has its own)
@@ -48,41 +49,56 @@ struct RouteScheduleContentView: View {
             // zone change refetches the schedule in the new zone (#1978).
             .task(id: ScheduleFetchIdentity(selectedDate: viewModel.selectedDate, formattersTimeZoneGeneration: viewModel.formattersTimeZoneGeneration)) {
                 await viewModel.fetchSchedule()
+                if !Task.isCancelled {
+                    hasLoadedOnce = true
+                }
             }
     }
 
     // MARK: - Content
 
-    @ViewBuilder
-    private var content: some View {
-        switch viewModel.contentState {
-        case .loading:
-            ProgressView()
-        case .failed(let error):
-            ErrorView(headline: ScheduleStrings.unableToLoad, error: error, regionName: regionName) {
-                Task {
-                    await viewModel.fetchSchedule()
-                }
-            }
-        case .content:
-            scheduleContent
-        case .empty:
-            Text(ScheduleStrings.noScheduleData)
-                .foregroundStyle(.secondary)
-        }
+    private var hasDirectionHeaderControls: Bool {
+        viewModel.directions.count > 1 || !viewModel.currentHeadsign.isEmpty
     }
 
-    private var scheduleContent: some View {
+    @ViewBuilder
+    private var content: some View {
+        let state = viewModel.contentState
+        let showsDirections = state.isContent && hasDirectionHeaderControls
         VStack(spacing: 0) {
-            headerSection
-            Divider()
-            timetableSection
+            if state.showsRouteHeader(
+                showDatePicker: showDatePicker,
+                hasDirectionControls: hasDirectionHeaderControls,
+                hasCompletedLoad: hasLoadedOnce
+            ) {
+                headerSection(showsDirectionControls: showsDirections)
+                Divider()
+            }
+
+            switch state {
+            case .loading:
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .failed(let error):
+                ErrorView(headline: ScheduleStrings.unableToLoad, error: error, regionName: regionName) {
+                    Task {
+                        await viewModel.fetchSchedule()
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .content:
+                timetableSection
+            case .empty:
+                Text(ScheduleStrings.noScheduleData)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 
     // MARK: - Header Section
 
-    private var headerSection: some View {
+    private func headerSection(showsDirectionControls: Bool) -> some View {
         VStack(spacing: 12) {
             // Date Picker (optional)
             if showDatePicker {
@@ -101,27 +117,30 @@ struct RouteScheduleContentView: View {
                 }
                 .padding(.horizontal)
                 .padding(.top, 8)
+                .padding(.bottom, showsDirectionControls ? 0 : 8)
             }
 
-            // Direction Picker (if multiple directions)
-            if viewModel.directions.count > 1 {
-                Picker(ScheduleStrings.direction, selection: $viewModel.selectedDirectionIndex) {
-                    ForEach(Array(viewModel.directions.enumerated()), id: \.offset) { index, direction in
-                        Text(direction.tripHeadsigns.first ?? ScheduleStrings.directionNumber(index + 1))
-                            .tag(index)
+            if showsDirectionControls {
+                // Direction Picker (if multiple directions)
+                if viewModel.directions.count > 1 {
+                    Picker(ScheduleStrings.direction, selection: $viewModel.selectedDirectionIndex) {
+                        ForEach(Array(viewModel.directions.enumerated()), id: \.offset) { index, direction in
+                            Text(direction.tripHeadsigns.first ?? ScheduleStrings.directionNumber(index + 1))
+                                .tag(index)
+                        }
                     }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal)
+                    .padding(.top, showDatePicker ? 0 : 8)
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
-                .padding(.top, showDatePicker ? 0 : 8)
-            }
 
-            // Current headsign display
-            if !viewModel.currentHeadsign.isEmpty {
-                Text(ScheduleStrings.toHeadsign(viewModel.currentHeadsign))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .padding(.bottom, 8)
+                // Current headsign display
+                if !viewModel.currentHeadsign.isEmpty {
+                    Text(ScheduleStrings.toHeadsign(viewModel.currentHeadsign))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 8)
+                }
             }
         }
         .background(Color(.systemGroupedBackground))

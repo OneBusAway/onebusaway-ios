@@ -102,3 +102,18 @@
 
 /* App Intents: label of the destination parameter on the Plan Trip action. */
 "trip_destination_entity.parameter_title" = "목적지";
+
+/* App Intents: name of the Shortcuts action that opens the app's search with text typed in. */
+"search_intent.title" = "검색";
+
+/* App Intents: description of the Search action in Shortcuts. */
+"search_intent.description" = "입력한 텍스트가 채워진 상태로 검색을 엽니다.";
+
+/* App Shortcuts: short tile label for Search in Shortcuts and Spotlight. */
+"search_intent.short_title" = "검색";
+
+/* App Intents: label of the text parameter on the Search action: what to search for. */
+"search_intent.criteria_title" = "검색어";
+
+/* App Intents: what Siri asks when the rider asks to search without saying for what. */
+"search_intent.criteria_prompt" = "무엇을 검색하시겠어요?";

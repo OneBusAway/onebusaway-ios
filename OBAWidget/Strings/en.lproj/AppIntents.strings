@@ -13,6 +13,18 @@
 /* App Intents: description of the bookmarks widget configuration. */
 "widget_configuration_intent.description" = "See upcoming departures for your bookmarks.";
 
+/* App Intents: label of the bookmarks widget's setting that picks which bookmark group it shows. */
+"widget_configuration_intent.group_parameter_title" = "Bookmark Group";
+
+/* App Intents: name of the kind of choice the bookmarks widget's group setting lists. */
+"widget_bookmark_group_entity.type_name" = "Bookmark Group";
+
+/* App Intents: the bookmarks widget's default group setting, which shows bookmarks from every group. */
+"widget_bookmark_group_entity.all_bookmarks" = "All Bookmarks";
+
+/* App Intents: the bookmarks widget's group setting when the group it was set to has been deleted. */
+"widget_bookmark_group_entity.missing_group" = "Choose Group";
+
 /* App Intents: name of the widget action that shows the next page of bookmarks. */
 "next_bookmark_page_intent.title" = "Next Bookmarks Page";
 

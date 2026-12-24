@@ -8,9 +8,10 @@
 # 3. App and watchOS localization completeness & format specifier validation.
 # 4. DocC catalog and link integrity validation.
 # 5. White-label configuration validation across Apps/* + self-tests.
-# 6. Project generation validation matrix (OneBusAway, OneBusAway --no-watch, KiedyBus).
+# 6. Bundle resource and asset catalog audit + unit tests.
+# 7. Project generation validation matrix (OneBusAway, OneBusAway --no-watch, KiedyBus).
 #    Preserves the developer's exact active project configuration upon exit.
-# 7. Changed-target classification and working copy verification.
+# 8. Changed-target classification and working copy verification.
 #
 
 set -euo pipefail
@@ -72,6 +73,7 @@ RUN_LOCALIZATIONS=true
 RUN_DOCC=true
 RUN_PROJECT=true
 RUN_WHITELABEL=true
+RUN_RESOURCES=true
 RUN_TARGETS=true
 REQUIRE_CLEAN=false
 INSTALL_HOOK=false
@@ -82,8 +84,8 @@ Usage: scripts/pre_pr_check [OPTIONS]
 
 Unified pre-PR check: validates module boundaries, lints code,
 checks app/watch localizations and DocC catalogs, validates white-label
-configurations, validates the project generation matrix, and checks
-changed targets and working copy cleanliness.
+configurations, audits bundle resources, validates the project generation
+matrix, and checks changed targets and working copy cleanliness.
 
 Options:
   --boundaries-only     Run only module boundary checks
@@ -91,6 +93,7 @@ Options:
   --localizations-only  Run only app and watch localization validation
   --docc-only           Run only DocC catalog integrity checks
   --whitelabel-only     Run only white-label configuration validation
+  --resources-only      Run only bundle resource and asset catalog audit
   --project-only        Run only project generation matrix validation
   --targets-only        Run only changed-target and working copy checks
   --skip-boundaries     Skip module boundary checks
@@ -98,9 +101,10 @@ Options:
   --skip-localizations  Skip localization validation
   --skip-docc           Skip DocC catalog check
   --skip-whitelabel     Skip white-label configuration validation
+  --skip-resources      Skip bundle resource and asset catalog audit
   --skip-project        Skip project generation check
   --require-clean       Fail if git working copy has uncommitted changes (honored in all modes)
-  --install-hook        Install .git/hooks/pre-push for boundary, white-label & target checks (scans working tree)
+  --install-hook        Install .git/hooks/pre-push for boundary, white-label, resource & target checks (scans working tree)
   -h, --help            Show this help message
 EOF
 }
@@ -113,6 +117,7 @@ while [[ $# -gt 0 ]]; do
       RUN_LOCALIZATIONS=false
       RUN_DOCC=false
       RUN_WHITELABEL=false
+      RUN_RESOURCES=false
       RUN_PROJECT=false
       RUN_TARGETS=false
       shift
@@ -123,6 +128,7 @@ while [[ $# -gt 0 ]]; do
       RUN_LOCALIZATIONS=false
       RUN_DOCC=false
       RUN_WHITELABEL=false
+      RUN_RESOURCES=false
       RUN_PROJECT=false
       RUN_TARGETS=false
       shift
@@ -133,6 +139,7 @@ while [[ $# -gt 0 ]]; do
       RUN_LOCALIZATIONS=true
       RUN_DOCC=false
       RUN_WHITELABEL=false
+      RUN_RESOURCES=false
       RUN_PROJECT=false
       RUN_TARGETS=false
       shift
@@ -143,6 +150,7 @@ while [[ $# -gt 0 ]]; do
       RUN_LOCALIZATIONS=false
       RUN_DOCC=true
       RUN_WHITELABEL=false
+      RUN_RESOURCES=false
       RUN_PROJECT=false
       RUN_TARGETS=false
       shift
@@ -153,6 +161,7 @@ while [[ $# -gt 0 ]]; do
       RUN_LOCALIZATIONS=false
       RUN_DOCC=false
       RUN_WHITELABEL=true
+      RUN_RESOURCES=false
       RUN_PROJECT=false
       RUN_TARGETS=false
       shift
@@ -163,6 +172,7 @@ while [[ $# -gt 0 ]]; do
       RUN_LOCALIZATIONS=false
       RUN_DOCC=false
       RUN_WHITELABEL=false
+      RUN_RESOURCES=false
       RUN_PROJECT=true
       RUN_TARGETS=false
       shift
@@ -173,8 +183,20 @@ while [[ $# -gt 0 ]]; do
       RUN_LOCALIZATIONS=false
       RUN_DOCC=false
       RUN_WHITELABEL=false
+      RUN_RESOURCES=false
       RUN_PROJECT=false
       RUN_TARGETS=true
+      shift
+      ;;
+    --resources-only)
+      RUN_BOUNDARIES=false
+      RUN_LINT=false
+      RUN_LOCALIZATIONS=false
+      RUN_DOCC=false
+      RUN_WHITELABEL=false
+      RUN_RESOURCES=true
+      RUN_PROJECT=false
+      RUN_TARGETS=false
       shift
       ;;
     --skip-boundaries)
@@ -195,6 +217,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --skip-whitelabel)
       RUN_WHITELABEL=false
+      shift
+      ;;
+    --skip-resources)
+      RUN_RESOURCES=false
       shift
       ;;
     --skip-project)
@@ -223,7 +249,7 @@ done
 
 # Step 1: Module boundary checks
 run_boundary_checks() {
-  log_info "[1/7] Checking module boundaries and architectural invariants..."
+  log_info "[1/8] Checking module boundaries and architectural invariants..."
 
   if [ ! -x "scripts/check_module_boundaries" ]; then
     log_error "scripts/check_module_boundaries not found or not executable."
@@ -238,7 +264,7 @@ run_boundary_checks() {
 
 # Step 2: SwiftLint checks
 run_lint_checks() {
-  log_info "[2/7] Running SwiftLint (errors and custom rules)..."
+  log_info "[2/8] Running SwiftLint (errors and custom rules)..."
 
   if ! command -v swiftlint >/dev/null 2>&1; then
     log_error "SwiftLint not found. Install via Homebrew: brew install swiftlint"
@@ -281,7 +307,7 @@ run_lint_checks() {
 
 # Step 3: Localization completeness & format specifier validation
 run_localization_checks() {
-  log_info "[3/7] Validating app and watch localization completeness..."
+  log_info "[3/8] Validating app and watch localization completeness..."
 
   local validator
   for validator in scripts/validate_app_localizations scripts/validate_watch_localizations; do
@@ -311,7 +337,7 @@ run_localization_checks() {
 
 # Step 4: DocC catalog integrity checks
 run_docc_checks() {
-  log_info "[4/7] Validating DocC catalogs and documentation links..."
+  log_info "[4/8] Validating DocC catalogs and documentation links..."
 
   if ! command -v python3 >/dev/null 2>&1; then
     log_error "python3 not found; required for DocC catalog validation."
@@ -383,7 +409,7 @@ PYEOF
 
 # Step 5: White-label configuration checks
 run_whitelabel_checks() {
-  log_info "[5/7] Validating white-label configurations across Apps/*..."
+  log_info "[5/8] Validating white-label configurations across Apps/*..."
 
   if [ ! -x "scripts/validate_whitelabel_config" ]; then
     log_error "scripts/validate_whitelabel_config not found or not executable."
@@ -392,10 +418,28 @@ run_whitelabel_checks() {
 
   scripts/validate_whitelabel_config
   scripts/validate_whitelabel_config --self-test
+  if [ -x "scripts/validate_privacy_manifests" ]; then
+    scripts/validate_privacy_manifests
+    scripts/validate_privacy_manifests --self-test
+  fi
   log_success "White-label configuration checks passed."
 }
 
-# Step 6: Project generation matrix validation
+# Step 6: Bundle resource and asset catalog audit
+run_resource_checks() {
+  log_info "[6/8] Auditing bundle resources and asset catalogs..."
+
+  if [ ! -x "scripts/audit_resources" ]; then
+    log_error "scripts/audit_resources not found or not executable."
+    exit 1
+  fi
+
+  scripts/audit_resources
+  python3 scripts/test_audit_resources.py
+  log_success "Bundle resource audit and unit tests passed."
+}
+
+# Step 7: Project generation matrix validation
 # Backs up the developer's active project configuration and derived files, restoring them on completion or failure.
 BACKUP_DIR=""
 HAD_PROJECT=false
@@ -475,7 +519,7 @@ run_matrix_step() {
 }
 
 run_project_generation_checks() {
-  log_info "[6/7] Validating project generation matrix..."
+  log_info "[7/8] Validating project generation matrix..."
 
   if ! command -v xcodegen >/dev/null 2>&1; then
     log_error "XcodeGen not found. Install via Homebrew: brew install xcodegen"
@@ -608,9 +652,9 @@ run_project_generation_checks() {
   log_success "Project generation matrix passed and original state restored."
 }
 
-# Step 7: Changed-target classification & working copy checks
+# Step 8: Changed-target classification & working copy checks
 run_target_and_cleanliness_checks() {
-  log_info "[7/7] Inspecting changed targets and working copy status..."
+  log_info "[8/8] Inspecting changed targets and working copy status..."
 
   local base_ref="HEAD"
   if git rev-parse --verify upstream/main >/dev/null 2>&1; then
@@ -753,7 +797,7 @@ EOF
 
   chmod +x "$hook_path"
   log_success "Installed executable pre-push hook at ${hook_path}"
-  echo "It runs 'scripts/pre_pr_check --skip-lint --skip-localizations --skip-docc --skip-project' (boundaries + white-label + target checks) before pushing."
+  echo "It runs 'scripts/pre_pr_check --skip-lint --skip-localizations --skip-docc --skip-project' (boundaries + white-label + resource + target checks) before pushing."
 }
 
 main() {
@@ -789,6 +833,11 @@ main() {
 
   if [ "$RUN_WHITELABEL" = true ]; then
     run_whitelabel_checks
+    echo ""
+  fi
+
+  if [ "$RUN_RESOURCES" = true ]; then
+    run_resource_checks
     echo ""
   fi
 

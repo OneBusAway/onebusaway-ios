@@ -64,6 +64,33 @@ public final class OnDemandService: NSObject, Identifiable, Decodable, HasRefere
         super.init()
     }
 
+    private init(copying service: OnDemandService, rules: [AvailabilityRule]) {
+        id = service.id
+        agencyID = service.agencyID
+        routeID = service.routeID
+        name = service.name
+        serviceKind = service.serviceKind
+        serviceDescription = service.serviceDescription
+        url = service.url
+        self.rules = rules
+        matchReason = service.matchReason
+        eligibility = service.eligibility
+        route = service.route
+        agency = service.agency
+        areas = service.areas
+        locationGroups = service.locationGroups
+        bookingRules = service.bookingRules
+        calendars = service.calendars
+        regionIdentifier = service.regionIdentifier
+        super.init()
+    }
+
+    /// Returns a copy of this service retaining only the rules matched by
+    /// `isIncluded`, while keeping resolved references intact.
+    public func filteringRules(_ isIncluded: (AvailabilityRule) -> Bool) -> OnDemandService {
+        OnDemandService(copying: self, rules: rules.filter(isIncluded))
+    }
+
     // MARK: - HasReferences
 
     public func loadReferences(_ references: References, regionIdentifier: Int?) {
