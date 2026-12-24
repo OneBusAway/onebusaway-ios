@@ -7,47 +7,33 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import SwiftUI
 import UIKit
 import OBAKitCore
 
-/// Displays a list of `ServiceAlert` objects.
-final class ServiceAlertListController: UIViewController,
+/// Displays a list of `ServiceAlert` objects: `ServiceAlertList`, pushed from
+/// a stop in the classic layout.
+final class ServiceAlertListController: UIHostingController<ServiceAlertList>,
     AppContext,
-    AgencyAlertListViewConverters,
-    OBAListViewDataSource,
     Previewable {
-
-    private let serviceAlerts: [ServiceAlert]
 
     public let application: Application
 
     init(application: Application, serviceAlerts: [ServiceAlert]) {
         self.application = application
-        self.serviceAlerts = serviceAlerts
-        super.init(nibName: nil, bundle: nil)
+        super.init(rootView: ServiceAlertList(alerts: serviceAlerts, onSelect: { _ in }))
+
+        // A tapped alert opens from this controller, which exists only now.
+        rootView = ServiceAlertList(alerts: serviceAlerts) { [weak self] alert in
+            guard let self else { return }
+            self.application.viewRouter.navigateTo(alert: alert, from: self)
+        }
 
         title = Strings.serviceAlerts
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
-    }
-
-    // MARK: - UIViewController
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-
-        view.backgroundColor = ThemeColors.shared.systemBackground
-
-        listView.obaDataSource = self
-        view.addSubview(listView)
-        listView.pinToSuperview(.edges)
-    }
-
-    override func viewWillAppear(_ animated: Bool) {
-        super.viewWillAppear(animated)
-        listView.applyData()
     }
 
     // MARK: - Previewable
@@ -58,12 +44,5 @@ final class ServiceAlertListController: UIViewController,
 
     func exitPreviewMode() {
         // nop.
-    }
-
-    // MARK: - ListView
-    private let listView = OBAListView()
-
-    func items(for listView: OBAListView) -> [OBAListViewSection] {
-        return [listSection(serviceAlerts: serviceAlerts, showSectionTitle: true)]
     }
 }

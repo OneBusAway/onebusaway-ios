@@ -42,7 +42,7 @@ final class MapPanelStateBridge: NSObject, FloatingPanelControllerDelegate, MapP
         panel.surfaceView.appearance = createFloatingPanelSurfaceAppearance()
         panel.set(contentViewController: mapPanelController)
         panel.contentMode = .fitToBounds
-        // Content Inset Adjustment + OBAListView don't play well together (#321).
+        // Off since the panel's list was OBAListView, which fought content inset adjustment (#321).
         panel.contentInsetAdjustmentBehavior = .never
         _floatingPanel = panel
         return panel
@@ -336,9 +336,7 @@ final class MapPanelStateBridge: NSObject, FloatingPanelControllerDelegate, MapP
                 // overlays, and route mode removed its stop annotations when it
                 // appeared. Remove only route-owned content while preserving
                 // the newly presented search.
-                let mapView = mapRegionManager.mapView
-                mapView.removeOverlays(routeStops.polylines)
-                mapView.removeAnnotations(routeStops.stops ?? [])
+                mapRegionManager.removeRouteContent(of: routeStops)
             }
         }
 

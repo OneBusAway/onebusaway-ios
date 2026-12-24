@@ -31,6 +31,9 @@
 /* Title of the Agencies controller */
 "agencies_controller.title" = "Agencies";
 
+/* The verb 'to open'. An item in the long-press menu of a service alert, which opens the alert. */
+"agency_alerts_controller.context_menu.open" = "Open";
+
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Alerts";
 
@@ -850,6 +853,9 @@
 /* Explanation about how this app is built and maintained by volunteers. */
 "more_header.support_us_label_text" = "This app is made and supported by volunteers.";
 
+/* The verb 'to open'. An item in the long-press menu of a nearby stop, which opens the stop. */
+"nearby_controller.context_menu.open" = "Open";
+
 /* Body for the empty set indicator on the Nearby controller. */
 "nearby_controller.empty_set.body" = "Zoom out or pan around to find some stops.";
 
@@ -930,55 +936,6 @@
 
 /* Siri response when the requested stop belongs to a different region than the one the app is using. */
 "next_departures_intent.stop_unavailable" = "That stop isn't in your current region.";
-
-/* Vehicle occupancy is very high */
-"occupancy_status.crushed_standing_room_only" = "Crushed standing room only";
-
-/* Vehicle occupancy is zero */
-"occupancy_status.empty" = "Empty";
-
-/* Vehicle occupancy is medium */
-"occupancy_status.few_seats_available" = "Few seats available";
-
-/* Vehicle occupancy is full */
-"occupancy_status.full" = "Full";
-
-
-/* Vehicle occupancy is low */
-"occupancy_status.many_seats_available" = "Many seats available";
-
-/* Vehicle is not accepting any passengers */
-"occupancy_status.not_accepting_passengers" = "Not accepting passengers";
-
-/* Short occupancy label: crushed standing room only */
-"occupancy_status.short.crowded" = "Crowded";
-
-/* Short occupancy label: vehicle is empty */
-"occupancy_status.short.empty" = "Empty";
-
-/* Short occupancy label: vehicle is full */
-"occupancy_status.short.full" = "Full";
-
-/* Short occupancy label: many seats available */
-"occupancy_status.short.many_seats" = "Many seats";
-
-/* Short occupancy label: vehicle is not accepting passengers */
-"occupancy_status.short.not_boarding" = "Not boarding";
-
-/* Short occupancy label: few seats available */
-"occupancy_status.short.some_seats" = "Some seats";
-
-/* Short occupancy label: standing room only */
-"occupancy_status.short.standing_room" = "Standing room";
-
-/* Short occupancy label: occupancy is unknown */
-"occupancy_status.short.unknown" = "Unknown";
-
-/* Vehicle occupancy is high */
-"occupancy_status.standing_room_only" = "Standing room only";
-
-/* Vehicle occupancy status is unknown. */
-"occupancy_status.unknown" = "Unknown";
 
 /* Recap row label for notification permission */
 "onboarding.done.alerts_row" = "Alerts";
@@ -1256,9 +1213,6 @@
 /* Feed freshness line; the argument is a relative time like '12 seconds ago' */
 "rental_detail.updated_fmt" = "Updated %@";
 
-/* Estimated walking time to a rental vehicle */
-"rental_detail.walk_time_fmt" = "%d min walk";
-
 /* Title of the Report Problem view controller. */
 "report_problem.title" = "Report a Problem";
 
@@ -1345,6 +1299,9 @@
 
 /* Error message shown when a vehicle has no trips available. */
 "search_results_controller.no_trips_available" = "This vehicle is not currently on any trips.";
+
+/* Title shown when a search found results but none of them can be displayed in the list. */
+"search_results_controller.results_unavailable.title" = "Results can't be shown";
 
 /* A format string for address searches. In English, this is just the address itself without any adornment. */
 "search_results_controller.subtitle.address_fmt" = "%@";
@@ -1765,9 +1722,6 @@
 /* VoiceOver for a stop-page row whose vehicle is departing this stop (first stop or layover). Route, headsign, minutes, adherence. */
 "stop_page.row.a11y_fmt" = "Route %1$@ to %2$@, departs in %3$d minutes, %4$@";
 
-/* VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves. */
-"stop_page.row.a11y_missed" = "likely missed — departs sooner than your walk to the stop";
-
 /* VoiceOver label for a departure row that has already departed: route, headsign, minutes ago, status. */
 "stop_page.row.a11y_past_fmt" = "Route %1$@ to %2$@, departed %3$d minutes ago, %4$@";
 
@@ -1800,6 +1754,9 @@
 
 /* Title of the card shown above a stop's departures when refreshing them failed, so the times on screen are from the last successful update. */
 "stop_page.stale.title" = "Couldn't update departures";
+
+/* Title of the stop page card listing the other platforms or bays of the station the stop is in. */
+"stop_page.station_siblings.title" = "Also at this station";
 
 /* VoiceOver status suffix for a live departure. %@ is the adherence label. */
 "stop_page.status.a11y_live_fmt" = "live tracking, %@";
@@ -2012,6 +1969,9 @@
 /* Title for incomplete survey alert */
 "survey_vc.validation_error.title" = "Incomplete Survey";
 
+/* Heading above the routes a service alert is about, on the alert's page. */
+"transit_alert.affected_routes" = "Affected Routes";
+
 /* A notice when a transit alert doesn't have body text. */
 "transit_alert.no_additional_details.body" = "No additional details available.";
 
@@ -2030,15 +1990,6 @@
 /* VoiceOver label for the trip page's header card when the trip was reached without a stop, so there is no arrival time. Also the trip page's title. */
 "trip_page.card.a11y_no_arrival_fmt" = "Route %1$@ to %2$@";
 
-/* Trip card line shown in place of the vehicle's distance once its next stop is the rider's stop. */
-"trip_page.card.arriving_at_stop" = "Arriving at your stop";
-
-/* VoiceOver version of the trip card's distance line. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
-"trip_page.card.distance_stops_a11y_fmt" = "%1$@ away, %2$d stops away";
-
-/* Trip card line: how far the vehicle is from the rider's stop. %1$@ is a distance like '1.2 mi', %2$d the number of stops in between. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
-"trip_page.card.distance_stops_fmt" = "%1$@ away · %2$d stops";
-
 /* Row on the trip page naming the trip the same vehicle runs next, which a rider who stays on board rides into. %@ is that trip's route and headsign, e.g. 'Continues as 10 - Downtown Seattle'. */
 "trip_page.continues_as_fmt" = "Continues as %@";
 
@@ -2053,12 +2004,6 @@
 
 /* Shown in place of the trip page's Track on Lock Screen button once a Live Activity is running for this trip. */
 "trip_page.live_activity_tracking" = "Tracking on Lock Screen";
-
-/* How stale the vehicle's last reported position is, when the map shows where the vehicle is estimated to be now rather than where it last reported. %@ is a relative time like '12s ago'. */
-"trip_page.position_estimated_fmt" = "estimated position, updated %@";
-
-/* How stale the vehicle's reported position is. %@ is a relative time like '12s ago'. */
-"trip_page.position_updated_fmt" = "position updated %@";
 
 /* Trip page button cancelling this trip's arrival alarm. */
 "trip_page.remove_alarm" = "Remove alarm";
@@ -2113,12 +2058,6 @@
 
 /* Shown when the trip's details came back with no stops in them. */
 "trip_page.stops_unavailable" = "This trip's stop list isn't available right now.";
-
-/* Identifies a trip by its public short name on the trip page, such as a commuter rail train number, e.g. 'Trip 1519'. */
-"trip_page.trip_short_name_fmt" = "Trip %@";
-
-/* Identifies a vehicle by its ID on the trip page, e.g. 'Vehicle 6821'. */
-"trip_page.vehicle_label_fmt" = "Vehicle %@";
 
 /* VoiceOver label for the trip page button opening the route's schedule. */
 "trip_page.view_schedule" = "View schedule";

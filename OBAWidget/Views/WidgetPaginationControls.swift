@@ -16,6 +16,8 @@ import WidgetKit
 struct WidgetPaginationControls: View {
     let currentPage: Int
     let totalPages: Int
+    /// The widget's bookmark group; nil for All Bookmarks. Only that group's page moves.
+    let groupID: UUID?
 
     @Environment(\.widgetRenderingMode) private var widgetRenderingMode
 
@@ -25,7 +27,7 @@ struct WidgetPaginationControls: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            Button(intent: PreviousBookmarkPageIntent()) {
+            Button(intent: PreviousBookmarkPageIntent(groupID: groupID)) {
                 Image(systemName: "chevron.backward")
                     .font(.caption.weight(.semibold))
                     // Wider than the glyph so it's easier to hit. 24 tall
@@ -42,7 +44,7 @@ struct WidgetPaginationControls: View {
                 .fixedSize()
                 .accessibilityLabel(Text(verbatim: WidgetStrings.pageIndicator(current: currentPage + 1, total: totalPages)))
 
-            Button(intent: NextBookmarkPageIntent()) {
+            Button(intent: NextBookmarkPageIntent(groupID: groupID)) {
                 Image(systemName: "chevron.forward")
                     .font(.caption.weight(.semibold))
                     .frame(minWidth: 28, minHeight: 24)

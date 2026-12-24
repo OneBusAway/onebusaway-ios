@@ -95,6 +95,22 @@ class Fixtures {
         return try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<T>.self, from: rewritten).list
     }
 
+    /// Loads a stops-for-route fixture after `rewrite` has changed the stop groups
+    /// of its first grouping: the one that groups the route's stops by direction.
+    class func loadStopsForRoute(
+        fileName: String = "stops_for_route_1_44.json",
+        rewritingStopGroups rewrite: (inout [[String: Any]]) -> Void
+    ) throws -> StopsForRoute {
+        try loadRESTAPIPayload(type: StopsForRoute.self, fileName: fileName) { entry in
+            var groupings = entry["stopGroupings"] as? [[String: Any]] ?? []
+            guard !groupings.isEmpty else { return }
+            var groups = groupings[0]["stopGroups"] as? [[String: Any]] ?? []
+            rewrite(&groups)
+            groupings[0]["stopGroups"] = groups
+            entry["stopGroupings"] = groupings
+        }
+    }
+
     /// Builds an `ArrivalDeparture` from timestamps, defaulting the ~15 keys of
     /// decoder boilerplate that no test cares about. Pass the predicted times as
     /// `nil` to model a schedule-only trip.
@@ -120,7 +136,8 @@ class Fixtures {
         stopID: String = "stop_1",
         routeID: String = "route_1",
         tripID: String = "trip_1",
-        vehicleID: String = "vehicle_1"
+        vehicleID: String = "vehicle_1",
+        serviceDate: Int? = nil
     ) throws -> ArrivalDeparture {
         var dictionary: [String: Any] = [
             "arrivalEnabled": true,
@@ -133,7 +150,7 @@ class Fixtures {
             "routeId": routeID,
             "scheduledArrivalTime": scheduledArrival,
             "scheduledDepartureTime": scheduledDeparture,
-            "serviceDate": scheduledArrival,
+            "serviceDate": serviceDate ?? scheduledArrival,
             "situationIds": [],
             "status": "SCHEDULED",
             "stopId": stopID,

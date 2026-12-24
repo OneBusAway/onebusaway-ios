@@ -64,5 +64,14 @@ nonisolated struct OBAAppShortcuts: AppShortcutsProvider {
             shortTitle: LocalizedStringResource("plan_trip_intent.short_title", defaultValue: "Plan a trip", table: "AppIntents", bundle: #bundle),
             systemImageName: "point.topleft.down.to.point.bottomright.curvepath"
         )
+        AppShortcut(
+            intent: SearchIntent(),
+            phrases: [
+                "Search \(.applicationName)",
+                "Search in \(.applicationName)"
+            ],
+            shortTitle: LocalizedStringResource("search_intent.short_title", defaultValue: "Search", table: "AppIntents", bundle: #bundle),
+            systemImageName: "magnifyingglass"
+        )
     }
 }

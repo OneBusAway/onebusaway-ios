@@ -309,7 +309,7 @@ struct WatchRouteStopsView: View {
         case offline
         case failed(String)
         case empty
-        case loaded([StopsForRoute.StopGroup])
+        case loaded([StopsForRoute.Direction])
     }
 
     var body: some View {
@@ -362,9 +362,7 @@ struct WatchRouteStopsView: View {
         do {
             let stopsForRoute = try await service.stopsForRoute(route)
             guard !Task.isCancelled else { return }
-            let groups = stopsForRoute.stopGroupings
-                .flatMap(\.stopGroups)
-                .filter { !$0.stops.isEmpty }
+            let groups = stopsForRoute.directions
             phase = groups.isEmpty ? .empty : .loaded(groups)
         } catch {
             guard !Task.isCancelled else { return }

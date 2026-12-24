@@ -31,3 +31,10 @@ without new factories or Apple annotations.
   has no public memberwise factory.
 - `AnalyticsOrchestrator.userDefaults`, `Icons.iconCache`, and other
   `NSCache` / `UserDefaults` marks wait on Apple `Sendable` annotations.
+
+## Automated CI Enforcement
+
+`scripts/check_module_boundaries` maintains `ALLOWED_ESCAPE_HATCH_FILES` and
+fails CI (`CONCURRENCY_UNAPPROVED_ESCAPE_HATCH`) if any new or unallowlisted file
+introduces `@unchecked Sendable` or `nonisolated(unsafe)`. Removing an escape
+hatch from an allowlisted file is always allowed.

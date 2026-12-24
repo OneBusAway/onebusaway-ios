@@ -85,6 +85,12 @@ final class SearchResultsControllerTests: OBATestCase {
         return false
     }
 
+    /// The controller hears about a fetched vehicle on a later main-actor turn, so
+    /// a check that the list stayed open waits for that turn first.
+    private func settle() async {
+        await Task.yield()
+    }
+
     private func place(named name: String) -> MKMapItem {
         let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.6097, longitude: -122.3422)))
         item.name = name
@@ -146,11 +152,33 @@ final class SearchResultsControllerTests: OBATestCase {
         let row = try #require(rows(controller).first)
         row.action?()
         await controller.activeVehicleTask?.value
+        await settle()
 
-        let error = try #require(errorRow(controller))
-        #expect(error.title?.contains("No transit data service") == true)
+        let failedRow = try #require(rows(controller).first)
+        #expect(failedRow.subtitle?.contains("No transit data service") == true)
+        #expect(failedRow.subtitle?.contains("Tap to retry") == true)
+        #expect(errorRow(controller) == nil)
         #expect(delegate.dismissed.isEmpty)
         #expect(application.mapRegionManager.searchResponse == nil)
+    }
+
+    /// The controller watches its view model from a task, which has to stop when
+    /// the controller goes away instead of keeping the view model alive.
+    @Test func `Closing the list for good stops watching for a fetched vehicle`() async throws {
+        let application = try applicationWithoutAPIService()
+        weak var weakController: SearchResultsController?
+        var observation: Task<Void, Never>?
+
+        try autoreleasepool {
+            let controller = controller(results: [try vehicle(id: "1_4351")], application: application, delegate: nil)
+            observation = try #require(controller.vehicleResponseObservation)
+            weakController = controller
+        }
+        // SwiftUI can hold the hosted list until the run loop turns.
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(weakController == nil)
+        #expect(observation?.isCancelled == true)
     }
 
     // MARK: - Taps
@@ -250,18 +278,21 @@ final class SearchResultsControllerTests: OBATestCase {
         let delegate = RecordingModalDelegate()
         let controller = controller(results: [try vehicle(id: "1_4351")], application: application, delegate: delegate)
 
-        // First tap fails: controller remains open and adds an inline retry row.
+        // First tap fails: the controller remains open with the retry on that row.
         try #require(rows(controller).first).action?()
         await controller.activeVehicleTask?.value
+        await settle()
 
         #expect(requestCount.withLock { $0 } == 1)
         #expect(delegate.dismissed.isEmpty)
         #expect(application.mapRegionManager.searchResponse == nil)
 
-        let failedRow = try #require(errorRow(controller))
-        #expect(failedRow.title == "Vehicle lookup failed")
-        #expect(failedRow.subtitle == Strings.retry)
+        let failedRow = try #require(rows(controller).first)
+        #expect(failedRow.title == "1_4351")
+        #expect(failedRow.subtitle?.contains("Vehicle lookup failed") == true)
+        #expect(failedRow.subtitle?.contains("Tap to retry") == true)
         #expect(rows(controller).map(\.title) == ["1_4351"])
+        #expect(errorRow(controller) == nil)
 
         // Swap the mock to succeed on retry and tap the failed row.
         innerLoader.removeMappedResponses()
@@ -290,7 +321,7 @@ final class SearchResultsControllerTests: OBATestCase {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func `Failing one vehicle leaves every row in place and adds one retry row`() async throws {
+    func `Failing one vehicle keeps every row in place and shows retry on that row`() async throws {
         let loader = MockDataLoader(testName: name)
         let failureError = NSError(domain: "SearchResultsControllerTests", code: 500, userInfo: [NSLocalizedDescriptionKey: "Network error"])
         loader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: failureError) { request in
@@ -309,14 +340,16 @@ final class SearchResultsControllerTests: OBATestCase {
 
         let updatedRows = rows(controller)
         #expect(updatedRows.map(\.title) == ["1_4351", "40_1001"])
-        #expect(updatedRows.map(\.subtitle) == ["King County Metro", "King County Metro"])
-        #expect(errorRow(controller)?.title == "Network error")
+        #expect(updatedRows[0].subtitle?.contains("Network error") == true)
+        #expect(updatedRows[0].subtitle?.contains("Tap to retry") == true)
+        #expect(updatedRows[1].subtitle == "King County Metro")
+        #expect(errorRow(controller) == nil)
     }
 
-    /// The failure shows on the row. A second error toast for the same failure would
-    /// say it twice, which the SwiftUI search sheet doesn't do.
+    /// The failure shows on the row. A second error row below the list for the
+    /// same failure would say it twice, and a toast would say it a third time.
     @Test(.timeLimit(.minutes(1)))
-    func `A failed vehicle lookup shows only the inline retry row`() async throws {
+    func `A failed vehicle lookup shows only on its row`() async throws {
         let loader = MockDataLoader(testName: name)
         let failureError = NSError(domain: "SearchResultsControllerTests", code: 500, userInfo: [NSLocalizedDescriptionKey: "Network error"])
         loader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: failureError) { request in
@@ -332,7 +365,10 @@ final class SearchResultsControllerTests: OBATestCase {
 
         let analytics = try #require(application.analytics as? AnalyticsMock)
         #expect(analytics.reportedErrors.isEmpty)
-        #expect(errorRow(controller)?.subtitle == Strings.retry)
+        #expect(errorRow(controller) == nil)
+        let failedRow = try #require(rows(controller).first)
+        #expect(failedRow.subtitle?.contains("Network error") == true)
+        #expect(failedRow.subtitle?.contains("Tap to retry") == true)
     }
 
     @Test(.timeLimit(.minutes(1)))

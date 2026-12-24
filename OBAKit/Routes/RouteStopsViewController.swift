@@ -14,7 +14,8 @@ import OBAKitCore
 
 /// The classic layout's stop list for a searched route, in a panel over the map.
 /// The list is `RouteStopsView`, the one the map panel's sheet shows; this
-/// controller opens the stop page and the schedule, and closes the panel.
+/// controller opens the stop page and the schedule, closes the panel, and has the
+/// map draw the direction the rider picks.
 class RouteStopsViewController: UIViewController, AppContext {
 
     /// The OBA application object
@@ -23,33 +24,55 @@ class RouteStopsViewController: UIViewController, AppContext {
     weak var delegate: ModalDelegate?
     let stopsForRoute: StopsForRoute
 
-    private(set) lazy var hostingController = UIHostingController(rootView: RouteStopsView(
-        stopsForRoute: stopsForRoute,
-        application: application,
-        onClose: { [weak self] in
-            self?.close()
-        },
-        onSelectStop: { [weak self] row in
-            guard let self else { return }
-            self.application.viewRouter.navigateTo(stopID: row.stopID, from: self)
-        },
-        onShowSchedule: { [weak self] _ in
-            self?.showSchedule()
-        }
-    ))
+    /// The direction the list shows and the map draws: the route's first until the
+    /// rider picks another, which is also what the map draws when the route's
+    /// search result appears. Nil for a route with no directions.
+    private(set) var selectedDirectionID: StopsForRoute.Direction.ID?
+
+    private(set) lazy var hostingController = UIHostingController(rootView: makeListView())
 
     init(application: Application, stopsForRoute: StopsForRoute, delegate: ModalDelegate?) {
         self.application = application
         self.stopsForRoute = stopsForRoute
         self.delegate = delegate
+        self.selectedDirectionID = stopsForRoute.directions.first?.id
 
         super.init(nibName: nil, bundle: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    private func makeListView() -> RouteStopsView {
+        RouteStopsView(
+            stopsForRoute: stopsForRoute,
+            application: application,
+            selectedDirectionID: selectedDirectionID,
+            onClose: { [weak self] in
+                self?.close()
+            },
+            onSelectStop: { [weak self] row in
+                guard let self else { return }
+                self.application.viewRouter.navigateTo(stopID: row.stopID, from: self)
+            },
+            onShowSchedule: { [weak self] _ in
+                self?.showSchedule()
+            },
+            onSelectDirection: { [weak self] direction in
+                self?.select(direction)
+            }
+        )
+    }
+
     private func close() {
         delegate?.dismissModalController(self)
+    }
+
+    /// Shows `direction` in the list and on the map. The list is rebuilt around
+    /// the new direction; SwiftUI keeps the views that did not change.
+    private func select(_ direction: StopsForRoute.Direction) {
+        selectedDirectionID = direction.id
+        hostingController.rootView = makeListView()
+        application.mapRegionManager.show(direction: direction, of: stopsForRoute)
     }
 
     override func viewDidLoad() {

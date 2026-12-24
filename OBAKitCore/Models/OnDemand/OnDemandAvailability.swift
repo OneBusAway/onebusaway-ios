@@ -124,11 +124,20 @@ public struct OnDemandAvailability: Equatable, Sendable {
         // Windows pass 24:00, so the previous service day is checked too.
         let containing = windows(of: service, on: [yesterday, today], evaluator: evaluator).filter { $0.start <= now && now < $0.end }
         let runningNow = !containing.isEmpty
-        let runningUntil = runningNow ? runningUntilInstant(containing, service: service, evaluator: evaluator) : nil
+        let openContaining = containing.filter { isOpen(rule: $0.rule, on: $0.date, service: service, evaluator: evaluator, now: now) }
+        let bookableNow = !openContaining.isEmpty
+        let runningUntil = runningNow
+            ? runningUntilInstant(
+                openContaining.isEmpty ? containing : openContaining,
+                requireOpen: bookableNow,
+                service: service,
+                evaluator: evaluator,
+                now: now
+            )
+            : nil
         let nextRunStart = runningNow ? nil : nextWindowStart(after: now, service: service, evaluator: evaluator, today: today)
         let firstActiveDate = firstDateWithService(service: service, evaluator: evaluator, from: today)
         let bookingTier = bookingTier(service: service, evaluator: evaluator, on: firstActiveDate)
-        let bookableNow = containing.contains { window in isOpen(rule: window.rule, on: window.date, service: service, evaluator: evaluator, now: now) }
         let bookable = service.rules.compactMap { rule in
             nextBookableServiceDate(rule: rule, service: service, evaluator: evaluator, yesterday: yesterday, now: now)
         }
@@ -139,15 +148,14 @@ public struct OnDemandAvailability: Equatable, Sendable {
         // days the evaluator can vouch for: unknown, not closed (spec §6.3).
         let hasUsableCalendar = service.rules.contains { evaluator.hasUsableCalendar($0) }
         // `nextRunStart` stays nil while running (spec 2.5), but a running
-        // service past its cutoff still opens again: at the first window
-        // after the current one.
+        // service past its cutoff still opens again at the first future window
+        // that can open for booking (even if it starts before the current
+        // running period ends, e.g. an overlapping or adjacent rule).
         let isRunningPastCutoff = runningNow && !bookableNow
-        // The window search after the running window's end must include a
-        // window starting exactly there — an adjacent rule can pick up right
-        // where the current one's cutoff left off (ruling: don't skip it and
-        // report tomorrow instead).
         let nextOpening = isRunningPastCutoff
-            ? nextWindowStart(after: runningUntil ?? now, service: service, evaluator: evaluator, today: today, inclusive: true)
+            ? nextWindowStart(after: now, service: service, evaluator: evaluator, today: today) { window in
+                canOpenInFuture(window, service: service, evaluator: evaluator, now: now)
+            }
             : nextRunStart
         let status = status(
             bookingTier: bookingTier, resolution: outcome.resolution, runningNow: runningNow, bookableNow: bookableNow,
@@ -261,35 +269,84 @@ public struct OnDemandAvailability: Equatable, Sendable {
         }
     }
 
-    /// The latest end among the containing windows — or nil when that end
-    /// touches or overlaps the start of a window on the next service day, so
-    /// a continuous service reads "Open" rather than "until 12:00 AM".
-    private static func runningUntilInstant(_ containing: [Window], service: OnDemandService, evaluator: BookingDeadlineEvaluator) -> Date? {
-        guard let latest = containing.max(by: { $0.end < $1.end }) else { return nil }
-        let nextDay = evaluator.adding(days: 1, to: latest.date)
-        let abuts = windows(of: service, on: [nextDay], evaluator: evaluator).contains { $0.start <= latest.end }
-        return abuts ? nil : latest.end
+    /// The latest end reachable by chaining `containing` through overlapping or
+    /// abutting windows on their service day(s), or nil when that extended end
+    /// touches or overlaps the start of a window on the next service day, so a
+    /// continuous service reads "Open" rather than "until 12:00 AM".
+    ///
+    /// When `requireOpen` is true (service is currently bookable), only windows
+    /// that are open for booking at `now` participate in the chain so an
+    /// already-expired later rule cannot extend the displayed closing time past
+    /// when `nextChangeInstant` actually needs to refresh.
+    private static func runningUntilInstant(
+        _ containing: [Window],
+        requireOpen: Bool,
+        service: OnDemandService,
+        evaluator: BookingDeadlineEvaluator,
+        now: Date
+    ) -> Date? {
+        guard let initial = containing.max(by: { $0.end < $1.end }) else { return nil }
+        func isChainable(_ window: Window) -> Bool {
+            !requireOpen || isOpen(rule: window.rule, on: window.date, service: service, evaluator: evaluator, now: now)
+        }
+        let serviceDates = Set(containing.map(\.date))
+        let intraDayWindows = windows(of: service, on: Array(serviceDates), evaluator: evaluator)
+        var latestEnd = initial.end
+        var chainDate = initial.date
+        var extended = true
+        while extended {
+            extended = false
+            for window in intraDayWindows where window.start <= latestEnd && window.end > latestEnd && isChainable(window) {
+                latestEnd = window.end
+                if window.date > chainDate {
+                    chainDate = window.date
+                }
+                extended = true
+            }
+        }
+        let nextDay = evaluator.adding(days: 1, to: chainDate)
+        let abuts = windows(of: service, on: [nextDay], evaluator: evaluator).contains {
+            $0.start <= latestEnd && isChainable($0)
+        }
+        return abuts ? nil : latestEnd
     }
 
     /// The earliest window start after `now` from `today − 1` through
-    /// `today + lookaheadDays`. Stops once the earliest possible start on `date`
-    /// (`min(anchor, startOfDay)`, since all-day rules start at wall-clock
-    /// midnight while timed rules start at or after `anchor`) is at or past the
-    /// best candidate: no later day can start earlier. `inclusive` widens "after"
-    /// to "at or after", so a window starting exactly at `now` — e.g. an
-    /// adjacent rule picking up right where the current one's cutoff left
-    /// off — is not skipped.
-    private static func nextWindowStart(after now: Date, service: OnDemandService, evaluator: BookingDeadlineEvaluator, today: ServiceDate, inclusive: Bool = false) -> Date? {
+    /// `today + lookaheadDays` matching `predicate`. Stops once the earliest
+    /// possible start on `date` (`min(anchor, startOfDay)`, since all-day rules
+    /// start at wall-clock midnight while timed rules start at or after `anchor`)
+    /// is at or past the best candidate: no later day can start earlier.
+    private static func nextWindowStart(
+        after now: Date,
+        service: OnDemandService,
+        evaluator: BookingDeadlineEvaluator,
+        today: ServiceDate,
+        matching predicate: (Window) -> Bool = { _ in true }
+    ) -> Date? {
         var best: Date?
         for offset in -1...lookaheadDays {
             let date = evaluator.adding(days: offset, to: today)
             let earliestPossibleStart = min(evaluator.anchor(date), startOfDay(date, evaluator: evaluator))
             if let best, earliestPossibleStart >= best { break }
-            for window in windows(of: service, on: [date], evaluator: evaluator) where inclusive ? window.start >= now : window.start > now {
+            for window in windows(of: service, on: [date], evaluator: evaluator) where window.start > now && predicate(window) {
                 best = min(best ?? window.start, window.start)
             }
         }
         return best
+    }
+
+    private static func canOpenInFuture(
+        _ window: Window,
+        service: OnDemandService,
+        evaluator: BookingDeadlineEvaluator,
+        now: Date
+    ) -> Bool {
+        switch bookingState(for: window.rule, on: window.date, service: service, evaluator: evaluator, now: now) {
+        case .open, .notYetOpen, .unknown:
+            return true
+        case .closedForDate:
+            return false
+        }
     }
 
     private static func firstDateWithService(service: OnDemandService, evaluator: BookingDeadlineEvaluator, from today: ServiceDate) -> ServiceDate? {
@@ -354,10 +411,20 @@ public struct OnDemandAvailability: Equatable, Sendable {
             .min()
     }
 
-    private static func isOpen(rule: AvailabilityRule, on date: ServiceDate, service: OnDemandService, evaluator: BookingDeadlineEvaluator, now: Date) -> Bool {
+    private static func bookingState(
+        for rule: AvailabilityRule,
+        on date: ServiceDate,
+        service: OnDemandService,
+        evaluator: BookingDeadlineEvaluator,
+        now: Date
+    ) -> BookingState {
         let bookingRule = service.bookingRule(id: rule.pickupBookingRuleID)
-        if rule.pickupBookingRuleID != nil, bookingRule == nil { return false }
-        return evaluator.evaluate(rule: rule, bookingRule: bookingRule, travelDate: date, now: now).state == .open
+        if rule.pickupBookingRuleID != nil, bookingRule == nil { return .unknown }
+        return evaluator.evaluate(rule: rule, bookingRule: bookingRule, travelDate: date, now: now).state
+    }
+
+    private static func isOpen(rule: AvailabilityRule, on date: ServiceDate, service: OnDemandService, evaluator: BookingDeadlineEvaluator, now: Date) -> Bool {
+        bookingState(for: rule, on: date, service: service, evaluator: evaluator, now: now) == .open
     }
 
     private static func status(

@@ -135,6 +135,18 @@ public class Strings: NSObject {
 
     public static let vehicles = OBALoc("common.vehicles", value: "Vehicles", comment: "The title of the Vehicles tab showing real-time vehicle positions on a map.")
 
+    /// "4 min walk". A function because the plural form depends on the count,
+    /// and only `localizedStringWithFormat` reaches a locale's own plural rules:
+    /// `String(format:)` stops at the root rule's one and other.
+    public static func minutesWalk(_ minutes: Int) -> String {
+        String.localizedStringWithFormat(
+            OBALoc("walk_time.minutes_fmt", value: "%d min walk", comment: "How long the walk to a stop or a rental vehicle takes, e.g. '4 min walk'. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback."),
+            minutes
+        )
+    }
+
+    public static let likelyMissedOnFoot = OBALoc("stop_page.row.a11y_missed", value: "likely missed — departs sooner than your walk to the stop", comment: "VoiceOver clause appended to a departure row that's upcoming but not reachable on foot before it leaves.")
+
     public static let updatedAtFormat = OBALoc("common.updated_at_fmt", value: "Updated: %@", comment: "A format string used to tell the user when the UI they are looking at was last updated. e.g. Updated: 9:41 AM. The time is calculated at runtime.")
 
     public static let updating = OBALoc("common.updating", value: "Updating…", comment: "Used to tell the user that the UI they are looking at is actively being updated with new data from the server.")

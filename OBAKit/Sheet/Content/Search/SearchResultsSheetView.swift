@@ -17,7 +17,7 @@ struct SearchResultsSheetView: View {
     let application: Application
     let router: SearchResultRouter
 
-    @StateObject private var viewModel: SearchViewModel
+    @State private var viewModel: SearchViewModel
     @StateObject private var selection: SearchResultsSelection
     @State private var selectionTask: Task<Void, Never>?
     @SheetCoordinatorEnvironment var coordinator: SheetCoordinator<AppSheetRoute>
@@ -26,7 +26,7 @@ struct SearchResultsSheetView: View {
     init(application: Application, response: SearchResponse, router: SearchResultRouter) {
         self.application = application
         self.router = router
-        _viewModel = StateObject(wrappedValue: SearchViewModel(searchResponse: response, application: application))
+        _viewModel = State(initialValue: SearchViewModel(searchResponse: response, application: application))
         _selection = StateObject(wrappedValue: SearchResultsSelection(router: router))
     }
 
@@ -85,7 +85,7 @@ struct SearchResultsSheetView: View {
 /// and the query. Shared by the map panel's `SearchResultsSheetView` and the classic
 /// layout's `SearchResultsController`, each of which says what a tap does.
 struct SearchResultsList: View {
-    @ObservedObject var viewModel: SearchViewModel
+    let viewModel: SearchViewModel
     let application: Application
 
     /// Why the last tapped row could not be opened, and that row, so it can be
@@ -102,12 +102,18 @@ struct SearchResultsList: View {
     let onSelectVehicle: (String) -> Void
 
     var body: some View {
-        if viewModel.results.isEmpty {
+        switch content {
+        case .noResults:
             EmptyStateView(
                 title: SearchResultsSheetView.noResultsTitle,
                 systemImage: AppSymbol.error
             )
-        } else {
+        case .resultsUnavailable:
+            EmptyStateView(
+                title: Self.resultsUnavailableTitle,
+                systemImage: AppSymbol.error
+            )
+        case .rows(let rows):
             List {
                 Section {
                     ForEach(rows) { row in
@@ -129,13 +135,33 @@ struct SearchResultsList: View {
         }
     }
 
+    enum Content {
+        case noResults
+        case resultsUnavailable
+        case rows([SearchListRow])
+    }
+
+    /// Checks the rows actually built, not just whether results arrived: when
+    /// every result is dropped (for example, vehicles with no id), the rider has
+    /// to be told the results can't be shown instead of seeing a header over
+    /// nothing.
+    var content: Content {
+        let builtRows = rows
+        if viewModel.results.isEmpty { return .noResults }
+        if builtRows.isEmpty { return .resultsUnavailable }
+        return .rows(builtRows)
+    }
+
+    static let resultsUnavailableTitle = OBALoc(
+        "search_results_controller.results_unavailable.title",
+        value: "Results can't be shown",
+        comment: "Title shown when a search found results but none of them can be displayed in the list."
+    )
+
     var errorRow: SearchListRow? {
         SearchResultRow.inlineErrorRow(
-            vehicleError: viewModel.vehicleError,
-            failedVehicleID: viewModel.failedVehicleID,
             selectionError: selectionError,
             failedResult: failedResult,
-            onRetryVehicle: onSelectVehicle,
             onRetrySelect: onSelect
         )
     }
@@ -157,6 +183,8 @@ struct SearchResultsList: View {
         SearchResultRow.rows(
             for: viewModel.results,
             loadingVehicleID: viewModel.loadingVehicleID,
+            failedVehicleID: viewModel.failedVehicleID,
+            vehicleError: viewModel.vehicleError,
             application: application,
             onSelectVehicle: onSelectVehicle,
             onSelect: onSelect

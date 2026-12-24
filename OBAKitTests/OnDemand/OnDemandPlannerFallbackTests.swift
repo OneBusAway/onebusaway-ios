@@ -70,7 +70,48 @@ final class OnDemandPlannerFallbackTests: OBATestCase {
     }
 
     private func result(origin: [OnDemandServiceMatch], destination: [OnDemandServiceMatch]) -> OnDemandPlannerResult {
-        OnDemandPlannerQualifier.result(origin: origin, destination: destination, originCoordinate: self.origin, destinationCoordinate: self.destination)
+        OnDemandPlannerQualifier.result(origin: origin, destination: destination, originCoordinate: self.origin, destinationCoordinate: self.destination, now: now)
+    }
+
+    private func ruleScopedMatch(
+        serviceID: String,
+        rules: [(from: [String], to: [String], days: [String], start: String, end: String, bookingRuleID: String?)],
+        areaIDs: [String],
+        insideAreaIDs: Set<String>
+    ) throws -> OnDemandServiceMatch {
+        let calendars: [[String: Any]] = rules.enumerated().map { index, rule in
+            ["id": "cal_\(index)", "days": rule.days, "startDate": "2024-01-01", "endDate": "2027-12-31", "exceptedDates": []]
+        }
+        let encodedRules: [[String: Any]] = rules.enumerated().map { index, rule in
+            ["fromIds": rule.from, "toIds": rule.to, "startPickupTime": rule.start, "endPickupTime": rule.end, "endDropOffTime": NSNull(),
+             "calendarIds": ["cal_\(index)"], "pickupType": 2, "dropOffType": 2,
+             "pickupBookingRuleId": rule.bookingRuleID ?? NSNull(), "dropOffBookingRuleId": rule.bookingRuleID ?? NSNull(),
+             "safeDurationFactor": NSNull(), "safeDurationOffset": NSNull()]
+        }
+        let service: [String: Any] = [
+            "id": serviceID, "agencyId": "CC", "routeId": serviceID, "name": "Service \(serviceID)", "serviceKind": "zoneToZone",
+            "description": NSNull(), "url": NSNull(),
+            "rules": encodedRules,
+            "matchReason": insideAreaIDs.isEmpty ? "areaNearby" : "areaContainsPoint"
+        ]
+        let json: [String: Any] = ["code": 200, "currentTime": 0, "text": "OK", "version": 2, "data": [
+            "limitExceeded": false, "outOfRange": false, "list": [service],
+            "references": [
+                "agencies": [["id": "CC", "name": "CC", "url": "https://example.com", "timezone": "America/Detroit", "lang": "en", "phone": "", "privateService": false]],
+                "routes": [], "situations": [], "stopTimes": [], "stops": [], "trips": [], "locationGroups": [],
+                "serviceAreas": areaIDs.map { id -> [String: Any] in
+                    ["id": id, "name": NSNull(), "description": NSNull(), "bbox": [-85.4, 45.1, -84.7, 45.4],
+                     "distanceToArea": insideAreaIDs.contains(id) ? 0 : 400, "nearestPointOnBoundary": insideAreaIDs.contains(id) ? NSNull() : [-85.2, 45.31]]
+                },
+                "bookingRules": [
+                    ["id": "no_notice", "bookingType": 0, "priorNoticeDurationMin": NSNull(), "priorNoticeDurationMax": NSNull(), "priorNoticeLastDay": NSNull(), "priorNoticeLastTime": NSNull(), "priorNoticeStartDay": NSNull(), "priorNoticeStartTime": NSNull(), "priorNoticeCalendarId": NSNull(), "message": NSNull(), "pickupMessage": NSNull(), "dropOffMessage": NSNull(), "phoneNumber": "(231) 582-6900", "infoUrl": NSNull(), "bookingUrl": NSNull()],
+                    ["id": "same_day", "bookingType": 1, "priorNoticeDurationMin": 90, "priorNoticeDurationMax": NSNull(), "priorNoticeLastDay": NSNull(), "priorNoticeLastTime": NSNull(), "priorNoticeStartDay": NSNull(), "priorNoticeStartTime": NSNull(), "priorNoticeCalendarId": NSNull(), "message": NSNull(), "pickupMessage": NSNull(), "dropOffMessage": NSNull(), "phoneNumber": "(231) 555-0199", "infoUrl": NSNull(), "bookingUrl": NSNull()]
+                ],
+                "calendars": calendars
+            ]
+        ]]
+        let services = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<[OnDemandService]>.self, from: JSONSerialization.data(withJSONObject: json)).list
+        return OnDemandServiceMatch.matches(from: services, now: now)[0]
     }
 
     @Test func `A single zone containing both ends qualifies`() throws {
@@ -219,5 +260,67 @@ final class OnDemandPlannerFallbackTests: OBATestCase {
 
         let uncapped = OnDemandDockPlacement.compact.constraints(dockView: dock, safeArea: container.safeAreaLayoutGuide, surface: surface)
         #expect(!uncapped.contains { $0.firstAttribute == .top })
+    }
+
+    @Test func `Planner scopes availability and booking contact to rules connecting origin and destination`() throws {
+        // `now` is Tuesday 2026-03-10T16:00:00Z (12:00 PM EDT). Rule 0 (A->C) runs today with
+        // no notice; Rule 1 (A->B) only runs Mondays and uses a distinct booking rule/phone.
+        let rules = [
+            (from: ["A"], to: ["C"], days: ["tue"], start: "07:20:00", end: "16:40:00", bookingRuleID: "no_notice" as String?),
+            (from: ["A"], to: ["B"], days: ["mon"], start: "07:20:00", end: "16:40:00", bookingRuleID: "same_day" as String?)
+        ]
+        let originInA = try ruleScopedMatch(serviceID: "S1", rules: rules, areaIDs: ["A", "B", "C"], insideAreaIDs: ["A"])
+        let destInB = try ruleScopedMatch(serviceID: "S1", rules: rules, areaIDs: ["A", "B", "C"], insideAreaIDs: ["B"])
+        let destInC = try ruleScopedMatch(serviceID: "S1", rules: rules, areaIDs: ["A", "B", "C"], insideAreaIDs: ["C"])
+
+        // Whole-service probe is open on Tuesday due to A->C.
+        #expect(originInA.availability.bookableNow)
+        #expect(originInA.availability.usabilityTier == OnDemandAvailability.openNowTier)
+
+        let abResult = result(origin: [originInA], destination: [destInB])
+        #expect(abResult.qualifying.map(\.id) == ["S1"])
+        let abMatch = try #require(abResult.qualifying.first)
+        #expect(abMatch.service.rules.count == 1)
+        #expect(abMatch.availability.runningNow == false)
+        #expect(abMatch.availability.bookableNow == false)
+        #expect(abMatch.availability.usabilityTier == OnDemandAvailability.advanceTier)
+        #expect(abMatch.service.contactBookingRule?.phoneNumber == "(231) 555-0199")
+        let abCard = OnDemandPlannerCardModel(
+            match: abMatch,
+            colors: [:],
+            copy: OnDemandCopy(timeZone: TimeZone(identifier: "America/Detroit")!, locale: Locale(identifier: "en_US"), now: now)
+        )
+        #expect(abCard.primary == .call("(231) 555-0199".telephoneURL!))
+        #expect(normalized(abCard.meta)?.hasPrefix("Open ") == false)
+
+        // Reverse B->A still has no connecting rule.
+        let baResult = result(origin: [destInB], destination: [originInA])
+        #expect(baResult.qualifying.isEmpty)
+        #expect(baResult.hiddenCount == 1)
+
+        // Querying A->C retains Tuesday's open-now status.
+        let acResult = result(origin: [originInA], destination: [destInC])
+        let acMatch = try #require(acResult.qualifying.first)
+        #expect(acMatch.availability.bookableNow)
+        #expect(acMatch.availability.usabilityTier == OnDemandAvailability.openNowTier)
+        #expect(acMatch.service.contactBookingRule?.phoneNumber == "(231) 582-6900")
+    }
+
+    @Test func `Planner sorts qualifying services by connecting-rule availability rather than unrelated open rules`() throws {
+        let nonConnectingOpenRules = [
+            (from: ["A"], to: ["C"], days: ["tue"], start: "07:20:00", end: "16:40:00", bookingRuleID: "no_notice" as String?),
+            (from: ["A"], to: ["B"], days: ["mon"], start: "07:20:00", end: "16:40:00", bookingRuleID: "same_day" as String?)
+        ]
+        let connectingOpenRules = [
+            (from: ["A"], to: ["B"], days: ["tue"], start: "07:20:00", end: "16:40:00", bookingRuleID: "no_notice" as String?)
+        ]
+
+        let aOrigin = try ruleScopedMatch(serviceID: "A_closed_ab", rules: nonConnectingOpenRules, areaIDs: ["A", "B", "C"], insideAreaIDs: ["A"])
+        let aDest = try ruleScopedMatch(serviceID: "A_closed_ab", rules: nonConnectingOpenRules, areaIDs: ["A", "B", "C"], insideAreaIDs: ["B"])
+        let bOrigin = try ruleScopedMatch(serviceID: "B_open_ab", rules: connectingOpenRules, areaIDs: ["A", "B"], insideAreaIDs: ["A"])
+        let bDest = try ruleScopedMatch(serviceID: "B_open_ab", rules: connectingOpenRules, areaIDs: ["A", "B"], insideAreaIDs: ["B"])
+
+        let res = result(origin: [aOrigin, bOrigin], destination: [aDest, bDest])
+        #expect(res.qualifying.map(\.id) == ["B_open_ab", "A_closed_ab"])
     }
 }

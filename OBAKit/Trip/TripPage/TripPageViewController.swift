@@ -8,7 +8,6 @@
 //
 
 import ActivityKit
-import Combine
 import SwiftUI
 import UIKit
 import OBAKitCore
@@ -44,7 +43,13 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
 
     private let actionPresenter: TripPageActionPresenter
     let focusDriver: TripMapFocusDriver
-    private var cancellables = Set<AnyCancellable>()
+
+    /// The page's observations of `viewModel` and `focusDriver`; see `bindModels()`.
+    private var observationTasks: [Task<Void, Never>] = []
+
+    /// How many times the page has been rebuilt. Internal for tests, which check
+    /// that a change the page doesn't show doesn't rebuild it.
+    private(set) var renderCount = 0
 
     /// Test seams for driving Live Activity authorization and failure paths without
     /// requiring ActivityKit entitlements in the test host.
@@ -132,6 +137,10 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         fatalError("init(coder:) has not been implemented")
     }
 
+    isolated deinit {
+        observationTasks.forEach { $0.cancel() }
+    }
+
     // MARK: - Lifecycle
 
     override func viewDidLoad() {
@@ -157,25 +166,31 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         // up wearing a chevron for the first frame.
         render()
 
-        focusDriver.bind(to: viewModel, userDefaults: application.userDefaults) { [weak self] convertible, details in
-            self?.render(convertible: convertible, details: details)
-        }
+        focusDriver.bind(to: viewModel, userDefaults: application.userDefaults)
+        bindModels()
+    }
 
-        focusDriver.$isVehiclePositionEstimated
-            .dropFirst()
-            .sink { [weak self] isEstimated in
+    /// Re-renders when something the page is built from changes.
+    ///
+    /// `apply` runs after the change is stored, so `render()` reads current
+    /// values. It tracks only what `render()` passes to the page itself: the
+    /// SwiftUI page observes the rest of `viewModel` on its own, and tracking
+    /// it here would rebuild the page on every field a load sets.
+    private func bindModels() {
+        observationTasks.append(observeTracking(
+            track: { [weak self] in
                 guard let self else { return }
-                self.render(
-                    convertible: self.viewModel.tripConvertible,
-                    details: self.viewModel.tripDetails,
-                    isVehiclePositionEstimated: isEstimated
-                )
-            }
-            .store(in: &cancellables)
+                _ = viewModel.tripConvertible
+                _ = viewModel.tripDetails
+                _ = focusDriver.isVehiclePositionEstimated
+            },
+            apply: { [weak self] _ in self?.render() }
+        ))
 
-        viewModel.$isLoading
-            .sink { [weak self] isLoading in self?.refreshBarButton.isEnabled = !isLoading }
-            .store(in: &cancellables)
+        observationTasks.append(observeTracking(
+            track: { [weak self] in self?.viewModel.isLoading ?? false },
+            apply: { [weak self] isLoading in self?.refreshBarButton.isEnabled = !isLoading }
+        ))
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -218,7 +233,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         focusDriver.pause()
 
         // Only on the way out of the stack. A modal presented over this page
-        // (the alarm bulletin, the bookmark editor) also fires this, and giving
+        // (the bookmark editor, for one) also fires this, and giving
         // the map back then would drop the trip while the rider is still on it.
         if isMovingFromParent {
             onMapFocusChanged?(nil)
@@ -388,21 +403,10 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     private var departure: ArrivalDeparture? { viewModel.tripConvertible.arrivalDeparture }
 
     private func render() {
-        render(
-            convertible: viewModel.tripConvertible,
-            details: viewModel.tripDetails,
-            isVehiclePositionEstimated: focusDriver.isVehiclePositionEstimated
-        )
-    }
-
-    private func render(
-        convertible: TripConvertible,
-        details: TripDetails?,
-        isVehiclePositionEstimated: Bool? = nil
-    ) {
+        renderCount += 1
+        let convertible = viewModel.tripConvertible
         let departure = convertible.arrivalDeparture
         let existingAlarm = actionPresenter.refreshAlarmState(for: departure, notify: false)
-        let resolvedEstimated = isVehiclePositionEstimated ?? focusDriver.isVehiclePositionEstimated
         stackEntry.title = pageTitle(for: departure)
         stackEntry.navigationItem.rightBarButtonItem = showsSystemNavigationBar ? refreshBarButton : nil
         rootView = TripPageRootView(
@@ -413,7 +417,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
             actions: actionPresenter.makeActions(
                 viewModel: viewModel,
                 convertible: convertible,
-                details: details,
+                details: viewModel.tripDetails,
                 onBack: { [weak self] in self?.goBack() },
                 onSelectStop: { [weak self] row in self?.openStop(row) },
                 onSelectTrip: { [weak self] convertible in self?.openTrip(convertible) }
@@ -423,7 +427,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
             hasAlarm: existingAlarm != nil,
             isTrackingLiveActivity: actionPresenter.isTrackingLiveActivity,
             isCollapsed: isAtTip,
-            isVehiclePositionEstimated: resolvedEstimated
+            isVehiclePositionEstimated: focusDriver.isVehiclePositionEstimated
         )
     }
 
@@ -469,10 +473,6 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     }
 
     // MARK: - AlarmBuilderDelegate
-
-    func alarmBuilderStartedRequest(_ alarmBuilder: AlarmBuilder) {
-        actionPresenter.alarmBuilderStartedRequest(alarmBuilder)
-    }
 
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, alarmCreated alarm: Alarm) {
         actionPresenter.alarmBuilder(alarmBuilder, alarmCreated: alarm)

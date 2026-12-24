@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import SwiftUI
 import Testing
 import UIKit
 @testable import OBAKit
@@ -98,27 +99,20 @@ struct StringHTMLEscapedTests {
 
 // MARK: - Native Content & Sanitization Tests
 
-/// Tests for `TransitAlertDetailContent` and native rendering in `TransitAlertDetailViewController`.
+/// Tests for `TransitAlertDetailContent`, the text `TransitAlertDetailView` renders.
 @Suite(.serialized)
 @MainActor
 struct TransitAlertNativeContentTests {
 
     private let locale = Locale(identifier: "en")
 
-    private func makeAttributedBody(_ body: String) -> NSAttributedString {
+    private func makeAttributedBody(_ body: String) -> AttributedString {
         let alert = MockTransitAlert(mockTitle: "Service Disruption", mockBody: body)
-        let content = TransitAlertDetailContent(alert: alert, locale: locale)
-        return content.attributedBody(compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
+        return TransitAlertDetailContent(alert: alert, locale: locale).attributedBody
     }
 
-    private func linkURLs(in attributed: NSAttributedString) -> [URL] {
-        var urls: [URL] = []
-        attributed.enumerateAttribute(.link, in: NSRange(location: 0, length: attributed.length)) { value, _, _ in
-            if let url = value as? URL {
-                urls.append(url)
-            }
-        }
-        return urls
+    private func linkURLs(in attributed: AttributedString) -> [URL] {
+        attributed.runs.compactMap(\.link)
     }
 
     @Test
@@ -149,14 +143,14 @@ struct TransitAlertNativeContentTests {
     func `Script and HTML payloads render literally without link attributes`() {
         let payload = #"<script>steal(document.cookie)</script> <img src=x onerror="fetch('//evil.example')">"#
         let attributed = makeAttributedBody(payload)
-        #expect(attributed.string == payload)
+        #expect(String(attributed.characters) == payload)
         #expect(linkURLs(in: attributed).isEmpty)
     }
 
     @Test
     func `Javascript markdown link has link attribute stripped`() {
         let attributed = makeAttributedBody("Click [here](javascript:alert(1)) for details")
-        #expect(attributed.string == "Click here for details")
+        #expect(String(attributed.characters) == "Click here for details")
         #expect(linkURLs(in: attributed).isEmpty)
     }
 
@@ -169,57 +163,79 @@ struct TransitAlertNativeContentTests {
     }
 
     @Test
+    func `Links are underlined so they read without color`() {
+        let attributed = makeAttributedBody("Visit https://transit.example.org today")
+        let linkRuns = attributed.runs.filter { $0.link != nil }
+        #expect(!linkRuns.isEmpty)
+        #expect(linkRuns.allSatisfy { $0.swiftUI.underlineStyle != nil })
+    }
+
+    @Test
+    func `Body sets no font, so Dynamic Type sizes it`() {
+        let attributed = makeAttributedBody("**Detour** on *45th St*, see https://transit.example.org")
+        #expect(attributed.runs.allSatisfy { $0.swiftUI.font == nil && $0.uiKit.font == nil })
+        #expect(attributed.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
+    }
+
+    @Test
     func `Newlines in body are preserved`() {
         let attributed = makeAttributedBody("Line one\nLine two")
-        #expect(attributed.string == "Line one\nLine two")
+        #expect(String(attributed.characters) == "Line one\nLine two")
     }
 }
 
 // MARK: - Destination URL Scheme Tests
 
-/// Tests for `TransitAlertDetailViewController.isValidAlertURL(_:)`.
-///
-/// `destinationURL` is private, so the scheme gate is tested via the
-/// `isValidAlertURL` static helper it delegates to.
+/// Tests for `TransitAlertDetailContent.isValidAlertURL(_:)`, which gates both the
+/// Learn More button and links in the body.
 @Suite(.serialized)
 struct TransitAlertDestinationURLTests {
 
     @Test
     func `https URL is valid`() {
-        #expect(TransitAlertDetailViewController.isValidAlertURL(URL(string: "https://alerts.example.com/1")!))
+        #expect(TransitAlertDetailContent.isValidAlertURL(URL(string: "https://alerts.example.com/1")!))
     }
 
     @Test
     func `http URL is valid`() {
-        #expect(TransitAlertDetailViewController.isValidAlertURL(URL(string: "http://alerts.example.com/1")!))
+        #expect(TransitAlertDetailContent.isValidAlertURL(URL(string: "http://alerts.example.com/1")!))
     }
 
     @Test
     func `HTTPS uppercase scheme is valid`() {
-        #expect(TransitAlertDetailViewController.isValidAlertURL(URL(string: "HTTPS://alerts.example.com/1")!))
+        #expect(TransitAlertDetailContent.isValidAlertURL(URL(string: "HTTPS://alerts.example.com/1")!))
     }
 
     @Test
     func `javascript URL is invalid`() {
-        #expect(!TransitAlertDetailViewController.isValidAlertURL(URL(string: "javascript:alert('xss')")!))
+        #expect(!TransitAlertDetailContent.isValidAlertURL(URL(string: "javascript:alert('xss')")!))
     }
 
     @Test
     func `ftp URL is invalid`() {
-        #expect(!TransitAlertDetailViewController.isValidAlertURL(URL(string: "ftp://files.example.com/alert.pdf")!))
+        #expect(!TransitAlertDetailContent.isValidAlertURL(URL(string: "ftp://files.example.com/alert.pdf")!))
     }
 
     @Test
     func `data URL is invalid`() {
-        #expect(!TransitAlertDetailViewController.isValidAlertURL(URL(string: "data:text/html,<script>evil()</script>")!))
+        #expect(!TransitAlertDetailContent.isValidAlertURL(URL(string: "data:text/html,<script>evil()</script>")!))
     }
 }
 
-// MARK: - Native Rendering, Link Handling, Dark Mode & Dynamic Type Tests
+// MARK: - Native Rendering, Link Handling & Dark Mode Tests
 
 @Suite(.serialized)
 @MainActor
 final class TransitAlertNativeRenderingTests {
+
+    private func makePage(_ alert: MockTransitAlert) -> TransitAlertDetailView {
+        TransitAlertDetailView(model: TransitAlertDetailModel(
+            alert: alert,
+            timeframe: TransitAlertTimeframe(timeZone: .current),
+            cachedRoutes: nil,
+            routeLoader: nil
+        ))
+    }
 
     private func hasWKWebView(in view: UIView) -> Bool {
         if String(describing: type(of: view)).contains("WKWebView") {
@@ -229,118 +245,37 @@ final class TransitAlertNativeRenderingTests {
     }
 
     @Test
-    func `View hierarchy renders natively with zero WebKit views`() {
+    func `Page renders natively with zero WebKit views`() {
         let alert = MockTransitAlert(
             mockTitle: "Route 44 Detour",
             mockBody: "Buses rerouted via 45th St.",
             mockURL: URL(string: "https://alerts.example.com/44")
         )
-        let vc = TransitAlertDetailViewController(alert, locale: .current)
-        _ = vc.view
+        let host = UIHostingController(rootView: makePage(alert))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        host.view.layoutIfNeeded()
 
-        #expect(!hasWKWebView(in: vc.view))
-        #expect(vc.testTitleLabel.text == "Route 44 Detour")
-        #expect(vc.testBodyTextView.text == "Buses rerouted via 45th St.")
-        #expect(vc.testLearnMoreButton != nil)
+        #expect(!hasWKWebView(in: host.view))
+        window.isHidden = true
     }
 
     @Test
-    func `Learn More button is omitted when alert URL is missing or non-HTTP`() {
-        let noURLVC = TransitAlertDetailViewController(MockTransitAlert(mockTitle: "Alert", mockBody: "Body"))
-        _ = noURLVC.view
-        #expect(noURLVC.testLearnMoreButton == nil)
-
-        let unsafeURLVC = TransitAlertDetailViewController(
-            MockTransitAlert(mockTitle: "Alert", mockBody: "Body", mockURL: URL(string: "javascript:alert(1)"))
-        )
-        _ = unsafeURLVC.view
-        #expect(unsafeURLVC.testLearnMoreButton == nil)
-    }
-
-    @Test
-    func `Dark mode resolves adaptive systemBackground color`() throws {
-        let alert = MockTransitAlert(mockTitle: "Alert", mockBody: "Body")
-        let vc = TransitAlertDetailViewController(alert, locale: .current)
-        _ = vc.view
-
-        let backgroundColor = try #require(vc.view.backgroundColor)
+    func `Dark mode resolves adaptive page background`() throws {
+        let host = UIHostingController(rootView: makePage(MockTransitAlert(mockTitle: "Alert", mockBody: "Body")))
+        let backgroundColor = try #require(host.view.backgroundColor)
         let lightColor = backgroundColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
         let darkColor = backgroundColor.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
         #expect(lightColor != darkColor)
     }
 
     @Test
-    func `Dynamic Type scales title and body fonts`() throws {
-        let alert = MockTransitAlert(mockTitle: "Service Alert", mockBody: "Expect delays.")
-        let vc = TransitAlertDetailViewController(alert, locale: .current)
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
-        window.rootViewController = vc
-        window.makeKeyAndVisible()
-
-        vc.traitOverrides.preferredContentSizeCategory = .medium
-        vc.updateTraitsIfNeeded()
-        vc.view.layoutIfNeeded()
-
-        let mediumTitleSize = vc.testTitleLabel.font.pointSize
-        let mediumBodyFont = try #require(
-            vc.testBodyTextView.attributedText.attribute(.font, at: 0, effectiveRange: nil) as? UIFont
-        )
-
-        vc.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraLarge
-        vc.updateTraitsIfNeeded()
-        vc.view.layoutIfNeeded()
-
-        let axTitleSize = vc.testTitleLabel.font.pointSize
-        let axBodyFont = try #require(
-            vc.testBodyTextView.attributedText.attribute(.font, at: 0, effectiveRange: nil) as? UIFont
-        )
-
-        #expect(axTitleSize > mediumTitleSize)
-        #expect(axBodyFont.pointSize > mediumBodyFont.pointSize)
-    }
-
-    @Test
-    func `https and http link taps are accepted while non-HTTP schemes are rejected`() {
-        let alert = MockTransitAlert(mockTitle: "t", mockBody: "b")
-        let vc = TransitAlertDetailViewController(alert, locale: .current)
-        _ = vc.view
-
-        #expect(vc.handleLinkTap(URL(string: "https://example.com")!))
-        #expect(vc.handleLinkTap(URL(string: "http://example.com")!))
-        #expect(!vc.handleLinkTap(URL(string: "javascript:alert(1)")!))
-        #expect(!vc.handleLinkTap(URL(string: "ftp://files.example.com/alert.pdf")!))
-        #expect(!vc.handleLinkTap(URL(string: "data:text/html,<script>evil()</script>")!))
-    }
-}
-
-// MARK: - Retain Cycle Tests
-
-/// Verifies that `TransitAlertDetailViewController` deallocates after its last
-/// strong reference is released — covering back-button, edge-swipe, and
-/// swipe-to-dismiss exits that never call `close()`.
-@Suite(.serialized)
-@MainActor
-final class TransitAlertRetainCycleTests {
-
-    /// Creates a view controller, loads its native view hierarchy and button/text
-    /// actions, then releases the only strong reference and asserts deallocation.
-    @Test
-    func `Controller deallocates when view is loaded and last reference is released`() {
-        let alert = MockTransitAlert(
-            mockTitle: "Service Disruption",
-            mockBody: "Route 44 delayed.",
-            mockURL: URL(string: "https://alerts.example.com/44")
-        )
-        weak var weakVC: TransitAlertDetailViewController?
-
-        // Scope + autoreleasepool ensures UIKit/ObjC temporary retains drain at exit.
-        autoreleasepool {
-            let vc = TransitAlertDetailViewController(alert, locale: .current)
-            weakVC = vc
-            _ = vc.view
-        }
-
-        // If a retain cycle exists, `weakVC` remains non-nil here.
-        #expect(weakVC == nil, "TransitAlertDetailViewController was not deallocated")
+    func `https and http link taps open Safari while non-HTTP schemes are rejected`() {
+        #expect(TransitAlertDetailView.safariLink(for: URL(string: "https://example.com")!)?.url == URL(string: "https://example.com"))
+        #expect(TransitAlertDetailView.safariLink(for: URL(string: "http://example.com")!) != nil)
+        #expect(TransitAlertDetailView.safariLink(for: URL(string: "javascript:alert(1)")!) == nil)
+        #expect(TransitAlertDetailView.safariLink(for: URL(string: "ftp://files.example.com/alert.pdf")!) == nil)
+        #expect(TransitAlertDetailView.safariLink(for: URL(string: "data:text/html,<script>evil()</script>")!) == nil)
     }
 }

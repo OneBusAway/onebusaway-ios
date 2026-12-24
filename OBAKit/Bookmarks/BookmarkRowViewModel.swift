@@ -11,8 +11,8 @@ import Foundation
 import OBAKitCore
 
 /// A section of the Bookmarks list: one bookmark group, the ungrouped bucket,
-/// or the single distance-sorted bucket. `id` values match the legacy
-/// `OBAListViewSection` IDs (group UUID string, `"unknown_group"`,
+/// or the single distance-sorted bucket. `id` values match the section IDs
+/// the old UIKit Bookmarks list used (group UUID string, `"unknown_group"`,
 /// `"distance_sorted_group"`) so collapse state persisted by the old screen
 /// carries over unchanged.
 struct BookmarkListSection: Identifiable, Equatable {
@@ -168,8 +168,10 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
         self.hasLoadedArrivalData = bookmark.isTripBookmark && hasLoadedArrivalData
         self.savedArrivalsDate = bookmark.isTripBookmark ? savedArrivalsDate : nil
         if bookmark.isTripBookmark, savedArrivalsDate != nil {
-            let savedTripIDs = Set(self.arrivalDepartures.map(\.tripID))
-            self.scheduledDepartures = scheduledDepartures.filter { !savedTripIDs.contains($0.tripID) }
+            self.scheduledDepartures = ScheduledDeparture.excludingSavedVisits(
+                matching: self.arrivalDepartures,
+                from: scheduledDepartures
+            )
         } else {
             self.scheduledDepartures = []
         }

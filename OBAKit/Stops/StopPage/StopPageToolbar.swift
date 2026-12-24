@@ -400,9 +400,9 @@ struct StopPageToolbar: View {
                 .frame(maxWidth: .infinity)
         }
         .frame(
-            minWidth: scrollsHorizontally ? 84 : nil,
+            minWidth: scrollsHorizontally ? 84 : StopDirectionsPill.minimumHitTargetDimension,
             maxWidth: scrollsHorizontally ? nil : .infinity,
-            minHeight: 44
+            minHeight: StopDirectionsPill.minimumHitTargetDimension
         )
         .padding(.vertical, 5)
         .padding(.horizontal, 6)
