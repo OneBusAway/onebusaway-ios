@@ -336,26 +336,19 @@ struct StopPageView: View {
     /// auto-refresh, which runs through `viewModel.refresh()` and would
     /// interrupt whatever VoiceOver is reading four times a minute.
     ///
-    /// Synchronization lives in `StopViewModel`: if auto-refresh is already in
-    /// flight when the rider pulls to refresh, this awaits the same network
-    /// request and announces once when new departures land; if multiple rider
-    /// refreshes overlap or a fetch fails, at most one uncancelled caller receives
-    /// `true` from `refreshFromUserAction()`.
+    /// Every successful rider-initiated refresh announces ``refreshedAnnouncement``
+    /// so VoiceOver always confirms completion, including on back-to-back manual
+    /// refreshes. Synchronization lives in `StopViewModel`: if auto-refresh is
+    /// already in flight when the rider pulls to refresh, this awaits the same
+    /// network request and announces once when new departures land; if multiple
+    /// rider refreshes overlap or a fetch fails, at most one uncancelled caller
+    /// receives `true` from `refreshFromUserAction()`.
     static func refreshAndAnnounce(
         viewModel: StopViewModel,
-        now: Date = Date(),
         announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
     ) async {
         guard await viewModel.refreshFromUserAction() else { return }
-        guard let attributed = viewModel.announcementPolicy.evaluateAnnouncement(
-            for: viewModel.visibleUpcomingArrivals,
-            userInitiated: true,
-            isVoiceOverRunning: true,
-            now: now
-        ) else {
-            return
-        }
-        announce(attributed.string)
+        announce(refreshedAnnouncement)
     }
 
     static let refreshedAnnouncement = OBALoc("stop_page.a11y.refreshed", value: "Departures updated", comment: "VoiceOver announcement posted when a rider-initiated refresh finishes and the departure times have been updated.")

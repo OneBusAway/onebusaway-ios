@@ -56,12 +56,13 @@ final class AccessibleAnnouncementPolicy {
     }
 
     /// Selects the upcoming, route-visible arrivals eligible to drive an announcement.
-    /// Departures that have already left (`temporalState == .past`) are excluded.
+    /// Departures that have already left (`temporalState(at: now) == .past`) are excluded.
     static func eligibleUpcomingArrivals(
         from arrivals: [ArrivalDeparture],
-        isRouteVisible: (RouteID) -> Bool = { _ in true }
+        isRouteVisible: (RouteID) -> Bool = { _ in true },
+        now: Date = Date()
     ) -> [ArrivalDeparture] {
-        arrivals.filter { $0.temporalState != .past && isRouteVisible($0.routeID) }
+        arrivals.filter { $0.temporalState(at: now) != .past && isRouteVisible($0.routeID) }
     }
 
     /// Evaluates whether a refresh should announce to VoiceOver and returns a queued
@@ -73,7 +74,7 @@ final class AccessibleAnnouncementPolicy {
     ///   - isRouteVisible: Optional route filter predicate; defaults to allowing all routes.
     ///   - message: Localized message to speak when announcing; defaults to ``StopPageView/refreshedAnnouncement``.
     ///   - isVoiceOverRunning: Whether VoiceOver is active (callers injecting a custom announcer may pass `true`).
-    ///   - now: Current timestamp for cooldown evaluation.
+    ///   - now: Reference timestamp for arrival minutes, past filtering, and cooldown evaluation.
     func evaluateAnnouncement(
         for arrivals: [ArrivalDeparture],
         userInitiated: Bool,
@@ -87,20 +88,14 @@ final class AccessibleAnnouncementPolicy {
             return nil
         }
 
-        let eligible = Self.eligibleUpcomingArrivals(from: arrivals, isRouteVisible: isRouteVisible)
+        let eligible = Self.eligibleUpcomingArrivals(from: arrivals, isRouteVisible: isRouteVisible, now: now)
         let currentSnapshots = eligible.prefix(5).map {
             ArrivalSnapshot(
                 tripID: $0.tripID,
                 routeShortName: $0.routeShortName,
-                minutesUntilArrival: $0.arrivalDepartureMinutes,
+                minutesUntilArrival: $0.arrivalDepartureMinutes(from: now),
                 deviationMinutes: $0.deviationFromScheduleInMinutes
             )
-        }
-
-        defer {
-            for snap in currentSnapshots {
-                lastSnapshotByTrip[snap.tripID] = snap
-            }
         }
 
         let withinCooldown = lastAnnouncedAt.map { now.timeIntervalSince($0) < minimumAnnouncementCooldown } ?? false
@@ -127,6 +122,9 @@ final class AccessibleAnnouncementPolicy {
         }
 
         guard shouldAnnounce else { return nil }
+        for snap in currentSnapshots {
+            lastSnapshotByTrip[snap.tripID] = snap
+        }
         lastAnnouncedAt = now
         return NSAttributedString(
             string: message,

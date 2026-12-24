@@ -63,7 +63,6 @@ final class StopViewModel {
 
     @ObservationIgnored private let environment: any StopViewModelEnvironment
     @ObservationIgnored private let surveyOrchestrator: SurveyOrchestrator
-    @ObservationIgnored let announcementPolicy = AccessibleAnnouncementPolicy()
     @ObservationIgnored private var heroSubmitInFlight = false
     @ObservationIgnored private var transientToastDismissTask: Task<Void, Never>?
     @ObservationIgnored private let fullSurveyBroadcaster = AsyncEventBroadcaster<FullSurveyPresentation>()
@@ -186,11 +185,12 @@ final class StopViewModel {
     func refreshFromUserAction() async -> Bool { await arrivalsStore.refreshFromUserAction() }
 
     /// Upcoming arrivals matching the active route filter, excluding buses that have already departed.
-    var visibleUpcomingArrivals: [ArrivalDeparture] {
+    func visibleUpcomingArrivals(at now: Date = Date()) -> [ArrivalDeparture] {
         let arrivals = arrivalsStore.stopArrivals?.arrivalsAndDepartures ?? []
         return AccessibleAnnouncementPolicy.eligibleUpcomingArrivals(
             from: arrivals,
-            isRouteVisible: { filterController.isRouteVisible($0) }
+            isRouteVisible: { filterController.isRouteVisible($0) },
+            now: now
         )
     }
 
