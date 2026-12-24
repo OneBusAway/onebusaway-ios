@@ -12,7 +12,7 @@ import OBAKitCore
 
 /// The Stop page sections every presentation renders, in the order they all
 /// render them: survey, donation, service alerts, on-demand services, mode
-/// toggle, departures, footer.
+/// toggle, departures, footer, the station's other stops.
 ///
 /// Returns several `Section`s from one body — the shape `ServiceAlertsSection`
 /// already uses — so callers drop it straight into their own `List` and keep
@@ -26,6 +26,8 @@ struct StopDeparturesSections: View {
     let survey: Survey?
     let serviceAlerts: [ServiceAlert]
     let onDemandServices: [OnDemandService]
+    /// The other platforms or bays of the stop's station, if it is in one.
+    var stationSiblings: [Stop] = []
     let sortType: StopSort
     let walkMinutes: Int?
     /// Whether `walkMinutes` was computed at bike speed — the chronological
@@ -64,6 +66,7 @@ struct StopDeparturesSections: View {
     let onDonationClose: () -> Void
     let onSelectAlert: (ServiceAlert) -> Void
     let onSelectOnDemandService: (OnDemandService) -> Void
+    var onSelectStationSibling: (Stop) -> Void = { _ in }
     let onChangeMode: (StopSort) -> Void
     let onTogglePast: () -> Void
     let onToggleGroup: (String) -> Void
@@ -283,6 +286,10 @@ struct StopDeparturesSections: View {
                 attribution: content.attributionText,
                 onLoadMore: onLoadMore
             )
+        }
+
+        if !stationSiblings.isEmpty {
+            StationSiblingsSection(stops: stationSiblings, onSelect: onSelectStationSibling)
         }
     }
 }

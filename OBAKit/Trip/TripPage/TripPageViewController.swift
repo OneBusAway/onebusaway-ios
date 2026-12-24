@@ -233,7 +233,7 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
         focusDriver.pause()
 
         // Only on the way out of the stack. A modal presented over this page
-        // (the alarm bulletin, the bookmark editor) also fires this, and giving
+        // (the bookmark editor, for one) also fires this, and giving
         // the map back then would drop the trip while the rider is still on it.
         if isMovingFromParent {
             onMapFocusChanged?(nil)
@@ -473,10 +473,6 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
     }
 
     // MARK: - AlarmBuilderDelegate
-
-    func alarmBuilderStartedRequest(_ alarmBuilder: AlarmBuilder) {
-        actionPresenter.alarmBuilderStartedRequest(alarmBuilder)
-    }
 
     func alarmBuilder(_ alarmBuilder: AlarmBuilder, alarmCreated alarm: Alarm) {
         actionPresenter.alarmBuilder(alarmBuilder, alarmCreated: alarm)

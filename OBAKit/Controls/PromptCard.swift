@@ -10,8 +10,8 @@
 import SwiftUI
 import OBAKitCore
 
-/// A prompt shown over the whole app: a title, an optional badge and message, and up to two
-/// buttons. `PromptCardPresenter` puts it on screen and closes it after any button.
+/// A prompt shown over the whole app: a title, an optional badge, message and rows of its own,
+/// and up to two buttons. `PromptCardPresenter` puts it on screen and closes it after any button.
 struct PromptCard {
     /// A button on the card.
     struct Action {
@@ -23,14 +23,16 @@ struct PromptCard {
     var badge: UIImage?
     let title: String
     var message: String?
+    /// Rows of the card's own under the message, such as the alarm picker's lead time wheel.
+    var content: AnyView?
     /// The filled button.
     var primary: Action?
     /// The plain button under it.
     var secondary: Action?
 }
 
-/// Draws a `PromptCard` as the bulletin card it replaced: centred text, a filled button with a
-/// plain one under it, and a close button in the corner.
+/// Draws a `PromptCard`: centred text, a filled button with a plain one under it, and a close
+/// button in the corner.
 struct PromptCardView: View {
     let card: PromptCard
     let onAction: (PromptCard.Action) -> Void
@@ -39,11 +41,10 @@ struct PromptCardView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AccessibilityFocusState private var titleIsFocused: Bool
 
-    /// The close button's circle: the bulletin's 28 pt, growing with the text up to the
-    /// button's own size.
+    /// The close button's circle: 28 pt, growing with the text up to the button's own size.
     @ScaledMetric(relativeTo: .body) private var closeCircleSide: CGFloat = 28
 
-    /// The HIG's minimum hit target, as the bulletin's close button had.
+    /// The HIG's minimum hit target.
     private static let closeButtonSide: CGFloat = 44
     /// The close button's distance from the card's corner.
     private static let closeButtonInset: CGFloat = 12
@@ -53,7 +54,7 @@ struct PromptCardView: View {
     private static let accent = Color(uiColor: ThemeColors.shared.brandAccent)
     private static let tint = Color(uiColor: ThemeColors.shared.brandTint)
 
-    /// The bulletin's insets: wider on a regular width screen, where the card is narrower.
+    /// The card's insets: wider on a regular width screen, where the card is narrower.
     private var inset: CGFloat {
         horizontalSizeClass == .regular ? 32 : 24
     }
@@ -98,6 +99,10 @@ struct PromptCardView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            if let content = card.content {
+                content
+            }
+
             VStack(spacing: 10) {
                 if let primary = card.primary {
                     Button { onAction(primary) } label: {
@@ -106,7 +111,7 @@ struct PromptCardView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.borderedProminent)
-                    // The bulletin's rounded rectangle, not the default capsule.
+                    // A rounded rectangle, not the default capsule.
                     .buttonBorderShape(.roundedRectangle(radius: 12))
                     .tint(Self.accent)
                 }
@@ -129,7 +134,7 @@ struct PromptCardView: View {
     private var closeButton: some View {
         Button(action: onClose) {
             let circleSide = min(closeCircleSide, Self.closeButtonSide)
-            // The bulletin's colours: a grey cross on a neutral fill, never the brand tint.
+            // A grey cross on a neutral fill, never the brand tint.
             Image(systemName: "xmark")
                 .font(.system(size: circleSide * 12 / 28, weight: .bold))
                 .foregroundStyle(Color(uiColor: .secondaryLabel))

@@ -13,6 +13,18 @@
 /* App Intents: description of the bookmarks widget configuration. */
 "widget_configuration_intent.description" = "Veja as próximas partidas dos seus favoritos.";
 
+/* App Intents: label of the bookmarks widget's setting that picks which bookmark group it shows. */
+"widget_configuration_intent.group_parameter_title" = "Grupo de Favoritos";
+
+/* App Intents: name of the kind of choice the bookmarks widget's group setting lists. */
+"widget_bookmark_group_entity.type_name" = "Grupo de Favoritos";
+
+/* App Intents: the bookmarks widget's default group setting, which shows bookmarks from every group. */
+"widget_bookmark_group_entity.all_bookmarks" = "Todos os favoritos";
+
+/* App Intents: the bookmarks widget's group setting when the group it was set to has been deleted. */
+"widget_bookmark_group_entity.missing_group" = "Escolher grupo";
+
 /* App Intents: name of the widget action that shows the next page of bookmarks. */
 "next_bookmark_page_intent.title" = "Próxima página de favoritos";
 
