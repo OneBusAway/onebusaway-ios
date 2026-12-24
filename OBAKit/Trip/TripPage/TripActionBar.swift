@@ -267,7 +267,9 @@ struct TripActionBar: View {
                 .accessibilityHidden(true) // the caption names the action
             Text(title)
                 .font(.caption)
-                .lineLimit(2)
+                // At accessibility sizes the bar is one column, and a caption that
+                // still needs a third line gets it rather than an ellipsis.
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
