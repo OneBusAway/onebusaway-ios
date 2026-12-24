@@ -104,9 +104,9 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
         super.init()
         self.dataLoader = BookmarkDataLoader(application: application, delegate: self, savedArrivals: application.savedArrivals)
         // Distance sorting needs the user's location, which often arrives after
-        // `start()` — especially on cold launch. Stop-only bookmark sets never
-        // fire `dataLoaderDidUpdate`, so without this the group-sort fallback
-        // would persist until the next manual refresh.
+        // `start()` — especially on cold launch, and possibly after every
+        // fetch has landed — so without this the group-sort fallback could
+        // persist until the next refresh.
         application.locationService.addDelegate(self)
 
         // Rebuild sections when bookmarks or groups change (e.g. Pin/Unpin,
@@ -136,8 +136,7 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
     // MARK: - Lifecycle
 
     /// Call from `viewWillAppear` / `.task`. Rebuilds the section list
-    /// immediately (arrival data arrives asynchronously, and stop-only
-    /// bookmark sets produce no `didUpdate` at all) and starts the
+    /// immediately (arrival data arrives asynchronously) and starts the
     /// 30-second refresh cycle.
     func start() {
         rebuildSections()
@@ -292,14 +291,14 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
     }
 
     private func buildRow(_ bookmark: Bookmark) -> BookmarkRowViewModel {
-        var arrDeps: [ArrivalDeparture] = []
-        var highlighted = Set<TripIdentifier>()
+        guard bookmark.isTripBookmark else {
+            return BookmarkRowViewModel(stopBookmark: bookmark, loader: dataLoader, application: application)
+        }
 
-        if bookmark.isTripBookmark {
-            arrDeps = arrivalDepartures(for: bookmark)
-            for arrDep in arrDeps where shouldHighlight(arrivalDeparture: arrDep) {
-                highlighted.insert(arrDep.tripID)
-            }
+        let arrDeps = arrivalDepartures(for: bookmark)
+        var highlighted = Set<TripIdentifier>()
+        for arrDep in arrDeps where shouldHighlight(arrivalDeparture: arrDep) {
+            highlighted.insert(arrDep.tripID)
         }
 
         return BookmarkRowViewModel(
@@ -362,8 +361,24 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
             // `$isLoading` sink reads an up-to-date `lastRefreshHadError` when it fires.
             if !isLoading {
                 self.lastRefreshHadError = dataLoader.lastBatchHadError
+                refreshStopBookmarkRows()
             }
             self.isLoading = isLoading
+        }
+    }
+
+    /// A failed fetch brings no update of its own, and a stop bookmark's row
+    /// says when its fetch failed. Only those rows are rebuilt: a full
+    /// rebuild in the same turn as the last update would clear the trip
+    /// bookmarks' highlights before the cards could flash them.
+    private func refreshStopBookmarkRows() {
+        let refreshed = sections.map { section in
+            BookmarkListSection(id: section.id, title: section.title, rows: section.rows.map { row in
+                row.isTripBookmark ? row : BookmarkRowViewModel(stopBookmark: row.bookmark, loader: dataLoader, application: application)
+            })
+        }
+        if refreshed != sections {
+            sections = refreshed
         }
     }
 }

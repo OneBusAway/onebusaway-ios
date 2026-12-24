@@ -44,6 +44,15 @@ public struct ScheduledDeparture: Hashable, @unchecked Sendable {
         minutes(from: .now)
     }
 
+    /// "75 - Northgate", as `ArrivalDeparture.routeAndHeadsign` reads, so a
+    /// timetable row reads like a live one.
+    public var routeAndHeadsign: String {
+        [route?.shortName, tripHeadsign]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " - ")
+    }
+
     /// Whether this departure is for the trips `key` bookmarks. The
     /// timetable can name them by `timetableHeadsigns` instead of the
     /// bookmark's headsign.
@@ -114,5 +123,39 @@ extension ScheduleForStop {
             }
         }
         .sorted { $0.date < $1.date }
+    }
+}
+
+// MARK: - Formatting
+
+public extension Formatters {
+    /// "7m", or "NOW", for a timetable departure, as `shortFormattedTime(until:now:)`
+    /// reads a live one.
+    func shortFormattedTime(until departure: ScheduledDeparture, now: Date = Date()) -> String {
+        let minutes = departure.minutes(from: now)
+        return shortFormattedTime(untilMinutes: minutes, temporalState: ScheduledDeparture.temporalState(forMinutes: minutes))
+    }
+
+    /// "Departs in 7 min" for a timetable departure, as `explanation(from:now:)`
+    /// reads a live one.
+    func explanation(from departure: ScheduledDeparture, now: Date = Date()) -> String {
+        let minutes = departure.minutes(from: now)
+        return explanationForArrivalDeparture(
+            tempuraState: ScheduledDeparture.temporalState(forMinutes: minutes),
+            arrivalDepartureStatus: .departing,
+            arrivalDepartureMinutes: minutes
+        )
+    }
+}
+
+private extension ScheduledDeparture {
+    static func temporalState(forMinutes minutes: Int) -> TemporalState {
+        if minutes < 0 {
+            return .past
+        } else if minutes == 0 {
+            return .present
+        } else {
+            return .future
+        }
     }
 }

@@ -114,12 +114,19 @@ extension NextDeparturesLoader {
     /// in `departureEnabled`, which, unlike `isLastStopOnTrip`, doesn't need
     /// the feed to send `totalStopsInTrip`.
     static func boardable(_ arrivals: [ArrivalDeparture], filter: ArrivalDepartureFilter, preferences: StopPreferences, stopRouteIDs: [RouteID]) -> [ArrivalDeparture] {
-        // As `StopViewModel` does, an empty route list counts as all hidden,
-        // so a stop the server sent without routes hides nothing.
-        let hidesRoutes = !stopRouteIDs.allSatisfy(preferences.isRouteIDHidden)
+        let isShown = shownRoutes(preferences: preferences, stopRouteIDs: stopRouteIDs)
         return arrivals
             .filter(by: filter)
             .filter(\.departureEnabled)
-            .filter { !hidesRoutes || !preferences.isRouteIDHidden($0.routeID) }
+            .filter { isShown($0.routeID) }
+    }
+
+    /// Whether a route's departures show at the stop: a hidden route's don't,
+    /// unless every route the stop serves is hidden. As `StopViewModel` does,
+    /// an empty route list counts as all hidden, so a stop the server sent
+    /// without routes hides nothing.
+    static func shownRoutes(preferences: StopPreferences, stopRouteIDs: [RouteID]) -> (RouteID) -> Bool {
+        let hidesRoutes = !stopRouteIDs.allSatisfy(preferences.isRouteIDHidden)
+        return { !hidesRoutes || !preferences.isRouteIDHidden($0) }
     }
 }

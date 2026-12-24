@@ -728,16 +728,6 @@ final class SavedArrivalsTests: OBATestCase {
 
     // MARK: - Row model and text
 
-    @Test @MainActor
-    func `A stop bookmark row never carries a saved date`() throws {
-        let stop = try #require(try Fixtures.loadSomeStops().first)
-        let bookmark = Bookmark(name: "Stop", regionIdentifier: pugetSoundRegionIdentifier, stop: stop)
-
-        let row = BookmarkRowViewModel(bookmark: bookmark, arrivalDepartures: [], highlightedTripIDs: [], savedArrivalsDate: Date())
-
-        #expect(row.savedArrivalsDate == nil)
-    }
-
     /// The trip schedule a destination arrival needs can't load offline, so the
     /// card must not sit on "Loading arrival…".
     @Test @MainActor
@@ -832,7 +822,7 @@ final class SavedArrivalsTests: OBATestCase {
         #expect(offlineRunOut.isShowingTimetable)
         #expect(offlineJustLeft.isShowingTimetable)
         #expect(offlineJustLeft.upcomingScheduledDepartures.map(\.tripID) == ["t"])
-        #expect(stopRow.isShowingTimetable == false)
+        #expect(stopRow.isShowingTimetable)
     }
 
     /// A trip in the saved departures carries a prediction: if it left early,

@@ -290,12 +290,18 @@ public class BookmarkDataLoader: NSObject {
 
         // `beginBatch` reserved one slot per bookmark. Results arrive per *stop*
         // (the loader fetches each stop once), so count how many slots each stop
-        // settles, and release at once the slots that will never fetch.
+        // settles, and release at once the slots that will never fetch. A stop
+        // bookmark fetches too, for the stop's next departures, but a stop it
+        // shares with trip bookmarks is still fetched once.
         var slotsByStop = [StopID: Int]()
+        var tripBookmarkStops = Set<StopID>()
         var destinationsByStop = [StopID: [BookmarkDestination]]()
         for bookmark in bookmarks {
-            if application.apiService != nil, bookmark.isTripBookmark {
+            if application.apiService != nil {
                 slotsByStop[bookmark.stopID, default: 0] += 1
+                if bookmark.isTripBookmark {
+                    tripBookmarkStops.insert(bookmark.stopID)
+                }
                 if let destination = BookmarkDestination(bookmark: bookmark) {
                     destinationsByStop[bookmark.stopID, default: []].append(destination)
                 }
@@ -308,11 +314,15 @@ public class BookmarkDataLoader: NSObject {
         guard let apiService = application.apiService, !slotsByStop.isEmpty else { return }
 
         let slots = slotsByStop
+        let tripBookmarkStopsSnapshot = tripBookmarkStops
         let destinationsByStopSnapshot = destinationsByStop
         let requests = slots.keys.map { BookmarkArrivalsRequest(stopID: $0) }
+        let tripStops = requests.filter { tripBookmarkStopsSnapshot.contains($0.stopID) }
+        let savedStops = requests.filter { !tripBookmarkStopsSnapshot.contains($0.stopID) }
         let arrivalsLoader = BookmarkArrivalsLoader(savedArrivals: savedArrivals, agencyTimeZoneProvider: .shared)
         Task(priority: .userInitiated) {
-            for await (stopID, result) in arrivalsLoader.arrivals(for: requests, using: apiService) {
+            let results = BookmarkDataLoader.arrivals(atOnce: tripStops, inTurn: savedStops, limit: BookmarkDataLoader.savedStopLoadLimit, loader: arrivalsLoader, apiService: apiService)
+            for await (stopID, result) in results {
                 // The loader only ever reports stops it was asked about, so a
                 // miss here means the invariant broke. Settling 0 slots would
                 // leave the batch short a release and hang `loadDataAndWait`
@@ -325,18 +335,63 @@ public class BookmarkDataLoader: NSObject {
                 // One task per stop, so a slow `displayError` for one stop
                 // does not hold up delivery of the next stop's arrivals.
                 let destinations = destinationsByStopSnapshot[stopID] ?? []
+                let reportsErrors = tripBookmarkStopsSnapshot.contains(stopID)
                 Task { @MainActor in
                     await self.settle(
                         result,
                         stopID: stopID,
                         slots: stopSlots,
                         destinations: destinations,
+                        reportsErrors: reportsErrors,
                         apiService: apiService,
                         batchID: batchID
                     )
                 }
             }
         }
+    }
+
+    /// How many stops that only stop bookmarks use load at once. Stops with a
+    /// trip bookmark all start straight away, as they did before stop
+    /// bookmarks loaded anything; the rest wait their turn, so a rider with
+    /// dozens of saved stops on an older phone (#497) doesn't start dozens of
+    /// requests together. A turn lasts until the stop's timetable is saved.
+    nonisolated static let savedStopLoadLimit = 4
+
+    /// `loader`'s results for `atOnce` and `inTurn` as one stream: every stop
+    /// in `atOnce` starts straight away, and `inTurn` at most `limit` at a
+    /// time, each holding its turn until its own stream ends.
+    nonisolated static func arrivals(
+        atOnce: [BookmarkArrivalsRequest],
+        inTurn: [BookmarkArrivalsRequest],
+        limit: Int,
+        loader: BookmarkArrivalsLoader,
+        apiService: RESTAPIService
+    ) -> AsyncStream<(StopID, Result<[ArrivalDeparture], Error>)> {
+        let (stream, continuation) = AsyncStream<(StopID, Result<[ArrivalDeparture], Error>)>.makeStream()
+        @Sendable func relay(_ requests: [BookmarkArrivalsRequest]) async {
+            for await result in loader.arrivals(for: requests, using: apiService) {
+                continuation.yield(result)
+            }
+        }
+        let task = Task {
+            // Each child says whether it held a turn.
+            await withTaskGroup(of: Bool.self) { group in
+                group.addTask { await relay(atOnce); return false }
+                var waiting = inTurn[...]
+                for _ in 0..<limit {
+                    guard let request = waiting.popFirst() else { break }
+                    group.addTask { await relay([request]); return true }
+                }
+                for await heldTurn in group where heldTurn {
+                    guard let request = waiting.popFirst() else { continue }
+                    group.addTask { await relay([request]); return true }
+                }
+            }
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return stream
     }
 
     /// Applies one stop's result, then releases the slots of every bookmark at
@@ -347,12 +402,18 @@ public class BookmarkDataLoader: NSObject {
     /// delivered first and the trip schedules needed for destination arrival
     /// times load afterwards in a separate task, so neither the departures nor
     /// the batch's completion wait on them.
+    ///
+    /// - Parameter reportsErrors: Whether a failure is shown to the rider, as
+    ///   it is for a stop with a trip bookmark. A stop that only stop
+    ///   bookmarks use says so on its row instead, so saving stops adds no
+    ///   error alerts.
     @MainActor
     private func settle(
         _ result: Result<[ArrivalDeparture], Error>,
         stopID: StopID,
         slots: Int,
         destinations: [BookmarkDestination],
+        reportsErrors: Bool,
         apiService: RESTAPIService,
         batchID: UInt64
     ) async {
@@ -369,6 +430,7 @@ public class BookmarkDataLoader: NSObject {
         switch result {
         case .success(let arrivals):
             fetchedStopIDs.insert(stopID)
+            failedStopIDs.remove(stopID)
             // Replace the stop's departures, don't merge: a trip the response
             // no longer lists has left, and would otherwise stay on the card
             // counting down into negative minutes.
@@ -406,6 +468,7 @@ public class BookmarkDataLoader: NSObject {
             // settle the card on "No upcoming departures" and drop any
             // previous countdown for this stop.
             fetchedStopIDs.insert(stopID)
+            failedStopIDs.remove(stopID)
             savedArrivalDates[stopID] = nil
             scheduledDeparturesByStop[stopID] = nil
             timetableHeadsignsByStop[stopID] = nil
@@ -423,6 +486,7 @@ public class BookmarkDataLoader: NSObject {
             // an earlier fetch this session that aren't in the saved set have
             // left, and would otherwise linger on the card.
             lastBatchHadError = true
+            failedStopIDs.remove(stopID)
             savedArrivalDates[stopID] = fallback.savedAt
             scheduledDeparturesByStop[stopID] = fallback.scheduledDepartures
             timetableHeadsignsByStop[stopID] = fallback.timetableHeadsigns
@@ -432,14 +496,30 @@ public class BookmarkDataLoader: NSObject {
                 tripBookmarkKeys[key] = deps
             }
             delegate?.dataLoaderDidUpdate(self)
-            await application.displayError(fallback.underlyingError)
+            if reportsErrors {
+                await application.displayError(fallback.underlyingError)
+            }
 
         case .failure(let error):
             // Record the failure against the live batch so the batch-complete
             // signal can report whether any fetch errored.
             lastBatchHadError = true
-            await application.displayError(error)
+            failedStopIDs.insert(stopID)
+            if reportsErrors {
+                await application.displayError(error)
+            }
         }
+    }
+
+    /// Stops whose latest fetch failed with nothing saved to stand in. A stop
+    /// leaves this on its next fetch that settles any other way.
+    @MainActor private var failedStopIDs = Set<StopID>()
+
+    /// `true` when `stopID`'s latest fetch failed with nothing saved to show.
+    /// Consumers learn of it when the batch ends (`isLoadingChanged`), as a
+    /// failure brings no new departures to report through `dataLoaderDidUpdate`.
+    @MainActor public func fetchFailed(forStopID stopID: StopID) -> Bool {
+        failedStopIDs.contains(stopID)
     }
 
     @MainActor private func beginBatch(count: Int) {
@@ -473,6 +553,24 @@ public class BookmarkDataLoader: NSObject {
 
     public func dataForKey(_ key: TripBookmarkKey) -> [ArrivalDeparture] {
         tripBookmarkKeys[key, default: []]
+    }
+
+    /// Every route's departures at `stopID`, soonest first, for a stop
+    /// bookmark. The same data `dataForKey(_:)` hands out a route at a time,
+    /// so a stop never needs a second request.
+    public func departures(forStopID stopID: StopID) -> [ArrivalDeparture] {
+        tripBookmarkKeys
+            .filter { $0.key.stopID == stopID }
+            .flatMap(\.value)
+            // The trip breaks ties, so a rebuild lists equal times in the same order.
+            .sorted { ($0.arrivalDepartureDate, $0.tripID) < ($1.arrivalDepartureDate, $1.tripID) }
+    }
+
+    /// Every route's timetable departures at `stopID` while it is offline and
+    /// a timetable was saved, for a stop bookmark; empty otherwise. Departures
+    /// that have left are the caller's to drop, as they leave between refreshes.
+    public func scheduledDepartures(forStopID stopID: StopID) -> [ScheduledDeparture] {
+        scheduledDeparturesByStop[stopID] ?? []
     }
 
     // MARK: - Destination Arrivals

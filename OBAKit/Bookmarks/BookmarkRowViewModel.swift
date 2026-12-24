@@ -57,18 +57,30 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
 
     let routeShortName: String?
 
-    /// Upcoming arrival/departures for a trip bookmark. Empty until data lands,
-    /// and always empty for whole-stop bookmarks.
+    /// Upcoming arrival/departures: a trip bookmark's route, or every route at
+    /// a whole-stop bookmark's stop, as `init(stopBookmark:loader:application:)`
+    /// lists them. Empty until data lands.
     let arrivalDepartures: [ArrivalDeparture]
 
     /// `true` once an arrival fetch for this bookmark's stop has completed, so
     /// the card can distinguish "Loading…" from "loaded, but no upcoming
-    /// departures". Always `false` for whole-stop bookmarks (nothing fetches).
+    /// departures".
     let hasLoadedArrivalData: Bool
+
+    /// `true` when a whole-stop bookmark's latest fetch failed with nothing
+    /// saved to show, so its row says so under the departures from the fetch
+    /// before. Always `false` for trip bookmarks, whose cards leave the
+    /// failure to the error alert.
+    let fetchFailed: Bool
+
+    /// Whether only the clock changes the row until the next good fetch:
+    /// offline, a refresh brings back the same saved departures, and after a
+    /// failed one a stop bookmark's row keeps its last ones. Either way, the
+    /// view redraws itself as the minutes count down.
+    var redrawsWithClock: Bool { savedArrivalsDate != nil || fetchFailed }
 
     /// When the departures shown were saved, if the device couldn't reach the
     /// server and saved ones stand in for live data; `nil` while they're live.
-    /// Always `nil` for whole-stop bookmarks.
     let savedArrivalsDate: Date?
 
     /// Departures from the stop's saved timetable, for once the saved
@@ -91,9 +103,10 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
 
     /// The departures to show now. Offline, the card redraws between refreshes
     /// as the minutes count down, so a saved departure can leave before the
-    /// next refresh drops it; it goes as soon as it has.
+    /// next refresh drops it; it goes as soon as it has. A stop bookmark's row
+    /// never lists a departure that has left.
     var upcomingArrivalDepartures: [ArrivalDeparture] {
-        guard savedArrivalsDate != nil else { return arrivalDepartures }
+        guard savedArrivalsDate != nil || !isTripBookmark else { return arrivalDepartures }
         return arrivalDepartures.filter { $0.temporalState != .past }
     }
 
@@ -101,8 +114,8 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
     /// flashes those badges when displayed.
     let highlightedTripIDs: Set<TripIdentifier>
 
-    /// Formatted route list ("10, 21, 49") for whole-stop bookmark rows;
-    /// `nil` for trip bookmarks.
+    /// Formatted route list ("10, 21, 49") for whole-stop bookmark rows, shown
+    /// while there are no departures to list; `nil` for trip bookmarks.
     let routesSubtitle: String?
 
     /// The destination stop's name for a bookmark that tracks one; `nil` otherwise.
@@ -120,6 +133,7 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
         arrivalDepartures: [ArrivalDeparture],
         highlightedTripIDs: Set<TripIdentifier>,
         hasLoadedArrivalData: Bool = false,
+        fetchFailed: Bool = false,
         savedArrivalsDate: Date? = nil,
         scheduledDepartures: [ScheduledDeparture] = [],
         destinationLookup: ((ArrivalDeparture) -> DestinationArrivalLookup)? = nil
@@ -132,12 +146,9 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
         self.isFavorite = bookmark.isFavorite
         self.isPinned = bookmark.isPinned
         self.routeShortName = bookmark.routeShortName
-        // Self-enforce "always empty for whole-stop bookmarks" rather than
-        // trusting the caller.
-        let tripArrivalDepartures = bookmark.isTripBookmark ? arrivalDepartures : []
 
         if bookmark.hasDestination, let destinationLookup {
-            let lookups = tripArrivalDepartures.map { ($0, destinationLookup($0)) }
+            let lookups = arrivalDepartures.map { ($0, destinationLookup($0)) }
             let reachable = lookups.filter { $0.1 != .notServed }
             self.arrivalDepartures = reachable.map(\.0)
             self.destinationStopName = bookmark.destinationStopName
@@ -161,13 +172,14 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
                 self.destinationStatus = lookups.isEmpty ? nil : .notServed
             }
         } else {
-            self.arrivalDepartures = tripArrivalDepartures
+            self.arrivalDepartures = arrivalDepartures
             self.destinationStopName = bookmark.hasDestination ? bookmark.destinationStopName : nil
             self.destinationStatus = nil
         }
-        self.hasLoadedArrivalData = bookmark.isTripBookmark && hasLoadedArrivalData
-        self.savedArrivalsDate = bookmark.isTripBookmark ? savedArrivalsDate : nil
-        if bookmark.isTripBookmark, savedArrivalsDate != nil {
+        self.hasLoadedArrivalData = hasLoadedArrivalData
+        self.fetchFailed = !bookmark.isTripBookmark && fetchFailed
+        self.savedArrivalsDate = savedArrivalsDate
+        if savedArrivalsDate != nil {
             self.scheduledDepartures = ScheduledDeparture.excludingSavedVisits(
                 matching: self.arrivalDepartures,
                 from: scheduledDepartures
@@ -189,6 +201,7 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
         lhs.routeShortName == rhs.routeShortName &&
         lhs.arrivalDepartures == rhs.arrivalDepartures &&
         lhs.hasLoadedArrivalData == rhs.hasLoadedArrivalData &&
+        lhs.fetchFailed == rhs.fetchFailed &&
         lhs.savedArrivalsDate == rhs.savedArrivalsDate &&
         lhs.scheduledDepartures == rhs.scheduledDepartures &&
         lhs.highlightedTripIDs == rhs.highlightedTripIDs &&
@@ -219,5 +232,87 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
                 ?? name
         }
         return name
+    }
+}
+
+// MARK: - Whole-Stop Bookmarks
+
+/// One line of a whole-stop bookmark's departures: "8 - Downtown" and its
+/// countdown, which wears the departure's adherence colour.
+struct StopBookmarkDeparture {
+    let routeAndHeadsign: String
+    /// "7m", or "NOW".
+    let countdown: String
+    let status: DepartureStatus
+    /// The line as VoiceOver says it, in the widget's words: "8 - Downtown,
+    /// Departs in 7 min, departs 2 min late".
+    let spokenText: String
+}
+
+extension BookmarkRowViewModel {
+    /// A whole-stop bookmark's row: every route's next departures at the stop,
+    /// as Siri lists them (`NextDeparturesLoader.boardable`), with the rider's
+    /// arrival and departure filter and the stop's hidden routes. The saved
+    /// timetable hides the same routes; the filter, real-time or schedule,
+    /// has nothing to choose there. No departure flashes.
+    init(stopBookmark bookmark: Bookmark, loader: BookmarkDataLoader, application: Application) {
+        let stopID = bookmark.stopID
+        let preferences = application.currentRegion.map { application.stopPreferencesDataStore.preferences(stopID: stopID, region: $0) } ?? StopPreferences()
+        let stopRouteIDs = (bookmark.stop.routes ?? []).map(\.id)
+        let isShown = NextDeparturesLoader.shownRoutes(preferences: preferences, stopRouteIDs: stopRouteIDs)
+        self.init(
+            bookmark: bookmark,
+            arrivalDepartures: NextDeparturesLoader.boardable(
+                loader.departures(forStopID: stopID),
+                filter: application.effectiveArrivalDepartureFilter,
+                preferences: preferences,
+                stopRouteIDs: stopRouteIDs
+            ),
+            highlightedTripIDs: [],
+            hasLoadedArrivalData: loader.hasFetchedData(forStopID: stopID),
+            fetchFailed: loader.fetchFailed(forStopID: stopID),
+            savedArrivalsDate: loader.savedArrivalsDate(forStopID: stopID),
+            scheduledDepartures: loader.scheduledDepartures(forStopID: stopID).filter { isShown($0.routeID) }
+        )
+    }
+
+    /// The departure lines a whole-stop bookmark's row shows now, at most
+    /// `limit`: its departures, or offline once those have left, the
+    /// timetable's. Worked out when drawn, as the minutes count down. Empty
+    /// for a trip bookmark.
+    func stopDepartureLines(limit: Int, formatters: Formatters) -> [StopBookmarkDeparture] {
+        guard !isTripBookmark else { return [] }
+        if isShowingTimetable {
+            return upcomingScheduledDepartures.prefix(limit).map { departure in
+                StopBookmarkDeparture(
+                    routeAndHeadsign: departure.routeAndHeadsign,
+                    countdown: formatters.shortFormattedTime(until: departure),
+                    status: BookmarkCardView.timetableStatus,
+                    spokenText: "\(departure.routeAndHeadsign), \(formatters.explanation(from: departure)), \(Strings.scheduledNotRealTime)"
+                )
+            }
+        }
+        return upcomingArrivalDepartures.prefix(limit).map { departure in
+            StopBookmarkDeparture(
+                routeAndHeadsign: departure.routeAndHeadsign,
+                countdown: formatters.shortFormattedTime(until: departure),
+                status: DepartureStatus(arrivalDeparture: departure),
+                spokenText: "\(departure.routeAndHeadsign), \(formatters.explanation(from: departure)), \(formatters.deviationLabel(for: departure))"
+            )
+        }
+    }
+
+    /// What a whole-stop bookmark's row says besides its departure lines:
+    /// that the arrival times couldn't be loaded, under any lines left from
+    /// the fetch before, or with no lines, "Loading..." or "No upcoming
+    /// departures". `nil` offline, where the saved-departures line says it
+    /// all, as on a trip bookmark's card.
+    func stopStatusText(hasLines: Bool) -> String? {
+        guard !isTripBookmark else { return nil }
+        if fetchFailed {
+            return ErrorReport.Subject.arrivalTimes.title
+        }
+        guard !hasLines, savedArrivalsDate == nil else { return nil }
+        return BookmarkCardView.noDeparturesMessage(hasLoadedArrivalData: hasLoadedArrivalData)
     }
 }
