@@ -48,7 +48,8 @@ struct OBAWidgetEntryView: View {
                 if widgetFamily == .systemMedium, entry.totalPages > 1 {
                     WidgetPaginationControls(
                         currentPage: entry.currentPage,
-                        totalPages: entry.totalPages
+                        totalPages: entry.totalPages,
+                        groupID: entry.groupID
                     )
                 }
 
@@ -100,7 +101,7 @@ struct OBAWidgetEntryView: View {
     private var emptyStateView: some View {
         VStack {
             Spacer()
-            Text(LocalizationKeys.emptyStateString)
+            Text(entry.emptyStateMessage)
             Spacer()
         }
         .frame(maxWidth: .infinity)

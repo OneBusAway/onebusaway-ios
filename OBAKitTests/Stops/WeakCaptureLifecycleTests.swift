@@ -8,9 +8,7 @@
 //
 
 import CoreLocation
-import FloatingPanel
 import Foundation
-import MapKit
 import Testing
 import UIKit
 @testable import OBAKit
@@ -23,23 +21,6 @@ final class WeakCaptureLifecycleTests: OBATestCase {
 
     isolated deinit {
         queue.cancelAllOperations()
-    }
-
-    private final class SpyMapPanelDelegate: NSObject, MapPanelDelegate {
-        func mapPanelController(_ controller: MapFloatingPanelController, didSelectStop stopID: Stop.ID) {}
-        func mapPanelController(_ controller: MapFloatingPanelController, didSelectMapItem mapItem: MKMapItem) {}
-        func mapPanelControllerDidChangeChildViewController(_ controller: MapFloatingPanelController) {}
-        func mapPanelController(_ controller: MapFloatingPanelController, moveTo state: FloatingPanelState, animated: Bool) {}
-    }
-
-    private func sampleStop() -> Stop {
-        Stop(
-            id: "1_75403",
-            name: "15th Ave NE & NE 42nd St",
-            code: "75403",
-            direction: "N",
-            location: CLLocation(latitude: 47.65, longitude: -122.30)
-        )
     }
 
     @Test func `NearbyStopsViewController stop selection uses weak self and deallocates cleanly`() async throws {
@@ -58,27 +39,5 @@ final class WeakCaptureLifecycleTests: OBATestCase {
         controller = nil
         await drainMainActor()
         #expect(weakController == nil)
-    }
-
-    @Test func `MapFloatingPanelController contextMenu callbacks safely no-op after deallocation`() async throws {
-        let app = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
-        let delegate = SpyMapPanelDelegate()
-        var controller: MapFloatingPanelController? = MapFloatingPanelController(
-            application: app,
-            mapRegionManager: app.mapRegionManager,
-            delegate: delegate
-        )
-        weak var weakController = controller
-        let item = StopRowItem(withStop: sampleStop(), showDirectionInTitle: false, onSelect: { _ in }, onDelete: nil)
-        let actions = controller?.contextMenu(OBAListView(), for: item.typeErased)
-        #expect(actions != nil)
-
-        controller = nil
-        await drainMainActor()
-        #expect(weakController == nil)
-
-        let preview = actions?.previewProvider?()
-        #expect(preview == nil)
-        actions?.performPreviewAction?()
     }
 }

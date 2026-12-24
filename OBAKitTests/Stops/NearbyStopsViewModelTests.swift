@@ -202,22 +202,27 @@ final class NearbyStopsViewModelTests: OBATestCase {
 
     // MARK: - Guard: prevents concurrent double-load
 
-    @Test @MainActor
+    /// The first load is held at the gate, so the second call is made while it is
+    /// certainly in flight. Two `async let` calls only raced: when the first finished
+    /// before the second started, both loaded and the count was 2.
+    @Test(.timeLimit(.minutes(1))) @MainActor
     func `Load stops guard prevents double load`() async {
-        // CountingDataLoader yields before forwarding, giving the second concurrent
-        // loadStops() a chance to run and see isLoading == true, so it returns early.
         let mockLoader = makeDataLoader(stubStops: true)
-        let countingLoader = CountingDataLoader(mockLoader)
-        let config = APIServiceConfiguration(baseURL: baseURL, apiKey: apiKey, uuid: uuid, appVersion: appVersion, regionIdentifier: pugetSoundRegionIdentifier, surveyBaseURL: surveyBaseURL)
-        let service = RESTAPIService(config, dataLoader: countingLoader)
-        let viewModel = NearbyStopsViewModel(coordinate: coordinate, apiService: service)
+        let gate = GatedDataLoader(mockLoader, holdsAfterResponse: true)
+        defer { gate.releaseRequest() }
+        let viewModel = NearbyStopsViewModel(coordinate: coordinate, apiService: makeRESTService(dataLoader: gate))
 
-        async let first: Void = viewModel.loadStops()
-        async let second: Void = viewModel.loadStops()
-        await first
-        await second
+        let first = Task { await viewModel.loadStops() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
 
-        #expect(countingLoader.callCount == 1)
+        await viewModel.loadStops()
+        let requestsWhileHeld = mockLoader.recordedRequests.count
+        #expect(requestsWhileHeld == 1)
+
+        gate.releaseRequest()
+        await first.value
+
         #expect(!viewModel.stops.isEmpty)
         #expect(!viewModel.isLoading)
     }

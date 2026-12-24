@@ -126,6 +126,18 @@ class AlarmBuilder: NSObject {
         pickerWindow.map { !$0.isHidden } ?? false
     }
 
+    /// Whether the picker's card is up and waiting for the rider. False as soon as it starts
+    /// to close.
+    private var isPickerOpen: Bool {
+        guard let pickerWindow else { return false }
+        return presenter.window === pickerWindow && presenter.card != nil
+    }
+
+    /// Whether the rider can still finish this alarm, or its request is running. A page must
+    /// not open another picker meanwhile: that would replace this builder, which the card
+    /// holds only weakly, and leave its Add Alarm button doing nothing.
+    var isInProgress: Bool { isPickerOpen || isCreatingAlarm }
+
     private static let defaultDismissalTimeout: Duration = .seconds(2)
     private static let defaultDismissalPollInterval: Duration = .milliseconds(50)
 
@@ -153,7 +165,7 @@ class AlarmBuilder: NSObject {
     /// Closes the picker if its card is still up, as it is when `createAlarm` runs without
     /// the card's button. Leaves any other card alone.
     private func closePicker() {
-        guard let pickerWindow, presenter.window === pickerWindow, presenter.card != nil else { return }
+        guard isPickerOpen else { return }
         presenter.dismiss()
     }
 
