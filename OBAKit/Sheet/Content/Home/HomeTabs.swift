@@ -118,9 +118,27 @@ enum HomeTabs {
     /// bar, and Home's content, which lines up with the two.
     static let horizontalMargin: CGFloat = 12
 
-    /// Divider stroke width for tab chrome; thickens under Increase Contrast.
-    static func surfaceHairlineWidth(increaseContrast: Bool) -> CGFloat {
-        increaseContrast ? 1.5 : 0.5
+    /// Divider stroke width for tab chrome; omitted at default settings so
+    /// iOS 26 glass and standard sheets are unchanged, `0.5pt` under Reduce
+    /// Transparency, and `1.5pt` under Increase Contrast.
+    static func surfaceHairlineWidth(increaseContrast: Bool, reduceTransparency: Bool) -> CGFloat {
+        if increaseContrast { return 1.5 }
+        if reduceTransparency { return 0.5 }
+        return 0
+    }
+
+    /// Pre-iOS 26 fallback background for tab pages, matching `SheetBackground.grouped`
+    /// so the search header and page content remain one continuous surface.
+    static func preIOS26TabPageBackgroundColor(
+        colorScheme: ColorScheme,
+        contrast: ColorSchemeContrast,
+        reduceTransparency: Bool
+    ) -> Color {
+        SheetBackground.grouped.adaptiveOpaqueColor(
+            colorScheme: colorScheme,
+            contrast: contrast,
+            reduceTransparency: reduceTransparency
+        ) ?? Color.searchSheetBackground
     }
 
     /// The header the collapsed detent is fitted to: the search field with its
@@ -372,19 +390,25 @@ struct HomeTabBar: View {
         .padding(.top, 4)
         .padding(.bottom, HomeTabs.tabBarBottomPadding)
         .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(
-                    Color(
-                        uiColor: ThemeColors.shared.adaptiveSurfaceBorderColor(
-                            isDark: colorScheme == .dark,
-                            increaseContrast: colorSchemeContrast == .increased,
-                            reduceTransparency: reduceTransparency
+            let hairlineWidth = HomeTabs.surfaceHairlineWidth(
+                increaseContrast: colorSchemeContrast == .increased,
+                reduceTransparency: reduceTransparency
+            )
+            if hairlineWidth > 0 {
+                Rectangle()
+                    .fill(
+                        Color(
+                            uiColor: ThemeColors.shared.adaptiveSurfaceBorderColor(
+                                isDark: colorScheme == .dark,
+                                increaseContrast: colorSchemeContrast == .increased,
+                                reduceTransparency: reduceTransparency
+                            )
                         )
                     )
-                )
-                .frame(height: HomeTabs.surfaceHairlineWidth(increaseContrast: colorSchemeContrast == .increased))
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+                    .frame(height: hairlineWidth)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
         .animation(.smooth(duration: 0.2), value: selection)
         .accessibilityElement(children: .contain)
@@ -581,14 +605,30 @@ extension View {
     /// page under them sit on one surface. `TabView` gives each page an opaque white. On iOS 26 and
     /// later it's cleared, showing the sheet's Liquid Glass or, in dark mode, its
     /// opaque gray (see `SheetBackground.grouped`); before, it's painted over
-    /// with the sheet's gray.
+    /// with the sheet's adaptive grouped fill.
     @ViewBuilder
     func tabPageBackground() -> some View {
         if #available(iOS 26.0, *) {
             background(TabPageBackgroundClearer())
         } else {
-            background(Color.searchSheetBackground)
+            modifier(TabPageBackgroundModifier())
         }
+    }
+}
+
+private struct TabPageBackgroundModifier: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        content.background(
+            HomeTabs.preIOS26TabPageBackgroundColor(
+                colorScheme: colorScheme,
+                contrast: colorSchemeContrast,
+                reduceTransparency: reduceTransparency
+            )
+        )
     }
 }
 

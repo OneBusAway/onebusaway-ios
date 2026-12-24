@@ -86,7 +86,106 @@ struct SurfaceContrastTests {
                 }
             }
         }
+    }
 
-        #expect(HomeTabs.surfaceHairlineWidth(increaseContrast: true) > HomeTabs.surfaceHairlineWidth(increaseContrast: false))
+    @Test func `Home tab page fallback background matches SheetBackground grouped across all appearances and accessibility settings`() {
+        for colorScheme in [ColorScheme.light, .dark] {
+            let uiStyle: UIUserInterfaceStyle = colorScheme == .dark ? .dark : .light
+            for contrast in [ColorSchemeContrast.standard, .increased] {
+                for reduceTransparency in [false, true] {
+                    let tabColor = HomeTabs.preIOS26TabPageBackgroundColor(
+                        colorScheme: colorScheme,
+                        contrast: contrast,
+                        reduceTransparency: reduceTransparency
+                    )
+                    let sheetColor = SheetBackground.grouped.adaptiveOpaqueColor(
+                        colorScheme: colorScheme,
+                        contrast: contrast,
+                        reduceTransparency: reduceTransparency
+                    )
+                    #expect(tabColor == sheetColor)
+
+                    if let sheetColor {
+                        let traits = UITraitCollection(mutations: { mutable in
+                            mutable.userInterfaceStyle = uiStyle
+                            mutable.accessibilityContrast = contrast == .increased ? .high : .normal
+                        })
+                        let resolvedTab = UIColor(tabColor).resolvedColor(with: traits)
+                        let resolvedSheet = UIColor(sheetColor).resolvedColor(with: traits)
+                        #expect(resolvedTab == resolvedSheet)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test func `HomeTabBar hairline draws only when Increase Contrast or Reduce Transparency is enabled`() throws {
+        #expect(HomeTabs.surfaceHairlineWidth(increaseContrast: false, reduceTransparency: false) == 0)
+        #expect(HomeTabs.surfaceHairlineWidth(increaseContrast: false, reduceTransparency: true) == 0.5)
+        #expect(HomeTabs.surfaceHairlineWidth(increaseContrast: true, reduceTransparency: false) == 1.5)
+        #expect(HomeTabs.surfaceHairlineWidth(increaseContrast: true, reduceTransparency: true) == 1.5)
+
+        func bottomRowDarkPixelCount(increaseContrast: Bool, reduceTransparency: Bool) throws -> Int {
+            let bar = HomeTabBar(selection: .home, onSelect: { _ in })
+                .frame(width: 360)
+                .background(Color.white)
+                .environment(\.accessibilityReduceTransparency, reduceTransparency)
+
+            let host = UIHostingController(rootView: bar)
+            host.safeAreaRegions = []
+            host.traitOverrides.accessibilityContrast = increaseContrast ? .high : .normal
+            let fitted = host.sizeThatFits(in: CGSize(width: 360, height: CGFloat.greatestFiniteMagnitude))
+            let size = CGSize(width: 360, height: ceil(fitted.height))
+            let window = UIWindow(windowScene: try testWindowScene())
+            window.overrideUserInterfaceStyle = .light
+            window.traitOverrides.accessibilityContrast = increaseContrast ? .high : .normal
+            window.frame = CGRect(origin: .zero, size: size)
+            window.rootViewController = host
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date())
+
+            let format = UIGraphicsImageRendererFormat()
+            format.preferredRange = .standard
+            let uiImage = UIGraphicsImageRenderer(bounds: host.view.bounds, format: format).image { _ in
+                host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+            }
+            let cgImage = try #require(uiImage.cgImage)
+            var buffer = [UInt8](repeating: 0, count: cgImage.width * cgImage.height * 4)
+            let context = try #require(CGContext(
+                data: &buffer,
+                width: cgImage.width,
+                height: cgImage.height,
+                bitsPerComponent: 8,
+                bytesPerRow: cgImage.width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
+
+            // Inspect the bottom-most 2pt of the tab bar for the divider stroke.
+            let yStart = max(0, cgImage.height - Int(ceil(2.0 * format.scale)))
+            var nonWhitePixels = 0
+            for y in yStart..<cgImage.height {
+                for x in 0..<cgImage.width {
+                    let i = (y * cgImage.width + x) * 4
+                    let avg = (Int(buffer[i]) + Int(buffer[i + 1]) + Int(buffer[i + 2])) / 3
+                    if avg < 245 { nonWhitePixels += 1 }
+                }
+            }
+            return nonWhitePixels
+        }
+
+        let defaultPixels = try bottomRowDarkPixelCount(increaseContrast: false, reduceTransparency: false)
+        let reduceTransparencyPixels = try bottomRowDarkPixelCount(increaseContrast: false, reduceTransparency: true)
+        let increaseContrastPixels = try bottomRowDarkPixelCount(increaseContrast: true, reduceTransparency: false)
+
+        #expect(defaultPixels == 0)
+        #expect(reduceTransparencyPixels > 100)
+        #expect(increaseContrastPixels > reduceTransparencyPixels)
     }
 }

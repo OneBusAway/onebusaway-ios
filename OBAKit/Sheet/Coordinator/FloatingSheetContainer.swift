@@ -173,6 +173,27 @@ extension SheetBackground {
         case .custom: nil
         }
     }
+
+    /// Adaptive opaque background matching this surface role across appearance
+    /// and accessibility settings, or `nil` for `.custom`.
+    func adaptiveOpaqueColor(
+        colorScheme: ColorScheme,
+        contrast: ColorSchemeContrast,
+        reduceTransparency: Bool
+    ) -> Color? {
+        guard opaqueColor != nil else { return nil }
+        let isGrouped: Bool = {
+            if case .grouped = self { return true }
+            return false
+        }()
+        let adaptive = ThemeColors.shared.adaptiveSurfaceFill(
+            isDark: colorScheme == .dark,
+            increaseContrast: contrast == .increased,
+            reduceTransparency: reduceTransparency,
+            isGrouped: isGrouped
+        )
+        return Color(uiColor: adaptive)
+    }
 }
 
 extension View {
@@ -195,18 +216,12 @@ private struct SheetBackgroundModifier: ViewModifier {
     /// `sheetGlassBackground(opaque:)` call instead of wrapping `content`.
     @ViewBuilder
     func body(content: Content) -> some View {
-        if background.opaqueColor != nil {
-            let isGrouped: Bool = {
-                if case .grouped = background { return true }
-                return false
-            }()
-            let adaptive = ThemeColors.shared.adaptiveSurfaceFill(
-                isDark: colorScheme == .dark,
-                increaseContrast: colorSchemeContrast == .increased,
-                reduceTransparency: reduceTransparency,
-                isGrouped: isGrouped
-            )
-            content.sheetGlassBackground(opaque: Color(uiColor: adaptive))
+        if let adaptive = background.adaptiveOpaqueColor(
+            colorScheme: colorScheme,
+            contrast: colorSchemeContrast,
+            reduceTransparency: reduceTransparency
+        ) {
+            content.sheetGlassBackground(opaque: adaptive)
         } else {
             content
         }
