@@ -24,7 +24,6 @@ struct SmallBookmarkView: View {
     let entry: BookmarkEntry
     let formatters: Formatters
 
-    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @Environment(\.widgetRenderingMode) private var widgetRenderingMode
     /// The countdown's tint is otherwise its only adherence cue.
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
@@ -103,7 +102,7 @@ struct SmallBookmarkView: View {
                             .font(.footnote)
                             .foregroundStyle(color(for: next))
                     }
-                    countdown(next, font: .system(.title, design: .rounded, weight: .bold))
+                    WidgetCountdownText(departure: next, font: .system(.title, design: .rounded, weight: .bold), formatters: formatters)
                 }
                 .widgetAccentable()
             }
@@ -120,31 +119,15 @@ struct SmallBookmarkView: View {
 
                 Spacer(minLength: 0)
 
-                countdown(departure, font: .caption.weight(.bold))
+                WidgetCountdownText(departure: departure, font: .caption.weight(.bold), formatters: formatters)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(departure.accessibilityLabel)
         }
     }
 
-    @ViewBuilder
-    private func countdown(_ departure: SmallBookmarkWidgetContent.Departure, font: Font) -> some View {
-        if isLuminanceReduced || departure.isDue {
-            Text(verbatim: departure.countdownText)
-                .font(font)
-                .monospacedDigit()
-                .foregroundStyle(color(for: departure))
-                .lineLimit(1)
-        } else {
-            TickingCountdownText(departure: departure.date, font: font, color: color(for: departure))
-                .minimumScaleFactor(0.75)
-        }
-    }
-
-    /// The schedule status color in full color. Tinted, accented and vibrant
-    /// modes replace colors anyway, and gray on them would only read as dimmed.
+    /// The countdown's color, for the glyph beside it.
     private func color(for departure: SmallBookmarkWidgetContent.Departure) -> Color {
-        guard widgetRenderingMode == .fullColor else { return .primary }
-        return Color(formatters.colorForScheduleStatus(departure.scheduleStatus))
+        WidgetCountdownText.color(for: departure, renderingMode: widgetRenderingMode, formatters: formatters)
     }
 }

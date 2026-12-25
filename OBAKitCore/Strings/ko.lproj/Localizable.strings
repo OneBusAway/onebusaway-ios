@@ -716,6 +716,27 @@
 /* Widget header showing when departures were last fetched. %@ is a clock time such as 9:41 AM. */
 "widget.last_updated_fmt" = "마지막 업데이트: %@";
 
+/* Nearby stops widget header when the rider has turned off Precise Location, so the stops shown may not be the closest ones. */
+"widget.nearby.approximate_location" = "대략적인 위치";
+
+/* Description of the nearby stops widget in the iOS Add Widget gallery. */
+"widget.nearby.gallery.description" = "가장 가까운 정류장의 다음 출발 정보를 확인하세요.";
+
+/* Name of the nearby stops widget in the iOS Add Widget gallery, and its title when it shows a message. */
+"widget.nearby.gallery.display_name" = "주변 정류장";
+
+/* Nearby stops widget header when the stops shown were found for the rider's location at an earlier time, because the widget could not get a new one. %@ is a clock time such as 8:42 AM. */
+"widget.nearby.location_from_fmt" = "%@ 기준 위치";
+
+/* Nearby stops widget message when the rider has not allowed widgets to use their location. In Settings, the choice is called 'While Using the App or Widgets'. */
+"widget.nearby.location_not_allowed" = "주변 정류장을 보려면 설정에서 위젯의 위치 접근을 켜세요.";
+
+/* Nearby stops widget message when there are no transit stops near the rider. */
+"widget.nearby.no_stops" = "주변에 정류장이 없습니다.";
+
+/* Nearby stops widget message when the rider is outside the transit region the app uses. %@ is the region's name, e.g. 'Puget Sound'. */
+"widget.nearby.outside_region_fmt" = "%@ 지역 밖에 있습니다.";
+
 /* Widget row subtitle when a bookmark has no departures soon. %d is a number of minutes (currently always 60); the abbreviation avoids plural agreement. */
 "widget.no_departures_in_next_minutes_fmt" = "앞으로 %d분 동안 출발 없음";
 

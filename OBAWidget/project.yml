@@ -22,4 +22,7 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        # The nearby stops widget. The prompt uses the containing app's
+        # NSLocationWhenInUseUsageDescription (Apps/Shared/app_shared.yml).
+        NSWidgetWantsLocation: true
 

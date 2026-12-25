@@ -34,7 +34,7 @@ import OBAKitCore
 /// persisted region changes, since each only lists bookmarks in the current
 /// region. Those reloads come from
 /// `ResolvedRegionPersister.onRegionIdentifierChanged`, which `Application`
-/// wires to both `reloadTimelines()` and `reloadBookmarkControls()`.
+/// wires to `reloadForRegionChange()`.
 @MainActor
 final class BookmarkWidgetRefresher {
 
@@ -119,6 +119,15 @@ final class BookmarkWidgetRefresher {
             return
         }
         Self.reloadAllTimelines()
+    }
+
+    /// Reloads everything that reads the persisted region: the bookmarks widget
+    /// and the Bookmark control, which list its bookmarks (#2372), and the nearby
+    /// stops widget, which bookmark changes leave alone.
+    func reloadForRegionChange() {
+        reloadTimelines()
+        (reloadKind ?? Self.defaultReloadKind)(WidgetKinds.nearbyStopsWidget)
+        reloadBookmarkControls()
     }
 
     /// Reloads the Control Center / Lock Screen / Action button Bookmark control.

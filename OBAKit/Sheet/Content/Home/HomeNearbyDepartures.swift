@@ -66,11 +66,11 @@ enum HomeNearbyDepartures {
 
     /// How many of the nearest stops have their arrivals fetched. Each is a
     /// request every poll, so fewer than the section could list.
-    static let stopLimit = 3
+    static let stopLimit = NearbyDepartures.stopLimit
 
     /// Departures listed per stop, so the nearest one, if it's busy, doesn't
     /// push every other stop out of the section.
-    static let perStopLimit = 2
+    static let perStopLimit = NearbyDepartures.perStopLimit
 
     /// The section's rows for `stops`: departures soonest first, then the stops
     /// that haven't loaded.
@@ -98,7 +98,7 @@ enum HomeNearbyDepartures {
                 picked.append(.stop(stop))
                 continue
             }
-            let departures = nextDepartures(from: loaded, excluding: excluding).prefix(perStopLimit)
+            let departures = NearbyDepartures.next(from: loaded, excluding: excluding).prefix(perStopLimit)
             picked += departures.map { .departure(HomeNearbyDeparture(stop: stop, arrivalDeparture: $0)) }
         }
 
@@ -120,27 +120,6 @@ enum HomeNearbyDepartures {
         if lhsDate != rhsDate { return lhsDate < rhsDate }
         if lhs.stop.id != rhs.stop.id { return lhs.stop.id < rhs.stop.id }
         return lhs.arrivalDeparture.tripID < rhs.arrivalDeparture.tripID
-    }
-
-    /// The soonest upcoming departure of each route and headsign, soonest first.
-    private static func nextDepartures(
-        from arrivals: [ArrivalDeparture],
-        excluding: Set<TripBookmarkKey>
-    ) -> [ArrivalDeparture] {
-        var soonest: [TripBookmarkKey: ArrivalDeparture] = [:]
-        for arrival in arrivals where arrival.temporalState != .past {
-            let key = TripBookmarkKey(arrivalDeparture: arrival)
-            guard !excluding.contains(key) else { continue }
-            if let current = soonest[key], current.arrivalDepartureDate <= arrival.arrivalDepartureDate { continue }
-            soonest[key] = arrival
-        }
-        return soonest.values.sorted {
-            if $0.arrivalDepartureDate != $1.arrivalDepartureDate {
-                return $0.arrivalDepartureDate < $1.arrivalDepartureDate
-            }
-            // A stable order for departures at the same minute.
-            return $0.tripID < $1.tripID
-        }
     }
 }
 
