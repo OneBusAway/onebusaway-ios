@@ -69,21 +69,50 @@ public struct WidgetTimelinePlanner: Sendable {
 
     private let minimumEntrySpacing: TimeInterval
     private let maximumEntries: Int
+    private let preDepartureLeadTime: TimeInterval
 
-    /// - Parameter minimumEntrySpacing: Apple recommends entries "at least
-    ///   about 5 minutes apart". A multi-bookmark widget has dense boundaries
-    ///   and keeps the default; pass 0 for one entry per departure.
-    public init(minimumEntrySpacing: TimeInterval = 5 * 60, maximumEntries: Int = 12) {
+    /// - Parameters:
+    ///   - minimumEntrySpacing: Apple recommends entries "at least about 5
+    ///     minutes apart". A multi-bookmark widget has dense boundaries and keeps
+    ///     the default; pass 0 for one entry per departure.
+    ///   - maximumEntries: Upper bound on emitted timeline entries.
+    ///   - preDepartureLeadTime: Optional seconds before each departure at
+    ///     which an additional entry is emitted (e.g. `59` to transition a
+    ///     single-departure complication to `"NOW"` in its final minute).
+    public init(
+        minimumEntrySpacing: TimeInterval = 5 * 60,
+        maximumEntries: Int = 12,
+        preDepartureLeadTime: TimeInterval = 0
+    ) {
         self.minimumEntrySpacing = max(0, minimumEntrySpacing)
         self.maximumEntries = max(1, maximumEntries)
+        self.preDepartureLeadTime = max(0, preDepartureLeadTime)
+    }
+
+    /// Planner tuned for single-bookmark complication timelines: emits an entry
+    /// 59 seconds before each departure (so the final minute renders `"NOW"`)
+    /// and at every departure boundary (zero minimum spacing), with a raised
+    /// entry cap so frequent routes do not truncate before the 30-minute reload.
+    public static func singleBookmarkComplication() -> WidgetTimelinePlanner {
+        WidgetTimelinePlanner(minimumEntrySpacing: 0, maximumEntries: 64, preDepartureLeadTime: 59)
     }
 
     /// Computes timeline entry dates and the reload date.
     /// Works purely on absolute instants (`Date` / `TimeInterval`), independent of timezones or calendars.
     public func plan(departureDates: [Date], now: Date) -> Plan {
-        let upcoming = Set(departureDates.filter { $0 > now }).sorted()
+        let futureDepartures = departureDates.filter { $0 > now }
+        var boundarySet = Set(futureDepartures)
+        if preDepartureLeadTime > 0 {
+            for departureDate in futureDepartures {
+                let leadBoundary = departureDate.addingTimeInterval(-preDepartureLeadTime)
+                if leadBoundary > now {
+                    boundarySet.insert(leadBoundary)
+                }
+            }
+        }
+        let upcoming = boundarySet.sorted()
 
-        let interval = upcoming.isEmpty ? Self.reloadIntervalWithoutDepartures : Self.reloadIntervalWithDepartures
+        let interval = futureDepartures.isEmpty ? Self.reloadIntervalWithoutDepartures : Self.reloadIntervalWithDepartures
         let reloadDate = now.addingTimeInterval(interval)
 
         // 1. Place departure boundaries first so relevance thresholds never delay
@@ -106,9 +135,13 @@ public struct WidgetTimelinePlanner: Sendable {
 
         // 2. Insert relevance threshold entries only where they fit at least
         // `minimumEntrySpacing` from neighboring entries without shifting any departure.
+        // Compute thresholds against real departures only, never synthetic
+        // `preDepartureLeadTime` boundaries (otherwise a -59s "NOW" entry spawns a
+        // bogus threshold 5m59s before departure).
+        let sortedDepartures = Set(futureDepartures).sorted()
         var thresholds = Set<Date>()
-        for (index, departure) in upcoming.enumerated() {
-            let previousDeparture = index > 0 ? upcoming[index - 1] : nil
+        for (index, departure) in sortedDepartures.enumerated() {
+            let previousDeparture = index > 0 ? sortedDepartures[index - 1] : nil
             for leadTime in Self.relevanceEntryLeadTimes {
                 let threshold = departure.addingTimeInterval(-leadTime)
                 guard threshold > now, threshold < reloadDate else { continue }
@@ -151,6 +184,49 @@ extension WidgetTimelinePlanner {
     /// expired for this timeline entry.
     public static func departures(_ departures: [ArrivalDeparture], visibleAt entryDate: Date) -> [ArrivalDeparture] {
         departures.filter { $0.arrivalDepartureDate > entryDate }
+    }
+
+    /// Boardable departures strictly after `entryDate` by their departure
+    /// timestamp, used by single-departure complications.
+    public static func boardableDepartures(_ departures: [ArrivalDeparture], visibleAt entryDate: Date) -> [ArrivalDeparture] {
+        departures.filter { $0.departureEnabled && $0.hasPlausibleDepartureDate && $0.departureDate > entryDate }
+    }
+
+    /// Returns boardable departure dates and fallback timetable dates for
+    /// single-departure complications after `now`.
+    ///
+    /// Per bookmark, saved/live boardable departures take precedence while any
+    /// remain upcoming; `scheduledDepartures` contribute only once the last
+    /// boardable arrival has passed (matching `NextDepartureComplication.resolve`).
+    public static func plannedBoardableDepartureDates(
+        departures: [UUID: [ArrivalDeparture]],
+        scheduledDepartures: [UUID: [ScheduledDeparture]],
+        after now: Date
+    ) -> [Date] {
+        let bookmarkIDs = Set(departures.keys).union(scheduledDepartures.keys)
+        var result: [Date] = []
+
+        for bookmarkID in bookmarkIDs {
+            let liveOrSaved = (departures[bookmarkID] ?? [])
+                .filter { $0.departureEnabled && $0.hasPlausibleDepartureDate && $0.departureDate > now }
+                .map(\.departureDate)
+            let cutoff = liveOrSaved.max()
+
+            result.append(contentsOf: liveOrSaved)
+
+            let timetable = (scheduledDepartures[bookmarkID] ?? [])
+                .map(\.date)
+                .filter { date in
+                    guard date > now else { return false }
+                    if let cutoff {
+                        return date > cutoff
+                    }
+                    return true
+                }
+            result.append(contentsOf: timetable)
+        }
+
+        return result
     }
 
     /// Returns the departure dates across bookmarks that contribute to timeline planning

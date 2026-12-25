@@ -87,10 +87,41 @@ struct BookmarkEntry: TimelineEntry {
     /// stop nobody will see.
     static func maximumBookmarks(for family: WidgetFamily) -> Int {
         switch family {
-        case .systemSmall: 1
-        case .systemLarge: 7
-        default: WidgetBookmarkPaginator.mediumPageSize
+        case .systemSmall:
+            return 1
+        case .systemLarge:
+            return WidgetBookmarkFamily.systemLarge.maximumBookmarks
+        case .systemMedium:
+            return WidgetBookmarkPaginator.mediumPageSize
+        case .accessoryCircular:
+            return WidgetBookmarkFamily.accessoryCircular.maximumBookmarks
+        case .accessoryRectangular:
+            return WidgetBookmarkFamily.accessoryRectangular.maximumBookmarks
+        case .accessoryInline:
+            return WidgetBookmarkFamily.accessoryInline.maximumBookmarks
+        case .systemExtraLarge, .systemExtraLargePortrait:
+            return WidgetBookmarkFamily.other.maximumBookmarks
+        @unknown default:
+            return WidgetBookmarkFamily.other.maximumBookmarks
         }
+    }
+
+    /// `true` when `family` is a single-bookmark Lock Screen accessory widget family.
+    static func isAccessoryFamily(_ family: WidgetFamily) -> Bool {
+        switch family {
+        case .accessoryCircular, .accessoryRectangular, .accessoryInline:
+            return true
+        case .systemSmall, .systemMedium, .systemLarge, .systemExtraLarge, .systemExtraLargePortrait:
+            return false
+        @unknown default:
+            return false
+        }
+    }
+
+    /// Deep-link URL that opens the bookmark's stop in the host app.
+    static func deepLinkURL(stopID: StopID, regionIdentifier: Int) -> URL {
+        let router = URLSchemeRouter(scheme: Bundle.main.extensionURLScheme!)
+        return router.encodeViewStop(stopID: stopID, regionID: regionIdentifier)
     }
 
     /// Returns a formatted string representing the last updated time.

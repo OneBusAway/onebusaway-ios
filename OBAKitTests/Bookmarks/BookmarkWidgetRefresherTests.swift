@@ -178,12 +178,29 @@ final class BookmarkWidgetRefresherTests: OBATestCase {
         withExtendedLifetime(refresher) {}
     }
 
+    /// A single aggregate reload callback is invoked once per timeline refresh event,
+    /// even when multiple widget kinds are registered.
+    @Test @MainActor func `Aggregate reload callback is invoked once per refresh event`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        var reloadCount = 0
+        let refresher = BookmarkWidgetRefresher { reloadCount += 1 }
+
+        let bookmark = try makeBookmark(application: application)
+        application.userDataStore.add(bookmark, to: nil)
+        await drainMainActor()
+
+        #expect(reloadCount == 1)
+        withExtendedLifetime(refresher) {}
+    }
+
     /// Pin the raw kind strings that the system stores for widgets and controls
     /// users have already placed, so renaming both targets together can't silently
     /// orphan them (#2006).
     @Test @MainActor func `Widget kind matches the registered extension kind`() {
         #expect(WidgetKinds.bookmarksWidget == "OBAWidget")
-        #expect(WidgetKinds.timelineKinds == ["OBAWidget"])
+        #expect(WidgetKinds.nextDepartureWidget == "NextDepartureWidget")
+        #expect(WidgetKinds.timelineKinds == ["OBAWidget", "NextDepartureWidget"])
     }
 
     @Test @MainActor func `ReloadAllTimelines reloads every registered widget kind`() {

@@ -694,6 +694,24 @@
 /* Bookmarks widget message when the bookmark group chosen in its settings was deleted. Riders change the group with Edit Widget. */
 "widget.choose_bookmark_group" = "Sửa tiện ích để chọn một nhóm dấu trang.";
 
+/* Short fallback text on a Lock Screen accessory widget when no bookmarks are configured. */
+"widget.complication.no_bookmarks" = "Không có dấu trang";
+
+/* Hint shown in a rectangular Lock Screen accessory widget when no bookmarks are shown in the widget. */
+"widget.complication.no_bookmarks_hint" = "Bật dấu trang tiện ích trong ứng dụng.";
+
+/* Short fallback text on a Lock Screen accessory widget when a bookmark has no upcoming departures. */
+"widget.complication.no_departures" = "Không có chuyến đi";
+
+/* Short fallback text on a Lock Screen accessory widget when departure data could not be loaded. */
+"widget.complication.unavailable" = "Không khả dụng";
+
+/* Description of the next-departure Lock Screen accessory widget in the Add Widget gallery. */
+"widget.next_departure.gallery.description" = "Xem chuyến khởi hành tiếp theo cho dấu trang hàng đầu của bạn.";
+
+/* Name of the next-departure Lock Screen accessory widget in the Add Widget gallery. */
+"widget.next_departure.gallery.display_name" = "Chuyến tiếp theo";
+
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "Chọn dấu trang";
 
