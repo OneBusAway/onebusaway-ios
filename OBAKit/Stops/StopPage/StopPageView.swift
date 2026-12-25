@@ -338,11 +338,13 @@ struct StopPageView: View {
     /// auto-refresh, which runs through `viewModel.refresh()` and would
     /// interrupt whatever VoiceOver is reading four times a minute.
     ///
-    /// Synchronization lives in `StopViewModel`: if auto-refresh is already in
-    /// flight when the rider pulls to refresh, this awaits the same network
-    /// request and announces once when new departures land; if multiple rider
-    /// refreshes overlap or a fetch fails, at most one uncancelled caller receives
-    /// `true` from `refreshFromUserAction()`.
+    /// Every successful rider-initiated refresh announces ``refreshedAnnouncement``
+    /// so VoiceOver always confirms completion, including on back-to-back manual
+    /// refreshes. Synchronization lives in `StopViewModel`: if auto-refresh is
+    /// already in flight when the rider pulls to refresh, this awaits the same
+    /// network request and announces once when new departures land; if multiple
+    /// rider refreshes overlap or a fetch fails, at most one uncancelled caller
+    /// receives `true` from `refreshFromUserAction()`.
     static func refreshAndAnnounce(
         viewModel: StopViewModel,
         announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
