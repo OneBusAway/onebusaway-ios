@@ -135,9 +135,14 @@ import OTPKit
         refresh()
     }
 
-    /// See `MapLayerRegistrar.stopObserving()`.
+    /// Detaches the layer registrar and cancels active subscriptions so a stale
+    /// model outliving `MapPanelRootController` cannot write presets for a prior region.
     func stopObserving() {
         registrar.stopObserving()
+        cancellables.removeAll()
+        rentalCancellables.removeAll()
+        boundOnDemandLayer?.onMapContentDidChange = nil
+        boundOnDemandLayer = nil
     }
 
     /// Persists the current enabled toggle for `layerID` under `regionID` without losing

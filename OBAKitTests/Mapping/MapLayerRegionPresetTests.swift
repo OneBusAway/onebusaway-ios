@@ -117,6 +117,47 @@ final class MapLayerRegionPresetTests: OBATestCase {
         #expect(layersModel.isStopsLayerEnabled == true)
     }
 
+    @Test func `Stopped MapPanelLayersModel does not overwrite prior region preset after region change`() {
+        let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.tampaRegion.OBABaseURL)
+        let application = buildApplication(queue: OperationQueue(), dataLoader: dataLoader)
+
+        let regionA = Fixtures.pugetSoundRegion
+        let regionB = Fixtures.tampaRegion
+
+        application.userDefaults.set(true, forKey: MapRegionManager.mapLayerDefaultsKey(id: StopsMapLayer.layerID))
+        application.regionsService.currentRegion = regionA
+
+        let layersModel = MapPanelLayersModel(application: application)
+        #expect(layersModel.isStopsLayerEnabled == true)
+        #expect(MapPanelLayersModel.savedLayerPreset(
+            layerID: StopsMapLayer.layerID,
+            regionID: regionA.regionIdentifier,
+            userDefaults: application.userDefaults
+        ) == true)
+
+        // Simulate MapPanelRootController tearing down while SwiftUI keeps layersModel alive.
+        layersModel.stopObserving()
+
+        // Switch region and toggle layer after stopObserving(); Region A's saved preset must stay intact.
+        application.regionsService.currentRegion = regionB
+        application.mapRegionManager.setMapLayerEnabled(false, id: StopsMapLayer.layerID)
+
+        #expect(MapPanelLayersModel.savedLayerPreset(
+            layerID: StopsMapLayer.layerID,
+            regionID: regionA.regionIdentifier,
+            userDefaults: application.userDefaults
+        ) == true)
+        #expect(MapPanelLayersModel.savedLayerPreset(
+            layerID: StopsMapLayer.layerID,
+            regionID: regionB.regionIdentifier,
+            userDefaults: application.userDefaults
+        ) == nil)
+        #expect(layersModel.isStopsLayerEnabled == true)
+    }
+
     @Test func `MapLayerVisibilityState effectiveEnabledLayerIDs applies supporting and availability filters independently`() {
         var state = MapLayerVisibilityState()
         state.register(layer: MapLayerDescriptor(id: "stops", isEnabledByDefault: true, availability: .available), persistedEnabled: true)
