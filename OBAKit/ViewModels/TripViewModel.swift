@@ -85,12 +85,21 @@ class TripViewModel {
     /// every other way into the trip screen. See #449.
     let destinationStopID: StopID?
 
+    /// Inbound transfer context when this trip was opened from a connecting stop.
+    let transferContext: TransferContext?
+
     /// The stops the trip page lists, read from this model's current values.
+    ///
+    /// Not for a `@Published` sink, which runs before the new value is stored:
+    /// one builds from the sink's own values with
+    /// `TripStopListModel.make(convertible:details:sharedDestinationStopID:transferContext:)`,
+    /// as `TripPageViewController.publishMapFocus` does.
     var stopList: TripStopListModel {
         TripStopListModel.make(
             convertible: tripConvertible,
             details: tripDetails,
-            sharedDestinationStopID: destinationStopID
+            sharedDestinationStopID: destinationStopID,
+            transferContext: transferContext
         )
     }
 
@@ -135,10 +144,17 @@ class TripViewModel {
 
     /// - Parameter destinationStopID: Where the sharer said they will step off,
     ///   when the trip was opened from a shared link that named one. See #449.
-    init(application: Application, tripConvertible: TripConvertible, destinationStopID: StopID? = nil) {
+    /// - Parameter transferContext: Inbound transfer context when opened from a connecting stop.
+    init(
+        application: Application,
+        tripConvertible: TripConvertible,
+        destinationStopID: StopID? = nil,
+        transferContext: TransferContext? = nil
+    ) {
         self.application = application
         self.tripConvertible = tripConvertible
         self.destinationStopID = destinationStopID
+        self.transferContext = transferContext
     }
 
     isolated deinit {

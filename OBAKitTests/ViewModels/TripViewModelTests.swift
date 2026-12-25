@@ -576,5 +576,80 @@ final class TripViewModelTests: OBATestCase {
         let serverTimes = viewModel.serverClocks.map(\.serverTime.timeIntervalSince1970)
         #expect(serverTimes.contains { abs($0 - 1343587067.230) < 0.001 })
     }
+
+    @Test @MainActor
+    func `TripViewModel threads transferContext into stopList`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        // Registered before createApplication's broad stubs so TripViewModel keeps
+        // the initial ArrivalDeparture's stopSequence and schedule cleanly.
+        dataLoader.mock(data: Data(), statusCode: 500) { request in
+            request.url?.path.contains("/api/where/arrival-and-departure-for-stop") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+
+        let tripData = Fixtures.loadData(file: "trip_details_1_18196913.json")
+        let details = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<TripDetails>.self, from: tripData).entry
+        let stopIndex = 2
+        let stopTime = details.stopTimes[stopIndex]
+        let scheduled = try #require(stopTime.arrivalDate)
+
+        let departure = ArrivalDeparture(
+            predicted: true,
+            predictedArrival: scheduled.addingTimeInterval(300),
+            predictedDeparture: scheduled.addingTimeInterval(300),
+            routeID: "1_100002",
+            scheduledArrival: scheduled,
+            scheduledDeparture: scheduled,
+            serviceDate: details.serviceDate,
+            stopID: stopTime.stopID,
+            stopSequence: stopIndex,
+            tripID: details.tripID
+        )
+        let transferContext = TransferContext(
+            arrivalTime: scheduled.addingTimeInterval(60),
+            fromRouteShortName: "10",
+            fromTripHeadsign: "Capitol Hill",
+            fromTripID: "trip-10"
+        )
+
+        let viewModel = TripViewModel(
+            application: app,
+            tripConvertible: TripConvertible(arrivalDeparture: departure),
+            transferContext: transferContext
+        )
+        viewModel.loadData()
+        await viewModel.loadDataTask?.value
+
+        #expect(viewModel.stopList.rows[stopIndex].transferFeasibility == .comfortable(minutes: 4))
+        #expect(viewModel.stopList.rows[0].transferFeasibility == nil)
+    }
+
+    @Test @MainActor
+    func `StopPageActionPresenter forwards StopViewModel transferContext when opening a connecting trip`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+
+        let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: "arrivals-and-departures_1_29270.json")
+        let departure = try #require(arrivals.arrivalsAndDepartures.first)
+        let expectedContext = TransferContext(
+            arrivalTime: departure.arrivalDepartureDate.addingTimeInterval(-240),
+            fromRouteShortName: "44",
+            fromTripHeadsign: "Ballard",
+            fromTripID: "trip-44"
+        )
+
+        let stopVM = StopViewModel(environment: app, stopID: departure.stopID, transferContext: expectedContext)
+        let presenter = StopPageActionPresenter(application: app, presentingController: { nil })
+        var received: (ArrivalDeparture, TransferContext?)?
+        presenter.onShowTripInSheet = { ad, ctx in
+            received = (ad, ctx)
+        }
+
+        let navigation = presenter.makeNavigationHandler(viewModel: stopVM)
+        navigation.showTrip(departure)
+
+        #expect(received?.0.tripID == departure.tripID)
+        #expect(received?.1 == expectedContext)
+    }
 }
 

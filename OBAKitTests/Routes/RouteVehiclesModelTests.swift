@@ -349,7 +349,7 @@ final class RouteVehiclesDisplayTests: OBATestCase {
 
         #expect(coordinator.stackedRoutes.count == 2)
         #expect(coordinator.stackedRoutes.first == owner)
-        guard case .tripDetails(let trip, _) = coordinator.stackedRoutes.last else {
+        guard case .tripDetails(let trip, _, _) = coordinator.stackedRoutes.last else {
             Issue.record("Expected the vehicle's trip on top of the route")
             return
         }

@@ -46,12 +46,19 @@ final class TripMapHostViewController: UIViewController,
 
     /// - Parameter destinationStopID: Where the sharer said they will step off,
     ///   when this came from a shared trip link that named one. See #449.
-    init(application: Application, tripConvertible: TripConvertible, destinationStopID: StopID? = nil) {
+    /// - Parameter transferContext: Inbound transfer context when opened from a connecting stop.
+    init(
+        application: Application,
+        tripConvertible: TripConvertible,
+        destinationStopID: StopID? = nil,
+        transferContext: TransferContext? = nil
+    ) {
         self.application = application
         self.tripPage = TripPageViewController(
             application: application,
             tripConvertible: tripConvertible,
-            destinationStopID: destinationStopID
+            destinationStopID: destinationStopID,
+            transferContext: transferContext
         )
 
         super.init(nibName: nil, bundle: nil)
@@ -68,11 +75,17 @@ final class TripMapHostViewController: UIViewController,
         }
     }
 
-    convenience init(application: Application, arrivalDeparture: ArrivalDeparture, destinationStopID: StopID? = nil) {
+    convenience init(
+        application: Application,
+        arrivalDeparture: ArrivalDeparture,
+        destinationStopID: StopID? = nil,
+        transferContext: TransferContext? = nil
+    ) {
         self.init(
             application: application,
             tripConvertible: TripConvertible(arrivalDeparture: arrivalDeparture),
-            destinationStopID: destinationStopID
+            destinationStopID: destinationStopID,
+            transferContext: transferContext
         )
     }
 

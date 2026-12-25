@@ -364,7 +364,7 @@ final class StopPageActionPresenterTests: OBATestCase {
         let departure = try makeDepartureWithRoute()
 
         var openedTripIDs: [TripIdentifier] = []
-        presenter.onShowTripInSheet = { openedTripIDs.append($0.tripID) }
+        presenter.onShowTripInSheet = { departure, _ in openedTripIDs.append(departure.tripID) }
 
         presenter.showTripPage(for: departure, originTitle: "Mercer St & 3rd Ave N")
 

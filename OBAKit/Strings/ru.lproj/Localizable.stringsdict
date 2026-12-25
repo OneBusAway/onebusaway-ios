@@ -132,11 +132,11 @@
 			<string>NSStringPluralRuleType</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
-			<key>one</key>
-			<string>ещё %d</string>
 			<key>few</key>
 			<string>ещё %d</string>
 			<key>many</key>
+			<string>ещё %d</string>
+			<key>one</key>
 			<string>ещё %d</string>
 			<key>other</key>
 			<string>ещё %d</string>
@@ -152,12 +152,12 @@
 			<string>NSStringPluralRuleType</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
-			<key>one</key>
-			<string>Ещё %d услуга здесь</string>
 			<key>few</key>
 			<string>Ещё %d услуги здесь</string>
 			<key>many</key>
 			<string>Ещё %d услуг здесь</string>
+			<key>one</key>
+			<string>Ещё %d услуга здесь</string>
 			<key>other</key>
 			<string>Ещё %d услуги здесь</string>
 		</dict>
@@ -172,12 +172,12 @@
 			<string>NSStringPluralRuleType</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
-			<key>one</key>
-			<string>%d зона</string>
 			<key>few</key>
 			<string>%d зоны</string>
 			<key>many</key>
 			<string>%d зон</string>
+			<key>one</key>
+			<string>%d зона</string>
 			<key>other</key>
 			<string>%d зоны</string>
 		</dict>
@@ -192,12 +192,12 @@
 			<string>NSStringPluralRuleType</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
-			<key>one</key>
-			<string>%d услуга здесь</string>
 			<key>few</key>
 			<string>%d услуги здесь</string>
 			<key>many</key>
 			<string>%d услуг здесь</string>
+			<key>one</key>
+			<string>%d услуга здесь</string>
 			<key>other</key>
 			<string>%d услуги здесь</string>
 		</dict>
@@ -212,12 +212,12 @@
 			<string>NSStringPluralRuleType</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
-			<key>one</key>
-			<string>%d услуга поблизости</string>
 			<key>few</key>
 			<string>%d услуги поблизости</string>
 			<key>many</key>
 			<string>%d услуг поблизости</string>
+			<key>one</key>
+			<string>%d услуга поблизости</string>
 			<key>other</key>
 			<string>%d услуги поблизости</string>
 		</dict>
@@ -232,12 +232,12 @@
 			<string>NSStringPluralRuleType</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
-			<key>one</key>
-			<string>Ещё %d услуга обслуживает оба места</string>
 			<key>few</key>
 			<string>Ещё %d услуги обслуживают оба места</string>
 			<key>many</key>
 			<string>Ещё %d услуг обслуживают оба места</string>
+			<key>one</key>
+			<string>Ещё %d услуга обслуживает оба места</string>
 			<key>other</key>
 			<string>Ещё %d услуги обслуживают оба места</string>
 		</dict>
@@ -312,12 +312,12 @@
 			<string>NSStringPluralRuleType</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
-			<key>one</key>
-			<string>Выберите остановку — %d остановка рядом</string>
 			<key>few</key>
 			<string>Выберите остановку — %d остановки рядом</string>
 			<key>many</key>
 			<string>Выберите остановку — %d остановок рядом</string>
+			<key>one</key>
+			<string>Выберите остановку — %d остановка рядом</string>
 			<key>other</key>
 			<string>Выберите остановку — %d остановок рядом</string>
 		</dict>
@@ -442,11 +442,11 @@
 			<string>NSStringPluralRuleType</string>
 			<key>NSStringFormatValueTypeKey</key>
 			<string>d</string>
-			<key>one</key>
-			<string>Ранее: %d</string>
 			<key>few</key>
 			<string>Ранее: %d</string>
 			<key>many</key>
+			<string>Ранее: %d</string>
+			<key>one</key>
 			<string>Ранее: %d</string>
 			<key>other</key>
 			<string>Ранее: %d</string>
@@ -570,6 +570,46 @@
 			<string>%d сервисное оповещение</string>
 			<key>other</key>
 			<string>%d сервисного оповещения</string>
+		</dict>
+	</dict>
+	<key>trip.transfer.comfortable_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>Пересадка %d минуты</string>
+			<key>many</key>
+			<string>Пересадка %d минут</string>
+			<key>one</key>
+			<string>Пересадка %d минута</string>
+			<key>other</key>
+			<string>Пересадка %d минуты</string>
+		</dict>
+	</dict>
+	<key>trip.transfer.tight_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>Короткая пересадка %d минуты</string>
+			<key>many</key>
+			<string>Короткая пересадка %d минут</string>
+			<key>one</key>
+			<string>Короткая пересадка %d минута</string>
+			<key>other</key>
+			<string>Короткая пересадка %d минуты</string>
 		</dict>
 	</dict>
 	<key>trip_page.card.a11y_fmt</key>

@@ -2526,3 +2526,7 @@
 
 /* Temperature unit option that always shows Fahrenheit */
 "settings_controller.weather_section.temperature_unit.fahrenheit" = "Фаренгейт (°F)";
+
+"trip.transfer.comfortable_fmt" = "Пересадка %d мин";
+"trip.transfer.tight_fmt" = "Короткая пересадка %d мин";
+"trip.transfer.missed" = "Пересадка пропущена";

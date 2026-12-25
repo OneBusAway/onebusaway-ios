@@ -456,6 +456,38 @@
 			<string>%d avvisi di servizio</string>
 		</dict>
 	</dict>
+	<key>trip.transfer.comfortable_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Cambio in %d min</string>
+			<key>other</key>
+			<string>Cambio in %d min</string>
+		</dict>
+	</dict>
+	<key>trip.transfer.tight_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>Cambio stretto in %d min</string>
+			<key>other</key>
+			<string>Cambio stretto in %d min</string>
+		</dict>
+	</dict>
 	<key>trip_page.card.a11y_fmt</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

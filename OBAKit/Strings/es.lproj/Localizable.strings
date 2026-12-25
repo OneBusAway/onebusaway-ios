@@ -2526,3 +2526,7 @@
 
 /* Temperature unit option that always shows Fahrenheit */
 "settings_controller.weather_section.temperature_unit.fahrenheit" = "Grados Fahrenheit (°F)";
+
+"trip.transfer.comfortable_fmt" = "Transbordo de %d min";
+"trip.transfer.tight_fmt" = "Transbordo ajustado de %d min";
+"trip.transfer.missed" = "Conexión perdida";

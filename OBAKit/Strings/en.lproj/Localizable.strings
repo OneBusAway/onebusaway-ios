@@ -2650,3 +2650,7 @@
 
 /* Temperature unit option that always shows Fahrenheit */
 "settings_controller.weather_section.temperature_unit.fahrenheit" = "Fahrenheit (°F)";
+
+"trip.transfer.comfortable_fmt" = "%d min transfer";
+"trip.transfer.tight_fmt" = "%d min tight transfer";
+"trip.transfer.missed" = "Missed connection";

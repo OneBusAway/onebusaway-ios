@@ -232,7 +232,7 @@ nonisolated enum AppSheetRoute: SheetRouteable {
     case tripPlanner(TripPlannerRequest)
     // The convertible, not just its trip ID: the trip page's view model fetches
     // with the vehicle and service date as well, which an ID can't supply.
-    case tripDetails(TripConvertible, destinationStopID: StopID? = nil)
+    case tripDetails(TripConvertible, destinationStopID: StopID? = nil, transferContext: TransferContext? = nil)
     /// Choose a Bus: the vehicles a trip suggestion found moving with the rider.
     case tripSuggestions([TripSuggestionCandidate])
     case transitAlert(alertID: String)
@@ -303,7 +303,7 @@ nonisolated extension AppSheetRoute {
             }
             let suffix = parts.isEmpty ? "blank" : parts.joined(separator: "_")
             return "\(caseName)_\(suffix)"
-        case .tripDetails(let convertible, let destinationStopID):
+        case .tripDetails(let convertible, let destinationStopID, _):
             // Keyed on the trip and optional destination stop so a shared trip
             // with a destination is distinguished from a bare trip.
             let destSuffix = destinationStopID.map { "-\($0)" } ?? ""
