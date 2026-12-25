@@ -4,6 +4,7 @@ TEAM_ID = "4ZQCMA634J"
 APP_BUNDLE_ID = "org.onebusaway.iphone"
 WIDGET_BUNDLE_ID = "org.onebusaway.iphone.OBAWidget"
 WATCH_BUNDLE_ID = "org.onebusaway.iphone.watchkitapp"
+WATCH_WIDGET_BUNDLE_ID = "org.onebusaway.iphone.watchkitapp.OBAWatchWidget"
 EXTERNAL_TESTER_GROUP = "Public Beta Testers"
 
 platform :ios do
@@ -26,6 +27,10 @@ platform :ios do
     end
     watch_profile = ENV.fetch("WATCH_PROVISIONING_PROFILE_NAME") do
       UI.user_error!("WATCH_PROVISIONING_PROFILE_NAME is not set. See the note " \
+                     "on APP_PROVISIONING_PROFILE_NAME above.")
+    end
+    watch_widget_profile = ENV.fetch("WATCH_WIDGET_PROVISIONING_PROFILE_NAME") do
+      UI.user_error!("WATCH_WIDGET_PROVISIONING_PROFILE_NAME is not set. See the note " \
                      "on APP_PROVISIONING_PROFILE_NAME above.")
     end
 
@@ -60,14 +65,15 @@ platform :ios do
     # Xcode reads as manual signing with no profile — the cause of the "no iOS App
     # Development provisioning profiles were found" archive failure. Only the
     # Release configuration is touched, so local simulator debugging is
-    # unaffected. This has to be per-target: App, OBAWidget and WatchApp are
+    # unaffected. This has to be per-target: App, OBAWidget, WatchApp and OBAWatchWidget are
     # different bundle IDs needing different profiles, which a global xcargs
     # override cannot express. The OBAKitWatch framework is signed when it is
     # embedded and needs no profile of its own.
     {
       "App" => app_profile,
       "OBAWidget" => widget_profile,
-      "WatchApp" => watch_profile
+      "WatchApp" => watch_profile,
+      "OBAWatchWidget" => watch_widget_profile
     }.each do |target, profile_name|
       update_code_signing_settings(
         path: "OBAKit.xcodeproj",
@@ -97,7 +103,8 @@ platform :ios do
         provisioningProfiles: {
           APP_BUNDLE_ID => app_profile,
           WIDGET_BUNDLE_ID => widget_profile,
-          WATCH_BUNDLE_ID => watch_profile
+          WATCH_BUNDLE_ID => watch_profile,
+          WATCH_WIDGET_BUNDLE_ID => watch_widget_profile
         }
       }
     )

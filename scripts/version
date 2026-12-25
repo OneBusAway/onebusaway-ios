@@ -12,7 +12,7 @@ def update_all_apps
   apps = Dir.glob("Apps/*") - ["Apps/Shared"]
   # OBAKitCore, OBAKit and OBAKitWatch are Swift package targets, with no
   # Info.plist to stamp.
-  apps += ["OBAWidget", "WatchApp"]
+  apps += ["OBAWidget", "WatchApp", "WatchApp/OBAWatchWidget"]
   launch_directory = Dir.pwd
 
   # Minute resolution, not hour: two merges to main within the same hour would
