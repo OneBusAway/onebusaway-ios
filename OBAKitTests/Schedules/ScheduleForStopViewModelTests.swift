@@ -692,6 +692,54 @@ final class ScheduleForStopViewModelTests: OBATestCase {
     }
 
     @Test @MainActor
+    func `Switching to another date hides prior-date rows behind loading until new schedule arrives`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader, data: Fixtures.loadData(file: "schedule-for-stop_1_75403.json"), date: "2025-12-05")
+        stubScheduleForStop(dataLoader: dataLoader, data: twoRouteSchedule, date: "2025-12-06")
+
+        let gateDay2 = SendableBox(false)
+        let gate = GatedDataLoader(dataLoader) { [stopID, gateDay2] request in
+            gateDay2.value && (request.url?.path.contains("/schedule-for-stop/\(stopID).json") ?? false)
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+
+        let friday = Date(timeIntervalSince1970: 1_764_950_400) // 2025-12-05 UTC
+        let saturday = Date(timeIntervalSince1970: 1_765_036_800) // 2025-12-06 UTC
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app, initialDate: friday)
+
+        await viewModel.fetchSchedule()
+        #expect(viewModel.contentState.isContent)
+        #expect(!viewModel.departuresForSelectedRoute.isEmpty)
+
+        gateDay2.value = true
+        viewModel.selectedDate = saturday
+        guard case .loading = viewModel.contentState else {
+            Issue.record("Expected .loading immediately on date change, got \(viewModel.contentState)")
+            return
+        }
+        #expect(viewModel.departuresForSelectedRoute.isEmpty)
+
+        let saturdayFetch = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+
+        guard case .loading = viewModel.contentState else {
+            Issue.record("Expected .loading while Saturday is in flight, got \(viewModel.contentState)")
+            return
+        }
+        #expect(viewModel.contentState.showsDateHeader(hasCompletedLoad: true))
+        #expect(!viewModel.contentState.isContent)
+        #expect(viewModel.departuresForSelectedRoute.isEmpty)
+
+        gate.releaseRequest()
+        await saturdayFetch.value
+
+        #expect(viewModel.contentState.isContent)
+        #expect(viewModel.selectedRouteID == "1_east")
+        #expect(viewModel.departuresForSelectedRoute.map(\.tripID) == ["1_77", "1_12", "1_45"])
+    }
+
+    @Test @MainActor
     func `Fetch schedule formats date parameter in formatters timeZone`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         stubScheduleForStop(dataLoader: dataLoader)

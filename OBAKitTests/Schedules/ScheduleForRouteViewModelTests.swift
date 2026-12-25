@@ -723,6 +723,66 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
     }
 
     @Test @MainActor
+    func `Switching to another date hides prior-date timetable behind loading until new schedule arrives`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let saturdayData = Fixtures.loadData(file: "schedule-for-route_1_100223.json")
+        let sundayData = try fixtureScheduleData { groupings in
+            groupings.map { grouping in
+                var copy = grouping
+                if let trips = copy["tripsWithStopTimes"] as? [[String: Any]], let firstTrip = trips.first {
+                    copy["tripsWithStopTimes"] = [firstTrip]
+                }
+                if let tripIDs = copy["tripIds"] as? [String], let firstID = tripIDs.first {
+                    copy["tripIds"] = [firstID]
+                }
+                return copy
+            }
+        }
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-06", responseData: saturdayData)
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-07", responseData: sundayData)
+
+        let gateDay2 = SendableBox(false)
+        let gate = GatedDataLoader(dataLoader) { [routeID, gateDay2] request in
+            gateDay2.value && (request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false)
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+
+        let saturday = Date(timeIntervalSince1970: 1_765_022_400) // 2025-12-06 UTC (Saturday)
+        let sunday = Date(timeIntervalSince1970: 1_765_108_800) // 2025-12-07 UTC (Sunday)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: saturday)
+
+        await viewModel.fetchSchedule()
+        #expect(viewModel.contentState.isContent)
+        #expect(viewModel.departureTimesDisplay.count > 1)
+
+        gateDay2.value = true
+        viewModel.selectedDate = sunday
+        guard case .loading = viewModel.contentState else {
+            Issue.record("Expected .loading immediately on date change, got \(viewModel.contentState)")
+            return
+        }
+        #expect(viewModel.departureTimesDisplay.isEmpty)
+
+        let sundayFetch = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+
+        guard case .loading = viewModel.contentState else {
+            Issue.record("Expected .loading while Sunday is in flight, got \(viewModel.contentState)")
+            return
+        }
+        #expect(viewModel.contentState.showsRouteHeader(showDatePicker: true, hasDirectionControls: true, hasCompletedLoad: true))
+        #expect(!viewModel.contentState.isContent)
+        #expect(viewModel.departureTimesDisplay.isEmpty)
+
+        gate.releaseRequest()
+        await sundayFetch.value
+
+        #expect(viewModel.contentState.isContent)
+        #expect(viewModel.departureTimesDisplay.count == 1)
+    }
+
+    @Test @MainActor
     func `Fetch schedule formats date parameter in formatters timeZone`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         dataLoader.mock(data: Fixtures.loadData(file: "schedule-for-route_1_100223.json")) { [routeID] request in
