@@ -184,16 +184,6 @@ final class StopViewModel {
     @discardableResult
     func refreshFromUserAction() async -> Bool { await arrivalsStore.refreshFromUserAction() }
 
-    /// Upcoming arrivals matching the active route filter, excluding buses that have already departed.
-    func visibleUpcomingArrivals(at now: Date = Date()) -> [ArrivalDeparture] {
-        let arrivals = arrivalsStore.stopArrivals?.arrivalsAndDepartures ?? []
-        return AccessibleAnnouncementPolicy.eligibleUpcomingArrivals(
-            from: arrivals,
-            isRouteVisible: { filterController.isRouteVisible($0) },
-            now: now
-        )
-    }
-
     /// Extends the departure time window and reloads.
     func loadMoreDepartures() async { await arrivalsStore.loadMoreDepartures() }
 
