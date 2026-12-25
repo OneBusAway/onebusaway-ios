@@ -81,13 +81,17 @@ final class DebouncerTests {
             let token = Token()
             weakDebouncer = debouncer
             weakToken = token
-            debouncer.debounce(deadline: .now() + .seconds(10)) {
+            debouncer.debounce(deadline: .now() + .seconds(60)) {
                 _ = token
             }
         }
 
         #expect(weakDebouncer == nil)
-        await poll(until: { weakToken == nil }, "cancelling pending task on deinit should release action captures")
+        await poll(
+            until: { weakToken == nil },
+            timeout: .seconds(2),
+            "cancelling pending task on deinit should release action captures"
+        )
     }
 
     @Test func `Deallocating a Debouncer cancels its pending action`() async {
