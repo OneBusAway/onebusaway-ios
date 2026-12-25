@@ -1067,6 +1067,9 @@
 /* Message when no stops are available for the selected direction */
 "schedule_view.no_stops_found" = "이 방향에는 정류장이 없습니다";
 
+/* Message when stops exist for the selected direction but no trips are scheduled on the selected date */
+"schedule_view.no_trips" = "이 방향에는 예정된 운행이 없습니다";
+
 /* Headsign label showing destination */
 "schedule_view.to_headsign_fmt" = "행선지: %@";
 

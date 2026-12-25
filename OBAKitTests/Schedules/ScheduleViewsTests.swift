@@ -246,4 +246,36 @@ final class ScheduleDateErrorRecoveryTests: OBATestCase {
         #expect(state.showsDateHeader(hasCompletedLoad: true))
         #expect(state.showsRouteHeader(showDatePicker: true, hasDirectionControls: true, hasCompletedLoad: true))
     }
+
+    @Test func `Empty-trips timetable state keeps route header controls visible`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let baseData = Fixtures.loadData(file: "schedule-for-route_1_100223.json")
+        var root = try #require(JSONSerialization.jsonObject(with: baseData) as? [String: Any])
+        var dataSection = try #require(root["data"] as? [String: Any])
+        var entry = try #require(dataSection["entry"] as? [String: Any])
+        let groupings = try #require(entry["stopTripGroupings"] as? [[String: Any]])
+        entry["stopTripGroupings"] = groupings.map { grouping in
+            var copy = grouping
+            copy["tripsWithStopTimes"] = []
+            copy["tripIds"] = []
+            return copy
+        }
+        dataSection["entry"] = entry
+        root["data"] = dataSection
+        let zeroTripsData = try JSONSerialization.data(withJSONObject: root)
+
+        dataLoader.mock(data: zeroTripsData) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+        await viewModel.fetchSchedule()
+
+        #expect(viewModel.contentState.isContent)
+        #expect(viewModel.contentState.showsRouteHeader(showDatePicker: true, hasDirectionControls: true))
+        #expect(!viewModel.stopNames.isEmpty)
+        #expect(viewModel.departureTimesDisplay.isEmpty)
+        #expect(viewModel.timetableState == .noTrips)
+    }
 }

@@ -1067,6 +1067,9 @@
 /* Message when no stops are available for the selected direction */
 "schedule_view.no_stops_found" = "此方向未找到站点";
 
+/* Message when stops exist for the selected direction but no trips are scheduled on the selected date */
+"schedule_view.no_trips" = "此方向无计划班次";
+
 /* Headsign label showing destination */
 "schedule_view.to_headsign_fmt" = "开往：%@";
 

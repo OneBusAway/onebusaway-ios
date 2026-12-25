@@ -1067,6 +1067,9 @@
 /* Message when no stops are available for the selected direction */
 "schedule_view.no_stops_found" = "Không tìm thấy điểm dừng cho hướng này";
 
+/* Message when stops exist for the selected direction but no trips are scheduled on the selected date */
+"schedule_view.no_trips" = "Không có chuyến nào được lên lịch cho hướng này";
+
 /* Headsign label showing destination */
 "schedule_view.to_headsign_fmt" = "Đến: %@";
 

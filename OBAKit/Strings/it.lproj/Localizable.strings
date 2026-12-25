@@ -1067,6 +1067,9 @@
 /* Message when no stops are available for the selected direction */
 "schedule_view.no_stops_found" = "Nessuna fermata trovata per questa direzione";
 
+/* Message when stops exist for the selected direction but no trips are scheduled on the selected date */
+"schedule_view.no_trips" = "Nessuna corsa programmata per questa direzione";
+
 /* Headsign label showing destination */
 "schedule_view.to_headsign_fmt" = "Per: %@";
 
