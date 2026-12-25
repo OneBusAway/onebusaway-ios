@@ -26,6 +26,35 @@ public struct StopURLData: Equatable, Sendable {
     }
 }
 
+/// Decoded payload for navigating straight into a trip view via custom scheme or Universal Link.
+public struct TripURLData: Equatable, Sendable {
+    public let stopID: StopID
+    public let regionID: Int
+    public let tripID: String
+    public let serviceDate: Date
+    public let stopSequence: Int
+    public let vehicleID: String?
+    public let destinationStopID: StopID?
+
+    public init(
+        stopID: StopID,
+        regionID: Int,
+        tripID: String,
+        serviceDate: Date,
+        stopSequence: Int,
+        vehicleID: String? = nil,
+        destinationStopID: StopID? = nil
+    ) {
+        self.stopID = stopID
+        self.regionID = regionID
+        self.tripID = tripID
+        self.serviceDate = serviceDate
+        self.stopSequence = stopSequence
+        self.vehicleID = vehicleID
+        self.destinationStopID = destinationStopID
+    }
+}
+
 /// `AddRegionURLData` is a data structure that encapsulates the information needed to add a new region
 /// through a deep link. All URL values must be percent-encoded inside the deep link; an unencoded `&`
 /// inside a nested URL ends that value.
@@ -71,6 +100,7 @@ public struct AddRegionURLData {
 ///
 /// - viewStop: A URL type for viewing details of a specific stop.
 ///   Contains a `StopURLData` object with the stop ID and region ID.
+/// - viewTrip: A URL type for viewing a specific trip via `<scheme>://view-trip?...`.
 /// - addRegion: A URL type for adding a new region.
 ///   Contains an optional `AddRegionURLData` object with the necessary information for adding the region.
 ///   If the data is nil, it indicates that the URL didn't contain valid or complete data for adding a region.
@@ -79,6 +109,7 @@ public struct AddRegionURLData {
 ///   coordinate; a malformed link decodes to nil, like an unknown host.
 public enum URLType {
     case viewStop(StopURLData)
+    case viewTrip(TripURLData)
     case addRegion(AddRegionURLData?)
     case viewRentals(CLLocationCoordinate2D)
 }
@@ -93,6 +124,7 @@ public class URLSchemeRouter: NSObject {
     private let scheme: String
 
     private let viewStopHost = "view-stop"
+    private let viewTripHost = "view-trip"
     private let addRegionHost = "add-region"
     private let viewRentalsHost = "rentals"
 
@@ -111,6 +143,8 @@ public class URLSchemeRouter: NSObject {
         switch components.host {
         case viewStopHost, "stop", "viewStop":
             return decodeViewStop(from: components)
+        case viewTripHost:
+            return decodeViewTrip(from: components)
         case addRegionHost:
             return decodeAddRegion(from: components)
         case viewRentalsHost:
@@ -118,6 +152,94 @@ public class URLSchemeRouter: NSObject {
         default:
             return nil
         }
+    }
+
+    /// Encodes a custom-scheme URL targeting a specific trip (`<scheme>://view-trip?...`).
+    public func encodeViewTrip(_ trip: TripURLData) -> URL {
+        var components = URLComponents()
+        components.scheme = scheme
+        components.host = viewTripHost
+        var items = [
+            URLQueryItem(name: "stop_id", value: trip.stopID),
+            URLQueryItem(name: "region_id", value: String(trip.regionID)),
+            URLQueryItem(name: "trip_id", value: trip.tripID),
+            URLQueryItem(name: "service_date", value: String(trip.serviceDate.timeIntervalSince1970)),
+            URLQueryItem(name: "stop_sequence", value: String(trip.stopSequence)),
+        ]
+        if let vehicleID = trip.vehicleID, !vehicleID.isEmpty {
+            items.append(URLQueryItem(name: "vehicle_id", value: vehicleID))
+        }
+        if let destinationStopID = trip.destinationStopID, !destinationStopID.isEmpty {
+            items.append(URLQueryItem(name: "destination_stop_id", value: destinationStopID))
+        }
+        components.queryItems = items
+        return components.url!
+    }
+
+    /// Decodes a custom-scheme `<scheme>://view-trip?...` URL into `TripURLData`.
+    /// Universal `https` trip links are decoded by `AppLinksRouter.decode(url:)`.
+    public func decodeIncomingTripURL(from url: URL) -> TripURLData? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.scheme?.lowercased() == scheme.lowercased(),
+              case .viewTrip(let trip)? = decodeViewTrip(from: components) else {
+            return nil
+        }
+        return trip
+    }
+
+    private func decodeViewTrip(from components: URLComponents) -> URLType? {
+        guard components.host == viewTripHost,
+              let stopID = components.queryItem(named: "stop_id")?.value?.strip(), !stopID.isEmpty,
+              let regionStr = components.queryItem(named: "region_id")?.value?.strip(),
+              let regionID = Int(regionStr),
+              let trip = Self.decodeTripQueryParameters(from: components, stopID: stopID, regionID: regionID) else {
+            return nil
+        }
+        return .viewTrip(trip)
+    }
+
+    /// Earliest accepted trip `service_date` timestamp (`2000-01-01T00:00:00Z`).
+    private static let minimumServiceDateTimestamp: TimeInterval = 946_684_800
+    /// Latest accepted trip `service_date` timestamp (`2100-01-01T00:00:00Z`).
+    private static let maximumServiceDateTimestamp: TimeInterval = 4_102_444_800
+
+    /// Returns `true` when `timestamp` is finite and falls within `[2000-01-01T00:00:00Z, 2100-01-01T00:00:00Z]`.
+    /// Shared by `URLSchemeRouter` and `AppLinksRouter` so extreme values like `1e300` cannot overflow
+    /// `Int64(serviceDate.timeIntervalSince1970 * 1000)` when building API requests.
+    public static func isValidServiceDateTimestamp(_ timestamp: TimeInterval) -> Bool {
+        timestamp.isFinite && (minimumServiceDateTimestamp...maximumServiceDateTimestamp).contains(timestamp)
+    }
+
+    private static func decodeTripQueryParameters(
+        from components: URLComponents,
+        stopID: StopID,
+        regionID: Int
+    ) -> TripURLData? {
+        guard let tripID = components.queryItem(named: "trip_id")?.value?.strip(), !tripID.isEmpty,
+              let dateStr = components.queryItem(named: "service_date")?.value?.strip(),
+              let dateSeconds = TimeInterval(dateStr), isValidServiceDateTimestamp(dateSeconds),
+              let seqStr = components.queryItem(named: "stop_sequence")?.value?.strip(),
+              let stopSequence = Int(seqStr) else {
+            return nil
+        }
+        let vehicleID = nonEmptyQueryValue(named: "vehicle_id", in: components)
+        let destinationStopID = nonEmptyQueryValue(named: "destination_stop_id", in: components)
+        return TripURLData(
+            stopID: stopID,
+            regionID: regionID,
+            tripID: tripID,
+            serviceDate: Date(timeIntervalSince1970: dateSeconds),
+            stopSequence: stopSequence,
+            vehicleID: vehicleID,
+            destinationStopID: destinationStopID
+        )
+    }
+
+    private static func nonEmptyQueryValue(named name: String, in components: URLComponents) -> String? {
+        guard let value = components.queryItem(named: name)?.value?.strip(), !value.isEmpty else {
+            return nil
+        }
+        return value
     }
 
     /// Decodes a stop destination from either a matching custom-scheme URL
