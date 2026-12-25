@@ -100,6 +100,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     @ObservationIgnored private let appVersion: String
     @ObservationIgnored private let uuid: String
     @ObservationIgnored private let dataLoader: URLDataLoader
+    @ObservationIgnored private let reloadComplicationTimelines: @MainActor () -> Void
     @ObservationIgnored private var syncObserverTask: Task<Void, Never>?
     @ObservationIgnored private var sessionObserverTask: Task<Void, Never>?
     @ObservationIgnored private var deepLinkTask: Task<Void, Never>?
@@ -115,10 +116,12 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         appGroupIdentifier: String? = nil,
         extensionURLScheme: String? = nil,
         dataLoader: URLDataLoader = URLSession.shared,
-        sessionBridge: WatchSessionBridge = .shared
+        sessionBridge: WatchSessionBridge = .shared,
+        reloadComplicationTimelines: @escaping @MainActor () -> Void = {}
     ) {
         self.locationService = locationService
         self.userDefaults = userDefaults
+        self.reloadComplicationTimelines = reloadComplicationTimelines
         self.formatters = Formatters(locale: .current, calendar: .current, themeColors: .shared)
 
         // The watch has its own client identity, shared with its widget through
@@ -207,7 +210,12 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         super.init()
 
         coordinator.onCurrentRegionChanged = { [weak self] region in
-            self?.currentRegion = region
+            guard let self else { return }
+            let changed = self.currentRegion?.regionIdentifier != region?.regionIdentifier
+            self.currentRegion = region
+            if changed {
+                self.reloadComplicationTimelines()
+            }
         }
         coordinator.onRegionsListChanged = { [weak self] regions in
             self?.availableRegions = regions
@@ -263,18 +271,24 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     }
 
     private func applySyncedPayload(_ payload: WatchSyncPayload) {
-        bookmarkStore.update(payload: payload)
+        let didUpdateBookmarks = bookmarkStore.update(payload: payload)
+        let previousRegionID = currentRegion?.regionIdentifier
         if let syncedRegion = payload.region {
             // `applySyncedRegionIfNeeded` preserves a newer non-synced region
             // and rejects retired/dropped synced regions; only apply synced
             // state when there is no active selection or it originated from sync.
             regionCoordinator.applySyncedRegionIfNeeded(syncedRegion)
         }
+        if didUpdateBookmarks && currentRegion?.regionIdentifier == previousRegionID {
+            reloadComplicationTimelines()
+        }
     }
 
     /// Builds the host from `Bundle.main`'s `OBAKitConfig`, the way an app's
     /// `watch.yml` configures it.
-    public static func fromMainBundle() -> WatchAppHost {
+    public static func fromMainBundle(
+        reloadComplicationTimelines: @escaping @MainActor () -> Void = {}
+    ) -> WatchAppHost {
         let bundle = Bundle.main
         guard
             let appGroup = bundle.appGroup,
@@ -300,7 +314,8 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
             apiKey: apiKey,
             appVersion: bundle.appVersion,
             appGroupIdentifier: appGroup,
-            extensionURLScheme: bundle.extensionURLScheme
+            extensionURLScheme: bundle.extensionURLScheme,
+            reloadComplicationTimelines: reloadComplicationTimelines
         )
     }
 

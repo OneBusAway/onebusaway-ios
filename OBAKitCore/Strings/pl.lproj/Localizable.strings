@@ -913,3 +913,12 @@
 
 /* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
 "widget.control.track_trip.no_bookmarks_error" = "Dodaj zakładkę kursu w aplikacji, aby rozpocząć śledzenie na żywo.";
+
+/* Display name for the watchOS Next Departure complication. */
+"watch_complication.display_name" = "Następny odjazd";
+
+/* Description for the watchOS Next Departure complication in the complication gallery. */
+"watch_complication.description" = "Pokazuje najbliższy odjazd dla wybranej zakładki.";
+
+/* Placeholder stop name shown in watchOS complication gallery previews. */
+"watch_complication.placeholder.stop_name" = "Następny przystanek";

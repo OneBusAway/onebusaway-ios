@@ -913,3 +913,12 @@
 
 /* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
 "widget.control.track_trip.no_bookmarks_error" = "请在应用中先添加行程书签，再开启实时活动跟踪。";
+
+/* Display name for the watchOS Next Departure complication. */
+"watch_complication.display_name" = "下一班发车";
+
+/* Description for the watchOS Next Departure complication in the complication gallery. */
+"watch_complication.description" = "显示所选书签的下一班发车时间。";
+
+/* Placeholder stop name shown in watchOS complication gallery previews. */
+"watch_complication.placeholder.stop_name" = "下一站";

@@ -1,0 +1,11 @@
+/* Configuration intent title */
+"watch_complication.intent.title" = "Wybierz zakładkę";
+
+/* Configuration intent description */
+"watch_complication.intent.description" = "Wybierz zapisany przystanek do wyświetlenia w tej komplikacji.";
+
+/* Bookmark parameter title */
+"watch_complication.intent.bookmark_parameter" = "Zakładka";
+
+/* Bookmark entity type name */
+"watch_complication.entity.type_name" = "Zakładka";

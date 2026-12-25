@@ -1,0 +1,11 @@
+/* Configuration intent title */
+"watch_complication.intent.title" = "Seleziona segnalibro";
+
+/* Configuration intent description */
+"watch_complication.intent.description" = "Scegli quale fermata salvata mostrare in questa complicazione.";
+
+/* Bookmark parameter title */
+"watch_complication.intent.bookmark_parameter" = "Segnalibro";
+
+/* Bookmark entity type name */
+"watch_complication.entity.type_name" = "Segnalibro";

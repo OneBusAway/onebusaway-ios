@@ -1,0 +1,11 @@
+/* Configuration intent title */
+"watch_complication.intent.title" = "Select Bookmark";
+
+/* Configuration intent description */
+"watch_complication.intent.description" = "Choose which bookmarked stop to show in this complication.";
+
+/* Bookmark parameter title */
+"watch_complication.intent.bookmark_parameter" = "Bookmark";
+
+/* Bookmark entity type name */
+"watch_complication.entity.type_name" = "Bookmark";

@@ -14,6 +14,8 @@ OBAKitCore/Info.plist
 OBAKitWatch/Info.plist
 OBAWidget/Info.plist
 WatchApp/Info.plist
+WatchApp/**/Info.plist
+WatchApp/**/*.entitlements
 /project.yml
 /project.local.yml
 

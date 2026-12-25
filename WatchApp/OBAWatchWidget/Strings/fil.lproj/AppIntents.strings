@@ -1,0 +1,11 @@
+/* Configuration intent title */
+"watch_complication.intent.title" = "Pumili ng Bookmark";
+
+/* Configuration intent description */
+"watch_complication.intent.description" = "Piliin kung aling naka-bookmark na hintuan ang ipapakita sa komplikasyong ito.";
+
+/* Bookmark parameter title */
+"watch_complication.intent.bookmark_parameter" = "Bookmark";
+
+/* Bookmark entity type name */
+"watch_complication.entity.type_name" = "Bookmark";
