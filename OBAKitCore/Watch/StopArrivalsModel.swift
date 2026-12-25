@@ -89,6 +89,7 @@ public final class StopArrivalsModel {
     @ObservationIgnored private let clock: any Clock<Duration> & Sendable
     @ObservationIgnored private let powerStateProvider: PowerStateProvider
     @ObservationIgnored private let notificationCenter: NotificationCenter
+    @ObservationIgnored private let networkPathPolicy: NetworkPathPolicy?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
 
     /// Continuations for the streams forwarded to the running poller. These
@@ -114,7 +115,8 @@ public final class StopArrivalsModel {
         poller: StopArrivalsPoller = StopArrivalsPoller(),
         clock: any Clock<Duration> & Sendable = ContinuousClock(),
         powerStateProvider: @escaping PowerStateProvider = { ProcessInfo.processInfo.isLowPowerModeEnabled },
-        notificationCenter: NotificationCenter = .default
+        notificationCenter: NotificationCenter = .default,
+        networkPathPolicy: NetworkPathPolicy? = nil
     ) {
         self.stop = stop
         self.tripKey = tripKey
@@ -130,6 +132,7 @@ public final class StopArrivalsModel {
         self.clock = clock
         self.powerStateProvider = powerStateProvider
         self.notificationCenter = notificationCenter
+        self.networkPathPolicy = networkPathPolicy
         self.phase = .loading
     }
 
@@ -142,7 +145,8 @@ public final class StopArrivalsModel {
         poller: StopArrivalsPoller = StopArrivalsPoller(),
         clock: any Clock<Duration> & Sendable = ContinuousClock(),
         powerStateProvider: @escaping PowerStateProvider = { ProcessInfo.processInfo.isLowPowerModeEnabled },
-        notificationCenter: NotificationCenter = .default
+        notificationCenter: NotificationCenter = .default,
+        networkPathPolicy: NetworkPathPolicy? = nil
     ) {
         self.init(
             stop: stop,
@@ -153,7 +157,8 @@ public final class StopArrivalsModel {
             poller: poller,
             clock: clock,
             powerStateProvider: powerStateProvider,
-            notificationCenter: notificationCenter
+            notificationCenter: notificationCenter,
+            networkPathPolicy: networkPathPolicy
         )
     }
 
@@ -193,7 +198,8 @@ public final class StopArrivalsModel {
                     consecutiveErrors: consecutiveErrors
                 )
             },
-            recomputesSleepOnPowerChange: true
+            recomputesSleepOnPowerChange: true,
+            networkPathPolicy: networkPathPolicy
         )
         pollTask = Task { [weak self] in
             for await result in stream {

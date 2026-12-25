@@ -60,6 +60,10 @@ open class CoreAppConfig: NSObject {
     /// share the on-disk regions directory.
     public let regionsFileStorage: RegionsFileStorageProtocol
 
+    /// Network path policy driving adaptive polling cadence and background sync deferral.
+    /// When `nil`, `CoreApplication` creates and owns its own policy instance.
+    public let networkPathPolicy: NetworkPathPolicy?
+
     /// Convenience initializer that pulls from the host application's main `Bundle`.
     /// - Parameter appBundle: The application `Bundle` from which initialization properties will be extracted.
     /// - Parameter userDefaults: The user defaults object.
@@ -120,7 +124,8 @@ open class CoreAppConfig: NSObject {
         stopCacheDatabase: StopCacheDatabase? = nil,
         savedArrivals: SavedArrivalsStore? = nil,
         retryPolicy: RetryPolicy = .standard,
-        regionsFileStorage: RegionsFileStorageProtocol = RegionsFileStorage()
+        regionsFileStorage: RegionsFileStorageProtocol = RegionsFileStorage(),
+        networkPathPolicy: NetworkPathPolicy? = nil
     ) {
         self.regionsBaseURL = regionsBaseURL
         self.apiKey = apiKey
@@ -139,5 +144,6 @@ open class CoreAppConfig: NSObject {
         self.savedArrivals = savedArrivals
         self.retryPolicy = retryPolicy
         self.regionsFileStorage = regionsFileStorage
+        self.networkPathPolicy = networkPathPolicy
     }
 }

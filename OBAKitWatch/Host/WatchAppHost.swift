@@ -32,6 +32,9 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     /// The stops opened on this watch, for the Search tab.
     public let recentStops: WatchRecentStopsStore
     public let userDefaults: UserDefaults
+    /// Monitors network path constraints for adaptive stop-arrivals polling on watchOS.
+    public let networkPathPolicy: NetworkPathPolicy
+    @ObservationIgnored nonisolated private let ownedNetworkPathPolicy: NetworkPathPolicy?
 
     /// Follows `regionsService.currentRegion`; nil until a region is known.
     public var apiService: RESTAPIService? { apiServiceProvider.apiService }
@@ -115,10 +118,20 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         appGroupIdentifier: String? = nil,
         extensionURLScheme: String? = nil,
         dataLoader: URLDataLoader = URLSession.shared,
-        sessionBridge: WatchSessionBridge = .shared
+        sessionBridge: WatchSessionBridge = .shared,
+        networkPathPolicy: NetworkPathPolicy? = nil
     ) {
         self.locationService = locationService
         self.userDefaults = userDefaults
+        if let injected = networkPathPolicy {
+            self.networkPathPolicy = injected
+            self.ownedNetworkPathPolicy = nil
+        } else {
+            let owned = NetworkPathPolicy.live()
+            owned.startMonitoring()
+            self.networkPathPolicy = owned
+            self.ownedNetworkPathPolicy = owned
+        }
         self.formatters = Formatters(locale: .current, calendar: .current, themeColors: .shared)
 
         // The watch has its own client identity, shared with its widget through
@@ -224,6 +237,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         syncObserverTask?.cancel()
         sessionObserverTask?.cancel()
         deepLinkTask?.cancel()
+        ownedNetworkPathPolicy?.stopMonitoring()
     }
 
     /// Applies the latest payload synced from the phone, then follows later ones
