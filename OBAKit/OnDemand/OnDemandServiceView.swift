@@ -94,22 +94,66 @@ struct OnDemandServiceView: View {
         let isOpen: Bool
     }
 
-    /// Evaluates upcoming active service dates for advance-reservation previewing.
-    /// Pairs the selected rule with its own pickup booking rule so the window
-    /// and deadline always describe the same service rule.
+    /// Evaluates upcoming active service dates across every rule in the service,
+    /// pairing each rule with its own pickup booking rule and keeping the best
+    /// evaluation when multiple rules run on the same service date.
     func upcomingServiceWindows(now: Date? = nil, limit: Int = 5) -> [(date: ServiceDate, evaluation: BookingEvaluation)] {
-        guard let timeZone = service.timeZone else { return [] }
+        guard let timeZone = service.timeZone, limit > 0, !service.rules.isEmpty else { return [] }
         // Referenced but missing is not "no notice": nothing can be promised
         // when any rule references an unresolved pickup booking rule.
         if service.rules.contains(where: { $0.pickupBookingRuleID != nil && service.bookingRule(id: $0.pickupBookingRuleID) == nil }) {
             return []
         }
-        guard let rule = service.rules.first(where: { $0.pickupBookingRuleID != nil }) ?? service.rules.first else {
-            return []
-        }
-        let bookingRule = service.bookingRule(id: rule.pickupBookingRuleID)
+
+        let referenceNow = now ?? self.now
         let evaluator = BookingDeadlineEvaluator(timeZone: timeZone, calendars: service.calendars)
-        return evaluator.upcomingServiceWindows(rule: rule, bookingRule: bookingRule, from: now ?? self.now, limit: limit)
+        var bestByDate: [ServiceDate: BookingEvaluation] = [:]
+
+        for rule in service.rules {
+            let bookingRule = service.bookingRule(id: rule.pickupBookingRuleID)
+            for window in evaluator.upcomingServiceWindows(rule: rule, bookingRule: bookingRule, from: referenceNow, limit: limit) {
+                if let existing = bestByDate[window.date] {
+                    if Self.isBetterEvaluation(window.evaluation, than: existing) {
+                        bestByDate[window.date] = window.evaluation
+                    }
+                } else {
+                    bestByDate[window.date] = window.evaluation
+                }
+            }
+        }
+
+        return bestByDate
+            .sorted { $0.key < $1.key }
+            .prefix(limit)
+            .map { (date: $0.key, evaluation: $0.value) }
+    }
+
+    private static func isBetterEvaluation(_ candidate: BookingEvaluation, than current: BookingEvaluation) -> Bool {
+        func rank(_ state: BookingState) -> Int {
+            switch state {
+            case .open: return 3
+            case .notYetOpen: return 2
+            case .closedForDate: return 1
+            case .unknown: return 0
+            }
+        }
+
+        let candidateRank = rank(candidate.state)
+        let currentRank = rank(current.state)
+        if candidateRank != currentRank {
+            return candidateRank > currentRank
+        }
+
+        switch candidate.state {
+        case .open:
+            return (candidate.cutoffInstant ?? .distantFuture) > (current.cutoffInstant ?? .distantFuture)
+        case .notYetOpen:
+            return (candidate.openInstant ?? .distantFuture) < (current.openInstant ?? .distantFuture)
+        case .closedForDate:
+            return (candidate.cutoffInstant ?? .distantPast) > (current.cutoffInstant ?? .distantPast)
+        case .unknown:
+            return false
+        }
     }
 
     /// Upcoming service dates formatted for display inside the Booking section.
@@ -136,7 +180,7 @@ struct OnDemandServiceView: View {
                 }
             case .closedForDate:
                 isOpen = false
-                statusText = Strings.onDemandStatusClosed
+                statusText = Strings.onDemandWindowClosed
             case .unknown:
                 return nil
             }

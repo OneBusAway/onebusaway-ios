@@ -658,9 +658,80 @@ final class OnDemandServiceViewTests: OBATestCase {
         let rows = view.upcomingWindowRows
         #expect(rows.count >= 2)
         #expect(rows[0].isOpen == false)
-        #expect(rows[0].statusText == Strings.onDemandStatusClosed)
+        #expect(rows[0].statusText == Strings.onDemandWindowClosed)
         #expect(rows[1].isOpen == true)
         #expect(rows[1].statusText == Strings.onDemandNoNoticeRequired)
+    }
+
+    @Test func `Multi-rule service merges upcoming rows across Mon-Sat and Sunday rules on Friday evening`() throws {
+        let service = try alexandria()
+        // Friday 2026-03-13 19:00 PDT (2026-03-14T02:00:00Z): Mon-Sat rule's Friday and Saturday are closed
+        // (cutoffs Thu/Fri 17:00), while the separate Sunday-only rule's Sunday is open (cutoff Sat 17:00).
+        let fridayEvening = instant("2026-03-14T02:00:00Z")
+        let view = makeView(service, now: fridayEvening)
+
+        // Summary's booking line names Sunday Mar 15; upcomingWindowRows must include that Sunday row.
+        #expect(view.bookingLineText?.contains("Mar 15") == true)
+
+        let windows = view.upcomingServiceWindows(now: fridayEvening, limit: 4)
+        #expect(windows.map(\.date) == [
+            ServiceDate(year: 2026, month: 3, day: 13),
+            ServiceDate(year: 2026, month: 3, day: 14),
+            ServiceDate(year: 2026, month: 3, day: 15),
+            ServiceDate(year: 2026, month: 3, day: 16),
+        ])
+        #expect(windows[0].evaluation.state == .closedForDate)
+        #expect(windows[1].evaluation.state == .closedForDate)
+        #expect(windows[2].evaluation.state == .open)
+        #expect(windows[3].evaluation.state == .open)
+
+        let rows = view.upcomingWindowRows
+        #expect(rows.map(\.id) == [
+            ServiceDate(year: 2026, month: 3, day: 13),
+            ServiceDate(year: 2026, month: 3, day: 14),
+            ServiceDate(year: 2026, month: 3, day: 15),
+        ])
+        #expect(rows[0].statusText == Strings.onDemandWindowClosed)
+        #expect(rows[1].statusText == Strings.onDemandWindowClosed)
+        #expect(rows[2].isOpen == true)
+        #expect(mentionsFivePM(rows[2].statusText))
+    }
+
+    @Test func `Overlapping rules on the same service date prefer the open evaluation over closed`() throws {
+        let data = Fixtures.loadData(file: "ondemand_service_alexandria.json")
+        var json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var body = try #require(json["data"] as? [String: Any])
+        var entry = try #require(body["entry"] as? [String: Any])
+        var references = try #require(body["references"] as? [String: Any])
+
+        // Rule 1 uses 1-day prior notice (today is closed); Rule 2 uses real-time (type 0, today is open).
+        var bookingRules = try #require(references["bookingRules"] as? [[String: Any]])
+        var ruleTemplate = try #require(bookingRules.first)
+        ruleTemplate["id"] = "realtime_rule"
+        ruleTemplate["bookingType"] = 0
+        ruleTemplate["priorNoticeLastDay"] = NSNull()
+        ruleTemplate["priorNoticeLastTime"] = NSNull()
+        ruleTemplate["priorNoticeStartDay"] = NSNull()
+        ruleTemplate["priorNoticeStartTime"] = NSNull()
+        bookingRules.append(ruleTemplate)
+        references["bookingRules"] = bookingRules
+        body["references"] = references
+
+        var rules = try #require(entry["rules"] as? [[String: Any]])
+        var secondRule = try #require(rules.first)
+        secondRule["pickupBookingRuleId"] = "realtime_rule"
+        secondRule["dropOffBookingRuleId"] = "realtime_rule"
+        rules = [try #require(rules.first), secondRule]
+        entry["rules"] = rules
+        body["entry"] = entry
+        json["data"] = body
+
+        let service = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<OnDemandService>.self, from: JSONSerialization.data(withJSONObject: json)).entry
+        let fridayAfternoon = instant("2026-03-13T18:00:00Z")
+        let view = makeView(service, now: fridayAfternoon)
+        let windows = view.upcomingServiceWindows(now: fridayAfternoon, limit: 3)
+        #expect(windows.first?.date == ServiceDate(year: 2026, month: 3, day: 13))
+        #expect(windows.first?.evaluation.state == .open)
     }
 }
 

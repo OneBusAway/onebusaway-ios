@@ -337,15 +337,7 @@ public struct BookingDeadlineEvaluator: Sendable {
         bookingRule: OnDemandBookingRule?,
         now: Date
     ) -> ServiceDate? {
-        var found: ServiceDate?
-        walkServiceDates(rule: rule, bookingRule: bookingRule, now: now) { date, evaluation in
-            guard isBookable(rule: rule, bookingRule: bookingRule, travelDate: date, evaluation: evaluation, now: now) else {
-                return true
-            }
-            found = date
-            return false
-        }
-        return found
+        nextServiceDate(in: .open, rule: rule, bookingRule: bookingRule, now: now)?.date
     }
 
     /// Returns up to `limit` upcoming active service dates together with their

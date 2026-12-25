@@ -2216,6 +2216,9 @@
 /* Status of a service with no upcoming service day */
 "on_demand.status.closed" = "Fechado";
 
+/* Status of an upcoming service day whose advance booking deadline has passed */
+"on_demand.window_closed" = "Reservas encerradas";
+
 /* Tag for a service booked the same day */
 "on_demand.tag.same_day" = "Reserva no mesmo dia";
 

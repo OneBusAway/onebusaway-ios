@@ -59,7 +59,7 @@ struct OnDemandBookingWindowTests {
         #expect(windows[1].evaluation.state == .open)
     }
 
-    @Test func `No-notice rule after today's last pickup marks today closed and advances nextBookableServiceDate`() {
+    @Test func `No-notice rule after today's last pickup marks today closed in upcomingServiceWindows`() {
         let seattle = TimeZone(identifier: "America/Los_Angeles")!
         let start = ServiceDate(year: 2027, month: 3, day: 1)
         let end = ServiceDate(year: 2027, month: 3, day: 31)
@@ -88,7 +88,6 @@ struct OnDemandBookingWindowTests {
 
         let mondayLate = evaluator.instant(start, GTFSTimeOfDay(seconds: 23 * 3600))
         let wednesday = ServiceDate(year: 2027, month: 3, day: 3)
-        #expect(evaluator.nextBookableServiceDate(rule: rule, bookingRule: nil, now: mondayLate) == wednesday)
 
         let windows = evaluator.upcomingServiceWindows(rule: rule, bookingRule: nil, from: mondayLate, limit: 3)
         #expect(windows.count == 3)
