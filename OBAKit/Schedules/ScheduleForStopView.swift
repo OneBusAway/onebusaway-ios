@@ -215,7 +215,7 @@ struct ScheduleForStopView: View {
             List(departures) { departure in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text(stopViewModel.formatTime(departure.time))
+                        Text(stopViewModel.formatRowTime(for: departure))
                             .font(.headline)
                         Spacer()
                     }

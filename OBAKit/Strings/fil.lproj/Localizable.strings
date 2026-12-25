@@ -1588,6 +1588,9 @@
 /* Accessibility label for schedule type picker */
 "stop_schedule_view.accessibility.choose_schedule_type" = "Pumili sa pagitan ng iskedyul ng hintuan at buong iskedyul ng ruta";
 
+/* Formatted arrival time shown in the stop schedule for arrival-only trips where boarding is not available. %@ is the formatted time, e.g. 'Arrives 8:15 AM'. */
+"stop_schedule_view.arrives_at_fmt" = "Darating %@";
+
 /* Label for date picker in schedule view */
 "stop_schedule_view.date" = "Petsa";
 

@@ -64,15 +64,23 @@ class ScheduleForStopViewModel {
 
     // MARK: - Stop-Focused Schedule
 
-    /// A single departure for the selected stop and route
+    /// A single departure (or arrival-only terminal stop time) for the selected stop and route
     struct ScheduledDeparture: Identifiable, Hashable {
-        // Use a composite ID to prevent duplicates (Trip ID + Time)
+        // Use a composite ID to prevent duplicates (Trip ID + Time + Arrival-only flag)
         var id: String {
-            "\(tripID)-\(time.timeIntervalSince1970)"
+            "\(tripID)-\(time.timeIntervalSince1970)-\(isArrivalOnly)"
         }
         let tripID: String
         let time: Date
         let headsign: String
+        let isArrivalOnly: Bool
+
+        init(tripID: String, time: Date, headsign: String, isArrivalOnly: Bool = false) {
+            self.tripID = tripID
+            self.time = time
+            self.headsign = headsign
+            self.isArrivalOnly = isArrivalOnly
+        }
     }
 
     /// All departures at this stop for the currently selected route and date
@@ -91,12 +99,18 @@ class ScheduleForStopViewModel {
             let directionHeadsign = directionSchedule.tripHeadsign
 
             for stopTime in directionSchedule.scheduleStopTimes {
+                // Skip non-revenue stop times where neither boarding nor alighting is enabled.
+                guard stopTime.departureEnabled || stopTime.arrivalEnabled else { continue }
+
+                let isArrivalOnly = !stopTime.departureEnabled && stopTime.arrivalEnabled
+                let time = isArrivalOnly ? stopTime.arrivalDate : stopTime.departureDate
                 let headsign = stopTime.stopHeadsign.isEmpty ? directionHeadsign : stopTime.stopHeadsign
 
                 let departure = ScheduledDeparture(
                     tripID: stopTime.tripID,
-                    time: stopTime.departureDate,
-                    headsign: headsign
+                    time: time,
+                    headsign: headsign,
+                    isArrivalOnly: isArrivalOnly
                 )
                 departures.append(departure)
             }
@@ -195,5 +209,18 @@ class ScheduleForStopViewModel {
     /// Formats a departure time using the application's configured time zone.
     func formatTime(_ date: Date) -> String {
         application.formatters.timeFormatter.string(from: date)
+    }
+
+    /// Formats a row's clock label, prefixing arrival-only rows so riders do not
+    /// confuse drop-off-only terminal arrivals with boardable departures.
+    func formatRowTime(for departure: ScheduledDeparture) -> String {
+        let formattedTime = formatTime(departure.time)
+        guard departure.isArrivalOnly else { return formattedTime }
+        let format = OBALoc(
+            "stop_schedule_view.arrives_at_fmt",
+            value: "Arrives %@",
+            comment: "Formatted arrival time shown in the stop schedule for arrival-only trips where boarding is not available. %@ is the formatted time, e.g. 'Arrives 8:15 AM'."
+        )
+        return String(format: format, formattedTime)
     }
 }

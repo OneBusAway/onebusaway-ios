@@ -149,23 +149,27 @@ class ScheduleForRouteViewModel {
         return direction.tripsWithStopTimes.map { tripWithStopTimes in
             var row = [Date?](repeating: nil, count: columnCount)
             var nextColumn = 0
-            // Sort stably by departure time so out-of-order payloads still match
-            // repeated circular-route stops in chronological order while ties
-            // preserve their original stop sequence.
-            let orderedStopTimes = tripWithStopTimes.stopTimes.sorted { $0.departureTime < $1.departureTime }
+            // Sort stably by effective stop time so out-of-order payloads and
+            // arrival-only terminal stops (whose `departureTime` may be 0) still
+            // match repeated circular-route stops in chronological order while
+            // ties preserve their original stop sequence.
+            let orderedStopTimes = tripWithStopTimes.stopTimes
+                .filter { $0.departureEnabled || $0.arrivalEnabled }
+                .sorted { Self.effectiveScheduleSeconds(for: $0) < Self.effectiveScheduleSeconds(for: $1) }
 
             for stopTime in orderedStopTimes {
                 guard let candidateColumns = positionsByStopID[stopTime.stopID] else {
                     continue
                 }
+                let stopDate = Self.effectiveDate(for: stopTime, on: scheduleDate, timeZone: timeZone)
 
                 if let column = candidateColumns.first(where: { $0 >= nextColumn }) {
-                    row[column] = stopTime.departureDate(for: scheduleDate, timeZone: timeZone)
+                    row[column] = stopDate
                     nextColumn = column + 1
                 } else if let column = candidateColumns.first(where: { row[$0] == nil }) {
                     // Preserve out-of-order stop times (e.g. branch variations) without
                     // overwriting an earlier column or rewinding the forward cursor.
-                    row[column] = stopTime.departureDate(for: scheduleDate, timeZone: timeZone)
+                    row[column] = stopDate
                 }
             }
 
@@ -203,12 +207,27 @@ class ScheduleForRouteViewModel {
         return sortedDepartureTimes
     }
 
-    /// Calculates the actual start time for a trip by finding the earliest departure across all stops.
+    /// Calculates the actual start time for a trip by finding the earliest effective time across enabled stops.
     /// This is used for sorting trips chronologically, since some trips may not serve the first stop.
     private func actualStartTime(for trip: ScheduleForRoute.TripWithStopTimes, scheduleDate: Date) -> Date? {
         trip.stopTimes
-            .min(by: { $0.departureTime < $1.departureTime })?
-            .departureDate(for: scheduleDate, timeZone: application.formatters.timeZone)
+            .filter { $0.departureEnabled || $0.arrivalEnabled }
+            .min(by: { Self.effectiveScheduleSeconds(for: $0) < Self.effectiveScheduleSeconds(for: $1) })
+            .map { Self.effectiveDate(for: $0, on: scheduleDate, timeZone: application.formatters.timeZone) }
+    }
+
+    private static func effectiveScheduleSeconds(for stopTime: ScheduleForRoute.RouteScheduleStopTime) -> Int {
+        stopTime.departureEnabled || !stopTime.arrivalEnabled ? stopTime.departureTime : stopTime.arrivalTime
+    }
+
+    private static func effectiveDate(
+        for stopTime: ScheduleForRoute.RouteScheduleStopTime,
+        on scheduleDate: Date,
+        timeZone: TimeZone
+    ) -> Date {
+        stopTime.departureEnabled || !stopTime.arrivalEnabled
+            ? stopTime.departureDate(for: scheduleDate, timeZone: timeZone)
+            : stopTime.arrivalDate(for: scheduleDate, timeZone: timeZone)
     }
 
     // MARK: - Time Formatters
