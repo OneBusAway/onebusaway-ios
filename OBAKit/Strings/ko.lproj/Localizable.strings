@@ -2529,3 +2529,7 @@
 
 /* Temperature unit option that always shows Fahrenheit */
 "settings_controller.weather_section.temperature_unit.fahrenheit" = "화씨(°F)";
+
+"settings_controller.backup_section.export" = "백업 아카이브 내보내기";
+"settings_controller.backup_section.import" = "백업 아카이브 가져오기";
+"settings_controller.backup_section.import_success" = "백업이 복원되었습니다.";

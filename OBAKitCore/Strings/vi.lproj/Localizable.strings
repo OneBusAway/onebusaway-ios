@@ -913,3 +913,8 @@
 
 /* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
 "widget.control.track_trip.no_bookmarks_error" = "Thêm dấu trang chuyến đi trong ứng dụng để bắt đầu theo dõi Hoạt động trực tiếp.";
+
+"backup_archive.error.unsupported_schema_version" = "Phiên bản tệp sao lưu không được hỗ trợ: %d.";
+"backup_archive.error.corrupted" = "Tệp sao lưu bị hỏng hoặc sai định dạng.";
+"backup_archive.error.duplicate_group_id" = "Tệp sao lưu chứa mã định danh nhóm bị trùng lặp: %@.";
+"backup_archive.error.duplicate_bookmark_id" = "Tệp sao lưu chứa mã định danh dấu trang bị trùng lặp: %@.";

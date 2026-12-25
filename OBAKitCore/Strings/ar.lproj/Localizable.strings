@@ -913,3 +913,8 @@
 
 /* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
 "widget.control.track_trip.no_bookmarks_error" = "أضف إشارة مرجعية لرحلة في التطبيق لبدء تتبع النشاط المباشر.";
+
+"backup_archive.error.unsupported_schema_version" = "إصدار أرشيف النسخ الاحتياطي غير مدعوم (%d).";
+"backup_archive.error.corrupted" = "أرشيف النسخ الاحتياطي تالف أو غير صالح.";
+"backup_archive.error.duplicate_group_id" = "يحتوي أرشيف النسخ الاحتياطي على معرف مجموعة مكرر: %@.";
+"backup_archive.error.duplicate_bookmark_id" = "يحتوي أرشيف النسخ الاحتياطي على معرف إشارة مرجعية مكرر: %@.";

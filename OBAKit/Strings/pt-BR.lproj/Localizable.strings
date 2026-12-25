@@ -2529,3 +2529,7 @@
 
 /* Temperature unit option that always shows Fahrenheit */
 "settings_controller.weather_section.temperature_unit.fahrenheit" = "Graus Fahrenheit (°F)";
+
+"settings_controller.backup_section.export" = "Exportar arquivo de backup";
+"settings_controller.backup_section.import" = "Importar arquivo de backup";
+"settings_controller.backup_section.import_success" = "Backup restaurado.";

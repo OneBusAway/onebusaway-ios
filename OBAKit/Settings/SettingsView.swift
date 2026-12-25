@@ -17,6 +17,7 @@ import OBAKitCore
 struct SettingsView: View {
     @Bindable var viewModel: SettingsViewModel
     var usesNativeShareLink = false
+    @State private var isImportingBackup = false
 
     var body: some View {
         Form {
@@ -44,6 +45,26 @@ struct SettingsView: View {
                 }
             }
             Section {
+                let exportBackupTitle = OBALoc(
+                    "settings_controller.backup_section.export",
+                    value: "Export Backup Archive",
+                    comment: "Settings button to export bookmarks, groups, and custom regions as a JSON backup archive"
+                )
+                if usesNativeShareLink {
+                    ShareLink(
+                        item: ExportedBackupFile { try viewModel.exportBackupArchiveFile() },
+                        preview: SharePreview("backup.obabackup")
+                    ) {
+                        Text(exportBackupTitle)
+                    }
+                } else {
+                    Button(exportBackupTitle, action: viewModel.exportBackupArchive)
+                }
+                Button(
+                    OBALoc("settings_controller.backup_section.import", value: "Import Backup Archive", comment: "Settings button to restore bookmarks, groups, and custom regions from a JSON backup archive")
+                ) {
+                    isImportingBackup = true
+                }
                 if usesNativeShareLink {
                     ShareLink(
                         item: ExportedSettingsFile { try viewModel.exportDefaultsFile() },
@@ -54,6 +75,21 @@ struct SettingsView: View {
                 } else {
                     Button(Strings.exportData, action: viewModel.exportData)
                 }
+            }
+        }
+        .fileImporter(isPresented: $isImportingBackup, allowedContentTypes: [.json, .data]) { result in
+            switch result {
+            case .success(let url):
+                Task {
+                    do {
+                        try await viewModel.importBackupArchive(from: url, mode: .merge)
+                        viewModel.notifyBackupImported()
+                    } catch {
+                        viewModel.showErrorToast(error.localizedDescription)
+                    }
+                }
+            case .failure(let error):
+                viewModel.showErrorToast(error.localizedDescription)
             }
         }
         .tint(Color(ThemeColors.shared.brandTint))
@@ -328,6 +364,18 @@ private nonisolated struct ExportedSettingsFile: Transferable, Sendable {
 
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(exportedContentType: .xml) { item in
+            let url = try await item.exportURL()
+            return SentTransferredFile(url)
+        }
+    }
+}
+
+/// Transfers `backup.obabackup` lazily when the native SwiftUI share sheet is presented.
+private nonisolated struct ExportedBackupFile: Transferable, Sendable {
+    let exportURL: @MainActor @Sendable () throws -> URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(exportedContentType: .json) { item in
             let url = try await item.exportURL()
             return SentTransferredFile(url)
         }

@@ -2529,3 +2529,7 @@
 
 /* Temperature unit option that always shows Fahrenheit */
 "settings_controller.weather_section.temperature_unit.fahrenheit" = "فهرنهايت (°F)";
+
+"settings_controller.backup_section.export" = "تصدير أرشيف النسخ الاحتياطي";
+"settings_controller.backup_section.import" = "استيراد أرشيف النسخ الاحتياطي";
+"settings_controller.backup_section.import_success" = "تمت استعادة النسخة الاحتياطية.";
