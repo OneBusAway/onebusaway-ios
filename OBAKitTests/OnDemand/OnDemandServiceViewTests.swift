@@ -733,6 +733,68 @@ final class OnDemandServiceViewTests: OBATestCase {
         #expect(windows.first?.date == ServiceDate(year: 2026, month: 3, day: 13))
         #expect(windows.first?.evaluation.state == .open)
     }
+
+    @Test func `Overlapping open rules on the same service date keep the earliest cutoff matching the booking line`() throws {
+        let data = Fixtures.loadData(file: "ondemand_service_alexandria.json")
+        var json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var body = try #require(json["data"] as? [String: Any])
+        var entry = try #require(body["entry"] as? [String: Any])
+        var references = try #require(body["references"] as? [String: Any])
+
+        // Rule 1 (later cutoff): same-day 10:00 AM cutoff (priorNoticeLastDay = 0, priorNoticeLastTime = 10:00).
+        // Rule 2 (earlier cutoff): prior-day 5:00 PM cutoff (priorNoticeLastDay = 1, priorNoticeLastTime = 17:00).
+        // Put the later-cutoff rule first so winning cannot depend on array order.
+        var bookingRules = try #require(references["bookingRules"] as? [[String: Any]])
+        var sameDayMorningRule = try #require(bookingRules.first)
+        sameDayMorningRule["id"] = "same_day_10am_rule"
+        sameDayMorningRule["bookingType"] = 2
+        sameDayMorningRule["priorNoticeLastDay"] = 0
+        sameDayMorningRule["priorNoticeLastTime"] = "10:00:00"
+        sameDayMorningRule["priorNoticeStartDay"] = 14
+        sameDayMorningRule["priorNoticeStartTime"] = "00:00:00"
+        bookingRules.append(sameDayMorningRule)
+        references["bookingRules"] = bookingRules
+        body["references"] = references
+
+        let baseRules = try #require(entry["rules"] as? [[String: Any]])
+        let priorDayFivePMRule = try #require(baseRules.first)
+        var laterRule = priorDayFivePMRule
+        laterRule["pickupBookingRuleId"] = "same_day_10am_rule"
+        laterRule["dropOffBookingRuleId"] = "same_day_10am_rule"
+        var noNoticeRule = priorDayFivePMRule
+        noNoticeRule["pickupBookingRuleId"] = NSNull()
+        noNoticeRule["dropOffBookingRuleId"] = NSNull()
+        entry["rules"] = [noNoticeRule, laterRule, priorDayFivePMRule]
+        body["entry"] = entry
+
+        var calendars = try #require(references["calendars"] as? [[String: Any]])
+        calendars = calendars.map { cal in
+            var updated = cal
+            updated["startDate"] = "2026-03-12"
+            return updated
+        }
+        references["calendars"] = calendars
+        body["references"] = references
+        json["data"] = body
+
+        let thuStartService = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<OnDemandService>.self, from: JSONSerialization.data(withJSONObject: json)).entry
+        // Wednesday 2026-03-11 11:00 PDT (18:00Z): Thu 2026-03-12 is open on all 3 rules; earliest cutoff is Wed 17:00 (5:00 PM).
+        let wednesdayLateMorning = instant("2026-03-11T18:00:00Z")
+        let view = makeView(thuStartService, now: wednesdayLateMorning)
+
+        #expect(mentionsFivePM(view.bookingLineText))
+
+        let windows = view.upcomingServiceWindows(now: wednesdayLateMorning, limit: 3)
+        let thu = ServiceDate(year: 2026, month: 3, day: 12)
+        #expect(windows.first?.date == thu)
+        #expect(windows.first?.evaluation.state == .open)
+        // Wed 2026-03-11 17:00 PDT = 2026-03-12T00:00:00Z
+        #expect(windows.first?.evaluation.cutoffInstant == instant("2026-03-12T00:00:00Z"))
+
+        let rows = view.upcomingWindowRows
+        #expect(rows.first?.id == thu)
+        #expect(mentionsFivePM(rows.first?.statusText))
+    }
 }
 
 // swiftlint:enable force_cast

@@ -146,7 +146,8 @@ struct OnDemandServiceView: View {
 
         switch candidate.state {
         case .open:
-            return (candidate.cutoffInstant ?? .distantFuture) > (current.cutoffInstant ?? .distantFuture)
+            // Match OnDemandBookingResolution.resolved: same date keeps the earliest cutoff.
+            return (candidate.cutoffInstant ?? .distantFuture) < (current.cutoffInstant ?? .distantFuture)
         case .notYetOpen:
             return (candidate.openInstant ?? .distantFuture) < (current.openInstant ?? .distantFuture)
         case .closedForDate:
