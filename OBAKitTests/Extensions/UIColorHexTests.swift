@@ -119,6 +119,20 @@ struct UIColorHexTests {
         #expect(UIColor(hex: "#ZZZZZZ") == nil)
     }
 
+    @Test func `init hex rejects partially valid hex, 0x prefixes, signs, and misplaced hashes`() {
+        #expect(UIColor(hex: "FF12XY") == nil)
+        #expect(UIColor(hex: "00GGGG") == nil)
+        #expect(UIColor(hex: "0x1234") == nil)
+        #expect(UIColor(hex: "#0x1234") == nil)
+        #expect(UIColor(hex: "FF1234XY") == nil)
+        #expect(UIColor(hex: "FF#0000") == nil)
+        #expect(UIColor(hex: "##FF0000") == nil)
+        #expect(UIColor(hex: "FF0000#") == nil)
+        #expect(UIColor(hex: "+12345") == nil)
+        #expect(UIColor(hex: "-12345") == nil)
+        #expect(UIColor(hex: "FF 000") == nil)
+    }
+
     // MARK: - toHex Serialization
 
     @Test func `toHex serializes standard RGB colors without alpha`() {
@@ -147,6 +161,18 @@ struct UIColorHexTests {
 
         let black = UIColor(white: 0.0, alpha: 1.0)
         #expect(black.toHex(alpha: false) == "000000")
+    }
+
+    @Test func `toHex clamps out-of-range extended color components`() {
+        let extendedRGB = UIColor(red: 1.5, green: -0.2, blue: 0.5, alpha: 1.0)
+        #expect(extendedRGB.toHex(alpha: false) == "FF0080")
+        #expect(extendedRGB.toHex(alpha: true) == "FF0080FF")
+
+        let extendedGrayHigh = UIColor(white: 1.5, alpha: 1.0)
+        #expect(extendedGrayHigh.toHex(alpha: false) == "FFFFFF")
+
+        let extendedGrayLow = UIColor(white: -0.5, alpha: 1.0)
+        #expect(extendedGrayLow.toHex(alpha: false) == "000000")
     }
 
     // MARK: - Round-Trip Conversion
