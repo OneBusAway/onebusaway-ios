@@ -115,6 +115,7 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
             selectBookmark: { [weak self] bookmark in
                 guard let self else { return }
                 self.application.viewRouter.navigateTo(stop: bookmark.stop, from: self, bookmark: bookmark)
+                self.bookmarkActions.reportOpen(of: bookmark)
             },
             editBookmark: { [weak self] bookmark in
                 guard let self else { return }

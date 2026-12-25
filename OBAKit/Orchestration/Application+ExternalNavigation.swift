@@ -140,6 +140,7 @@ extension Application {
     @discardableResult
     func pushStopFromOutside(
         _ stopID: StopID,
+        bookmarkID: UUID? = nil,
         transferContext: TransferContext? = nil,
         afterDismissal: (@MainActor () -> Void)? = nil
     ) -> Bool {
@@ -147,11 +148,13 @@ extension Application {
             return mapPanel.navigate(
                 to: .stopDetails(stopID: stopID, transferContext: transferContext),
                 popToRootFirst: false,
+                onNavigation: { [weak self] in self?.recordBookmarkOpen(bookmarkID, at: stopID) },
                 afterDismissal: afterDismissal
             )
         }
         return withPushableTopViewController({ [weak self] from in
             self?.viewRouter.navigateTo(stopID: stopID, from: from, transferContext: transferContext)
+            self?.recordBookmarkOpen(bookmarkID, at: stopID)
         }, afterDismissal: afterDismissal)
     }
 

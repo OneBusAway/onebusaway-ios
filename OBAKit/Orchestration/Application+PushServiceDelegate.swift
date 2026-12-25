@@ -32,6 +32,7 @@ extension Application {
                 // A region left by an earlier stash would make the drain refuse
                 // this stop as belonging to somewhere else.
                 self.pendingStopRegionID = nil
+                self.pendingStopBookmarkID = nil
                 return
             }
             self.pushStopFromOutside(pushBody.stopID)
@@ -63,6 +64,7 @@ extension Application {
             // navigation would make the drain refuse this stop as belonging to
             // somewhere else.
             pendingStopRegionID = nil
+            pendingStopBookmarkID = nil
             return
         }
         // Through `queueOrOpenStop` on both branches, rather than a second copy of
