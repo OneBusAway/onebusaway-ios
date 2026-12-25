@@ -544,6 +544,98 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         #expect(viewModel.error == nil)
     }
 
+    @Test @MainActor
+    func `Missing apiService invalidates suspended fetch and clears loading`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRouteScheduleResponse(on: dataLoader)
+        let gate = GatedDataLoader(dataLoader) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        let apiAvailable = SendableBox(true)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app) {
+            apiAvailable.value ? app.apiService : nil
+        }
+
+        let firstFetch = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        apiAvailable.value = false
+        await viewModel.fetchSchedule()
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed when apiService is nil, got \(viewModel.contentState)")
+            return
+        }
+
+        gate.releaseRequest()
+        await firstFetch.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        #expect(viewModel.scheduleData == nil)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed to persist after late fetch finishes, got \(viewModel.contentState)")
+            return
+        }
+    }
+
+    @Test @MainActor
+    func `Missing apiService prevents suspended reload from overwriting prior schedule`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let day1Data = Fixtures.loadData(file: "schedule-for-route_1_100223.json")
+        let day2Data = try fixtureScheduleData { Array($0.prefix(1)) }
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-06", responseData: day1Data)
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-07", responseData: day2Data)
+
+        let gateDay2 = SendableBox(false)
+        let gate = GatedDataLoader(dataLoader) { [routeID, gateDay2] request in
+            gateDay2.value && (request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false)
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+
+        let day1 = Date(timeIntervalSince1970: 1_765_022_400) // 2025-12-06 12:00 UTC
+        let day2 = Date(timeIntervalSince1970: 1_765_108_800) // 2025-12-07 12:00 UTC
+        let apiAvailable = SendableBox(true)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: day1) {
+            apiAvailable.value ? app.apiService : nil
+        }
+
+        await viewModel.fetchSchedule()
+        #expect(viewModel.directions.count == 2)
+
+        gateDay2.value = true
+        viewModel.selectedDate = day2
+        let suspendedFetch = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        apiAvailable.value = false
+        await viewModel.fetchSchedule()
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed on missing apiService, got \(viewModel.contentState)")
+            return
+        }
+
+        gate.releaseRequest()
+        await suspendedFetch.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        #expect(viewModel.directions.count == 2)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed to persist after late day2 response finishes, got \(viewModel.contentState)")
+            return
+        }
+    }
+
     // MARK: - Content State
 
     @Test @MainActor

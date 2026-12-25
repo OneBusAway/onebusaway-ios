@@ -511,6 +511,96 @@ final class ScheduleForStopViewModelTests: OBATestCase {
         #expect(viewModel.error == nil)
     }
 
+    @Test @MainActor
+    func `Missing apiService invalidates suspended fetch and clears loading`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader)
+        let gate = GatedDataLoader(dataLoader) { [stopID] request in
+            request.url?.path.contains("/schedule-for-stop/\(stopID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        let apiAvailable = SendableBox(true)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app) {
+            apiAvailable.value ? app.apiService : nil
+        }
+
+        let firstFetch = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        apiAvailable.value = false
+        await viewModel.fetchSchedule()
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed when apiService is nil, got \(viewModel.contentState)")
+            return
+        }
+
+        gate.releaseRequest()
+        await firstFetch.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        #expect(viewModel.scheduleData == nil)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed to persist after late fetch finishes, got \(viewModel.contentState)")
+            return
+        }
+    }
+
+    @Test @MainActor
+    func `Missing apiService prevents suspended reload from overwriting prior schedule`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader, data: Fixtures.loadData(file: "schedule-for-stop_1_75403.json"), date: "2025-12-05")
+        stubScheduleForStop(dataLoader: dataLoader, data: twoRouteSchedule, date: "2025-12-06")
+
+        let gateDay2 = SendableBox(false)
+        let gate = GatedDataLoader(dataLoader) { [stopID, gateDay2] request in
+            gateDay2.value && (request.url?.path.contains("/schedule-for-stop/\(stopID).json") ?? false)
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+
+        let day1 = Date(timeIntervalSince1970: 1_764_950_400) // 2025-12-05 UTC
+        let day2 = Date(timeIntervalSince1970: 1_765_036_800) // 2025-12-06 UTC
+        let apiAvailable = SendableBox(true)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app, initialDate: day1) {
+            apiAvailable.value ? app.apiService : nil
+        }
+
+        await viewModel.fetchSchedule()
+        #expect(viewModel.scheduleData?.stopRouteSchedules.map(\.routeID) == ["1_100225", "1_100259", "1_100214"])
+
+        gateDay2.value = true
+        viewModel.selectedDate = day2
+        let suspendedFetch = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        apiAvailable.value = false
+        await viewModel.fetchSchedule()
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed on missing apiService, got \(viewModel.contentState)")
+            return
+        }
+
+        gate.releaseRequest()
+        await suspendedFetch.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        #expect(viewModel.scheduleData?.stopRouteSchedules.map(\.routeID) == ["1_100225", "1_100259", "1_100214"])
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed to persist after late day2 response finishes, got \(viewModel.contentState)")
+            return
+        }
+    }
+
     // MARK: - Content State
 
     /// Lets one test serve the schedule and then fail the next request for it.
