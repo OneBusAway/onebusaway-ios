@@ -37,6 +37,10 @@ final class BookmarkActions {
         self.application = application
     }
 
+    func reportOpen(of bookmark: Bookmark) {
+        application.bookmarkIntentDonations.opened(bookmark.id)
+    }
+
     // MARK: - Deletion
 
     /// Reports the remove-bookmark analytics event. The caller still performs
@@ -181,7 +185,7 @@ final class BookmarkActions {
     }
 
     @discardableResult
-    func startLiveActivity(for bookmark: Bookmark, arrivalDepartures: [ArrivalDeparture]) -> TrackResult {
+    func startLiveActivity(for bookmark: Bookmark, arrivalDepartures: [ArrivalDeparture], donateIntent: Bool = true) -> TrackResult {
         let staticData = Self.liveActivityStaticData(
             for: bookmark,
             regionID: application.currentRegion?.regionIdentifier ?? 0,
@@ -209,6 +213,7 @@ final class BookmarkActions {
                 await coalescer.promote(activityID: existingID, state: freshContentState)
             }
             showLiveActivityStartedToast()
+            application.bookmarkIntentDonations.tracked(bookmark, activityID: existingID, donate: donateIntent)
             return .promotedExisting
         }
 
@@ -229,6 +234,7 @@ final class BookmarkActions {
             trackLiveActivity(activity, arrivalDepartures: arrivalDepartures)
             Logger.info("Started Live Activity with ID: \(activity.id)")
             showLiveActivityStartedToast()
+            application.bookmarkIntentDonations.tracked(bookmark, activityID: activity.id, donate: donateIntent)
             return .started
         } catch {
             Logger.error("Failed to start Live Activity: \(error)")

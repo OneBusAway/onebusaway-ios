@@ -916,3 +916,8 @@
 
 /* Section title for ungrouped bookmarks on Apple Watch. */
 "bookmarks.title" = "즐겨찾기";
+
+"backup_archive.error.unsupported_schema_version" = "지원되지 않는 백업 아카이브 버전입니다(%d).";
+"backup_archive.error.corrupted" = "백업 아카이브가 손상되었거나 형식이 잘못되었습니다.";
+"backup_archive.error.duplicate_group_id" = "백업 아카이브에 중복된 그룹 식별자(%@)가 포함되어 있습니다.";
+"backup_archive.error.duplicate_bookmark_id" = "백업 아카이브에 중복된 북마크 식별자(%@)가 포함되어 있습니다.";

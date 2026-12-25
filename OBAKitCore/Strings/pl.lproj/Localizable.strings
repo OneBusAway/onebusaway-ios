@@ -916,3 +916,8 @@
 
 /* Section title for ungrouped bookmarks on Apple Watch. */
 "bookmarks.title" = "Zakładki";
+
+"backup_archive.error.unsupported_schema_version" = "Nieobsługiwana wersja archiwum kopii zapasowej: %d.";
+"backup_archive.error.corrupted" = "Archiwum kopii zapasowej jest uszkodzone lub nieprawidłowe.";
+"backup_archive.error.duplicate_group_id" = "Archiwum kopii zapasowej zawiera zduplikowany identyfikator grupy: %@.";
+"backup_archive.error.duplicate_bookmark_id" = "Archiwum kopii zapasowej zawiera zduplikowany identyfikator zakładki: %@.";

@@ -74,6 +74,9 @@ struct StopArrivalsView: View {
             .onDisappear {
                 isVisible = false
                 model.stopPolling()
+                if host.alightingMonitor.displayState(for: model.stop).showsArrivedConfirmation {
+                    host.alightingMonitor.dismissArrivedConfirmation()
+                }
             }
             .onChange(of: model.phase) { _, phase in
                 if case .loaded(let arrivals, _, _) = phase {
@@ -151,135 +154,222 @@ struct StopArrivalsView: View {
             itemIDs: scrollItemIDs,
             isLoaded: isLoaded
         ) { isListFocused, scrollState in
-            switch model.phase {
-            case .loading:
-                ProgressView(OBALoc("arrivals.loading", value: "Loading departures…", comment: "Progress text"))
-            case .empty(let updatedAt):
-                // Scrolls so Retry, the time and the link stay reachable with
-                // the Crown on a 40 mm watch at large text sizes.
-                ScrollView {
-                    VStack(spacing: 8) {
-                        if !activeAlerts.isEmpty {
+            List {
+                Section {
+                    alightingReminderRow
+                }
+
+                switch model.phase {
+                case .loading:
+                    Section {
+                        ProgressView(OBALoc("arrivals.loading", value: "Loading departures…", comment: "Progress text"))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .listRowBackground(Color.clear)
+                case .empty(let updatedAt):
+                    if !activeAlerts.isEmpty {
+                        Section {
                             WatchAlertBannerButton(alerts: activeAlerts) {
                                 isAlertsSheetPresented = true
                             }
                         }
-                        if let tripTitle {
-                            // Names the route, so the message isn't read as
-                            // the whole stop having no service.
-                            Text(tripTitle)
-                                .font(.headline)
-                                .multilineTextAlignment(.center)
+                    }
+                    Section {
+                        VStack(spacing: 8) {
+                            if let tripTitle {
+                                // Names the route, so the message isn't read as
+                                // the whole stop having no service.
+                                Text(tripTitle)
+                                    .font(.headline)
+                                    .multilineTextAlignment(.center)
+                            }
+                            MessageView(
+                                text: OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"),
+                                systemImage: "bus",
+                                actionTitle: Strings.retry,
+                                action: { model.retry() }
+                            )
+                            updatedAtText(updatedAt)
+                            if model.tripKey != nil {
+                                // Other routes may still run here.
+                                allArrivalsLink
+                            }
                         }
+                    }
+                    .listRowBackground(Color.clear)
+                case .offline:
+                    Section {
                         MessageView(
-                            text: OBALoc("arrivals.empty", value: "No departures in the next 60 minutes.", comment: "Empty state"),
-                            systemImage: "bus",
+                            text: Strings.offlineTitle,
+                            secondaryText: Strings.offlineSummary,
+                            systemImage: "wifi.slash",
                             actionTitle: Strings.retry,
-                            action: { model.retry() }
+                            action: {
+                                haptics.beginManualRefresh()
+                                model.retry()
+                            }
                         )
-                        updatedAtText(updatedAt)
-                        if model.tripKey != nil {
-                            // Other routes may still run here.
-                            allArrivalsLink
-                        }
                     }
+                    .listRowBackground(Color.clear)
+                case .failed(let message):
+                    Section {
+                        MessageView(
+                            text: message,
+                            systemImage: "exclamationmark.triangle",
+                            actionTitle: Strings.retry,
+                            action: {
+                                haptics.beginManualRefresh()
+                                model.retry()
+                            }
+                        )
+                    }
+                    .listRowBackground(Color.clear)
+                case .loaded(let arrivals, let updatedAt, let stale):
+                    loadedListSections(
+                        arrivals: arrivals,
+                        updatedAt: updatedAt,
+                        stale: stale,
+                        scrollState: scrollState
+                    )
                 }
-            case .offline:
-                MessageView(
-                    text: Strings.offlineTitle,
-                    secondaryText: Strings.offlineSummary,
-                    systemImage: "wifi.slash",
-                    actionTitle: Strings.retry,
-                    action: {
-                        haptics.beginManualRefresh()
-                        model.retry()
-                    }
-                )
-            case .failed(let message):
-                MessageView(
-                    text: message,
-                    systemImage: "exclamationmark.triangle",
-                    actionTitle: Strings.retry,
-                    action: {
-                        haptics.beginManualRefresh()
-                        model.retry()
-                    }
-                )
-            case .loaded(let arrivals, let updatedAt, let stale):
-                loadedListView(
-                    arrivals: arrivals,
-                    updatedAt: updatedAt,
-                    stale: stale,
-                    isListFocused: isListFocused,
-                    scrollState: scrollState
-                )
             }
+            .watchCrownList(
+                isFocused: isListFocused,
+                scrollState: scrollState,
+                isLoaded: {
+                    if case .loaded = model.phase { return true }
+                    return false
+                },
+                onRefresh: {
+                    haptics.beginManualRefresh()
+                    await model.refreshAndWait()
+                }
+            )
         }
     }
 
+    private var alightingReminderRow: some View {
+        let display = host.alightingMonitor.displayState(for: model.stop)
+        return VStack(alignment: .leading, spacing: 4) {
+            Button {
+                if display.isMonitoring {
+                    host.alightingMonitor.stopMonitoring()
+                } else {
+                    Task {
+                        await host.alightingMonitor.startMonitoring(stop: model.stop)
+                    }
+                }
+            } label: {
+                Label(
+                    display.isMonitoring
+                        ? OBALoc("alighting.action.cancel", value: "Cancel Get-Off Alert", comment: "Button title to cancel the active get-off proximity alert on Apple Watch")
+                        : OBALoc("alighting.action.start", value: "Alert Me to Get Off", comment: "Button title to start a proximity alert reminding the rider to get off at this stop on Apple Watch"),
+                    systemImage: display.isMonitoring ? "bell.slash.fill" : "bell.badge"
+                )
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(display.isMonitoring ? Color.orange : Color.accentColor)
+            }
+
+            if display.isMonitoring {
+                alightingStatusView(for: display.stage)
+            }
+
+            if display.showsArrivedConfirmation {
+                Text(String(
+                    format: OBALoc("alighting.notification.arrived.body_fmt", value: "You have arrived at %@.", comment: "Local notification body when arriving at the alighting stop. %@ is the stop name."),
+                    model.stop.nameWithLocalizedDirectionAbbreviation
+                ))
+                .font(.caption2)
+                .foregroundStyle(.green)
+            }
+
+            if let issue = display.permissionIssue {
+                permissionIssueText(issue)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
     @ViewBuilder
-    private func loadedListView(
+    private func alightingStatusView(for stage: WatchAlightingStage) -> some View {
+        switch stage {
+        case .approaching(let distance):
+            Text(String(
+                format: OBALoc("alighting.status.approaching_fmt", value: "Approaching stop (%@)", comment: "Status shown on Apple Watch when approaching the target stop. %@ is formatted distance."),
+                host.formatters.distanceFormatter.string(fromDistance: distance)
+            ))
+            .font(.caption2)
+            .foregroundStyle(.orange)
+        case .monitoring, .idle, .arrived:
+            Text(OBALoc("alighting.status.monitoring", value: "Monitoring distance to stop", comment: "Status shown on Apple Watch while waiting to approach the target stop"))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func permissionIssueText(_ issue: WatchAlightingMonitor.PermissionIssue) -> some View {
+        let message: String
+        switch issue {
+        case .locationDenied:
+            message = OBALoc("alighting.permission.location_denied", value: "Enable Location access in Settings to get alighting reminders.", comment: "Shown when location access is denied for watch get-off alerts")
+        case .notificationsDenied:
+            message = OBALoc("alighting.permission.notifications_denied", value: "Notifications are disabled; haptics will only fire while the app is open.", comment: "Shown when notification permission is denied for watch get-off alerts")
+        case .preciseLocationOff:
+            message = OBALoc("alighting.permission.precise_location_off", value: "Turn on Precise Location in Settings to get alighting reminders.", comment: "Shown when Precise Location is disabled for watch get-off alerts")
+        }
+        return Text(message)
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private func loadedListSections(
         arrivals: [ArrivalDeparture],
         updatedAt: Date,
         stale: Bool,
-        isListFocused: FocusState<Bool>.Binding,
         scrollState: Binding<WatchListScrollState<String>>
     ) -> some View {
-        List {
-            if !activeAlerts.isEmpty {
-                Section {
-                    WatchAlertBannerButton(alerts: activeAlerts) {
-                        isAlertsSheetPresented = true
-                    }
-                }
-            }
-            if model.showsOfflineBanner {
-                Section {
-                    offlineFallbackBanner(arrivalsEmpty: arrivals.isEmpty, savedAt: model.offlineSavedAt ?? updatedAt)
-                }
-            }
-            if !arrivals.isEmpty {
-                Section {
-                    ForEach(arrivals) { arrival in
-                        NavigationLink(value: arrival) {
-                            ArrivalRow(arrival: arrival, formatters: host.formatters)
-                        }
-                        .watchCrownRow(id: arrival.id, scrollState: scrollState)
-                    }
-                } header: {
-                    if let tripTitle {
-                        Text(tripTitle)
-                            .textCase(nil)
-                    }
-                }
-            }
-            if arrivals.isEmpty {
-                scheduledDeparturesSection(scrollState: scrollState)
-            }
+        if !activeAlerts.isEmpty {
             Section {
-                EmptyView()
-            } footer: {
-                updatedAtText(updatedAt)
-                    .foregroundStyle(stale ? .orange : .secondary)
-            }
-            if model.tripKey != nil {
-                Section {
-                    allArrivalsLink
+                WatchAlertBannerButton(alerts: activeAlerts) {
+                    isAlertsSheetPresented = true
                 }
             }
         }
-        .watchCrownList(
-            isFocused: isListFocused,
-            scrollState: scrollState,
-            isLoaded: {
-                if case .loaded = model.phase { return true }
-                return false
-            },
-            onRefresh: {
-                haptics.beginManualRefresh()
-                await model.refreshAndWait()
+        if model.showsOfflineBanner {
+            Section {
+                offlineFallbackBanner(arrivalsEmpty: arrivals.isEmpty, savedAt: model.offlineSavedAt ?? updatedAt)
             }
-        )
+        }
+        if !arrivals.isEmpty {
+            Section {
+                ForEach(arrivals) { arrival in
+                    NavigationLink(value: arrival) {
+                        ArrivalRow(arrival: arrival, formatters: host.formatters)
+                    }
+                    .watchCrownRow(id: arrival.id, scrollState: scrollState)
+                }
+            } header: {
+                if let tripTitle {
+                    Text(tripTitle)
+                        .textCase(nil)
+                }
+            }
+        }
+        if arrivals.isEmpty {
+            scheduledDeparturesSection(scrollState: scrollState)
+        }
+        Section {
+            EmptyView()
+        } footer: {
+            updatedAtText(updatedAt)
+                .foregroundStyle(stale ? .orange : .secondary)
+        }
+        if model.tripKey != nil {
+            Section {
+                allArrivalsLink
+            }
+        }
     }
 
     @ViewBuilder

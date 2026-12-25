@@ -925,3 +925,8 @@
 
 /* Section title for ungrouped bookmarks on Apple Watch. */
 "bookmarks.title" = "Bookmarks";
+
+"backup_archive.error.unsupported_schema_version" = "Unsupported backup archive version %d.";
+"backup_archive.error.corrupted" = "The backup archive is corrupted or malformed.";
+"backup_archive.error.duplicate_group_id" = "Backup archive contains duplicate group identifier %@.";
+"backup_archive.error.duplicate_bookmark_id" = "Backup archive contains duplicate bookmark identifier %@.";

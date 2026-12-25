@@ -916,3 +916,8 @@
 
 /* Section title for ungrouped bookmarks on Apple Watch. */
 "bookmarks.title" = "Закладки";
+
+"backup_archive.error.unsupported_schema_version" = "Неподдерживаемая версия архива резервной копии: %d.";
+"backup_archive.error.corrupted" = "Архив резервной копии поврежден или имеет неверный формат.";
+"backup_archive.error.duplicate_group_id" = "Архив резервной копии содержит повторяющийся идентификатор группы: %@.";
+"backup_archive.error.duplicate_bookmark_id" = "Архив резервной копии содержит повторяющийся идентификатор закладки: %@.";

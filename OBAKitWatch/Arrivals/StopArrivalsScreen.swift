@@ -83,7 +83,8 @@ extension StopArrivalsModel {
                 maxSavedArrivalsAge: SavedArrivalsStore.defaultMaxArrivalsAge,
                 maxSavedScheduleAge: SavedArrivalsStore.defaultMaxScheduleAge
             ),
-            maxCachedAge: SavedArrivalsStore.defaultMaxArrivalsAge
+            maxCachedAge: SavedArrivalsStore.defaultMaxArrivalsAge,
+            networkPathPolicy: host.networkPathPolicy
         )
     }
 }

@@ -1588,6 +1588,9 @@
 /* Accessibility label for schedule type picker */
 "stop_schedule_view.accessibility.choose_schedule_type" = "Wybierz między rozkładem przystanku a pełnym rozkładem linii";
 
+/* Formatted arrival time shown in the stop schedule for arrival-only trips where boarding is not available. %@ is the formatted time, e.g. 'Arrives 8:15 AM'. */
+"stop_schedule_view.arrives_at_fmt" = "Przyjazd %@";
+
 /* Label for date picker in schedule view */
 "stop_schedule_view.date" = "Data";
 
@@ -2526,3 +2529,7 @@
 
 /* Temperature unit option that always shows Fahrenheit */
 "settings_controller.weather_section.temperature_unit.fahrenheit" = "Stopnie Fahrenheita (°F)";
+
+"settings_controller.backup_section.export" = "Eksportuj archiwum kopii zapasowej";
+"settings_controller.backup_section.import" = "Importuj archiwum kopii zapasowej";
+"settings_controller.backup_section.import_success" = "Przywrócono kopię zapasową.";

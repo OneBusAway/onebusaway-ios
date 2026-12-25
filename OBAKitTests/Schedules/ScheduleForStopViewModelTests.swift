@@ -8,6 +8,8 @@
 //
 
 import Foundation
+import Observation
+import os
 import Testing
 @testable import OBAKit
 @testable import OBAKitCore
@@ -294,6 +296,44 @@ final class ScheduleForStopViewModelTests: OBATestCase {
         #expect(viewModel.departuresForSelectedRoute.isEmpty)
     }
 
+    @Test @MainActor
+    func `Arrival-only stop time uses arrivalDate, labels as arrival, and skips disabled entries`() async throws {
+        // arrivalEpoch = 1_765_066_200_000 (2025-12-07 00:10:00 UTC)
+        let scheduleJSON = Data("""
+        {"code":200,"currentTime":1765065600000,"data":{"entry":{"date":1765036800000,"stopId":"1_75403","stopRouteSchedules":[
+        {"routeId":"1_terminal","stopRouteDirectionSchedules":[
+        {"tripHeadsign":"Terminal","scheduleFrequencies":[],"scheduleStopTimes":[
+        {"tripId":"1_arr_only","serviceId":"1_s","arrivalTime":1765066200000,"departureTime":0,"arrivalEnabled":true,"departureEnabled":false,"stopHeadsign":""},
+        {"tripId":"1_dep_ok","serviceId":"1_s","arrivalTime":0,"departureTime":1765065600000,"arrivalEnabled":false,"departureEnabled":true,"stopHeadsign":""},
+        {"tripId":"1_disabled","serviceId":"1_s","arrivalTime":0,"departureTime":0,"arrivalEnabled":false,"departureEnabled":false,"stopHeadsign":""}]}]}]},
+        "references":{"agencies":[],"routes":[],"situations":[],"stopTimes":[],"stops":[],"trips":[]}},"text":"OK","version":2}
+        """.utf8)
+
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader, data: scheduleJSON)
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        app.formatters.timeFormatter.locale = Locale(identifier: "en_US")
+
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, routeID: "1_terminal", application: app)
+        await viewModel.fetchSchedule()
+
+        let rows = viewModel.departuresForSelectedRoute
+        #expect(rows.map(\.tripID) == ["1_dep_ok", "1_arr_only"])
+
+        let savedDepartures = try #require(viewModel.scheduleData?.scheduledDepartures)
+        let savedByTrip = Dictionary(uniqueKeysWithValues: savedDepartures.map { ($0.tripID, $0.date) })
+        #expect(rows[0].time == Date(timeIntervalSince1970: 1_765_065_600))
+        #expect(!rows[0].isArrivalOnly)
+        #expect(rows[1].time == Date(timeIntervalSince1970: 1_765_066_200))
+        #expect(rows[1].time == savedByTrip["1_arr_only"])
+        #expect(rows[1].isArrivalOnly)
+
+        let normalize: (String) -> String = { $0.replacingOccurrences(of: "\u{202F}", with: " ") }
+        #expect(normalize(viewModel.formatRowTime(for: rows[0])) == "12:00 AM")
+        #expect(normalize(viewModel.formatRowTime(for: rows[1])) == "Arrives 12:10 AM")
+    }
+
     // MARK: - Loading State Tests
 
     @Test @MainActor
@@ -509,6 +549,96 @@ final class ScheduleForStopViewModelTests: OBATestCase {
         #expect(viewModel.error == nil)
     }
 
+    @Test @MainActor
+    func `Missing apiService invalidates suspended fetch and clears loading`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader)
+        let gate = GatedDataLoader(dataLoader) { [stopID] request in
+            request.url?.path.contains("/schedule-for-stop/\(stopID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        let apiAvailable = SendableBox(true)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app) {
+            apiAvailable.value ? app.apiService : nil
+        }
+
+        let firstFetch = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        apiAvailable.value = false
+        await viewModel.fetchSchedule()
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed when apiService is nil, got \(viewModel.contentState)")
+            return
+        }
+
+        gate.releaseRequest()
+        await firstFetch.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        #expect(viewModel.scheduleData == nil)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed to persist after late fetch finishes, got \(viewModel.contentState)")
+            return
+        }
+    }
+
+    @Test @MainActor
+    func `Missing apiService prevents suspended reload from overwriting prior schedule`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader, data: Fixtures.loadData(file: "schedule-for-stop_1_75403.json"), date: "2025-12-05")
+        stubScheduleForStop(dataLoader: dataLoader, data: twoRouteSchedule, date: "2025-12-06")
+
+        let gateDay2 = SendableBox(false)
+        let gate = GatedDataLoader(dataLoader) { [stopID, gateDay2] request in
+            gateDay2.value && (request.url?.path.contains("/schedule-for-stop/\(stopID).json") ?? false)
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+
+        let day1 = Date(timeIntervalSince1970: 1_764_950_400) // 2025-12-05 UTC
+        let day2 = Date(timeIntervalSince1970: 1_765_036_800) // 2025-12-06 UTC
+        let apiAvailable = SendableBox(true)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app, initialDate: day1) {
+            apiAvailable.value ? app.apiService : nil
+        }
+
+        await viewModel.fetchSchedule()
+        #expect(viewModel.scheduleData?.stopRouteSchedules.map(\.routeID) == ["1_100225", "1_100259", "1_100214"])
+
+        gateDay2.value = true
+        viewModel.selectedDate = day2
+        let suspendedFetch = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        apiAvailable.value = false
+        await viewModel.fetchSchedule()
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed on missing apiService, got \(viewModel.contentState)")
+            return
+        }
+
+        gate.releaseRequest()
+        await suspendedFetch.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        #expect(viewModel.scheduleData?.stopRouteSchedules.map(\.routeID) == ["1_100225", "1_100259", "1_100214"])
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed to persist after late day2 response finishes, got \(viewModel.contentState)")
+            return
+        }
+    }
+
     // MARK: - Content State
 
     /// Lets one test serve the schedule and then fail the next request for it.
@@ -599,7 +729,7 @@ final class ScheduleForStopViewModelTests: OBATestCase {
         let newZone = app.formatters.timeZone == losAngeles ? newYork : losAngeles
         app.formatters.timeZone = newZone
 
-        // The time-zone sink receives on the main queue, so the bump lands
+        // The time zone task hears the change on a later main-actor turn, so the bump lands
         // asynchronously; wait for it instead of asserting immediately.
         let deadline = Date().addingTimeInterval(2)
         while viewModel.formattersTimeZoneGeneration == 0 && Date() < deadline {
@@ -691,6 +821,120 @@ final class ScheduleForStopViewModelTests: OBATestCase {
         #expect(byID["1_100225"] == "San Juan Islands Ferry")
         #expect(byID["1_100259"] == "Downtown Loop")
         #expect(byID["1_100214"] == "1_100214")
+    }
+
+    // MARK: - Observation
+
+    /// Whether `change` told an observer that had run `read` before it. Each test
+    /// reads one property, so the property it names is the one being checked.
+    private func notifies(reading read: () -> Void, during change: () async throws -> Void) async throws -> Bool {
+        let changed = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking(read) {
+            changed.withLock { $0 = true }
+        }
+        try await change()
+        return changed.withLock { $0 }
+    }
+
+    /// Waits for work the model does on a later main-actor turn, such as its
+    /// time zone task, rather than counting on the order those turns run in.
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while !condition(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    /// The screen shows its spinner while a load is in flight and drops it after.
+    @Test @MainActor
+    func `Starting and finishing a load reach observers of the load state`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader)
+        let gate = GatedDataLoader(dataLoader) { [stopID] request in
+            request.url?.path.contains("/schedule-for-stop/\(stopID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app)
+
+        var load: Task<Void, Never>?
+        let started = try await notifies(reading: { _ = viewModel.isLoading }, during: {
+            load = Task { await viewModel.fetchSchedule() }
+            await gate.waitForRequest()
+        })
+        let finished = try await notifies(reading: { _ = viewModel.isLoading }, during: {
+            gate.releaseRequest()
+            await load?.value
+        })
+
+        #expect(started)
+        #expect(finished)
+    }
+
+    /// The departures list and the route picker fill in when the schedule lands,
+    /// and the screen swaps in the timetable for the route the load picked.
+    @Test @MainActor
+    func `A loaded schedule reaches observers of the schedule and of the route it picks`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader)
+        let app = createApplication(dataLoader: dataLoader)
+        let forSchedule = ScheduleForStopViewModel(stopID: stopID, application: app)
+        let forRoute = ScheduleForStopViewModel(stopID: stopID, application: app)
+
+        let scheduleNotified = try await notifies(reading: { _ = forSchedule.scheduleData }, during: {
+            await forSchedule.fetchSchedule()
+        })
+        let routeNotified = try await notifies(reading: { _ = forRoute.selectedRouteID }, during: {
+            await forRoute.fetchSchedule()
+        })
+
+        #expect(forSchedule.scheduleData != nil)
+        #expect(forRoute.selectedRouteID != nil)
+        #expect(scheduleNotified)
+        #expect(routeNotified)
+    }
+
+    /// The view refetches and redraws on the generation, so its observers have
+    /// to hear about a time zone change.
+    @Test @MainActor
+    func `A time zone change reaches observers of the generation`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader)
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app)
+        let losAngeles = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        let newZone = app.formatters.timeZone == losAngeles ? newYork : losAngeles
+
+        let notified = try await notifies(reading: { _ = viewModel.formattersTimeZoneGeneration }, during: {
+            app.formatters.timeZone = newZone
+            try await waitUntil { viewModel.formattersTimeZoneGeneration == 1 }
+        })
+
+        #expect(viewModel.formattersTimeZoneGeneration == 1)
+        #expect(notified)
+    }
+
+    /// The model listens for time zone changes from a task, which must neither
+    /// keep the closed screen's model alive nor outlive it.
+    @Test @MainActor
+    func `A model that goes away is freed and stops listening for time zone changes`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader)
+        let app = createApplication(dataLoader: dataLoader)
+        weak var weakViewModel: ScheduleForStopViewModel?
+        var timeZoneTask: Task<Void, Never>?
+
+        do {
+            let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app)
+            // Bound first: assigned straight to an optional, #require would accept nil.
+            let task = try #require(viewModel.timeZoneTask)
+            timeZoneTask = task
+            weakViewModel = viewModel
+        }
+        try await waitUntil { weakViewModel == nil && timeZoneTask?.isCancelled == true }
+
+        #expect(weakViewModel == nil)
+        #expect(timeZoneTask?.isCancelled == true)
     }
 }
 

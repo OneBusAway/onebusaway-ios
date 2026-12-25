@@ -916,3 +916,8 @@
 
 /* Section title for ungrouped bookmarks on Apple Watch. */
 "bookmarks.title" = "书签";
+
+"backup_archive.error.unsupported_schema_version" = "不支持的备份存档版本 %d。";
+"backup_archive.error.corrupted" = "备份存档已损坏或格式不正确。";
+"backup_archive.error.duplicate_group_id" = "备份存档包含重复的分组标识符 %@。";
+"backup_archive.error.duplicate_bookmark_id" = "备份存档包含重复的书签标识符 %@。";

@@ -916,3 +916,8 @@
 
 /* Section title for ungrouped bookmarks on Apple Watch. */
 "bookmarks.title" = "Segnalibri";
+
+"backup_archive.error.unsupported_schema_version" = "Versione dell’archivio di backup non supportata: %d.";
+"backup_archive.error.corrupted" = "L’archivio di backup è danneggiato o non valido.";
+"backup_archive.error.duplicate_group_id" = "L’archivio di backup contiene un identificatore di gruppo duplicato: %@.";
+"backup_archive.error.duplicate_bookmark_id" = "L’archivio di backup contiene un identificatore di segnalibro duplicato: %@.";

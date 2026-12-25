@@ -916,3 +916,8 @@
 
 /* Section title for ungrouped bookmarks on Apple Watch. */
 "bookmarks.title" = "Mga Bookmark";
+
+"backup_archive.error.unsupported_schema_version" = "Hindi suportadong bersyon ng backup archive: %d.";
+"backup_archive.error.corrupted" = "Sira o mali ang format ng backup archive.";
+"backup_archive.error.duplicate_group_id" = "May dobleng identifier ng grupo sa backup archive: %@.";
+"backup_archive.error.duplicate_bookmark_id" = "May dobleng identifier ng bookmark sa backup archive: %@.";

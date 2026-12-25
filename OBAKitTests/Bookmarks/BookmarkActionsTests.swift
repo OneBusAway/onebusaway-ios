@@ -398,6 +398,8 @@ final class BookmarkActionsTests: OBATestCase {
             .startLiveActivity(for: bookmark, arrivalDepartures: [])
 
         #expect(result == .failed)
+        let donor = try #require(application.intentDonor as? FakeIntentDonor)
+        #expect(donor.trackedBookmarks.isEmpty)
     }
 
     /// Cancelling the editor must reach the delegate.

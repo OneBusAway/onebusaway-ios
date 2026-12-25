@@ -13,6 +13,11 @@ Use OBAKitCore when you want to:
 
 ## Topics
 
+### Architecture
+
+- <doc:ModuleBoundaries>
+- <doc:ConcurrencyAndTesting>
+
 ### Orchestration
 
 - ``CoreApplication``

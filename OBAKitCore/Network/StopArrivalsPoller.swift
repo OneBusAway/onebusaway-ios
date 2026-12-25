@@ -148,7 +148,8 @@ public struct StopArrivalsPoller: Sendable {
         notificationCenter: NotificationCenter = .default,
         initialScenePhase: PollerScenePhase = .active,
         cadenceResolver: (@Sendable (_ isLowPower: Bool, _ consecutiveErrors: Int, _ isFlapping: Bool) -> Duration)? = nil,
-        recomputesSleepOnPowerChange: Bool = false
+        recomputesSleepOnPowerChange: Bool = false,
+        networkPathPolicy: NetworkPathPolicy? = nil
     ) -> AsyncStream<Result<[ArrivalDeparture], Error>> {
         let coordinator = PollerCoordinator(
             initialForeground: initialScenePhase.isForeground,
@@ -167,7 +168,8 @@ public struct StopArrivalsPoller: Sendable {
             notificationCenter: notificationCenter,
             coordinator: coordinator,
             cadenceResolver: cadenceResolver,
-            recomputesSleepOnPowerChange: recomputesSleepOnPowerChange
+            recomputesSleepOnPowerChange: recomputesSleepOnPowerChange,
+            networkPathPolicy: networkPathPolicy
         )
     }
 
@@ -183,7 +185,8 @@ public struct StopArrivalsPoller: Sendable {
         notificationCenter: NotificationCenter = .default,
         coordinator: PollerCoordinator,
         cadenceResolver: (@Sendable (_ isLowPower: Bool, _ consecutiveErrors: Int, _ isFlapping: Bool) -> Duration)? = nil,
-        recomputesSleepOnPowerChange: Bool = false
+        recomputesSleepOnPowerChange: Bool = false,
+        networkPathPolicy: NetworkPathPolicy? = nil
     ) -> AsyncStream<Result<[ArrivalDeparture], Error>> {
         let loader = makeLoader()
         let request = BookmarkArrivalsRequest(stopID: stopID)
@@ -247,12 +250,17 @@ public struct StopArrivalsPoller: Sendable {
                 do {
                     while !Task.isCancelled {
                         let isLowPower = recomputesSleepOnPowerChange ? powerStateProvider() : await coordinator.currentLowPower()
-                        let targetInterval: Duration
-                        if let cadenceResolver {
-                            targetInterval = cadenceResolver(isLowPower, stability.consecutiveErrors, stability.isFlapping)
-                        } else {
-                            targetInterval = isLowPower ? (interval * lowPowerMultiplier) : interval
-                        }
+                        // Network constraints are sampled once per poll cycle; a network change
+                        // mid-sleep takes effect on the next cycle rather than waking the sleeper.
+                        let targetInterval = Self.resolveTargetInterval(
+                            baseInterval: interval,
+                            isLowPower: isLowPower,
+                            lowPowerMultiplier: lowPowerMultiplier,
+                            constraints: networkPathPolicy?.currentConstraints ?? .unconstrained,
+                            consecutiveErrors: stability.consecutiveErrors,
+                            isFlapping: stability.isFlapping,
+                            cadenceResolver: cadenceResolver
+                        )
 
                         let wakeReason: PollerCoordinator.SleepWakeReason
                         if recomputesSleepOnPowerChange {
@@ -388,6 +396,32 @@ public struct StopArrivalsPoller: Sendable {
             }
         }
         return (firstResult, drainTask)
+    }
+
+    private static func resolveTargetInterval(
+        baseInterval: Duration,
+        isLowPower: Bool,
+        lowPowerMultiplier: Double,
+        constraints: NetworkPathConstraints,
+        consecutiveErrors: Int,
+        isFlapping: Bool,
+        cadenceResolver: (@Sendable (_ isLowPower: Bool, _ consecutiveErrors: Int, _ isFlapping: Bool) -> Duration)?
+    ) -> Duration {
+        if let cadenceResolver {
+            let resolved = cadenceResolver(isLowPower, consecutiveErrors, isFlapping)
+            let networkMultiplier = NetworkPathPolicy.cadenceMultiplier(
+                isLowPower: false,
+                lowPowerMultiplier: 1.0,
+                constraints: constraints
+            )
+            return networkMultiplier == 1.0 ? resolved : resolved * networkMultiplier
+        }
+        return NetworkPathPolicy.scaledInterval(
+            baseInterval: baseInterval,
+            isLowPower: isLowPower,
+            lowPowerMultiplier: lowPowerMultiplier,
+            constraints: constraints
+        )
     }
 }
 

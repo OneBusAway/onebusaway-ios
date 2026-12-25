@@ -916,3 +916,8 @@
 
 /* Section title for ungrouped bookmarks on Apple Watch. */
 "bookmarks.title" = "Favoritos";
+
+"backup_archive.error.unsupported_schema_version" = "Versão de arquivo de backup não compatível: %d.";
+"backup_archive.error.corrupted" = "O arquivo de backup está corrompido ou malformado.";
+"backup_archive.error.duplicate_group_id" = "O arquivo de backup contém um identificador de grupo duplicado: %@.";
+"backup_archive.error.duplicate_bookmark_id" = "O arquivo de backup contém um identificador de favorito duplicado: %@.";

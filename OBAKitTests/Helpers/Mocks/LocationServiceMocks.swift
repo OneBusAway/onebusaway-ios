@@ -20,6 +20,7 @@ public class LocationManagerMock: NSObject, RegionMonitoringLocationManager {
     public var headingUpdatesStarted = false
 
     public var desiredAccuracy: CLLocationAccuracy = kCLLocationAccuracyBest
+    public var allowsBackgroundLocationUpdates = false
 
     /// How many times `requestLocation()` was called. The base mock is never
     /// authorized, so it records the call and delivers nothing.

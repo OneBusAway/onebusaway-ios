@@ -107,6 +107,7 @@ public final class StopArrivalsModel {
     @ObservationIgnored private let notificationCenter: NotificationCenter
     @ObservationIgnored private let maxCachedAge: TimeInterval?
     @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored private let networkPathPolicy: NetworkPathPolicy?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
 
     /// Continuations for the streams forwarded to the running poller. These
@@ -134,7 +135,8 @@ public final class StopArrivalsModel {
         powerStateProvider: @escaping PowerStateProvider = { ProcessInfo.processInfo.isLowPowerModeEnabled },
         notificationCenter: NotificationCenter = .default,
         maxCachedAge: TimeInterval? = nil,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        networkPathPolicy: NetworkPathPolicy? = nil
     ) {
         self.stop = stop
         self.tripKey = tripKey
@@ -152,6 +154,7 @@ public final class StopArrivalsModel {
         self.notificationCenter = notificationCenter
         self.maxCachedAge = maxCachedAge
         self.now = now
+        self.networkPathPolicy = networkPathPolicy
         self.phase = .loading
     }
 
@@ -166,7 +169,8 @@ public final class StopArrivalsModel {
         powerStateProvider: @escaping PowerStateProvider = { ProcessInfo.processInfo.isLowPowerModeEnabled },
         notificationCenter: NotificationCenter = .default,
         maxCachedAge: TimeInterval? = nil,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        networkPathPolicy: NetworkPathPolicy? = nil
     ) {
         self.init(
             stop: stop,
@@ -179,7 +183,8 @@ public final class StopArrivalsModel {
             powerStateProvider: powerStateProvider,
             notificationCenter: notificationCenter,
             maxCachedAge: maxCachedAge,
-            now: now
+            now: now,
+            networkPathPolicy: networkPathPolicy
         )
     }
 
@@ -220,7 +225,8 @@ public final class StopArrivalsModel {
                     consecutiveErrors: consecutiveErrors
                 )
             },
-            recomputesSleepOnPowerChange: true
+            recomputesSleepOnPowerChange: true,
+            networkPathPolicy: networkPathPolicy
         )
         pollTask = Task { [weak self] in
             for await result in stream {
@@ -346,15 +352,16 @@ public final class StopArrivalsModel {
             recordRefreshOutcome(succeeded: false)
         case .failure(let error):
             let errorCategory = ErrorClassifier.category(for: error)
+            let isConnectivityFailure = errorCategory == .offline || errorCategory == .timeout
             offlineSavedAt = nil
             switch phase {
             case .loaded(let arrivals, let updatedAt, _):
                 if arrivals.isEmpty {
                     scheduledDepartures = []
                     lastErrorCategory = errorCategory
-                    phase = errorCategory == .offline ? .offline : .failed(error.localizedDescription)
+                    phase = isConnectivityFailure ? .offline : .failed(error.localizedDescription)
                 } else if let maxCachedAge,
-                          errorCategory == .offline,
+                          isConnectivityFailure,
                           currentNow.timeIntervalSince(updatedAt) > maxCachedAge {
                     scheduledDepartures = []
                     lastErrorCategory = errorCategory
@@ -365,7 +372,7 @@ public final class StopArrivalsModel {
                     phase = .loaded(arrivals, updatedAt: updatedAt, stale: true)
                 }
             case .empty:
-                if errorCategory == .offline {
+                if isConnectivityFailure {
                     scheduledDepartures = []
                     lastErrorCategory = errorCategory
                     phase = .offline
@@ -373,7 +380,7 @@ public final class StopArrivalsModel {
             case .loading, .failed, .offline:
                 scheduledDepartures = []
                 lastErrorCategory = errorCategory
-                if errorCategory == .offline {
+                if isConnectivityFailure {
                     phase = .offline
                 } else {
                     phase = .failed(error.localizedDescription)

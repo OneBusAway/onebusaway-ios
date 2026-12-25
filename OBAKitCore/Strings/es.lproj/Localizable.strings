@@ -916,3 +916,8 @@
 
 /* Section title for ungrouped bookmarks on Apple Watch. */
 "bookmarks.title" = "Marcadores";
+
+"backup_archive.error.unsupported_schema_version" = "Versión de archivo de respaldo no compatible: %d.";
+"backup_archive.error.corrupted" = "El archivo de respaldo está dañado o mal formado.";
+"backup_archive.error.duplicate_group_id" = "El archivo de respaldo contiene un identificador de grupo duplicado: %@.";
+"backup_archive.error.duplicate_bookmark_id" = "El archivo de respaldo contiene un identificador de marcador duplicado: %@.";

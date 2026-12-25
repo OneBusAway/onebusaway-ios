@@ -22,32 +22,32 @@ public extension UIColor {
         }
 
         var hexSanitized = hex.trimmingCharacters(in: .whitespacesAndNewlines)
-        hexSanitized = hexSanitized.replacingOccurrences(of: "#", with: "")
+        if hexSanitized.hasPrefix("#") {
+            hexSanitized.removeFirst()
+        }
 
-        var rgb: UInt64 = 0
+        let length = hexSanitized.count
+        guard length == 6 || length == 8,
+              hexSanitized.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+              let rgb = UInt64(hexSanitized, radix: 16)
+        else {
+            return nil
+        }
 
         var r: CGFloat = 0.0
         var g: CGFloat = 0.0
         var b: CGFloat = 0.0
         var a: CGFloat = 1.0
 
-        let length = hexSanitized.count
-
-        guard Scanner(string: hexSanitized).scanHexInt64(&rgb) else { return nil }
-
         if length == 6 {
             r = CGFloat((rgb & 0xFF0000) >> 16) / 255.0
             g = CGFloat((rgb & 0x00FF00) >> 8) / 255.0
             b = CGFloat(rgb & 0x0000FF) / 255.0
-
-        } else if length == 8 {
+        } else {
             r = CGFloat((rgb & 0xFF000000) >> 24) / 255.0
             g = CGFloat((rgb & 0x00FF0000) >> 16) / 255.0
             b = CGFloat((rgb & 0x0000FF00) >> 8) / 255.0
             a = CGFloat(rgb & 0x000000FF) / 255.0
-
-        } else {
-            return nil
         }
 
         self.init(red: r, green: g, blue: b, alpha: a)
@@ -69,40 +69,48 @@ public extension UIColor {
     /// - Parameter alpha: Whether to include the alpha channel.
     /// - Returns: The hex string.
     func toHex(alpha: Bool = false) -> String? {
-        let components = cgColor.components
         let numberOfComponents = cgColor.numberOfComponents
+        guard let components = cgColor.components, components.count >= numberOfComponents else {
+            return nil
+        }
 
-        var r: CGFloat = 0
-        var g: CGFloat = 0
-        var b: CGFloat = 0
-        var a: CGFloat = 1
+        let r: CGFloat
+        let g: CGFloat
+        let b: CGFloat
+        let a: CGFloat
 
         switch numberOfComponents {
         case 2: // Grayscale
-            r = components?[0] ?? 0
-            g = components?[0] ?? 0
-            b = components?[0] ?? 0
-            a = components?[1] ?? 1
+            r = components[0]
+            g = components[0]
+            b = components[0]
+            a = components[1]
         case 4: // RGBA
-            r = components?[0] ?? 0
-            g = components?[1] ?? 0
-            b = components?[2] ?? 0
-            a = components?[3] ?? 1
+            r = components[0]
+            g = components[1]
+            b = components[2]
+            a = components[3]
         default:
             return nil
         }
 
+        let clampByte: (CGFloat) -> Int = { component in
+            guard !component.isNaN else { return 0 }
+            let clamped = min(max(component, 0), 1)
+            return lroundf(Float(clamped) * 255)
+        }
+
         if alpha {
             return String(format: "%02lX%02lX%02lX%02lX",
-                          lroundf(Float(r) * 255),
-                          lroundf(Float(g) * 255),
-                          lroundf(Float(b) * 255),
-                          lroundf(Float(a) * 255))
+                          clampByte(r),
+                          clampByte(g),
+                          clampByte(b),
+                          clampByte(a))
         } else {
             return String(format: "%02lX%02lX%02lX",
-                          lroundf(Float(r) * 255),
-                          lroundf(Float(g) * 255),
-                          lroundf(Float(b) * 255))
+                          clampByte(r),
+                          clampByte(g),
+                          clampByte(b))
         }
     }
 }

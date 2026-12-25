@@ -7,6 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import OBAKitCore
 import SwiftUI
 
 // MARK: - FloatingSheetContainer
@@ -172,6 +173,27 @@ extension SheetBackground {
         case .custom: nil
         }
     }
+
+    /// Adaptive opaque background matching this surface role across appearance
+    /// and accessibility settings, or `nil` for `.custom`.
+    func adaptiveOpaqueColor(
+        colorScheme: ColorScheme,
+        contrast: ColorSchemeContrast,
+        reduceTransparency: Bool
+    ) -> Color? {
+        guard opaqueColor != nil else { return nil }
+        let isGrouped: Bool = {
+            if case .grouped = self { return true }
+            return false
+        }()
+        let adaptive = ThemeColors.shared.adaptiveSurfaceFill(
+            isDark: colorScheme == .dark,
+            increaseContrast: contrast == .increased,
+            reduceTransparency: reduceTransparency,
+            isGrouped: isGrouped
+        )
+        return Color(uiColor: adaptive)
+    }
 }
 
 extension View {
@@ -184,13 +206,22 @@ extension View {
 
 private struct SheetBackgroundModifier: ViewModifier {
     let background: SheetBackground
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
-    /// A route's background never changes while its sheet is up, so branching
-    /// here doesn't reset the sheet's state.
+    /// `background` never changes while a sheet is up, so branching on
+    /// `opaqueColor` doesn't reset the sheet's state. Accessibility settings
+    /// can change live, so they choose a color passed into a single
+    /// `sheetGlassBackground(opaque:)` call instead of wrapping `content`.
     @ViewBuilder
     func body(content: Content) -> some View {
-        if let opaque = background.opaqueColor {
-            content.sheetGlassBackground(opaque: opaque)
+        if let adaptive = background.adaptiveOpaqueColor(
+            colorScheme: colorScheme,
+            contrast: colorSchemeContrast,
+            reduceTransparency: reduceTransparency
+        ) {
+            content.sheetGlassBackground(opaque: adaptive)
         } else {
             content
         }

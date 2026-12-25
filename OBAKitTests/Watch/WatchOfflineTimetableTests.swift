@@ -470,6 +470,28 @@ final class WatchOfflineTimetableTests: OBATestCase {
         #expect(!model.showsOfflineBanner)
     }
 
+    @Test func `Expired stale arrivals drop to offline on both offline and timeout errors`() throws {
+        let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+        let clockNow = Mutex(baseDate)
+        let arrivals = try JSONDecoder.RESTDecoder().decode(
+            RESTAPIResponse<StopArrivals>.self,
+            from: try makeArrivalsBody(departingInMinutes: [10], baseDate: baseDate)
+        ).entry.arrivalsAndDepartures
+
+        let offlineModel = StopArrivalsModel(stop: makeStop(), apiService: nil, maxCachedAge: 60, now: { clockNow.withLock { $0 } })
+        offlineModel.apply(.success(arrivals))
+        let timeoutModel = StopArrivalsModel(stop: makeStop(), apiService: nil, maxCachedAge: 60, now: { clockNow.withLock { $0 } })
+        timeoutModel.apply(.success(arrivals))
+
+        clockNow.withLock { $0 = baseDate.addingTimeInterval(61) }
+        offlineModel.apply(.failure(URLError(.notConnectedToInternet)))
+        timeoutModel.apply(.failure(URLError(.timedOut)))
+
+        #expect(offlineModel.phase == .offline)
+        #expect(timeoutModel.phase == .offline)
+        #expect(timeoutModel.lastErrorCategory == .timeout)
+    }
+
     @Test func `BookmarkArrivalsLoader fallback keeps present-minute departures matching temporalState`() throws {
         let store = makeSavedArrivalsStore()
         let baseDate = Date(timeIntervalSince1970: 1_800_000_000)

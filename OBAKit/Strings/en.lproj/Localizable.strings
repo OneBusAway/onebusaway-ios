@@ -1843,6 +1843,9 @@
 /* Accessibility label for schedule type picker */
 "stop_schedule_view.accessibility.choose_schedule_type" = "Choose between stop schedule and full route schedule";
 
+/* Formatted arrival time shown in the stop schedule for arrival-only trips where boarding is not available. %@ is the formatted time, e.g. 'Arrives 8:15 AM'. */
+"stop_schedule_view.arrives_at_fmt" = "Arrives %@";
+
 /* Label for date picker in schedule view */
 "stop_schedule_view.date" = "Date";
 
@@ -2650,3 +2653,7 @@
 
 /* Temperature unit option that always shows Fahrenheit */
 "settings_controller.weather_section.temperature_unit.fahrenheit" = "Fahrenheit (°F)";
+
+"settings_controller.backup_section.export" = "Export Backup Archive";
+"settings_controller.backup_section.import" = "Import Backup Archive";
+"settings_controller.backup_section.import_success" = "Backup restored.";

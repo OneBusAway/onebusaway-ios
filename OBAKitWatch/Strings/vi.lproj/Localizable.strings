@@ -103,6 +103,39 @@
 /* Toggle to reveal experimental transit regions in the watch region picker */
 "region.picker.show_experimental" = "Hiện khu vực thử nghiệm";
 
+/* Button title to start a proximity alert reminding the rider to get off at this stop on Apple Watch */
+"alighting.action.start" = "Báo tôi xuống trạm";
+
+/* Button title to cancel the active get-off proximity alert on Apple Watch */
+"alighting.action.cancel" = "Hủy nhắc xuống trạm";
+
+/* Status shown on Apple Watch while waiting to approach the target stop */
+"alighting.status.monitoring" = "Đang theo dõi khoảng cách đến trạm";
+
+/* Status shown on Apple Watch when approaching the target stop. %@ is formatted distance. */
+"alighting.status.approaching_fmt" = "Sắp đến trạm (%@)";
+
+/* Local notification title when nearing the alighting stop on Apple Watch */
+"alighting.notification.approaching.title" = "Sắp đến trạm của bạn";
+
+/* Local notification body when nearing the alighting stop. %@ is the stop name. */
+"alighting.notification.approaching.body_fmt" = "Sắp tới %@. Chuẩn bị xuống xe.";
+
+/* Local notification title when arriving at the alighting stop on Apple Watch */
+"alighting.notification.arrived.title" = "Xuống xe ngay";
+
+/* Local notification body when arriving at the alighting stop. %@ is the stop name. */
+"alighting.notification.arrived.body_fmt" = "Bạn đã đến %@.";
+
+/* Shown when location access is denied for watch get-off alerts */
+"alighting.permission.location_denied" = "Hãy bật quyền Vị trí trong Cài đặt để nhận nhắc xuống trạm.";
+
+/* Shown when notification permission is denied for watch get-off alerts */
+"alighting.permission.notifications_denied" = "Thông báo đang tắt; rung cảnh báo chỉ hoạt động khi mở ứng dụng.";
+
+/* Shown when Precise Location is disabled for watch get-off alerts */
+"alighting.permission.precise_location_off" = "Hãy bật Vị trí chính xác trong Cài đặt để nhận nhắc xuống trạm.";
+
 /* Search tab bar item title */
 "search.tab" = "Tìm kiếm";
 

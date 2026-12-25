@@ -120,6 +120,8 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// See `donateOpenStop(_:publishing:replacing:)`. Internal so tests can install a fake.
     var intentDonor: any IntentDonor = SystemIntentDonor()
 
+    lazy var bookmarkIntentDonations = makeBookmarkIntentDonations()
+
     /// The stop `OpenStopIntent` last asked to open, until that stop's page takes
     /// it. See `donateOpenStop(_:publishing:replacing:)`.
     var stopOpenedByIntent: AppLinksRouter.StopDestination?
@@ -139,45 +141,6 @@ public class Application: CoreApplication, PushServiceDelegate {
         }
 
         return router
-    }
-
-    /// Loads the trip in `deepLink` and pushes it. Needs an API service and a
-    /// root UI to push from; `queueOrOpenTrip(_:)` stashes it until both exist.
-    @MainActor
-    private func openTrip(_ deepLink: ArrivalDepartureDeepLink, apiService: RESTAPIService) {
-        Task(priority: .userInitiated) { @MainActor in
-            let loadingToken = LoadingOverlayPresenter.show()
-            defer { LoadingOverlayPresenter.dismiss(token: loadingToken) }
-
-            do {
-                guard let trip = try await self.loadTrip(deepLink, apiService: apiService) else { return }
-                self.viewRouter.navigate(
-                    to: .tripDetails(trip, destinationStopID: deepLink.destinationStopID),
-                    popToRootFirst: false
-                )
-            } catch {
-                await self.displayError(error)
-            }
-        }
-    }
-
-    /// The trip in `deepLink`, from the current region's server. `nil` without
-    /// an API service, or when the rider switched regions while it loaded: a
-    /// trip from the old server mustn't open.
-    @MainActor
-    func loadTrip(_ deepLink: ArrivalDepartureDeepLink) async throws -> TripConvertible? {
-        guard let apiService else { return nil }
-        return try await loadTrip(deepLink, apiService: apiService)
-    }
-
-    @MainActor
-    private func loadTrip(_ deepLink: ArrivalDepartureDeepLink, apiService: RESTAPIService) async throws -> TripConvertible? {
-        let arrival = try await apiService.getTripArrivalDepartureAtStop(deepLink: deepLink).entry
-        guard currentRegion?.regionIdentifier == deepLink.regionID else {
-            Logger.warn("Dropping trip \(deepLink.tripID) because the selected region changed before it loaded.")
-            return nil
-        }
-        return TripConvertible(arrivalDeparture: arrival)
     }
 
     /// The application delegate object.
@@ -406,6 +369,7 @@ public class Application: CoreApplication, PushServiceDelegate {
     /// historically did not carry a region. When set, drain refuses to open the
     /// stop against a different region's API.
     var pendingStopRegionID: Int?
+    var pendingStopBookmarkID: UUID?
     /// A trip navigation (Handoff, state restoration, or a trip deep link) received
     /// before the root view controller was installed, or before `currentRegion` and
     /// its API service had loaded. Drained once all of them exist, like `pendingStopID`.
@@ -528,6 +492,7 @@ public class Application: CoreApplication, PushServiceDelegate {
 
     @objc public func application(_ application: UIApplication, didFinishLaunching options: [AnyHashable: Any]) {
         startQuickActionPublishing(on: application)
+        startBookmarkIntentDonations()
 
         configurePushNotifications(launchOptions: options)
         reloadRootUserInterface()
@@ -666,13 +631,15 @@ public class Application: CoreApplication, PushServiceDelegate {
         let currentRegionID = currentRegion?.regionIdentifier
         let stopAwaitsRegion = pendingStopRegionID != nil && currentRegionID == nil
         if let stopID = pendingStopID, topViewController != nil, !stopAwaitsRegion {
+            let bookmarkID = pendingStopBookmarkID
             let wrongRegion = pendingStopRegionID.map { $0 != currentRegionID } ?? false
             pendingStopID = nil
             pendingStopRegionID = nil
+            pendingStopBookmarkID = nil
             if !wrongRegion {
                 // While a modal is on its way out, anything presented from it goes with
                 // it, so stop here; the dismissal re-runs this drain for the rest.
-                let dismissing = pushStopFromOutside(stopID) { [weak self] in
+                let dismissing = pushStopFromOutside(stopID, bookmarkID: bookmarkID) { [weak self] in
                     self?.drainPendingUIPresentations()
                 }
                 if dismissing { return }
@@ -765,23 +732,7 @@ public class Application: CoreApplication, PushServiceDelegate {
             }
         }
 
-        // The Bookmark control's tap runs `OpenBookmarkControlIntent` in the
-        // app, which hands its stop over here the same way as Open Stop.
-        notificationCenter.addObserver(
-            forName: .bookmarkControlOpenRequested,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            guard let self else { return }
-            guard let stopID = notification.userInfo?[BookmarkControlOpenRequest.stopIDUserInfoKey] as? StopID,
-                  let regionID = notification.userInfo?[BookmarkControlOpenRequest.regionIDUserInfoKey] as? Int else {
-                Logger.warn("Bookmark control request has no stop; nothing to open.")
-                return
-            }
-            MainActor.assumeIsolated {
-                self.queueOrOpenStop(AppLinksRouter.StopDestination(stopID: stopID, regionID: regionID))
-            }
-        }
+        observeBookmarkControlRequests()
 
         observePlanTripRequests()
         observeInAppSearchRequests()
@@ -856,29 +807,13 @@ public class Application: CoreApplication, PushServiceDelegate {
         // drain picks the stash up once onboarding finishes.
         let isMatchingRegion = destination.regionID == nil || currentRegion?.regionIdentifier == destination.regionID
         if topViewController != nil, !isOnboardingRoot, isMatchingRegion, currentRegion != nil {
-            pushStopFromOutside(destination.stopID)
+            pushStopFromOutside(destination.stopID, bookmarkID: destination.bookmarkID)
             return
         }
 
         pendingStopID = destination.stopID
         pendingStopRegionID = destination.regionID
-    }
-
-    /// Opens the trip in `deepLink` now, or stashes it until the root UI, the
-    /// trip's region, and its API service exist. Does not fetch this trip against
-    /// a different region's API.
-    func queueOrOpenTrip(_ deepLink: ArrivalDepartureDeepLink) {
-        if let current = currentRegion?.regionIdentifier, current != deepLink.regionID {
-            Logger.warn("Trip \(deepLink.tripID) belongs to region \(deepLink.regionID) but region \(current) is selected; dropping it.")
-            return
-        }
-
-        if topViewController != nil, !isOnboardingRoot, currentRegion?.regionIdentifier == deepLink.regionID, let apiService {
-            openTrip(deepLink, apiService: apiService)
-            return
-        }
-
-        pendingTripDeepLink = deepLink
+        pendingStopBookmarkID = destination.bookmarkID
     }
 
     @objc public func application(_ application: UIApplication, continue userActivity: NSUserActivity, restorationHandler: @escaping ([UIUserActivityRestoring]?) -> Void) -> Bool {
@@ -910,7 +845,10 @@ public class Application: CoreApplication, PushServiceDelegate {
             // Shares the stash, region check, and onboarding guard every other
             // stop entry point uses, rather than navigating against whichever
             // region happens to be selected.
-            queueOrOpenStop(AppLinksRouter.StopDestination(stopID: stopData.stopID, regionID: stopData.regionID))
+            queueOrOpenStopLink(stopData)
+            return true
+        case .viewTrip(let tripData):
+            openViewTripDeepLink(tripData)
             return true
         case .viewRentals(let coordinate):
             pendingRentalsCoordinate = coordinate

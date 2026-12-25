@@ -179,4 +179,16 @@ struct MapLayerVisibilityState: Equatable, Sendable {
         layerOrder.removeAll { $0 == id }
         enabledLayerIDs.remove(id)
     }
+
+    /// Key used to persist per-region layer presets in `UserDefaults` without colliding with global flags.
+    static func scopedPresetKey(layerID: String, regionID: Int) -> String {
+        "MapLayerPreset_Region_\(regionID)_\(layerID)"
+    }
+
+    /// Returns enabled layer IDs intersected with the layers actually supported by the active region.
+    func effectiveEnabledLayerIDs(supporting availableIDs: Set<String>) -> Set<String> {
+        enabledLayerIDs.filter { id in
+            availableIDs.contains(id) && layers[id]?.availability != .unsupported
+        }
+    }
 }

@@ -10,6 +10,7 @@
 import Foundation
 import CoreLocation
 import Observation
+import UserNotifications
 import OBAKitCore
 import WatchKit
 
@@ -28,10 +29,14 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     public let regionsService: RegionsService
     public let formatters: Formatters
     public let bookmarkStore: WatchBookmarkStore
+    public let alightingMonitor: WatchAlightingMonitor
     public let savedArrivalsStore: SavedArrivalsStore
     /// The stops opened on this watch, for the Search tab.
     public let recentStops: WatchRecentStopsStore
     public let userDefaults: UserDefaults
+    /// Monitors network path constraints for adaptive stop-arrivals polling on watchOS.
+    public let networkPathPolicy: NetworkPathPolicy
+    @ObservationIgnored nonisolated private let ownedNetworkPathPolicy: NetworkPathPolicy?
 
     /// Follows `regionsService.currentRegion`; nil until a region is known.
     public var apiService: RESTAPIService? { apiServiceProvider.apiService }
@@ -93,6 +98,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     @ObservationIgnored private let regionCoordinator: WatchRegionCoordinator
     @ObservationIgnored private let resolvedRegionPersister: ResolvedRegionPersister
     @ObservationIgnored private let sessionBridge: WatchSessionBridge
+    @ObservationIgnored private let notificationDelegate = WatchAlightingNotificationDelegate()
     @ObservationIgnored private let backgroundRefreshCoordinator: WatchBackgroundRefreshCoordinator
     @ObservationIgnored private let urlSchemeRouter: URLSchemeRouter
     @ObservationIgnored private let deepLinkResolver = WatchDeepLinkResolver()
@@ -115,10 +121,20 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         appGroupIdentifier: String? = nil,
         extensionURLScheme: String? = nil,
         dataLoader: URLDataLoader = URLSession.shared,
-        sessionBridge: WatchSessionBridge = .shared
+        sessionBridge: WatchSessionBridge = .shared,
+        networkPathPolicy: NetworkPathPolicy? = nil
     ) {
         self.locationService = locationService
         self.userDefaults = userDefaults
+        if let injected = networkPathPolicy {
+            self.networkPathPolicy = injected
+            self.ownedNetworkPathPolicy = nil
+        } else {
+            let owned = NetworkPathPolicy.live()
+            owned.startMonitoring()
+            self.networkPathPolicy = owned
+            self.ownedNetworkPathPolicy = owned
+        }
         self.formatters = Formatters(locale: .current, calendar: .current, themeColors: .shared)
 
         // The watch has its own client identity, shared with its widget through
@@ -165,6 +181,10 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
 
         let bookmarkStore = WatchBookmarkStore(userDefaults: userDefaults)
         self.bookmarkStore = bookmarkStore
+        self.alightingMonitor = WatchAlightingMonitor(
+            locationService: locationService,
+            notificationCopy: .watchLocalized
+        )
         self.recentStops = WatchRecentStopsStore(userDefaults: userDefaults)
         self.sessionBridge = sessionBridge
         self.urlSchemeRouter = URLSchemeRouter(scheme: extensionURLScheme ?? "")
@@ -224,6 +244,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
         syncObserverTask?.cancel()
         sessionObserverTask?.cancel()
         deepLinkTask?.cancel()
+        ownedNetworkPathPolicy?.stopMonitoring()
     }
 
     /// Applies the latest payload synced from the phone, then follows later ones
@@ -291,7 +312,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
             startsUpdatesOnAuthorization: false
         )
 
-        return WatchAppHost(
+        let host = WatchAppHost(
             userDefaults: userDefaults,
             locationService: locationService,
             bundledRegionsFilePath: bundledRegionsFilePath,
@@ -302,6 +323,8 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
             appGroupIdentifier: appGroup,
             extensionURLScheme: bundle.extensionURLScheme
         )
+        UNUserNotificationCenter.current().delegate = host.notificationDelegate
+        return host
     }
 
     /// Schedules the next watchOS `.appRefresh` background task via `WKApplication`.
@@ -416,5 +439,38 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
 
     public func locationService(_ service: LocationService, authorizationStatusChanged status: CLAuthorizationStatus) {
         authorizationStatus = status
+    }
+}
+
+private extension WatchAlightingNotificationCopy {
+    static var watchLocalized: WatchAlightingNotificationCopy {
+        let approachingBodyFormat = OBALoc(
+            "alighting.notification.approaching.body_fmt",
+            value: "Almost at %@. Get ready to get off.",
+            comment: "Local notification body when nearing the alighting stop. %@ is the stop name."
+        )
+        let arrivedBodyFormat = OBALoc(
+            "alighting.notification.arrived.body_fmt",
+            value: "You have arrived at %@.",
+            comment: "Local notification body when arriving at the alighting stop. %@ is the stop name."
+        )
+        return WatchAlightingNotificationCopy(
+            approachingTitle: OBALoc(
+                "alighting.notification.approaching.title",
+                value: "Approaching Your Stop",
+                comment: "Local notification title when nearing the alighting stop on Apple Watch"
+            ),
+            approachingBody: { stopName in
+                String(format: approachingBodyFormat, stopName)
+            },
+            arrivedTitle: OBALoc(
+                "alighting.notification.arrived.title",
+                value: "Get Off Now",
+                comment: "Local notification title when arriving at the alighting stop on Apple Watch"
+            ),
+            arrivedBody: { stopName in
+                String(format: arrivedBodyFormat, stopName)
+            }
+        )
     }
 }

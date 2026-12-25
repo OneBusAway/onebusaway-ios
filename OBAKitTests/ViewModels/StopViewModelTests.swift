@@ -1967,6 +1967,26 @@ final class StopViewModelTests: OBATestCase {
         #expect(!viewModel.isLoading)
     }
 
+    /// Back-to-back rider-initiated refreshes must each speak completion confirmation
+    /// so VoiceOver users always know a manual refresh succeeded.
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func `Consecutive rider refreshes announce completion every time`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(
+            dataLoader: dataLoader,
+            analytics: AnalyticsMock(),
+            arrivalsFixture: "arrivals_and_departures_for_stop_1_10020.json"
+        )
+        let viewModel = StopViewModel(application: app, stopID: testStopID)
+        var announcements: [String] = []
+
+        await StopPageView.refreshAndAnnounce(viewModel: viewModel) { announcements.append($0) }
+        await StopPageView.refreshAndAnnounce(viewModel: viewModel) { announcements.append($0) }
+
+        #expect(recordedArrivalsRequests(in: dataLoader).count == 2)
+        #expect(announcements == [StopPageView.refreshedAnnouncement, StopPageView.refreshedAnnouncement])
+    }
+
     /// A stale response from a superseded refresh unwinding after a newer refresh has
     /// already succeeded must not overwrite arrivals, error state, or `isLoading`.
     /// `deactivate()` also cancels the stale task; superseding it without cancelling

@@ -28,7 +28,10 @@ final class RegionTests: OBATestCase {
         paymentWarningBody: String? = nil,
         openTripPlannerURL: String? = nil,
         openTripPlannerGraphQLURL: String? = nil,
-        supportsOTPGraphQLBikeshare: Bool = false
+        supportsOTPGraphQLBikeshare: Bool = false,
+        open311Servers: [[String: Any]]? = nil,
+        language: String? = "en_US",
+        includeLanguageKey: Bool = true
     ) throws -> Region {
         var dict: [String: Any] = [
             "regionName": "Test Region",
@@ -36,7 +39,6 @@ final class RegionTests: OBATestCase {
             "obaBaseUrl": baseURL,
             "siriBaseUrl": "",
             "bounds": bounds,
-            "language": "en_US",
             "contactEmail": "test@example.com",
             "supportsObaDiscoveryApis": true,
             "supportsObaRealtimeApis": true,
@@ -48,6 +50,13 @@ final class RegionTests: OBATestCase {
             "experimental": false,
             "obaVersionInfo": "2.4.0|2|4|0"
         ]
+
+        if includeLanguageKey {
+            dict["language"] = language ?? NSNull()
+        }
+        if let open311Servers {
+            dict["open311Servers"] = open311Servers
+        }
 
         if let paymentScheme {
             dict["paymentiOSAppUrlScheme"] = paymentScheme
@@ -270,6 +279,51 @@ final class RegionTests: OBATestCase {
         #expect(server.jurisdictionID == nil)
         #expect(server.apiKey == "key_simple")
         #expect(server.baseURL.absoluteString == "https://open311.example.com")
+    }
+
+    @Test func `Equal Open311Server instances produce identical hashes and deduplicate in Set`() throws {
+        let json = """
+        {
+            "jurisdictionId": "city-seattle",
+            "apiKey": "key_open311_123",
+            "baseUrl": "https://seeclickfix.com/open311/v2"
+        }
+        """
+        let serverA = try JSONDecoder().decode(Open311Server.self, from: Data(json.utf8))
+        let serverB = try JSONDecoder().decode(Open311Server.self, from: Data(json.utf8))
+
+        #expect(serverA == serverB)
+        #expect(serverA.hash == serverB.hash)
+        #expect(Set([serverA, serverB]).count == 1)
+    }
+
+    @Test func `Equal Region instances with open311Servers share a hash and deduplicate in Set`() throws {
+        let servers: [[String: Any]] = [[
+            "jurisdictionId": "city-seattle",
+            "apiKey": "key_open311_123",
+            "baseUrl": "https://seeclickfix.com/open311/v2"
+        ]]
+
+        let regionA = try createTestRegion(id: 42, open311Servers: servers)
+        let regionB = try createTestRegion(id: 42, open311Servers: servers)
+
+        #expect(regionA == regionB)
+        #expect(regionA.hash == regionB.hash)
+        #expect(Set([regionA, regionB]).count == 1)
+    }
+
+    @Test func `Region decodes with null or omitted language and round-trips nil language`() throws {
+        let omitted = try createTestRegion(language: nil, includeLanguageKey: false)
+        #expect(omitted.language == nil)
+
+        let explicitNull = try createTestRegion(language: nil, includeLanguageKey: true)
+        #expect(explicitNull.language == nil)
+        #expect(omitted == explicitNull)
+
+        let encoded = try JSONEncoder().encode(omitted)
+        let roundTripped = try JSONDecoder().decode(Region.self, from: encoded)
+        #expect(roundTripped.language == nil)
+        #expect(roundTripped == omitted)
     }
 
     @Test func `Region active flag decodes into isActive property`() throws {

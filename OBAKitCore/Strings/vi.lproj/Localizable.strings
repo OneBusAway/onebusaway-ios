@@ -916,3 +916,8 @@
 
 /* Section title for ungrouped bookmarks on Apple Watch. */
 "bookmarks.title" = "Dấu trang";
+
+"backup_archive.error.unsupported_schema_version" = "Phiên bản tệp sao lưu không được hỗ trợ: %d.";
+"backup_archive.error.corrupted" = "Tệp sao lưu bị hỏng hoặc sai định dạng.";
+"backup_archive.error.duplicate_group_id" = "Tệp sao lưu chứa mã định danh nhóm bị trùng lặp: %@.";
+"backup_archive.error.duplicate_bookmark_id" = "Tệp sao lưu chứa mã định danh dấu trang bị trùng lặp: %@.";
