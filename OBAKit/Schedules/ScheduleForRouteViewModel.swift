@@ -43,9 +43,10 @@ class ScheduleForRouteViewModel {
     let routeID: RouteID
     let application: Application
 
-    /// Bumped at the start of each fetch so a cancelled request cannot clear
+    /// Bumped at the start of each fetch so a cancelled or superseded request cannot clear
     /// `isLoading` or set `error` after a newer fetch has begun.
     @ObservationIgnored private var fetchGeneration = 0
+    @ObservationIgnored private let apiServiceProvider: @MainActor () -> RESTAPIService?
 
     /// What the route schedule screen shows.
     var contentState: ScheduleContentState {
@@ -232,10 +233,16 @@ class ScheduleForRouteViewModel {
 
     // MARK: - Initialization
 
-    init(routeID: RouteID, application: Application, initialDate: Date = Date()) {
+    init(
+        routeID: RouteID,
+        application: Application,
+        initialDate: Date = Date(),
+        apiServiceProvider: (@MainActor () -> RESTAPIService?)? = nil
+    ) {
         self.routeID = routeID
         self.application = application
         self.selectedDate = initialDate
+        self.apiServiceProvider = apiServiceProvider ?? { [weak application] in application?.apiService }
 
         let timeZoneChanges = NotificationCenter.default.notifications(named: .formattersTimeZoneDidChange, object: application.formatters)
         timeZoneTask = Task { [weak self] in
@@ -256,20 +263,23 @@ class ScheduleForRouteViewModel {
 
     /// Fetches the schedule for the current route and date
     func fetchSchedule() async {
-        guard let apiService = application.apiService else {
-            error = UnstructuredError(Strings.locationUnavailable)
-            return
-        }
-
         fetchGeneration += 1
         let generation = fetchGeneration
-        isLoading = true
-        error = nil
         defer {
             if generation == fetchGeneration {
                 isLoading = false
             }
         }
+
+        guard let apiService = apiServiceProvider() else {
+            if !Task.isCancelled {
+                error = UnstructuredError(Strings.locationUnavailable)
+            }
+            return
+        }
+
+        isLoading = true
+        error = nil
 
         do {
             let response = try await apiService.getScheduleForRoute(
