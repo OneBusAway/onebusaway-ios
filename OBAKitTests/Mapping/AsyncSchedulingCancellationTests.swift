@@ -216,7 +216,7 @@ final class AsyncSchedulingCancellationTests: OBATestCase {
         let recorder = SearchResponseRecorder()
         coordinator.onShowSearchResult = { recorder.responses.append($0) }
 
-        func makeLateItem() -> MKMapItem {
+        func makeLateItem() -> sending MKMapItem {
             let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.61, longitude: -122.33)))
             item.name = "Late Item"
             return item
