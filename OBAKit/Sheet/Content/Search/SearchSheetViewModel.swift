@@ -249,10 +249,15 @@ final class SearchSheetViewModel: NSObject, ObservableObject, SearchDelegate {
     func voiceSearchRequest(from text: String) -> SearchRequest {
         if let scopedType = scope.submitSearchType {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            // Route lookup takes a bare short name, so strip any spoken route cue.
-            let query = scopedType == .route
-                ? VoiceSearchQueryClassifier.request(from: trimmed).query
-                : trimmed
+            // Route and stop lookups take bare identifiers, so strip a matching
+            // spoken cue (e.g. "Route 44" -> "44", "Stop 75403" -> "75403").
+            let query: String
+            if scopedType == .route || scopedType == .stopNumber {
+                let classified = VoiceSearchQueryClassifier.request(from: trimmed, allowsVehicleSearch: false)
+                query = classified.searchType == scopedType ? classified.query : trimmed
+            } else {
+                query = trimmed
+            }
             return SearchRequest(query: query, type: scopedType)
         }
         return VoiceSearchQueryClassifier.request(from: text, allowsVehicleSearch: isVehicleSearchAvailable)
