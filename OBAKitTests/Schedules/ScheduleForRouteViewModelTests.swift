@@ -212,6 +212,55 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         #expect(viewModel.departureTimesDisplay.isEmpty)
     }
 
+    @Test @MainActor
+    func `Route timetable uses arrivalTime for arrival-only terminal stops and omits disabled entries`() async throws {
+        // 2025-12-06T00:00:00Z = 1_764_979_200; times in seconds since midnight.
+        let scheduleJSON = Data("""
+        {"code":200,"currentTime":1765022400000,"data":{"entry":{
+        "routeId":"1_100223","scheduleDate":1764979200000,"serviceIds":["1_s"],
+        "stopTripGroupings":[{
+          "directionId":"0",
+          "stopIds":["1_s1","1_s2","1_s3"],
+          "tripHeadsigns":["Terminal"],
+          "tripIds":["1_t_early","1_t_late"],
+          "tripsWithStopTimes":[
+            {"tripId":"1_t_late","stopTimes":[
+              {"stopId":"1_s1","tripId":"1_t_late","arrivalTime":0,"departureTime":32400,"arrivalEnabled":false,"departureEnabled":true,"serviceId":"","stopHeadsign":""},
+              {"stopId":"1_s2","tripId":"1_t_late","arrivalTime":0,"departureTime":0,"arrivalEnabled":false,"departureEnabled":false,"serviceId":"","stopHeadsign":""},
+              {"stopId":"1_s3","tripId":"1_t_late","arrivalTime":33300,"departureTime":0,"arrivalEnabled":true,"departureEnabled":false,"serviceId":"","stopHeadsign":""}
+            ]},
+            {"tripId":"1_t_early","stopTimes":[
+              {"stopId":"1_s1","tripId":"1_t_early","arrivalTime":28800,"departureTime":28800,"arrivalEnabled":true,"departureEnabled":true,"serviceId":"","stopHeadsign":""},
+              {"stopId":"1_s2","tripId":"1_t_early","arrivalTime":29100,"departureTime":29100,"arrivalEnabled":true,"departureEnabled":true,"serviceId":"","stopHeadsign":""},
+              {"stopId":"1_s3","tripId":"1_t_early","arrivalTime":29700,"departureTime":0,"arrivalEnabled":true,"departureEnabled":false,"serviceId":"","stopHeadsign":""}
+            ]}
+          ]
+        }]},
+        "references":{"agencies":[],"routes":[],"situations":[],"stopTimes":[],"stops":[],"trips":[]}},"text":"OK","version":2}
+        """.utf8)
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: scheduleJSON) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: Date(timeIntervalSince1970: 1_765_022_400))
+
+        await viewModel.fetchSchedule()
+
+        let sorted = viewModel.departureTimesDisplay
+        #expect(sorted.count == 2)
+        // `1_t_early` (08:00) must sort before `1_t_late` (09:00), not after `departureTime == 0`.
+        #expect(sorted[0][0] == Date(timeIntervalSince1970: 1_764_979_200 + 28_800))
+        #expect(sorted[0][1] == Date(timeIntervalSince1970: 1_764_979_200 + 29_100))
+        #expect(sorted[0][2] == Date(timeIntervalSince1970: 1_764_979_200 + 29_700))
+
+        #expect(sorted[1][0] == Date(timeIntervalSince1970: 1_764_979_200 + 32_400))
+        #expect(sorted[1][1] == nil) // Disabled entry omitted
+        #expect(sorted[1][2] == Date(timeIntervalSince1970: 1_764_979_200 + 33_300))
+    }
+
     // MARK: - Time Formatting Tests
 
     @Test @MainActor

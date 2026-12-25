@@ -296,6 +296,44 @@ final class ScheduleForStopViewModelTests: OBATestCase {
         #expect(viewModel.departuresForSelectedRoute.isEmpty)
     }
 
+    @Test @MainActor
+    func `Arrival-only stop time uses arrivalDate, labels as arrival, and skips disabled entries`() async throws {
+        // arrivalEpoch = 1_765_066_200_000 (2025-12-07 00:10:00 UTC)
+        let scheduleJSON = Data("""
+        {"code":200,"currentTime":1765065600000,"data":{"entry":{"date":1765036800000,"stopId":"1_75403","stopRouteSchedules":[
+        {"routeId":"1_terminal","stopRouteDirectionSchedules":[
+        {"tripHeadsign":"Terminal","scheduleFrequencies":[],"scheduleStopTimes":[
+        {"tripId":"1_arr_only","serviceId":"1_s","arrivalTime":1765066200000,"departureTime":0,"arrivalEnabled":true,"departureEnabled":false,"stopHeadsign":""},
+        {"tripId":"1_dep_ok","serviceId":"1_s","arrivalTime":0,"departureTime":1765065600000,"arrivalEnabled":false,"departureEnabled":true,"stopHeadsign":""},
+        {"tripId":"1_disabled","serviceId":"1_s","arrivalTime":0,"departureTime":0,"arrivalEnabled":false,"departureEnabled":false,"stopHeadsign":""}]}]}]},
+        "references":{"agencies":[],"routes":[],"situations":[],"stopTimes":[],"stops":[],"trips":[]}},"text":"OK","version":2}
+        """.utf8)
+
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader, data: scheduleJSON)
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        app.formatters.timeFormatter.locale = Locale(identifier: "en_US")
+
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, routeID: "1_terminal", application: app)
+        await viewModel.fetchSchedule()
+
+        let rows = viewModel.departuresForSelectedRoute
+        #expect(rows.map(\.tripID) == ["1_dep_ok", "1_arr_only"])
+
+        let savedDepartures = try #require(viewModel.scheduleData?.scheduledDepartures)
+        let savedByTrip = Dictionary(uniqueKeysWithValues: savedDepartures.map { ($0.tripID, $0.date) })
+        #expect(rows[0].time == Date(timeIntervalSince1970: 1_765_065_600))
+        #expect(!rows[0].isArrivalOnly)
+        #expect(rows[1].time == Date(timeIntervalSince1970: 1_765_066_200))
+        #expect(rows[1].time == savedByTrip["1_arr_only"])
+        #expect(rows[1].isArrivalOnly)
+
+        let normalize: (String) -> String = { $0.replacingOccurrences(of: "\u{202F}", with: " ") }
+        #expect(normalize(viewModel.formatRowTime(for: rows[0])) == "12:00 AM")
+        #expect(normalize(viewModel.formatRowTime(for: rows[1])) == "Arrives 12:10 AM")
+    }
+
     // MARK: - Loading State Tests
 
     @Test @MainActor
