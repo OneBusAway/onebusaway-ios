@@ -200,4 +200,88 @@ final class DocumentWebViewTests {
             #expect(!html.contains("actionButtonClicked"))
         }
     }
+
+    /// Verifies ephemeral non-persistent configuration and navigation policy allow/deny rules.
+    @Test func testDocumentWebViewHardenedConfigurationAndNavigationPolicy() {
+        let webView = DocumentWebView()
+        #expect(!webView.configuration.websiteDataStore.isPersistent)
+        #expect(!webView.configuration.preferences.javaScriptCanOpenWindowsAutomatically)
+
+        #expect(DocumentWebViewNavigationPolicy.navigationActionPolicy(for: URL(string: "about:blank")) == .allow)
+        #expect(DocumentWebViewNavigationPolicy.navigationActionPolicy(for: URL(string: "https://onebusaway.org/faq")) == .allow)
+        #expect(DocumentWebViewNavigationPolicy.navigationActionPolicy(for: URL(string: "javascript:alert(1)")) == .cancel)
+        #expect(DocumentWebViewNavigationPolicy.navigationActionPolicy(for: URL(string: "file:///etc/passwd")) == .cancel)
+        #expect(DocumentWebViewNavigationPolicy.navigationActionPolicy(for: URL(string: "data:text/html,<script>alert(1)</script>")) == .cancel)
+        #expect(DocumentWebViewNavigationPolicy.navigationActionPolicy(for: URL(string: "https://onebusaway.org"), isMainFrame: false) == .cancel)
+        #expect(DocumentWebViewNavigationPolicy.navigationActionPolicy(for: nil) == .cancel)
+    }
+
+    @Test func testHardenedConfigurationCopiesWithoutMutatingInput() {
+        let input = WKWebViewConfiguration()
+        input.websiteDataStore = .default()
+        input.preferences.minimumFontSize = 14
+        input.preferences.javaScriptCanOpenWindowsAutomatically = true
+
+        let hardened = DocumentWebView.hardenedConfiguration(basedOn: input)
+
+        #expect(hardened !== input)
+        #expect(hardened.preferences !== input.preferences)
+        #expect(hardened.preferences.minimumFontSize == 14)
+        #expect(!hardened.websiteDataStore.isPersistent)
+        #expect(!hardened.preferences.javaScriptCanOpenWindowsAutomatically)
+        #expect(input.websiteDataStore.isPersistent)
+        #expect(input.preferences.javaScriptCanOpenWindowsAutomatically)
+    }
+
+    private final class StubNavigationAction: WKNavigationAction {
+        private let stubRequest: URLRequest
+        private let stubNavigationType: WKNavigationType
+
+        init(url: URL, navigationType: WKNavigationType) {
+            self.stubRequest = URLRequest(url: url)
+            self.stubNavigationType = navigationType
+            super.init()
+        }
+
+        override var request: URLRequest { stubRequest }
+        override var navigationType: WKNavigationType { stubNavigationType }
+        override var targetFrame: WKFrameInfo? { nil }
+    }
+
+    @Test func testDocumentWebViewDelegateCancelsUnsafeNavigationsAndForwardsAllowedLinks() {
+        let webView = DocumentWebView()
+        #expect(webView.navigationDelegate === webView)
+
+        var activatedURLs: [URL] = []
+        webView.onLinkActivated = { activatedURLs.append($0) }
+
+        func policyFor(urlString: String, navigationType: WKNavigationType) -> WKNavigationActionPolicy {
+            var resolved: WKNavigationActionPolicy?
+            let action = StubNavigationAction(url: URL(string: urlString)!, navigationType: navigationType)
+            webView.webView(webView, decidePolicyFor: action) { policy in
+                resolved = policy
+            }
+            return resolved ?? .allow
+        }
+
+        #expect(policyFor(urlString: "data:text/html,<script>alert(1)</script>", navigationType: .other) == .cancel)
+        #expect(policyFor(urlString: "file:///etc/passwd", navigationType: .other) == .cancel)
+        #expect(policyFor(urlString: "javascript:alert(1)", navigationType: .linkActivated) == .cancel)
+        #expect(activatedURLs.isEmpty)
+
+        #expect(policyFor(urlString: "https://onebusaway.org/faq", navigationType: .linkActivated) == .cancel)
+        #expect(activatedURLs == [URL(string: "https://onebusaway.org/faq")!])
+
+        webView.onLinkActivated = nil
+        #expect(policyFor(urlString: "https://onebusaway.org/faq", navigationType: .linkActivated) == .allow)
+    }
+
+    @Test func testCreditViewerControllerKeepsDocumentWebViewAsNavigationDelegate() {
+        let controller = CreditViewerController(title: "MIT", licenseText: "MIT License")
+        controller.loadViewIfNeeded()
+
+        let webView = controller.view.subviews.compactMap { $0 as? DocumentWebView }.first
+        #expect(webView != nil)
+        #expect(webView?.navigationDelegate === webView)
+    }
 }
