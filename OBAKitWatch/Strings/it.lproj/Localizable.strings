@@ -103,6 +103,39 @@
 /* Toggle to reveal experimental transit regions in the watch region picker */
 "region.picker.show_experimental" = "Mostra sperimentali";
 
+/* Button title to start a proximity alert reminding the rider to get off at this stop on Apple Watch */
+"alighting.action.start" = "Avvisami per scendere";
+
+/* Button title to cancel the active get-off proximity alert on Apple Watch */
+"alighting.action.cancel" = "Annulla avviso di discesa";
+
+/* Status shown on Apple Watch while waiting to approach the target stop */
+"alighting.status.monitoring" = "Monitoraggio distanza dalla fermata";
+
+/* Status shown on Apple Watch when approaching the target stop. %@ is formatted distance. */
+"alighting.status.approaching_fmt" = "In avvicinamento alla fermata (%@)";
+
+/* Local notification title when nearing the alighting stop on Apple Watch */
+"alighting.notification.approaching.title" = "In avvicinamento alla tua fermata";
+
+/* Local notification body when nearing the alighting stop. %@ is the stop name. */
+"alighting.notification.approaching.body_fmt" = "Quasi a %@. Preparati a scendere.";
+
+/* Local notification title when arriving at the alighting stop on Apple Watch */
+"alighting.notification.arrived.title" = "Scendi ora";
+
+/* Local notification body when arriving at the alighting stop. %@ is the stop name. */
+"alighting.notification.arrived.body_fmt" = "Sei arrivato a %@.";
+
+/* Shown when location access is denied for watch get-off alerts */
+"alighting.permission.location_denied" = "Abilita l’accesso alla posizione nelle Impostazioni per ricevere avvisi di discesa.";
+
+/* Shown when notification permission is denied for watch get-off alerts */
+"alighting.permission.notifications_denied" = "Notifiche disattivate; la vibrazione funzionerà solo ad app aperta.";
+
+/* Shown when Precise Location is disabled for watch get-off alerts */
+"alighting.permission.precise_location_off" = "Attiva Posizione esatta nelle Impostazioni per ricevere avvisi di discesa.";
+
 /* Search tab bar item title */
 "search.tab" = "Cerca";
 

@@ -103,6 +103,39 @@
 /* Toggle to reveal experimental transit regions in the watch region picker */
 "region.picker.show_experimental" = "显示实验性区域";
 
+/* Button title to start a proximity alert reminding the rider to get off at this stop on Apple Watch */
+"alighting.action.start" = "下车提醒我";
+
+/* Button title to cancel the active get-off proximity alert on Apple Watch */
+"alighting.action.cancel" = "取消下车提醒";
+
+/* Status shown on Apple Watch while waiting to approach the target stop */
+"alighting.status.monitoring" = "正在监测与站点的距离";
+
+/* Status shown on Apple Watch when approaching the target stop. %@ is formatted distance. */
+"alighting.status.approaching_fmt" = "即将到达站点 (%@)";
+
+/* Local notification title when nearing the alighting stop on Apple Watch */
+"alighting.notification.approaching.title" = "即将到站";
+
+/* Local notification body when nearing the alighting stop. %@ is the stop name. */
+"alighting.notification.approaching.body_fmt" = "即将到达%@，请准备下车。";
+
+/* Local notification title when arriving at the alighting stop on Apple Watch */
+"alighting.notification.arrived.title" = "请立即下车";
+
+/* Local notification body when arriving at the alighting stop. %@ is the stop name. */
+"alighting.notification.arrived.body_fmt" = "您已到达%@。";
+
+/* Shown when location access is denied for watch get-off alerts */
+"alighting.permission.location_denied" = "请在“设置”中启用定位权限以接收下车提醒。";
+
+/* Shown when notification permission is denied for watch get-off alerts */
+"alighting.permission.notifications_denied" = "通知已关闭；仅在打开应用时触发触感提醒。";
+
+/* Shown when Precise Location is disabled for watch get-off alerts */
+"alighting.permission.precise_location_off" = "请在“设置”中开启“精确位置”以接收下车提醒。";
+
 /* Search tab bar item title */
 "search.tab" = "搜索";
 

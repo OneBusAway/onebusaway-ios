@@ -21,6 +21,7 @@ class MockAuthorizedLocationManager: NSObject, RegionMonitoringLocationManager {
     var updatingLocation = false
     var updatingHeading = false
     var desiredAccuracy: CLLocationAccuracy = kCLLocationAccuracyBest
+    var allowsBackgroundLocationUpdates = false
 
     /// How many times `requestLocation()` was called.
     private(set) var requestLocationCount = 0
