@@ -96,7 +96,8 @@ extension NextDeparturesLoader {
         let stop: Stop? = arrivals.stop
         let departures = Self.boardable(
             arrivals.arrivalsAndDepartures,
-            filter: .effective(in: userDefaults, brandDefault: defaultArrivalDepartureFilter),
+            filter: store.departureFilterOverride(stopID: destination.stopID, region: region)
+                ?? .effective(in: userDefaults, brandDefault: defaultArrivalDepartureFilter),
             preferences: store.preferences(stopID: destination.stopID, region: region),
             stopRouteIDs: stop?.routes?.map(\.id) ?? []
         )

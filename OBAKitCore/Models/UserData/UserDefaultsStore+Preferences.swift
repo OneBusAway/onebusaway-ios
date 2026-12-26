@@ -178,6 +178,21 @@ extension UserDefaultsStore {
         stopPreferences[stopPreferencesKey(id: stopID, region: region)] != nil
     }
 
+    /// A departure-type choice remembered just for this stop, or nil to use the app default.
+    public func departureFilterOverride(stopID: StopID, region: Region) -> ArrivalDepartureFilter? {
+        let key = departureFilterOverrideKey(stopID: stopID, region: region)
+        return userDefaults.string(forKey: key).flatMap(ArrivalDepartureFilter.init(rawValue:))
+    }
+
+    public func setDepartureFilterOverride(_ filter: ArrivalDepartureFilter?, stopID: StopID, region: Region) {
+        let key = departureFilterOverrideKey(stopID: stopID, region: region)
+        userDefaults.set(filter?.rawValue, forKey: key)
+    }
+
+    private func departureFilterOverrideKey(stopID: StopID, region: Region) -> String {
+        "\(UserDefaultsKeys.stopDepartureFilters).\(stopPreferencesKey(id: stopID, region: region))"
+    }
+
     private func stopPreferencesKey(id: String, region: Region) -> String {
         "\(region.regionIdentifier)_\(id)"
     }

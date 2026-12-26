@@ -89,6 +89,10 @@ nonisolated extension TripStatus: MKAnnotation {
 // MARK: - ArrivalDepartureFilter Display Titles
 
 extension ArrivalDepartureFilter {
+    static var rememberForStopTitle: String {
+        OBALoc("arrival_departure_filter.remember_for_stop", value: "Remember for This Stop", comment: "Keeps the chosen departure type for this stop instead of using the app-wide setting")
+    }
+
     /// Localized display title for use in menus and settings.
     var displayTitle: String {
         switch self {

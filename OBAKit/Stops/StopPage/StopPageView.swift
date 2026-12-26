@@ -289,6 +289,8 @@ struct StopPageView: View {
             isListFiltered: viewModel.isListFiltered,
             activeDepartureFilter: StopPageContent.appliedDepartureFilter(for: viewModel),
             hasServiceAlerts: !(viewModel.stopArrivals?.serviceAlerts ?? []).isEmpty,
+            remembersDepartureFilter: viewModel.remembersDepartureFilter,
+            onToggleRememberDepartureFilter: viewModel.canRememberDepartureFilter ? viewModel.toggleRemembersDepartureFilter : nil,
             onRefresh: { Task { await refreshAndAnnounce() } },
             onSetListFiltered: { filtered in
                 viewModel.isListFiltered = filtered

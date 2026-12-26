@@ -257,14 +257,18 @@ extension BookmarkRowViewModel {
     /// has nothing to choose there. No departure flashes.
     init(stopBookmark bookmark: Bookmark, loader: BookmarkDataLoader, application: Application) {
         let stopID = bookmark.stopID
-        let preferences = application.currentRegion.map { application.stopPreferencesDataStore.preferences(stopID: stopID, region: $0) } ?? StopPreferences()
+        let region = application.currentRegion
+        let preferences = region.map { application.stopPreferencesDataStore.preferences(stopID: stopID, region: $0) } ?? StopPreferences()
+        let departureFilter = region.flatMap {
+            UserDefaultsStore(userDefaults: application.userDefaults).departureFilterOverride(stopID: stopID, region: $0)
+        } ?? application.effectiveArrivalDepartureFilter
         let stopRouteIDs = (bookmark.stop.routes ?? []).map(\.id)
         let isShown = NextDeparturesLoader.shownRoutes(preferences: preferences, stopRouteIDs: stopRouteIDs)
         self.init(
             bookmark: bookmark,
             arrivalDepartures: NextDeparturesLoader.boardable(
                 loader.departures(forStopID: stopID),
-                filter: application.effectiveArrivalDepartureFilter,
+                filter: departureFilter,
                 preferences: preferences,
                 stopRouteIDs: stopRouteIDs
             ),

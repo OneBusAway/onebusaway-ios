@@ -351,6 +351,7 @@ class StopPageViewController: UIHostingController<StopPageRootView>,
                 _ = self.viewModel.isListFiltered
                 _ = self.viewModel.hasSavedArrivals
                 _ = self.viewModel.arrivalDepartureFilter
+                _ = self.viewModel.remembersDepartureFilter
                 _ = self.viewModel.proximityAlert != nil
                 return stop
             },
@@ -633,15 +634,22 @@ private extension StopPageViewController {
     }
 
     /// The Departure Type submenu: everything, real-time only, or scheduled
-    /// only, persisted app-wide through the shared view model.
+    /// only, with an optional override for this stop.
     func departureFilterMenu() -> UIMenu {
         let currentFilter = StopPageContent.appliedDepartureFilter(for: viewModel)
-        let actions = ArrivalDepartureFilter.allCases.map { filter -> UIAction in
+        var actions = ArrivalDepartureFilter.allCases.map { filter -> UIAction in
             let action = UIAction(title: filter.displayTitle) { [weak self] _ in
                 self?.viewModel.updateArrivalDepartureFilter(filter)
             }
             action.state = filter == currentFilter ? .on : .off
             return action
+        }
+        if viewModel.canRememberDepartureFilter {
+            let remember = UIAction(title: ArrivalDepartureFilter.rememberForStopTitle) { [weak self] _ in
+                self?.viewModel.toggleRemembersDepartureFilter()
+            }
+            remember.state = viewModel.remembersDepartureFilter ? .on : .off
+            actions.append(remember)
         }
 
         let menuTitle = OBALoc("stop_controller.arrival_filter.menu_title", value: "Departure Type", comment: "Title for the menu that filters departures by data type")

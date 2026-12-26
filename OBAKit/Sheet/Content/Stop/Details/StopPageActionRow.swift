@@ -22,9 +22,7 @@ nonisolated struct StopPageActionRowState {
     let routeCount: Int
     let hasHiddenRoutes: Bool
     let isListFiltered: Bool
-    /// The Departure Type filter, which is app-wide rather than per-stop: it
-    /// carries a Settings-level default, so it can be holding rows back on a
-    /// stop the rider has never filtered.
+    /// The current Departure Type filter, from the stop preference or the app default.
     let departureFilter: ArrivalDepartureFilter
     let hasServiceAlerts: Bool
 
@@ -75,6 +73,8 @@ struct StopPageActionRow: View {
     /// `true` applies the saved route filter, `false` shows all routes.
     let onSetListFiltered: (Bool) -> Void
     let onSetDepartureFilter: (ArrivalDepartureFilter) -> Void
+    var remembersDepartureFilter = false
+    var onToggleRememberDepartureFilter: (() -> Void)?
     let onBookmark: () -> Void
     let onServiceAlerts: () -> Void
     let onNearbyStops: () -> Void
@@ -177,8 +177,7 @@ struct StopPageActionRow: View {
     }
 
     /// Everything, real-time only, or scheduled only — the same choices as the
-    /// pushed page's `departureFilterMenu()` and `StopPageToolbar`, persisted
-    /// app-wide through the shared view model.
+    /// pushed page's `departureFilterMenu()` and `StopPageToolbar`.
     private var departureFilterMenu: some View {
         Menu {
             ForEach(ArrivalDepartureFilter.allCases, id: \.self) { filter in
@@ -189,6 +188,12 @@ struct StopPageActionRow: View {
                     menuChoiceLabel(filter.displayTitle, isSelected: isSelected)
                 }
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+            if let onToggleRememberDepartureFilter {
+                Button(action: onToggleRememberDepartureFilter) {
+                    menuChoiceLabel(ArrivalDepartureFilter.rememberForStopTitle, isSelected: remembersDepartureFilter)
+                }
+                .accessibilityAddTraits(remembersDepartureFilter ? .isSelected : [])
             }
         } label: {
             Label(
