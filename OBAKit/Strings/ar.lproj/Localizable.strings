@@ -34,6 +34,14 @@
 /* The verb 'to open'. An item in the long-press menu of a service alert, which opens the alert. */
 "agency_alerts_controller.context_menu.open" = "فتح";
 
+/* Current and upcoming service alert filters */
+"agency_alerts_controller.timing.all" = "الكل";
+"agency_alerts_controller.timing.current" = "الحالية";
+"agency_alerts_controller.timing.upcoming" = "القادمة";
+"agency_alerts_controller.timing.empty_current" = "لا توجد تنبيهات حالية";
+"agency_alerts_controller.timing.empty_upcoming" = "لا توجد تنبيهات قادمة";
+"agency_alerts_controller.timing.label" = "توقيت التنبيهات";
+
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "التنبيهات";
 

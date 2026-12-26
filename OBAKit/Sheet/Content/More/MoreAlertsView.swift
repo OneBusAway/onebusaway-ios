@@ -30,6 +30,7 @@ struct MoreAlertsView: View {
 
     @StateObject private var viewModel: AgencyAlertsViewModel
     @State private var hasLoaded = false
+    @State private var timingFilter = AgencyAlertTimingFilter.all
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(application: Application, host: Host? = nil) {
@@ -38,40 +39,20 @@ struct MoreAlertsView: View {
         _viewModel = StateObject(wrappedValue: AgencyAlertsViewModel(application: application))
     }
 
-    private var sections: [AgencyAlertsViewModel.AlertSection] {
-        AgencyAlertsViewModel.groupedAlertSections(from: viewModel.alerts, locale: .current)
-    }
-
     var body: some View {
-        Group {
-            if sections.isEmpty {
-                // In a scroll view, so a pull refreshes here as it does on the list.
-                GeometryReader { geometry in
-                    ScrollView {
-                        EmptyStateView(
-                            title: viewModel.emptyStateTitle,
-                            description: viewModel.emptyStateDescription,
-                            systemImage: "exclamationmark.triangle"
-                        )
-                        .frame(maxWidth: .infinity, minHeight: geometry.size.height)
-                    }
-                }
+        VStack(spacing: 0) {
+            if !viewModel.alerts.isEmpty {
+                timingFilterPicker
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+            }
+            if timingFilter == .all {
+                alertList(asOf: Date())
             } else {
-                List {
-                    ForEach(sections) { section in
-                        Section {
-                            if !viewModel.collapsedSections.contains(section.id) {
-                                ForEach(section.alerts, id: \.id) { alert in
-                                    alertRow(alert)
-                                }
-                            }
-                        } header: {
-                            sectionHeader(for: section)
-                        }
-                        .textCase(nil)
-                    }
+                let dates = AgencyAlertTimingFilter.transitionDates(for: viewModel.alerts, now: Date())
+                TimelineView(.explicit(dates)) { context in
+                    alertList(asOf: context.date)
                 }
-                .searchListChrome()
             }
         }
         .navigationTitle(Text(OBALoc(
@@ -96,6 +77,60 @@ struct MoreAlertsView: View {
             guard !hasLoaded else { return }
             hasLoaded = true
             viewModel.reloadServerData()
+        }
+    }
+
+    private var picker: some View {
+        Picker(
+            OBALoc("agency_alerts_controller.timing.label", value: "Alert Timing", comment: "Label for the service alert timing filter"),
+            selection: $timingFilter
+        ) {
+            ForEach(AgencyAlertTimingFilter.allCases, id: \.self) { filter in
+                Text(filter.title).tag(filter)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var timingFilterPicker: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            picker.pickerStyle(.menu)
+        } else {
+            picker.pickerStyle(.segmented)
+        }
+    }
+
+    @ViewBuilder
+    private func alertList(asOf date: Date) -> some View {
+        let alerts = viewModel.alerts.filter { timingFilter.includes($0, at: date) }
+        let sections = AgencyAlertsViewModel.groupedAlertSections(from: alerts, locale: .current)
+        if sections.isEmpty {
+            GeometryReader { geometry in
+                ScrollView {
+                    EmptyStateView(
+                        title: viewModel.loadFailed ? viewModel.emptyStateTitle : timingFilter.emptyTitle,
+                        description: viewModel.emptyStateDescription,
+                        systemImage: "exclamationmark.triangle"
+                    )
+                    .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                }
+            }
+        } else {
+            List {
+                ForEach(sections) { section in
+                    Section {
+                        if !viewModel.collapsedSections.contains(section.id) {
+                            ForEach(section.alerts, id: \.id) { alert in
+                                alertRow(alert)
+                            }
+                        }
+                    } header: {
+                        sectionHeader(for: section)
+                    }
+                    .textCase(nil)
+                }
+            }
+            .searchListChrome()
         }
     }
 
