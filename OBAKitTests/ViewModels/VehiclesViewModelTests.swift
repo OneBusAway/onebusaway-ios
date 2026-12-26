@@ -36,6 +36,24 @@ final class VehiclesViewModelTests: OBATestCase {
         queue.cancelAllOperations()
     }
 
+    @Test @MainActor
+    func `Vehicle search uses the fleet number and keeps overlapping feed IDs separate`() throws {
+        let position = CLLocationCoordinate2D(latitude: 47.61, longitude: -122.33)
+        let bus10 = try #require(RealtimeVehicle(
+            id: "vehicle", coordinate: position, vehicleID: "F10", vehicleLabel: "Bus 10", agencyID: "A", agencyName: "City Transit"
+        ))
+        let bus2 = try #require(RealtimeVehicle(
+            id: "vehicle", coordinate: position, vehicleID: "F2", vehicleLabel: "Bus 2", agencyID: "B", agencyName: "County Transit"
+        ))
+
+        let all = VehicleSearchResult.matching([bus10, bus2, bus2], query: " ")
+        #expect(all.map(\.title) == ["Bus 2", "Bus 10"])
+        #expect(Set(all.map(\.id)).count == 2)
+        #expect(VehicleSearchResult.matching([bus10, bus2], query: " f10 ").map(\.id) == [VehicleSearchResult.ID(vehicle: bus10)])
+        #expect(VehicleSearchResult.matching([bus10, bus2], query: "county").map(\.id) == [VehicleSearchResult.ID(vehicle: bus2)])
+        #expect(VehicleSearchResult.matching([bus10, bus2], query: "f99").isEmpty)
+    }
+
     // MARK: - Helpers
 
     /// Builds an `Application` locked to Puget Sound, mirroring `MapViewModelTests`.

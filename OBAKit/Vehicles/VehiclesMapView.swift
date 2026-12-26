@@ -16,6 +16,8 @@ import OBAKitCore
 struct VehiclesMapView: View {
     @StateObject private var viewModel: VehiclesViewModel
     @State private var showingFeedStatus = false
+    @State private var showingVehicleSearch = false
+    @State private var pendingVehicleSelection: (id: VehicleSearchResult.ID, regionID: RegionIdentifier?)?
     @State private var selectedVehicle: RealtimeVehicle?
 
     init(application: Application) {
@@ -29,6 +31,11 @@ struct VehiclesMapView: View {
         }
         .sheet(isPresented: $showingFeedStatus) {
             FeedStatusSheet(viewModel: viewModel)
+        }
+        .sheet(isPresented: $showingVehicleSearch, onDismiss: focusSelectedSearchResult) {
+            VehicleSearchSheet(viewModel: viewModel) { id in
+                pendingVehicleSelection = (id, viewModel.application.currentRegion?.regionIdentifier)
+            }
         }
         .task {
             viewModel.startAutoRefresh()
@@ -79,6 +86,17 @@ struct VehiclesMapView: View {
         }
     }
 
+    private func focusSelectedSearchResult() {
+        guard let selection = pendingVehicleSelection else { return }
+        pendingVehicleSelection = nil
+        guard selection.regionID == viewModel.application.currentRegion?.regionIdentifier,
+              let vehicle = viewModel.vehicles.first(where: { VehicleSearchResult.ID(vehicle: $0) == selection.id }) else {
+            return
+        }
+        viewModel.cameraPosition = .region(MKCoordinateRegion(center: vehicle.coordinate, latitudinalMeters: 1000, longitudinalMeters: 1000))
+        selectedVehicle = vehicle
+    }
+
     // MARK: - Navigation
 
     private func navigateToTrip(_ tripConvertible: TripConvertible) {
@@ -114,6 +132,16 @@ struct VehiclesMapView: View {
 
     private var mapButtonBar: some View {
         VStack(spacing: 0) {
+            Button {
+                showingVehicleSearch = true
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel(VehicleSearchSheet.title)
+
+            Divider()
+
             Button {
                 showingFeedStatus = true
             } label: {

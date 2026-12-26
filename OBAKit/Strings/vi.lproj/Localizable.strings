@@ -1759,6 +1759,15 @@
 /* Label identifying a vehicle by its ID in the map's vehicle callout, e.g. 'Vehicle 1234'. */
 "vehicle_callout.vehicle_label_fmt" = "Xe %@";
 
+/* No vehicle positions are available to search */
+"vehicle_search.no_vehicles" = "Không có phương tiện theo thời gian thực";
+
+/* Placeholder for searching the vehicles displayed on the map */
+"vehicle_search.prompt" = "Số hiệu phương tiện hoặc đơn vị vận hành";
+
+/* Title of the vehicle map's search sheet */
+"vehicle_search.title" = "Tìm phương tiện";
+
 /* The section header to a free-form comments field that the user does not have to add text to in order to submit this form. */
 "vehicle_problem_controller.comments_section.section_title" = "Nhận xét bổ sung (không bắt buộc)";
 
