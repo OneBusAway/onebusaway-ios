@@ -377,6 +377,40 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         #expect(result != "-")
     }
 
+    @Test @MainActor
+    func `Timetable CSV escapes stop names and retains empty visits and overnight dates`() throws {
+        let pacific = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let sameDay = Date(timeIntervalSince1970: 1_765_090_800)  // Dec 6, 11:00 PM PST
+        let afterMidnight = sameDay.addingTimeInterval(2 * 3600)
+        let values = RouteTimetableCSV.Snapshot(
+            stopNames: ["Pine, Bay \"A\"", "Transfer", "= Street"],
+            departures: [[sameDay, nil, afterMidnight]],
+            timeZone: pacific
+        )
+
+        #expect(String(decoding: values.data, as: UTF8.self) == "\"Pine, Bay \"\"A\"\"\",\"Transfer\",\"'= Street\"\r\n\"2025-12-06T23:00:00-08:00\",,\"2025-12-07T01:00:00-08:00\"\r\n")
+        #expect(RouteTimetableCSV.filename(routeID: "1/40", date: sameDay, direction: 1, timeZone: pacific) == "timetable-1-40-2025-12-06-2.csv")
+    }
+
+    @Test @MainActor
+    func `Timetable CSV is offered only for the loaded date and direction`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForRoute(dataLoader: dataLoader)
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app)
+        #expect(viewModel.csvExport == nil)
+
+        await viewModel.fetchSchedule()
+
+        let export = try #require(viewModel.csvExport)
+        let snapshot = try export.load()
+        #expect(snapshot.stopNames == viewModel.stopNames)
+        #expect(snapshot.departures == viewModel.departureTimesDisplay)
+        viewModel.selectedDate = viewModel.selectedDate.addingTimeInterval(24 * 3600)
+        #expect(viewModel.csvExport == nil)
+        #expect(throws: CocoaError.self) { try export.load() }
+    }
+
     // MARK: - Loading State Tests
 
     @Test @MainActor

@@ -1070,6 +1070,9 @@
 /* Headsign label showing destination */
 "schedule_view.to_headsign_fmt" = "행선지: %@";
 
+/* Shares the visible route timetable as a spreadsheet file */
+"schedule_view.share_timetable_csv" = "시간표 CSV 공유";
+
 /* Error message when schedule fails to load */
 "schedule_view.unable_to_load" = "시간표를 불러올 수 없습니다";
 
