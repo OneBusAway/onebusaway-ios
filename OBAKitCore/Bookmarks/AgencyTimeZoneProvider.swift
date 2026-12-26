@@ -46,9 +46,8 @@ public final class AgencyTimeZoneProvider: Sendable {
 
     public init() {}
 
-    /// The zone already resolved for `regionID`, if a lazy resolution has
-    /// completed for it and found one. `nil` when no zone has been resolved
-    /// for the region yet — a failed or empty lookup is not stored.
+    /// Test-only inspection of the zone cached under a region ID.
+    /// Use `cachedZone(for: RESTAPIService)` in production to check the API URL.
     public func cachedZone(for regionID: Int) -> TimeZone? {
         state.withLock { $0.resolved[regionID]?.timeZone }
     }
