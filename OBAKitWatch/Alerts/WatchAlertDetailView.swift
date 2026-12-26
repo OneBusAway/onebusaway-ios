@@ -121,6 +121,19 @@ struct WatchAlertDetailView: View {
     @Environment(WatchAppHost.self) private var host
     @Environment(\.dismiss) private var dismiss
 
+    @ViewBuilder
+    private func shareButton(for alert: WatchServiceAlert) -> some View {
+        if let url = alert.sourceURL {
+            ShareLink(item: url) {
+                Label(Strings.share, systemImage: "square.and.arrow.up")
+            }
+        } else {
+            ShareLink(item: alert.shareText) {
+                Label(Strings.share, systemImage: "square.and.arrow.up")
+            }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Group {
@@ -179,6 +192,9 @@ struct WatchAlertDetailView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+
+            shareButton(for: alert)
+                .font(.footnote)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
@@ -202,4 +218,5 @@ struct WatchAlertDetailView: View {
             return nil
         }
     }
+
 }

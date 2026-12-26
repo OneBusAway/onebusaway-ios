@@ -209,6 +209,13 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
     public let id: String
     public let title: String
     public let body: String?
+
+    /// The agency's public web link, when it fits in the watch payload.
+    public private(set) var sourceURL: URL?
+
+    public var shareText: String {
+        body.map { title + "\n\n" + $0 } ?? title
+    }
     public let severity: WatchServiceAlertSeverity
     public let agencyID: String?
     public let affectedRouteIDs: [RouteID]
@@ -220,7 +227,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
     public let isRegionWide: Bool
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, body, severity, agencyID, affectedRouteIDs, affectedStopIDs
+        case id, title, body, sourceURL, severity, agencyID, affectedRouteIDs, affectedStopIDs
         case affectedSelectors, startDate, endDate, activePeriods, isRegionWide
     }
 
@@ -228,6 +235,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         id: String,
         title: String,
         body: String? = nil,
+        sourceURL: URL? = nil,
         severity: WatchServiceAlertSeverity = .info,
         agencyID: String? = nil,
         affectedRouteIDs: [RouteID] = [],
@@ -242,6 +250,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         self.title = Self.sanitize(title, maxLength: Self.maxTitleLength)
         let sanitizedBody = body.map { Self.sanitize($0, maxLength: Self.maxBodyLength) }
         self.body = (sanitizedBody?.isEmpty == false) ? sanitizedBody : nil
+        self.sourceURL = Self.validatedSourceURL(sourceURL)
         self.severity = severity
         self.agencyID = agencyID.flatMap { $0.isEmpty ? nil : $0 }
         self.affectedRouteIDs = Array(affectedRouteIDs.prefix(Self.maxAffectedIDs))
@@ -259,6 +268,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         id = try container.decode(String.self, forKey: .id)
         title = try container.decode(String.self, forKey: .title)
         body = try container.decodeIfPresent(String.self, forKey: .body)
+        sourceURL = Self.validatedSourceURL(try? container.decode(URL.self, forKey: .sourceURL))
         severity = try container.decode(WatchServiceAlertSeverity.self, forKey: .severity)
         agencyID = try container.decodeIfPresent(String.self, forKey: .agencyID)
         affectedRouteIDs = try container.decode([RouteID].self, forKey: .affectedRouteIDs)
@@ -322,6 +332,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
             id: agencyAlert.id,
             title: resolvedTitle,
             body: rawBody == resolvedTitle ? nil : rawBody,
+            sourceURL: agencyAlert.url(),
             severity: agencyAlert.watchSeverity,
             agencyID: resolvedAgencyID,
             affectedRouteIDs: matchedRoutes,
@@ -386,6 +397,7 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
             id: serviceAlert.id,
             title: resolvedTitle,
             body: rawBody == resolvedTitle ? nil : rawBody,
+            sourceURL: serviceAlert.url(forLocale: .current),
             severity: severity,
             agencyID: resolvedAgencyID,
             affectedRouteIDs: routeIDs,
@@ -511,7 +523,9 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         encoder.outputFormat = .binary
 
         var selected: [WatchServiceAlert] = []
-        for candidate in candidates.prefix(maxCount) {
+        for var candidate in candidates.prefix(maxCount) {
+            // First fit the same alerts and bodies the watch can use offline.
+            candidate.sourceURL = nil
             let trial = selected + [candidate]
             if let encoded = try? encoder.encode(trial), encoded.count <= maxTotalBytes {
                 selected = trial
@@ -536,7 +550,25 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
                 }
             }
         }
+        // Links are useful for sharing, but must not evict another alert or its body.
+        let links = Dictionary(uniqueKeysWithValues: candidates.compactMap { candidate in
+            candidate.sourceURL.map { (candidate.id, $0) }
+        })
+        for index in selected.indices {
+            guard let url = links[selected[index].id] else { continue }
+            var trial = selected
+            trial[index].sourceURL = url
+            if let encoded = try? encoder.encode(trial), encoded.count <= maxTotalBytes {
+                selected = trial
+            }
+        }
         return selected
+    }
+
+    private nonisolated static func validatedSourceURL(_ url: URL?) -> URL? {
+        guard let url, url.isHTTPOrHTTPS, url.host?.isEmpty == false,
+              url.absoluteString.utf8.count <= 512 else { return nil }
+        return url
     }
 
     private nonisolated static func sanitize(_ raw: String, maxLength: Int) -> String {
