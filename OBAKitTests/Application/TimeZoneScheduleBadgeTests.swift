@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import MapKit
 import Testing
 @testable import OBAKit
 @testable import OBAKitCore
@@ -301,5 +302,55 @@ final class FormattersTimeZoneRefreshTests: OBATestCase {
         // Let the unstructured Task settle; empty coverage must not re-stick LA.
         try await Task.sleep(nanoseconds: 250_000_000)
         #expect(app.formatters.timeZone == .autoupdatingCurrent)
+    }
+
+    @Test @MainActor
+    func `A late reply from an edited region's previous server cannot reset the clock`() async throws {
+        let oldURL = try #require(URL(string: "https://old.example.com/"))
+        let newURL = try #require(URL(string: "https://new.example.com/"))
+        let fixture = Fixtures.loadData(file: "agencies_with_coverage.json")
+        let newFixture = String(decoding: fixture, as: UTF8.self)
+            .replacingOccurrences(of: "America/Los_Angeles", with: "America/New_York")
+        let inner = MockDataLoader(testName: name)
+        stubRegions(dataLoader: inner)
+        inner.mock(URLString: "\(oldURL.absoluteString)api/where/agencies-with-coverage.json", with: fixture)
+        inner.mock(URLString: "\(newURL.absoluteString)api/where/agencies-with-coverage.json", with: Data(newFixture.utf8))
+        inner.mock(data: Data(), statusCode: 404) { _ in true }
+        let loader = GatedDataLoader(inner, gating: { request in
+            request.url?.host == oldURL.host && request.url?.path.contains("agencies-with-coverage") == true
+        }, holdsAfterResponse: true)
+        defer { loader.releaseRequest() }
+
+        let bounds = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.61, longitude: -122.33),
+            latitudinalMeters: 1_000, longitudinalMeters: 1_000
+        )
+        let old = Region(name: "Custom", OBABaseURL: oldURL, coordinateRegion: bounds, contactEmail: "test@example.com")
+        let edited = Region(name: old.name, OBABaseURL: newURL, coordinateRegion: bounds,
+                            contactEmail: "test@example.com", regionIdentifier: old.regionIdentifier)
+        let config = makeAppConfig(
+            userDefaults: userDefaults,
+            queue: queue,
+            locationService: LocationService(userDefaults: userDefaults, locationManager: LocationManagerMock()),
+            bundledRegionsFilePath: bundledRegionsPath,
+            dataLoader: loader,
+            stopCacheDatabase: makeStopCacheDatabase(),
+            regionsFileStorage: MockRegionsFileStorage()
+        )
+        let app = Application(config: config)
+        try app.regionsService.saveCustomRegion(old)
+        app.regionsService.currentRegion = old
+        app.setShowRegionTimeZone(true)
+        let pending = try #require(app.regionTimeZoneTask)
+        await loader.waitForRequest()
+
+        try app.regionsService.saveCustomRegion(edited)
+        let latest = try #require(app.regionTimeZoneTask)
+        await latest.value
+        #expect(app.formatters.timeZone.identifier == "America/New_York")
+
+        loader.releaseRequest()
+        await pending.value
+        #expect(app.formatters.timeZone.identifier == "America/New_York")
     }
 }
