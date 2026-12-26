@@ -83,8 +83,10 @@ public extension CLCircularRegion {
     convenience init(mapRect: MKMapRect) {
         let northeast = MKMapPoint(x: mapRect.maxX, y: mapRect.minY).coordinate
         let southwest = MKMapPoint(x: mapRect.minX, y: mapRect.maxY).coordinate
-        let radius = northeast.distance(from: southwest) / 2.0
         let center = MKMapPoint(x: mapRect.midX, y: mapRect.midY).coordinate
+        // MapKit's projected midpoint is not the halfway point on the geodesic
+        // diagonal. East and west are symmetric, so check one corner per latitude.
+        let radius = max(center.distance(from: northeast), center.distance(from: southwest))
 
         self.init(center: center, radius: radius, identifier: "MapRectRegion")
     }
