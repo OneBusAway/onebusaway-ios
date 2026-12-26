@@ -1729,6 +1729,15 @@
 /* Alert message when trip sharing fails. */
 "trip_sharing.share_error.message" = "При подготовке ссылки на поездку произошла ошибка. Попробуйте ещё раз.";
 
+/* Siri asks which stop to open walking directions to */
+"walk_to_stop_intent.choose_stop" = "До какой остановки вы хотите дойти пешком?";
+
+/* Shortcut error when the stop's coordinates are unavailable */
+"walk_to_stop_intent.no_location" = "Нет данных о расположении этой остановки для построения пешего маршрута.";
+
+/* Shortcut error when Apple Maps could not open */
+"walk_to_stop_intent.maps_unavailable" = "Не удалось открыть Карты Apple.";
+
 /* Alert title when trip sharing fails. */
 "trip_sharing.share_error.title" = "Не удалось поделиться";
 

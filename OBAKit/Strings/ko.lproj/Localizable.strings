@@ -1729,6 +1729,15 @@
 /* Alert message when trip sharing fails. */
 "trip_sharing.share_error.message" = "여정 링크를 준비하는 중 문제가 발생했습니다. 다시 시도해 주세요.";
 
+/* Siri asks which stop to open walking directions to */
+"walk_to_stop_intent.choose_stop" = "어느 정류장까지 걸어가시겠어요?";
+
+/* Shortcut error when the stop's coordinates are unavailable */
+"walk_to_stop_intent.no_location" = "이 정류장의 위치가 없어 도보 경로를 찾을 수 없습니다.";
+
+/* Shortcut error when Apple Maps could not open */
+"walk_to_stop_intent.maps_unavailable" = "Apple 지도를 열 수 없습니다.";
+
 /* Alert title when trip sharing fails. */
 "trip_sharing.share_error.title" = "공유할 수 없음";
 

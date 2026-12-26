@@ -1729,6 +1729,15 @@
 /* Alert message when trip sharing fails. */
 "trip_sharing.share_error.message" = "May naganap na problema sa paghahanda ng link ng biyahe. Pakisubukang muli.";
 
+/* Siri asks which stop to open walking directions to */
+"walk_to_stop_intent.choose_stop" = "Saang hintuan mo gustong maglakad?";
+
+/* Shortcut error when the stop's coordinates are unavailable */
+"walk_to_stop_intent.no_location" = "Walang lokasyon ang hintuang ito para sa mga direksiyong lakarin.";
+
+/* Shortcut error when Apple Maps could not open */
+"walk_to_stop_intent.maps_unavailable" = "Hindi mabuksan ang Apple Maps.";
+
 /* Alert title when trip sharing fails. */
 "trip_sharing.share_error.title" = "Hindi Maibahagi";
 

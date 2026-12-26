@@ -29,6 +29,7 @@ EXPECTED = {
         "PlanTripIntent",
         "SearchIntent",
         "TrackBookmarkIntent",
+        "WalkToStopIntent",
         # The Next Departures card (#1554); not discoverable in Shortcuts.
         "NextDeparturesCardIntent",
         "NextDeparturesSnippetIntent",

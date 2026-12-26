@@ -1729,6 +1729,15 @@
 /* Alert message when trip sharing fails. */
 "trip_sharing.share_error.message" = "حدث خطأ أثناء تجهيز رابط الرحلة. يُرجى المحاولة مرة أخرى.";
 
+/* Siri asks which stop to open walking directions to */
+"walk_to_stop_intent.choose_stop" = "إلى أي محطة تريد المشي؟";
+
+/* Shortcut error when the stop's coordinates are unavailable */
+"walk_to_stop_intent.no_location" = "لا يتوفر موقع لهذه المحطة لإرشادات المشي.";
+
+/* Shortcut error when Apple Maps could not open */
+"walk_to_stop_intent.maps_unavailable" = "تعذّر فتح خرائط Apple.";
+
 /* Alert title when trip sharing fails. */
 "trip_sharing.share_error.title" = "تعذّرت المشاركة";
 
