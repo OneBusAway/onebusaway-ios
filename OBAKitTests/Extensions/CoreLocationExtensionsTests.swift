@@ -96,6 +96,20 @@ final class CoreLocationExtensionsTests {
         #expect(otherZero.isNullIsland == false)
     }
     
+    @Test(arguments: [1.0, -1.0])
+    func `The route search circle reaches every corner of the region`(hemisphere: Double) {
+        let first = MKMapPoint(CLLocationCoordinate2D(latitude: 49 * hemisphere, longitude: -124))
+        let last = MKMapPoint(CLLocationCoordinate2D(latitude: 46 * hemisphere, longitude: -120))
+        let rect = MKMapRect(x: first.x, y: min(first.y, last.y), width: last.x - first.x, height: abs(last.y - first.y))
+        let region = CLCircularRegion(mapRect: rect)
+        for x in [rect.minX, rect.maxX] {
+            for y in [rect.minY, rect.maxY] {
+                let corner = MKMapPoint(x: x, y: y).coordinate
+                #expect(region.center.distance(from: corner) <= region.radius + 0.01)
+            }
+        }
+    }
+
     @Test func `CL circular region init with map rect`() {
         let mapRect = MKMapRect(
             x: 43013871.99811534,
