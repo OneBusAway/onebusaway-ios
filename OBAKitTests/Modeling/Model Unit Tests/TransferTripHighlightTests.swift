@@ -97,4 +97,14 @@ struct TransferTripHighlightTests {
         #expect(TransferTripHighlight.departureID(in: departures, context: context(arrivingAt: 1_700_000_000, tripID: nil)) == nil)
         #expect(TransferTripHighlight.departureID(in: departures, context: context(arrivingAt: 1_700_000_000, tripID: "other_trip")) == nil)
     }
+
+    @Test func `A different service day's run cannot stand in for the transfer trip`() throws {
+        let origin = try Fixtures.arrivalDeparture(tripID: "night", serviceDate: 1_700_000_000)
+        let sameRun = try Fixtures.arrivalDeparture(scheduledArrival: 1_700_090_300, tripID: "night", serviceDate: 1_700_000_000)
+        let nextRun = try Fixtures.arrivalDeparture(scheduledArrival: 1_700_090_000, tripID: "night", serviceDate: 1_700_086_400)
+        let transfer = TransferContext.from(arrivalDeparture: origin, arrivalDate: nextRun.arrivalDepartureDate)
+
+        #expect(TransferTripHighlight.departureID(in: [nextRun], context: transfer) == nil)
+        #expect(TransferTripHighlight.departureID(in: [nextRun, sameRun], context: transfer) == sameRun.id)
+    }
 }

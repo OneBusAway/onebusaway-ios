@@ -26,16 +26,21 @@ public struct TransferContext: Equatable, Hashable {
     /// without a known trip (tests, legacy call sites).
     public let fromTripID: TripIdentifier?
 
+    /// The service day of the originating run, when known.
+    public let fromTripServiceDate: Date?
+
     public init(
         arrivalTime: Date,
         fromRouteShortName: String,
         fromTripHeadsign: String,
-        fromTripID: TripIdentifier? = nil
+        fromTripID: TripIdentifier? = nil,
+        fromTripServiceDate: Date? = nil
     ) {
         self.arrivalTime = arrivalTime
         self.fromRouteShortName = fromRouteShortName
         self.fromTripHeadsign = fromTripHeadsign
         self.fromTripID = fromTripID
+        self.fromTripServiceDate = fromTripServiceDate
     }
 
     /// Convenience factory that extracts route info from an `ArrivalDeparture`.
@@ -44,7 +49,8 @@ public struct TransferContext: Equatable, Hashable {
             arrivalTime: arrivalDate,
             fromRouteShortName: arrivalDeparture.routeShortName,
             fromTripHeadsign: arrivalDeparture.tripHeadsign ?? "",
-            fromTripID: arrivalDeparture.tripID
+            fromTripID: arrivalDeparture.tripID,
+            fromTripServiceDate: arrivalDeparture.serviceDate
         )
     }
 
