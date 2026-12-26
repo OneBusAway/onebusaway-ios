@@ -85,7 +85,7 @@ final class WatchRegionCoordinatorTests: OBATestCase {
         )
     }
 
-    private func makePayload(sequenceNumber: Int64, region: Region?) throws -> WatchSyncPayload {
+    private func makePayload(sequenceNumber: Int64, region: Region?, epoch: UUID = UUID()) throws -> WatchSyncPayload {
         let bookmark = WatchBookmark(
             id: UUID(),
             name: "Test Stop",
@@ -99,7 +99,7 @@ final class WatchRegionCoordinatorTests: OBATestCase {
         return try WatchSyncPayload(
             schemaVersion: 1,
             sequenceNumber: sequenceNumber,
-            epoch: UUID(),
+            epoch: epoch,
             bookmarks: [bookmark],
             groups: [],
             region: region
@@ -225,6 +225,24 @@ final class WatchRegionCoordinatorTests: OBATestCase {
         #expect(coordinator.currentRegion?.regionIdentifier == pugetSound.regionIdentifier)
         #expect(provider.apiService?.regionIdentifier == pugetSound.regionIdentifier)
         #expect(coordinator.isRegionFromSync)
+    }
+
+    @Test func `A rejected companion payload cannot switch the region`() throws {
+        let regionsService = makeRegionsService()
+        let provider = makeProvider(regionsService)
+        let coordinator = makeCoordinator(regionsService: regionsService, provider: provider)
+        let tampa = try #require(regionsService.regions.first { $0.name == "Tampa Bay" })
+        let pugetSound = Fixtures.pugetSoundRegion
+        let epoch = UUID()
+        let latest = try makePayload(sequenceNumber: 2, region: pugetSound, epoch: epoch)
+        let outdated = try makePayload(sequenceNumber: 1, region: tampa, epoch: epoch)
+
+        #expect(coordinator.applySyncedPayload(latest))
+        #expect(!coordinator.applySyncedPayload(outdated))
+
+        #expect(bookmarkStore.syncedRegion?.regionIdentifier == pugetSound.regionIdentifier)
+        #expect(coordinator.currentRegion?.regionIdentifier == pugetSound.regionIdentifier)
+        #expect(provider.apiService?.regionIdentifier == pugetSound.regionIdentifier)
     }
 
     private func makeRefreshFixture() -> (regionsService: RegionsService, provider: StandaloneAPIServiceProvider, loader: MockDataLoader) {

@@ -284,13 +284,7 @@ public final class WatchAppHost: NSObject, LocationServiceDelegate {
     }
 
     private func applySyncedPayload(_ payload: WatchSyncPayload) {
-        bookmarkStore.update(payload: payload)
-        if let syncedRegion = payload.region {
-            // `applySyncedRegionIfNeeded` preserves a newer non-synced region
-            // and rejects retired/dropped synced regions; only apply synced
-            // state when there is no active selection or it originated from sync.
-            regionCoordinator.applySyncedRegionIfNeeded(syncedRegion)
-        }
+        regionCoordinator.applySyncedPayload(payload)
     }
 
     /// Builds the host from `Bundle.main`'s `OBAKitConfig`, the way an app's
