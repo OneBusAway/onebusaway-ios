@@ -160,16 +160,45 @@ public final class SurveyService: ObservableObject {
 
     // MARK: - State Management
 
+    /// Survey IDs are assigned by each sidecar instance. Two deployments can
+    /// return the same number for different surveys, even in the same region.
+    /// Scope local completion and deferral to the endpoint, while continuing
+    /// to send the original rider identifier in survey API requests.
+    private var surveyStateUserIdentifier: String {
+        let userIdentifier = userDataStore.surveyUserIdentifier
+        guard let baseURL = apiService?.configuration.surveyBaseURL,
+              var endpoint = URLComponents(url: baseURL, resolvingAgainstBaseURL: true) else {
+            return userIdentifier
+        }
+        endpoint.scheme = endpoint.scheme?.lowercased()
+        endpoint.host = endpoint.host?.lowercased()
+        endpoint.user = nil
+        endpoint.password = nil
+        endpoint.query = nil
+        endpoint.fragment = nil
+        if (endpoint.scheme == "https" && endpoint.port == 443) || (endpoint.scheme == "http" && endpoint.port == 80) {
+            endpoint.port = nil
+        }
+        if endpoint.percentEncodedPath.hasSuffix("/") {
+            endpoint.percentEncodedPath.removeLast()
+        }
+        guard let namespace = endpoint.string, namespace != "https://onebusaway.co" else {
+            // Existing production completion and deferral records predate namespacing.
+            return userIdentifier
+        }
+        return "\(namespace.utf8.count):\(namespace)\(userIdentifier)"
+    }
+
     /// Marks a survey as completed.
     public func markSurveyCompleted(_ survey: Survey) {
-        let userID = userDataStore.surveyUserIdentifier
+        let userID = surveyStateUserIdentifier
         userDataStore.markSurveyCompleted(surveyId: survey.id, userIdentifier: userID)
         updateVisibleSurveys()
     }
 
     /// Marks a survey to be shown later.
     public func markSurveyForLater(_ survey: Survey) {
-        let userID = userDataStore.surveyUserIdentifier
+        let userID = surveyStateUserIdentifier
         userDataStore.markSurveyForLater(surveyId: survey.id, userIdentifier: userID)
         updateVisibleSurveys()
     }
@@ -279,7 +308,7 @@ public final class SurveyService: ObservableObject {
         let surveys = visibleSurveys
         guard !surveys.isEmpty else { return nil }
 
-        let userID = userDataStore.surveyUserIdentifier
+        let userID = surveyStateUserIdentifier
         var alwaysVisibleIndex: Int?
         var oneTimeSurveyIndex: Int?
 

@@ -328,7 +328,23 @@ final class SurveyServiceStateTests: OBATestCase {
         }
     }
 
-    private func buildServiceWithLoadedSurveys() async -> SurveyService {
+    @Test func `Survey IDs are independent across sidecars`() async throws {
+        let first = await buildServiceWithLoadedSurveys(at: try #require(URL(string: "https://survey.example/primary")))
+        let second = await buildServiceWithLoadedSurveys(at: try #require(URL(string: "https://survey.example/alternate")))
+        let firstSurvey = try #require(first.findSurveyForMap())
+        #expect(second.findSurveyForMap()?.id == firstSurvey.id)
+
+        first.markSurveyForLater(firstSurvey)
+        #expect(first.findSurveyForMap()?.id == 2)
+        #expect(second.findSurveyForMap()?.id == firstSurvey.id)
+
+        first.markSurveyCompleted(firstSurvey)
+        let reopened = await buildServiceWithLoadedSurveys(at: try #require(URL(string: "https://survey.example/primary/")))
+        #expect(reopened.findSurveyForMap()?.id == 2)
+        #expect(second.findSurveyForMap()?.id == firstSurvey.id)
+    }
+
+    private func buildServiceWithLoadedSurveys(at sidecarURL: URL? = nil) async -> SurveyService {
         let surveys = [
             makeSurvey(id: 1, questions: makeQuestions()),
             makeSurvey(id: 2, questions: makeQuestions()),
@@ -344,10 +360,11 @@ final class SurveyServiceStateTests: OBATestCase {
         let data = try! encoder.encode(studyResponse)  // swiftlint:disable:this force_try
 
         let userID = testUserDataStore.surveyUserIdentifier
-        mockLoader.mock(
-            URLString: "https://onebusaway.co/api/v1/regions/1/surveys.json?user_id=\(userID)",
-            with: data
-        )
+        mockLoader.mock(data: data) { request in
+            guard let url = request.url, url.path.hasSuffix("/api/v1/regions/1/surveys.json") else { return false }
+            let queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            return queryItems.contains(URLQueryItem(name: "user_id", value: userID))
+        }
 
         let config = APIServiceConfiguration(
             baseURL: baseURL,
@@ -355,7 +372,7 @@ final class SurveyServiceStateTests: OBATestCase {
             uuid: uuid,
             appVersion: appVersion,
             regionIdentifier: pugetSoundRegionIdentifier,
-            surveyBaseURL: surveyBaseURL
+            surveyBaseURL: sidecarURL ?? surveyBaseURL
         )
         let apiService = RESTAPIService(config, dataLoader: mockLoader)
         let service = SurveyService(apiService: apiService, userDataStore: testUserDataStore)
