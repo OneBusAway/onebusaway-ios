@@ -215,8 +215,8 @@ public final class WatchTripModel {
             return service
         }
         guard Self.isSameRegion(tripService, service) else {
-            // The watch has left the trip's region, for good as far as this
-            // screen goes: keep what it showed and stop asking.
+            // An edited region can keep its ID while changing servers.
+            // Keep the old trip's rows and stop requesting it.
             stopOutsideTripRegion()
             return nil
         }
@@ -240,11 +240,11 @@ public final class WatchTripModel {
         recordRefreshOutcome(succeeded: false)
     }
 
-    /// The rule `RouteDirectionModel` uses: the region ID when the service has
-    /// one, else the base URL without its query.
+    /// Compares base URLs without their queries and also checks region IDs
+    /// when both services provide one.
     private static func isSameRegion(_ lhs: RESTAPIService, _ rhs: RESTAPIService) -> Bool {
-        if let lhsID = lhs.regionIdentifier, let rhsID = rhs.regionIdentifier {
-            return lhsID == rhsID
+        if let lhsID = lhs.regionIdentifier, let rhsID = rhs.regionIdentifier, lhsID != rhsID {
+            return false
         }
         var lhsURL = URLComponents(url: lhs.baseURL, resolvingAgainstBaseURL: false)
         lhsURL?.query = nil
