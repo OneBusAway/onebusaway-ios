@@ -194,6 +194,20 @@ final class RouteStopsSheetViewTests: OBATestCase {
         #expect(rows.map(\.stopID) == inbound.stops.map(\.id))
     }
 
+    /// The list and the map show one direction: the sheet reads it from the map's model.
+    @Test func `A new direction on the map reaches the sheet`() throws {
+        let stopsForRoute = try loadStopsForRoute()
+        let inbound = try #require(stopsForRoute.directions.last)
+        let displayModel = MapSearchDisplayModel()
+        displayModel.show(stopsForRoute: stopsForRoute, owner: .routeStops(stopsForRoute))
+        let sheet = makeSheet(stopsForRoute, displayModel: displayModel)
+        let changes = ObservedChangeCounter { _ = sheet.selectedDirectionID }
+
+        sheet.select(inbound)
+
+        #expect(changes.count == 1)
+    }
+
     /// The sheet hands the map the panel's last settled viewport, so a direction
     /// that is nowhere in it is brought into view.
     @Test func `Picking a direction that is off the map frames it`() throws {

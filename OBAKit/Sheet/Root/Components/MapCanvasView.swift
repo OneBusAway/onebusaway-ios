@@ -62,12 +62,12 @@ struct MapCanvasView: View {
 
     let application: Application
     @ObservedObject var mapViewModel: MapViewModel
-    @ObservedObject var layersModel: MapPanelLayersModel
-    @ObservedObject var searchDisplay: MapSearchDisplayModel
-    @ObservedObject var stopsObserver: MapStopsObserver
-    @ObservedObject var tripPlannerDisplay: TripPlannerMapDisplayModel
+    let layersModel: MapPanelLayersModel
+    let searchDisplay: MapSearchDisplayModel
+    let stopsObserver: MapStopsObserver
+    let tripPlannerDisplay: TripPlannerMapDisplayModel
     let tripFocusDisplay: TripFocusMapDisplayModel
-    @ObservedObject var stopFocusDisplay: StopFocusMapDisplayModel
+    let stopFocusDisplay: StopFocusMapDisplayModel
     @ObservedObject var probeController: OnDemandProbeController
     let headingObserver: MapPanelHeadingObserver
     let viewportRecorder: MapViewportRecorder
@@ -616,11 +616,13 @@ struct MapCanvasView: View {
 
     @MapContentBuilder
     private var rentalAnnotations: some MapContent {
+        // Out here, where the map's body reads it, so crossing the zoom redraws the markers.
+        let showsFuelLabels = layersModel.showsFuelLabels
         ForEach(layersModel.rentalItems) { item in
             Annotation("", coordinate: item.coordinate) {
                 switch item {
                 case .single(let rental):
-                    RentalMapMarker(rental: rental, showsFuelLabel: layersModel.showsFuelLabels)
+                    RentalMapMarker(rental: rental, showsFuelLabel: showsFuelLabels)
                 case .cluster(_, _, let members):
                     RentalClusterMapMarker(count: members.count)
                 }

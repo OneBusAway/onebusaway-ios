@@ -11,57 +11,59 @@ import Combine
 import CoreLocation
 import MapKit
 import OBAKitCore
+import Observation
 import OTPKit
 
 /// The SwiftUI panel's window onto the map layer system.
 ///
 /// `MapSheetView` writes through `MapRegionManager`, which owns the persistence
-/// and posts notifications. This model turns those notifications into published
+/// and posts notifications. This model turns those notifications into observed
 /// state so the panel's `Map` re-renders — the UIKit surface gets the same
 /// effect from `MKMapView` delegate callbacks it has no counterpart to here.
 ///
 /// Retains the registrar because `RegionsService` holds delegates weakly.
-@MainActor final class MapPanelLayersModel: ObservableObject {
+@MainActor @Observable final class MapPanelLayersModel {
 
-    @Published private(set) var isStopsLayerEnabled = true
-    @Published private(set) var showsPointsOfInterest = true
+    private(set) var isStopsLayerEnabled = true
+    private(set) var showsPointsOfInterest = true
 
     /// The on-demand zones layer's toggle, for the dock's layer-off rule.
-    @Published private(set) var isOnDemandLayerEnabled = true
+    private(set) var isOnDemandLayerEnabled = true
 
     /// Drives the badge on the map-type button — the panel's only at-a-glance
     /// readout of layer state.
-    @Published private(set) var enabledLayerCount = 0
+    private(set) var enabledLayerCount = 0
 
     /// Pure visibility state driving layer decisions and toolbar indicators.
-    @Published private(set) var visibilityState = MapLayerVisibilityState()
+    private(set) var visibilityState = MapLayerVisibilityState()
 
     /// Clustered rental markers for the current viewport.
-    @Published private(set) var rentalItems: [RentalMapItem] = []
+    private(set) var rentalItems: [RentalMapItem] = []
 
     /// Whether the current zoom is tight enough to show fuel figures.
-    @Published private(set) var showsFuelLabels = false
+    private(set) var showsFuelLabels = false
 
     /// On-demand zone polygons the panel's `Map` draws as `MapPolygon`s.
-    @Published private(set) var onDemandZones: [OnDemandZoneShape] = []
+    private(set) var onDemandZones: [OnDemandZoneShape] = []
 
     /// The zones' tappable markers.
-    @Published private(set) var onDemandMarkers: [OnDemandZoneAnnotation] = []
+    private(set) var onDemandMarkers: [OnDemandZoneAnnotation] = []
 
     /// The layer whose `onMapContentDidChange` points here. `MapLayerRegistrar`
     /// builds a fresh one per region, so `refresh()` rebinds on a change.
-    private weak var boundOnDemandLayer: OnDemandMapLayer?
+    @ObservationIgnored private weak var boundOnDemandLayer: OnDemandMapLayer?
 
     /// Every rental currently visible, before clustering. Backs id resolution
-    /// for the rental sheet routes.
+    /// for the rental sheet routes. Observed, like the two stores below that
+    /// `rental(withID:)` also reads, so an open sheet follows its vehicle.
     private var visibleRentals: [VehicleRental] = []
 
     /// Zero until the first camera settle. `RentalClustering` treats a
     /// degenerate rect as "no viewport yet" and emits one item per rental, which
     /// is the honest fallback before the map has reported where it is looking.
-    private var lastMapRect = MKMapRect(x: 0, y: 0, width: 0, height: 0)
-    private var lastMapSize: CGSize = .zero
-    private var rentalCancellables = Set<AnyCancellable>()
+    @ObservationIgnored private var lastMapRect = MKMapRect(x: 0, y: 0, width: 0, height: 0)
+    @ObservationIgnored private var lastMapSize: CGSize = .zero
+    @ObservationIgnored private var rentalCancellables = Set<AnyCancellable>()
 
     /// The coordinator `rentalCancellables` is currently subscribed to.
     ///
@@ -69,16 +71,16 @@ import OTPKit
     /// would be unsound, because a zeroed reference cannot be told apart from a
     /// fresh coordinator that happened to be allocated at the same address. The
     /// retention lasts only until the next `refresh()` swaps it out.
-    private var boundRentalCoordinator: RentalLayerCoordinator?
+    @ObservationIgnored private var boundRentalCoordinator: RentalLayerCoordinator?
 
     private let application: Application
 
     /// The panel's route to whatever lives on the live layers rather than in
-    /// published state: the range filter in `refresh()`, and `rentalFetchedAt` /
+    /// observed state: the range filter in `refresh()`, and `rentalFetchedAt` /
     /// `rentalStaleAfter` / `rentalUserLocation` behind the rental sheets. Also
     /// how the tests push snapshots through the coordinator.
-    private(set) var registrar: MapLayerRegistrar!
-    private var cancellables = Set<AnyCancellable>()
+    @ObservationIgnored private(set) var registrar: MapLayerRegistrar!
+    @ObservationIgnored private var cancellables = Set<AnyCancellable>()
 
     /// Tracks the region whose per-region layer preset is currently applied.
     private var currentRegionID: Int?
@@ -124,7 +126,7 @@ import OTPKit
                     // Every one of these notifications is posted from @MainActor code
                     // (MapRegionManager's setters, RentalLayerCoordinator's availability
                     // updates). Asserting that here keeps delivery synchronous — so the
-                    // panel's published state is correct in the same turn the sheet
+                    // panel's observed state is correct in the same turn the sheet
                     // writes it — while trapping loudly if a future writer ever posts
                     // from a background thread.
                     MainActor.assumeIsolated { self?.refresh() }
@@ -288,9 +290,11 @@ import OTPKit
     }
 
     /// The on-demand layer's drawn zone colours by service id, so a picker
-    /// row's icon matches the zone it highlights.
+    /// row's icon matches the zone it highlights. The layer isn't observable, so
+    /// this reads `onDemandZones`, which is replaced whenever its content changes.
     var onDemandServiceColors: [String: UIColor] {
-        boundOnDemandLayer?.serviceColors ?? [:]
+        _ = onDemandZones
+        return boundOnDemandLayer?.serviceColors ?? [:]
     }
 
     /// Spec 2.3 Highlight, driven by the dock: the bar page or picker row.
@@ -321,11 +325,9 @@ import OTPKit
 
     /// Assigns only on a real change.
     ///
-    /// This runs on every camera settle, and `@Published` fires on assignment
-    /// rather than on difference — so an unconditional write re-rendered the
-    /// whole panel body, `factory.view(for:)` included, each time the rider
-    /// nudged the map without moving a single marker. Panning within one grid
-    /// cell is the common case.
+    /// This runs on every camera settle, and the map draws its content again
+    /// for each write. Panning within one grid cell, the common case, moves no
+    /// marker.
     private func recomputeClusters() {
         let items = RentalClustering.items(
             for: visibleRentals,
@@ -371,7 +373,7 @@ import OTPKit
     private var pinnedRentals: [VehicleRental.ID: VehicleRental] = [:]
 
     /// Insertion order for `pinnedRentals`, so the cap below evicts oldest-first.
-    private var pinOrder: [VehicleRental.ID] = []
+    @ObservationIgnored private var pinOrder: [VehicleRental.ID] = []
 
     /// Pins are only released wholesale, on a region change, so this bounds a long
     /// session. A rider opening more than this many rental sheets without changing region
