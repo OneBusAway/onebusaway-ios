@@ -37,10 +37,10 @@ public struct DestinationArrival: Equatable, Sendable {
     /// the card shows next to it.
     ///
     /// The origin is located by `origin.stopSequence` (its index in the trip's
-    /// stop list), falling back to the first visit to its stop ID if the two
-    /// disagree. The destination must come *after* the origin, so a loop trip
-    /// that visits the destination before the origin does not report a time
-    /// that has already passed.
+    /// stop list), falling back to the matching stop visit closest to the
+    /// origin's scheduled time if the two disagree. The destination must come
+    /// *after* the origin, so a loop trip that visits the destination before
+    /// the origin does not report a time that has already passed.
     ///
     /// - Parameters:
     ///   - origin: The departure from the bookmark's origin stop.
@@ -78,7 +78,14 @@ public struct DestinationArrival: Equatable, Sendable {
         if stopTimes.indices.contains(sequence), stopTimes[sequence].stopID == origin.stopID {
             return sequence
         }
-        return stopTimes.firstIndex { $0.stopID == origin.stopID }
+        let visits = stopTimes.indices.filter { stopTimes[$0].stopID == origin.stopID }
+        let timedVisits = visits.compactMap { index -> (index: Int, difference: TimeInterval)? in
+            let stopTime = stopTimes[index]
+            let date = origin.arrivalDepartureStatus == .departing ? stopTime.departureDate : stopTime.arrivalDate
+            guard let date else { return nil }
+            return (index, abs(date.timeIntervalSince(origin.scheduledDate)))
+        }
+        return timedVisits.min { $0.difference < $1.difference }?.index ?? visits.first
     }
 }
 

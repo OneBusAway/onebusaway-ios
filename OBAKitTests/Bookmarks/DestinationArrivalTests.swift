@@ -118,8 +118,7 @@ struct DestinationArrivalTests {
         #expect(DestinationArrival.estimate(origin: departure, stopTimes: schedule, destinationStopID: "home") == nil)
     }
 
-    /// If the sequence doesn't line up with the schedule, the first visit to
-    /// the origin stop is used rather than giving up.
+    /// A stop ID alone can still identify an origin that the trip visits once.
     @Test func `A stop sequence that disagrees with the schedule falls back to the origin's stop ID`() throws {
         let schedule = try stopTimes(["a", "origin", "home"])
         let departure = try Fixtures.arrivalDeparture(
@@ -133,6 +132,21 @@ struct DestinationArrivalTests {
         let arrival = try #require(DestinationArrival.estimate(origin: departure, stopTimes: schedule, destinationStopID: "home"))
 
         #expect(arrival.scheduledArrivalDate == Date(timeIntervalSinceReferenceDate: TimeInterval(scheduledTime(atIndex: 2))))
+    }
+
+    @Test func `A mismatched sequence uses the timed boarding visit on a loop`() throws {
+        let schedule = try stopTimes(["origin", "home", "b", "origin", "c"])
+        let departure = try Fixtures.arrivalDeparture(
+            predicted: false,
+            scheduledArrival: scheduledTime(atIndex: 3),
+            scheduledDeparture: scheduledTime(atIndex: 3),
+            stopSequence: 7,
+            stopID: "origin"
+        )
+
+        #expect(DestinationArrival.estimate(origin: departure, stopTimes: schedule, destinationStopID: "home") == nil)
+        let arrival = try #require(DestinationArrival.estimate(origin: departure, stopTimes: schedule, destinationStopID: "c"))
+        #expect(arrival.scheduledArrivalDate == Date(timeIntervalSinceReferenceDate: TimeInterval(scheduledTime(atIndex: 4))))
     }
 
     @Test func `An origin stop not found anywhere in stop times returns nil arrival`() throws {
