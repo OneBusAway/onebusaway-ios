@@ -1125,6 +1125,90 @@ final class SurveyViewModelTests: OBATestCase {
         #expect(putResponses.map { $0["question_id"] as? Int } == [radio.id])
         #expect(putResponses.first?["answer"] as? String == "Yes")
     }
+
+    // MARK: - Optional Opening Checkbox Hero Question
+
+    @Test @MainActor
+    func reviewUntouchedOptionalCheckboxHero() async throws {
+        let counter = HitCounter()
+        var recorder: PostBodyRecorder?
+        let liveService = buildLiveSurveyService(counter: counter) { loader in
+            let wrapped = PostBodyRecorder(loader)
+            recorder = wrapped
+            return wrapped
+        }
+        let bodyRecorder = try #require(recorder)
+
+        let hero = Self.makeQuestion(id: 1, position: 1, required: false, type: .checkbox, options: ["Bus", "Rail"])
+        let follow = Self.makeQuestion(id: 2, position: 2, required: true, type: .radio, options: ["Yes", "No"])
+        let vm = SurveyViewModel(survey: Self.makeSurvey(questions: [hero, follow]), surveyService: liveService)
+
+        vm.updateAnswer(for: follow, answer: "Yes")
+        let result = await firstSubmissionResult(vm: vm)
+        guard case .success = result else {
+            Issue.record("Expected .success for untouched optional checkbox hero; got \(result)")
+            return
+        }
+
+        #expect(counter.posts == 1)
+        #expect(counter.puts == 1)
+
+        let postResponses = try decodeSubmittedResponses(from: try #require(bodyRecorder.postBodies.last))
+        #expect(postResponses.map { $0["question_id"] as? Int } == [hero.id])
+        #expect(postResponses.first?["answer"] as? String == (try SurveyService.formatCheckboxAnswer([])))
+
+        let putResponses = try decodeSubmittedResponses(from: try #require(counter.lastPutBody))
+        #expect(putResponses.map { $0["question_id"] as? Int } == [follow.id])
+        #expect(putResponses.first?["answer"] as? String == "Yes")
+    }
+
+    @Test @MainActor
+    func `Submit single-question optional checkbox hero left untouched sends empty selections`() async throws {
+        let counter = HitCounter()
+        var recorder: PostBodyRecorder?
+        let liveService = buildLiveSurveyService(counter: counter) { loader in
+            let wrapped = PostBodyRecorder(loader)
+            recorder = wrapped
+            return wrapped
+        }
+        let bodyRecorder = try #require(recorder)
+
+        let hero = Self.makeQuestion(id: 1, position: 1, required: false, type: .checkbox, options: ["Bus", "Rail"])
+        let vm = SurveyViewModel(survey: Self.makeSurvey(questions: [hero]), surveyService: liveService)
+
+        let result = await firstSubmissionResult(vm: vm)
+        guard case .success = result else {
+            Issue.record("Expected .success for single untouched optional checkbox question; got \(result)")
+            return
+        }
+
+        #expect(counter.posts == 1)
+        #expect(counter.puts == 0)
+
+        let postResponses = try decodeSubmittedResponses(from: try #require(bodyRecorder.postBodies.last))
+        #expect(postResponses.map { $0["question_id"] as? Int } == [hero.id])
+        #expect(postResponses.first?["answer"] as? String == (try SurveyService.formatCheckboxAnswer([])))
+    }
+
+    @Test @MainActor
+    func `Submit required opening checkbox hero left untouched fails validation`() async throws {
+        let counter = HitCounter()
+        let liveService = buildLiveSurveyService(counter: counter)
+
+        let hero = Self.makeQuestion(id: 1, position: 1, required: true, type: .checkbox, options: ["Bus", "Rail"])
+        let follow = Self.makeQuestion(id: 2, position: 2, required: true, type: .radio, options: ["Yes", "No"])
+        let vm = SurveyViewModel(survey: Self.makeSurvey(questions: [hero, follow]), surveyService: liveService)
+
+        vm.updateAnswer(for: follow, answer: "Yes")
+        let result = await firstSubmissionResult(vm: vm)
+        guard case .failure(.validationFailed) = result else {
+            Issue.record("Expected .failure(.validationFailed) when required checkbox hero is untouched; got \(result)")
+            return
+        }
+
+        #expect(counter.posts == 0)
+        #expect(counter.puts == 0)
+    }
 }
 
 private nonisolated final class PostBodyRecorder: NSObject, URLDataLoader, @unchecked Sendable {

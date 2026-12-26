@@ -216,14 +216,17 @@ final class SurveyViewModel {
                     return
                 }
 
-                // Match `SurveyCardState.pendingAnswer`: an unanswered (or whitespace-only)
-                // optional opening `.text` question submits an empty string instead of
-                // tripping `.malformedSurveyData` after validation already passed.
+                // Match `SurveyCardState.pendingAnswer`: an unanswered optional opening
+                // `.text` or `.checkbox` question submits an empty value (`""` / `"[]"`)
+                // instead of tripping `.malformedSurveyData` after validation already passed.
                 let heroResponse: SurveyQuestionResponse
                 if let explicitResponse = validatedResponses.first(where: { $0.questionId == heroQuestion.id }) {
                     heroResponse = explicitResponse
                 } else if heroQuestion.content.type == .text && !heroQuestion.required {
                     heroResponse = SurveyService.createQuestionResponse(question: heroQuestion, answer: "")
+                } else if heroQuestion.content.type == .checkbox && !heroQuestion.required {
+                    let emptySelections = try SurveyService.formatCheckboxAnswer([])
+                    heroResponse = SurveyService.createQuestionResponse(question: heroQuestion, answer: emptySelections)
                 } else {
                     submissionResultSubject.send(.failure(.malformedSurveyData))
                     return
