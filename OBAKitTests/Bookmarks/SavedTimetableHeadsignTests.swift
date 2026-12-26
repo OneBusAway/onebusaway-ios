@@ -53,21 +53,27 @@ final class SavedTimetableHeadsignTests: OBATestCase {
         return try JSONSerialization.data(withJSONObject: shift(try JSONSerialization.jsonObject(with: body)))
     }
 
-    /// Saves stop 1_75403's arrivals and timetable, moved in time so every
-    /// saved departure left 10 minutes ago, and bookmarks the trip on
-    /// `routeShortName`. Returns the bookmark and the saved timetable.
-    private func saveOfflineFixtures(forRoute routeShortName: String, regionID: Int) throws -> (bookmark: Bookmark, timetable: [ScheduledDeparture]) {
+    /// Saves stop 1_75403's arrivals and timetable, shifted so the latest
+    /// saved departure is `lastDepartureOffset` seconds from `now`, and
+    /// bookmarks the trip on `routeShortName`.
+    private func saveOfflineFixtures(
+        forRoute routeShortName: String,
+        regionID: Int,
+        now: Date = Date(),
+        arrivalsAge: TimeInterval = 0,
+        lastDepartureOffset: TimeInterval = -600
+    ) throws -> (bookmark: Bookmark, timetable: [ScheduledDeparture]) {
         let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: arrivalsFixture).arrivalsAndDepartures
         let lastDeparture = try #require(arrivals.map { max($0.scheduledDeparture, $0.predictedDeparture ?? $0.scheduledDeparture) }.max())
-        let shift = Int64(Date().addingTimeInterval(-600).timeIntervalSince(lastDeparture) * 1000)
+        let shift = Int64(now.addingTimeInterval(lastDepartureOffset).timeIntervalSince(lastDeparture) * 1000)
         let arrivalsBody = try shifted(Fixtures.loadData(file: arrivalsFixture), by: shift)
         let scheduleBody = try shifted(Fixtures.loadData(file: scheduleFixture), by: shift)
 
         let arrivalDeparture = try #require(arrivals.first { $0.routeShortName == routeShortName })
         let bookmark = try #require(Bookmark(name: routeShortName, regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrivalDeparture))
 
-        store.save(arrivalsBody, stopID: bookmark.stopID, regionID: regionID)
-        store.save(scheduleBody, kind: .schedule, stopID: bookmark.stopID, regionID: regionID)
+        store.save(arrivalsBody, stopID: bookmark.stopID, regionID: regionID, savedAt: now.addingTimeInterval(-arrivalsAge))
+        store.save(scheduleBody, kind: .schedule, stopID: bookmark.stopID, regionID: regionID, savedAt: now)
 
         let timetable = try buildRESTService().decodeKeptBody(ScheduleForStop.self, from: scheduleBody).entry.scheduledDepartures
         return (bookmark, timetable)
@@ -150,6 +156,38 @@ final class SavedTimetableHeadsignTests: OBATestCase {
         let expected = try #require(timetable.first { $0.routeID == bookmark.routeID && $0.date > Date() })
         let departure = try #require(result[watchBookmark.id])
         #expect(departure.arrival == nil)
+        #expect(departure.scheduledDeparture?.tripID == expected.tripID)
+    }
+
+    @Test
+    func `Offline, the watch keeps the timetable headsign link after saved arrivals expire`() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let (bookmark, timetable) = try saveOfflineFixtures(
+            forRoute: "72",
+            regionID: pugetSoundRegionIdentifier,
+            now: now,
+            arrivalsAge: 5 * 3600,
+            lastDepartureOffset: 3600
+        )
+        let watchBookmark = WatchBookmark(bookmark: bookmark)
+        let loader = BookmarkArrivalsLoader(
+            savedArrivals: store,
+            maxSavedArrivalsAge: SavedArrivalsStore.defaultMaxArrivalsAge,
+            maxSavedScheduleAge: SavedArrivalsStore.defaultMaxScheduleAge,
+            now: { now }
+        )
+        let expected = try #require(timetable.first { $0.routeID == bookmark.routeID && $0.date > now })
+        #expect(expected.tripHeadsign != bookmark.tripHeadsign)
+        let saved = try #require(store.load(stopID: bookmark.stopID, regionID: pugetSoundRegionIdentifier))
+        let visits = try buildRESTService().decodeKeptBody(StopArrivals.self, from: saved.body).entry.arrivalsAndDepartures
+        #expect(visits.contains { $0.routeID == bookmark.routeID && $0.tripHeadsign == bookmark.tripHeadsign && $0.arrivalDepartureDate > now })
+        var result = [UUID: WatchBookmarkDeparture]()
+        for await departures in loader.nextDeparturesByWatchBookmark(for: [watchBookmark], using: offlineService(), now: now) {
+            result = departures
+        }
+        let departure = try #require(result[watchBookmark.id])
+        #expect(departure.arrival == nil)
+        #expect(departure.savedAt == now)
         #expect(departure.scheduledDeparture?.tripID == expected.tripID)
     }
 }
