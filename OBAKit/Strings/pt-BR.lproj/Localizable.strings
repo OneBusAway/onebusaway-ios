@@ -1055,6 +1055,9 @@
 /* Default direction label when no headsign is available */
 "schedule_view.direction_number_fmt" = "Sentido %d";
 
+/* Notice above a timetable when the server reports its static transit feed has expired */
+"schedule.expired_data" = "Os dados de horários desta região expiraram.";
+
 /* Error message shown when the schedule-for-route API endpoint is not available on the server. */
 "schedule_view.feature_not_supported" = "O recurso de horários não está disponível nesta região. O servidor da agência de transporte não é compatível com esse recurso.";
 

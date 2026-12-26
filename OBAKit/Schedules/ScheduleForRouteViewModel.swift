@@ -30,6 +30,7 @@ class ScheduleForRouteViewModel {
     var selectedDate: Date
     var selectedDirectionIndex: Int = 0
     var isLoading: Bool = false
+    private(set) var isStaticDataExpired = false
     var error: Error?
 
     /// Bumped when `formatters.timeZone` lands so timetable cells redraw.
@@ -333,6 +334,7 @@ class ScheduleForRouteViewModel {
                 timeZone: requestedTimeZone
             )
             guard generation == fetchGeneration, !Task.isCancelled else { return }
+            isStaticDataExpired = response.isStaticDataExpired
             loadedScheduleDay = requestedDay
             scheduleData = response.entry
         } catch let apiError as APIError {

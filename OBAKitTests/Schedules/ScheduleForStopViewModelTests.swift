@@ -249,6 +249,31 @@ final class ScheduleForStopViewModelTests: OBATestCase {
         #expect(viewModel.selectedRouteID == "1_east")
     }
 
+    @Test @MainActor
+    func `A fresh timetable clears the preceding feed-expiry notice`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        let service = buildRESTService(dataLoader: dataLoader)
+        let zone = try #require(TimeZone(secondsFromGMT: 0))
+        app.formatters.timeZone = zone
+        let date = Date(timeIntervalSince1970: 1_765_065_600)
+        let anotherDate = date.addingTimeInterval(86_400)
+        let expiredURL = service.urlBuilder.getScheduleForStop(id: stopID, date: date, timeZone: zone)
+        let freshURL = service.urlBuilder.getScheduleForStop(id: stopID, date: anotherDate, timeZone: zone)
+        dataLoader.mock(url: expiredURL, with: twoRouteSchedule, headers: ["X-Data-Expired": "true"], matchQueryParameters: true)
+        dataLoader.mock(url: freshURL, with: twoRouteSchedule, matchQueryParameters: true)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, application: app, initialDate: date, apiServiceProvider: { service })
+
+        await viewModel.fetchSchedule()
+        #expect(viewModel.isStaticDataExpired)
+        #expect(viewModel.contentState.isContent)
+
+        viewModel.selectedDate = anotherDate
+        await viewModel.fetchSchedule()
+        #expect(!viewModel.isStaticDataExpired)
+        #expect(viewModel.contentState.isContent)
+    }
+
     // MARK: - Departures for Selected Route Tests
 
     @Test @MainActor
