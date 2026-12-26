@@ -277,12 +277,21 @@ public final class RouteDirectionModel {
         return WalkTimeInfo.isMissed(minutesAway: departure.arrivalDepartureMinutes(from: now), walkMinutes: walk.walkMinutes)
     }
 
+    /// Stops with at least one departure still to come, in distance order.
+    public func stopsWithUpcomingDepartures(at now: Date) -> [RouteDirectionStop] {
+        stops.compactMap { entry in
+            let upcoming = entry.departures.filter { $0.arrivalDepartureDate >= now }
+            guard !upcoming.isEmpty else { return nil }
+            return RouteDirectionStop(stop: entry.stop, distance: entry.distance, departures: upcoming)
+        }
+    }
+
     /// The nearest stop's next departures, at most `departureLimit`. When all of
     /// those leave too soon, the last one makes way for the first the rider can
     /// catch: on a frequent route a long walk would otherwise fill the screen
     /// with buses already lost.
     public func departureRows(at now: Date) -> [DepartureRow] {
-        guard let nearest = stops.first else { return [] }
+        guard let nearest = stopsWithUpcomingDepartures(at: now).first else { return [] }
         let rows = nearest.departures.map {
             DepartureRow(departure: $0, isMissed: isMissed($0, at: nearest.stop, now: now))
         }
@@ -293,9 +302,9 @@ public final class RouteDirectionModel {
         return next.dropLast() + [catchable]
     }
 
-    /// When the walk changes the screen between polls: a departure slips out of
-    /// reach, or the fix gets too old. A second past each boundary, the step
-    /// `TripCountdownFormatStyle` takes, so a row fades as its countdown drops.
+    /// When the screen changes between polls: a departure slips out of reach,
+    /// passes, or the fix gets too old. Add one second to each boundary to match
+    /// the step used by `TripCountdownFormatStyle`.
     /// Starts with the fix's own date, so a timeline always has a current entry.
     public var walkChangeDates: [Date] {
         let expiry = origin.timestamp.addingTimeInterval(Self.maximumFixAge)
@@ -304,6 +313,7 @@ public final class RouteDirectionModel {
             return stop.departures.map { $0.arrivalDepartureDate.addingTimeInterval(TimeInterval(-60 * walk.walkMinutes)) }
         }
         let changes = missed.filter { $0 < expiry } + [expiry]
-        return ([origin.timestamp] + changes.map { $0.addingTimeInterval(1) }).sorted()
+        let departures = stops.flatMap { $0.departures.map(\.arrivalDepartureDate) }
+        return Set([origin.timestamp] + (changes + departures).map { $0.addingTimeInterval(1) }).sorted()
     }
 }

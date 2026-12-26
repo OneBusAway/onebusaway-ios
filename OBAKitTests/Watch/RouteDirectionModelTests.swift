@@ -419,7 +419,8 @@ final class RouteDirectionModelTests: OBATestCase {
         let offsets = model.walkChangeDates.dropFirst().map { $0.timeIntervalSince(date).rounded(.down) }
         #expect(model.walkChangeDates.first == fix.timestamp)
         #expect(offsets.prefix(2) == [31, 91])
-        #expect(model.walkChangeDates.last == fix.timestamp.addingTimeInterval(121))
+        #expect(model.walkChangeDates.contains(fix.timestamp.addingTimeInterval(121)))
+        #expect(model.walkChangeDates.last == date.addingTimeInterval(211))
 
         let shownKey = model.direction.key
         #expect(shownKey == southbound)
@@ -541,7 +542,7 @@ final class RouteDirectionModelTests: OBATestCase {
     }
 
     @Test func `no walk and nothing missed once the fix is more than two minutes old`() throws {
-        let model = try makeModel(meters: 330, departingIn: [60], fix: fix(age: 30))
+        let model = try makeModel(meters: 330, departingIn: [150], fix: fix(age: 30))
 
         let limit = now.addingTimeInterval(90)
         let atLimit = try walkMinutes(model, at: limit)
@@ -601,11 +602,18 @@ final class RouteDirectionModelTests: OBATestCase {
 
     // MARK: - Between polls
 
+    @Test func `Passed departures give up their rows before another poll succeeds`() throws {
+        let model = try makeModel(meters: 35, departingIn: [10, 20, 30, 300])
+        let later = now.addingTimeInterval(60)
+        #expect(model.departureRows(at: later).map(\.departure.tripID) == ["300"])
+        #expect(model.stopsWithUpcomingDepartures(at: now.addingTimeInterval(301)).isEmpty)
+    }
+
     @Test func `the timeline has a date for each departure that slips out of reach, up to the fix's age limit`() throws {
         // Four minutes on foot, so these can be caught for 30 s, 60 s and 16 min more.
         let model = try makeModel(meters: 330, departingIn: [270, 300, 1200])
         let offsets = model.walkChangeDates.map { $0.timeIntervalSince(now) }
-        #expect(offsets == [0, 31, 61, 121])
+        #expect(offsets == [0, 31, 61, 121, 271, 301, 1201])
 
         let missedBefore = model.departureRows(at: now.addingTimeInterval(30)).map(\.isMissed)
         #expect(missedBefore == [false, false, false])
@@ -616,6 +624,6 @@ final class RouteDirectionModelTests: OBATestCase {
     @Test func `the timeline always starts at or before the fix`() throws {
         let model = try makeModel(meters: 35, departingIn: [60])
         let offsets = model.walkChangeDates.map { $0.timeIntervalSince(now) }
-        #expect(offsets == [0, 121])
+        #expect(offsets == [0, 61, 121])
     }
 }
