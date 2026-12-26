@@ -334,20 +334,26 @@ struct RegionCustomForm: View {
 
         // The trip planner settings aren't editable in this form, so editing must
         // carry the existing values forward rather than silently dropping them.
-        let region = Region(
-            name: name,
-            OBABaseURL: baseURL,
-            coordinateRegion: MKCoordinateRegion(serviceArea),
-            contactEmail: editingRegion?.contactEmail ?? Self.placeholderContactEmail,
-            regionIdentifier: editingRegion?.regionIdentifier,
-            openTripPlannerURL: editingRegion?.openTripPlannerURL,
-            openTripPlannerGraphQLURL: editingRegion?.openTripPlannerGraphQLURL,
-            supportsOTPGraphQLBikeshare: editingRegion?.supportsOTPGraphQLBikeshare ?? false,
-            sidecarBaseURL: sidecarURL,
-            umamiAnalytics: UmamiAnalyticsConfig(url: umamiURL, id: umamiID)
-        )
+        func region(withIdentifier identifier: Int) -> Region {
+            Region(
+                name: name,
+                OBABaseURL: baseURL,
+                coordinateRegion: MKCoordinateRegion(serviceArea),
+                contactEmail: editingRegion?.contactEmail ?? Self.placeholderContactEmail,
+                regionIdentifier: identifier,
+                openTripPlannerURL: editingRegion?.openTripPlannerURL,
+                openTripPlannerGraphQLURL: editingRegion?.openTripPlannerGraphQLURL,
+                supportsOTPGraphQLBikeshare: editingRegion?.supportsOTPGraphQLBikeshare ?? false,
+                sidecarBaseURL: sidecarURL,
+                umamiAnalytics: UmamiAnalyticsConfig(url: umamiURL, id: umamiID)
+            )
+        }
 
-        try await regionProvider.add(customRegion: region)
+        if let editingRegion {
+            try await regionProvider.add(customRegion: region(withIdentifier: editingRegion.regionIdentifier))
+        } else {
+            try await regionProvider.addNewCustomRegion(region(withIdentifier:))
+        }
     }
 }
 
