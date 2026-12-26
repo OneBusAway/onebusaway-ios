@@ -32,26 +32,25 @@ extension Application {
         // Create region provider
         let regionProvider = RegionPickerCoordinator(regionsService: regionsService, userDataStore: userDataStore)
 
-        // Construct Region from URL data. umamiAnalytics applies the
-        // both-or-nothing rule; no rule logic lives here.
-        //
-        // regionIdentifier must come from the link: Region falls back to a
-        // random id when it's nil, and every Obaco call for the region then
-        // 404s against an id the sidecar has never heard of.
-        let currentRegion = Region(
-            name: regionData.name,
-            OBABaseURL: regionData.obaURL,
-            coordinateRegion: adjustedRegionCoordinate,
-            contactEmail: "example@example.com",
-            regionIdentifier: regionData.regionID,
-            openTripPlannerURL: regionData.otpURL,
-            openTripPlannerGraphQLURL: regionData.otpGraphQLURL,
-            supportsOTPGraphQLBikeshare: regionData.supportsOTPGraphQLBikeshare,
-            sidecarBaseURL: regionData.sidecarURL,
-            umamiAnalytics: regionData.umamiAnalytics)
+        func makeRegion(identifier: Int) -> Region {
+            Region(
+                name: regionData.name,
+                OBABaseURL: regionData.obaURL,
+                coordinateRegion: adjustedRegionCoordinate,
+                contactEmail: "example@example.com",
+                regionIdentifier: identifier,
+                openTripPlannerURL: regionData.otpURL,
+                openTripPlannerGraphQLURL: regionData.otpGraphQLURL,
+                supportsOTPGraphQLBikeshare: regionData.supportsOTPGraphQLBikeshare,
+                sidecarBaseURL: regionData.sidecarURL,
+                umamiAnalytics: regionData.umamiAnalytics)
+        }
 
-        // Add and set current region
-        try await regionProvider.add(customRegion: currentRegion)
-        try await regionProvider.setCurrentRegion(to: currentRegion)
+        if let identifier = regionData.regionID {
+            // Sidecar requests must use the identifier supplied by the region.
+            try await regionProvider.add(customRegion: makeRegion(identifier: identifier))
+        } else {
+            try await regionProvider.addNewCustomRegion(makeRegion(identifier:))
+        }
     }
 }
