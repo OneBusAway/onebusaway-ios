@@ -749,6 +749,9 @@
 /* Error shown on the Nearby Stops screen when no API service is configured (e.g. no region selected). */
 "nearby_stops_controller.no_api_service_error" = "没有可用的公交数据服务。请在“设置”中选择一个地区。";
 
+/* Offline label for Nearby Stops loaded from the device cache */
+"nearby_stops_controller.showing_saved_stops" = "正在显示已保存的站点";
+
 /* The title of the Nearby Stops controller. */
 "nearby_stops_controller.title" = "附近的车站";
 

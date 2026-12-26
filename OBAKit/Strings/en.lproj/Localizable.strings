@@ -877,6 +877,9 @@
 /* Error shown on the Nearby Stops screen when no API service is configured (e.g. no region selected). */
 "nearby_stops_controller.no_api_service_error" = "No transit data service is available. Please choose a region in Settings.";
 
+/* Offline label for Nearby Stops loaded from the device cache */
+"nearby_stops_controller.showing_saved_stops" = "Showing saved stops";
+
 /* The title of the Nearby Stops controller. */
 "nearby_stops_controller.title" = "Nearby Stops";
 
