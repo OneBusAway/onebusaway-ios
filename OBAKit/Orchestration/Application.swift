@@ -890,6 +890,13 @@ public class Application: CoreApplication, PushServiceDelegate {
         analytics?.reportEvent(pageURL: "app://localhost/regions", label: label, value: nil)
     }
 
+    public func regionsService(_ service: RegionsService, deletedCustomRegionIdentifier identifier: RegionIdentifier) {
+        let prefix = MapLayerVisibilityState.scopedPresetKey(layerID: "", regionID: identifier)
+        for key in userDefaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
+            userDefaults.removeObject(forKey: key)
+        }
+    }
+
     public override func regionsService(_ service: RegionsService, willUpdateToRegion region: Region) {
         // Before super rebuilds obacoService, while it still belongs to the region being
         // left. Saving an edit to the current custom region doesn't leave it.
