@@ -2536,3 +2536,9 @@
 "settings_controller.backup_section.export" = "تصدير أرشيف النسخ الاحتياطي";
 "settings_controller.backup_section.import" = "استيراد أرشيف النسخ الاحتياطي";
 "settings_controller.backup_section.import_success" = "تمت استعادة النسخة الاحتياطية.";
+
+/* Filter that shows only stops with confirmed wheelchair boarding */
+"nearby_stops_controller.wheelchair_boarding_only" = "المواقف المؤكَّد إتاحتها للكراسي المتحركة فقط";
+
+/* Empty state after filtering nearby stops to confirmed wheelchair boarding */
+"nearby_stops_controller.no_wheelchair_boarding_results" = "لا توجد مواقف مؤكد إتاحتها للكراسي المتحركة";

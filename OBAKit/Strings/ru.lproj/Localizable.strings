@@ -2536,3 +2536,9 @@
 "settings_controller.backup_section.export" = "Экспортировать архив резервной копии";
 "settings_controller.backup_section.import" = "Импортировать архив резервной копии";
 "settings_controller.backup_section.import_success" = "Резервная копия восстановлена.";
+
+/* Filter that shows only stops with confirmed wheelchair boarding */
+"nearby_stops_controller.wheelchair_boarding_only" = "Только остановки с подтверждённым доступом для колясок";
+
+/* Empty state after filtering nearby stops to confirmed wheelchair boarding */
+"nearby_stops_controller.no_wheelchair_boarding_results" = "Нет остановок с подтверждённым доступом для колясок";

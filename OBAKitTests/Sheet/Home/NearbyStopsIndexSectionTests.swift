@@ -75,6 +75,21 @@ final class NearbyStopsIndexSectionTests: OBATestCase {
         #expect(matched.count < stops.count)
     }
 
+    @Test func `Confirmed boarding filter works with search and keeps unknown separate`() {
+        let accessible = Stop(id: "accessible", name: "Pine Street", direction: "N", wheelchairBoarding: .accessible)
+        let inaccessible = Stop(id: "not-accessible", name: "Pine Street", direction: "S", wheelchairBoarding: .notAccessible)
+        let unknown = Stop(id: "unknown", name: "Pine Street", direction: "N")
+        let differentName = Stop(id: "other", name: "Oak Street", direction: "N", wheelchairBoarding: .accessible)
+        let stops = [accessible, inaccessible, unknown, differentName]
+
+        let unfiltered = NearbyStopsIndexSection.sections(stops: stops, filter: "Pine").flatMap(\.stops)
+        let confirmed = NearbyStopsIndexSection.sections(stops: stops, filter: "Pine", requiresWheelchairBoarding: true)
+        #expect(Set(unfiltered.map(\.id)) == Set(["accessible", "not-accessible", "unknown"]))
+        #expect(confirmed.map(\.direction) == [.n])
+        #expect(confirmed.flatMap(\.stops).map(\.id) == ["accessible"])
+        #expect(NearbyStopsIndexSection.sections(stops: [unknown, inaccessible], filter: nil, requiresWheelchairBoarding: true).isEmpty)
+    }
+
     /// A filter that matches nothing yields no sections, which is what drives
     /// the view's "no results" empty state.
     @Test func `Filter matching nothing yields no sections`() throws {

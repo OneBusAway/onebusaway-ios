@@ -2536,3 +2536,9 @@
 "settings_controller.backup_section.export" = "Exporter l’archive de sauvegarde";
 "settings_controller.backup_section.import" = "Importer l’archive de sauvegarde";
 "settings_controller.backup_section.import_success" = "Sauvegarde restaurée.";
+
+/* Filter that shows only stops with confirmed wheelchair boarding */
+"nearby_stops_controller.wheelchair_boarding_only" = "Embarquement en fauteuil roulant confirmé uniquement";
+
+/* Empty state after filtering nearby stops to confirmed wheelchair boarding */
+"nearby_stops_controller.no_wheelchair_boarding_results" = "Aucun arrêt avec embarquement en fauteuil roulant confirmé";
