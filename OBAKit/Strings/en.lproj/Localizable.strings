@@ -277,6 +277,9 @@
 /* Button to retry loading stops after an error. */
 "destination_stop_picker.retry_button" = "Try Again";
 
+/* Placeholder for searching stops in the trip destination picker */
+"destination_stop_picker.search_prompt" = "Search by stop name or code";
+
 /* Section header prompting user to select their destination stop. */
 "destination_stop_picker.select_destination_header" = "Where are you getting off?";
 

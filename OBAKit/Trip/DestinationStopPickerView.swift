@@ -14,6 +14,13 @@ import OBAKitCore
 struct DestinationStopPickerView: View {
     let model: DestinationStopPickerModel
     let formatters: Formatters
+    @State private var searchText = ""
+
+    private static let searchPrompt = OBALoc(
+        "destination_stop_picker.search_prompt",
+        value: "Search by stop name or code",
+        comment: "Placeholder for searching stops in the trip destination picker"
+    )
 
     /// The empty state's body button, which has a full row to itself.
     static let shareWithoutDestinationTitle = OBALoc(
@@ -36,7 +43,7 @@ struct DestinationStopPickerView: View {
             case .error(let error):
                 errorState(error)
             case .data(let stopTimes):
-                stopList(stopTimes)
+                searchableStops(stopTimes)
             }
         }
         // Pushed from Edit Bookmark, the controller's Cancel item replaces the
@@ -85,28 +92,43 @@ struct DestinationStopPickerView: View {
         }
     }
 
-    private func stopList(_ stopTimes: [TripStopTime]) -> some View {
-        List {
-            Section {
-                // Indexed rather than keyed by stop: a loop trip can list the same stop twice.
-                ForEach(Array(stopTimes.enumerated()), id: \.offset) { _, stopTime in
-                    // A stop time whose stop reference did not resolve has no name and no
-                    // destination to offer, so it is left out rather than trapping on it.
-                    if let stopName = stopTime.stop?.name {
-                        row(stopName: stopName, stopTime: stopTime)
+    private func searchableStops(_ stopTimes: [TripStopTime]) -> some View {
+        let matches = model.matchingStops(in: stopTimes, query: searchText)
+        return VStack(spacing: 0) {
+            if stopTimes.count > 1 {
+                TextField(Self.searchPrompt, text: $searchText)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+            }
+
+            if matches.isEmpty {
+                ContentUnavailableView.search(text: searchText)
+            } else {
+                List {
+                    Section {
+                        // Indexed rather than keyed by stop: a loop can visit the same stop twice.
+                        ForEach(Array(matches.enumerated()), id: \.offset) { _, stopTime in
+                            if let stop = stopTime.stop {
+                                row(stop: stop, stopTime: stopTime)
+                            }
+                        }
+                    } header: {
+                        Text(OBALoc(
+                            "destination_stop_picker.select_destination_header",
+                            value: "Where are you getting off?",
+                            comment: "Section header prompting user to select their destination stop."
+                        ))
                     }
                 }
-            } header: {
-                Text(OBALoc(
-                    "destination_stop_picker.select_destination_header",
-                    value: "Where are you getting off?",
-                    comment: "Section header prompting user to select their destination stop."
-                ))
+                .scrollDismissesKeyboard(.interactively)
             }
         }
     }
 
-    private func row(stopName: String, stopTime: TripStopTime) -> some View {
+    private func row(stop: Stop, stopTime: TripStopTime) -> some View {
         let time = formatters.timeFormatter.string(from: stopTime.arrivalDate)
         return Button {
             model.select(stopTime)
@@ -118,13 +140,13 @@ struct DestinationStopPickerView: View {
                 // button, `.primary` and `.secondary` resolve against the tint.
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(stopName)
+                        stopNameAndCode(stop)
                         Spacer(minLength: 0)
                         Text(time)
                             .foregroundStyle(Color(uiColor: .secondaryLabel))
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(stopName)
+                        stopNameAndCode(stop)
                             .fixedSize(horizontal: false, vertical: true)
                         Text(time)
                             .foregroundStyle(Color(uiColor: .secondaryLabel))
@@ -139,6 +161,18 @@ struct DestinationStopPickerView: View {
                     .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
+        }
+    }
+
+    private func stopNameAndCode(_ stop: Stop) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(stop.name)
+                .fixedSize(horizontal: false, vertical: true)
+            if !stop.code.isEmpty {
+                Text(Formatters.formattedStopCode(stop: stop))
+                    .font(.caption)
+                    .foregroundStyle(Color(uiColor: .secondaryLabel))
+            }
         }
     }
 }

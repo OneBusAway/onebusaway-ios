@@ -70,7 +70,12 @@ final class DestinationStopPickerControllerTests: OBATestCase {
     /// Returns a minimal `RESTAPIResponse<TripDetails>` JSON payload.
     /// `stopIDs` maps directly to `schedule.stopTimes`; every stop except those in
     /// `unreferencedStopIDs` is included in `references`.
-    private func makeTripDetailsData(stopIDs: [String], unreferencedStopIDs: Set<String> = [], tripID: String = "1_40984902") throws -> Data {
+    private func makeTripDetailsData(
+        stopIDs: [String],
+        unreferencedStopIDs: Set<String> = [],
+        tripID: String = "1_40984902",
+        stopNames: [StopID: String] = [:]
+    ) throws -> Data {
         let stopTimes: [[String: Any]] = stopIDs.enumerated().map { idx, id in
             ["stopId": id,
              "arrivalTime": 58862 + idx * 120,
@@ -79,7 +84,7 @@ final class DestinationStopPickerControllerTests: OBATestCase {
              "stopHeadsign": ""]
         }
         let stops: [[String: Any]] = stopIDs.filter { !unreferencedStopIDs.contains($0) }.map { id in
-            ["id": id, "lat": 47.656, "lon": -122.312, "name": "Stop \(id)",
+            ["id": id, "lat": 47.656, "lon": -122.312, "name": stopNames[id] ?? "Stop \(id)",
              "code": id, "locationType": 0, "routeIds": [] as [String], "direction": "N"]
         }
         let trip: [String: Any] = [
@@ -203,6 +208,36 @@ final class DestinationStopPickerControllerTests: OBATestCase {
         await poll(until: { self.offeredStopIDs(model) != nil }, "picker never entered the data state")
 
         #expect(offeredStopIDs(model) == ["1_10915", "1_10916"])
+    }
+
+    @Test @MainActor
+    func `Destination search keeps repeated visits and excludes boarding and earlier stops`() async throws {
+        let arrivalDeparture = try makeArrivalDeparture()
+        let dataLoader = MockDataLoader(testName: name)
+        let stopIDs = stopIDsWithBoarding(arrivalDeparture.stopID, forward: ["1_10915", "1_10916", "1_10915"])
+        let names = ["1_10915": "Café Square", "1_10916": "Central Library"]
+        mockTripDetails(try makeTripDetailsData(stopIDs: stopIDs, stopNames: names), on: dataLoader)
+        let controller = DestinationStopPickerController(application: createApplication(dataLoader: dataLoader), arrivalDeparture: arrivalDeparture)
+        let recorder = PickerDelegateRecorder()
+        controller.delegate = recorder
+        controller.loadViewIfNeeded()
+
+        await poll(until: { self.offeredStopIDs(controller.model) != nil }, "picker never entered the data state")
+        guard case .data(let stopTimes) = controller.model.state else {
+            Issue.record("The trip did not load any destination stops")
+            return
+        }
+        let nameMatches = controller.model.matchingStops(in: stopTimes, query: " cafe ")
+        let codeMatches = controller.model.matchingStops(in: stopTimes, query: "#1_10915")
+        #expect(nameMatches == codeMatches)
+        #expect(nameMatches.map(\.stopID) == ["1_10915", "1_10915"])
+        #expect(nameMatches.first?.arrivalDate != nameMatches.last?.arrivalDate)
+        #expect(controller.model.matchingStops(in: stopTimes, query: arrivalDeparture.stopID).isEmpty)
+        #expect(controller.model.matchingStops(in: stopTimes, query: " ").count == 3)
+
+        let selected = try #require(nameMatches.last)
+        controller.model.select(selected)
+        #expect(recorder.selectedStopTime === selected)
     }
 
     /// Picking a stop must reach the delegate with that stop time: the
