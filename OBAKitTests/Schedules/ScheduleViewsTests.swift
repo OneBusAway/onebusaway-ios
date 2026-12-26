@@ -239,4 +239,11 @@ final class ScheduleDateErrorRecoveryTests: OBATestCase {
         #expect(viewModel.error == nil)
         #expect(!viewModel.departureTimes.isEmpty)
     }
+
+    @Test func `Date switch keeps header visible while hiding prior-date schedule during loading`() {
+        let state = ScheduleContentState(isLoading: true, hasContent: false, error: nil)
+        #expect(!state.isContent)
+        #expect(state.showsDateHeader(hasCompletedLoad: true))
+        #expect(state.showsRouteHeader(showDatePicker: true, hasDirectionControls: true, hasCompletedLoad: true))
+    }
 }

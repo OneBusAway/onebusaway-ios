@@ -48,9 +48,31 @@ class ScheduleForRouteViewModel {
     @ObservationIgnored private var fetchGeneration = 0
     @ObservationIgnored private let apiServiceProvider: @MainActor () -> RESTAPIService?
 
+    /// Calendar day (in `application.formatters.timeZone` at load time) for `scheduleData`.
+    private var loadedScheduleDay: DateComponents?
+
+    private static func calendarDay(for date: Date, timeZone: TimeZone) -> DateComponents {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar.dateComponents([.year, .month, .day], from: date)
+    }
+
+    /// Whether the currently loaded `scheduleData` matches `selectedDate` in the active time zone.
+    private var hasScheduleForSelectedDate: Bool {
+        _ = formattersTimeZoneGeneration
+        guard scheduleData != nil, let loadedScheduleDay else { return false }
+        return Self.calendarDay(for: selectedDate, timeZone: application.formatters.timeZone) == loadedScheduleDay
+    }
+
     /// What the route schedule screen shows.
     var contentState: ScheduleContentState {
-        ScheduleContentState(isLoading: isLoading, hasContent: scheduleData != nil, error: error)
+        let hasCurrentContent = hasScheduleForSelectedDate
+        let isSwitchingDate = scheduleData != nil && !hasCurrentContent && error == nil
+        return ScheduleContentState(
+            isLoading: isLoading || isSwitchingDate,
+            hasContent: hasCurrentContent,
+            error: error
+        )
     }
 
     /// The route name, if available from schedule data
@@ -132,7 +154,8 @@ class ScheduleForRouteViewModel {
     /// each visit to its own column (and short-turn trips leave unvisited
     /// columns `nil`).
     var departureTimes: [[Date?]] {
-        guard let direction = currentDirection,
+        guard hasScheduleForSelectedDate,
+              let direction = currentDirection,
               let scheduleDate = scheduleData?.scheduleDate else {
             return []
         }
@@ -299,14 +322,18 @@ class ScheduleForRouteViewModel {
 
         isLoading = true
         error = nil
+        let requestedDate = selectedDate
+        let requestedTimeZone = application.formatters.timeZone
+        let requestedDay = Self.calendarDay(for: requestedDate, timeZone: requestedTimeZone)
 
         do {
             let response = try await apiService.getScheduleForRoute(
                 routeID: routeID,
-                date: selectedDate,
-                timeZone: application.formatters.timeZone
+                date: requestedDate,
+                timeZone: requestedTimeZone
             )
             guard generation == fetchGeneration, !Task.isCancelled else { return }
+            loadedScheduleDay = requestedDay
             scheduleData = response.entry
         } catch let apiError as APIError {
             guard generation == fetchGeneration, !Task.isCancelled else { return }
