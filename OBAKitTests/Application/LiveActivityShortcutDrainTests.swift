@@ -60,6 +60,29 @@ final class LiveActivityShortcutDrainTests: OBATestCase {
         #expect(LiveActivityShortcutRequest.peek(userDefaults: app.userDefaults) == nil)
     }
 
+    @Test func `Changing regions during the fetch drops the old region's tracking shortcut`() async throws {
+        let app = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let regionID = try #require(app.currentRegion?.regionIdentifier)
+        let otherRegion = regionID == Fixtures.tampaRegion.regionIdentifier ? Fixtures.pugetSoundRegion : Fixtures.tampaRegion
+        let stopArrivals = try Fixtures.loadRESTAPIPayload(
+            type: StopArrivals.self,
+            fileName: "arrivals-and-departures-for-stop-1_10914.json"
+        )
+        let departure = try #require(stopArrivals.arrivalsAndDepartures.first)
+        let bookmark = try #require(Bookmark(name: "Track bookmark", regionIdentifier: regionID, arrivalDeparture: departure))
+        app.userDataStore.add(bookmark, to: nil)
+        app.userDefaults.set(bookmark.id.uuidString, forKey: LiveActivityShortcutRequest.userDefaultsKey)
+        app.userDefaults.set(Date().timeIntervalSince1970, forKey: LiveActivityShortcutRequest.storedAtKey)
+
+        await LiveActivityShortcutDrain.start(bookmark: bookmark, id: bookmark.id, application: app, presentingFrom: nil) { _, app in
+            app.regionsService.currentRegion = otherRegion
+            return []
+        }
+
+        #expect(app.currentRegion?.regionIdentifier == otherRegion.regionIdentifier)
+        #expect(LiveActivityShortcutRequest.peek(userDefaults: app.userDefaults) == nil)
+    }
+
     /// A known trip bookmark whose arrivals fetch returns nothing must keep
     /// the queued UUID so another drain entry can retry within 90s. Clearing
     /// before `startLiveActivity` ate the Shortcut on cold launch (#1222).

@@ -25,7 +25,7 @@ final class TripAttributesIdentityTests {
         routeHeadsign: String = "Downtown",
         stopID: String = "1_75403",
         routeColorHex: String? = nil,
-        regionID: Int = 1,
+        regionID: Int? = 1,
         tripID: String = "trip_1"
     ) -> TripAttributes.StaticData {
         TripAttributes.StaticData(
@@ -84,11 +84,28 @@ final class TripAttributesIdentityTests {
         #expect(staticData(routeColorHex: nil).tracksSameTrip(as: staticData(routeColorHex: "FF0000")))
     }
 
-    /// `regionID` is routing metadata for the widget deep link, not identity —
-    /// and excluding it keeps this rule identical to the stop/route/headsign
-    /// match `updateRunningLiveActivities()` already uses.
-    @Test func `Matches when only region differs`() {
-        #expect(staticData(regionID: 1).tracksSameTrip(as: staticData(regionID: 5)))
+    @Test func `Does not match trips from different regions`() {
+        let first = staticData(regionID: 1)
+        let other = staticData(regionID: 5)
+        #expect(!first.tracksSameTrip(as: other))
+        #expect(!other.tracksSameTrip(as: first))
+    }
+
+    @Test func `Matches legacy attributes without a region`() {
+        let current = staticData(regionID: 1)
+        let legacy = staticData(regionID: nil)
+        #expect(current.tracksSameTrip(as: legacy))
+        #expect(legacy.tracksSameTrip(as: current))
+    }
+
+    @Test func `Region zero remains a known region through coding`() throws {
+        let tampa = staticData(regionID: 0)
+        let current = staticData(regionID: 1)
+        let decoded = try JSONDecoder().decode(TripAttributes.StaticData.self, from: JSONEncoder().encode(tampa))
+        #expect(decoded.tracksRegion(0))
+        #expect(!decoded.tracksRegion(1))
+        #expect(!decoded.tracksSameTrip(as: current))
+        #expect(!current.tracksSameTrip(as: decoded))
     }
 
     /// Symmetry is pinned with concrete values in both directions — asserting

@@ -32,6 +32,9 @@ extension BookmarkActions {
         for activity in activities {
             let staticData = activity.attributes.staticData
             let matchingBookmark = bookmarks.first(where: { bookmark in
+                guard staticData.tracksRegion(bookmark.regionIdentifier) else {
+                    return false
+                }
                 // Bookmark identity is unpinned (`tripID: ""`). Empty tripID is a
                 // wildcard in `tracksSameTrip`, so this still reconciles with a
                 // stop-page activity that carries a concrete trip — same rule the
