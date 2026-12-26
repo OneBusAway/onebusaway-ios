@@ -170,33 +170,36 @@ class ScheduleForRouteViewModel {
         let timeZone = application.formatters.timeZone
 
         return direction.tripsWithStopTimes.map { tripWithStopTimes in
-            var row = [Date?](repeating: nil, count: columnCount)
+            var visits = [ScheduleForRoute.RouteScheduleStopTime?](repeating: nil, count: columnCount)
             var nextColumn = 0
             // Sort stably by effective stop time so out-of-order payloads and
             // arrival-only terminal stops (whose `departureTime` may be 0) still
             // match repeated circular-route stops in chronological order while
             // ties preserve their original stop sequence.
             let orderedStopTimes = tripWithStopTimes.stopTimes
-                .filter { $0.departureEnabled || $0.arrivalEnabled }
                 .sorted { Self.effectiveScheduleSeconds(for: $0) < Self.effectiveScheduleSeconds(for: $1) }
 
             for stopTime in orderedStopTimes {
                 guard let candidateColumns = positionsByStopID[stopTime.stopID] else {
                     continue
                 }
-                let stopDate = Self.effectiveDate(for: stopTime, on: scheduleDate, timeZone: timeZone)
 
                 if let column = candidateColumns.first(where: { $0 >= nextColumn }) {
-                    row[column] = stopDate
+                    visits[column] = stopTime
                     nextColumn = column + 1
-                } else if let column = candidateColumns.first(where: { row[$0] == nil }) {
+                } else if let column = candidateColumns.first(where: { visits[$0] == nil }) {
                     // Preserve out-of-order stop times (e.g. branch variations) without
                     // overwriting an earlier column or rewinding the forward cursor.
-                    row[column] = stopDate
+                    visits[column] = stopTime
                 }
             }
 
-            return row
+            // A visit without pickup or drop-off still occupies its column so
+            // a later visit to the same stop stays under the right heading.
+            return visits.map { visit in
+                guard let visit, visit.departureEnabled || visit.arrivalEnabled else { return nil }
+                return Self.effectiveDate(for: visit, on: scheduleDate, timeZone: timeZone)
+            }
         }
     }
 

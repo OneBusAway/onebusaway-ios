@@ -261,6 +261,32 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         #expect(sorted[1][2] == Date(timeIntervalSince1970: 1_764_979_200 + 33_300))
     }
 
+    @Test @MainActor
+    func `A pass through a loop stop keeps the later departure in its own column`() async throws {
+        let scheduleDate = Date(timeIntervalSince1970: 1_764_979_200)
+        let scheduleJSON = Data("""
+        {"code":200,"version":2,"data":{"entry":{"routeId":"1_100223","scheduleDate":1764979200000,"serviceIds":["1_s"],"stopTripGroupings":[{
+          "directionId":"0","stopIds":["1_a","1_b","1_a","1_c"],"tripHeadsigns":["Loop"],"tripIds":["1_t"],
+          "tripsWithStopTimes":[{"tripId":"1_t","stopTimes":[
+            {"stopId":"1_a","tripId":"1_t","arrivalTime":28800,"departureTime":28800,"arrivalEnabled":false,"departureEnabled":false},
+            {"stopId":"1_a","tripId":"1_t","arrivalTime":30000,"departureTime":30000,"arrivalEnabled":true,"departureEnabled":true},
+            {"stopId":"1_c","tripId":"1_t","arrivalTime":31200,"departureTime":31200,"arrivalEnabled":true,"departureEnabled":true}
+          ]}]
+        }]}}}
+        """.utf8)
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: scheduleJSON) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: scheduleDate)
+        await viewModel.fetchSchedule()
+
+        let row = try #require(viewModel.departureTimesDisplay.first)
+        #expect(row == [nil, nil, scheduleDate.addingTimeInterval(30_000), scheduleDate.addingTimeInterval(31_200)])
+    }
+
     // MARK: - Time Formatting Tests
 
     @Test @MainActor
