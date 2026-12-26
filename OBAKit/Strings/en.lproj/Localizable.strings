@@ -2074,6 +2074,15 @@
 /* Alert message when trip sharing fails. */
 "trip_sharing.share_error.message" = "Something went wrong while preparing the trip link. Please try again.";
 
+/* Siri asks which stop to open walking directions to */
+"walk_to_stop_intent.choose_stop" = "Which stop do you want to walk to?";
+
+/* Shortcut error when the stop's coordinates are unavailable */
+"walk_to_stop_intent.no_location" = "This stop doesn’t have a location for walking directions.";
+
+/* Shortcut error when Apple Maps could not open */
+"walk_to_stop_intent.maps_unavailable" = "Couldn’t open Apple Maps.";
+
 /* Alert title when trip sharing fails. */
 "trip_sharing.share_error.title" = "Unable to Share";
 

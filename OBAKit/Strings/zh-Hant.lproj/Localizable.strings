@@ -1729,6 +1729,15 @@
 /* Alert message when trip sharing fails. */
 "trip_sharing.share_error.message" = "準備行程連結時發生錯誤，請再試一次。";
 
+/* Siri asks which stop to open walking directions to */
+"walk_to_stop_intent.choose_stop" = "你想步行前往哪個站點？";
+
+/* Shortcut error when the stop's coordinates are unavailable */
+"walk_to_stop_intent.no_location" = "此站點沒有可用於步行導航的地點資訊。";
+
+/* Shortcut error when Apple Maps could not open */
+"walk_to_stop_intent.maps_unavailable" = "無法開啟 Apple 地圖。";
+
 /* Alert title when trip sharing fails. */
 "trip_sharing.share_error.title" = "無法分享";
 

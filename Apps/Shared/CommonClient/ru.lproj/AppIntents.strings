@@ -103,6 +103,15 @@
 /* App Intents: label of the destination parameter on the Plan Trip action. */
 "trip_destination_entity.parameter_title" = "Пункт назначения";
 
+/* App Intents: name of the action that opens walking directions to a transit stop. */
+"walk_to_stop_intent.title" = "Дойти до остановки";
+
+/* App Intents: description of the walking directions action. */
+"walk_to_stop_intent.description" = "Откройте пеший маршрут до остановки в Картах Apple.";
+
+/* App Shortcuts: short tile label for walking directions to a transit stop. */
+"walk_to_stop_intent.short_title" = "Пешком до остановки";
+
 /* App Intents: name of the Shortcuts action that opens the app's search with text typed in. */
 "search_intent.title" = "Поиск";
 

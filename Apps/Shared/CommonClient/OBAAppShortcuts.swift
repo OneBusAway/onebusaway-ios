@@ -65,6 +65,12 @@ nonisolated struct OBAAppShortcuts: AppShortcutsProvider {
             systemImageName: "point.topleft.down.to.point.bottomright.curvepath"
         )
         AppShortcut(
+            intent: WalkToStopIntent(),
+            phrases: ["Walk to \(\.$stop) with \(.applicationName)"],
+            shortTitle: LocalizedStringResource("walk_to_stop_intent.short_title", defaultValue: "Walk to stop", table: "AppIntents", bundle: #bundle),
+            systemImageName: "figure.walk"
+        )
+        AppShortcut(
             intent: SearchIntent(),
             phrases: [
                 "Search \(.applicationName)",

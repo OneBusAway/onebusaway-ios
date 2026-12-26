@@ -103,6 +103,15 @@
 /* App Intents: label of the destination parameter on the Plan Trip action. */
 "trip_destination_entity.parameter_title" = "Destinasyon";
 
+/* App Intents: name of the action that opens walking directions to a transit stop. */
+"walk_to_stop_intent.title" = "Maglakad papunta sa hintuan";
+
+/* App Intents: description of the walking directions action. */
+"walk_to_stop_intent.description" = "Buksan sa Apple Maps ang mga direksiyong lakarin papunta sa hintuan ng pampublikong sasakyan.";
+
+/* App Shortcuts: short tile label for walking directions to a transit stop. */
+"walk_to_stop_intent.short_title" = "Maglakad sa hintuan";
+
 /* App Intents: name of the Shortcuts action that opens the app's search with text typed in. */
 "search_intent.title" = "Maghanap";
 

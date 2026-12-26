@@ -1729,6 +1729,15 @@
 /* Alert message when trip sharing fails. */
 "trip_sharing.share_error.message" = "Đã xảy ra lỗi khi chuẩn bị liên kết chuyến đi. Vui lòng thử lại.";
 
+/* Siri asks which stop to open walking directions to */
+"walk_to_stop_intent.choose_stop" = "Bạn muốn đi bộ đến điểm dừng nào?";
+
+/* Shortcut error when the stop's coordinates are unavailable */
+"walk_to_stop_intent.no_location" = "Điểm dừng này không có vị trí để chỉ đường đi bộ.";
+
+/* Shortcut error when Apple Maps could not open */
+"walk_to_stop_intent.maps_unavailable" = "Không thể mở Bản đồ Apple.";
+
 /* Alert title when trip sharing fails. */
 "trip_sharing.share_error.title" = "Không thể chia sẻ";
 

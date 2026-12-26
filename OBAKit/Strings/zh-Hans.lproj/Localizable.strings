@@ -1729,6 +1729,15 @@
 /* Alert message when trip sharing fails. */
 "trip_sharing.share_error.message" = "准备车程链接时出错。请重试。";
 
+/* Siri asks which stop to open walking directions to */
+"walk_to_stop_intent.choose_stop" = "你想步行前往哪个站点？";
+
+/* Shortcut error when the stop's coordinates are unavailable */
+"walk_to_stop_intent.no_location" = "此站点没有可用于步行导航的位置信息。";
+
+/* Shortcut error when Apple Maps could not open */
+"walk_to_stop_intent.maps_unavailable" = "无法打开 Apple 地图。";
+
 /* Alert title when trip sharing fails. */
 "trip_sharing.share_error.title" = "无法分享";
 
