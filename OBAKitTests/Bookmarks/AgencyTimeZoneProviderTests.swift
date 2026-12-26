@@ -86,6 +86,38 @@ final class AgencyTimeZoneProviderTests: OBATestCase {
         #expect(log.all.count == 1)
     }
 
+    @Test func `A custom region keeps its identifier but resolves the edited server's zone`() async throws {
+        let originalLoader = MockDataLoader(testName: name)
+        let log = RequestLog()
+        agenciesLog(dataLoader: originalLoader, log: log)
+        let original = buildRESTService(dataLoader: originalLoader)
+
+        let editedURL = try #require(URL(string: "https://edited.example.com/"))
+        let config = APIServiceConfiguration(
+            baseURL: editedURL, apiKey: apiKey, uuid: uuid, appVersion: appVersion,
+            regionIdentifier: original.regionIdentifier
+        )
+        let editedLoader = MockDataLoader(testName: name)
+        let fixture = String(decoding: Fixtures.loadData(file: "agencies_with_coverage.json"), as: UTF8.self)
+        let editedFixture = fixture.replacingOccurrences(of: "America/Los_Angeles", with: "America/New_York")
+        editedLoader.mock(data: Data(editedFixture.utf8)) { request in
+            guard request.url?.path.contains("agencies-with-coverage") == true else { return false }
+            log.record("edited")
+            return true
+        }
+        let edited = RESTAPIService(config, dataLoader: editedLoader, retryPolicy: .disabled)
+        let provider = AgencyTimeZoneProvider()
+
+        let first = await provider.zone(for: original)
+        #expect(first?.identifier == "America/Los_Angeles")
+        #expect(provider.cachedZone(for: edited) == nil)
+
+        let second = await provider.zone(for: edited)
+        #expect(second?.identifier == "America/New_York")
+        #expect(provider.cachedZone(for: edited) == second)
+        #expect(log.all.filter { $0 == "edited" }.count == 1)
+    }
+
     @Test func `Failed lookup yields no zone and is retried`() async {
         let dataLoader = MockDataLoader(testName: name)
         let log = RequestLog()

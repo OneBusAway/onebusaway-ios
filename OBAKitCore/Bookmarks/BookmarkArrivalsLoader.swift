@@ -308,7 +308,7 @@ public struct BookmarkArrivalsLoader: Sendable {
         // which is the previous behaviour. In the app this has usually
         // resolved by now: the batch load judges (and so resolves) the zone
         // before departures render.
-        let zone = agencyTimeZoneProvider?.cachedZone(for: regionID) ?? timeZone
+        let zone = agencyTimeZoneProvider?.cachedZone(for: apiService) ?? timeZone
         guard calendar(in: zone).isDate(schedule.date, inSameDayAs: serviceDate) else {
             return nil
         }
