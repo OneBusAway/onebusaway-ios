@@ -106,7 +106,7 @@ struct ScheduleForStopView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .content:
-                if isShowingFullRouteSchedule && (application.currentRegion?.supportsScheduleForRoute ?? true) {
+                if isShowingFullRouteSchedule && stopViewModel.savedScheduleAt == nil && (application.currentRegion?.supportsScheduleForRoute ?? true) {
                     fullRouteScheduleSection
                 } else {
                     stopFocusedScheduleSection
@@ -183,7 +183,7 @@ struct ScheduleForStopView: View {
 
                 // Segmented control: Stop Focused Schedules vs Full Route Schedules
                 // Only show the full route schedule option if the region supports the schedule-for-route API.
-                if stopViewModel.selectedRouteID != nil && (application.currentRegion?.supportsScheduleForRoute ?? true) {
+                if stopViewModel.savedScheduleAt == nil && stopViewModel.selectedRouteID != nil && (application.currentRegion?.supportsScheduleForRoute ?? true) {
                     Picker(StopScheduleStrings.chooseScheduleType, selection: $isShowingFullRouteSchedule) {
                         Text(StopScheduleStrings.stopSchedule).tag(false)
                         Text(StopScheduleStrings.fullRouteSchedule).tag(true)
@@ -204,6 +204,9 @@ struct ScheduleForStopView: View {
     private var stopFocusedScheduleSection: some View {
         let departures = stopViewModel.departuresForSelectedRoute
 
+        if let savedAt = stopViewModel.savedScheduleAt {
+            savedScheduleNotice(savedAt: savedAt)
+        }
         if stopViewModel.isLoading && departures.isEmpty {
             ProgressView()
                 .padding()
@@ -231,6 +234,26 @@ struct ScheduleForStopView: View {
             .listStyle(.plain)
             .id(stopViewModel.formattersTimeZoneGeneration)
         }
+    }
+
+    private func savedScheduleNotice(savedAt: Date) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(
+                OBALoc("stop_schedule_view.saved_timetable", value: "Showing saved timetable", comment: "Notice when a stop timetable is read from the device because the server could not be reached"),
+                systemImage: "wifi.slash"
+            )
+            .font(.footnote.weight(.semibold))
+            Text(String(format: Strings.updatedAtFormat, application.formatters.shortDateTimeFormatter.string(from: savedAt)))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Button(Strings.retry) {
+                Task { await stopViewModel.fetchSchedule() }
+            }
+            .disabled(stopViewModel.isLoading)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal)
+        .padding(.vertical, 8)
     }
 
     // MARK: - Route Schedule Section (embedded timetable)

@@ -1606,6 +1606,9 @@
 /* Label for route picker in schedule view */
 "stop_schedule_view.route" = "线路";
 
+/* Notice when a stop timetable is read from the device because the server could not be reached */
+"stop_schedule_view.saved_timetable" = "正在显示已保存的时刻表";
+
 /* Title for the stop schedule toggle */
 "stop_schedule_view.stop_schedule" = "车站时刻表";
 

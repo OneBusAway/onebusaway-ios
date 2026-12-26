@@ -1861,6 +1861,9 @@
 /* Label for route picker in schedule view */
 "stop_schedule_view.route" = "Route";
 
+/* Notice when a stop timetable is read from the device because the server could not be reached */
+"stop_schedule_view.saved_timetable" = "Showing saved timetable";
+
 /* Title for the stop schedule toggle */
 "stop_schedule_view.stop_schedule" = "Stop Schedule";
 

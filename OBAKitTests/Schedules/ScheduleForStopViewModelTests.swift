@@ -34,7 +34,11 @@ final class ScheduleForStopViewModelTests: OBATestCase {
 
     // MARK: - Helper Methods
 
-    func createApplication(dataLoader: MockDataLoader, transport: URLDataLoader? = nil) -> Application {
+    func createApplication(
+        dataLoader: MockDataLoader,
+        transport: URLDataLoader? = nil,
+        savedArrivals: SavedArrivalsStore? = nil
+    ) -> Application {
         stubRegions(dataLoader: dataLoader)
 
         let locManager = MockAuthorizedLocationManager(
@@ -54,7 +58,9 @@ final class ScheduleForStopViewModelTests: OBATestCase {
             locationService: locationService,
             bundledRegionsFilePath: bundledRegionsPath,
             regionsAPIPath: regionsAPIPath,
-            dataLoader: transport ?? dataLoader
+            dataLoader: transport ?? dataLoader,
+            fixedRegionName: savedArrivals == nil ? nil : Fixtures.pugetSoundRegion.name,
+            savedArrivals: savedArrivals
         )
 
         stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
@@ -153,6 +159,73 @@ final class ScheduleForStopViewModelTests: OBATestCase {
         await viewModel.fetchSchedule()
 
         #expect(viewModel.selectedRouteID == testRouteID)
+    }
+
+    @Test @MainActor
+    func `Offline timetable uses only the saved service day`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.notConnectedToInternet)) { [stopID] request in
+            request.url?.path.contains("/schedule-for-stop/\(stopID).json") == true
+        })
+        let store = makeSavedArrivalsStore()
+        let app = createApplication(dataLoader: dataLoader, savedArrivals: store)
+        let regionID = Fixtures.pugetSoundRegion.regionIdentifier
+        let date = Date(timeIntervalSince1970: 1765036800)
+        let savedAt = Date.now.addingTimeInterval(-60)
+        store.save(twoRouteSchedule, kind: .schedule, stopID: stopID, regionID: regionID, savedAt: savedAt)
+
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, routeID: "1_east", application: app, initialDate: date)
+        await viewModel.fetchSchedule()
+
+        #expect(viewModel.error == nil)
+        let actualSavedAt = try #require(viewModel.savedScheduleAt)
+        #expect(abs(actualSavedAt.timeIntervalSince(savedAt)) < 1)
+        #expect(viewModel.departuresForSelectedRoute.map(\.tripID) == ["1_77", "1_12", "1_45"])
+
+        viewModel.selectedDate = date.addingTimeInterval(24 * 3600)
+        await viewModel.fetchSchedule()
+
+        #expect(viewModel.error != nil)
+        #expect(viewModel.departuresForSelectedRoute.isEmpty)
+    }
+
+    @Test @MainActor
+    func `Today’s timetable is saved without replacing it when another day is viewed`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let store = makeSavedArrivalsStore()
+        let app = createApplication(dataLoader: dataLoader, savedArrivals: store)
+        let regionID = Fixtures.pugetSoundRegion.regionIdentifier
+        let today = Date()
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = app.formatters.timeZone
+        let tomorrow = try #require(calendar.date(byAdding: .day, value: 1, to: today))
+        let stringFormatter = DateFormatter()
+        stringFormatter.locale = Locale(identifier: "en_US_POSIX")
+        stringFormatter.timeZone = app.formatters.timeZone
+        stringFormatter.dateFormat = "yyyy-MM-dd"
+        let todayBody = timetableBody(for: today)
+        stubScheduleForStop(dataLoader: dataLoader, data: todayBody, date: stringFormatter.string(from: today))
+        stubScheduleForStop(dataLoader: dataLoader, data: timetableBody(for: tomorrow), date: stringFormatter.string(from: tomorrow))
+
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, routeID: "1_east", application: app, initialDate: today)
+        await viewModel.fetchSchedule()
+
+        #expect(viewModel.error == nil)
+        #expect(viewModel.savedScheduleAt == nil)
+        #expect(store.load(kind: .schedule, stopID: stopID, regionID: regionID)?.body == todayBody)
+
+        viewModel.selectedDate = tomorrow
+        await viewModel.fetchSchedule()
+
+        #expect(viewModel.error == nil)
+        #expect(viewModel.savedScheduleAt == nil)
+        #expect(store.load(kind: .schedule, stopID: stopID, regionID: regionID)?.body == todayBody)
+    }
+
+    private func timetableBody(for date: Date) -> Data {
+        let milliseconds = Int64(date.timeIntervalSince1970 * 1000)
+        return Data(String(decoding: twoRouteSchedule, as: UTF8.self)
+            .replacingOccurrences(of: "\"date\":1765036800000", with: "\"date\":\(milliseconds)").utf8)
     }
 
     // MARK: - Stop Name Tests
