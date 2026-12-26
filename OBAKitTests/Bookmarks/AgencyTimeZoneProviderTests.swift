@@ -71,6 +71,17 @@ final class AgencyTimeZoneProviderTests: OBATestCase {
         return calendar.date(from: DateComponents(year: 2026, month: 7, day: 2, hour: 2, minute: 0, second: 0))!
     }
 
+    private func timetableBody(dated date: Date) throws -> Data {
+        let fixture = Fixtures.loadData(file: "schedule-for-stop_1_75403-route-72.json")
+        var envelope = try #require(JSONSerialization.jsonObject(with: fixture) as? [String: Any])
+        var data = try #require(envelope["data"] as? [String: Any])
+        var entry = try #require(data["entry"] as? [String: Any])
+        entry["date"] = Int64(date.timeIntervalSince1970 * 1000)
+        data["entry"] = entry
+        envelope["data"] = data
+        return try JSONSerialization.data(withJSONObject: envelope)
+    }
+
     @Test func `Resolves the agency zone and fetches once per region`() async {
         let dataLoader = MockDataLoader(testName: name)
         let log = RequestLog()
@@ -120,7 +131,7 @@ final class AgencyTimeZoneProviderTests: OBATestCase {
         let directory = FileManager.default.temporaryDirectory.appending(path: "AgencyTimeZoneProviderTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = SavedArrivalsStore(directory: directory)
-        let body = Fixtures.loadData(file: "schedule-for-stop_1_75403-route-72.json")
+        let body = try timetableBody(dated: savedAt)
         store.save(body, kind: .schedule, stopID: "1_75403", regionID: pugetSoundRegionIdentifier, savedAt: savedAt)
 
         let dataLoader = MockDataLoader(testName: name)
@@ -149,7 +160,7 @@ final class AgencyTimeZoneProviderTests: OBATestCase {
         let directory = FileManager.default.temporaryDirectory.appending(path: "AgencyTimeZoneProviderTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = SavedArrivalsStore(directory: directory)
-        let body = Fixtures.loadData(file: "schedule-for-stop_1_75403-route-72.json")
+        let body = try timetableBody(dated: savedAt)
         store.save(body, kind: .schedule, stopID: "1_75403", regionID: pugetSoundRegionIdentifier, savedAt: savedAt)
 
         let dataLoader = MockDataLoader(testName: name)
@@ -173,7 +184,7 @@ final class AgencyTimeZoneProviderTests: OBATestCase {
         let directory = FileManager.default.temporaryDirectory.appending(path: "AgencyTimeZoneProviderTests-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = SavedArrivalsStore(directory: directory)
-        let body = Fixtures.loadData(file: "schedule-for-stop_1_75403-route-72.json")
+        let body = try timetableBody(dated: savedAt)
         store.save(body, kind: .schedule, stopID: "1_75403", regionID: pugetSoundRegionIdentifier, savedAt: savedAt)
 
         let dataLoader = MockDataLoader(testName: name)
