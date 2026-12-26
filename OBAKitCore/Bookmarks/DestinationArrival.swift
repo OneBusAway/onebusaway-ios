@@ -99,12 +99,14 @@ public enum DestinationArrivalLookup: Equatable, Sendable {
     case arrives(DestinationArrival)
 }
 
-/// Identifies one run of a trip, the unit at which schedules are cached.
+/// Identifies one run of a trip within its region for the schedule cache.
 struct TripScheduleKey: Hashable, Sendable {
+    let regionIdentifier: Int?
     let tripID: TripIdentifier
     let serviceDate: Date
 
     init(arrivalDeparture: ArrivalDeparture) {
+        self.regionIdentifier = arrivalDeparture.regionIdentifier
         self.tripID = arrivalDeparture.tripID
         self.serviceDate = arrivalDeparture.serviceDate
     }
