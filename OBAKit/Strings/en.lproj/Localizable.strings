@@ -1237,6 +1237,12 @@
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "No stops";
 
+/* Action that opens the searchable list of stops in this route timetable */
+"route_timetable.find_stop" = "Find a Stop";
+
+/* A route timetable stop visited more than once. 1st argument is stop name, 2nd is visit number. */
+"route_timetable.stop_visit_fmt" = "%1$@ (visit %2$d)";
+
 /* Label for date picker in schedule view */
 "schedule_view.date" = "Date";
 

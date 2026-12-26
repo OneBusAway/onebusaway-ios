@@ -1046,6 +1046,12 @@
 /* Title shown when a route's stop list could not be loaded or is empty. */
 "route_stops_sheet.empty.title" = "정류장 없음";
 
+/* Action that opens the searchable list of stops in this route timetable */
+"route_timetable.find_stop" = "정류장 찾기";
+
+/* A route timetable stop visited more than once. 1st argument is stop name, 2nd is visit number. */
+"route_timetable.stop_visit_fmt" = "%1$@ (%2$d번째 정차)";
+
 /* Label for date picker in schedule view */
 "schedule_view.date" = "날짜";
 
