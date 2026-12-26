@@ -184,7 +184,7 @@ public enum WeatherFormatter {
     /// context and is not guaranteed to be sorted, and in theory could repeat
     /// an hour on a server-side glitch. This helper:
     ///
-    ///   1. Drops anything before the current hour bucket.
+    ///   1. Keeps observations within 24 hours from the start of the current hour.
     ///   2. Sorts ascending so "first entry" really is the upcoming hour.
     ///   3. De-duplicates by timestamp (keeps the first occurrence) so
     ///      `HourlyEntry.id` stays unique even if Obaco repeats an hour.
@@ -195,8 +195,9 @@ public enum WeatherFormatter {
         calendar: Calendar = .current
     ) -> [WeatherForecast.HourlyForecast] {
         let currentHourStart = calendar.dateInterval(of: .hour, for: now)?.start ?? now
+        let end = currentHourStart.addingTimeInterval(24 * 3600)
         let sorted = hourly
-            .filter { $0.time >= currentHourStart }
+            .filter { $0.time >= currentHourStart && $0.time < end }
             .sorted { $0.time < $1.time }
         var seen = Set<Date>()
         let deduped = sorted.filter { seen.insert($0.time).inserted }
