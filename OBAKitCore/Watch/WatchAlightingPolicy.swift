@@ -89,6 +89,9 @@ public struct WatchAlightingPolicy: Equatable, Sendable {
     public private(set) var hasFiredApproaching = false
     public private(set) var hasFiredArrived = false
 
+    // A cached fix can outlive the whole approach to a stop.
+    private static let maximumFixAge: TimeInterval = 30
+
     private var consecutiveApproachingFixes = 0
     private var consecutiveArrivalFixes = 0
 
@@ -102,10 +105,11 @@ public struct WatchAlightingPolicy: Equatable, Sendable {
     }
 
     /// Evaluates `location` and returns an alert action when entering the approaching
-    /// or arrival zone after `requiredConsecutiveFixes` valid fixes.
-    public mutating func evaluate(location: CLLocation) -> WatchAlightingAction? {
+    /// or arrival zone after `requiredConsecutiveFixes` recent, valid fixes.
+    public mutating func evaluate(location: CLLocation, at now: Date = Date()) -> WatchAlightingAction? {
         guard location.horizontalAccuracy >= 0,
-              location.horizontalAccuracy <= configuration.maxHorizontalAccuracyMeters else {
+              location.horizontalAccuracy <= configuration.maxHorizontalAccuracyMeters,
+              now.timeIntervalSince(location.timestamp) <= Self.maximumFixAge else {
             return nil
         }
 
