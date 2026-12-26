@@ -46,6 +46,7 @@ public final class SurveyService: ObservableObject {
     // MARK: - Fetch Staleness
 
     private var lastFetchDate: Date?
+    private var fetchTask: Task<Void, Never>?
 
     // MARK: - Initialization
 
@@ -80,8 +81,8 @@ public final class SurveyService: ObservableObject {
     /// Fetches surveys from the API for the current user.
     /// - Parameter force: If `true`, bypasses the staleness cooldown and fetches regardless.
     public func fetchSurveys(force: Bool = false) async {
-        guard !isLoading else {
-            Logger.info("fetchSurveys skipped: already loading")
+        if let fetchTask {
+            await fetchTask.value
             return
         }
 
@@ -101,7 +102,16 @@ public final class SurveyService: ObservableObject {
 
         isLoading = true
         lastError = nil
-        defer { isLoading = false }
+        let task = Task { await loadSurveys(from: apiService) }
+        fetchTask = task
+        await task.value
+    }
+
+    private func loadSurveys(from apiService: RESTAPIService) async {
+        defer {
+            isLoading = false
+            fetchTask = nil
+        }
 
         do {
             let userID = userDataStore.surveyUserIdentifier

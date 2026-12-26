@@ -583,6 +583,25 @@ final class SurveyServiceTests: OBATestCase {
         #expect(!service.isLoading)
     }
 
+    @Test @MainActor
+    func `Overlapping refresh callers both see the fetched surveys`() async {
+        let store = UserDefaultsStore(userDefaults: userDefaults)
+        let data = Fixtures.loadData(file: "surveys_always_visible_one_time.json")
+        mockDataLoader.mock(
+            URLString: "https://onebusaway.co/api/v1/regions/1/surveys.json?user_id=\(store.surveyUserIdentifier)",
+            with: data
+        )
+        let service = SurveyService(apiService: testRESTService, userDataStore: store)
+        @MainActor func refresh() async -> Bool {
+            await service.fetchSurveys()
+            return !service.allSurveys.isEmpty && !service.isLoading
+        }
+        async let first = refresh()
+        async let second = refresh()
+        let results = await (first, second)
+        #expect(results.0 && results.1)
+    }
+
     // MARK: - Staleness / Cooldown Tests
 
     @Test @MainActor
