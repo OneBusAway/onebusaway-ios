@@ -26,10 +26,10 @@ import ActivityKit
 /// mirrored in the obacloud repo.
 public struct TripAttributes: ActivityAttributes, Sendable {
     public struct StaticData: Codable, Hashable, Sendable {
-        /// The raw route short name. Part of the trip's identity: duplicate
-        /// guards, arrival matching and the OBACloud registration compare it,
-        /// so it can be blank when the route reference didn't resolve. Show
-        /// `routeDisplayName` instead.
+        /// The agency-prefixed route ID. Legacy activities may omit it.
+        public let routeID: RouteID?
+        /// The raw route short name for legacy activity matching and registration.
+        /// Show `routeDisplayName` on the card.
         public let routeShortName: String
         /// The route name to show on the card. Never used for identity.
         /// Falls back to `routeShortName` for activities started before this
@@ -47,11 +47,12 @@ public struct TripAttributes: ActivityAttributes, Sendable {
         public let tripID: String
 
         enum CodingKeys: String, CodingKey {
-            case routeShortName, routeDisplayName, routeHeadsign, stopID, routeColorHex, regionID, tripID
+            case routeID, routeShortName, routeDisplayName, routeHeadsign, stopID, routeColorHex, regionID, tripID
         }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
+            routeID = try c.decodeIfPresent(RouteID.self, forKey: .routeID)
             routeShortName = try c.decode(String.self, forKey: .routeShortName)
             routeDisplayName = try c.decodeIfPresent(String.self, forKey: .routeDisplayName) ?? routeShortName
             routeHeadsign = try c.decode(String.self, forKey: .routeHeadsign)
@@ -68,8 +69,10 @@ public struct TripAttributes: ActivityAttributes, Sendable {
             stopID: String,
             routeColorHex: String? = nil,
             regionID: Int = 0,
-            tripID: String = ""
+            tripID: String = "",
+            routeID: RouteID? = nil
         ) {
+            self.routeID = routeID
             self.routeShortName = routeShortName
             self.routeDisplayName = routeDisplayName ?? routeShortName
             self.routeHeadsign = routeHeadsign

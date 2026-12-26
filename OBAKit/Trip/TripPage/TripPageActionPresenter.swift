@@ -439,7 +439,8 @@ final class TripPageActionPresenter: NSObject,
             stopID: departure.stopID,
             routeColorHex: departure.route?.color?.toHex(),
             regionID: application.currentRegion?.regionIdentifier ?? 0,
-            tripID: departure.tripID
+            tripID: departure.tripID,
+            routeID: departure.routeID
         )
 
         #if DEBUG

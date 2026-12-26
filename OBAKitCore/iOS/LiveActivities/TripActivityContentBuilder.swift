@@ -44,24 +44,25 @@ public enum TripActivityContentBuilder {
         for staticData: TripAttributes.StaticData,
         in arrivalDepartures: [ArrivalDeparture]
     ) -> ArrivalDeparture? {
+        let arrivals = arrivalsOnTrackedRoute(arrivalDepartures, for: staticData)
         if !staticData.tripID.isEmpty,
-           let tracked = arrivalDepartures.first(where: { $0.tripID == staticData.tripID }) {
+           let tracked = arrivals.first(where: { $0.tripID == staticData.tripID }) {
             return tracked
         }
-        return arrivalDepartures.first
+        return arrivals.first
     }
 
     /// Filters and sorts upcoming arrivals from a full stop response for `staticData`.
     ///
     /// When `staticData.tripID` is pinned and present in the upcoming arrivals, returns
-    /// only arrivals for that trip; otherwise matches upcoming arrivals by route short
-    /// name and (when non-empty) headsign.
+    /// only arrivals for that trip; otherwise matches by route and headsign.
+    /// For older activities without a route ID, use the short name.
     public static func matchingUpcomingArrivals(
         for staticData: TripAttributes.StaticData,
         from stopArrivals: [ArrivalDeparture],
         now: Date = Date()
     ) -> [ArrivalDeparture] {
-        let upcoming = stopArrivals
+        let upcoming = arrivalsOnTrackedRoute(stopArrivals, for: staticData)
             .filter { $0.arrivalDepartureDate >= now }
             .sorted { $0.arrivalDepartureDate < $1.arrivalDepartureDate }
 
@@ -73,7 +74,7 @@ public enum TripActivityContentBuilder {
         }
 
         return upcoming.filter { arrival in
-            guard arrival.routeShortName == staticData.routeShortName else {
+            guard staticData.routeID != nil || arrival.routeShortName == staticData.routeShortName else {
                 return false
             }
             if staticData.routeHeadsign.isEmpty {
@@ -89,19 +90,24 @@ public enum TripActivityContentBuilder {
         for staticData: TripAttributes.StaticData,
         arrivalDepartures: [ArrivalDeparture]
     ) -> TripAttributes.ContentState? {
-        guard !arrivalDepartures.isEmpty else {
-            return nil
-        }
-
+        let arrivals = arrivalsOnTrackedRoute(arrivalDepartures, for: staticData)
         if !staticData.tripID.isEmpty,
-           let tracked = arrivalDepartures.first(where: { $0.tripID == staticData.tripID }) {
-            let sameTrip = arrivalDepartures
+           let tracked = arrivals.first(where: { $0.tripID == staticData.tripID }) {
+            let sameTrip = arrivals
                 .filter { $0.id == tracked.id }
                 .sorted { $0.arrivalDepartureDate < $1.arrivalDepartureDate }
             return buildContentState(from: sameTrip.isEmpty ? [tracked] : sameTrip)
         }
 
-        return buildContentState(from: arrivalDepartures)
+        return buildContentState(from: arrivals)
+    }
+
+    private static func arrivalsOnTrackedRoute(
+        _ arrivals: [ArrivalDeparture],
+        for staticData: TripAttributes.StaticData
+    ) -> [ArrivalDeparture] {
+        guard let routeID = staticData.routeID else { return arrivals }
+        return arrivals.filter { $0.routeID == routeID }
     }
 
     /// Builds a refreshed `ContentState` from a raw stop-arrivals response, returning

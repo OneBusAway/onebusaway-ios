@@ -17,10 +17,8 @@ extension TripAttributes.StaticData {
     ///
     /// Every place that builds or matches a bookmark's `StaticData` uses this,
     /// so an activity started in the app and the Track Trip control agree on
-    /// identity. The route short name stays raw, as the stop-page and trip-page
-    /// start paths and refresh arrival matching compare it raw too. Only a
-    /// missing one falls back to the bookmark's name; a missing headsign
-    /// becomes empty.
+    /// identity. Legacy activities fall back to the raw short name. A missing
+    /// short name uses the bookmark's name, and a missing headsign becomes empty.
     public static func bookmarkKeys(for bookmark: Bookmark) -> (routeShortName: String, routeHeadsign: String) {
         (bookmark.routeShortName ?? bookmark.name, bookmark.tripHeadsign ?? "")
     }
@@ -45,10 +43,13 @@ extension TripAttributes.StaticData {
     /// arrivals load. Folding it into identity would let a duplicate through in
     /// exactly the case this guards against: a second tap before data arrives.
     public func tracksSameTrip(as other: TripAttributes.StaticData) -> Bool {
-        guard stopID == other.stopID
-            && routeShortName == other.routeShortName
-            && routeHeadsign == other.routeHeadsign
-        else {
+        let sameRoute: Bool
+        if let routeID, let otherRouteID = other.routeID {
+            sameRoute = routeID == otherRouteID
+        } else {
+            sameRoute = routeShortName == other.routeShortName
+        }
+        guard stopID == other.stopID, sameRoute, routeHeadsign == other.routeHeadsign else {
             return false
         }
 
