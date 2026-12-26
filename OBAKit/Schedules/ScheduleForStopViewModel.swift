@@ -24,6 +24,7 @@ class ScheduleForStopViewModel {
     var selectedDate: Date
     var isLoading: Bool = false
     var error: Error?
+    private(set) var savedScheduleAt: Date?
 
     /// Bumped when `formatters.timeZone` changes so date controls and departure times stay aligned.
     private(set) var formattersTimeZoneGeneration = 0
@@ -202,8 +203,8 @@ class ScheduleForStopViewModel {
         let requestedDay = Self.calendarDay(for: requestedDate, timeZone: requestedTimeZone)
 
         do {
-            let response = try await apiService.getScheduleForStop(
-                stopID: stopID,
+            let (response, networkBody, savedAt) = try await loadSchedule(
+                using: apiService,
                 date: requestedDate,
                 timeZone: requestedTimeZone
             )
@@ -218,6 +219,12 @@ class ScheduleForStopViewModel {
             } else if selectedRouteID == nil {
                 selectedRouteID = response.entry.stopRouteSchedules.first?.routeID
             }
+
+            if let networkBody, let regionID = apiService.regionIdentifier,
+               Self.calendarDay(for: response.entry.date, timeZone: requestedTimeZone) == requestedDay {
+                application.savedArrivals?.save(networkBody, kind: .schedule, stopID: stopID, regionID: regionID)
+            }
+            savedScheduleAt = savedAt
         } catch {
             guard generation == fetchGeneration else { return }
             // The task's flag, not the error: a `URLError.cancelled` this task
@@ -249,5 +256,33 @@ class ScheduleForStopViewModel {
             comment: "Formatted arrival time shown in the stop schedule for arrival-only trips where boarding is not available. %@ is the formatted time, e.g. 'Arrives 8:15 AM'."
         )
         return String(format: format, formattedTime)
+    }
+
+    private func loadSchedule(
+        using service: RESTAPIService,
+        date: Date,
+        timeZone: TimeZone
+    ) async throws -> (RESTAPIResponse<ScheduleForStop>, networkBody: Data?, savedAt: Date?) {
+        let day = Self.calendarDay(for: date, timeZone: timeZone)
+        let now = Date()
+        let store = application.savedArrivals
+        do {
+            // This cache has one slot per stop. Viewing another day cannot replace today's data.
+            if store != nil, service.regionIdentifier != nil, day == Self.calendarDay(for: now, timeZone: timeZone) {
+                let (response, body) = try await service.getScheduleForStopKeepingBody(stopID: stopID, date: date, timeZone: timeZone)
+                return (response, body, nil)
+            }
+            return (try await service.getScheduleForStop(stopID: stopID, date: date, timeZone: timeZone), nil, nil)
+        } catch {
+            guard !Task.isCancelled, [.offline, .timeout].contains(ErrorClassifier.category(for: error)),
+                  let regionID = service.regionIdentifier,
+                  let cached = store?.load(kind: .schedule, stopID: stopID, regionID: regionID, maxAge: SavedArrivalsStore.defaultMaxScheduleAge),
+                  let response = try? service.decodeKeptBody(ScheduleForStop.self, from: cached.body),
+                  response.entry.stopID == stopID,
+                  Self.calendarDay(for: response.entry.date, timeZone: timeZone) == day else {
+                throw error
+            }
+            return (response, nil, cached.savedAt)
+        }
     }
 }

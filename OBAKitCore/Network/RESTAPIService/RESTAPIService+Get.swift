@@ -517,12 +517,15 @@ extension RESTAPIService {
         )
     }
 
-    /// `getScheduleForStop` for the server's today, also returning the
-    /// response body, so a caller can save it and decode it again with
-    /// `decodeKeptBody(_:from:)` while offline.
-    public nonisolated func getScheduleForStopKeepingBody(stopID: StopID) async throws -> (RESTAPIResponse<ScheduleForStop>, Data) {
+    /// `getScheduleForStop` with the response body, so a caller can save it and
+    /// decode it again later with `decodeKeptBody(_:from:)` while offline.
+    public nonisolated func getScheduleForStopKeepingBody(
+        stopID: StopID,
+        date: Date? = nil,
+        timeZone: TimeZone = .current
+    ) async throws -> (RESTAPIResponse<ScheduleForStop>, Data) {
         try await getDataKeepingBody(
-            for: urlBuilder.getScheduleForStop(id: stopID, date: nil),
+            for: urlBuilder.getScheduleForStop(id: stopID, date: date, timeZone: timeZone),
             decodeRESTAPIResponseAs: ScheduleForStop.self,
             using: decoder
         )
