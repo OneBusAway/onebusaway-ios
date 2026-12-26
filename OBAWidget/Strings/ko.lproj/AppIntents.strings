@@ -78,3 +78,9 @@
 
 /* App Intents: label of the boolean tracking parameter on Toggle Trip Tracking. */
 "track_trip_control_intent.value_parameter_title" = "추적";
+
+/* App Intents: title of the configurable Stop Board accessory widget bookmark selection intent. */
+"select_stop_board_bookmark_intent.title" = "정류장 안내판 북마크 선택";
+
+/* App Intents: description of the configurable Stop Board accessory widget bookmark selection intent. */
+"select_stop_board_bookmark_intent.description" = "잠금 화면에서 정류장 출발 안내판에 표시할 북마크를 선택합니다.";

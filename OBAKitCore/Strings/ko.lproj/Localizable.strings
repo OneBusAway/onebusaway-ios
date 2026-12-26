@@ -713,6 +713,12 @@
 /* Name of the bookmarks widget in the iOS Add Widget gallery. */
 "widget.gallery.display_name" = "즐겨찾기";
 
+/* Description of the configurable Lock Screen Stop Departures Board widget in the iOS Add Widget gallery. */
+"widget.stop_board.description" = "잠금 화면에서 선택한 북마크의 여러 노선과 오프라인 시간표를 확인하세요.";
+
+/* Name of the configurable Lock Screen Stop Departures Board widget in the iOS Add Widget gallery. */
+"widget.stop_board.display_name" = "정류장 출발 안내판";
+
 /* Widget header showing when departures were last fetched. %@ is a clock time such as 9:41 AM. */
 "widget.last_updated_fmt" = "마지막 업데이트: %@";
 

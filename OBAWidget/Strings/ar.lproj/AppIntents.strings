@@ -78,3 +78,9 @@
 
 /* App Intents: label of the boolean tracking parameter on Toggle Trip Tracking. */
 "track_trip_control_intent.value_parameter_title" = "التتبع";
+
+/* App Intents: title of the configurable Stop Board accessory widget bookmark selection intent. */
+"select_stop_board_bookmark_intent.title" = "اختر محطة لوحة المغادرات";
+
+/* App Intents: description of the configurable Stop Board accessory widget bookmark selection intent. */
+"select_stop_board_bookmark_intent.description" = "اختر المحطة المحفوظة التي تعرضها لوحة المغادرات على شاشة القفل.";

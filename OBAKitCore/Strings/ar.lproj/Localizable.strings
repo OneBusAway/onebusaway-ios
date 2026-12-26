@@ -713,6 +713,12 @@
 /* Name of the bookmarks widget in the iOS Add Widget gallery. */
 "widget.gallery.display_name" = "الإشارات المرجعية";
 
+/* Description of the configurable Lock Screen Stop Departures Board widget in the iOS Add Widget gallery. */
+"widget.stop_board.description" = "تابع خطوطًا متعددة وجداول غير متصلة لمحطة محفوظة على شاشة القفل.";
+
+/* Name of the configurable Lock Screen Stop Departures Board widget in the iOS Add Widget gallery. */
+"widget.stop_board.display_name" = "لوحة مغادرات المحطة";
+
 /* Widget header showing when departures were last fetched. %@ is a clock time such as 9:41 AM. */
 "widget.last_updated_fmt" = "آخر تحديث في %@";
 

@@ -83,6 +83,18 @@ public enum WidgetStrings {
         return String(format: fmt, locale: .current, current, total)
     }
 
+    // MARK: - Stop Board Accessory Widget
+
+    /// Name of the configurable Lock Screen Stop Departures Board widget in the Add Widget gallery.
+    public static var stopBoardDisplayName: String {
+        OBALoc("widget.stop_board.display_name", value: "Stop Departures Board", comment: "Name of the configurable Lock Screen Stop Departures Board widget in the iOS Add Widget gallery.")
+    }
+
+    /// Description of the configurable Lock Screen Stop Departures Board widget in the Add Widget gallery.
+    public static var stopBoardDescription: String {
+        OBALoc("widget.stop_board.description", value: "Track multiple routes and offline schedules for a chosen bookmark on your Lock Screen.", comment: "Description of the configurable Lock Screen Stop Departures Board widget in the iOS Add Widget gallery.")
+    }
+
     // MARK: - Bookmark control
 
     /// The control's label before a bookmark is picked for it, or after it was deleted.

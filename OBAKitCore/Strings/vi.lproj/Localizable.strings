@@ -713,6 +713,12 @@
 /* Name of the bookmarks widget in the iOS Add Widget gallery. */
 "widget.gallery.display_name" = "Dấu trang";
 
+/* Description of the configurable Lock Screen Stop Departures Board widget in the iOS Add Widget gallery. */
+"widget.stop_board.description" = "Theo dõi nhiều tuyến và lịch trình ngoại tuyến cho dấu trang đã chọn ở Màn hình khóa.";
+
+/* Name of the configurable Lock Screen Stop Departures Board widget in the iOS Add Widget gallery. */
+"widget.stop_board.display_name" = "Bảng khởi hành trạm dừng";
+
 /* Widget header showing when departures were last fetched. %@ is a clock time such as 9:41 AM. */
 "widget.last_updated_fmt" = "Cập nhật lần cuối lúc %@";
 
