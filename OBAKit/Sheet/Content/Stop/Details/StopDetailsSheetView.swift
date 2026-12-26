@@ -257,7 +257,7 @@ struct StopDetailsSheetView: View {
             // scrolls. An inset whose height tracked scroll position is what
             // pegged the main thread here once; a constant one has no such loop.
             .stopSheetChrome {
-                topBar(navigation: navigation, viewModel: viewModel)
+                topBar(navigation: navigation, viewModel: viewModel, content: content)
                     // Sizes the collapsed detent; see `StopCollapsedDetent`.
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                         collapsedMeasurements.topBarHeight = height
@@ -499,13 +499,13 @@ struct StopDetailsSheetView: View {
 
     // MARK: - Chrome
 
-    private func topBar(navigation: StopPageNavigationHandler, viewModel: StopViewModel) -> some View {
+    private func topBar(navigation: StopPageNavigationHandler, viewModel: StopViewModel, content: StopPageContent) -> some View {
         StopDetailsSheetTopBar(
             title: viewModel.stop?.name ?? "",
             titleOpacity: Double(titleProgress),
             isRefreshing: isManuallyRefreshing,
             onClose: { coordinator.pop() },
-            actions: { actionRow(navigation: navigation, viewModel: viewModel) }
+            actions: { actionRow(navigation: navigation, viewModel: viewModel, content: content) }
         )
     }
 
@@ -562,7 +562,7 @@ struct StopDetailsSheetView: View {
         .id(Self.topRowID)
     }
 
-    private func actionRow(navigation: StopPageNavigationHandler, viewModel: StopViewModel) -> some View {
+    private func actionRow(navigation: StopPageNavigationHandler, viewModel: StopViewModel, content: StopPageContent) -> some View {
         StopPageActionRow(
             state: StopPageActionRowState(
                 hasStop: viewModel.stop != nil,
@@ -590,6 +590,7 @@ struct StopDetailsSheetView: View {
             onReportProblem: navigation.showReportProblem,
             isProximityAlertActive: viewModel.proximityAlert != nil,
             onToggleProximityAlert: navigation.toggleProximityAlert,
+            onShareDepartures: StopDepartureShareSnapshot(viewModel: viewModel, content: content) == nil ? nil : navigation.shareDepartures,
             onRefresh: { refresh(viewModel: viewModel) },
             refreshStatus: viewModel.statusText
         )

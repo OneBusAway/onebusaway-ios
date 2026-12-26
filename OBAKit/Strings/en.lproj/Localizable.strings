@@ -1758,6 +1758,12 @@
 /* Collapsed summary row for the service alerts section. %d is the number of alerts. Plural forms live in Localizable.stringsdict; the value above is only the not-found fallback. */
 "stop_page.service_alerts.summary_fmt" = "%d service alerts";
 
+/* Action that opens the share sheet with upcoming departures for this stop */
+"stop_page.share.title" = "Share Departures";
+
+/* Status of a shared departure based on a real-time prediction */
+"stop_page.share.live_estimate" = "Live estimate";
+
 /* Title of the card shown above a stop's departures when refreshing them failed, so the times on screen are from the last successful update. */
 "stop_page.stale.title" = "Couldn't update departures";
 

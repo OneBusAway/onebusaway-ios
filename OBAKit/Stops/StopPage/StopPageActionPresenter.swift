@@ -188,7 +188,8 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
             showReportProblem: stop.showReportProblem,
             toggleProximityAlert: stop.toggleProximityAlert,
             closeSheet: closeSheet,
-            showStop: { [weak self] stop in self?.showStop(stop) }
+            showStop: { [weak self] stop in self?.showStop(stop) },
+            shareDepartures: { [weak self] in self?.shareDepartures(viewModel: viewModel) }
         )
     }
 
@@ -365,6 +366,21 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
     }
 
     private var tripSharingCoordinator: TripSharingCoordinator?
+
+    func shareDepartures(viewModel: StopViewModel) {
+        guard let snapshot = StopDepartureShareSnapshot(viewModel: viewModel),
+              let host = presentationHost(for: "share departures") else { return }
+        let activity = UIActivityViewController(
+            activityItems: [snapshot.text(timeZone: application.formatters.timeZone)],
+            applicationActivities: nil
+        )
+        if let popover = activity.popoverPresentationController {
+            popover.sourceView = host.view
+            popover.sourceRect = CGRect(x: host.view.bounds.midX, y: host.view.bounds.midY, width: 0, height: 0)
+            popover.permittedArrowDirections = []
+        }
+        host.present(activity, animated: true)
+    }
 
     // MARK: - Schedules
 

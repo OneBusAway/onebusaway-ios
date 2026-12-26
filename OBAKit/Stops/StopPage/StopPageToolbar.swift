@@ -12,6 +12,7 @@ import OBAKitCore
 
 /// Kinds of accessible actions exposed on the stop page toolbar rotor.
 enum StopPageToolbarCustomActionKind: Equatable {
+    case shareDepartures
     case serviceAlerts
     case nearbyStops
     case walkingDirections
@@ -78,6 +79,7 @@ struct StopPageToolbar: View {
     let isProximityAlertActive: Bool
     let onToggleProximityAlert: () -> Void
     let onReportProblem: () -> Void
+    var onShareDepartures: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -175,6 +177,11 @@ struct StopPageToolbar: View {
             routeFilterMenu
             departureFilterSubmenu
             serviceAlertsMenuItem
+            if let onShareDepartures {
+                Button(action: onShareDepartures) {
+                    Label(StopDepartureShareSnapshot.title, systemImage: "square.and.arrow.up")
+                }
+            }
             locationSection
             reportProblemSection
         } label: {
@@ -301,6 +308,9 @@ struct StopPageToolbar: View {
 
     var customAccessibilityActions: [StopPageToolbarCustomAction] {
         var actions: [StopPageToolbarCustomAction] = []
+        if let onShareDepartures {
+            actions.append(StopPageToolbarCustomAction(kind: .shareDepartures, name: StopDepartureShareSnapshot.title, perform: onShareDepartures))
+        }
         if hasServiceAlerts {
             actions.append(StopPageToolbarCustomAction(kind: .serviceAlerts, name: Strings.serviceAlerts, perform: onServiceAlerts))
         }

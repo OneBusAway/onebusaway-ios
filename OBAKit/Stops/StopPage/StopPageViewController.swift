@@ -662,7 +662,17 @@ private extension StopPageViewController {
             alertsAction.attributes = .disabled
         }
 
-        return UIMenu(title: StopMenuTitles.file, options: .displayInline, children: [bookmarkAction, alertsAction])
+        let shareAction = UIDeferredMenuElement.uncached { [weak self] completion in
+            guard let self, StopDepartureShareSnapshot(viewModel: self.viewModel) != nil else {
+                completion([])
+                return
+            }
+            completion([UIAction(title: StopDepartureShareSnapshot.title, image: UIImage(systemName: "square.and.arrow.up")) { [weak self] _ in
+                guard let self else { return }
+                self.actionPresenter.shareDepartures(viewModel: self.viewModel)
+            }])
+        }
+        return UIMenu(title: StopMenuTitles.file, options: .displayInline, children: [bookmarkAction, alertsAction, shareAction])
     }
 
     func locationMenu() -> UIMenu {
