@@ -43,14 +43,22 @@ struct GridTimetable: View {
     private func departureRow(times: [Date?], isAlternate: Bool) -> some View {
         HStack(spacing: 0) {
             ForEach(Array(times.enumerated()), id: \.offset) { index, time in
-                Text(viewModel.formatTime(time))
-                    .font(.system(.body, design: .monospaced))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .frame(width: columnWidth, alignment: .leading)
-                    .padding(.vertical, 8)
-                    .padding(.horizontal, 4)
-                    .accessibilityLabel(viewModel.formatTimeAccessible(time))
+                VStack(alignment: .leading, spacing: 2) {
+                    if let date = viewModel.scheduleDateLabel(time) {
+                        Text(date)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(viewModel.formatTime(time))
+                        .font(.system(.body, design: .monospaced))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .frame(width: columnWidth, alignment: .leading)
+                .padding(.vertical, 8)
+                .padding(.horizontal, 4)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(viewModel.formatTimeAccessible(time))
                 if index < times.count - 1 {
                     Divider()
                 }

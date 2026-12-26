@@ -241,7 +241,14 @@ class ScheduleForStopViewModel {
     /// Formats a row's clock label, prefixing arrival-only rows so riders do not
     /// confuse drop-off-only terminal arrivals with boardable departures.
     func formatRowTime(for departure: ScheduledDeparture) -> String {
-        let formattedTime = formatTime(departure.time)
+        let clock = formatTime(departure.time)
+        let date = ScheduleDateLabel.outsideDay(
+            departure.time,
+            selectedDate: selectedDate,
+            timeZone: application.formatters.timeZone,
+            locale: application.formatters.timeFormatter.locale
+        )
+        let formattedTime = date.map { "\($0), \(clock)" } ?? clock
         guard departure.isArrivalOnly else { return formattedTime }
         let format = OBALoc(
             "stop_schedule_view.arrives_at_fmt",
