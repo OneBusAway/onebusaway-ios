@@ -85,6 +85,7 @@ struct StopPageActionRow: View {
     let onReportProblem: () -> Void
     var isProximityAlertActive = false
     var onToggleProximityAlert: (() -> Void)?
+    var onShareDepartures: (() -> Void)?
     let onRefresh: () -> Void
     /// "Updated: Just Now", under Refresh in the menu.
     let refreshStatus: String
@@ -128,6 +129,11 @@ struct StopPageActionRow: View {
                 Button(action: onRefresh) {
                     Label(Strings.refresh, systemImage: "arrow.clockwise")
                     Text(refreshStatus)
+                }
+                if let onShareDepartures {
+                    Button(action: onShareDepartures) {
+                        Label(StopDepartureShareSnapshot.title, systemImage: "square.and.arrow.up")
+                    }
                 }
             }
             if !state.isFilterOn {

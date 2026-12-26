@@ -81,6 +81,8 @@ struct StopPageNavigationHandler {
     let closeSheet: () -> Void
     /// Opens another stop's page: a row of the "Also at this station" card.
     var showStop: (Stop) -> Void = { _ in }
+    /// Opens the system share sheet for a snapshot of this stop’s next departures.
+    var shareDepartures: () -> Void = {}
 }
 
 /// Thin hosting wrapper for `StopPageView`. Its only job is to apply
@@ -253,7 +255,7 @@ struct StopPageView: View {
         // bottom inset, or the last departure sits permanently underneath it.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if showBottomToolbar {
-                toolbar
+                toolbar(content: content)
             }
         }
         .stopPageLifecycle(
@@ -279,7 +281,7 @@ struct StopPageView: View {
     /// The sheet presentation's bottom chrome. Reads the view model directly — `StopPageView` is
     /// the page's only observer, so the freshness label and filter state stay live without
     /// another subview subscribing.
-    private var toolbar: some View {
+    private func toolbar(content: StopPageContent) -> some View {
         StopPageToolbar(
             statusText: viewModel.statusText,
             isRefreshing: viewModel.isLoading,
@@ -307,7 +309,8 @@ struct StopPageView: View {
             onDirectionsFromHere: navigation.showDirectionsFromHere,
             isProximityAlertActive: viewModel.proximityAlert != nil,
             onToggleProximityAlert: navigation.toggleProximityAlert,
-            onReportProblem: navigation.showReportProblem
+            onReportProblem: navigation.showReportProblem,
+            onShareDepartures: StopDepartureShareSnapshot(viewModel: viewModel, content: content) == nil ? nil : navigation.shareDepartures
         )
     }
 
