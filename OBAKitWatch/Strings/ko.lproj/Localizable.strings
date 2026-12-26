@@ -234,3 +234,9 @@
 
 /* Button that clears the stops recently opened on Apple Watch */
 "search.clear_recent_stops" = "최근 정류장 지우기";
+
+/* Shown when Nearby results have no departures for the selected transit type */
+"nearby.filter.no_departures" = "이 교통수단의 주변 출발편이 없습니다.";
+
+/* Shows nearby routes of every transit type */
+"stops_controller.filter.all_routes" = "모든 노선";

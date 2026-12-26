@@ -234,3 +234,9 @@
 
 /* Button that clears the stops recently opened on Apple Watch */
 "search.clear_recent_stops" = "Effacer les arrêts récents";
+
+/* Shown when Nearby results have no departures for the selected transit type */
+"nearby.filter.no_departures" = "Aucun départ à proximité pour ce mode de transport.";
+
+/* Shows nearby routes of every transit type */
+"stops_controller.filter.all_routes" = "Toutes les lignes";

@@ -17,6 +17,7 @@ struct NearbyRoutesView: View {
     @Environment(WatchAppHost.self) private var host: WatchAppHost?
     @Environment(\.scenePhase) private var scenePhase
     @State private var isVisible = false
+    @State private var selectedType: Route.RouteType?
     @State private var haptics = WatchHapticController()
 
     var body: some View {
@@ -31,6 +32,11 @@ struct NearbyRoutesView: View {
                     } label: {
                         Label(Strings.refresh, systemImage: "arrow.clockwise")
                     }
+                }
+            }
+            .onChange(of: host?.currentRegion) { previous, current in
+                if previous?.regionIdentifier != current?.regionIdentifier || previous?.OBABaseURL != current?.OBABaseURL {
+                    selectedType = nil
                 }
             }
             .onChange(of: model.lastRefreshOutcome) { _, outcome in
@@ -61,14 +67,14 @@ struct NearbyRoutesView: View {
 
     @ViewBuilder
     private var content: some View {
-        let loadedDirections = model.directions
+        let filter = NearbyRouteTypeFilter(directions: model.directions, selectedType: selectedType)
         let isLoaded: Bool = {
             if case .loaded = model.phase { return true }
             return false
         }()
 
         WatchCrownScrollContainer(
-            itemIDs: loadedDirections.map(\.id),
+            itemIDs: filter.directions.map(\.id),
             isLoaded: isLoaded
         ) { isListFocused, scrollState in
             switch model.phase {
@@ -113,10 +119,17 @@ struct NearbyRoutesView: View {
                         model.refresh()
                     }
                 )
-            case .loaded(let directions):
+            case .loaded:
                 List {
+                    if filter.showsPicker {
+                        modePicker(choices: filter.choices)
+                    }
                     Section {
-                        ForEach(directions) { direction in
+                        if filter.directions.isEmpty {
+                            Text(OBALoc("nearby.filter.no_departures", value: "No nearby departures for this transit type.", comment: "Shown when Nearby results have no departures for the selected transit type"))
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(filter.directions) { direction in
                             NavigationLink(value: direction.key) {
                                 RouteDirectionCard(direction: direction)
                             }
@@ -150,6 +163,21 @@ struct NearbyRoutesView: View {
                 )
             }
         }
+    }
+
+    private func modePicker(choices: [Route.RouteType]) -> some View {
+        Picker(selection: $selectedType) {
+            Text(OBALoc("stops_controller.filter.all_routes", value: "All Routes", comment: "Shows nearby routes of every transit type"))
+                .tag(nil as Route.RouteType?)
+            ForEach(choices, id: \.self) { type in
+                if let name = Formatters.routeTypeToString(type) {
+                    Text(name).tag(Optional(type))
+                }
+            }
+        } label: {
+            Label(Strings.filter, systemImage: selectedType == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+        }
+        .pickerStyle(.navigationLink)
     }
 
     private func updatedAtText(_ date: Date) -> Text {
