@@ -153,6 +153,27 @@ final class StopOnDemandServicesLoaderTests: OBATestCase {
         #expect(reports == [["Alpha Paratransit"]])
     }
 
+    @Test func `A partial failure retries only the missing service`() async throws {
+        try mockService(id: "a", name: "Alpha Paratransit")
+        mockFailure(id: "b")
+        try await refresh(["a", "b"])
+        #expect(reports == [["Alpha Paratransit"]])
+
+        let recovered = try editingEntry(of: "ondemand_service_alexandria.json") {
+            $0["id"] = "b"
+            $0["name"] = "Bravo Flex"
+        }
+        dataLoader.replaceMappedResponses { staging in
+            staging.mock(data: recovered) { $0.url?.path.hasSuffix("/api/ondemand/service/b.json") ?? false }
+        }
+
+        try await refresh(["a", "b"])
+        try await refresh(["a", "b"])
+
+        #expect(reports == [["Alpha Paratransit"], ["Alpha Paratransit", "Bravo Flex"]])
+        #expect(dataLoader.recordedRequestURLs.filter { $0.path.hasSuffix("/api/ondemand/service/a.json") }.count == 1)
+    }
+
     /// The stop page refreshes on every departures reload, so an unchanged set
     /// must not refetch.
     @Test func `Refreshing with the same services loads them once`() async throws {
