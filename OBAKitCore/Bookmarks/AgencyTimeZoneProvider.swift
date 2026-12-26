@@ -11,7 +11,7 @@ import Foundation
 import Synchronization
 
 /// The region's dominant agency zone, resolved from agencies-with-coverage
-/// lazily on first use and cached per region.
+/// lazily on first use and cached for the region’s API URL.
 ///
 /// The agencies lookup is a network request, so it must not run at launch or
 /// region setup for riders who never need it (#2020): the display refresh
@@ -22,18 +22,24 @@ import Synchronization
 ///
 /// A lookup that fails, or finds no zone, yields no zone (`nil`): callers
 /// fall back to their configured zone. Only a resolved zone is cached —
-/// the zone never changes for a region, so there is nothing to gain by
-/// refetching it. A failure is not cached, so a transient failure is
-/// retried on the next call instead of disabling the fix until relaunch.
+/// the next lookup can reuse it while the region still uses the same API URL.
+/// A failure is not cached, so a transient failure is retried on the next call.
 public final class AgencyTimeZoneProvider: Sendable {
     public static let shared = AgencyTimeZoneProvider()
 
+    private struct ResolvedZone: Sendable {
+        let baseURL: URL
+        let timeZone: TimeZone
+    }
+
+    private struct Lookup: Sendable {
+        let baseURL: URL
+        let task: Task<TimeZone?, Never>
+    }
+
     private struct State: Sendable {
-        // `resolved` maps a region to its resolved zone: a key present means
-        // a lookup has completed for the region and found a zone. Failures
-        // and empty results are not stored, so the next call retries them.
-        var resolved: [Int: TimeZone] = [:]
-        var inFlight: [Int: Task<TimeZone?, Never>] = [:]
+        var resolved: [Int: ResolvedZone] = [:]
+        var inFlight: [Int: Lookup] = [:]
     }
 
     private let state = Mutex(State())
@@ -44,7 +50,17 @@ public final class AgencyTimeZoneProvider: Sendable {
     /// completed for it and found one. `nil` when no zone has been resolved
     /// for the region yet — a failed or empty lookup is not stored.
     public func cachedZone(for regionID: Int) -> TimeZone? {
-        state.withLock { $0.resolved[regionID] }
+        state.withLock { $0.resolved[regionID]?.timeZone }
+    }
+
+    /// The cached zone for this service's region and API URL.
+    public func cachedZone(for apiService: RESTAPIService) -> TimeZone? {
+        guard let regionID = apiService.regionIdentifier else { return nil }
+        let baseURL = apiService.baseURL
+        return state.withLock { state in
+            guard let cached = state.resolved[regionID], cached.baseURL == baseURL else { return nil }
+            return cached.timeZone
+        }
     }
 
     /// Resolves (or returns the cached) agency zone for the service's region.
@@ -54,14 +70,19 @@ public final class AgencyTimeZoneProvider: Sendable {
     /// the next call retries it; only a resolved zone is stored.
     public func zone(for apiService: RESTAPIService) async -> TimeZone? {
         guard let regionID = apiService.regionIdentifier else { return nil }
-        if let cached = cachedZone(for: regionID) { return cached }
+        let baseURL = apiService.baseURL
+        if let cached = cachedZone(for: apiService) { return cached }
 
         // Recheck inside the mutex: a concurrent caller may have resolved
         // the region since the unlocked fast path above, and only under
         // this mutex is a region resolved, in flight, or neither.
         let task = state.withLock { state -> Task<TimeZone?, Never> in
-            if let cached = state.resolved[regionID] { return Task<TimeZone?, Never> { cached } }
-            if let existing = state.inFlight[regionID] { return existing }
+            if let cached = state.resolved[regionID], cached.baseURL == baseURL {
+                return Task<TimeZone?, Never> { cached.timeZone }
+            }
+            if let existing = state.inFlight[regionID], existing.baseURL == baseURL {
+                return existing.task
+            }
             let newTask = Task<TimeZone?, Never> {
                 do {
                     let agencies = try await apiService.getAgenciesWithCoverage().list
@@ -71,20 +92,16 @@ public final class AgencyTimeZoneProvider: Sendable {
                     return nil
                 }
             }
-            state.inFlight[regionID] = newTask
+            state.inFlight[regionID] = Lookup(baseURL: baseURL, task: newTask)
             return newTask
         }
 
         let zone = await task.value
         state.withLock { state in
-            // Only a resolved zone is stored: a failure or an empty result
-            // is retried on the next call.
-            if let zone { state.resolved[regionID] = zone }
-            // Clear only this lookup: a later retry may own the slot now.
-            // (Several waiters share one failed task, and each runs this
-            // cleanup — an unconditional clear would wipe a retry's entry
-            // and let two lookups for the region run at once.)
-            if state.inFlight[regionID] == task { state.inFlight[regionID] = nil }
+            // A server edit can replace this lookup before it finishes.
+            guard state.inFlight[regionID]?.task == task else { return }
+            if let zone { state.resolved[regionID] = ResolvedZone(baseURL: baseURL, timeZone: zone) }
+            state.inFlight[regionID] = nil
         }
         return zone
     }
