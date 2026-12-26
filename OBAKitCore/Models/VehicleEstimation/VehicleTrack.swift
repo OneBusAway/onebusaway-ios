@@ -264,7 +264,8 @@ public struct VehicleTrack: Sendable {
               let newerTime = geometry.scheduledTime(at: newer.s) else { return 1 }
 
         let observed = min(max((newerTime - olderTime) / interval, tunables.minPace), tunables.maxPace)
-        let age = max(0, now.timeIntervalSince(newer.fix.fixTime))
+        // Once the marker freezes, its pace is the one at the prediction horizon.
+        let age = min(max(0, now.timeIntervalSince(newer.fix.fixTime)), tunables.horizon)
         let weight = tunables.observedWeight * pow(0.5, age / tunables.observedHalfLife)
         return weight * observed + (1 - weight)
     }

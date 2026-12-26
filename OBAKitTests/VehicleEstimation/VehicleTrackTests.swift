@@ -56,6 +56,18 @@ struct VehicleTrackTests {
         expectClose(s(&track, at: 10), 595, within: 0.5)
     }
 
+    @Test func `A frozen marker keeps the pace measured at the horizon`() throws {
+        var tunables = VehicleEstimationTunables.default
+        tunables.horizon = 30
+        var track = track(tunables: tunables)
+        _ = track.ingest(F.fix(north: 200, at: 0), now: F.t0)
+        _ = track.ingest(F.fix(north: 250, at: 20), now: F.t0 + 20)
+        let atHorizon = try #require(s(&track, at: 50))
+        let later = try #require(track.estimate(at: F.t0 + 200))
+        #expect(later.mode == .frozen)
+        expectClose(later.distanceAlongShape, atHorizon, within: 0.01)
+    }
+
     @Test func `Past the horizon the marker freezes where the horizon left it`() {
         var tunables = VehicleEstimationTunables.default
         tunables.horizon = 30
