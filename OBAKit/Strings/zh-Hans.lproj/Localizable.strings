@@ -34,6 +34,14 @@
 /* The verb 'to open'. An item in the long-press menu of a service alert, which opens the alert. */
 "agency_alerts_controller.context_menu.open" = "打开";
 
+/* Current and upcoming service alert filters */
+"agency_alerts_controller.timing.all" = "全部";
+"agency_alerts_controller.timing.current" = "当前";
+"agency_alerts_controller.timing.upcoming" = "即将生效";
+"agency_alerts_controller.timing.empty_current" = "没有当前提醒";
+"agency_alerts_controller.timing.empty_upcoming" = "没有即将生效的提醒";
+"agency_alerts_controller.timing.label" = "提醒时段";
+
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "通知";
 
