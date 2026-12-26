@@ -43,6 +43,9 @@
 /* Button: show the same route heading the other way */
 "route.switch_direction" = "Сменить направление";
 
+/* Watch bookmark sort option that puts the soonest departure at the top of each group */
+"bookmarks.sort.soonest_departure" = "Ближайшие отправления первыми";
+
 /* Section title for ungrouped bookmarks */
 "bookmarks.title" = "Закладки";
 

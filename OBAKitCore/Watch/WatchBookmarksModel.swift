@@ -24,6 +24,12 @@ public struct WatchBookmarkArrival: Identifiable, Equatable, Sendable {
 
     public var id: UUID { bookmark.id }
 
+    fileprivate func upcomingDepartureDate(at now: Date) -> Date? {
+        guard let departure = nextArrival?.arrivalDepartureDate ?? nextScheduledDeparture?.date,
+              departure >= now else { return nil }
+        return departure
+    }
+
     public init(
         bookmark: WatchBookmark,
         nextArrival: ArrivalDeparture? = nil,
@@ -46,6 +52,16 @@ public struct WatchBookmarkSection: Identifiable, Equatable, Sendable {
         self.id = id
         self.title = title
         self.bookmarks = bookmarks
+    }
+
+    /// Ranks upcoming live and saved departures within this group. The original bookmark order
+    /// breaks ties and stays intact for rows without an upcoming time.
+    public func orderedByDeparture(at now: Date) -> WatchBookmarkSection {
+        let ordered = bookmarks.sorted { lhs, rhs in
+            guard let left = lhs.upcomingDepartureDate(at: now) else { return false }
+            return rhs.upcomingDepartureDate(at: now).map { left < $0 } ?? true
+        }
+        return WatchBookmarkSection(id: id, title: title, bookmarks: ordered)
     }
 }
 
