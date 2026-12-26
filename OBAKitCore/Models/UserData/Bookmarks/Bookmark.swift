@@ -24,6 +24,9 @@ import Foundation
     /// The user-visible name of this object.
     public var name: String
 
+    /// A rider's optional boarding instructions or other reminder for this bookmark.
+    public var note: String?
+
     /// The `Region` ID for this object.
     ///
     /// `Bookmark`s are scoped by `Region`, so that you won't see Puget Sound bookmarks while in San Diego.
@@ -158,7 +161,7 @@ import Foundation
     }
 
     private enum CodingKeys: String, CodingKey {
-        case groupID, isFavorite, isPinned, name, regionIdentifier, stop, stopID, id, sortOrder, dateCreated
+        case groupID, isFavorite, isPinned, name, note, regionIdentifier, stop, stopID, id, sortOrder, dateCreated
 
         // Trip bookmark keys
         case routeShortName, tripHeadsign, routeID
@@ -176,6 +179,7 @@ import Foundation
         // pinned then, so `false` is the truthful default.
         isPinned = try container.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
         name = try container.decode(String.self, forKey: .name)
+        note = try container.decodeIfPresent(String.self, forKey: .note)
         regionIdentifier = try container.decode(Int.self, forKey: .regionIdentifier)
         sortOrder = try container.decode(Int.self, forKey: .sortOrder)
         stop = try container.decode(Stop.self, forKey: .stop)
@@ -224,6 +228,7 @@ import Foundation
             id == rhs.id &&
             groupID == rhs.groupID &&
             name == rhs.name &&
+            note == rhs.note &&
             regionIdentifier == rhs.regionIdentifier &&
             sortOrder == rhs.sortOrder &&
             stopID == rhs.stopID &&
@@ -242,6 +247,7 @@ import Foundation
         hasher.combine(id)
         hasher.combine(groupID)
         hasher.combine(name)
+        hasher.combine(note)
         hasher.combine(regionIdentifier)
         hasher.combine(stopID)
         hasher.combine(stop)

@@ -27,6 +27,22 @@ final class BookmarkTests: OBATestCase {
         stops = try! Fixtures.loadSomeStops()
     }
 
+    @Test func `Bookmark notes round trip and old bookmarks remain readable`() throws {
+        let stop = Stop(id: "pine", name: "Pine Street")
+        let bookmark = Bookmark(name: "Commute", regionIdentifier: 1, stop: stop)
+        let encoder = PropertyListEncoder()
+        let decoder = PropertyListDecoder()
+        let original = try decoder.decode(Bookmark.self, from: encoder.encode(bookmark))
+        #expect(original.note == nil)
+
+        bookmark.note = "Use the north entrance."
+        let updated = try decoder.decode(Bookmark.self, from: encoder.encode(bookmark))
+        #expect(updated.note == "Use the north entrance.")
+        #expect(bookmark == updated)
+        #expect(original != updated)
+        #expect(original.isEqualish(updated))
+    }
+
     @Test func creation() {
         let stop = stops[0]
         let bookmark = Bookmark(name: "BM 1", regionIdentifier: region.regionIdentifier, stop: stop)
