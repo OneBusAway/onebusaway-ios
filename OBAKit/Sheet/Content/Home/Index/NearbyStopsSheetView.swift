@@ -137,6 +137,30 @@ struct NearbyStopsList: View {
     }
 
     var body: some View {
+        results
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if viewModel.showsSavedStops {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(
+                            OBALoc("nearby_stops_controller.showing_saved_stops", value: "Showing saved stops", comment: "Offline label for Nearby Stops loaded from the device cache"),
+                            systemImage: "wifi.slash"
+                        )
+                        .font(.footnote.weight(.semibold))
+                        Button(Strings.retry) {
+                            Task { await viewModel.loadStops() }
+                        }
+                        .disabled(viewModel.isLoading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+                    .padding(.vertical, 8)
+                    .background(Color(.systemGroupedBackground))
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var results: some View {
         if let errorMessage = viewModel.operationErrorMessage {
             // Inline rather than `application.displayError`: an app-level alert
             // over a stacked sheet is the wrong affordance, and the classic
