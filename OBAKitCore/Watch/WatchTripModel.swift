@@ -240,8 +240,8 @@ public final class WatchTripModel {
         recordRefreshOutcome(succeeded: false)
     }
 
-    /// The rule `RouteDirectionModel` uses: the region ID when the service has
-    /// one, else the base URL without its query.
+    /// Compares base URLs without their queries and also checks region IDs
+    /// when both services provide one.
     private static func isSameRegion(_ lhs: RESTAPIService, _ rhs: RESTAPIService) -> Bool {
         if let lhsID = lhs.regionIdentifier, let rhsID = rhs.regionIdentifier, lhsID != rhsID {
             return false
