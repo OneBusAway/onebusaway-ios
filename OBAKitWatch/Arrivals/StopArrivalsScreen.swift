@@ -77,6 +77,13 @@ extension StopArrivalsModel {
             tripKey: tripKey,
             apiServiceProvider: { [weak host] in host?.apiService },
             interval: interval,
+            poller: StopArrivalsPoller(
+                savedArrivals: host.savedArrivalsStore,
+                agencyTimeZoneProvider: .shared,
+                maxSavedArrivalsAge: SavedArrivalsStore.defaultMaxArrivalsAge,
+                maxSavedScheduleAge: SavedArrivalsStore.defaultMaxScheduleAge
+            ),
+            maxCachedAge: SavedArrivalsStore.defaultMaxArrivalsAge,
             networkPathPolicy: host.networkPathPolicy
         )
     }

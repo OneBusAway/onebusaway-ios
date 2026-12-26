@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Synchronization
 
 /// Tracks consecutive fetch failures and recent success/failure oscillations so
 /// pollers throttle flapping connections and back off exponentially on errors.
@@ -77,6 +78,18 @@ public enum PollerScenePhase: Sendable {
 public struct StopArrivalsPoller: Sendable {
 
     public let minutesAfter: UInt
+    private let savedArrivals: SavedArrivalsStore?
+    private let agencyTimeZoneProvider: AgencyTimeZoneProvider?
+    private let maxSavedArrivalsAge: TimeInterval?
+    private let maxSavedScheduleAge: TimeInterval?
+    private let now: @Sendable () -> Date
+
+    public static let watchDefault = StopArrivalsPoller(
+        savedArrivals: .appDefault,
+        agencyTimeZoneProvider: .shared,
+        maxSavedArrivalsAge: SavedArrivalsStore.defaultMaxArrivalsAge,
+        maxSavedScheduleAge: SavedArrivalsStore.defaultMaxScheduleAge
+    )
 
     /// Test-only hook, called with the coordinator `arrivals(for:...)` creates.
     /// A test can use it to observe the coordinator the poller actually built —
@@ -85,9 +98,32 @@ public struct StopArrivalsPoller: Sendable {
     /// with. Production code never sets it.
     var onCoordinatorCreated: (@Sendable (PollerCoordinator) -> Void)?
 
-    public init(minutesAfter: UInt = 60) {
+    public init(
+        minutesAfter: UInt = 60,
+        savedArrivals: SavedArrivalsStore? = nil,
+        agencyTimeZoneProvider: AgencyTimeZoneProvider? = nil,
+        maxSavedArrivalsAge: TimeInterval? = nil,
+        maxSavedScheduleAge: TimeInterval? = nil,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
         self.minutesAfter = minutesAfter
+        self.savedArrivals = savedArrivals
+        self.agencyTimeZoneProvider = agencyTimeZoneProvider
+        self.maxSavedArrivalsAge = maxSavedArrivalsAge
+        self.maxSavedScheduleAge = maxSavedScheduleAge
+        self.now = now
         self.onCoordinatorCreated = nil
+    }
+
+    private func makeLoader() -> BookmarkArrivalsLoader {
+        BookmarkArrivalsLoader(
+            minutesAfter: minutesAfter,
+            savedArrivals: savedArrivals,
+            agencyTimeZoneProvider: agencyTimeZoneProvider,
+            maxSavedArrivalsAge: maxSavedArrivalsAge,
+            maxSavedScheduleAge: maxSavedScheduleAge,
+            now: now
+        )
     }
 
     /// Returns an `AsyncStream` delivering arrivals updates on every tick of `clock`.
@@ -152,7 +188,7 @@ public struct StopArrivalsPoller: Sendable {
         recomputesSleepOnPowerChange: Bool = false,
         networkPathPolicy: NetworkPathPolicy? = nil
     ) -> AsyncStream<Result<[ArrivalDeparture], Error>> {
-        let loader = BookmarkArrivalsLoader(minutesAfter: minutesAfter)
+        let loader = makeLoader()
         let request = BookmarkArrivalsRequest(stopID: stopID)
 
         let (stream, continuation) = AsyncStream<Result<[ArrivalDeparture], Error>>.makeStream()
@@ -164,38 +200,20 @@ public struct StopArrivalsPoller: Sendable {
             }
             defer { notificationCenter.removeObserver(observer) }
 
-            // The subtasks iterate the caller's streams directly. The bridging
-            // layer this replaced added no protection: cancelling the poller
-            // ends the iteration of the streams it was given either way, so
-            // callers must still pass fresh streams per call (see
-            // arrivals(for:)). Iterating directly behaves the same with
-            // less code.
-            let subtasks = Task {
-                await withTaskGroup(of: Void.self) { group in
-                    if let scenePhaseStream {
-                        group.addTask {
-                            for await phase in scenePhaseStream {
-                                await coordinator.setScenePhase(phase.isForeground)
-                            }
-                        }
-                    }
-                    if let refreshSignal {
-                        group.addTask {
-                            for await _ in refreshSignal {
-                                await coordinator.triggerRefresh()
-                            }
-                        }
-                    }
-                    group.addTask {
-                        for await _ in powerChanges {
-                            await coordinator.setLowPower(powerStateProvider(), wakeSleepers: recomputesSleepOnPowerChange)
-                        }
-                    }
-                }
-            }
+            let subtasks = Self.startEventForwardingTasks(
+                scenePhaseStream: scenePhaseStream,
+                refreshSignal: refreshSignal,
+                powerChanges: powerChanges,
+                coordinator: coordinator,
+                powerStateProvider: powerStateProvider,
+                recomputesSleepOnPowerChange: recomputesSleepOnPowerChange
+            )
             defer { subtasks.cancel() }
 
             var stability = PollingStabilityTracker()
+            let scheduleDrainState = ScheduleDrainState()
+            var scheduleDrainTask: Task<Void, Never>?
+            defer { scheduleDrainTask?.cancel() }
 
             while !Task.isCancelled {
                 do {
@@ -205,9 +223,17 @@ public struct StopArrivalsPoller: Sendable {
                 }
                 guard !Task.isCancelled else { break }
 
-                for await (_, result) in loader.arrivals(for: [request], using: apiService) {
-                    guard !Task.isCancelled else { break }
-                    let mapped = result.map { request.matching($0) }
+                let (mapped, drainTask) = await Self.fetchFirstResultAndDrain(
+                    loader: loader,
+                    request: request,
+                    apiService: apiService,
+                    now: now,
+                    scheduleDrainState: scheduleDrainState
+                )
+                if let drainTask {
+                    scheduleDrainTask = drainTask
+                }
+                if let mapped, !Task.isCancelled {
                     switch mapped {
                     case .success:
                         stability.recordSuccess()
@@ -271,6 +297,105 @@ public struct StopArrivalsPoller: Sendable {
         continuation.onTermination = { _ in task.cancel() }
 
         return stream
+    }
+
+    /// Forwards scene-phase, manual-refresh, and power-state streams to `coordinator`.
+    private static func startEventForwardingTasks(
+        scenePhaseStream: AsyncStream<PollerScenePhase>?,
+        refreshSignal: AsyncStream<Void>?,
+        powerChanges: AsyncStream<Void>,
+        coordinator: PollerCoordinator,
+        powerStateProvider: @escaping @Sendable () -> Bool,
+        recomputesSleepOnPowerChange: Bool
+    ) -> Task<Void, Never> {
+        Task {
+            await withTaskGroup(of: Void.self) { group in
+                if let scenePhaseStream {
+                    group.addTask {
+                        for await phase in scenePhaseStream {
+                            await coordinator.setScenePhase(phase.isForeground)
+                        }
+                    }
+                }
+                if let refreshSignal {
+                    group.addTask {
+                        for await _ in refreshSignal {
+                            await coordinator.triggerRefresh()
+                        }
+                    }
+                }
+                group.addTask {
+                    for await _ in powerChanges {
+                        await coordinator.setLowPower(powerStateProvider(), wakeSleepers: recomputesSleepOnPowerChange)
+                    }
+                }
+            }
+        }
+    }
+
+    private final class ScheduleDrainState: Sendable {
+        private let isDraining = Mutex(false)
+
+        func tryBegin() -> Bool {
+            isDraining.withLock { active in
+                if active { return false }
+                active = true
+                return true
+            }
+        }
+
+        func finish() {
+            isDraining.withLock { $0 = false }
+        }
+    }
+
+    /// Returns the first arrivals result immediately while allowing the underlying
+    /// stream to finish `saveTodaysScheduleIfNeeded` in a single background drain task.
+    private static func fetchFirstResultAndDrain(
+        loader: BookmarkArrivalsLoader,
+        request: BookmarkArrivalsRequest,
+        apiService: RESTAPIService,
+        now: @escaping @Sendable () -> Date,
+        scheduleDrainState: ScheduleDrainState
+    ) async -> (result: Result<[ArrivalDeparture], Error>?, drainTask: Task<Void, Never>?) {
+        let (firstResultStream, firstResultContinuation) = AsyncStream<Result<[ArrivalDeparture], Error>>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let fetchTask = Task {
+            defer { firstResultContinuation.finish() }
+            var yieldedFirst = false
+            for await (_, result) in loader.arrivals(for: [request], using: apiService) {
+                guard !Task.isCancelled else { break }
+                if !yieldedFirst {
+                    yieldedFirst = true
+                    firstResultContinuation.yield(result.map { request.matching($0, at: now()) })
+                }
+            }
+        }
+
+        var firstResult: Result<[ArrivalDeparture], Error>?
+        for await mapped in firstResultStream {
+            firstResult = mapped
+            break
+        }
+
+        if Task.isCancelled {
+            fetchTask.cancel()
+            return (nil, nil)
+        }
+
+        guard scheduleDrainState.tryBegin() else {
+            fetchTask.cancel()
+            return (firstResult, nil)
+        }
+
+        let drainTask = Task {
+            defer { scheduleDrainState.finish() }
+            await withTaskCancellationHandler {
+                await fetchTask.value
+            } onCancel: {
+                fetchTask.cancel()
+            }
+        }
+        return (firstResult, drainTask)
     }
 
     private static func resolveTargetInterval(

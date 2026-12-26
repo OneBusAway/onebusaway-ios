@@ -914,6 +914,9 @@
 /* Error message shown when toggling Live Activity trip tracking with no trip bookmarks in the current region. */
 "widget.control.track_trip.no_bookmarks_error" = "Добавьте закладку рейса в приложении, чтобы начать отслеживание.";
 
+/* Section title for ungrouped bookmarks on Apple Watch. */
+"bookmarks.title" = "Закладки";
+
 "backup_archive.error.unsupported_schema_version" = "Неподдерживаемая версия архива резервной копии: %d.";
 "backup_archive.error.corrupted" = "Архив резервной копии поврежден или имеет неверный формат.";
 "backup_archive.error.duplicate_group_id" = "Архив резервной копии содержит повторяющийся идентификатор группы: %@.";

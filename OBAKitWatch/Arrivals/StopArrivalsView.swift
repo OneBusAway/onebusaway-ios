@@ -134,9 +134,14 @@ struct StopArrivalsView: View {
 
     @ViewBuilder
     private var content: some View {
-        let loadedArrivals: [ArrivalDeparture] = {
+        let scrollItemIDs: [String] = {
             if case .loaded(let arrivals, _, _) = model.phase {
-                return arrivals
+                if !arrivals.isEmpty {
+                    return arrivals.map(\.id)
+                }
+                return model.scheduledDepartures
+                    .prefix(StopArrivalsModel.maxScheduledDepartures)
+                    .map { "\($0.tripID)-\($0.date.timeIntervalSince1970)" }
             }
             return []
         }()
@@ -146,7 +151,7 @@ struct StopArrivalsView: View {
         }()
 
         WatchCrownScrollContainer(
-            itemIDs: loadedArrivals.map(\.id),
+            itemIDs: scrollItemIDs,
             isLoaded: isLoaded
         ) { isListFocused, scrollState in
             List {
@@ -220,34 +225,12 @@ struct StopArrivalsView: View {
                     }
                     .listRowBackground(Color.clear)
                 case .loaded(let arrivals, let updatedAt, let stale):
-                    if !activeAlerts.isEmpty {
-                        Section {
-                            WatchAlertBannerButton(alerts: activeAlerts) {
-                                isAlertsSheetPresented = true
-                            }
-                        }
-                    }
-                    Section {
-                        ForEach(arrivals) { arrival in
-                            NavigationLink(value: arrival) {
-                                ArrivalRow(arrival: arrival, formatters: host.formatters)
-                            }
-                            .watchCrownRow(id: arrival.id, scrollState: scrollState)
-                        }
-                    } header: {
-                        if let tripTitle {
-                            Text(tripTitle)
-                                .textCase(nil)
-                        }
-                    } footer: {
-                        updatedAtText(updatedAt)
-                            .foregroundStyle(stale ? .orange : .secondary)
-                    }
-                    if model.tripKey != nil {
-                        Section {
-                            allArrivalsLink
-                        }
-                    }
+                    loadedListSections(
+                        arrivals: arrivals,
+                        updatedAt: updatedAt,
+                        stale: stale,
+                        scrollState: scrollState
+                    )
                 }
             }
             .watchCrownList(
@@ -339,6 +322,105 @@ struct StopArrivalsView: View {
             .foregroundStyle(.secondary)
     }
 
+    @ViewBuilder
+    private func loadedListSections(
+        arrivals: [ArrivalDeparture],
+        updatedAt: Date,
+        stale: Bool,
+        scrollState: Binding<WatchListScrollState<String>>
+    ) -> some View {
+        if !activeAlerts.isEmpty {
+            Section {
+                WatchAlertBannerButton(alerts: activeAlerts) {
+                    isAlertsSheetPresented = true
+                }
+            }
+        }
+        if model.showsOfflineBanner {
+            Section {
+                offlineFallbackBanner(arrivalsEmpty: arrivals.isEmpty, savedAt: model.offlineSavedAt ?? updatedAt)
+            }
+        }
+        if !arrivals.isEmpty {
+            Section {
+                ForEach(arrivals) { arrival in
+                    NavigationLink(value: arrival) {
+                        ArrivalRow(arrival: arrival, formatters: host.formatters)
+                    }
+                    .watchCrownRow(id: arrival.id, scrollState: scrollState)
+                }
+            } header: {
+                if let tripTitle {
+                    Text(tripTitle)
+                        .textCase(nil)
+                }
+            }
+        }
+        if arrivals.isEmpty {
+            scheduledDeparturesSection(scrollState: scrollState)
+        }
+        Section {
+            EmptyView()
+        } footer: {
+            updatedAtText(updatedAt)
+                .foregroundStyle(stale ? .orange : .secondary)
+        }
+        if model.tripKey != nil {
+            Section {
+                allArrivalsLink
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func scheduledDeparturesSection(scrollState: Binding<WatchListScrollState<String>>) -> some View {
+        let scheduledDepartures = Array(model.scheduledDepartures.prefix(StopArrivalsModel.maxScheduledDepartures))
+        if !scheduledDepartures.isEmpty {
+            Section {
+                ForEach(scheduledDepartures, id: \.self) { departure in
+                    let rowID = "\(departure.tripID)-\(departure.date.timeIntervalSince1970)"
+                    WatchScheduledDepartureRow(departure: departure, formatters: host.formatters)
+                        .watchCrownRow(id: rowID, scrollState: scrollState, allowsTapSelection: true)
+                }
+            } header: {
+                Label(
+                    OBALoc("bookmarks.offline_timetable", value: "Offline, scheduled times", comment: "The saved departures have left; the time is from the saved timetable"),
+                    systemImage: "clock"
+                )
+                .font(.caption2)
+            }
+        }
+    }
+
+    private func offlineFallbackBanner(arrivalsEmpty: Bool, savedAt: Date) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "wifi.slash")
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
+                Text(OBALoc("bookmarks.offline_banner_title", value: "Connection unavailable", comment: "Banner title shown on watch bookmarks when showing stale cached arrivals offline"))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.orange)
+            }
+            Text(
+                arrivalsEmpty
+                    ? OBALoc("bookmarks.offline_timetable", value: "Offline, scheduled times", comment: "The saved departures have left; the time is from the saved timetable")
+                    : String(
+                        format: OBALoc("bookmarks.offline_saved_fmt", value: "Offline, saved %@", comment: "%@ is the time the departure was saved, e.g. 8:42 AM"),
+                        host.formatters.timeFormatter.string(from: savedAt)
+                    )
+            )
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            Button(Strings.retry) {
+                haptics.beginManualRefresh()
+                model.retry()
+            }
+            .buttonStyle(.bordered)
+        }
+        .padding(.vertical, 2)
+    }
+
     /// On a trip bookmark's screen, opens every route's departures at the stop.
     private var allArrivalsLink: some View {
         NavigationLink(value: model.stop) {
@@ -346,7 +428,6 @@ struct StopArrivalsView: View {
                 .font(.footnote)
         }
     }
-
     private func updatedAtText(_ date: Date) -> Text {
         Text(String(
             format: OBALoc("arrivals.updated_at_fmt", value: "Updated at %@", comment: "%@ is a short time, e.g. 3:42 PM"),
@@ -360,6 +441,66 @@ struct StopArrivalsView: View {
             WatchArrivalSnapshot(id: $0.id, departureDate: $0.arrivalDepartureDate)
         }
         haptics.evaluateArrivals(snapshots, scenePhase: scenePhase)
+    }
+}
+
+struct WatchScheduledDepartureRow: View {
+    let departure: ScheduledDeparture
+    let formatters: Formatters
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var layoutMetrics: WatchRowLayoutMetrics {
+        WatchRowLayoutMetrics(screenWidth: WatchScreenMetrics.width, dynamicTypeSize: dynamicTypeSize)
+    }
+
+    var routeName: String {
+        let shortName = departure.route?.shortName ?? ""
+        return shortName.isEmpty ? departure.routeID : shortName
+    }
+
+    var accessibilityLabel: String {
+        String(
+            format: OBALoc("arrivals.row.a11y_fmt", value: "%1$@ to %2$@, %3$@", comment: "VoiceOver: route, headsign, time until departure"),
+            routeName,
+            departure.tripHeadsign,
+            formatters.timeFormatter.string(from: departure.date)
+        )
+    }
+
+    private var routeColor: Color {
+        Color(uiColor: departure.route?.color ?? ThemeColors.shared.brand)
+    }
+
+    private var routeTextColor: Color? {
+        departure.route?.textColor.map { Color(uiColor: $0) }
+    }
+
+    var body: some View {
+        let metrics = layoutMetrics
+        HStack(alignment: .center, spacing: metrics.horizontalSpacing) {
+            RouteBadgeView(
+                routeShortName: routeName,
+                routeColor: routeColor,
+                routeTextColor: routeTextColor,
+                size: metrics.routeBadgeSize,
+                maxScale: metrics.badgeMaxScale
+            )
+            VStack(alignment: .leading, spacing: 1) {
+                Text(departure.tripHeadsign)
+                    .font(.caption)
+                    .lineLimit(metrics.headsignLineLimit)
+                Text(formatters.timeFormatter.string(from: departure.date))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            CountdownView(departure: departure.date, isRealTime: false, color: .secondary, emphasized: false)
+        }
+        .padding(.vertical, metrics.rowVerticalPadding)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityValue(Strings.scheduledNotRealTime)
     }
 }
 

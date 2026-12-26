@@ -1,6 +1,6 @@
 //
 //  WatchBookmarksModel.swift
-//  OBAKitWatch
+//  OBAKitCore
 //
 //  Copyright © Open Transit Software Foundation
 //  This source code is licensed under the Apache 2.0 license found in the
@@ -9,9 +9,8 @@
 
 import Foundation
 import Observation
-import OBAKitCore
 
-public struct WatchBookmarkArrival: Identifiable, Equatable {
+public struct WatchBookmarkArrival: Identifiable, Equatable, Sendable {
     public let bookmark: WatchBookmark
     public let nextArrival: ArrivalDeparture?
 
@@ -25,7 +24,12 @@ public struct WatchBookmarkArrival: Identifiable, Equatable {
 
     public var id: UUID { bookmark.id }
 
-    public init(bookmark: WatchBookmark, nextArrival: ArrivalDeparture? = nil, nextScheduledDeparture: ScheduledDeparture? = nil, savedAt: Date? = nil) {
+    public init(
+        bookmark: WatchBookmark,
+        nextArrival: ArrivalDeparture? = nil,
+        nextScheduledDeparture: ScheduledDeparture? = nil,
+        savedAt: Date? = nil
+    ) {
         self.bookmark = bookmark
         self.nextArrival = nextArrival
         self.nextScheduledDeparture = nextScheduledDeparture
@@ -33,7 +37,7 @@ public struct WatchBookmarkArrival: Identifiable, Equatable {
     }
 }
 
-public struct WatchBookmarkSection: Identifiable, Equatable {
+public struct WatchBookmarkSection: Identifiable, Equatable, Sendable {
     public let id: UUID
     public let title: String
     public let bookmarks: [WatchBookmarkArrival]
@@ -45,7 +49,8 @@ public struct WatchBookmarkSection: Identifiable, Equatable {
     }
 }
 
-/// Drives the Bookmarks tab on Apple Watch: loads upcoming departures for synced bookmarks.
+/// Drives the Bookmarks tab on Apple Watch: loads upcoming departures for synced bookmarks,
+/// falling back to `SavedArrivalsStore` and saved stop timetables when offline.
 @MainActor
 @Observable
 public final class WatchBookmarksModel {
@@ -62,28 +67,54 @@ public final class WatchBookmarksModel {
         }
     }
 
+    public typealias BookmarksProvider = @MainActor () -> [WatchBookmark]
+    public typealias GroupsProvider = @MainActor () -> [WatchBookmarkGroup]
+    public typealias RegionProvider = @MainActor () -> Region?
+    public typealias APIServiceProvider = @MainActor () -> RESTAPIService?
+
     public private(set) var phase: Phase
     public private(set) var lastUpdatedAt: Date?
     public private(set) var lastRefreshOutcome: WatchRefreshOutcome?
 
-    @ObservationIgnored private let host: WatchAppHost?
+    @ObservationIgnored private let bookmarksProvider: BookmarksProvider
+    @ObservationIgnored private let groupsProvider: GroupsProvider
+    @ObservationIgnored private let regionProvider: RegionProvider
+    @ObservationIgnored private let apiServiceProvider: APIServiceProvider
     @ObservationIgnored private let loader: BookmarkArrivalsLoader
+    @ObservationIgnored private let clock: any Clock<Duration> & Sendable
+    @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var offlineTracker = WatchBookmarkOfflineStateTracker()
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var autoRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var refreshSequence: UInt64 = 0
 
-    /// The default loader shares the host's `SavedArrivalsStore` with background
-    /// refresh so arrivals prefetched in the background appear when offline.
-    public init(host: WatchAppHost, loader: BookmarkArrivalsLoader? = nil) {
-        self.host = host
-        self.loader = loader ?? BookmarkArrivalsLoader(savedArrivals: host.savedArrivalsStore, agencyTimeZoneProvider: .shared)
+    public init(
+        bookmarksProvider: @escaping BookmarksProvider,
+        groupsProvider: @escaping GroupsProvider,
+        regionProvider: @escaping RegionProvider,
+        apiServiceProvider: @escaping APIServiceProvider,
+        loader: BookmarkArrivalsLoader = .watchDefault,
+        clock: any Clock<Duration> & Sendable = ContinuousClock(),
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.bookmarksProvider = bookmarksProvider
+        self.groupsProvider = groupsProvider
+        self.regionProvider = regionProvider
+        self.apiServiceProvider = apiServiceProvider
+        self.loader = loader
+        self.clock = clock
+        self.now = now
         self.phase = .loading
     }
 
     public init(phase: Phase) {
-        self.host = nil
+        self.bookmarksProvider = { [] }
+        self.groupsProvider = { [] }
+        self.regionProvider = { nil }
+        self.apiServiceProvider = { nil }
         self.loader = BookmarkArrivalsLoader()
+        self.clock = ContinuousClock()
+        self.now = { Date() }
         self.phase = phase
     }
 
@@ -109,12 +140,11 @@ public final class WatchBookmarksModel {
     }
 
     public func refresh() {
-        guard let host else { return }
         refreshTask?.cancel()
         autoRefreshTask?.cancel()
         refreshTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.loadBookmarks(from: host)
+            await self.loadBookmarks()
         }
     }
 
@@ -125,8 +155,8 @@ public final class WatchBookmarksModel {
         await refreshTask?.value
     }
 
-    private func loadBookmarks(from host: WatchAppHost) async {
-        let allBookmarks = host.bookmarkStore.bookmarks
+    private func loadBookmarks() async {
+        let allBookmarks = bookmarksProvider()
         guard !allBookmarks.isEmpty else {
             offlineTracker.reset()
             self.phase = .empty
@@ -134,15 +164,15 @@ public final class WatchBookmarksModel {
             return
         }
 
-        guard let apiService = host.apiService,
-              let region = host.currentRegion,
-              let bookmarks = host.bookmarkStore.bookmarks(for: region, apiService: apiService) else {
+        guard let apiService = apiServiceProvider(),
+              let region = regionProvider() else {
             offlineTracker.reset()
             self.phase = .noRegion
             recordRefreshOutcome(succeeded: false)
             return
         }
 
+        let bookmarks = allBookmarks.filter { Int($0.regionIdentifier) == region.regionIdentifier }
         guard !bookmarks.isEmpty else {
             offlineTracker.reset()
             self.phase = .empty
@@ -158,12 +188,12 @@ public final class WatchBookmarksModel {
             self.phase = .loading
         }
 
-        let groups = host.bookmarkStore.groups
+        let groups = groupsProvider()
         var latestEvaluation: WatchBookmarkOfflineStateTracker.Evaluation?
-        for await batch in loader.nextDepartureBatchByWatchBookmark(for: bookmarks, using: apiService) {
+        for await batch in loader.nextDepartureBatchByWatchBookmark(for: bookmarks, using: apiService, now: now()) {
             guard !Task.isCancelled else { return }
-            let now = Date()
-            let evaluation = offlineTracker.evaluate(batch: batch, now: now)
+            let currentNow = now()
+            let evaluation = offlineTracker.evaluate(batch: batch, now: currentNow)
             latestEvaluation = evaluation
             switch evaluation.status {
             case .offline:
@@ -185,7 +215,7 @@ public final class WatchBookmarksModel {
                     groups: groups,
                     departures: evaluation.departures,
                     stale: stale,
-                    now: now
+                    now: currentNow
                 )
             }
         }
@@ -216,7 +246,7 @@ public final class WatchBookmarksModel {
         groups: [WatchBookmarkGroup],
         departures: [UUID: WatchBookmarkDeparture],
         stale: Bool,
-        now: Date
+        now currentNow: Date
     ) {
         var sections: [WatchBookmarkSection] = []
 
@@ -237,8 +267,8 @@ public final class WatchBookmarksModel {
 
         self.phase = sections.isEmpty ? .empty : .loaded(sections, stale: stale)
         let upcomingDepartureDates = sections.flatMap(\.bookmarks).compactMap { $0.nextArrival?.arrivalDepartureDate ?? $0.nextScheduledDeparture?.date }
-        let nextRefreshDate = upcomingDepartureDates.min() ?? (sections.isEmpty ? nil : now.addingTimeInterval(60.0))
-        scheduleAutoRefresh(at: nextRefreshDate)
+        let nextRefreshDate = upcomingDepartureDates.min() ?? (sections.isEmpty ? nil : currentNow.addingTimeInterval(60.0))
+        scheduleAutoRefresh(at: nextRefreshDate, from: currentNow)
     }
 
     /// Pairs each bookmark with its next upcoming departure.
@@ -254,12 +284,12 @@ public final class WatchBookmarksModel {
         }
     }
 
-    private func scheduleAutoRefresh(at earliestDate: Date?) {
+    private func scheduleAutoRefresh(at earliestDate: Date?, from currentNow: Date) {
         autoRefreshTask?.cancel()
         guard let earliestDate else { return }
-        let delay = max(1.0, earliestDate.timeIntervalSinceNow + 1.0)
-        autoRefreshTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(delay))
+        let delay = max(1.0, earliestDate.timeIntervalSince(currentNow) + 1.0)
+        autoRefreshTask = Task { @MainActor [weak self, clock] in
+            try? await clock.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }
             self?.refresh()
         }

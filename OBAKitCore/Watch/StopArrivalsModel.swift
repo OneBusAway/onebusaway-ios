@@ -74,12 +74,28 @@ public final class StopArrivalsModel {
     public typealias APIServiceProvider = @MainActor () -> RESTAPIService?
     public typealias PowerStateProvider = @Sendable () -> Bool
 
+    public static let maxScheduledDepartures = 5
+
     public let stop: Stop
     /// Set when the screen is a trip bookmark's: only that trip's departures
     /// are shown. `nil` shows every departure at the stop.
     public let tripKey: TripBookmarkKey?
     public private(set) var phase: Phase
+    public private(set) var scheduledDepartures: [ScheduledDeparture] = []
+    public private(set) var offlineSavedAt: Date?
+    public private(set) var lastErrorCategory: ErrorClassifier.Category?
     public private(set) var lastRefreshOutcome: WatchRefreshOutcome?
+
+    public var isShowingOfflineFallback: Bool {
+        offlineSavedAt != nil
+    }
+
+    /// True when the list should display the offline "Connection unavailable"
+    /// banner: either showing saved offline fallback data, or a refresh failed
+    /// specifically due to `.offline` connectivity rather than server/decoding errors.
+    public var showsOfflineBanner: Bool {
+        isShowingOfflineFallback || lastErrorCategory == .offline
+    }
 
     @ObservationIgnored private var refreshSequence: UInt64 = 0
 
@@ -89,6 +105,8 @@ public final class StopArrivalsModel {
     @ObservationIgnored private let clock: any Clock<Duration> & Sendable
     @ObservationIgnored private let powerStateProvider: PowerStateProvider
     @ObservationIgnored private let notificationCenter: NotificationCenter
+    @ObservationIgnored private let maxCachedAge: TimeInterval?
+    @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let networkPathPolicy: NetworkPathPolicy?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
 
@@ -116,6 +134,8 @@ public final class StopArrivalsModel {
         clock: any Clock<Duration> & Sendable = ContinuousClock(),
         powerStateProvider: @escaping PowerStateProvider = { ProcessInfo.processInfo.isLowPowerModeEnabled },
         notificationCenter: NotificationCenter = .default,
+        maxCachedAge: TimeInterval? = nil,
+        now: @escaping @Sendable () -> Date = { Date() },
         networkPathPolicy: NetworkPathPolicy? = nil
     ) {
         self.stop = stop
@@ -132,6 +152,8 @@ public final class StopArrivalsModel {
         self.clock = clock
         self.powerStateProvider = powerStateProvider
         self.notificationCenter = notificationCenter
+        self.maxCachedAge = maxCachedAge
+        self.now = now
         self.networkPathPolicy = networkPathPolicy
         self.phase = .loading
     }
@@ -146,6 +168,8 @@ public final class StopArrivalsModel {
         clock: any Clock<Duration> & Sendable = ContinuousClock(),
         powerStateProvider: @escaping PowerStateProvider = { ProcessInfo.processInfo.isLowPowerModeEnabled },
         notificationCenter: NotificationCenter = .default,
+        maxCachedAge: TimeInterval? = nil,
+        now: @escaping @Sendable () -> Date = { Date() },
         networkPathPolicy: NetworkPathPolicy? = nil
     ) {
         self.init(
@@ -158,6 +182,8 @@ public final class StopArrivalsModel {
             clock: clock,
             powerStateProvider: powerStateProvider,
             notificationCenter: notificationCenter,
+            maxCachedAge: maxCachedAge,
+            now: now,
             networkPathPolicy: networkPathPolicy
         )
     }
@@ -165,6 +191,7 @@ public final class StopArrivalsModel {
     public func startPolling() {
         guard pollTask == nil else { return }
         guard let apiService = apiServiceProvider() else {
+            lastErrorCategory = nil
             phase = .failed(Strings.noTransitRegion)
             recordRefreshOutcome(succeeded: false)
             return
@@ -220,6 +247,7 @@ public final class StopArrivalsModel {
     }
 
     public func retry() {
+        lastErrorCategory = nil
         // Refresh in place when already polling instead of restarting the
         // poll: the refresh signal triggers an immediate fetch.
         if pollTask != nil {
@@ -284,22 +312,75 @@ public final class StopArrivalsModel {
 
     func apply(_ result: Result<[ArrivalDeparture], Error>) {
         defer { resumeAllPendingRefreshes() }
-        let now = Date()
+        let currentNow = now()
         switch result {
         case .success(let arrivals):
-            let shown = shownArrivals(arrivals)
-            phase = shown.isEmpty ? .empty(updatedAt: now) : .loaded(shown, updatedAt: now, stale: false)
+            let shown = shownArrivals(arrivals, at: currentNow)
+            scheduledDepartures = []
+            offlineSavedAt = nil
+            lastErrorCategory = nil
+            phase = shown.isEmpty ? .empty(updatedAt: currentNow) : .loaded(shown, updatedAt: currentNow, stale: false)
             recordRefreshOutcome(succeeded: true)
+        case .failure(let fallback as SavedArrivalsFallback):
+            let errorCategory = ErrorClassifier.category(for: fallback.underlyingError)
+            let shown = shownArrivals(fallback.arrivals, at: currentNow)
+            let shownScheduled = shownScheduledDepartures(
+                fallback.scheduledDepartures,
+                timetableHeadsigns: fallback.timetableHeadsigns
+            )
+            if !shown.isEmpty || !shownScheduled.isEmpty {
+                scheduledDepartures = shown.isEmpty
+                    ? Array(shownScheduled.prefix(Self.maxScheduledDepartures))
+                    : []
+                offlineSavedAt = fallback.savedAt
+                lastErrorCategory = errorCategory
+                phase = .loaded(shown, updatedAt: fallback.savedAt, stale: true)
+            } else {
+                // Saved fallback returned zero live and zero scheduled departures
+                // (every saved departure has already left): drop stale rows so
+                // departed buses never reappear and "Offline, scheduled times" is
+                // never shown with an empty list.
+                scheduledDepartures = []
+                offlineSavedAt = nil
+                lastErrorCategory = errorCategory
+                if errorCategory == .offline || errorCategory == .timeout {
+                    phase = .offline
+                } else {
+                    phase = .failed(fallback.underlyingError.localizedDescription)
+                }
+            }
+            recordRefreshOutcome(succeeded: false)
         case .failure(let error):
+            let errorCategory = ErrorClassifier.category(for: error)
+            let isConnectivityFailure = errorCategory == .offline || errorCategory == .timeout
+            offlineSavedAt = nil
             switch phase {
             case .loaded(let arrivals, let updatedAt, _):
-                phase = .loaded(arrivals, updatedAt: updatedAt, stale: true)
+                if arrivals.isEmpty {
+                    scheduledDepartures = []
+                    lastErrorCategory = errorCategory
+                    phase = isConnectivityFailure ? .offline : .failed(error.localizedDescription)
+                } else if let maxCachedAge,
+                          isConnectivityFailure,
+                          currentNow.timeIntervalSince(updatedAt) > maxCachedAge {
+                    scheduledDepartures = []
+                    lastErrorCategory = errorCategory
+                    phase = .offline
+                } else {
+                    scheduledDepartures = []
+                    lastErrorCategory = errorCategory
+                    phase = .loaded(arrivals, updatedAt: updatedAt, stale: true)
+                }
             case .empty:
-                if ErrorClassifier.category(for: error) == .offline {
+                if isConnectivityFailure {
+                    scheduledDepartures = []
+                    lastErrorCategory = errorCategory
                     phase = .offline
                 }
             case .loading, .failed, .offline:
-                if ErrorClassifier.category(for: error) == .offline {
+                scheduledDepartures = []
+                lastErrorCategory = errorCategory
+                if isConnectivityFailure {
                     phase = .offline
                 } else {
                     phase = .failed(error.localizedDescription)
@@ -312,9 +393,17 @@ public final class StopArrivalsModel {
     /// A trip bookmark's screen keeps that trip's departures, matched the way
     /// its bookmark row matches them, so the two can't disagree. A stop's
     /// screen shows the answer as it came.
-    private func shownArrivals(_ arrivals: [ArrivalDeparture]) -> [ArrivalDeparture] {
+    private func shownArrivals(_ arrivals: [ArrivalDeparture], at date: Date) -> [ArrivalDeparture] {
         guard let tripKey else { return arrivals }
-        return BookmarkArrivalsRequest(stopID: stop.id, tripKey: tripKey).matching(arrivals)
+        return BookmarkArrivalsRequest(stopID: stop.id, tripKey: tripKey).matching(arrivals, at: date)
+    }
+
+    private func shownScheduledDepartures(
+        _ departures: [ScheduledDeparture],
+        timetableHeadsigns: [TripBookmarkKey: Set<String>]
+    ) -> [ScheduledDeparture] {
+        guard let tripKey else { return departures }
+        return departures.filter { $0.matches(tripKey, timetableHeadsigns: timetableHeadsigns[tripKey] ?? []) }
     }
 
     private func recordRefreshOutcome(succeeded: Bool) {
