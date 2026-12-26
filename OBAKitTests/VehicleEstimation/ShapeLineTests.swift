@@ -34,6 +34,22 @@ struct ShapeLineTests {
         expectClose(located.bearingDegrees, 0, within: 0.01)
     }
 
+    @Test(arguments: [1.0, -1.0])
+    func `A shape crossing the antimeridian follows the short segment`(direction: Double) throws {
+        let start = CLLocationCoordinate2D(latitude: 10, longitude: 179.999 * direction)
+        let end = CLLocationCoordinate2D(latitude: 10, longitude: -179.999 * direction)
+        let shape = try #require(ShapeLine(coordinates: [start, end]))
+        let half = shape.length / 2
+        let midpoint = shape.point(at: half)
+        expectClose(abs(midpoint.coordinate.longitude), 180, within: 1e-8)
+        expectClose(midpoint.bearingDegrees, direction > 0 ? 90 : 270, within: 0.01)
+        let crossing = CLLocationCoordinate2D(latitude: 10, longitude: 180)
+        let match = try #require(shape.project(crossing, maxOffset: 1, hint: nil, maxBackwardJump: 0))
+        expectClose(match.distanceAlongShape, half, within: 0.01)
+        let greenwich = CLLocationCoordinate2D(latitude: 10, longitude: 0)
+        #expect(shape.project(greenwich, maxOffset: 1, hint: nil, maxBackwardJump: 0) == nil)
+    }
+
     @Test func `A point beyond either end clamps to it`() {
         let line = F.straightLine()
         expectClose(line.point(at: -50).coordinate.latitude, F.origin.latitude, within: 1e-9)

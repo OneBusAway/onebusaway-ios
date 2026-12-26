@@ -55,11 +55,10 @@ public struct ShapeLine: Sendable {
         let from = coordinates[index], to = coordinates[index + 1]
         let segmentLength = cumulative[index + 1] - cumulative[index]
         let ratio = segmentLength > 0 ? (s - cumulative[index]) / segmentLength : 0
+        let projection = OnDemandGeometry.LocalProjection(origin: from)
+        let end = projection.project(to)
         return Location(
-            coordinate: CLLocationCoordinate2D(
-                latitude: from.latitude + (to.latitude - from.latitude) * ratio,
-                longitude: from.longitude + (to.longitude - from.longitude) * ratio
-            ),
+            coordinate: projection.unproject(x: end.x * ratio, y: end.y * ratio),
             bearingDegrees: OnDemandGeometry.bearingDegrees(from: from, to: to)
         )
     }
@@ -125,10 +124,9 @@ public struct ShapeLine: Sendable {
     private func project(_ point: CLLocationCoordinate2D, ontoSegment index: Int) -> Projection? {
         let from = coordinates[index], to = coordinates[index + 1]
         // Meters east and north of `from`.
-        let metersPerDegree = Self.earthRadiusMeters * .pi / 180
-        let east = cos(from.latitude * .pi / 180) * metersPerDegree
-        let bx = (to.longitude - from.longitude) * east, by = (to.latitude - from.latitude) * metersPerDegree
-        let px = (point.longitude - from.longitude) * east, py = (point.latitude - from.latitude) * metersPerDegree
+        let projection = OnDemandGeometry.LocalProjection(origin: from)
+        let (bx, by) = projection.project(to)
+        let (px, py) = projection.project(point)
         let lengthSquared = bx * bx + by * by
         let t = lengthSquared > 0 ? min(max((px * bx + py * by) / lengthSquared, 0), 1) : 0
         let dx = px - t * bx, dy = py - t * by
