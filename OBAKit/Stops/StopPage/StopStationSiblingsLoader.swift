@@ -7,9 +7,7 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import CoreLocation
 import Foundation
-import MapKit
 import OBAKitCore
 
 /// Loads the other platforms or bays of the station a stop belongs to, for the
@@ -27,10 +25,6 @@ import OBAKitCore
 /// card: the departures list is the page.
 final class StopStationSiblingsLoader {
 
-    /// How far from the stop the search reaches. The widest station in the
-    /// Puget Sound data, Mountlake Terrace's bus bays, spans 335 m.
-    static let searchRadius: CLLocationDistance = 400
-
     private let onLoad: ([Stop]) -> Void
 
     /// The in-flight load; held for cancellation and so tests can await it.
@@ -47,31 +41,6 @@ final class StopStationSiblingsLoader {
 
     isolated deinit {
         task?.cancel()
-    }
-
-    /// The stops in `stops` that share `stop`'s station, without `stop` itself,
-    /// sorted by name, direction and ID. Leaves out the station's entrances,
-    /// which can't be boarded at.
-    static func siblings(of stop: Stop, in stops: [Stop]) -> [Stop] {
-        guard let parent = stop.parentStationID else { return [] }
-        var seen: Set<StopID> = [stop.id]
-        return stops
-            .filter { $0.parentStationID == parent && $0.locationType == .stop && seen.insert($0.id).inserted }
-            .sorted {
-                let byName = $0.name.localizedStandardCompare($1.name)
-                if byName != .orderedSame { return byName == .orderedAscending }
-                if $0.direction != $1.direction { return $0.direction < $1.direction }
-                return $0.id < $1.id
-            }
-    }
-
-    /// The area searched: a square `searchRadius` out from the stop on each side.
-    static func searchRegion(around stop: Stop) -> MKCoordinateRegion {
-        MKCoordinateRegion(
-            center: stop.location.coordinate,
-            latitudinalMeters: searchRadius * 2,
-            longitudinalMeters: searchRadius * 2
-        )
     }
 
     /// Searches for `stop`'s station siblings unless it already has, cancelling
@@ -98,16 +67,16 @@ final class StopStationSiblingsLoader {
         requestedKey = key
 
         task = Task { [weak self] in
-            let nearby = try? await apiService.getStops(region: Self.searchRegion(around: stop)).list
+            let platforms = try? await StationPlatforms.load(around: stop, using: apiService)
             // The task's flag, not an error: a `URLError.cancelled` this task
             // didn't ask for is an ordinary failure that must still allow a retry.
             guard !Task.isCancelled, let self else { return }
-            guard let nearby else {
+            guard let platforms else {
                 self.requestedKey = nil
                 self.onLoad([])
                 return
             }
-            self.onLoad(Self.siblings(of: stop, in: nearby))
+            self.onLoad(platforms)
         }
     }
 

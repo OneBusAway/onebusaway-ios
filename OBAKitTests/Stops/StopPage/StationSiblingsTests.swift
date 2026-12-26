@@ -63,7 +63,7 @@ final class StationSiblingsTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         stubSearch(dataLoader)
         let service = buildRESTService(dataLoader: dataLoader)
-        return try await service.getStops(region: StopStationSiblingsLoader.searchRegion(around: Stop(id: "x", name: "x"))).list
+        return try await service.getStops(region: StationPlatforms.searchRegion(around: Stop(id: "x", name: "x"))).list
     }
 
     private func fixtureStop(_ id: StopID) async throws -> Stop {
@@ -121,10 +121,23 @@ final class StationSiblingsTests: OBATestCase {
     @Test func `Siblings are the other stops of the station, not other stations or plain stops`() async throws {
         let stops = try await fixtureStops()
         let southbound = try #require(stops.first { $0.id == "40_1108" })
-        #expect(StopStationSiblingsLoader.siblings(of: southbound, in: stops).map(\.id) == ["40_1121"])
+        #expect(StationPlatforms.matching(stops, around: southbound).map(\.id) == ["40_1121"])
 
         let busStop = try #require(stops.first { $0.id == "1_1040" })
-        #expect(StopStationSiblingsLoader.siblings(of: busStop, in: stops).isEmpty)
+        #expect(StationPlatforms.matching(stops, around: busStop).isEmpty)
+    }
+
+    @Test func `Platform lookup queries once for a platform and skips a standalone stop`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubSearch(dataLoader)
+        let service = buildRESTService(dataLoader: dataLoader)
+        let platform = try await fixtureStop("40_1108")
+        let standalone = try await fixtureStop("1_1040")
+
+        #expect(try await StationPlatforms.load(around: standalone, using: service).isEmpty)
+        #expect(searchCount(dataLoader) == 0)
+        #expect(try await StationPlatforms.load(around: platform, using: service).map(\.id) == ["40_1121"])
+        #expect(searchCount(dataLoader) == 1)
     }
 
     @Test func `Entrances and repeats are left out, and siblings sort by name and then direction`() {
@@ -137,12 +150,12 @@ final class StationSiblingsTests: OBATestCase {
             stop("bay2n", name: "Bay 2", direction: "N", parent: "P"),
             stop("bay2n", name: "Bay 2", direction: "N", parent: "P")
         ]
-        #expect(StopStationSiblingsLoader.siblings(of: me, in: stops).map(\.id) == ["bay2n", "bay2s", "bay10"])
+        #expect(StationPlatforms.matching(stops, around: me).map(\.id) == ["bay2n", "bay2s", "bay10"])
     }
 
     @Test func `The search reaches 400 m out from the stop`() async throws {
         let platform = try await fixtureStop("40_1108")
-        let region = StopStationSiblingsLoader.searchRegion(around: platform)
+        let region = StationPlatforms.searchRegion(around: platform)
         #expect(region.center.latitude == platform.location.coordinate.latitude)
         #expect(region.center.longitude == platform.location.coordinate.longitude)
         let north = CLLocation(latitude: region.center.latitude + region.span.latitudeDelta / 2, longitude: region.center.longitude)
