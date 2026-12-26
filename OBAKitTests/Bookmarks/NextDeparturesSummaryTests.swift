@@ -21,8 +21,14 @@ final class NextDeparturesSummaryTests {
         now.addingTimeInterval(minutes * 60)
     }
 
-    private func departure(_ minutes: Double, isRealTime: Bool = true) -> NextDeparturesSummary.Departure {
-        NextDeparturesSummary.Departure(date: minutesFromNow(minutes), isRealTime: isRealTime, scheduleStatus: .onTime, deviationMinutes: 0)
+    private func departure(
+        _ minutes: Double,
+        isRealTime: Bool = true,
+        occupancy: ArrivalDeparture.OccupancyStatus? = nil
+    ) -> NextDeparturesSummary.Departure {
+        NextDeparturesSummary.Departure(
+            date: minutesFromNow(minutes), isRealTime: isRealTime, scheduleStatus: .onTime, deviationMinutes: 0, occupancy: occupancy
+        )
     }
 
     @Test func `Zero minutes reads as now`() {
@@ -39,7 +45,7 @@ final class NextDeparturesSummaryTests {
         let sentence = NextDeparturesSummary.departuresSentence(
             routeShortName: "550",
             headsign: "Seattle",
-            dates: [minutesFromNow(32), minutesFromNow(5 + 50.0 / 60), minutesFromNow(17), minutesFromNow(48)],
+            departures: [departure(32), departure(5 + 50.0 / 60), departure(17), departure(48)],
             now: now
         )
 
@@ -47,7 +53,7 @@ final class NextDeparturesSummaryTests {
     }
 
     @Test func `A single departure has no then clause`() {
-        let sentence = NextDeparturesSummary.departuresSentence(routeShortName: "550", headsign: "Seattle", dates: [minutesFromNow(1)], now: now)
+        let sentence = NextDeparturesSummary.departuresSentence(routeShortName: "550", headsign: "Seattle", departures: [departure(1)], now: now)
 
         #expect(sentence == "550 to Seattle departs in 1 minute.")
     }
@@ -60,7 +66,7 @@ final class NextDeparturesSummaryTests {
         let sentence = NextDeparturesSummary.departuresSentence(
             routeShortName: "550",
             headsign: "Seattle",
-            dates: [minutesFromNow(-3), minutesFromNow(-0.5), minutesFromNow(0.5), minutesFromNow(9)],
+            departures: [departure(-3), departure(-0.5), departure(0.5), departure(9)],
             now: now
         )
 
@@ -70,7 +76,7 @@ final class NextDeparturesSummaryTests {
     @Test func `No upcoming departures names the bookmark`() {
         let outcome = NextDeparturesSummary.Outcome.departures(bookmarkName: "Library", routeShortName: "550", headsign: "Seattle", departures: [departure(-2)])
 
-        #expect(NextDeparturesSummary.departuresSentence(routeShortName: "550", headsign: "Seattle", dates: [], now: now) == nil)
+        #expect(NextDeparturesSummary.departuresSentence(routeShortName: "550", headsign: "Seattle", departures: [], now: now) == nil)
         #expect(NextDeparturesSummary.text(for: outcome, now: now) == "No departures for Library in the next hour.")
     }
 
@@ -87,13 +93,36 @@ final class NextDeparturesSummaryTests {
         #expect(messages[3] == "Couldn't load departures for Library. Check your connection and try again.")
     }
 
-    /// The card needs per-departure status, but what Siri says must not change.
-    @Test func `Text for departures is the sentence from their dates`() {
+    /// Adherence status belongs in the card, not in the spoken departure time.
+    @Test func `Text omits adherence wording when vehicles report no crowding`() {
         let departures = [departure(32), departure(5, isRealTime: false), departure(17)]
         let outcome = NextDeparturesSummary.Outcome.departures(bookmarkName: "Library", routeShortName: "550", headsign: "Seattle", departures: departures)
 
         #expect(NextDeparturesSummary.text(for: outcome, now: now) == "550 to Seattle departs in 5 minutes. Then in 17 minutes and in 32 minutes.")
     }
+
+    @Test func `Bookmark announcements put live crowding beside the matching departure`() {
+        let arrivals = [
+            departure(12, occupancy: .manySeatsAvailable),
+            departure(-1, occupancy: .empty),
+            departure(4, occupancy: .full),
+            departure(9, isRealTime: false, occupancy: .standingRoomOnly)
+        ]
+        let outcome = NextDeparturesSummary.Outcome.departures(bookmarkName: "Library", routeShortName: "550", headsign: "Seattle", departures: arrivals)
+
+        #expect(NextDeparturesSummary.text(for: outcome, now: now) == "550 to Seattle departs in 4 minutes (Full). Then in 9 minutes and in 12 minutes (Many seats available).")
+    }
+
+    @Test func `Stop announcements omit unknown crowding and report a vehicle that is not boarding`() {
+        let arrivals = [
+            NextDeparturesSummary.StopDeparture(routeShortName: "8", headsign: "Downtown", departure: departure(4, occupancy: .notBoardable)),
+            NextDeparturesSummary.StopDeparture(routeShortName: "49", headsign: "Capitol Hill", departure: departure(12, occupancy: .noDataAvailable))
+        ]
+        let outcome = NextDeparturesSummary.Outcome.stopDepartures(stopName: "Pine Street", departures: arrivals)
+
+        #expect(NextDeparturesSummary.text(for: outcome, now: now) == "Next at Pine Street: 8 to Downtown in 4 minutes (Not accepting passengers) and 49 to Capitol Hill in 12 minutes.")
+    }
+
 }
 
 @Suite(.serialized)
