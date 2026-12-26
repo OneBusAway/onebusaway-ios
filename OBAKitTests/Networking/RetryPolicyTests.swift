@@ -231,14 +231,15 @@ final class RetryPolicyTests {
         #expect(RetryPolicy.parseRetryAfter(pastHttpDate, now: referenceDate) == 0.0)
     }
 
-    @Test func `HTTP 429 with Retry-After within maxDelay retries with specified delay`() async throws {
+    @Test(arguments: [429, 503])
+    func `Retry-After within maxDelay controls the delay`(statusCode: Int) async throws {
         let policy = RetryPolicy(maxAttempts: 3, initialDelay: 0.25, maxDelay: 5.0)
         let attempts = SendableBox(0)
         let delays = SendableBox<[UInt64]>([])
 
-        let response429 = HTTPURLResponse(
+        let response = HTTPURLResponse(
             url: URL(string: "https://example.com")!,
-            statusCode: 429,
+            statusCode: statusCode,
             httpVersion: "2.0",
             headerFields: ["Retry-After": "2"]
         )!
@@ -246,7 +247,7 @@ final class RetryPolicyTests {
         let result = try await policy.execute(operation: { _ in
             attempts.value += 1
             if attempts.value == 1 {
-                throw APIError.requestFailure(response429)
+                throw APIError.requestFailure(response)
             }
             return "recovered"
         }, sleep: { delays.value.append($0) })
@@ -256,14 +257,15 @@ final class RetryPolicyTests {
         #expect(delays.value == [2_000_000_000])
     }
 
-    @Test func `HTTP 429 with Retry-After exceeding maxDelay stops without retry`() async {
+    @Test(arguments: [429, 503])
+    func `Retry-After exceeding maxDelay stops without retry`(statusCode: Int) async {
         let policy = RetryPolicy(maxAttempts: 3, initialDelay: 0.25, maxDelay: 2.0)
         let attempts = SendableBox(0)
         let sleepCalled = SendableBox(false)
 
-        let response429 = HTTPURLResponse(
+        let response = HTTPURLResponse(
             url: URL(string: "https://example.com")!,
-            statusCode: 429,
+            statusCode: statusCode,
             httpVersion: "2.0",
             headerFields: ["Retry-After": "60"]
         )!
@@ -271,7 +273,7 @@ final class RetryPolicyTests {
         await #expect(throws: APIError.self) {
             try await policy.execute(operation: { _ in
                 attempts.value += 1
-                throw APIError.requestFailure(response429)
+                throw APIError.requestFailure(response)
             }, sleep: { _ in sleepCalled.value = true })
         }
 
