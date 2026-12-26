@@ -17,8 +17,8 @@ public class AppConfig: CoreAppConfig {
     let analytics: Analytics?
     @objc public var pushServiceProvider: PushServiceProvider?
 
-    /// The app's App Shortcuts. OBAKit refreshes their bookmark parameter at
-    /// launch, on region change, and whenever bookmarks change. It has to be
+    /// The app's App Shortcuts. OBAKit refreshes their parameters at launch
+    /// and when the region, bookmarks or recent stops change. It has to be
     /// declared in the app target: the metadata processor ignores an
     /// `AppShortcutsProvider` inside a Swift package.
     public var appShortcutsProvider: (any AppShortcutsProvider.Type)?
