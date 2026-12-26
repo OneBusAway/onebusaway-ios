@@ -150,7 +150,14 @@ struct NextDeparturesCardModel: Equatable {
             .prefix(NextDeparturesSummary.maximumDepartures)
             .enumerated()
             .map { index, item in
-                row(id: index, departure: item.departure, minutes: item.minutes, spokenTime: NextDeparturesSummary.relativeTime(minutes: item.minutes), routeShortName: nil, headsign: nil)
+                row(
+                    id: index,
+                    departure: item.departure,
+                    minutes: item.minutes,
+                    spokenTime: NextDeparturesSummary.spokenTime(for: item.departure, minutes: item.minutes),
+                    routeShortName: nil,
+                    headsign: nil
+                )
             }
     }
 
