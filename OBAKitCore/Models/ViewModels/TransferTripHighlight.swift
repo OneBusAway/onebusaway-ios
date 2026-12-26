@@ -24,9 +24,10 @@ public enum TransferTripHighlight {
     }
 
     /// The `ArrivalDeparture.id` of the departure to highlight for `context`: of
-    /// the departures on the rider's trip, the one closest to when the trip
-    /// reaches this stop. A loop route can call at a stop twice on one trip, and
-    /// only the visit the rider gets off at is the transfer. Closest rather than
+    /// the departures on the rider's trip and originating service date, the one
+    /// closest to when the trip reaches this stop. When the context has no
+    /// service date, only the trip ID is required. On a loop route, only the
+    /// visit the rider gets off at is the transfer. Closest rather than
     /// equal, because predictions move the times after the context is made.
     public static func departureID(in departures: [ArrivalDeparture], context: TransferContext?) -> String? {
         guard let context, let tripID = tripID(from: context) else { return nil }
