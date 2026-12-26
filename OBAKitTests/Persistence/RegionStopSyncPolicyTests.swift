@@ -48,6 +48,13 @@ struct RegionStopSyncPolicyTests {
         #expect(decision(state(.complete, attemptAgo: day, successAgo: 7 * day, etag: "3f9a")) == .full)
     }
 
+    @Test func `A corrected device clock does not suppress region stop sync`() {
+        for outcome in [RegionStopSyncState.Outcome.complete, .partial, .failed, .unsupported, .skippedMultiAgency] {
+            #expect(decision(state(outcome, attemptAgo: -30 * day, successAgo: -30 * day)) == .full)
+        }
+        #expect(decision(state(.complete, attemptAgo: 0, successAgo: -30 * day, etag: "old")) == .full)
+    }
+
     @Test func `A failed or partial sync is retried after an hour`() {
         for outcome in [RegionStopSyncState.Outcome.failed, .partial] {
             #expect(decision(state(outcome, attemptAgo: 3_599)) == .skip)

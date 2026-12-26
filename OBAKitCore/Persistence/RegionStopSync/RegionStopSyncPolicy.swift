@@ -50,11 +50,14 @@ enum RegionStopSyncPolicy {
 
         guard let state else { return .full }
         let sinceAttempt = now.timeIntervalSince(state.lastAttemptAt)
+        // A persisted attempt uses wall time. After a backwards clock correction,
+        // its retry deadline can be weeks ahead of this otherwise eligible sync.
+        guard sinceAttempt >= 0 else { return .full }
 
         switch state.outcome {
         case .complete:
             let sinceSuccess = now.timeIntervalSince(state.lastSuccessAt ?? state.lastAttemptAt)
-            if sinceSuccess >= fullSyncInterval {
+            if sinceSuccess < 0 || sinceSuccess >= fullSyncInterval {
                 return .full
             }
             if let etag = state.etag, sinceAttempt >= conditionalCheckInterval {
