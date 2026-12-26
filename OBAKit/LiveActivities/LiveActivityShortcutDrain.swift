@@ -8,6 +8,7 @@
 //
 
 import ActivityKit
+import Foundation
 import OBAKitCore
 import UIKit
 
@@ -48,30 +49,27 @@ enum LiveActivityShortcutDrain {
     }
 
     @MainActor
-    private static func start(
+    static func start(
         bookmark: Bookmark,
         id: UUID,
         application: Application,
-        presentingFrom presenter: UIViewController?
+        presentingFrom presenter: UIViewController?,
+        loadArrivals: @MainActor (Bookmark, Application) async -> [ArrivalDeparture] = loadBookmarkArrivals
     ) async {
-        let loader = BookmarkDataLoader(
-            application: application,
-            delegate: DrainLoaderDelegate.shared,
-            bookmarkProvider: { [bookmark] in [bookmark] },
-            autoRefreshes: false
-        )
-        await loader.loadDataAndWait()
+        let apiService = application.apiService
+        let arrivals = await loadArrivals(bookmark, application)
 
         // Another drain entry may have already claimed or cleared this id
         // while we awaited arrivals.
         guard LiveActivityShortcutRequest.peek(userDefaults: application.userDefaults) == id else { return }
-
-        let arrivals: [ArrivalDeparture]
-        if let key = TripBookmarkKey(bookmark: bookmark) {
-            arrivals = loader.dataForKey(key)
-        } else {
-            arrivals = []
+        guard bookmark.regionIdentifier == application.currentRegion?.regionIdentifier else {
+            // Match consume's handling of a queued shortcut for a region the rider left.
+            LiveActivityShortcutRequest.clear(application.userDefaults)
+            return
         }
+        // An edited custom region keeps its ID but creates a new service. Let
+        // a later drain retry with that service instead of starting from stale data.
+        guard application.apiService === apiService else { return }
 
         let result = BookmarkActions(application: application)
             .startLiveActivity(for: bookmark, arrivalDepartures: arrivals, donateIntent: false)
@@ -92,6 +90,19 @@ enum LiveActivityShortcutDrain {
             LiveActivityShortcutRequest.clear(application.userDefaults)
             presenter.showLiveActivityErrorAlert()
         }
+    }
+
+    @MainActor
+    private static func loadBookmarkArrivals(_ bookmark: Bookmark, _ application: Application) async -> [ArrivalDeparture] {
+        let loader = BookmarkDataLoader(
+            application: application,
+            delegate: DrainLoaderDelegate.shared,
+            bookmarkProvider: { [bookmark] in [bookmark] },
+            autoRefreshes: false
+        )
+        await loader.loadDataAndWait()
+        guard let key = TripBookmarkKey(bookmark: bookmark) else { return [] }
+        return loader.dataForKey(key)
     }
 }
 

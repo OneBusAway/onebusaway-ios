@@ -39,11 +39,9 @@ extension TripAttributes.StaticData {
     /// with each other (and with legacy cards) without pinning bookmark
     /// identity to whichever bus was soonest when Track was tapped.
     ///
-    /// `routeColorHex` and `regionID` are excluded on purpose. Both are
-    /// presentation/routing metadata rather than identity, and the colour in
-    /// particular is read from the first arrival payload — it is nil until
-    /// arrivals load. Folding it into identity would let a duplicate through in
-    /// exactly the case this guards against: a second tap before data arrives.
+    /// `routeColorHex` comes from the arrival payload and may be missing before
+    /// arrivals load, so it is excluded from identity. Each region has its own
+    /// stop and trip IDs. Legacy attributes without a region can still match.
     public func tracksSameTrip(as other: TripAttributes.StaticData) -> Bool {
         guard stopID == other.stopID
             && routeShortName == other.routeShortName
@@ -52,10 +50,13 @@ extension TripAttributes.StaticData {
             return false
         }
 
-        if tripID.isEmpty || other.tripID.isEmpty {
-            return true
-        }
-        return tripID == other.tripID
+        let sameRegion = other.knownRegionID.map(tracksRegion) ?? true
+        return sameRegion && (tripID.isEmpty || other.tripID.isEmpty || tripID == other.tripID)
+    }
+
+    /// Whether an activity belongs to a region, allowing legacy records with no region.
+    public func tracksRegion(_ regionID: Int) -> Bool {
+        knownRegionID == nil || knownRegionID == regionID
     }
 }
 

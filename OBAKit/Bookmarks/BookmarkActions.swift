@@ -186,9 +186,14 @@ final class BookmarkActions {
 
     @discardableResult
     func startLiveActivity(for bookmark: Bookmark, arrivalDepartures: [ArrivalDeparture], donateIntent: Bool = true) -> TrackResult {
+        let regionID = bookmark.regionIdentifier
+        guard application.currentRegion?.regionIdentifier == regionID,
+              arrivalDepartures.allSatisfy({ $0.regionIdentifier == nil || $0.regionIdentifier == regionID }) else {
+            return .failed
+        }
         let staticData = Self.liveActivityStaticData(
             for: bookmark,
-            regionID: application.currentRegion?.regionIdentifier ?? 0,
+            regionID: regionID,
             arrivalDepartures: arrivalDepartures
         )
 

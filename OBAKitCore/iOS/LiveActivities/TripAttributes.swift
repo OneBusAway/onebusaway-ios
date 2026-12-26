@@ -40,14 +40,16 @@ public struct TripAttributes: ActivityAttributes, Sendable {
         public let routeColorHex: String?
         /// The region that hosts this stop, encoded in the widget URL so tapping
         /// the Live Activity opens the correct stop page.
-        public let regionID: Int
+        public var regionID: Int { knownRegionID ?? 0 }
+        let knownRegionID: Int?
         /// The tracked trip. Distinguishes two vehicles on the same route and
         /// headsign at one stop (#1334). Empty for activities started before
         /// this field existed.
         public let tripID: String
 
         enum CodingKeys: String, CodingKey {
-            case routeShortName, routeDisplayName, routeHeadsign, stopID, routeColorHex, regionID, tripID
+            case routeShortName, routeDisplayName, routeHeadsign, stopID, routeColorHex, tripID
+            case knownRegionID = "regionID"
         }
 
         public init(from decoder: Decoder) throws {
@@ -57,7 +59,7 @@ public struct TripAttributes: ActivityAttributes, Sendable {
             routeHeadsign = try c.decode(String.self, forKey: .routeHeadsign)
             stopID = try c.decode(String.self, forKey: .stopID)
             routeColorHex = try c.decodeIfPresent(String.self, forKey: .routeColorHex)
-            regionID = (try? c.decode(Int.self, forKey: .regionID)) ?? 0
+            knownRegionID = try? c.decode(Int.self, forKey: .knownRegionID)
             tripID = (try? c.decode(String.self, forKey: .tripID)) ?? ""
         }
 
@@ -67,7 +69,7 @@ public struct TripAttributes: ActivityAttributes, Sendable {
             routeHeadsign: String,
             stopID: String,
             routeColorHex: String? = nil,
-            regionID: Int = 0,
+            regionID: Int? = nil,
             tripID: String = ""
         ) {
             self.routeShortName = routeShortName
@@ -75,7 +77,7 @@ public struct TripAttributes: ActivityAttributes, Sendable {
             self.routeHeadsign = routeHeadsign
             self.stopID = stopID
             self.routeColorHex = routeColorHex
-            self.regionID = regionID
+            knownRegionID = regionID
             self.tripID = tripID
         }
     }
