@@ -59,6 +59,17 @@ final class StopSearchMatcherTests: OBATestCase {
         }
     }
 
+    @Test func `Full street and direction names find abbreviated stop signs`() {
+        let exact = makeStop(id: "exact", name: "Northwest Market Street")
+        let abbreviated = makeStop(id: "abbreviated", name: "15th Ave NW & NW Market St")
+        let unrelated = makeStop(id: "unrelated", name: "NW Market Station")
+        let matches = StopSearchMatcher.rank(
+            stops: [abbreviated, unrelated, exact], query: "Northwest Market Street",
+            allowTypoTolerance: false
+        )
+        #expect(matches.map(\.id) == ["exact", "abbreviated"])
+    }
+
     @Test func `Common abbreviations match without any acronyms`() {
         let stop = makeStop(id: "s1", name: "Northwest Market Street")
         #expect(StopSearchMatcher.rank(stops: [stop], query: "nw market st").map(\.id) == ["s1"])
