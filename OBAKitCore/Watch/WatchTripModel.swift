@@ -41,6 +41,11 @@ public final class WatchTripModel {
     /// it, and when the trip has no shape or the request failed.
     public private(set) var shape: [CLLocationCoordinate2D]?
 
+    public var shapeID: String? {
+        guard case .loaded(let stops, _, _) = phase, let shapeID = stops.shapeID, !shapeID.isEmpty else { return nil }
+        return shapeID
+    }
+
     /// Set once the trip has ended or the watch is outside the trip's region.
     /// Nothing more will be fetched on the cadence.
     @ObservationIgnored private(set) var isFinished = false
@@ -63,7 +68,7 @@ public final class WatchTripModel {
     /// The service the trip was first fetched with. The trip belongs to its
     /// region; another region's server knows nothing about it.
     @ObservationIgnored private var tripService: RESTAPIService?
-    @ObservationIgnored private var isLoadingShape = false
+    @ObservationIgnored private var shapeRequestID: UUID?
 
     public init(
         departure: ArrivalDeparture,
@@ -110,23 +115,22 @@ public final class WatchTripModel {
         }
     }
 
-    /// Fetches the trip's shape the first time the map asks, from the trip's
-    /// region, and returns once it is applied. Never on the cadence: a shape
-    /// doesn't move. After a failure the next call tries again.
+    /// Fetches a new shape when the map asks. The map watches `shapeID`, so
+    /// repeated trip polls with the same shape don't make extra requests.
     public func loadShapeIfNeeded() async {
-        guard shape == nil, !isLoadingShape,
-              case .loaded(let stops, _, _) = phase,
-              let shapeID = stops.shapeID, !shapeID.isEmpty,
-              let tripService
-        else { return }
+        guard shape == nil, shapeRequestID == nil, let shapeID, let tripService else { return }
 
-        isLoadingShape = true
-        defer { isLoadingShape = false }
+        let requestID = UUID()
+        shapeRequestID = requestID
+        defer {
+            if shapeRequestID == requestID { shapeRequestID = nil }
+        }
         do {
             let polyline = try await tripService.getShape(id: shapeID).entry
+            guard !Task.isCancelled, shapeRequestID == requestID else { return }
             shape = Polyline(encodedPolyline: polyline.points).coordinates
         } catch {
-            guard !error.isCancellation else { return }
+            guard !error.isCancellation, shapeRequestID == requestID else { return }
             // The map draws without a line, as the phone's does.
             Logger.error("WatchTripModel: shape \(shapeID) for trip \(departure.tripID) failed to load: \(error)")
         }
@@ -256,6 +260,7 @@ public final class WatchTripModel {
     // MARK: - Applying results
 
     private func apply(_ details: TripDetails, serverTime: Date?) {
+        let previousShapeID = shapeID
         stabilityTracker.recordSuccess()
         if let stops = WatchTripStops(details: details, departure: departure, serverTime: serverTime) {
             phase = .loaded(stops, updatedAt: Date(), stale: false)
@@ -265,6 +270,10 @@ public final class WatchTripModel {
             }
         } else {
             phase = .unavailable
+        }
+        if shapeID != previousShapeID {
+            shape = nil
+            shapeRequestID = nil
         }
         recordRefreshOutcome(succeeded: true)
     }

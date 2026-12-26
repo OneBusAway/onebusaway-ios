@@ -43,8 +43,9 @@ struct WatchTripMapView: View {
             .navigationTitle(Self.title)
             .onAppear { isVisible = true }
             .onDisappear { isVisible = false }
-            .task {
+            .task(id: model.shapeID) {
                 await model.loadShapeIfNeeded()
+                guard !Task.isCancelled else { return }
                 frameOnce()
             }
     }
