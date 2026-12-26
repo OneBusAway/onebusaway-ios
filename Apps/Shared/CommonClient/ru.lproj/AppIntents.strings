@@ -117,3 +117,13 @@
 
 /* App Intents: what Siri asks when the rider asks to search without saying for what. */
 "search_intent.criteria_prompt" = "Что вы хотите найти?";
+
+"last_departure_intent.title" = "Последнее отправление по расписанию";
+
+"last_departure_intent.description" = "Узнайте последнее отправление по расписанию с остановки.";
+
+"last_departure_intent.short_title" = "Последнее отправление";
+
+"last_departure_intent.route" = "Маршрут";
+
+"last_departure_intent.service_date" = "Дата обслуживания";

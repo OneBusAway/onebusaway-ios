@@ -32,3 +32,5 @@
 "Search ${applicationName}" = "在${applicationName}中搜尋";
 
 "Search in ${applicationName}" = "用${applicationName}搜尋";
+
+"Last departure at ${stop} in ${applicationName}" = "查詢 ${applicationName} 中 ${stop} 的末班車";

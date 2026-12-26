@@ -32,3 +32,5 @@
 "Search ${applicationName}" = "Найди в приложении ${applicationName}";
 
 "Search in ${applicationName}" = "Поиск в приложении ${applicationName}";
+
+"Last departure at ${stop} in ${applicationName}" = "Последнее отправление с ${stop} в ${applicationName}";

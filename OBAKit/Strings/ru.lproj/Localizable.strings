@@ -2536,3 +2536,9 @@
 "settings_controller.backup_section.export" = "Экспортировать архив резервной копии";
 "settings_controller.backup_section.import" = "Импортировать архив резервной копии";
 "settings_controller.backup_section.import_success" = "Резервная копия восстановлена.";
+
+/* Siri response when the selected stop and route have no boardable departures. %@ is the stop name. */
+"last_departure_intent.no_departures_fmt" = "В этот день обслуживания с %@ нет подходящих отправлений по расписанию.";
+
+/* Siri answer naming the last scheduled departure. Arguments are stop name, route and destination, and date/time. */
+"last_departure_intent.result_fmt" = "Последнее отправление по расписанию с %1$@: %2$@ в %3$@.";

@@ -22,6 +22,7 @@ import sys
 
 EXPECTED = {
     "actions": {
+        "LastScheduledDepartureIntent",
         "NextDeparturesIntent",
         "NextDeparturesAtStopIntent",
         "OpenStopIntent",
@@ -46,7 +47,10 @@ EXPECTED = {
     },
     "entities": {"BookmarkEntity", "StopEntity", "RouteEntity", "TripDestinationEntity", "ControlBookmarkEntity", "WidgetBookmarkGroupEntity"},
     "queries": {"BookmarkEntityQuery", "StopEntityQuery", "RouteEntityQuery", "TripDestinationEntityQuery", "ControlBookmarkEntityQuery", "WidgetBookmarkGroupEntityQuery"},
-    "autoShortcuts": {"NextDeparturesIntent", "NextDeparturesAtStopIntent", "PlanTripIntent", "SearchIntent", "TrackBookmarkIntent"},
+    "autoShortcuts": {
+        "LastScheduledDepartureIntent", "NextDeparturesIntent", "NextDeparturesAtStopIntent",
+        "PlanTripIntent", "SearchIntent", "TrackBookmarkIntent",
+    },
 }
 
 

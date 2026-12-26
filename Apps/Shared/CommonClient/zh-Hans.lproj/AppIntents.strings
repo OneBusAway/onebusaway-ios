@@ -117,3 +117,13 @@
 
 /* App Intents: what Siri asks when the rider asks to search without saying for what. */
 "search_intent.criteria_prompt" = "您想搜索什么？";
+
+"last_departure_intent.title" = "末班车时刻";
+
+"last_departure_intent.description" = "查询从站点出发的末班车时刻。";
+
+"last_departure_intent.short_title" = "末班车时刻";
+
+"last_departure_intent.route" = "线路";
+
+"last_departure_intent.service_date" = "运营日期";

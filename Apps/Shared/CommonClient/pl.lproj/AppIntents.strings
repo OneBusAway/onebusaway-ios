@@ -117,3 +117,13 @@
 
 /* App Intents: what Siri asks when the rider asks to search without saying for what. */
 "search_intent.criteria_prompt" = "Czego chcesz szukać?";
+
+"last_departure_intent.title" = "Ostatni planowany odjazd";
+
+"last_departure_intent.description" = "Znajdź ostatni planowany odjazd z przystanku.";
+
+"last_departure_intent.short_title" = "Ostatni planowany odjazd";
+
+"last_departure_intent.route" = "Linia";
+
+"last_departure_intent.service_date" = "Data kursowania";

@@ -32,3 +32,5 @@
 "Search ${applicationName}" = "Tìm kiếm trong ${applicationName}";
 
 "Search in ${applicationName}" = "Tìm trong ${applicationName}";
+
+"Last departure at ${stop} in ${applicationName}" = "Chuyến cuối tại ${stop} trong ${applicationName}";

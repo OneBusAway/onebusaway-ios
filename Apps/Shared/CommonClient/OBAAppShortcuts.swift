@@ -55,6 +55,12 @@ nonisolated struct OBAAppShortcuts: AppShortcutsProvider {
             systemImageName: "signpost.right"
         )
         AppShortcut(
+            intent: LastScheduledDepartureIntent(),
+            phrases: ["Last departure at \(\.$stop) in \(.applicationName)"],
+            shortTitle: LocalizedStringResource("last_departure_intent.short_title", defaultValue: "Last scheduled departure", table: "AppIntents", bundle: #bundle),
+            systemImageName: "clock.badge.checkmark"
+        )
+        AppShortcut(
             intent: PlanTripIntent(),
             phrases: [
                 "Plan a trip to \(\.$destination) with \(.applicationName)",

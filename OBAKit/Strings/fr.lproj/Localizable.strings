@@ -2536,3 +2536,9 @@
 "settings_controller.backup_section.export" = "Exporter l’archive de sauvegarde";
 "settings_controller.backup_section.import" = "Importer l’archive de sauvegarde";
 "settings_controller.backup_section.import_success" = "Sauvegarde restaurée.";
+
+/* Siri response when the selected stop and route have no boardable departures. %@ is the stop name. */
+"last_departure_intent.no_departures_fmt" = "Aucun départ prévu correspondant depuis %@ ce jour de service.";
+
+/* Siri answer naming the last scheduled departure. Arguments are stop name, route and destination, and date/time. */
+"last_departure_intent.result_fmt" = "Le dernier départ prévu depuis %1$@ est %2$@ à %3$@.";
