@@ -518,7 +518,7 @@ final class WatchTripModelTests: OBATestCase {
         let oldShapeID = "1_20049008"
         let newShapeID = "1_detour"
         let updatedTrip = String(decoding: tripData, as: UTF8.self).replacingOccurrences(of: oldShapeID, with: newShapeID)
-        let detourShape = Data(#"{"code":200,"data":{"entry":{"length":2,"levels":"","points":"_p~iF~ps|U_ulLnnqC"}}}"#.utf8)
+        let detourShape = Data(#"{"code":200,"version":2,"data":{"entry":{"length":2,"levels":"","points":"_p~iF~ps|U_ulLnnqC"}}}"#.utf8)
         let detourPath = "/api/where/shape/\(newShapeID).json"
 
         dataLoader.removeMappedResponses()
