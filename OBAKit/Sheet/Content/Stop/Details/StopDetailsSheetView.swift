@@ -581,6 +581,8 @@ struct StopDetailsSheetView: View {
                 if filtered { navigation.showRouteFilter() }
             },
             onSetDepartureFilter: { viewModel.updateArrivalDepartureFilter($0) },
+            remembersDepartureFilter: viewModel.remembersDepartureFilter,
+            onToggleRememberDepartureFilter: viewModel.canRememberDepartureFilter ? viewModel.toggleRemembersDepartureFilter : nil,
             onBookmark: { navigation.showBookmarkEditor(nil) },
             onServiceAlerts: navigation.showServiceAlerts,
             onNearbyStops: navigation.showNearbyStops,

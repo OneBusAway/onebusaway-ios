@@ -484,6 +484,34 @@ final class StopViewModelTests: OBATestCase {
         #expect(app.effectiveArrivalDepartureFilter == .estimatedOnly)
     }
 
+    @Test @MainActor
+    func `Remembered departure type stays with one stop and restores the app default when cleared`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader, analytics: AnalyticsMock())
+        let region = try #require(app.currentRegion)
+        let viewModel = StopViewModel(application: app, stopID: testStopID)
+        let anotherStop = StopViewModel(application: app, stopID: "another-stop")
+        let store = UserDefaultsStore(userDefaults: app.userDefaults)
+
+        #expect(viewModel.canRememberDepartureFilter)
+        #expect(!viewModel.remembersDepartureFilter)
+        viewModel.toggleRemembersDepartureFilter()
+        viewModel.updateArrivalDepartureFilter(.estimatedOnly)
+        #expect(viewModel.remembersDepartureFilter)
+        #expect(store.departureFilterOverride(stopID: testStopID, region: region) == .estimatedOnly)
+        #expect(!viewModel.hasCustomizedPreferences)
+        #expect(app.effectiveArrivalDepartureFilter == .all)
+        #expect(anotherStop.arrivalDepartureFilter == .all)
+
+        let reopened = StopViewModel(application: app, stopID: testStopID)
+        #expect(reopened.arrivalDepartureFilter == .estimatedOnly)
+        app.setArrivalDepartureFilter(.scheduledOnly)
+        reopened.toggleRemembersDepartureFilter()
+        #expect(!reopened.remembersDepartureFilter)
+        #expect(reopened.arrivalDepartureFilter == .scheduledOnly)
+        #expect(store.departureFilterOverride(stopID: testStopID, region: region) == nil)
+    }
+
     /// Settings writes the same defaults key without going through this view
     /// model. An already-open stop page must pick that up so its Departure Type
     /// menu and filtered list don't stay on the value from `init` (#1273).

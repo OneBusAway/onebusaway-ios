@@ -82,6 +82,9 @@
 /* Filter option to show only departures with real-time estimated data */
 "arrival_departure_filter.real_time_only" = "Solo in tempo reale";
 
+/* Keeps the chosen departure type for this stop instead of using the app-wide setting */
+"arrival_departure_filter.remember_for_stop" = "Ricorda per questa fermata";
+
 /* Filter option to show only departures with scheduled data and no real-time information */
 "arrival_departure_filter.scheduled_only" = "Solo orario previsto";
 

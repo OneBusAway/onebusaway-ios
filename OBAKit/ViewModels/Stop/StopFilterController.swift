@@ -13,7 +13,7 @@ import Observation
 import OBAKitCore
 
 /// Owns per-stop route preferences, list filter toggles, app-wide
-/// arrival/departure filtering, and walk/bike speed settings synchronization.
+/// arrival/departure filtering and stop-specific overrides, and walk/bike speed settings synchronization.
 @MainActor
 @Observable
 final class StopFilterController {
@@ -32,8 +32,11 @@ final class StopFilterController {
     /// `true` when the arrival list should be filtered to `stopPreferences`.
     var isListFiltered: Bool = true
 
-    /// The app-wide arrival/departure data-type filter.
-    private(set) var arrivalDepartureFilter: ArrivalDepartureFilter
+    private var defaultArrivalDepartureFilter: ArrivalDepartureFilter
+    private var departureFilterOverride: ArrivalDepartureFilter?
+
+    var arrivalDepartureFilter: ArrivalDepartureFilter { departureFilterOverride ?? defaultArrivalDepartureFilter }
+    var remembersDepartureFilter: Bool { departureFilterOverride != nil }
 
     /// Incremented only when walking/bike speed or Bike Mode actually changes in
     /// `UserDefaults`, so travel-time reads react without invalidating on
@@ -44,6 +47,8 @@ final class StopFilterController {
 
     @ObservationIgnored private let environment: any StopViewModelEnvironment
     @ObservationIgnored private let stopID: StopID
+    @ObservationIgnored private let regionAtOpen: Region?
+    @ObservationIgnored private let store: UserDefaultsStore
     @ObservationIgnored private var lastBikeState: BikeState?
     @ObservationIgnored private var userDefaultsTask: Task<Void, Never>?
 
@@ -52,10 +57,15 @@ final class StopFilterController {
     init(environment: any StopViewModelEnvironment, stopID: StopID) {
         self.environment = environment
         self.stopID = stopID
-        self.arrivalDepartureFilter = environment.effectiveArrivalDepartureFilter
+        let store = UserDefaultsStore(userDefaults: environment.userDefaults)
+        self.store = store
+        let region = environment.currentRegion
+        self.regionAtOpen = region
+        self.defaultArrivalDepartureFilter = environment.effectiveArrivalDepartureFilter
 
-        if let currentRegion = environment.currentRegion {
-            self.stopPreferences = environment.stopPreferences(stopID: stopID, region: currentRegion)
+        if let region {
+            self.stopPreferences = environment.stopPreferences(stopID: stopID, region: region)
+            self.departureFilterOverride = store.departureFilterOverride(stopID: stopID, region: region)
         } else {
             self.stopPreferences = StopPreferences()
         }
@@ -96,11 +106,33 @@ final class StopFilterController {
         updateStopPreferences(prefs, stop: stop)
     }
 
-    /// Persists a new app-wide arrival/departure filter.
+    /// A stop-specific setting owns edits while it is on. Otherwise the existing app default applies.
     func updateArrivalDepartureFilter(_ filter: ArrivalDepartureFilter) {
         guard filter != arrivalDepartureFilter else { return }
-        arrivalDepartureFilter = filter
-        environment.setArrivalDepartureFilter(filter)
+        if remembersDepartureFilter {
+            setDepartureFilterOverride(filter)
+        } else {
+            defaultArrivalDepartureFilter = filter
+            environment.setArrivalDepartureFilter(filter)
+        }
+    }
+
+    var canRememberDepartureFilter: Bool { departureFilterRegion != nil }
+
+    func toggleRemembersDepartureFilter() {
+        setDepartureFilterOverride(remembersDepartureFilter ? nil : arrivalDepartureFilter)
+    }
+
+    private var departureFilterRegion: Region? {
+        guard let regionAtOpen, regionAtOpen.regionIdentifier == environment.currentRegion?.regionIdentifier else { return nil }
+        return regionAtOpen
+    }
+
+    private func setDepartureFilterOverride(_ filter: ArrivalDepartureFilter?) {
+        guard let region = departureFilterRegion else { return }
+        departureFilterOverride = filter
+        store.setDepartureFilterOverride(filter, stopID: stopID, region: region)
+        syncArrivalDepartureFilterFromDefaults()
     }
 
     /// `true` when the user has saved preferences for this stop.
@@ -163,8 +195,12 @@ final class StopFilterController {
 
     private func syncArrivalDepartureFilterFromDefaults() {
         let persisted = environment.effectiveArrivalDepartureFilter
-        if persisted != arrivalDepartureFilter {
-            arrivalDepartureFilter = persisted
+        if persisted != defaultArrivalDepartureFilter {
+            defaultArrivalDepartureFilter = persisted
+        }
+        let saved = departureFilterRegion.flatMap { store.departureFilterOverride(stopID: stopID, region: $0) }
+        if saved != departureFilterOverride {
+            departureFilterOverride = saved
         }
     }
 

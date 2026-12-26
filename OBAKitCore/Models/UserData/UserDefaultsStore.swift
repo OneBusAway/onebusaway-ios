@@ -28,6 +28,7 @@ public class UserDefaultsStore: NSObject, UserDataStore, StopPreferencesStore {
         static let recentStops = "UserDataStore.recentStops"
         static let recentMapItems = "UserDataStore.recentMapItems"
         static let stopPreferences = "UserDataStore.stopPreferences"
+        static let stopDepartureFilters = "UserDataStore.stopDepartureFilters"
         static let tripPlanningEnabled = "UserDataStore.tripPlanningEnabled"
         static let completedSurveys = "UserDataStore.completedSurveys"
         static let surveysForLater = "UserDataStore.surveysForLater"

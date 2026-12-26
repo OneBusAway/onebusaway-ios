@@ -206,6 +206,8 @@ final class StopViewModel {
     }
 
     var arrivalDepartureFilter: ArrivalDepartureFilter { filterController.arrivalDepartureFilter }
+    var remembersDepartureFilter: Bool { filterController.remembersDepartureFilter }
+    var canRememberDepartureFilter: Bool { filterController.canRememberDepartureFilter }
     var hasCustomizedPreferences: Bool { filterController.hasCustomizedPreferences }
     var walkTime: WalkTimeInfo? { filterController.walkTime(to: stop?.location) }
     var headerWalkTime: WalkTimeInfo? { filterController.headerWalkTime(to: stop?.location) }
@@ -215,6 +217,7 @@ final class StopViewModel {
     func updateStopPreferences(_ prefs: StopPreferences) { filterController.updateStopPreferences(prefs, stop: stop) }
     func updateSortType(_ sortType: StopSort) { filterController.updateSortType(sortType, stop: stop) }
     func updateArrivalDepartureFilter(_ filter: ArrivalDepartureFilter) { filterController.updateArrivalDepartureFilter(filter) }
+    func toggleRemembersDepartureFilter() { filterController.toggleRemembersDepartureFilter() }
     func seedSortType(_ sortType: StopSort) { filterController.seedSortType(sortType) }
 
     // MARK: - Forwarded Alarm & Proximity Alert State

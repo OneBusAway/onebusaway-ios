@@ -60,6 +60,8 @@ struct StopPageToolbar: View {
     /// The active Departure Type filter, checked in the More menu's submenu.
     let activeDepartureFilter: ArrivalDepartureFilter
     let hasServiceAlerts: Bool
+    var remembersDepartureFilter = false
+    var onToggleRememberDepartureFilter: (() -> Void)?
 
     let onRefresh: () -> Void
     /// `true` applies the saved route filter, `false` shows all routes.
@@ -241,6 +243,12 @@ struct StopPageToolbar: View {
                     }
                 }
                 .accessibilityAddTraits(filter == activeDepartureFilter ? .isSelected : [])
+            }
+            if let onToggleRememberDepartureFilter {
+                Button(action: onToggleRememberDepartureFilter) {
+                    Label(ArrivalDepartureFilter.rememberForStopTitle, systemImage: remembersDepartureFilter ? "checkmark" : "pin")
+                }
+                .accessibilityAddTraits(remembersDepartureFilter ? .isSelected : [])
             }
         } label: {
             Label(
