@@ -20,6 +20,7 @@ struct RouteDirectionView: View {
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var isVisible = false
+    @State private var cannotOpenMaps = false
 
     private var headerMetrics: WatchRowLayoutMetrics {
         WatchRowLayoutMetrics(
@@ -46,6 +47,12 @@ struct RouteDirectionView: View {
                     }
                 }
             }
+        }
+        .alert(
+            OBALoc("route.walking_directions.unavailable", value: "Couldn’t open Maps", comment: "Alert when Apple Maps can’t open walking directions from the Watch"),
+            isPresented: $cannotOpenMaps
+        ) {
+            Button(Strings.ok, role: .cancel) {}
         }
         .onAppear {
             isVisible = true
@@ -109,7 +116,19 @@ struct RouteDirectionView: View {
             alsoNearby(at: now)
 
             Section {
-                NavigationLink(value: (model.stops.first ?? model.direction.nearestStop).stop) {
+                let stop = (model.stops.first ?? model.direction.nearestStop).stop
+                if let walkingDirections = StopWalkingDirections(stop: stop) {
+                    Button {
+                        cannotOpenMaps = !walkingDirections.openInMaps()
+                    } label: {
+                        Label(
+                            OBALoc("stops_controller.walking_directions", value: "Walking Directions", comment: "Button that launches a maps app with walking directions to this stop"),
+                            systemImage: "figure.walk"
+                        )
+                        .font(.footnote)
+                    }
+                }
+                NavigationLink(value: stop) {
                     Text(OBALoc("route.all_arrivals", value: "All arrivals at this stop", comment: "Opens every route's departures at the nearest stop"))
                         .font(.footnote)
                 }

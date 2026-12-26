@@ -234,3 +234,9 @@
 
 /* Button that clears the stops recently opened on Apple Watch */
 "search.clear_recent_stops" = "清除最近瀏覽的站牌";
+
+/* Alert when Apple Maps can’t open walking directions from the Watch */
+"route.walking_directions.unavailable" = "無法開啟地圖";
+
+/* Button that launches a maps app with walking directions to this stop */
+"stops_controller.walking_directions" = "步行路線";
