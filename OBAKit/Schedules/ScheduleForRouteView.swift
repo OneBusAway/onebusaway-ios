@@ -35,6 +35,7 @@ enum ScheduleStrings {
 struct RouteScheduleContentView: View {
     @Bindable var viewModel: ScheduleForRouteViewModel
     @State private var hasLoadedOnce = false
+    @State private var showsStopPicker = false
     @Environment(\.dynamicTypeSize) var dynamicTypeSize
 
     /// Whether to show the date picker (false when embedded in ScheduleForStopView which has its own)
@@ -154,12 +155,27 @@ struct RouteScheduleContentView: View {
             Text(ScheduleStrings.noStopsFound)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if dynamicTypeSize.isAccessibilitySize {
-            AccessibilityTimetable()
-                .environment(viewModel)
         } else {
-            GridTimetable()
-                .environment(viewModel)
+            VStack(spacing: 0) {
+                Button {
+                    showsStopPicker = true
+                } label: {
+                    Label(RouteTimetableStopPicker.title, systemImage: "magnifyingglass")
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if dynamicTypeSize.isAccessibilitySize {
+                    AccessibilityTimetable()
+                        .environment(viewModel)
+                } else {
+                    GridTimetable()
+                        .environment(viewModel)
+                }
+            }
+            .sheet(isPresented: $showsStopPicker) {
+                RouteTimetableStopPicker(viewModel: viewModel)
+            }
         }
     }
 }
