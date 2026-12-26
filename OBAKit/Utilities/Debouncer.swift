@@ -31,6 +31,12 @@ public final class Throttler {
 
     public init() {}
 
+    isolated deinit {
+        for task in cleanupTasks.values {
+            task.cancel()
+        }
+    }
+
     /// - Parameters:
     ///   - interval: Seconds during which subsequent calls with the same
     ///     `context` are ignored after a successful call.
@@ -56,11 +62,11 @@ public final class Throttler {
         }
 
         cleanupTasks[key]?.cancel()
-        cleanupTasks[key] = Task { @MainActor in
+        cleanupTasks[key] = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(interval))
-            guard !Task.isCancelled else { return }
-            lastCallTimes.removeValue(forKey: key)
-            cleanupTasks.removeValue(forKey: key)
+            guard !Task.isCancelled, let self else { return }
+            self.lastCallTimes.removeValue(forKey: key)
+            self.cleanupTasks.removeValue(forKey: key)
         }
     }
 }
@@ -81,6 +87,12 @@ public final class Debouncer {
 
     public init() {}
 
+    isolated deinit {
+        for task in pendingTasks.values {
+            task.cancel()
+        }
+    }
+
     /// - Parameters:
     ///   - deadline: When the action should run (`DispatchTime.now() + …`).
     ///   - context: Optional key when one Debouncer gates several independent
@@ -95,12 +107,12 @@ public final class Debouncer {
         pendingTasks[key]?.cancel()
 
         let delayNanoseconds = Self.nanosecondsUntil(deadline)
-        pendingTasks[key] = Task { @MainActor in
+        pendingTasks[key] = Task { @MainActor [weak self] in
             if delayNanoseconds > 0 {
                 try? await Task.sleep(nanoseconds: delayNanoseconds)
             }
-            guard !Task.isCancelled else { return }
-            pendingTasks.removeValue(forKey: key)
+            guard !Task.isCancelled, let self else { return }
+            self.pendingTasks.removeValue(forKey: key)
             action()
         }
     }

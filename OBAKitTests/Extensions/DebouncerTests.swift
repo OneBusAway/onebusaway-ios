@@ -71,4 +71,57 @@ final class DebouncerTests {
 
         #expect(runs == 1)
     }
+
+    @Test func `Debouncer deallocates and cancels pending task while a delay is pending`() async {
+        final class Token {}
+        weak var weakDebouncer: Debouncer?
+        weak var weakToken: Token?
+        do {
+            let debouncer = Debouncer()
+            let token = Token()
+            weakDebouncer = debouncer
+            weakToken = token
+            debouncer.debounce(deadline: .now() + .seconds(60)) {
+                _ = token
+            }
+        }
+
+        #expect(weakDebouncer == nil)
+        await poll(
+            until: { weakToken == nil },
+            timeout: .seconds(2),
+            "cancelling pending task on deinit should release action captures"
+        )
+    }
+
+    @Test func `Deallocating a Debouncer cancels its pending action`() async {
+        var ran = false
+        weak var weakDebouncer: Debouncer?
+        do {
+            let debouncer = Debouncer()
+            weakDebouncer = debouncer
+            // Zero delay schedules the worker on the next main turn, so
+            // dropping `debouncer` before the turn ends must cancel it.
+            debouncer.debounce(deadline: .now()) { ran = true }
+        }
+
+        #expect(weakDebouncer == nil)
+
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+
+        #expect(!ran)
+    }
+
+    @Test func `Throttler deallocates while a cooldown window is active`() {
+        weak var weakThrottler: Throttler?
+        do {
+            let throttler = Throttler()
+            weakThrottler = throttler
+            throttler.throttle(interval: 10) {}
+        }
+
+        #expect(weakThrottler == nil)
+    }
 }
