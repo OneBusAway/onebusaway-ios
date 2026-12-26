@@ -226,6 +226,29 @@ final class FormattersBookmarkArrivalTests: OBATestCase {
         #expect(formatters.accessibilityValue(for: row) == "No upcoming departures")
     }
 
+    @Test func `accessibilityValue announces the first offline drop-off as an arrival`() throws {
+        let bookmark = try makeTripBookmark()
+        let now = Date()
+        let arrival = ScheduledDeparture(
+            tripID: "terminal",
+            routeID: "r1",
+            tripHeadsign: "Downtown",
+            route: nil,
+            date: now.addingTimeInterval(330),
+            isArrivalOnly: true
+        )
+        let row = BookmarkRowViewModel(
+            bookmark: bookmark,
+            arrivalDepartures: [],
+            highlightedTripIDs: [],
+            savedArrivalsDate: now,
+            scheduledDepartures: [arrival]
+        )
+
+        let value = try #require(formatters.accessibilityValue(for: row))
+        #expect(value.hasPrefix(Formatters.offlineTimetableText + ". scheduled to arrive in 5 minutes at "))
+    }
+
     @Test func `accessibilityValue formats offline timetable with one and two following departures`() throws {
         let bookmark = try makeTripBookmark()
         let now = Date()
