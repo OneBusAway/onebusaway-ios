@@ -2536,3 +2536,9 @@
 "settings_controller.backup_section.export" = "导出备份存档";
 "settings_controller.backup_section.import" = "导入备份存档";
 "settings_controller.backup_section.import_success" = "备份已恢复。";
+
+/* Filter that shows only stops with confirmed wheelchair boarding */
+"nearby_stops_controller.wheelchair_boarding_only" = "仅显示已确认可供轮椅乘客上车的站点";
+
+/* Empty state after filtering nearby stops to confirmed wheelchair boarding */
+"nearby_stops_controller.no_wheelchair_boarding_results" = "没有已确认可供轮椅乘客上车的站点";

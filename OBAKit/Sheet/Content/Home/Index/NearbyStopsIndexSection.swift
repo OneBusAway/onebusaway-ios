@@ -29,11 +29,12 @@ nonisolated struct NearbyStopsIndexSection: Identifiable {
     /// A nil, blank, or whitespace-only `filter` matches everything:
     /// `.searchable` hands the view an empty string the moment the field is
     /// focused, which must not blank the list.
-    static func sections(stops: [Stop], filter: String?) -> [NearbyStopsIndexSection] {
+    /// `requiresWheelchairBoarding` includes only stops the feed marks as accessible.
+    static func sections(stops: [Stop], filter: String?, requiresWheelchairBoarding: Bool = false) -> [NearbyStopsIndexSection] {
         let query = String.normalizedSearchQuery(filter)
 
         var grouped: [Direction: [Stop]] = [:]
-        for stop in stops where stop.matchesQuery(query) {
+        for stop in stops where stop.matchesQuery(query) && (!requiresWheelchairBoarding || stop.wheelchairBoarding == .accessible) {
             grouped[stop.direction, default: []].append(stop)
         }
 

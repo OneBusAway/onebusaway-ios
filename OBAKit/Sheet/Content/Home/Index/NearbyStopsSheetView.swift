@@ -124,9 +124,10 @@ struct NearbyStopsList: View {
     /// rather than an empty state before the fetch has started.
     let hasCompletedFirstLoad: Bool
     let onSelect: (StopID) -> Void
+    @State private var requiresWheelchairBoarding = false
 
     private var sections: [NearbyStopsIndexSection] {
-        NearbyStopsIndexSection.sections(stops: viewModel.stops, filter: searchText)
+        NearbyStopsIndexSection.sections(stops: viewModel.stops, filter: searchText, requiresWheelchairBoarding: requiresWheelchairBoarding)
     }
 
     /// Whether the user has actually typed something to filter by, as opposed to
@@ -154,7 +155,7 @@ struct NearbyStopsList: View {
             // Captioned: it fills the screen, and a bare spinner says nothing to VoiceOver.
             ProgressView(Strings.loading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if sections.isEmpty {
+        } else if viewModel.stops.isEmpty && !requiresWheelchairBoarding {
             if hasActiveQuery {
                 // Distinct from "there are no stops here": the user filtered them
                 // away. The system's own search-empty view says so in every
@@ -178,7 +179,30 @@ struct NearbyStopsList: View {
                 )
             }
         } else {
-            List {
+            resultsList(sections: sections)
+        }
+    }
+
+    private func resultsList(sections: [NearbyStopsIndexSection]) -> some View {
+        List {
+            Toggle(isOn: $requiresWheelchairBoarding) {
+                Label(
+                    OBALoc("nearby_stops_controller.wheelchair_boarding_only", value: "Confirmed wheelchair boarding only", comment: "Filter that shows only stops with confirmed wheelchair boarding"),
+                    systemImage: "figure.roll"
+                )
+            }
+            if sections.isEmpty {
+                if requiresWheelchairBoarding {
+                    ContentUnavailableView {
+                        Label(
+                            OBALoc("nearby_stops_controller.no_wheelchair_boarding_results", value: "No stops with confirmed wheelchair boarding", comment: "Empty state after filtering nearby stops to confirmed wheelchair boarding"),
+                            systemImage: "figure.roll"
+                        )
+                    }
+                } else {
+                    ContentUnavailableView.search(text: searchText)
+                }
+            } else {
                 ForEach(sections) { section in
                     Section {
                         ForEach(section.stops, id: \.id) { stop in
@@ -193,7 +217,7 @@ struct NearbyStopsList: View {
                     .textCase(nil)
                 }
             }
-            .searchListChrome()
         }
+        .searchListChrome()
     }
 }
