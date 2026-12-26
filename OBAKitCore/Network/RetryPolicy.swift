@@ -66,12 +66,10 @@ public struct RetryPolicy: Sendable, Equatable {
         if case APIError.rateLimited = error {
             return false
         }
+        if let retryAfter = Self.serverRetryAfter(for: error) {
+            return retryAfter <= maxDelay
+        }
         if case APIError.requestFailure(let response) = error, response.statusCode == 429 {
-            if let retryAfter = response.value(forHTTPHeaderField: "Retry-After"),
-               let delay = Self.parseRetryAfter(retryAfter),
-               delay <= maxDelay {
-                return true
-            }
             return false
         }
         let nsError = error as NSError
@@ -98,11 +96,7 @@ public struct RetryPolicy: Sendable, Equatable {
         error: Error? = nil,
         jitterGenerator: (@Sendable (ClosedRange<Double>) -> Double)? = nil
     ) -> TimeInterval {
-        if let error = error,
-           case APIError.requestFailure(let response) = error,
-           response.statusCode == 429,
-           let retryAfter = response.value(forHTTPHeaderField: "Retry-After"),
-           let retryAfterDelay = Self.parseRetryAfter(retryAfter) {
+        if let error, let retryAfterDelay = Self.serverRetryAfter(for: error) {
             return min(retryAfterDelay, maxDelay)
         }
 
@@ -119,6 +113,15 @@ public struct RetryPolicy: Sendable, Equatable {
             return generator(range)
         }
         return Double.random(in: range)
+    }
+
+    private static func serverRetryAfter(for error: Error) -> TimeInterval? {
+        guard case APIError.requestFailure(let response) = error,
+              response.statusCode == 429 || response.statusCode == 503,
+              let header = response.value(forHTTPHeaderField: "Retry-After") else {
+            return nil
+        }
+        return parseRetryAfter(header)
     }
 
     /// Executes operation until success, a non-transient failure, or attempt limit.
