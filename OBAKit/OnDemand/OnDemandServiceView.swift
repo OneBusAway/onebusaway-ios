@@ -42,8 +42,10 @@ struct OnDemandServiceView: View {
 
     private let polygons: [MKPolygon]
     private let copy: OnDemandCopy
+    private let now: Date
     private let today: ServiceDate
     private let shortWeekdaySymbols: [String]
+    private let travelDateFormatter: DateFormatter
 
     private static let tagFill = Color(red: 0xe9 / 255.0, green: 0xf1 / 255.0, blue: 0xdd / 255.0)
     private static let warnFill = Color(red: 0xfb / 255.0, green: 0xef / 255.0, blue: 0xd5 / 255.0)
@@ -69,15 +71,128 @@ struct OnDemandServiceView: View {
         polygons = (mapAreas ?? service.areas).flatMap(\.mkPolygons)
         let timeZone = service.timeZone ?? .current
         copy = OnDemandCopy(timeZone: timeZone, now: now)
+        self.now = now
         today = BookingDeadlineEvaluator(timeZone: timeZone, calendars: service.calendars).serviceDate(for: now)
         let symbols = DateFormatter()
         symbols.locale = .current
         shortWeekdaySymbols = symbols.shortWeekdaySymbols ?? Weekday.allCases.map(\.rawValue)
+        let dateFormatter = DateFormatter()
+        dateFormatter.locale = .current
+        dateFormatter.timeZone = timeZone
+        dateFormatter.setLocalizedDateFormatFromTemplate("EEEMMMd")
+        travelDateFormatter = dateFormatter
     }
 
     // MARK: - Derived facts
 
     var showsMap: Bool { !polygons.isEmpty }
+
+    struct UpcomingWindowRow: Equatable, Identifiable {
+        let id: ServiceDate
+        let dateText: String
+        let statusText: String
+        let isOpen: Bool
+    }
+
+    /// Evaluates upcoming active service dates across every rule in the service,
+    /// pairing each rule with its own pickup booking rule and keeping the best
+    /// evaluation when multiple rules run on the same service date.
+    func upcomingServiceWindows(now: Date? = nil, limit: Int = 5) -> [(date: ServiceDate, evaluation: BookingEvaluation)] {
+        guard let timeZone = service.timeZone, limit > 0, !service.rules.isEmpty else { return [] }
+        // Referenced but missing is not "no notice": nothing can be promised
+        // when any rule references an unresolved pickup booking rule.
+        if service.rules.contains(where: { $0.pickupBookingRuleID != nil && service.bookingRule(id: $0.pickupBookingRuleID) == nil }) {
+            return []
+        }
+
+        let referenceNow = now ?? self.now
+        let evaluator = BookingDeadlineEvaluator(timeZone: timeZone, calendars: service.calendars)
+        var bestByDate: [ServiceDate: BookingEvaluation] = [:]
+
+        for rule in service.rules {
+            let bookingRule = service.bookingRule(id: rule.pickupBookingRuleID)
+            for window in evaluator.upcomingServiceWindows(rule: rule, bookingRule: bookingRule, from: referenceNow, limit: limit) {
+                if let existing = bestByDate[window.date] {
+                    if Self.isBetterEvaluation(window.evaluation, than: existing) {
+                        bestByDate[window.date] = window.evaluation
+                    }
+                } else {
+                    bestByDate[window.date] = window.evaluation
+                }
+            }
+        }
+
+        return bestByDate
+            .sorted { $0.key < $1.key }
+            .prefix(limit)
+            .map { (date: $0.key, evaluation: $0.value) }
+    }
+
+    private static func isBetterEvaluation(_ candidate: BookingEvaluation, than current: BookingEvaluation) -> Bool {
+        func rank(_ state: BookingState) -> Int {
+            switch state {
+            case .open: return 3
+            case .notYetOpen: return 2
+            case .closedForDate: return 1
+            case .unknown: return 0
+            }
+        }
+
+        let candidateRank = rank(candidate.state)
+        let currentRank = rank(current.state)
+        if candidateRank != currentRank {
+            return candidateRank > currentRank
+        }
+
+        switch candidate.state {
+        case .open:
+            // Match OnDemandBookingResolution.resolved: same date keeps the earliest cutoff.
+            return (candidate.cutoffInstant ?? .distantFuture) < (current.cutoffInstant ?? .distantFuture)
+        case .notYetOpen:
+            return (candidate.openInstant ?? .distantFuture) < (current.openInstant ?? .distantFuture)
+        case .closedForDate:
+            return (candidate.cutoffInstant ?? .distantPast) > (current.cutoffInstant ?? .distantPast)
+        case .unknown:
+            return false
+        }
+    }
+
+    /// Upcoming service dates formatted for display inside the Booking section.
+    var upcomingWindowRows: [UpcomingWindowRow] {
+        guard let timeZone = service.timeZone else { return [] }
+        let evaluator = BookingDeadlineEvaluator(timeZone: timeZone, calendars: service.calendars)
+        return upcomingServiceWindows(now: now, limit: 3).compactMap { entry in
+            let statusText: String
+            let isOpen: Bool
+            switch entry.evaluation.state {
+            case .open:
+                isOpen = true
+                if let cutoff = entry.evaluation.cutoffInstant {
+                    statusText = String(format: Strings.onDemandStatusBookByFormat, copy.relativeDateTime(cutoff))
+                } else {
+                    statusText = Strings.onDemandNoNoticeRequired
+                }
+            case .notYetOpen:
+                isOpen = false
+                if let open = entry.evaluation.openInstant {
+                    statusText = String(format: Strings.onDemandBookingOpensFormat, copy.relativeDateTime(open))
+                } else {
+                    return nil
+                }
+            case .closedForDate:
+                isOpen = false
+                statusText = Strings.onDemandWindowClosed
+            case .unknown:
+                return nil
+            }
+            return UpcomingWindowRow(
+                id: entry.date,
+                dateText: travelDateFormatter.string(from: evaluator.noon(entry.date)),
+                statusText: statusText,
+                isOpen: isOpen
+            )
+        }
+    }
 
     var bookingLineText: String? { Self.bookingLineText(for: summary.bookingLine) }
 
@@ -122,9 +237,8 @@ struct OnDemandServiceView: View {
         return nil
     }
 
-    var locationRowText: String? {
-        guard let locationCheck else { return nil }
-        switch (locationCheck.source, locationCheck.isInside) {
+    static func locationText(source: ProbeSource, isInside: Bool) -> String {
+        switch (source, isInside) {
         case (.rider, true): return Strings.onDemandDetailLocationInside
         case (.rider, false): return Strings.onDemandDetailLocationOutside
         case (.mapCenter, true): return Strings.onDemandDetailCenterInside
@@ -132,6 +246,11 @@ struct OnDemandServiceView: View {
         case (.point, true): return Strings.onDemandDetailPointInside
         case (.point, false): return Strings.onDemandDetailPointOutside
         }
+    }
+
+    var locationRowText: String? {
+        guard let locationCheck else { return nil }
+        return Self.locationText(source: locationCheck.source, isInside: locationCheck.isInside)
     }
 
     var locationRowSubtext: String? {
@@ -413,10 +532,23 @@ struct OnDemandServiceView: View {
 
     @ViewBuilder
     private var bookingSection: some View {
-        if bookingLineText != nil || service.url != nil || infoURL != nil {
+        let windows = upcomingWindowRows
+        if bookingLineText != nil || !windows.isEmpty || service.url != nil || infoURL != nil {
             Section(Strings.onDemandBookingHeader) {
                 if let bookingLineText {
                     Label(bookingLineText, systemImage: "clock")
+                }
+                ForEach(windows) { window in
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(window.dateText)
+                            .font(.subheadline.weight(.medium))
+                        Spacer(minLength: 8)
+                        Text(window.statusText)
+                            .font(.subheadline)
+                            .foregroundStyle(window.isOpen ? Color.secondary : Color(uiColor: ThemeColors.shared.onDemandOutside))
+                            .multilineTextAlignment(.trailing)
+                    }
+                    .accessibilityElement(children: .combine)
                 }
                 if let url = service.url {
                     Button { onOpenURL(url) } label: {

@@ -2159,6 +2159,9 @@
 /* Status of a service with no upcoming service day */
 "on_demand.status.closed" = "已关闭";
 
+/* Status of an upcoming service day whose advance booking deadline has passed */
+"on_demand.window_closed" = "预约已截止";
+
 /* Tag for a service booked the same day */
 "on_demand.tag.same_day" = "当天预约";
 
