@@ -290,15 +290,22 @@ nonisolated enum TripDestinationMapping {
         let inside = LaunchMapCamera.isValidRegion(region)
             ? found.filter { region.contains(location: CLLocation(latitude: $0.latitude, longitude: $0.longitude)) }
             : found
-        return inside.prefix(placeResultLimit).map { place in
-            TripDestinationEntity(
+        var results: [TripDestinationEntity] = []
+        var identifiers: Set<String> = []
+        for place in inside {
+            let entity = TripDestinationEntity(
                 destination: .place(regionID: region.regionIdentifier, name: place.name, coordinate: .init(latitude: place.latitude, longitude: place.longitude)),
                 title: place.name,
                 subtitle: place.address,
                 stopName: nil,
                 stopCode: nil
             )
+            if identifiers.insert(entity.id).inserted {
+                results.append(entity)
+                if results.count == placeResultLimit { break }
+            }
         }
+        return results
     }
 
     /// A stop bookmark's name. A trip bookmark's name is a route's, so it isn't one.

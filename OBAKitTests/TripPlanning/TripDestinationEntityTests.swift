@@ -205,6 +205,17 @@ final class TripDestinationEntityTests: OBATestCase {
         #expect(search.queries.withLock { $0 } == ["Pike"])
     }
 
+    @Test func `Duplicate place hits do not crowd other destinations out of Shortcuts`() async throws {
+        let repeated = Array(repeating: Self.pikePlace, count: TripDestinationMapping.placeResultLimit)
+        let other = TripPlace(name: "Pike Street", address: nil, latitude: 47.61, longitude: -122.34)
+        let search = FakePlaceSearch(places: repeated + [other])
+
+        let results = try await makeQuery(search).entities(matching: "Pike")
+
+        #expect(results.map(\.title) == [Self.pikePlace.name, other.name])
+        #expect(Set(results.map(\.id)).count == results.count)
+    }
+
     @Test func `A one-letter query searches stops only`() async throws {
         let search = FakePlaceSearch(places: [Self.pikePlace])
 
