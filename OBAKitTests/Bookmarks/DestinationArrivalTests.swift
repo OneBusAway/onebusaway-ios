@@ -63,6 +63,32 @@ struct DestinationArrivalTests {
         #expect(arrival.isRealTime)
     }
 
+    @Test func `Destination estimates use departure delay after a layover`() throws {
+        let schedule = try stopTimes(["start", "origin", "home"])
+        let arrival = scheduledTime(atIndex: 1)
+        let departure = try Fixtures.arrivalDeparture(
+            predicted: true, scheduledArrival: arrival, predictedArrival: arrival + 240,
+            scheduledDeparture: arrival + 300, predictedDeparture: arrival + 300,
+            stopSequence: 1, stopID: "origin"
+        )
+        let result = try #require(DestinationArrival.estimate(origin: departure, stopTimes: schedule, destinationStopID: "home"))
+        #expect(result.isRealTime)
+        #expect(result.arrivalDate == result.scheduledArrivalDate)
+    }
+
+    @Test(arguments: [true, false])
+    func `An origin with no departure timestamp uses available arrival data`(hasArrivalPrediction: Bool) throws {
+        let schedule = try stopTimes(["origin", "home"])
+        let arrival = scheduledTime(atIndex: 0)
+        let departure = try Fixtures.arrivalDeparture(
+            predicted: true, scheduledArrival: arrival, predictedArrival: hasArrivalPrediction ? arrival + 180 : nil,
+            scheduledDeparture: arrival, stopSequence: 0, stopID: "origin"
+        )
+        let result = try #require(DestinationArrival.estimate(origin: departure, stopTimes: schedule, destinationStopID: "home"))
+        #expect(result.isRealTime == hasArrivalPrediction)
+        #expect(result.arrivalDate == result.scheduledArrivalDate.addingTimeInterval(hasArrivalPrediction ? 180 : 0))
+    }
+
     @Test func `An early trip arrives early at the destination`() throws {
         let schedule = try stopTimes(["a", "b", "origin", "d", "home"])
         let departure = try origin(stopID: "origin", stopSequence: 2, delay: -120)

@@ -33,8 +33,8 @@ public struct DestinationArrival: Equatable, Sendable {
     ///
     /// The trip's deviation from schedule at the origin is carried forward to the
     /// destination. OBA servers propagate a vehicle's delay down the rest of its
-    /// trip the same way, and it keeps the arrival consistent with the departure
-    /// the card shows next to it.
+    /// trip the same way. Prefer departure over arrival at the boarding stop:
+    /// a scheduled dwell can absorb an incoming delay.
     ///
     /// The origin is located by `origin.stopSequence` (its index in the trip's
     /// stop list), falling back to the first visit to its stop ID if the two
@@ -62,14 +62,19 @@ public struct DestinationArrival: Equatable, Sendable {
             return nil
         }
 
-        let deviation: TimeInterval = origin.predicted
-            ? origin.arrivalDepartureDate.timeIntervalSince(origin.scheduledDate)
-            : 0
+        let deviation: TimeInterval?
+        if origin.predicted, let departure = origin.predictedDeparture {
+            deviation = departure.timeIntervalSince(origin.scheduledDeparture)
+        } else if origin.predicted, let arrival = origin.predictedArrival {
+            deviation = arrival.timeIntervalSince(origin.scheduledArrival)
+        } else {
+            deviation = nil
+        }
 
         return DestinationArrival(
-            arrivalDate: scheduledArrival.addingTimeInterval(deviation),
+            arrivalDate: scheduledArrival.addingTimeInterval(deviation ?? 0),
             scheduledArrivalDate: scheduledArrival,
-            isRealTime: origin.predicted
+            isRealTime: deviation != nil
         )
     }
 
