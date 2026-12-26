@@ -13,6 +13,7 @@ import OBAKitCore
 struct ArrivalRow: View {
     let arrival: ArrivalDeparture
     let formatters: Formatters
+    let hasFreshArrivals: Bool
 
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -39,7 +40,8 @@ struct ArrivalRow: View {
 
     var body: some View {
         let metrics = layoutMetrics
-        Group {
+        let occupancy = WatchDepartureCrowding.occupancy(for: arrival, hasFreshArrivals: hasFreshArrivals)
+        VStack(alignment: .leading, spacing: metrics.verticalSpacing) {
             if metrics.usesStackedLayout {
                 stacked(metrics: metrics)
             } else {
@@ -51,6 +53,9 @@ struct ArrivalRow: View {
                     sideBySide(metrics: metrics)
                     stacked(metrics: metrics)
                 }
+            }
+            if let occupancy {
+                OccupancyBadge(occupancy: occupancy, font: .caption2)
             }
         }
         .padding(.vertical, metrics.rowVerticalPadding)
@@ -64,7 +69,11 @@ struct ArrivalRow: View {
         )
         // The countdown's color is the row's only visual adherence cue unless
         // Differentiate Without Color adds a glyph, and color is inaudible: say it ("2 min late", "Scheduled/not real-time").
-        .accessibilityValue(formatters.deviationLabel(for: arrival))
+        .accessibilityValue(
+            [formatters.deviationLabel(for: arrival), occupancy.map(OccupancyBadge.localizedDescription)]
+                .compactMap { $0 }
+                .formatted(.list(type: .and, width: .narrow))
+        )
         // A focused row re-speaks as its countdown ticks.
         .accessibilityAddTraits(.updatesFrequently)
     }
