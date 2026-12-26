@@ -345,13 +345,13 @@ final class BookmarkArrivalsLoaderTests: OBATestCase {
 
     /// A store holding stop 1_75403's schedule fixture with its `date` moved
     /// to `target`, plus the directory it lives in (the caller removes it).
-    private func storeWithScheduleDated(_ target: Date) throws -> (store: SavedArrivalsStore, directory: URL) {
+    private func storeWithScheduleDated(_ target: Date, savedAt: Date = Date()) throws -> (store: SavedArrivalsStore, directory: URL) {
         let directory = FileManager.default.temporaryDirectory.appending(path: "BookmarkArrivalsLoaderTests-\(UUID().uuidString)")
         let store = SavedArrivalsStore(directory: directory)
         let body = Fixtures.loadData(file: "schedule-for-stop_1_75403-route-72.json")
         let schedule = try buildRESTService().decodeKeptBody(ScheduleForStop.self, from: body).entry
         let shift = Int64(target.timeIntervalSince(schedule.date) * 1000)
-        store.save(try shifted(body, by: shift), kind: .schedule, stopID: "1_75403", regionID: pugetSoundRegionIdentifier)
+        store.save(try shifted(body, by: shift), kind: .schedule, stopID: "1_75403", regionID: pugetSoundRegionIdentifier, savedAt: savedAt)
         return (store, directory)
     }
 
@@ -409,11 +409,9 @@ final class BookmarkArrivalsLoaderTests: OBATestCase {
         let savedAt = agencyDate(year: 2026, month: 7, day: 1, hour: 1)
         let now = gmtDate(year: 2026, month: 7, day: 1, hour: 2)
 
-        let directory = FileManager.default.temporaryDirectory.appending(path: "BookmarkArrivalsLoaderTests-\(UUID().uuidString)")
+        let (store, directory) = try storeWithScheduleDated(savedAt, savedAt: savedAt)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = SavedArrivalsStore(directory: directory)
         let body = Fixtures.loadData(file: "schedule-for-stop_1_75403-route-72.json")
-        store.save(body, kind: .schedule, stopID: "1_75403", regionID: pugetSoundRegionIdentifier, savedAt: savedAt)
 
         let dataLoader = MockDataLoader(testName: name)
         let log = scheduleFetchLog(dataLoader: dataLoader, body: body)
@@ -435,11 +433,9 @@ final class BookmarkArrivalsLoaderTests: OBATestCase {
         let savedAt = agencyDate(year: 2026, month: 7, day: 1, hour: 23)
         let now = gmtDate(year: 2026, month: 7, day: 1, hour: 15)
 
-        let directory = FileManager.default.temporaryDirectory.appending(path: "BookmarkArrivalsLoaderTests-\(UUID().uuidString)")
+        let (store, directory) = try storeWithScheduleDated(savedAt, savedAt: savedAt)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = SavedArrivalsStore(directory: directory)
         let body = Fixtures.loadData(file: "schedule-for-stop_1_75403-route-72.json")
-        store.save(body, kind: .schedule, stopID: "1_75403", regionID: pugetSoundRegionIdentifier, savedAt: savedAt)
 
         let dataLoader = MockDataLoader(testName: name)
         let log = scheduleFetchLog(dataLoader: dataLoader, body: body)
@@ -448,5 +444,26 @@ final class BookmarkArrivalsLoaderTests: OBATestCase {
             .saveTodaysScheduleIfNeeded(stopID: "1_75403", using: buildRESTService(dataLoader: dataLoader))
 
         #expect(log.all.count == 1)
+    }
+
+    @Test func `Timetable received after agency midnight does not suppress today's download`() async throws {
+        let yesterday = agencyDate(year: 2026, month: 7, day: 1, hour: 23)
+        let today = agencyDate(year: 2026, month: 7, day: 2, hour: 0)
+        let (store, directory) = try storeWithScheduleDated(yesterday, savedAt: today)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let dataLoader = MockDataLoader(testName: name)
+        let body = Fixtures.loadData(file: "schedule-for-stop_1_75403-route-72.json")
+        let schedule = try buildRESTService().decodeKeptBody(ScheduleForStop.self, from: body).entry
+        let newBody = try shifted(body, by: Int64(today.timeIntervalSince(schedule.date) * 1000))
+        let log = scheduleFetchLog(dataLoader: dataLoader, body: newBody)
+        let loader = BookmarkArrivalsLoader(savedArrivals: store, timeZone: agencyZone, now: { today })
+        let apiService = buildRESTService(dataLoader: dataLoader)
+
+        await loader.saveTodaysScheduleIfNeeded(stopID: "1_75403", using: apiService)
+        await loader.saveTodaysScheduleIfNeeded(stopID: "1_75403", using: apiService)
+
+        #expect(log.all.count == 1)
+        #expect(store.load(kind: .schedule, stopID: "1_75403", regionID: pugetSoundRegionIdentifier)?.body == newBody)
     }
 }
