@@ -45,6 +45,18 @@ struct RouteScheduleContentView: View {
 
     var body: some View {
         content
+            .toolbar {
+                if let timetable = viewModel.csvExport {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        ShareLink(item: timetable, preview: SharePreview(timetable.filename, image: Image(systemName: "tablecells"))) {
+                            Label(
+                                OBALoc("schedule_view.share_timetable_csv", value: "Share Timetable CSV", comment: "Shares the visible route timetable as a spreadsheet file"),
+                                systemImage: "square.and.arrow.up"
+                            )
+                        }
+                    }
+                }
+            }
             // The generation is part of the identity so a formatter time
             // zone change refetches the schedule in the new zone (#1978).
             .task(id: ScheduleFetchIdentity(selectedDate: viewModel.selectedDate, formattersTimeZoneGeneration: viewModel.formattersTimeZoneGeneration)) {

@@ -1070,6 +1070,9 @@
 /* Headsign label showing destination */
 "schedule_view.to_headsign_fmt" = "开往：%@";
 
+/* Shares the visible route timetable as a spreadsheet file */
+"schedule_view.share_timetable_csv" = "分享时刻表 CSV";
+
 /* Error message when schedule fails to load */
 "schedule_view.unable_to_load" = "无法加载时刻表";
 

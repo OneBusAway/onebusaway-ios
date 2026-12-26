@@ -1070,6 +1070,9 @@
 /* Headsign label showing destination */
 "schedule_view.to_headsign_fmt" = "Para: %@";
 
+/* Shares the visible route timetable as a spreadsheet file */
+"schedule_view.share_timetable_csv" = "Compartilhar horários em CSV";
+
 /* Error message when schedule fails to load */
 "schedule_view.unable_to_load" = "Não foi possível carregar os horários";
 

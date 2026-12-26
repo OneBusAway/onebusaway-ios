@@ -1261,6 +1261,9 @@
 /* Headsign label showing destination */
 "schedule_view.to_headsign_fmt" = "To: %@";
 
+/* Shares the visible route timetable as a spreadsheet file */
+"schedule_view.share_timetable_csv" = "Share Timetable CSV";
+
 /* Error message when schedule fails to load */
 "schedule_view.unable_to_load" = "Unable to load schedule";
 
