@@ -17,9 +17,15 @@ protocol TripStopListEntry {
     var stopID: StopID { get }
     var stopName: String { get }
     var scheduledArrival: Date? { get }
+    /// Stop distance in the server's measure of the trip.
+    var distanceAlongTrip: Double? { get }
     /// Where to draw this stop's dot. Optional so a feed that omits a stop's
     /// location costs one marker rather than the whole trip.
     var stopCoordinate: CLLocationCoordinate2D? { get }
+}
+
+extension TripStopListEntry {
+    var distanceAlongTrip: Double? { nil }
 }
 
 /// Every stop on a trip, each tagged with what the timeline needs to draw it.
@@ -120,11 +126,13 @@ public struct TripStopListModel: Sendable {
         sharedDestinationStopID: StopID?
     ) -> TripStopListModel {
         let departure = convertible.arrivalDeparture
+        let status = convertible.tripStatus
         return make(
             stopTimes: details?.stopTimes ?? [],
             userStopID: departure?.stopID,
             userStopSequence: departure?.stopSequence,
-            closestStopID: convertible.tripStatus?.closestStopID,
+            closestStopID: status?.closestStopID,
+            vehicleDistance: status?.activeTripID == convertible.tripID ? status?.distanceAlongTrip : nil,
             sharedDestinationStopID: sharedDestinationStopID
         )
     }
@@ -134,6 +142,7 @@ public struct TripStopListModel: Sendable {
         userStopID: StopID?,
         userStopSequence: Int?,
         closestStopID: StopID?,
+        vehicleDistance: Double? = nil,
         sharedDestinationStopID: StopID? = nil
     ) -> TripStopListModel {
         let riderStops: RiderStops? = userStopID.map {
@@ -167,6 +176,7 @@ public struct TripStopListModel: Sendable {
         let vehicleIndex = vehicleIndex(
             in: stopTimes,
             closestStopID: closestStopID,
+            vehicleDistance: vehicleDistance,
             userIndex: riderStops?.boardingIndex ?? userIndex
         )
 
@@ -298,16 +308,20 @@ public struct TripStopListModel: Sendable {
     /// The vehicle's position, resolved from a stop ID that a loop route can
     /// match more than once.
     ///
-    /// Anchored to the rider's stop, the occurrence that matters is the last one
-    /// at or before it — the leg the vehicle is on now. Without a rider's stop
-    /// (a trip reached from vehicle search) there is nothing to anchor to, so the
-    /// first visit is the only defensible pick.
+    /// Use distances along the trip to distinguish repeated visits. If the feed
+    /// has no usable distances, fall back to the last visit at or before the
+    /// rider's stop, or the first visit when there is no such anchor.
     private static func vehicleIndex<S: TripStopListEntry>(
         in stopTimes: [S],
         closestStopID: StopID?,
+        vehicleDistance: Double?,
         userIndex: Int?
     ) -> Int? {
         guard let closestStopID else { return nil }
+        if let vehicleDistance, vehicleDistance.isFinite, vehicleDistance > 0,
+           let index = closestVisit(in: stopTimes, stopID: closestStopID, vehicleDistance: vehicleDistance) {
+            return index
+        }
 
         if let userIndex {
             if let index = stopTimes[...userIndex].lastIndex(where: { $0.stopID == closestStopID }) {
@@ -320,6 +334,22 @@ public struct TripStopListModel: Sendable {
         }
 
         return stopTimes.firstIndex { $0.stopID == closestStopID }
+    }
+
+    private static func closestVisit<S: TripStopListEntry>(in stopTimes: [S], stopID: StopID, vehicleDistance: Double) -> Int? {
+        var bestIndex: Int?
+        var bestGap = Double.infinity
+        for index in stopTimes.indices where stopTimes[index].stopID == stopID {
+            guard let distance = stopTimes[index].distanceAlongTrip, distance.isFinite, distance >= 0 else { return nil }
+            let gap = abs(vehicleDistance - distance)
+            if gap < bestGap {
+                bestIndex = index
+                bestGap = gap
+            } else if gap == bestGap {
+                bestIndex = nil
+            }
+        }
+        return bestIndex
     }
 
     /// Resolves a stop ID to a row. `stopSequence` indexes the trip's stop times,
