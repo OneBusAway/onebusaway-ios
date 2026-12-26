@@ -54,6 +54,7 @@ struct TransitAlertDetailView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text(model.content.title)
                     .font(.title2.bold())
+                    .accessibilityLabel(Text(model.content.spokenTitle ?? ""), isEnabled: model.content.spokenTitle != nil)
                     .accessibilityAddTraits(.isHeader)
 
                 if !model.timeframe.isEmpty {
@@ -64,7 +65,11 @@ struct TransitAlertDetailView: View {
                     routes
                 }
 
-                Text(model.content.attributedBody)
+                let body = model.content.attributedBody
+                let spokenBody = model.content.spokenBody
+                Text(body)
+                    // Leave linked text accessible as individual link actions.
+                    .accessibilityLabel(Text(spokenBody ?? ""), isEnabled: spokenBody != nil && !body.runs.contains { $0.link != nil })
                     .font(.body)
                     .textSelection(.enabled)
                     .environment(\.openURL, OpenURLAction { url in

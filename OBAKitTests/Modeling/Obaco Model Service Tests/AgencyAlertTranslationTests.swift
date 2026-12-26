@@ -33,7 +33,9 @@ final class AgencyAlertTranslationTests: OBATestCase {
     private func makeAlert(
         headerTranslations: [TransitRealtime_TranslatedString.Translation],
         bodyTranslations: [TransitRealtime_TranslatedString.Translation] = [],
-        urlTranslations: [TransitRealtime_TranslatedString.Translation] = []
+        urlTranslations: [TransitRealtime_TranslatedString.Translation] = [],
+        spokenHeader: [TransitRealtime_TranslatedString.Translation] = [],
+        spokenBody: [TransitRealtime_TranslatedString.Translation] = []
     ) throws -> AgencyAlert {
         var period = TransitRealtime_TimeRange()
         period.start = UInt64(Date().timeIntervalSince1970)
@@ -55,6 +57,8 @@ final class AgencyAlertTranslationTests: OBATestCase {
         alert.activePeriod = [period]
         alert.informedEntity = [entitySelector]
         alert.headerText = header
+        alert.ttsHeaderText.translation = spokenHeader
+        alert.ttsDescriptionText.translation = spokenBody
         if !bodyTranslations.isEmpty {
             alert.descriptionText = body
         }
@@ -67,6 +71,32 @@ final class AgencyAlertTranslationTests: OBATestCase {
         feedEntity.alert = alert
 
         return try AgencyAlert(feedEntity: feedEntity, agency: nil)
+    }
+
+    @Test func `Alert detail reads agency pronunciations in the displayed language`() throws {
+        let alert = try makeAlert(
+            headerTranslations: [translation("en", "Rte 5")],
+            bodyTranslations: [translation("en", "Use 3rd Ave")],
+            spokenHeader: [translation("fr", "Ligne cinq"), translation("en", "Route five")],
+            spokenBody: [translation("en", "Use Third Avenue")]
+        )
+        let content = TransitAlertDetailContent(alert: alert, locale: Locale(identifier: "en_US"))
+        #expect(content.title == "Rte 5")
+        #expect(content.body == "Use 3rd Ave")
+        #expect(content.spokenTitle == "Route five")
+        #expect(content.spokenBody == "Use Third Avenue")
+    }
+
+    @Test func `Unavailable or blank spoken translations leave the displayed text accessible`() throws {
+        let alert = try makeAlert(
+            headerTranslations: [translation("fr", "Ligne 5")],
+            bodyTranslations: [translation("fr", "Arrêt déplacé")],
+            spokenHeader: [translation("en", "Route five")],
+            spokenBody: [translation("fr", "  ")]
+        )
+        let content = TransitAlertDetailContent(alert: alert, locale: Locale(identifier: "fr"))
+        #expect(content.spokenTitle == nil)
+        #expect(content.spokenBody == nil)
     }
 
     @Test func `Exact language match wins`() throws {

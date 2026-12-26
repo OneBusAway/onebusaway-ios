@@ -163,6 +163,32 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
         resolveBody(preferredLanguages: preferredLanguages, fallbackLocale: locale)
     }
 
+    public func spokenTitle(forLocale locale: Locale) -> String? {
+        spokenText(alert.ttsHeaderText, for: alert.headerText, locale: locale)
+    }
+
+    public func spokenBody(forLocale locale: Locale) -> String? {
+        spokenText(alert.ttsDescriptionText, for: alert.descriptionText, locale: locale)
+    }
+
+    private func spokenText(
+        _ speech: TransitRealtime_TranslatedString,
+        for display: TransitRealtime_TranslatedString,
+        locale: Locale
+    ) -> String? {
+        guard !speech.translation.isEmpty else { return nil }
+        let preferences = candidateLanguages(preferredLanguages: Locale.preferredLanguages, fallbackLocale: locale)
+        guard let selected = localizedEntry(preferredLanguages: preferences, from: display.translation) else { return nil }
+        let language = Locale.Language(identifier: selected.language)
+        let candidates = speech.translation.filter { entry in
+            guard !entry.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            if selected.language.isEmpty || entry.language.isEmpty { return selected.language == entry.language }
+            let spoken = Locale.Language(identifier: entry.language)
+            return spoken.languageCode == language.languageCode && spoken.script == language.script
+        }
+        return translation(preferredLanguages: [selected.language], from: candidates)
+    }
+
     public func url(preferredLanguages: [String] = Locale.preferredLanguages) -> URL? {
         resolveURL(preferredLanguages: preferredLanguages, fallbackLocale: nil)
     }
@@ -514,6 +540,13 @@ extension AgencyAlert {
         preferredLanguages: [String],
         from translations: [TransitRealtime_TranslatedString.Translation]
     ) -> String? {
+        localizedEntry(preferredLanguages: preferredLanguages, from: translations)?.text
+    }
+
+    private func localizedEntry(
+        preferredLanguages: [String],
+        from translations: [TransitRealtime_TranslatedString.Translation]
+    ) -> TransitRealtime_TranslatedString.Translation? {
         guard !translations.isEmpty else { return nil }
 
         // Bundle also chooses a localization when none of its candidates match.
@@ -528,11 +561,11 @@ extension AgencyAlert {
             let tags = candidates.map { $0.language.replacingOccurrences(of: "_", with: "-") }
             if let best = Bundle.preferredLocalizations(from: tags, forPreferences: [requested]).first,
                let index = tags.firstIndex(where: { $0.caseInsensitiveCompare(best) == .orderedSame }) {
-                return candidates[index].text
+                return candidates[index]
             }
         }
 
-        return translations.first(where: { $0.language.isEmpty })?.text ?? translations.first?.text
+        return translations.first(where: { $0.language.isEmpty }) ?? translations.first
     }
 }
 
