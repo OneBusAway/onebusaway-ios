@@ -9,6 +9,7 @@
 
 import CoreLocation
 import Foundation
+import MapKit
 import Testing
 @testable import OBAKitCore
 
@@ -101,12 +102,21 @@ final class RouteDirectionModelTests: OBATestCase {
         hasService: Bool = true,
         isLowPower: Bool = false
     ) -> RouteDirectionModel {
-        RouteDirectionModel(
+        let service = region.region.map { region in
+            RESTAPIService.standalone(
+                region: region,
+                apiKey: apiKey,
+                appVersion: appVersion,
+                uuid: uuid,
+                dataLoader: MockDataLoader(testName: name)
+            )
+        } ?? buildRESTService()
+        return RouteDirectionModel(
             origin: fix ?? self.fix(),
             direction: direction,
             opposite: opposite,
             snapshotDate: now,
-            apiService: hasService ? buildRESTService() : nil,
+            apiService: hasService ? service : nil,
             currentRegion: { region.region },
             locationRequester: { try await location.call(()) },
             directionsLoader: { stops, origin, _ in
@@ -229,7 +239,8 @@ final class RouteDirectionModelTests: OBATestCase {
         #expect(oppositeKey == southbound)
     }
 
-    @Test(.timeLimit(.minutes(1))) func `leaving the region stops polling and keeps the list as stale`() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func `leaving the region or changing its server stops polling and keeps the list as stale`(editServer: Bool) async throws {
         let loader = LoaderStub(.success([]))
         let snapshot = try direction(southbound, stops: [try directionStop("a", meters: 100)])
         loader.result = .success([snapshot])
@@ -242,7 +253,17 @@ final class RouteDirectionModelTests: OBATestCase {
         await clock.waitForSleepers(count: 1)
         #expect(!model.stale)
 
-        region.region = Fixtures.tampaRegion
+        if editServer {
+            region.region = Region(
+                name: "Edited region",
+                OBABaseURL: try #require(URL(string: "https://updated.example.com/")),
+                coordinateRegion: MKCoordinateRegion(),
+                contactEmail: "transit@example.com",
+                regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier
+            )
+        } else {
+            region.region = Fixtures.tampaRegion
+        }
         clock.advance(by: .seconds(30))
         await poll(until: { model.stale }, "expected the list to go stale")
 

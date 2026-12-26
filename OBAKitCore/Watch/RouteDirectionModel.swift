@@ -122,8 +122,8 @@ public final class RouteDirectionModel {
 
     private var isCurrentRegionDifferent: Bool {
         guard let currentRegion = currentRegion(), let apiService else { return false }
-        if let serviceRegionID = apiService.regionIdentifier {
-            return currentRegion.regionIdentifier != serviceRegionID
+        if let serviceRegionID = apiService.regionIdentifier, currentRegion.regionIdentifier != serviceRegionID {
+            return true
         }
         var currentComponents = URLComponents(url: currentRegion.OBABaseURL, resolvingAgainstBaseURL: false)
         currentComponents?.query = nil
