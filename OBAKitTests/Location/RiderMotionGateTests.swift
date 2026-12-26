@@ -65,6 +65,20 @@ struct RiderMotionGateTests {
         #expect(gate.isMoving)
     }
 
+    @Test func `missing speed breaks continuous stopped evidence`() {
+        var gate = RiderMotionGate()
+        feed(&gate, speed: 8, from: 0, through: 30)
+        #expect(gate.isMoving)
+
+        feed(&gate, speed: 0, from: 35, through: 65)
+        feed(&gate, speed: -1, from: 70, through: 150, accuracy: -1)
+        feed(&gate, speed: 0, from: 155, through: 270)
+        #expect(gate.isMoving)
+
+        feed(&gate, speed: 0, from: 275, through: 275)
+        #expect(!gate.isMoving)
+    }
+
     @Test func `a red light keeps it open, a long stop closes it`() {
         var gate = RiderMotionGate()
         feed(&gate, speed: 8, from: 0, through: 30)
