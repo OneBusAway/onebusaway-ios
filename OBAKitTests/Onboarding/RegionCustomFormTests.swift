@@ -196,6 +196,22 @@ final class RegionCustomFormTests {
         #expect(provider.added.first?.name == "Tampa Test")
     }
 
+    @Test func `Adding a custom region avoids identifiers already in use`() async throws {
+        let provider = try providerWithAgencies()
+        let bounds = MKCoordinateRegion(serviceArea)
+        // Every identifier the old allocator could choose is already occupied.
+        provider.allRegions = (1_000...1_999).map { identifier in
+            Region(name: "Existing", OBABaseURL: baseURL, coordinateRegion: bounds,
+                   contactEmail: "test@example.com", regionIdentifier: identifier)
+        }
+
+        try await save(name: "New", to: provider)
+
+        let saved = try #require(provider.added.first)
+        #expect(!provider.allRegions.contains { $0.regionIdentifier == saved.regionIdentifier })
+        #expect(Int32(exactly: saved.regionIdentifier) != nil)
+    }
+
     /// The form shows only the name, URLs and service area. Saving an edit must
     /// not reset the rest, or the region would get a new identifier and lose its
     /// trip planner.

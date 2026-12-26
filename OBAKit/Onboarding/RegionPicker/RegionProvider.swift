@@ -26,6 +26,9 @@ public protocol RegionProvider: ObservableObject {
     /// Adds the provided custom region to the RegionsService.
     func add(customRegion newRegion: Region) async throws
 
+    /// Saves a new custom region using an identifier that is currently available.
+    func addNewCustomRegion(_ makeRegion: (Int) -> Region) async throws
+
     /// Deletes the provided custom region.
     func delete(customRegion region: Region) async throws
 
@@ -38,4 +41,22 @@ public protocol RegionProvider: ObservableObject {
 
     /// Sets trip planning enabled/disabled for the specified region.
     func setTripPlanningEnabled(_ enabled: Bool, for region: Region)
+}
+
+public extension RegionProvider {
+    func addNewCustomRegion(_ makeRegion: (Int) -> Region) async throws {
+        try await add(customRegion: makeRegion(unusedCustomRegionIdentifier(in: allRegions)))
+    }
+}
+
+extension RegionProvider {
+    func unusedCustomRegionIdentifier(in regions: [Region]) -> Int {
+        let identifiers = Set(regions.map(\.regionIdentifier))
+        // Watch bookmark synchronization stores region identifiers as Int32.
+        var candidate: Int
+        repeat {
+            candidate = Int.random(in: 1_000...Int(Int32.max))
+        } while identifiers.contains(candidate)
+        return candidate
+    }
 }
