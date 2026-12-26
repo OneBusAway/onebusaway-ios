@@ -270,7 +270,9 @@ public final class WatchBackgroundRefreshCoordinator: Sendable {
             case budgetExpired
         }
 
+        let fetchFinished = AsyncStream<Void>.makeStream()
         let fetchTask = Task<Void, Never> {
+            defer { fetchFinished.continuation.finish() }
             await fetchDepartures(targets, apiService) { updated in
                 latestDepartures.withLock { store in
                     for (id, departure) in updated {
@@ -280,19 +282,18 @@ public final class WatchBackgroundRefreshCoordinator: Sendable {
             }
         }
 
-        // `withTaskGroup` awaits all child tasks before returning, even after `group.cancelAll()`,
-        // so enforcing the budget depends on `fetchDepartures` (and the default
-        // `BookmarkArrivalsLoader` / `URLDataLoader`) honoring cooperative task cancellation promptly.
+        // The group waits for a cancellation-aware signal. Awaiting the fetch
+        // task directly would hold the group open until the loader returned.
         let raceOutcome: BudgetRaceOutcome = await withTaskCancellationHandler {
             await withTaskGroup(of: BudgetRaceOutcome.self) { group in
                 group.addTask {
-                    await fetchTask.value
+                    var finished = fetchFinished.stream.makeAsyncIterator()
+                    _ = await finished.next()
                     return .fetched
                 }
                 group.addTask {
                     do {
                         try await clock.sleep(for: effectiveBudget)
-                        fetchTask.cancel()
                         return .budgetExpired
                     } catch {
                         return .fetched
@@ -305,6 +306,7 @@ public final class WatchBackgroundRefreshCoordinator: Sendable {
         } onCancel: {
             fetchTask.cancel()
         }
+        fetchTask.cancel()
 
         let cachedCount = persistSnapshot(
             departures: latestDepartures.withLock { $0 },
