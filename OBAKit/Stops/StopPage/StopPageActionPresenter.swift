@@ -653,7 +653,7 @@ final class StopPageActionPresenter: NSObject, ObservableObject {
     func startLiveActivity(for departure: ArrivalDeparture, viewModel: StopViewModel) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 
-        // Preserve the raw short name for legacy matching and registration.
+        // Legacy matching and OBACloud registration compare the raw short name.
         // The card uses routeDisplayName, even when the route is unresolved.
         let staticData = TripAttributes.StaticData(
             routeShortName: departure.routeShortName,

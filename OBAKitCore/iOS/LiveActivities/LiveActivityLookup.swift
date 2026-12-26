@@ -17,8 +17,9 @@ extension TripAttributes.StaticData {
     ///
     /// Every place that builds or matches a bookmark's `StaticData` uses this,
     /// so an activity started in the app and the Track Trip control agree on
-    /// identity. Legacy activities fall back to the raw short name. A missing
-    /// short name uses the bookmark's name, and a missing headsign becomes empty.
+    /// identity. Legacy activities and OBACloud registration match the raw
+    /// short name. A missing short name uses the bookmark's name, and a
+    /// missing headsign becomes empty.
     public static func bookmarkKeys(for bookmark: Bookmark) -> (routeShortName: String, routeHeadsign: String) {
         (bookmark.routeShortName ?? bookmark.name, bookmark.tripHeadsign ?? "")
     }
