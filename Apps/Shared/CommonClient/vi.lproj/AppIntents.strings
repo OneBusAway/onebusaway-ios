@@ -103,6 +103,15 @@
 /* App Intents: label of the destination parameter on the Plan Trip action. */
 "trip_destination_entity.parameter_title" = "Điểm đến";
 
+/* App Intents: name of the action that opens walking directions to a transit stop. */
+"walk_to_stop_intent.title" = "Đi bộ đến điểm dừng";
+
+/* App Intents: description of the walking directions action. */
+"walk_to_stop_intent.description" = "Mở chỉ đường đi bộ đến một điểm dừng trong Bản đồ Apple.";
+
+/* App Shortcuts: short tile label for walking directions to a transit stop. */
+"walk_to_stop_intent.short_title" = "Đi bộ đến điểm dừng";
+
 /* App Intents: name of the Shortcuts action that opens the app's search with text typed in. */
 "search_intent.title" = "Tìm kiếm";
 

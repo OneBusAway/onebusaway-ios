@@ -1,3 +1,6 @@
+/* Siri phrase for walking directions to a named stop. */
+"Walk to ${stop} with ${applicationName}" = "Camina a ${stop} con ${applicationName}";
+
 /*
  * App Shortcuts phrases (Siri). Keys are the English phrases from OBAAppShortcuts in
  * OBAAppShortcuts.swift, with ${applicationName}, ${bookmark}, ${stop} and ${destination}

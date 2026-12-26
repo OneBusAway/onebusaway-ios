@@ -48,6 +48,24 @@ final class StopEntityTests {
         #expect(hub.subtitle == "Northbound • Routes: 1, 2, 3, 4, 5, + 2 more")
     }
 
+    @Test @MainActor
+    func `Walking directions use the stop name and its coordinates`() throws {
+        let stop = StopEntityMapping.entity(for: makeStop(routes: nil), regionID: 1)
+        let item = try #require(WalkToStopIntent.mapItem(for: stop))
+        #expect(item.name == "3rd Ave & Pine St")
+        let coordinate = if #available(iOS 26.0, *) { item.location.coordinate } else { item.placemark.coordinate }
+        #expect(coordinate.latitude == 47.6097)
+        #expect(coordinate.longitude == -122.3422)
+    }
+
+    @Test @MainActor
+    func `Walking directions reject an unknown or invalid stop location`() {
+        let missing = StopEntity(regionID: 1, stopID: "unknown", name: nil, code: nil, subtitle: nil, latitude: nil, longitude: nil)
+        let invalid = StopEntity(regionID: 1, stopID: "invalid", name: nil, code: nil, subtitle: nil, latitude: 120, longitude: -122)
+        #expect(WalkToStopIntent.mapItem(for: missing) == nil)
+        #expect(WalkToStopIntent.mapItem(for: invalid) == nil)
+    }
+
     @Test func `Attribute set carries the code and the coordinates`() {
         let attributes = StopEntityMapping.entity(for: makeStop(routes: []), regionID: 1).attributeSet
         #expect(attributes.keywords == ["75403"])

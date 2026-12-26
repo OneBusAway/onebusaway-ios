@@ -103,6 +103,15 @@
 /* App Intents: label of the destination parameter on the Plan Trip action. */
 "trip_destination_entity.parameter_title" = "Destination";
 
+/* App Intents: name of the action that opens walking directions to a transit stop. */
+"walk_to_stop_intent.title" = "Aller à l’arrêt à pied";
+
+/* App Intents: description of the walking directions action. */
+"walk_to_stop_intent.description" = "Ouvrez un itinéraire à pied vers un arrêt de transport dans Plans.";
+
+/* App Shortcuts: short tile label for walking directions to a transit stop. */
+"walk_to_stop_intent.short_title" = "À pied vers l’arrêt";
+
 /* App Intents: name of the Shortcuts action that opens the app's search with text typed in. */
 "search_intent.title" = "Rechercher";
 
