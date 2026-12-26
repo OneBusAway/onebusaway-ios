@@ -51,6 +51,22 @@ struct DestinationArrivalTests {
         )
     }
 
+    @Test func `Trip schedules are keyed by region as well as trip and date`() throws {
+        let firstRegion = try Fixtures.arrivalDeparture()
+        let secondRegion = try Fixtures.arrivalDeparture()
+        let references = try Fixtures.dictionaryToModel(type: References.self, dictionary: [:])
+        firstRegion.loadReferences(references, regionIdentifier: 1)
+        secondRegion.loadReferences(references, regionIdentifier: 2)
+
+        let firstKey = TripScheduleKey(arrivalDeparture: firstRegion)
+        let secondKey = TripScheduleKey(arrivalDeparture: secondRegion)
+        let schedules = [firstKey: try stopTimes(["origin", "home"])]
+
+        #expect(firstRegion.tripID == secondRegion.tripID)
+        #expect(firstRegion.serviceDate == secondRegion.serviceDate)
+        #expect(schedules[secondKey] == nil)
+    }
+
     @Test func `A late trip arrives late at the destination by the same amount`() throws {
         let schedule = try stopTimes(["a", "b", "origin", "d", "home"])
         let departure = try origin(stopID: "origin", stopSequence: 2, delay: 300)
