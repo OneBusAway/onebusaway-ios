@@ -27,7 +27,8 @@ final class TripActivityContentBuilderTests: OBATestCase {
         stopID: String = "1_10914",
         routeColorHex: String? = "0055AA",
         regionID: Int = 1,
-        tripID: String = ""
+        tripID: String = "",
+        routeID: RouteID? = nil
     ) -> TripAttributes.StaticData {
         TripAttributes.StaticData(
             routeShortName: routeShortName,
@@ -36,7 +37,8 @@ final class TripActivityContentBuilderTests: OBATestCase {
             stopID: stopID,
             routeColorHex: routeColorHex,
             regionID: regionID,
-            tripID: tripID
+            tripID: tripID,
+            routeID: routeID
         )
     }
 
@@ -185,6 +187,22 @@ final class TripActivityContentBuilderTests: OBATestCase {
         #expect(TripActivityContentBuilder.primaryArrival(for: emptyPinned, in: [first, second])?.tripID == "trip_first")
 
         #expect(TripActivityContentBuilder.primaryArrival(for: emptyPinned, in: []) == nil)
+    }
+
+    @Test func `Live Activity updates select the tracked route when short names agree`() throws {
+        let other = try makeArrivalDeparture(
+            tripID: "other", routeID: "2_44", scheduledDate: referenceDate.addingTimeInterval(60)
+        )
+        let tracked = try makeArrivalDeparture(
+            tripID: "tracked", routeID: "1_44", scheduledDate: referenceDate.addingTimeInterval(300)
+        )
+        let data = makeStaticData(routeID: "1_44")
+        let arrivals = [other, tracked]
+
+        #expect(TripActivityContentBuilder.matchingUpcomingArrivals(for: data, from: arrivals, now: referenceDate) == [tracked])
+        #expect(TripActivityContentBuilder.primaryArrival(for: data, in: arrivals) == tracked)
+        let refreshed = try #require(TripActivityContentBuilder.buildRefreshContentState(for: data, arrivalDepartures: arrivals))
+        #expect(refreshed.arrivals.map(\.departureTime) == [Int(tracked.arrivalDepartureDate.timeIntervalSince1970)])
     }
 
     // MARK: - matchingUpcomingArrivals(for:from:now:)

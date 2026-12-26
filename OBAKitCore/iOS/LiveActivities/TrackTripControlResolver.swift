@@ -91,7 +91,8 @@ public enum TrackTripControlResolver {
             routeHeadsign: keys.routeHeadsign,
             stopID: bookmark.stopID,
             regionID: regionID,
-            tripID: ""
+            tripID: "",
+            routeID: bookmark.routeID
         )
     }
 

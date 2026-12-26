@@ -50,6 +50,15 @@ final class TripAttributesIdentityTests {
         #expect(!staticData().tracksSameTrip(as: staticData(routeShortName: "8")))
     }
 
+    @Test func `Same-named routes with different IDs have separate activities`() {
+        let first = TripAttributes.StaticData(routeShortName: "49", routeHeadsign: "Downtown", stopID: "stop", routeID: "1_49")
+        let second = TripAttributes.StaticData(routeShortName: "49", routeHeadsign: "Downtown", stopID: "stop", routeID: "2_49")
+        let legacy = TripAttributes.StaticData(routeShortName: "49", routeHeadsign: "Downtown", stopID: "stop")
+
+        #expect(!first.tracksSameTrip(as: second))
+        #expect(first.tracksSameTrip(as: legacy))
+    }
+
     /// Two directions of the same route at one stop are different trips, so
     /// tracking one must not suppress starting the other.
     @Test func `Does not match on different headsign`() {
@@ -154,6 +163,7 @@ final class TripAttributesIdentityTests {
         let decoded = try JSONDecoder().decode(TripAttributes.StaticData.self, from: json)
         #expect(decoded.routeShortName == "49")
         #expect(decoded.routeDisplayName == "49")
+        #expect(decoded.routeID == nil)
     }
 
     @Test func `Display name survives an encode and decode round trip`() throws {

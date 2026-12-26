@@ -103,7 +103,8 @@ final class BookmarkActions {
             stopID: bookmark.stopID,
             routeColorHex: arrivalDepartures.first?.route?.color?.toHex(),
             regionID: regionID,
-            tripID: ""
+            tripID: "",
+            routeID: bookmark.routeID
         )
     }
 

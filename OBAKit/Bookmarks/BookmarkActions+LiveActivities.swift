@@ -41,7 +41,8 @@ extension BookmarkActions {
                     routeShortName: keys.routeShortName,
                     routeHeadsign: keys.routeHeadsign,
                     stopID: bookmark.stopID,
-                    tripID: ""
+                    tripID: "",
+                    routeID: bookmark.routeID
                 )
                 return bookmarkIdentity.tracksSameTrip(as: staticData)
             })
