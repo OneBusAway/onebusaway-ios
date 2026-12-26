@@ -234,3 +234,9 @@
 
 /* Button that clears the stops recently opened on Apple Watch */
 "search.clear_recent_stops" = "مسح المواقف الأخيرة";
+
+/* Empty state for the other transit platforms or bus bays at a station */
+"arrivals.station_platforms.empty" = "لم يتم العثور على أرصفة أخرى.";
+
+/* Title of the list of other platforms or bays at a station */
+"stop_page.station_siblings.title" = "أيضًا في هذه المحطة";
