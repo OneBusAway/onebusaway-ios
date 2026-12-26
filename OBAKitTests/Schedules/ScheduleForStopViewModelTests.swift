@@ -297,6 +297,31 @@ final class ScheduleForStopViewModelTests: OBATestCase {
     }
 
     @Test @MainActor
+    func `All-routes selection interleaves departures and retains route labels across dates`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        stubScheduleForStop(dataLoader: dataLoader, data: twoRouteSchedule)
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, routeID: "1_east", application: app)
+        await viewModel.fetchSchedule()
+
+        viewModel.selectRoute(nil)
+        #expect(viewModel.showsAllRoutes)
+        #expect(viewModel.selectedRouteID == nil)
+        #expect(viewModel.departuresForSelectedRoute.map(\.tripID) == ["1_77", "1_90", "1_12", "1_45"])
+        #expect(viewModel.departuresForSelectedRoute.map(\.routeName) == ["1_east", "1_west", "1_east", "1_east"])
+
+        viewModel.selectedDate = viewModel.selectedDate.addingTimeInterval(24 * 60 * 60)
+        #expect(viewModel.departuresForSelectedRoute.isEmpty)
+        await viewModel.fetchSchedule()
+        #expect(viewModel.showsAllRoutes)
+        #expect(viewModel.departuresForSelectedRoute.count == 4)
+
+        viewModel.selectRoute("1_west")
+        #expect(!viewModel.showsAllRoutes)
+        #expect(viewModel.departuresForSelectedRoute.map(\.tripID) == ["1_90"])
+    }
+
+    @Test @MainActor
     func `Arrival-only stop time uses arrivalDate, labels as arrival, and skips disabled entries`() async throws {
         // arrivalEpoch = 1_765_066_200_000 (2025-12-07 00:10:00 UTC)
         let scheduleJSON = Data("""

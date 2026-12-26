@@ -20,7 +20,8 @@ class ScheduleForStopViewModel {
     // MARK: - Observed Properties
 
     var scheduleData: ScheduleForStop?
-    var selectedRouteID: RouteID?
+    private(set) var selectedRouteID: RouteID?
+    private(set) var showsAllRoutes = false
     var selectedDate: Date
     var isLoading: Bool = false
     var error: Error?
@@ -88,58 +89,47 @@ class ScheduleForStopViewModel {
 
     /// A single departure (or arrival-only terminal stop time) for the selected stop and route
     struct ScheduledDeparture: Identifiable, Hashable {
-        // Use a composite ID to prevent duplicates (Trip ID + Time + Arrival-only flag)
-        var id: String {
-            "\(tripID)-\(time.timeIntervalSince1970)-\(isArrivalOnly)"
+        struct ID: Hashable {
+            let routeID: RouteID
+            let tripID: String
+            let time: Date
+            let isArrivalOnly: Bool
         }
+
+        var id: ID { ID(routeID: routeID, tripID: tripID, time: time, isArrivalOnly: isArrivalOnly) }
+        let routeID: RouteID
+        let routeName: String
         let tripID: String
         let time: Date
         let headsign: String
         let isArrivalOnly: Bool
-
-        init(tripID: String, time: Date, headsign: String, isArrivalOnly: Bool = false) {
-            self.tripID = tripID
-            self.time = time
-            self.headsign = headsign
-            self.isArrivalOnly = isArrivalOnly
-        }
     }
 
-    /// All departures at this stop for the currently selected route and date
+    /// Departures at this stop for the selected date, in time order across the selected routes.
     var departuresForSelectedRoute: [ScheduledDeparture] {
-        guard
-            hasScheduleForSelectedDate,
-            let scheduleData = scheduleData,
-            let routeID = selectedRouteID,
-            let routeSchedule = scheduleData.stopRouteSchedules.first(where: { $0.routeID == routeID })
-        else {
-            return []
-        }
+        guard hasScheduleForSelectedDate, let scheduleData else { return [] }
+        let routes = scheduleData.stopRouteSchedules.filter { showsAllRoutes || $0.routeID == selectedRouteID }
+        let departures = routes.flatMap { Self.departures(for: $0) }
+        return departures.sorted { $0.time < $1.time }
+    }
 
-        var departures: [ScheduledDeparture] = []
-
-        for directionSchedule in routeSchedule.stopRouteDirectionSchedules {
-            let directionHeadsign = directionSchedule.tripHeadsign
-
-            for stopTime in directionSchedule.scheduleStopTimes {
-                // Skip non-revenue stop times where neither boarding nor alighting is enabled.
-                guard stopTime.departureEnabled || stopTime.arrivalEnabled else { continue }
-
-                let isArrivalOnly = !stopTime.departureEnabled && stopTime.arrivalEnabled
-                let time = isArrivalOnly ? stopTime.arrivalDate : stopTime.departureDate
-                let headsign = stopTime.stopHeadsign.isEmpty ? directionHeadsign : stopTime.stopHeadsign
-
-                let departure = ScheduledDeparture(
+    private static func departures(for route: ScheduleForStop.StopRouteSchedule) -> [ScheduledDeparture] {
+        let routeName = route.route?.displayName ?? route.routeID
+        return route.stopRouteDirectionSchedules.flatMap { direction in
+            direction.scheduleStopTimes.compactMap { stopTime in
+                // Neither boarding nor alighting is offered on a non-revenue stop time.
+                guard stopTime.departureEnabled || stopTime.arrivalEnabled else { return nil }
+                let isArrivalOnly = !stopTime.departureEnabled
+                return ScheduledDeparture(
+                    routeID: route.routeID,
+                    routeName: routeName,
                     tripID: stopTime.tripID,
-                    time: time,
-                    headsign: headsign,
+                    time: isArrivalOnly ? stopTime.arrivalDate : stopTime.departureDate,
+                    headsign: stopTime.stopHeadsign.isEmpty ? direction.tripHeadsign : stopTime.stopHeadsign,
                     isArrivalOnly: isArrivalOnly
                 )
-                departures.append(departure)
             }
         }
-
-        return departures.sorted { $0.time < $1.time }
     }
 
     // MARK: - Initialization
@@ -211,11 +201,8 @@ class ScheduleForStopViewModel {
             loadedScheduleDay = requestedDay
             scheduleData = response.entry
 
-            // Validation - If the previously selected route doesn't exist on this new date, switch to the first available one.
-            if let routeID = selectedRouteID,
-               !(response.entry.stopRouteSchedules.contains(where: { $0.routeID == routeID })) {
-                selectedRouteID = response.entry.stopRouteSchedules.first?.routeID
-            } else if selectedRouteID == nil {
+            // A rider's explicit all-routes selection also applies to the newly loaded date.
+            if !showsAllRoutes && !response.entry.stopRouteSchedules.contains(where: { $0.routeID == selectedRouteID }) {
                 selectedRouteID = response.entry.stopRouteSchedules.first?.routeID
             }
         } catch {
@@ -228,8 +215,9 @@ class ScheduleForStopViewModel {
         }
     }
 
-    /// Select a specific route
-    func selectRoute(_ routeID: RouteID) {
+    /// Select a specific route, or pass nil to show all routes.
+    func selectRoute(_ routeID: RouteID?) {
+        showsAllRoutes = routeID == nil
         selectedRouteID = routeID
     }
 
