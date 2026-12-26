@@ -419,7 +419,8 @@ final class RouteDirectionModelTests: OBATestCase {
         let offsets = model.walkChangeDates.dropFirst().map { $0.timeIntervalSince(date).rounded(.down) }
         #expect(model.walkChangeDates.first == fix.timestamp)
         #expect(offsets.prefix(2) == [31, 91])
-        #expect(model.walkChangeDates.last == fix.timestamp.addingTimeInterval(121))
+        #expect(model.walkChangeDates.contains(fix.timestamp.addingTimeInterval(121)))
+        #expect(model.walkChangeDates.last == date.addingTimeInterval(211))
 
         let shownKey = model.direction.key
         #expect(shownKey == southbound)

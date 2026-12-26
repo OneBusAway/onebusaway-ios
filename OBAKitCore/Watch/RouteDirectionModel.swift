@@ -302,9 +302,9 @@ public final class RouteDirectionModel {
         return next.dropLast() + [catchable]
     }
 
-    /// When the walk changes the screen between polls: a departure slips out of
-    /// reach, or the fix gets too old. A second past each boundary, the step
-    /// `TripCountdownFormatStyle` takes, so a row fades as its countdown drops.
+    /// When the screen changes between polls: a departure slips out of reach,
+    /// passes, or the fix gets too old. Add one second to each boundary to match
+    /// the step used by `TripCountdownFormatStyle`.
     /// Starts with the fix's own date, so a timeline always has a current entry.
     public var walkChangeDates: [Date] {
         let expiry = origin.timestamp.addingTimeInterval(Self.maximumFixAge)
