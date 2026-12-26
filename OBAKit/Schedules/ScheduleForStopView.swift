@@ -149,19 +149,21 @@ struct ScheduleForStopView: View {
 
             if showsRouteControls {
                 // Route Picker (dropdown style)
-                if stopViewModel.availableRoutes.count > 1 {
+                if stopViewModel.availableRoutes.count > 1 || stopViewModel.showsAllRoutes {
                     HStack {
                         Text(StopScheduleStrings.route)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                         Spacer()
                         Picker(StopScheduleStrings.route, selection: Binding(
-                            get: { stopViewModel.selectedRouteID ?? "" },
+                            get: { stopViewModel.selectedRouteID },
                             set: { stopViewModel.selectRoute($0) }
                         )) {
+                            Text(OBALoc("stops_controller.filter.all_routes", value: "All Routes", comment: "Shows the schedules of all routes at this stop"))
+                                .tag(nil as RouteID?)
                             ForEach(stopViewModel.availableRoutes, id: \.id) { route in
                                 Text(route.name)
-                                    .tag(route.id)
+                                    .tag(Optional(route.id))
                             }
                         }
                         .pickerStyle(.menu)
@@ -214,6 +216,10 @@ struct ScheduleForStopView: View {
         } else {
             List(departures) { departure in
                 VStack(alignment: .leading, spacing: 4) {
+                    if stopViewModel.showsAllRoutes {
+                        Text(departure.routeName)
+                            .font(.subheadline.weight(.semibold))
+                    }
                     HStack {
                         Text(stopViewModel.formatRowTime(for: departure))
                             .font(.headline)
