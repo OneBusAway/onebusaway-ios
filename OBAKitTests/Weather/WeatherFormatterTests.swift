@@ -195,6 +195,12 @@ final class WeatherFormatterTests {
         let data = try! JSONSerialization.data(withJSONObject: json)
         let hourly = try! JSONDecoder().decode([WeatherForecast.HourlyForecast].self, from: data)
 
+        // A missing observation leaves a gap. The next day's outlier must
+        // stay outside the forecast even when fewer than 24 entries remain.
+        let sparse = WeatherFormatter.upcomingHourly(from: Array(hourly.dropFirst()), now: now, calendar: calendar)
+        #expect(sparse.count == 23)
+        #expect(sparse.map(\.temperature).max() == 59)
+
         let window = WeatherFormatter.upcomingHourly(from: hourly, now: now, calendar: calendar)
         let result = WeatherFormatter.highLow(from: window, unit: .fahrenheit, locale: Locale(identifier: "en_US"))
 
