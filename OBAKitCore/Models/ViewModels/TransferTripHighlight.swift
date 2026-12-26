@@ -34,7 +34,10 @@ public enum TransferTripHighlight {
             abs(departure.arrivalDepartureDate.timeIntervalSince(context.arrivalTime))
         }
         return departures
-            .filter { $0.tripID == tripID }
+            .filter { departure in
+                departure.tripID == tripID
+                    && (context.fromTripServiceDate == nil || departure.serviceDate == context.fromTripServiceDate)
+            }
             .min { distance($0) < distance($1) }?
             .id
     }
