@@ -283,7 +283,7 @@ public struct OnDemandAvailability: Equatable, Sendable {
 
     /// The latest end reachable by chaining `containing` through overlapping or
     /// abutting windows on their service day(s), or nil when that extended end
-    /// touches or overlaps the start of a window on the next service day, so a
+    /// is extended by a window on a subsequent service day, so a
     /// continuous service reads "Open" rather than "until 12:00 AM".
     ///
     /// When `requireOpen` is true (service is currently bookable), only windows
@@ -316,11 +316,19 @@ public struct OnDemandAvailability: Equatable, Sendable {
                 extended = true
             }
         }
-        let nextDay = evaluator.adding(days: 1, to: chainDate)
-        let abuts = windows(of: service, on: [nextDay], evaluator: evaluator).contains {
-            $0.start <= latestEnd && isChainable($0)
+        for offset in 1...lookaheadDays {
+            let date = evaluator.adding(days: offset, to: chainDate)
+            // A multi-day window can reach more than one later service date.
+            // Stop as soon as no window on the next date can join the run.
+            let earliestPossibleStart = min(evaluator.anchor(date), startOfDay(date, evaluator: evaluator))
+            guard earliestPossibleStart <= latestEnd else { break }
+            if windows(of: service, on: [date], evaluator: evaluator).contains(where: {
+                $0.start <= latestEnd && $0.end > latestEnd && isChainable($0)
+            }) {
+                return nil
+            }
         }
-        return abuts ? nil : latestEnd
+        return latestEnd
     }
 
     /// The earliest window start after `now` from `today − 1` through

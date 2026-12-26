@@ -1054,6 +1054,50 @@ final class OnDemandAvailabilityTests: OBATestCase {
         #expect(result.status == .opensAt(instant("2026-03-10T17:00:00Z")))
     }
 
+    @Test func `An early shift contained within the overnight shift keeps its closing time`() throws {
+        let service = try alexandria { json in
+            self.rewriteReferences(&json, "agencies") { $0["timezone"] = "UTC" }
+            self.rewriteReferences(&json, "calendars") { calendar in
+                let overnight = calendar["id"] as? String == "5088_c_71675_b_85952_d_63"
+                calendar["days"] = overnight ? ["tue"] : ["wed"]
+            }
+            self.rewriteRules(&json) { rule in
+                let overnight = rule["calendarIds"] as? [String] == ["5088_c_71675_b_85952_d_63"]
+                rule["startPickupTime"] = overnight ? "22:00:00" : "01:00:00"
+                rule["endPickupTime"] = overnight ? "29:00:00" : "02:00:00"
+                rule["pickupBookingRuleId"] = NSNull()
+            }
+        }
+        let end = instant("2026-03-11T05:00:00Z")
+        for timestamp in ["2026-03-10T23:00:00Z", "2026-03-11T01:30:00Z", "2026-03-11T03:00:00Z"] {
+            let result = availability(service, at: instant(timestamp))
+            #expect(result.runningUntil == end)
+            #expect(result.status == .openNow(until: end))
+        }
+    }
+
+    @Test func `A contained early shift does not hide a later window reached by multi-day service`() throws {
+        let service = try alexandria { json in
+            self.rewriteReferences(&json, "agencies") { $0["timezone"] = "UTC" }
+            self.rewriteReferences(&json, "calendars") { calendar in
+                let multiDay = calendar["id"] as? String == "5088_c_71675_b_85952_d_63"
+                calendar["days"] = multiDay ? ["tue"] : ["wed", "thu"]
+            }
+            self.rewriteRules(&json) { rule in
+                let multiDay = rule["calendarIds"] as? [String] == ["5088_c_71675_b_85952_d_63"]
+                rule["startPickupTime"] = multiDay ? "22:00:00" : "02:00:00"
+                rule["endPickupTime"] = multiDay ? "51:00:00" : "04:00:00"
+                rule["pickupBookingRuleId"] = NSNull()
+            }
+        }
+
+        // Wednesday's 02:00–04:00 shift is contained. Thursday's starts an
+        // hour before the Tuesday window ends and stays open past that end.
+        let result = availability(service, at: instant("2026-03-10T23:00:00Z"))
+        #expect(result.runningUntil == nil)
+        #expect(result.status == .openNow(until: nil))
+    }
+
     @Test func `Continuous same-day windows extend runningUntil across overlapping or abutting windows`() throws {
         let overlapping = try singleDayUTCService(rulesSpecification: [
             ("08:00:00", "12:00:00", nil),
