@@ -172,12 +172,7 @@ class ScheduleForRouteViewModel {
         return direction.tripsWithStopTimes.map { tripWithStopTimes in
             var visits = [ScheduleForRoute.RouteScheduleStopTime?](repeating: nil, count: columnCount)
             var nextColumn = 0
-            // Sort stably by effective stop time so out-of-order payloads and
-            // arrival-only terminal stops (whose `departureTime` may be 0) still
-            // match repeated circular-route stops in chronological order while
-            // ties preserve their original stop sequence.
-            let orderedStopTimes = tripWithStopTimes.stopTimes
-                .sorted { Self.effectiveScheduleSeconds(for: $0) < Self.effectiveScheduleSeconds(for: $1) }
+            let orderedStopTimes = Self.orderedScheduleVisits(tripWithStopTimes.stopTimes)
 
             for stopTime in orderedStopTimes {
                 guard let candidateColumns = positionsByStopID[stopTime.stopID] else {
@@ -240,6 +235,22 @@ class ScheduleForRouteViewModel {
             .filter { $0.departureEnabled || $0.arrivalEnabled }
             .min(by: { Self.effectiveScheduleSeconds(for: $0) < Self.effectiveScheduleSeconds(for: $1) })
             .map { Self.effectiveDate(for: $0, on: scheduleDate, timeZone: application.formatters.timeZone) }
+    }
+
+    private static func orderedScheduleVisits(
+        _ visits: [ScheduleForRoute.RouteScheduleStopTime]
+    ) -> [ScheduleForRoute.RouteScheduleStopTime] {
+        func isUntimed(_ visit: ScheduleForRoute.RouteScheduleStopTime) -> Bool {
+            !visit.arrivalEnabled && !visit.departureEnabled &&
+                visit.arrivalTime == 0 && visit.departureTime == 0
+        }
+
+        // Servers encode an unserved visit with two zero times. Keep its
+        // position in the payload while sorting timed visits chronologically.
+        var timed = visits.filter { !isUntimed($0) }
+            .sorted { effectiveScheduleSeconds(for: $0) < effectiveScheduleSeconds(for: $1) }
+            .makeIterator()
+        return visits.map { isUntimed($0) ? $0 : timed.next() ?? $0 }
     }
 
     private static func effectiveScheduleSeconds(for stopTime: ScheduleForRoute.RouteScheduleStopTime) -> Int {
