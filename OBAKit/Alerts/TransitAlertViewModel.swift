@@ -14,9 +14,13 @@ import UIKit
 struct TransitAlertDetailContent {
     let title: String
     let body: String
+    let spokenTitle: String?
+    let spokenBody: String?
     let destinationURL: URL?
 
     init(alert: TransitAlertViewModel, locale: Locale = .current) {
+        self.spokenTitle = alert.spokenTitle(forLocale: locale)
+        self.spokenBody = alert.spokenBody(forLocale: locale)
         self.title = alert.title(forLocale: locale) ?? Strings.serviceAlert
         self.body = alert.body(forLocale: locale) ?? OBALoc(
             "transit_alert.no_additional_details.body",
