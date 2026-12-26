@@ -408,6 +408,20 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         return WatchServiceAlertPeriod(startDate: startDate, endDate: endDate).contains(date)
     }
 
+    /// All known alert periods for the alert detail, including alerts sent by an
+    /// earlier iPhone app that encoded only the first start and end.
+    public var timeframePeriods: [TransitAlertActivePeriod] {
+        let periods = activePeriods.isEmpty
+            ? [WatchServiceAlertPeriod(startDate: startDate, endDate: endDate)]
+            : activePeriods
+        var seen: Set<TransitAlertActivePeriod> = []
+        return periods.compactMap { period in
+            guard let timeframe = TransitAlertActivePeriod(start: period.startDate, end: period.endDate),
+                  seen.insert(timeframe).inserted else { return nil }
+            return timeframe
+        }
+    }
+
     /// Returns the period covering `date`, falling back to the next upcoming
     /// period or the stored `startDate`/`endDate` summary.
     public func activePeriod(at date: Date = Date()) -> WatchServiceAlertPeriod? {
