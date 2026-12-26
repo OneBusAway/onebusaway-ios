@@ -648,6 +648,26 @@ final class SurveyViewModelTests: OBATestCase {
         #expect(self.dataStore.isSurveyCompleted(surveyId: vm.survey.id, userIdentifier: userID))
     }
 
+    @Test(arguments: [true, false]) @MainActor
+    func `Opening statement creates a response for the answered follow-up`(required: Bool) async {
+        let counter = HitCounter()
+        let service = buildLiveSurveyService(counter: counter)
+        let statement = Self.makeQuestion(id: 1, position: 1, required: required, type: .label)
+        let question = Self.makeQuestion(id: 2, position: 2, type: .text)
+        let vm = SurveyViewModel(survey: Self.makeSurvey(questions: [statement, question]), surveyService: service)
+        vm.updateAnswer(for: question, answer: "Route 7")
+
+        let result = await firstSubmissionResult(vm: vm)
+
+        guard case .success = result else {
+            Issue.record("Expected the answered survey to submit; got \(result)")
+            return
+        }
+        #expect(counter.posts == 1)
+        #expect(counter.puts == 1)
+        #expect(self.dataStore.isSurveyCompleted(surveyId: vm.survey.id, userIdentifier: self.dataStore.surveyUserIdentifier))
+    }
+
     /// Fresh path with hero + follow-up: hero POST first, then a single PUT for the
     /// remaining responses. Both legs fire; survey is marked completed.
     @Test @MainActor

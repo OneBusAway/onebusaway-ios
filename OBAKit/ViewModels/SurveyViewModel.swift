@@ -220,7 +220,11 @@ final class SurveyViewModel {
                 // optional opening `.text` question submits an empty string instead of
                 // tripping `.malformedSurveyData` after validation already passed.
                 let heroResponse: SurveyQuestionResponse
-                if let explicitResponse = validatedResponses.first(where: { $0.questionId == heroQuestion.id }) {
+                if heroQuestion.content.type == .label {
+                    // An opening statement has no input. The stop card sends the
+                    // same empty answer to create the survey response.
+                    heroResponse = SurveyService.createQuestionResponse(question: heroQuestion, answer: "")
+                } else if let explicitResponse = validatedResponses.first(where: { $0.questionId == heroQuestion.id }) {
                     heroResponse = explicitResponse
                 } else if heroQuestion.content.type == .text && !heroQuestion.required {
                     heroResponse = SurveyService.createQuestionResponse(question: heroQuestion, answer: "")
