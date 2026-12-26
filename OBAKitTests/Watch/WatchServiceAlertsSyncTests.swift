@@ -691,4 +691,71 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
         #expect(summary.activePeriods.count == 1)
         #expect(summary.isActive(at: now))
     }
+
+    @Test func reviewActivePeriodBeyondLimit() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let bookmark = makeBookmark()
+
+        let farFuturePeriods: [(start: Date?, end: Date?)] = (0..<(WatchServiceAlert.maxActivePeriods + 1)).map { index in
+            let start = now.addingTimeInterval(TimeInterval(360_000 + index * 3_600))
+            return (start: start, end: start.addingTimeInterval(1_800))
+        }
+        let nearFutureStart = now.addingTimeInterval(7_200)
+        let nearFutureEnd = now.addingTimeInterval(10_800)
+        let currentStart = now.addingTimeInterval(-600)
+        let currentEnd = now.addingTimeInterval(3_600)
+
+        let alert = try makeAgencyAlert(
+            id: "active-after-32-future",
+            agencyID: "1",
+            routeIDs: ["40"],
+            title: "Active window after 32 future windows",
+            periods: farFuturePeriods + [
+                (start: nearFutureStart, end: nearFutureEnd),
+                (start: currentStart, end: currentEnd)
+            ]
+        )
+
+        let summary = try #require(WatchServiceAlert(agencyAlert: alert, matching: [bookmark], now: now))
+        let expectedActive = WatchServiceAlertPeriod(startDate: currentStart, endDate: currentEnd)
+        let expectedNearFuture = WatchServiceAlertPeriod(startDate: nearFutureStart, endDate: nearFutureEnd)
+
+        #expect(summary.activePeriods.count == WatchServiceAlert.maxActivePeriods)
+        #expect(summary.isActive(at: now))
+        #expect(summary.activePeriod(at: now) == expectedActive)
+        #expect(summary.startDate == currentStart)
+        #expect(summary.endDate == currentEnd)
+        #expect(summary.activePeriods.first == expectedActive)
+        #expect(summary.activePeriods.dropFirst().first == expectedNearFuture)
+
+        let compact = WatchServiceAlert.compactSummaries(from: [alert], matching: [bookmark], now: now)
+        #expect(compact.count == 1)
+        #expect(compact.first?.isActive(at: now) == true)
+    }
+
+    @Test func `Nearest future periods survive maxActivePeriods cap ahead of distant windows`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let bookmark = makeBookmark()
+
+        let farFuturePeriods: [(start: Date?, end: Date?)] = (0..<(WatchServiceAlert.maxActivePeriods + 2)).map { index in
+            let start = now.addingTimeInterval(TimeInterval(360_000 + index * 3_600))
+            return (start: start, end: start.addingTimeInterval(1_800))
+        }
+        let nearestStart = now.addingTimeInterval(3_600)
+        let nearestEnd = now.addingTimeInterval(5_400)
+
+        let alert = try makeAgencyAlert(
+            id: "nearest-future-after-distant",
+            agencyID: "1",
+            routeIDs: ["40"],
+            title: "Upcoming weekend detour",
+            periods: farFuturePeriods + [(start: nearestStart, end: nearestEnd)]
+        )
+
+        let summary = try #require(WatchServiceAlert(agencyAlert: alert, matching: [bookmark], now: now))
+        #expect(summary.activePeriods.count == WatchServiceAlert.maxActivePeriods)
+        #expect(!summary.isActive(at: now))
+        #expect(summary.isActive(at: nearestStart.addingTimeInterval(60)))
+        #expect(summary.activePeriods.first == WatchServiceAlertPeriod(startDate: nearestStart, endDate: nearestEnd))
+    }
 }
