@@ -15,6 +15,10 @@ public protocol TransitAlertViewModel {
     /// The closest matching localized body text describing the alert in full detail for the specified `Locale`.
     func body(forLocale locale: Locale) -> String?
 
+    /// Agency-provided pronunciation for the displayed title or body, when available.
+    func spokenTitle(forLocale locale: Locale) -> String?
+    func spokenBody(forLocale locale: Locale) -> String?
+
     /// The closest matching localized URL for the specified `Locale`.
     func url(forLocale locale: Locale) -> URL?
 
@@ -31,6 +35,9 @@ public protocol TransitAlertViewModel {
 
 /// An alert that knows none of these shows only its title, body and link.
 public extension TransitAlertViewModel {
+    func spokenTitle(forLocale locale: Locale) -> String? { nil }
+    func spokenBody(forLocale locale: Locale) -> String? { nil }
+
     var activePeriods: [TransitAlertActivePeriod] { [] }
     var informedRouteIDs: Set<RouteID> { [] }
     var affectedRoutes: Set<Route> { [] }
