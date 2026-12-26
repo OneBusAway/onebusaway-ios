@@ -345,7 +345,11 @@ struct StopArrivalsView: View {
             Section {
                 ForEach(arrivals) { arrival in
                     NavigationLink(value: arrival) {
-                        ArrivalRow(arrival: arrival, formatters: host.formatters)
+                        ArrivalRow(
+                            arrival: arrival,
+                            formatters: host.formatters,
+                            hasFreshArrivals: !stale && !model.showsOfflineBanner
+                        )
                     }
                     .watchCrownRow(id: arrival.id, scrollState: scrollState)
                 }
