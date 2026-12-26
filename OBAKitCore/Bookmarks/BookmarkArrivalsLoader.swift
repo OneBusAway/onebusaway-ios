@@ -185,7 +185,8 @@ public struct BookmarkArrivalsLoader: Sendable {
     /// timetables say offline which trips reach them.
     public func saveTodaysScheduleIfNeeded(stopID: StopID, using apiService: RESTAPIService) async {
         guard let savedArrivals, let regionID = apiService.regionIdentifier else { return }
-        if let saved = savedArrivals.load(kind: .schedule, stopID: stopID, regionID: regionID) {
+        if let saved = savedArrivals.load(kind: .schedule, stopID: stopID, regionID: regionID),
+           let schedule = try? apiService.decodeKeptBody(ScheduleForStop.self, from: saved.body).entry {
             // The zone is only needed to judge a saved timetable's day, so
             // resolve it lazily here: the first check per region fetches
             // agencies-with-coverage once, then caches it. When the provider
@@ -193,7 +194,9 @@ public struct BookmarkArrivalsLoader: Sendable {
             // — this is `timeZone`: the device zone for the app, widget, and
             // watch, which is the previous behaviour.
             let zone = await agencyTimeZoneProvider?.zone(for: apiService) ?? timeZone
-            if calendar(in: zone).isDate(saved.savedAt, inSameDayAs: now()) {
+            // The response may finish after agency midnight. Its service
+            // date determines whether today already has a timetable.
+            if calendar(in: zone).isDate(schedule.date, inSameDayAs: now()) {
                 return
             }
         }
