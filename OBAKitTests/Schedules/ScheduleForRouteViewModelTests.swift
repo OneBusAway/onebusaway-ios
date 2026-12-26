@@ -364,6 +364,23 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
     }
 
     @Test @MainActor
+    func `Route timetable includes the local date in overnight cells and VoiceOver labels`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        let pacific = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        app.formatters.timeZone = pacific
+        let date = Date(timeIntervalSince1970: 1_764_950_400)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: date)
+        let sameDay = date.addingTimeInterval(15 * 3600)
+        let nextDay = date.addingTimeInterval(17 * 3600)
+
+        #expect(viewModel.scheduleDateLabel(sameDay) == nil)
+        #expect(viewModel.scheduleDateLabel(nil) == nil)
+        let label = try #require(viewModel.scheduleDateLabel(nextDay))
+        #expect(viewModel.formatTimeAccessible(nextDay).hasPrefix(label))
+    }
+
+    @Test @MainActor
     func `Format time accessible nil date returns no departure text`() {
         let dataLoader = MockDataLoader(testName: name)
         stubScheduleForRoute(dataLoader: dataLoader)

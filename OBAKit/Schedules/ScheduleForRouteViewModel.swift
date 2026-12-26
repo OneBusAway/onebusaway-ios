@@ -369,12 +369,24 @@ class ScheduleForRouteViewModel {
         return timeFormatter.string(from: date)
     }
 
+    /// Date caption for a timetable cell on a different calendar day.
+    func scheduleDateLabel(_ date: Date?) -> String? {
+        guard let date else { return nil }
+        return ScheduleDateLabel.outsideDay(
+            date,
+            selectedDate: selectedDate,
+            timeZone: application.formatters.timeZone,
+            locale: accessibilityTimeFormatter.locale
+        )
+    }
+
     /// Formats a time with AM/PM for accessibility
     func formatTimeAccessible(_ date: Date?) -> String {
         guard let date = date else {
             return OBALoc("schedule_view.no_departure", value: "No departure", comment: "Accessibility text when there is no departure time")
         }
         accessibilityTimeFormatter.timeZone = application.formatters.timeZone
-        return accessibilityTimeFormatter.string(from: date)
+        let clock = accessibilityTimeFormatter.string(from: date)
+        return scheduleDateLabel(date).map { "\($0), \(clock)" } ?? clock
     }
 }

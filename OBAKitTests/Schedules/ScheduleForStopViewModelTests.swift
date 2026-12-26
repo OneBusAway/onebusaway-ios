@@ -793,6 +793,32 @@ final class ScheduleForStopViewModelTests: OBATestCase {
     }
 
     @Test @MainActor
+    func `Stop rows distinguish the next calendar day in the timetable zone`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let date = Date(timeIntervalSince1970: 1_765_036_800)  // Dec 6, 8:00 AM PST
+        func milliseconds(after hours: Double) -> String {
+            String(Int64(date.addingTimeInterval(hours * 3600).timeIntervalSince1970 * 1000))
+        }
+        let schedule = String(decoding: twoRouteSchedule, as: UTF8.self)
+            .replacingOccurrences(of: "1765065600000", with: milliseconds(after: 15))
+            .replacingOccurrences(of: "1765068000000", with: milliseconds(after: 17))
+        stubScheduleForStop(dataLoader: dataLoader, data: Data(schedule.utf8))
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        app.formatters.timeFormatter.locale = Locale(identifier: "en_US")
+        let viewModel = ScheduleForStopViewModel(stopID: stopID, routeID: "1_east", application: app, initialDate: date)
+        await viewModel.fetchSchedule()
+
+        let departures = viewModel.departuresForSelectedRoute
+        let sameDay = try #require(departures.first { $0.tripID == "1_77" })
+        let afterMidnight = try #require(departures.first { $0.tripID == "1_45" })
+        let normalize: (String) -> String = { $0.replacingOccurrences(of: "\u{202F}", with: " ") }
+
+        #expect(normalize(viewModel.formatRowTime(for: sameDay)) == "11:00 PM")
+        #expect(normalize(viewModel.formatRowTime(for: afterMidnight)) == "Dec 7, 1:00 AM")
+    }
+
+    @Test @MainActor
     func `Format time uses formatters timeZone and updates when zone changes`() throws {
         let dataLoader = MockDataLoader(testName: name)
         stubScheduleForStop(dataLoader: dataLoader)
