@@ -130,7 +130,8 @@ extension MapViewController {
             otpConfig: config,
             apiService: apiService,
             mapProvider: mapViewProvider,
-            notificationCenter: application.notificationCenter
+            notificationCenter: application.notificationCenter,
+            getOffAlertProvider: TripGetOffAlerts(application: application)
         )
 
         return tripPlanner

@@ -1984,6 +1984,9 @@
 /* A notice when a transit alert doesn't have body text. */
 "transit_alert.no_additional_details.body" = "No additional details available.";
 
+/* Shown when the rider asks for an alert as they near the stop where they get off, but they are already close enough that the alert could not fire. */
+"trip_get_off_alerts.already_near" = "You're already near this stop";
+
 /* Header above the trip's full stop list. %d is the number of stops. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback. */
 "trip_page.all_stops_fmt" = "All %d stops";
 
