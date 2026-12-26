@@ -278,9 +278,7 @@ public final class WatchAlightingMonitor {
         locationService.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
         locationService.allowsBackgroundLocationUpdates = true
         activeTarget = target
-        stage = .monitoring(
-            distanceMeters: locationService.currentLocation?.distance(from: target.location) ?? .greatestFiniteMagnitude
-        )
+        stage = .monitoring(distanceMeters: .greatestFiniteMagnitude)
     }
 
     private func evaluateInitialLocation(
