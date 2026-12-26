@@ -262,6 +262,9 @@
 /* Button to retry loading stops after an error. */
 "destination_stop_picker.retry_button" = "إعادة المحاولة";
 
+/* Placeholder for searching stops in the trip destination picker */
+"destination_stop_picker.search_prompt" = "البحث باسم المحطة أو رمزها";
+
 /* Section header prompting user to select their destination stop. */
 "destination_stop_picker.select_destination_header" = "أين ستنزل؟";
 

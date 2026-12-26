@@ -262,6 +262,9 @@
 /* Button to retry loading stops after an error. */
 "destination_stop_picker.retry_button" = "Subukang Muli";
 
+/* Placeholder for searching stops in the trip destination picker */
+"destination_stop_picker.search_prompt" = "Maghanap gamit ang pangalan o code ng hintuan";
+
 /* Section header prompting user to select their destination stop. */
 "destination_stop_picker.select_destination_header" = "Saan ka bababa?";
 

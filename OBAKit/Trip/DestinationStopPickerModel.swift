@@ -72,6 +72,18 @@ final class DestinationStopPickerModel {
         allowsSkippingDestination
     }
 
+    /// Matches the published name or code while leaving every visit in trip order.
+    func matchingStops(in stops: [TripStopTime], query: String) -> [TripStopTime] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return stops }
+        let code = text.hasPrefix("#") ? String(text.dropFirst()) : text
+        return stops.filter { stopTime in
+            guard let stop = stopTime.stop else { return false }
+            return stop.name.localizedStandardContains(text)
+                || (!code.isEmpty && stop.code.localizedStandardContains(code))
+        }
+    }
+
     // MARK: - Actions
 
     func select(_ stopTime: TripStopTime) {
