@@ -132,6 +132,33 @@ struct TransitAlertTimeframeTests {
         #expect(starts.contains("2027"), "\(starts)")
     }
 
+    @Test func `Watch detail includes this weekend and the next recurring closure`() throws {
+        let nextStart = christmasStart.addingTimeInterval(7 * 24 * 3600)
+        let nextEnd = christmasEnd.addingTimeInterval(7 * 24 * 3600)
+        let nextWeekend = WatchServiceAlertPeriod(startDate: nextStart, endDate: nextEnd)
+        let alert = WatchServiceAlert(id: "recurring", title: "Station closed", activePeriods: [
+            nextWeekend,
+            WatchServiceAlertPeriod(startDate: christmasStart, endDate: christmasEnd),
+            nextWeekend,
+            WatchServiceAlertPeriod(startDate: nextEnd, endDate: nextStart)
+        ])
+        let active = lines(alert.timeframePeriods, now: christmasDay)
+        #expect(active.count == 2)
+        #expect(active.first == "In effect until \(stamp(christmasEnd))")
+        #expect(active.last?.contains("2027") == true)
+
+        let between = lines(alert.timeframePeriods, now: christmasEnd)
+        #expect(between == Array(active.suffix(1)))
+        #expect(lines(alert.timeframePeriods, now: nextStart).first?.hasPrefix("In effect until ") == true)
+    }
+
+    @Test func `Watch detail supports a saved alert with only legacy dates`() {
+        let alert = WatchServiceAlert(id: "legacy", title: "Station closed", endDate: christmasEnd)
+        #expect(lines(alert.timeframePeriods, now: christmasDay) == ["In effect until \(stamp(christmasEnd))"])
+        let undated = WatchServiceAlert(id: "undated", title: "Station closed")
+        #expect(lines(undated.timeframePeriods, now: christmasDay).isEmpty)
+    }
+
     // MARK: - Nothing to say
 
     @Test func `No periods, or only one open at both ends, says nothing`() throws {

@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import Foundation
 import OBAKitCore
 
 extension WatchServiceAlertSeverity {
@@ -130,14 +131,18 @@ struct WatchAlertDetailView: View {
                         systemImage: "checkmark.circle"
                     )
                 } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 12) {
-                            ForEach(alerts) { alert in
-                                alertCard(alert)
+                    let now = Date()
+                    let dates = Set(alerts.flatMap(\.timeframePeriods).flatMap { [$0.start, $0.end].compactMap { $0 } })
+                    TimelineView(.explicit([now] + dates.filter { $0 > now }.sorted())) { context in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 12) {
+                                ForEach(alerts) { alert in
+                                    alertCard(alert, now: context.date)
+                                }
                             }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
                     }
                 }
             }
@@ -152,7 +157,7 @@ struct WatchAlertDetailView: View {
         }
     }
 
-    private func alertCard(_ alert: WatchServiceAlert) -> some View {
+    private func alertCard(_ alert: WatchServiceAlert, now: Date) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: alert.severity.systemImageName)
@@ -167,10 +172,14 @@ struct WatchAlertDetailView: View {
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if let timeframe = formattedTimeframe(for: alert) {
-                Text(timeframe)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+            let timeframe = TransitAlertTimeframe(timeZone: host.formatters.timeZone)
+            let lines = timeframe.lines(for: alert.timeframePeriods, now: now)
+            periodLines(lines.prefix(2))
+            if lines.count > 2 {
+                DisclosureGroup(Strings.more) {
+                    periodLines(lines.dropFirst(2))
+                }
+                .font(.caption2)
             }
 
             if let body = alert.body, !body.isEmpty {
@@ -188,18 +197,12 @@ struct WatchAlertDetailView: View {
         )
     }
 
-    private func formattedTimeframe(for alert: WatchServiceAlert) -> String? {
-        guard let period = alert.activePeriod() else { return nil }
-        let formatter = host.formatters.shortDateTimeFormatter
-        switch (period.startDate, period.endDate) {
-        case (let start?, let end?):
-            return "\(formatter.string(from: start)) – \(formatter.string(from: end))"
-        case (let start?, nil):
-            return formatter.string(from: start)
-        case (nil, let end?):
-            return formatter.string(from: end)
-        case (nil, nil):
-            return nil
+    private func periodLines(_ lines: ArraySlice<String>) -> some View {
+        ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+            Text(line)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
