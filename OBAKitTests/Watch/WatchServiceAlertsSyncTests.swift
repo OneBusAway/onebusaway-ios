@@ -58,7 +58,8 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
         body: String? = nil,
         start: Date? = nil,
         end: Date? = nil,
-        periods: [(start: Date?, end: Date?)] = []
+        periods: [(start: Date?, end: Date?)] = [],
+        url: String? = nil
     ) throws -> AgencyAlert {
         var entitySelectors: [TransitRealtime_EntitySelector] = []
         if routeIDs.isEmpty && stopIDs.isEmpty {
@@ -94,6 +95,13 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
             desc.language = "en"
             desc.text = body
             alert.descriptionText.translation = [desc]
+        }
+
+        if let url {
+            var translation = TransitRealtime_TranslatedString.Translation()
+            translation.language = "en"
+            translation.text = url
+            alert.url.translation = [translation]
         }
 
         let resolvedPeriods: [(start: Date?, end: Date?)] = if !periods.isEmpty {
@@ -168,6 +176,60 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
         #expect(summaries[1].severity == .info)
         #expect(summaries[1].title == "Minor delay on Route 40")
         #expect(summaries[1].affectedRouteIDs == ["1_40"])
+    }
+
+    @Test func `Watch summaries can share agency links and plain alert text`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let bookmark = makeBookmark()
+        let closure = try makeAgencyAlert(
+            id: "closure",
+            title: "Station closed",
+            body: "Use the next stop.",
+            url: "https://example.com/closure?stop=100"
+        )
+        let alert = try #require(WatchServiceAlert.compactSummaries(from: [closure], matching: [bookmark], now: now).first)
+        let data = try PropertyListEncoder().encode(alert)
+        let decoded = try PropertyListDecoder().decode(WatchServiceAlert.self, from: data)
+
+        #expect(decoded.sourceURL?.absoluteString == "https://example.com/closure?stop=100")
+        #expect(decoded.shareText == "Station closed\n\nUse the next stop.")
+
+        let oldAlert = WatchServiceAlert(id: "saved", title: "Saved delay")
+        let oldData = try PropertyListEncoder().encode(oldAlert)
+        let oldDecoded = try PropertyListDecoder().decode(WatchServiceAlert.self, from: oldData)
+        #expect(oldDecoded.sourceURL == nil)
+        #expect(oldDecoded.shareText == "Saved delay")
+    }
+
+    @Test func `Share links never reduce the alerts and bodies kept on the watch`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let bookmark = makeBookmark()
+        func feedAlert(_ id: String, url: String? = nil) throws -> AgencyAlert {
+            try makeAgencyAlert(id: id, title: "Stop \(id) closed", body: "Use the next stop.", url: url)
+        }
+
+        let noLinks = try [feedAlert("100"), feedAlert("101")]
+        let expected = WatchServiceAlert.compactSummaries(from: noLinks, matching: [bookmark], now: now)
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        let limit = try encoder.encode(expected).count
+        let withLinks = try (100...101).map { id in
+            try feedAlert(String(id), url: "https://example.com/\(id)/" + String(repeating: "p", count: 300))
+        }
+        let bounded = WatchServiceAlert.compactSummaries(from: withLinks, matching: [bookmark], maxTotalBytes: limit, now: now)
+
+        #expect(expected.count == 2)
+        #expect(bounded == expected)
+        #expect(try encoder.encode(bounded).count <= limit)
+    }
+
+    @Test func `Only short web links are available for sharing`() throws {
+        let invalid = ["relative", "myapp://alert", "https://example.com/" + String(repeating: "p", count: 520)]
+        for value in invalid {
+            let url = try #require(URL(string: value))
+            let alert = WatchServiceAlert(id: "invalid", title: "Delay", sourceURL: url)
+            #expect(alert.sourceURL == nil)
+        }
     }
 
     @Test func `Payload byte budget caps alerts well below WatchConnectivity limit`() throws {
@@ -548,12 +610,14 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
             "consequences": [],
             "reason": "MAINTENANCE",
             "severity": "INFO",
-            "summary": ["lang": "en", "value": "Open-ended alert"]
+            "summary": ["lang": "en", "value": "Open-ended alert"],
+            "url": ["lang": "en", "value": "https://example.com/notice"]
         ]
         let openData = try JSONSerialization.data(withJSONObject: openEndedJSON)
         let openServiceAlert = try JSONDecoder.RESTDecoder().decode(ServiceAlert.self, from: openData)
         let watchOpen = try #require(WatchServiceAlert(serviceAlert: openServiceAlert, now: day2Now))
         #expect(watchOpen.endDate == nil)
+        #expect(watchOpen.sourceURL?.absoluteString == "https://example.com/notice")
         #expect(watchOpen.isActive(at: day2Now))
     }
 
