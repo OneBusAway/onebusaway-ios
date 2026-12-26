@@ -2536,3 +2536,9 @@
 "settings_controller.backup_section.export" = "I-export ang Backup Archive";
 "settings_controller.backup_section.import" = "I-import ang Backup Archive";
 "settings_controller.backup_section.import_success" = "Naibalik na ang backup.";
+
+/* Siri response when the selected stop and route have no boardable departures. %@ is the stop name. */
+"last_departure_intent.no_departures_fmt" = "Walang katugmang nakatakdang pag-alis mula sa %@ sa araw ng serbisyong iyon.";
+
+/* Siri answer naming the last scheduled departure. Arguments are stop name, route and destination, and date/time. */
+"last_departure_intent.result_fmt" = "Ang huling nakatakdang pag-alis mula sa %1$@ ay %2$@ sa %3$@.";

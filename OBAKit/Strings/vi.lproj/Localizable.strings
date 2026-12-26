@@ -2536,3 +2536,9 @@
 "settings_controller.backup_section.export" = "Xuất tệp sao lưu";
 "settings_controller.backup_section.import" = "Nhập tệp sao lưu";
 "settings_controller.backup_section.import_success" = "Đã khôi phục bản sao lưu.";
+
+/* Siri response when the selected stop and route have no boardable departures. %@ is the stop name. */
+"last_departure_intent.no_departures_fmt" = "Không có chuyến theo lịch phù hợp từ %@ trong ngày hoạt động đó.";
+
+/* Siri answer naming the last scheduled departure. Arguments are stop name, route and destination, and date/time. */
+"last_departure_intent.result_fmt" = "Chuyến cuối theo lịch từ %1$@ là %2$@ lúc %3$@.";

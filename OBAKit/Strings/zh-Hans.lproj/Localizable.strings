@@ -2536,3 +2536,9 @@
 "settings_controller.backup_section.export" = "导出备份存档";
 "settings_controller.backup_section.import" = "导入备份存档";
 "settings_controller.backup_section.import_success" = "备份已恢复。";
+
+/* Siri response when the selected stop and route have no boardable departures. %@ is the stop name. */
+"last_departure_intent.no_departures_fmt" = "该运营日没有从 %@ 出发的符合条件的计划班次。";
+
+/* Siri answer naming the last scheduled departure. Arguments are stop name, route and destination, and date/time. */
+"last_departure_intent.result_fmt" = "从 %1$@ 出发的计划末班车是 %2$@，发车时间为 %3$@。";

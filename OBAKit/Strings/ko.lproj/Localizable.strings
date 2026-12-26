@@ -2536,3 +2536,9 @@
 "settings_controller.backup_section.export" = "백업 아카이브 내보내기";
 "settings_controller.backup_section.import" = "백업 아카이브 가져오기";
 "settings_controller.backup_section.import_success" = "백업이 복원되었습니다.";
+
+/* Siri response when the selected stop and route have no boardable departures. %@ is the stop name. */
+"last_departure_intent.no_departures_fmt" = "해당 운행일에 %@에서 출발하는 일치하는 예정편이 없습니다.";
+
+/* Siri answer naming the last scheduled departure. Arguments are stop name, route and destination, and date/time. */
+"last_departure_intent.result_fmt" = "%1$@에서 출발하는 마지막 예정편은 %3$@의 %2$@입니다.";

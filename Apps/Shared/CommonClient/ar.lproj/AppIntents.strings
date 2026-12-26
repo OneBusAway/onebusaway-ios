@@ -117,3 +117,13 @@
 
 /* App Intents: what Siri asks when the rider asks to search without saying for what. */
 "search_intent.criteria_prompt" = "عمّ تريد البحث؟";
+
+"last_departure_intent.title" = "آخر مغادرة مجدولة";
+
+"last_departure_intent.description" = "اعثر على آخر مغادرة مجدولة من موقف.";
+
+"last_departure_intent.short_title" = "آخر مغادرة مجدولة";
+
+"last_departure_intent.route" = "المسار";
+
+"last_departure_intent.service_date" = "تاريخ الخدمة";

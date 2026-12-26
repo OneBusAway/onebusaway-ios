@@ -117,3 +117,13 @@
 
 /* App Intents: what Siri asks when the rider asks to search without saying for what. */
 "search_intent.criteria_prompt" = "Bạn muốn tìm gì?";
+
+"last_departure_intent.title" = "Chuyến cuối theo lịch";
+
+"last_departure_intent.description" = "Tìm chuyến cuối theo lịch từ một điểm dừng.";
+
+"last_departure_intent.short_title" = "Chuyến cuối theo lịch";
+
+"last_departure_intent.route" = "Tuyến";
+
+"last_departure_intent.service_date" = "Ngày hoạt động";

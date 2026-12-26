@@ -32,3 +32,5 @@
 "Search ${applicationName}" = "${applicationName}에서 검색해 줘";
 
 "Search in ${applicationName}" = "${applicationName}에서 검색하기";
+
+"Last departure at ${stop} in ${applicationName}" = "${applicationName}에서 ${stop}의 마지막 출발";

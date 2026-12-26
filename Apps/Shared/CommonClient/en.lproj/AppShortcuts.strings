@@ -32,3 +32,5 @@
 "Search ${applicationName}" = "Search ${applicationName}";
 
 "Search in ${applicationName}" = "Search in ${applicationName}";
+
+"Last departure at ${stop} in ${applicationName}" = "Last departure at ${stop} in ${applicationName}";
