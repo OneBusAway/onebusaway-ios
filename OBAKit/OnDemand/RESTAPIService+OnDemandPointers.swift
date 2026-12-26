@@ -11,28 +11,28 @@ import OBAKitCore
 
 extension RESTAPIService {
     /// Fetches the service behind every `onDemandServiceIds` pointer at once and
-    /// returns those that loaded, in pointer order; a failure is logged and
+    /// returns those that loaded keyed by their pointer; a failure is logged and
     /// omitted. Cancelling the calling task cancels every request, and the
     /// caller must check for that itself before using the result.
-    nonisolated func loadOnDemandServices(ids: [String], geometryDetail: OnDemandGeometryDetail) async -> [OnDemandService] {
-        await withTaskGroup(of: (index: Int, service: OnDemandService?).self) { group in
-            for (index, id) in ids.enumerated() {
+    nonisolated func loadOnDemandServices(ids: [String], geometryDetail: OnDemandGeometryDetail) async -> [String: OnDemandService] {
+        await withTaskGroup(of: (id: String, service: OnDemandService?).self) { group in
+            for id in ids {
                 group.addTask {
                     do {
-                        return (index, try await self.getOnDemandService(id: id, geometryDetail: geometryDetail).entry)
+                        return (id, try await self.getOnDemandService(id: id, geometryDetail: geometryDetail).entry)
                     } catch {
                         if !Task.isCancelled {
                             Logger.error("On-demand service \(id) failed to load: \(error)")
                         }
-                        return (index, nil)
+                        return (id, nil)
                     }
                 }
             }
-            var serviceByIndex: [Int: OnDemandService] = [:]
+            var services: [String: OnDemandService] = [:]
             for await result in group {
-                serviceByIndex[result.index] = result.service
+                services[result.id] = result.service
             }
-            return ids.indices.compactMap { serviceByIndex[$0] }
+            return services
         }
     }
 }
