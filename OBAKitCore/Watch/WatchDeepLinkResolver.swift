@@ -79,8 +79,11 @@ public final class WatchDeepLinkResolver {
             } else if currentRegion?.regionIdentifier == requestedRegionID {
                 candidateRegion = currentRegion
             } else {
-                // Unknown region ID that does not match active state: drop and fall back.
-                pendingStopData = nil
+                // A cold launch can receive the link before its custom region
+                // arrives from the phone. The host retries when the region loads.
+                if currentRegion != nil {
+                    pendingStopData = nil
+                }
                 return nil
             }
         } else {

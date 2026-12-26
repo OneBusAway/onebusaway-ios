@@ -98,6 +98,57 @@ final class WatchDeepLinkResolverTests: OBATestCase {
         #expect(resolver.pendingStopData == nil)
     }
 
+    @Test func `A cold-launch stop link waits for its custom region`() async throws {
+        userDefaults.removeObject(forKey: RegionsService.currentRegionIdentifierUserDefaultsKey)
+        let regionsService = makeRegionsService()
+        let region = Fixtures.customMinneapolisRegion
+        let resolver = WatchDeepLinkResolver()
+        let url = router.encodeViewStop(stopID: "stop_1", regionID: region.regionIdentifier)
+        #expect(resolver.enqueue(url: url, router: router))
+
+        let beforeSync = await resolver.resolvePending(
+            regionsService: regionsService,
+            bookmarkStore: bookmarkStore,
+            currentRegion: nil,
+            activateRegion: { regionsService.currentRegion = $0 },
+            apiServiceForRegion: { _ in nil }
+        )
+        #expect(beforeSync == nil)
+        #expect(resolver.pendingStopData?.regionID == region.regionIdentifier)
+
+        let bookmark = WatchBookmark(
+            id: UUID(),
+            name: "My stop",
+            regionIdentifier: Int32(region.regionIdentifier),
+            stopID: "stop_1",
+            stopName: "My stop",
+            latitude: 44.98,
+            longitude: -93.27,
+            isFavorite: false
+        )
+        let payload = try WatchSyncPayload(
+            schemaVersion: 1,
+            sequenceNumber: 1,
+            epoch: UUID(),
+            bookmarks: [bookmark],
+            groups: [],
+            region: region
+        )
+        #expect(bookmarkStore.update(payload: payload))
+        try regionsService.saveCustomRegion(region)
+
+        let afterSync = await resolver.resolvePending(
+            regionsService: regionsService,
+            bookmarkStore: bookmarkStore,
+            currentRegion: region,
+            activateRegion: { regionsService.currentRegion = $0 },
+            apiServiceForRegion: { _ in nil }
+        )
+        #expect(afterSync?.stop.id == "stop_1")
+        #expect(afterSync?.matchedBookmarkID == bookmark.id)
+        #expect(resolver.pendingStopData == nil)
+    }
+
     @Test func `universal link switches region and selects matching bookmark without network`() async throws {
         let regionsService = makeRegionsService()
         let tampa = try #require(regionsService.regions.first { $0.name == "Tampa Bay" })
