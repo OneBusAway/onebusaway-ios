@@ -1058,4 +1058,112 @@ final class AgencyAlertsStoreTests: OBATestCase {
         let relaunchedTampa = AgencyAlertsStore(userDefaults: userDefaults, regionsService: customService)
         #expect(relaunchedTampa.agencyAlerts.isEmpty)
     }
+
+    @Test @MainActor
+    func `Cold relaunch preserves failed regional agency alerts and disk cache while clearing succeeded feeds`() async throws {
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+        dataLoader.mock(data: try feed(alertIDs: ["regional-alert"], agencyID: "1")) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: ["agency-3-alert"], agencyID: "3")) { $0.url?.path.hasSuffix("/alerts-for-agency/3.pb") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: ["obaco-alert"], agencyID: "1")) { $0.url?.path.hasSuffix("/alerts.pb") ?? false }
+        regionsService.currentRegion = Fixtures.pugetSoundRegion
+
+        let baseTime = Date(timeIntervalSince1970: 1_800_000_000)
+        let firstStore = AgencyAlertsStore(
+            userDefaults: userDefaults,
+            regionsService: regionsService,
+            cacheTTL: 86_400,
+            now: { baseTime }
+        )
+        firstStore.apiService = buildRESTService(dataLoader: dataLoader)
+        firstStore.obacoService = buildObacoService(dataLoader: dataLoader)
+        try await firstStore.update()
+        #expect(Set(firstStore.agencyAlerts.map(\.id)) == ["regional-alert", "agency-3-alert", "obaco-alert"])
+
+        // Simulate cold relaunch with fresh service instances (empty in-memory REST cache):
+        // agency 1 fails, agency 3 and Obaco genuinely return empty 200 responses.
+        let relaunchLoader = MockDataLoader(testName: "\(name)-cold-partial-failure")
+        stubAgenciesWithCoverage(dataLoader: relaunchLoader)
+        relaunchLoader.mock(
+            response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.notConnectedToInternet)) {
+                $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false
+            }
+        )
+        relaunchLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        relaunchLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.hasSuffix("/alerts.pb") ?? false }
+
+        let relaunchedStore = AgencyAlertsStore(
+            userDefaults: userDefaults,
+            regionsService: regionsService,
+            cacheTTL: 86_400,
+            now: { baseTime.addingTimeInterval(600) }
+        )
+        #expect(Set(relaunchedStore.agencyAlerts.map(\.id)) == ["regional-alert", "agency-3-alert", "obaco-alert"])
+
+        relaunchedStore.apiService = buildRESTService(dataLoader: relaunchLoader)
+        relaunchedStore.obacoService = buildObacoService(dataLoader: relaunchLoader)
+        try await relaunchedStore.update()
+
+        // Failed agency 1 keeps its hydrated alert; succeeded agency 3 and Obaco (even with agencyID "1") clear.
+        #expect(relaunchedStore.agencyAlerts.map(\.id) == ["regional-alert"])
+        #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) != nil)
+
+        // A second cold relaunch still hydrates the surviving regional alert from disk.
+        let thirdStore = AgencyAlertsStore(
+            userDefaults: userDefaults,
+            regionsService: regionsService,
+            cacheTTL: 86_400,
+            now: { baseTime.addingTimeInterval(900) }
+        )
+        #expect(thirdStore.agencyAlerts.map(\.id) == ["regional-alert"])
+
+        // Once all agencies and Obaco succeed with empty feeds, the alert and disk cache clear cleanly.
+        let clearedLoader = MockDataLoader(testName: "\(name)-cold-cleared")
+        stubAgenciesWithCoverage(dataLoader: clearedLoader)
+        clearedLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        clearedLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.hasSuffix("/alerts.pb") ?? false }
+        thirdStore.apiService = buildRESTService(dataLoader: clearedLoader)
+        thirdStore.obacoService = buildObacoService(dataLoader: clearedLoader)
+        try await thirdStore.update()
+
+        #expect(thirdStore.agencyAlerts.isEmpty)
+        #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) == nil)
+    }
+
+    @Test @MainActor
+    func `Cold relaunch preserves cached regional alert when obacoService is nil and regional fetch fails`() async throws {
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+        dataLoader.mock(data: try feed(alertIDs: ["regional-alert"], agencyID: "1")) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        regionsService.currentRegion = Fixtures.pugetSoundRegion
+
+        let baseTime = Date(timeIntervalSince1970: 1_800_000_000)
+        let firstStore = AgencyAlertsStore(
+            userDefaults: userDefaults,
+            regionsService: regionsService,
+            cacheTTL: 86_400,
+            now: { baseTime }
+        )
+        firstStore.apiService = buildRESTService(dataLoader: dataLoader)
+        firstStore.obacoService = nil
+        try await firstStore.update()
+        #expect(firstStore.agencyAlerts.map(\.id) == ["regional-alert"])
+
+        let failingLoader = MockDataLoader(testName: "\(name)-cold-http-500")
+        stubAgenciesWithCoverage(dataLoader: failingLoader)
+        failingLoader.mock(data: Data(), statusCode: 500) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+
+        let relaunchedStore = AgencyAlertsStore(
+            userDefaults: userDefaults,
+            regionsService: regionsService,
+            cacheTTL: 86_400,
+            now: { baseTime.addingTimeInterval(600) }
+        )
+        relaunchedStore.apiService = buildRESTService(dataLoader: failingLoader)
+        relaunchedStore.obacoService = nil
+        try await relaunchedStore.update()
+
+        #expect(relaunchedStore.agencyAlerts.map(\.id) == ["regional-alert"])
+        #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) != nil)
+    }
 }
