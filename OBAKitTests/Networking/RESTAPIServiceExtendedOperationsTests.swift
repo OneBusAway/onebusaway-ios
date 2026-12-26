@@ -168,6 +168,27 @@ final class RESTAPIServiceExtendedOperationsTests: OBATestCase {
         #expect(routeResponse.entry.routeID == routeID)
     }
 
+    @Test(arguments: [String?.none, "true", " TRUE ", "false", "unknown"])
+    func `Schedule responses retain explicit expiry headers`(header: String?) async throws {
+        let stopID = "1_75403"
+        let routeID = "1_100223"
+        let headers = header.map { ["x-data-expired": $0] } ?? [:]
+        let isExpired = header == "true" || header == " TRUE "
+        let stopURL = restService.urlBuilder.getScheduleForStop(id: stopID, date: nil)
+        let routeURL = restService.urlBuilder.getScheduleForRoute(id: routeID, date: nil)
+        let stopFixture = Fixtures.loadData(file: "schedule-for-stop_1_75403.json")
+        dataLoader.mock(url: stopURL, with: stopFixture, headers: headers)
+        dataLoader.mock(url: routeURL, with: Fixtures.loadData(file: "schedule-for-route_1_100223.json"), headers: headers)
+
+        let stop = try await restService.getScheduleForStop(stopID: stopID)
+        let route = try await restService.getScheduleForRoute(routeID: routeID)
+        let (keptStop, body) = try await restService.getScheduleForStopKeepingBody(stopID: stopID)
+        #expect(stop.isStaticDataExpired == isExpired)
+        #expect(route.isStaticDataExpired == isExpired)
+        #expect(keptStop.withServerClock(nil).isStaticDataExpired == isExpired)
+        #expect(body == stopFixture)
+    }
+
     // MARK: - HTTP Error Handling
 
     @Test func `RESTAPIService throws APIError on HTTP 404 response`() async throws {
