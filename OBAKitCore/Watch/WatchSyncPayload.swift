@@ -313,9 +313,12 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         }
 
         let resolvedAgencyID: String? = agencyAlert.agencyID.isEmpty ? nil : agencyAlert.agencyID
-        let periods = agencyAlert.normalizedActivePeriods
-            .map { WatchServiceAlertPeriod(startDate: $0.start, endDate: $0.end) }
-            .filter { period in period.endDate.map { $0 > now } ?? true }
+        let periods = Self.prioritizedPeriods(
+            agencyAlert.normalizedActivePeriods
+                .map { WatchServiceAlertPeriod(startDate: $0.start, endDate: $0.end) }
+                .filter { period in period.endDate.map { $0 > now } ?? true },
+            at: now
+        )
         let primary = Self.primaryPeriod(from: periods, at: now)
 
         self.init(
@@ -369,17 +372,20 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
         }
         let routeIDs = Array(Set(selectors.compactMap(\.routeID))).sorted()
         let stopIDs = Array(Set(selectors.compactMap(\.stopID))).sorted()
-        let periods: [WatchServiceAlertPeriod] = serviceAlert.activeWindows
-            .sorted()
-            .compactMap { window in
-                let start: Date? = window.from.timeIntervalSince1970 > 0 ? window.from : nil
-                let end: Date? = (window.to.timeIntervalSince1970 > 0 && window.to != .distantFuture) ? window.to : nil
-                if let start, let end, start > end {
-                    return nil
+        let periods = Self.prioritizedPeriods(
+            serviceAlert.activeWindows
+                .sorted()
+                .compactMap { window in
+                    let start: Date? = window.from.timeIntervalSince1970 > 0 ? window.from : nil
+                    let end: Date? = (window.to.timeIntervalSince1970 > 0 && window.to != .distantFuture) ? window.to : nil
+                    if let start, let end, start > end {
+                        return nil
+                    }
+                    return WatchServiceAlertPeriod(startDate: start, endDate: end)
                 }
-                return WatchServiceAlertPeriod(startDate: start, endDate: end)
-            }
-            .filter { period in period.endDate.map { $0 > now } ?? true }
+                .filter { period in period.endDate.map { $0 > now } ?? true },
+            at: now
+        )
         let primary = Self.primaryPeriod(from: periods, at: now)
 
         self.init(
@@ -396,6 +402,31 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
             activePeriods: periods,
             isRegionWide: routeIDs.isEmpty && stopIDs.isEmpty && resolvedAgencyID == nil
         )
+    }
+
+    private static func prioritizedPeriods(
+        _ periods: [WatchServiceAlertPeriod],
+        at date: Date
+    ) -> [WatchServiceAlertPeriod] {
+        let activeNow = periods.filter { $0.contains(date) }
+        let upcoming = periods
+            .enumerated()
+            .filter { !$0.element.contains(date) }
+            .sorted { lhs, rhs in
+                let lhsStart = lhs.element.startDate ?? .distantFuture
+                let rhsStart = rhs.element.startDate ?? .distantFuture
+                if lhsStart != rhsStart {
+                    return lhsStart < rhsStart
+                }
+                let lhsEnd = lhs.element.endDate ?? .distantFuture
+                let rhsEnd = rhs.element.endDate ?? .distantFuture
+                if lhsEnd != rhsEnd {
+                    return lhsEnd < rhsEnd
+                }
+                return lhs.offset < rhs.offset
+            }
+            .map(\.element)
+        return activeNow + upcoming
     }
 
     /// Follows GTFS-RT half-open `[startDate, endDate)` semantics across all
