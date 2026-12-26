@@ -43,6 +43,9 @@
 /* Button: show the same route heading the other way */
 "route.switch_direction" = "切换方向";
 
+/* Watch bookmark sort option that puts the soonest departure at the top of each group */
+"bookmarks.sort.soonest_departure" = "最早发车的班次优先";
+
 /* Section title for ungrouped bookmarks */
 "bookmarks.title" = "书签";
 

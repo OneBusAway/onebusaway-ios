@@ -43,6 +43,9 @@
 /* Button: show the same route heading the other way */
 "route.switch_direction" = "Đổi chiều";
 
+/* Watch bookmark sort option that puts the soonest departure at the top of each group */
+"bookmarks.sort.soonest_departure" = "Chuyến sắp khởi hành trước";
+
 /* Section title for ungrouped bookmarks */
 "bookmarks.title" = "Dấu trang";
 

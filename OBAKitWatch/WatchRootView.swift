@@ -38,6 +38,7 @@ public struct WatchRootView: View {
                         WatchBookmarksView(model: bookmarksModel) {
                             isRegionPickerPresented = true
                         }
+                        .defaultAppStorage(host.userDefaults)
                     } else {
                         ProgressView()
                     }

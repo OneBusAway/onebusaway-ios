@@ -19,6 +19,7 @@ public struct WatchBookmarksView: View {
     @State private var haptics = WatchHapticController()
     @State private var isVisible = false
     @State private var isAlertsSheetPresented = false
+    @AppStorage("OBAWatchBookmarksSoonestDepartureFirst") private var sortsByDeparture = false
 
     /// The phase the haptics are judged by: inactive while another tab or a stop
     /// covers this screen. The model refreshes on there, and a cue would be felt
@@ -95,12 +96,8 @@ public struct WatchBookmarksView: View {
 
     @ViewBuilder
     private var content: some View {
-        let loadedBookmarkIDs: [UUID] = {
-            if case .loaded(let sections, _) = model.phase {
-                return sections.flatMap(\.bookmarks).map(\.id)
-            }
-            return []
-        }()
+        let sections = displayedSections
+        let loadedBookmarkIDs = sections.flatMap(\.bookmarks).map(\.id)
         let isLoaded: Bool = {
             if case .loaded = model.phase { return true }
             return false
@@ -148,8 +145,17 @@ public struct WatchBookmarksView: View {
                         model.retry()
                     }
                 )
-            case .loaded(let sections, let stale):
+            case .loaded(_, let stale):
                 List {
+                    if sections.contains(where: { $0.bookmarks.count > 1 }) {
+                        Toggle(isOn: $sortsByDeparture) {
+                            Label(
+                                OBALoc("bookmarks.sort.soonest_departure", value: "Soonest departure first", comment: "Watch bookmark sort option that puts the soonest departure at the top of each group"),
+                                systemImage: "arrow.up.arrow.down"
+                            )
+                            .font(.footnote)
+                        }
+                    }
                     if stale {
                         Section {
                             offlineRecoveryBanner
@@ -202,6 +208,13 @@ public struct WatchBookmarksView: View {
                 )
             }
         }
+    }
+
+    private var displayedSections: [WatchBookmarkSection] {
+        guard case .loaded(let sections, _) = model.phase else { return [] }
+        guard sortsByDeparture else { return sections }
+        let now = Date()
+        return sections.map { $0.orderedByDeparture(at: now) }
     }
 
     /// Active synced alerts matching the bookmarks currently displayed in the active watch region.
