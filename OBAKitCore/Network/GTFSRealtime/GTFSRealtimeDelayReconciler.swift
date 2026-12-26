@@ -391,14 +391,22 @@ public struct GTFSRealtimeDelayReconciler: Sendable {
 
         if candidates.count <= 1 { return candidates.first }
 
-        if let targetDate = schedule.scheduledArrivalDate ?? schedule.scheduledDepartureDate {
-            return candidates.min { a, b in
-                let dateA = a.arrivalTime ?? a.departureTime ?? .distantPast
-                let dateB = b.arrivalTime ?? b.departureTime ?? .distantPast
-                return abs(dateA.timeIntervalSince(targetDate)) < abs(dateB.timeIntervalSince(targetDate))
+        // Identify a visit by its timetable. A late first lap can be predicted
+        // exactly when the next lap was scheduled to call at the same stop.
+        func distanceFromSchedule(_ update: GTFSRTStopTimeUpdate) -> TimeInterval {
+            let arrival = update.arrival?.visitTime.flatMap { time in
+                schedule.scheduledArrivalDate.map { abs(time.timeIntervalSince($0)) }
             }
+            let departure = update.departure?.visitTime.flatMap { time in
+                schedule.scheduledDepartureDate.map { abs(time.timeIntervalSince($0)) }
+            }
+            if let difference = arrival ?? departure { return difference }
+            guard let time = update.arrival?.visitTime ?? update.departure?.visitTime,
+                  let target = schedule.scheduledArrivalDate ?? schedule.scheduledDepartureDate else { return .infinity }
+            return abs(time.timeIntervalSince(target))
         }
-        return candidates.first
+
+        return candidates.min { distanceFromSchedule($0) < distanceFromSchedule($1) }
     }
 
     /// Finds matching `GTFSRTStopTimeUpdate` by stop ID or stop sequence, resolving sequence conflicts and loop route visits.
@@ -511,6 +519,15 @@ public struct GTFSRealtimeDelayReconciler: Sendable {
             let selected = selectBestTripUpdate(from: matchingUpdates, for: arrDep, timeZone: timeZone)
             return reconcile(arrivalDeparture: arrDep, with: selected, agencyID: agencyID)
         }
+    }
+}
+
+private extension GTFSRTStopTimeEvent {
+    /// The scheduled event time when known, with the prediction as a fallback.
+    var visitTime: Date? {
+        if let scheduledTime { return scheduledTime }
+        guard let time else { return nil }
+        return time.addingTimeInterval(-TimeInterval(delay ?? 0))
     }
 }
 
