@@ -104,6 +104,23 @@ import Testing
         #expect(shown.first?.accessibilityLabel.contains(Strings.scheduledNotRealTime) == true)
     }
 
+    @Test func `VoiceOver calls a drop-off-only timetable visit an arrival`() throws {
+        let arrival = ScheduledDeparture(
+            tripID: "drop-off",
+            routeID: "1_44",
+            tripHeadsign: "Ballard",
+            route: nil,
+            date: entryDate.addingTimeInterval(300),
+            isArrivalOnly: true
+        )
+        let shown = departures(content([], timetable: [arrival, timetable(in: 600)]))
+
+        let dropOff = try #require(shown.first)
+        let boarding = try #require(shown.last)
+        #expect(dropOff.accessibilityLabel.contains("Arrives in 5 min"))
+        #expect(boarding.accessibilityLabel.contains("Departs in 10 min"))
+    }
+
     @Test func `A saved departure still to come is shown, not the timetable`() throws {
         let shown = try departures(content([arrival(in: 300)], timetable: [timetable(in: 200)]))
 

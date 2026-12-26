@@ -126,11 +126,7 @@ public struct SmallBookmarkWidgetContent: Equatable, Sendable {
             .joined(separator: " - ")
         let minutes = scheduled.minutes(from: entryDate)
         let temporalState: TemporalState = minutes < 0 ? .past : (minutes == 0 ? .present : .future)
-        let explanation = formatters.explanationForArrivalDeparture(
-            tempuraState: temporalState,
-            arrivalDepartureStatus: .departing,
-            arrivalDepartureMinutes: minutes
-        )
+        let explanation = formatters.explanation(from: scheduled, now: entryDate)
         return Departure(
             id: "\(scheduled.tripID)-\(scheduled.date.timeIntervalSince1970)",
             routeAndHeadsign: routeAndHeadsign,
