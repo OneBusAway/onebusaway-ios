@@ -87,12 +87,11 @@ final class TripPageActionPresenter: NSObject,
             && ScheduleViewControllerFactory.canPresentSchedule(stopID: stopID, application: application)
     }
 
-    /// Mirrors `StopViewModel.canCreateAlarm(for:)`. Alarms require Obaco + push
-    /// and a departure more than one minute away.
+    /// Alarms require Obaco, push, and a boardable departure with time to set a reminder.
     func canCreateAlarm(for departure: ArrivalDeparture) -> Bool {
         application.features.obaco == .running
             && application.features.push == .running
-            && departure.arrivalDepartureMinutes > 1
+            && AlarmLeadTime.canSchedule(for: departure)
     }
 
     /// Whether the alarm button should be visible (an existing alarm can always be removed).

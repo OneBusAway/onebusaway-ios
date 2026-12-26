@@ -137,12 +137,13 @@ class Fixtures {
         routeID: String = "route_1",
         tripID: String = "trip_1",
         vehicleID: String = "vehicle_1",
-        serviceDate: Int? = nil
+        serviceDate: Int? = nil,
+        departureEnabled: Bool = true
     ) throws -> ArrivalDeparture {
         var dictionary: [String: Any] = [
             "arrivalEnabled": true,
             "blockTripSequence": 1,
-            "departureEnabled": true,
+            "departureEnabled": departureEnabled,
             "distanceFromStop": 100.0,
             "lastUpdateTime": scheduledArrival,
             "numberOfStopsAway": 1,
