@@ -163,7 +163,7 @@ extension Formatters {
         var value = accessibilityValueForArrivalDeparture(
             arrivalDepartureDate: first.date,
             arrivalDepartureMinutes: firstMinutes,
-            arrivalDepartureStatus: .departing,
+            arrivalDepartureStatus: first.isArrivalOnly ? .arriving : .departing,
             temporalState: firstMinutes == 0 ? .present : .future,
             scheduleStatus: .unknown
         )

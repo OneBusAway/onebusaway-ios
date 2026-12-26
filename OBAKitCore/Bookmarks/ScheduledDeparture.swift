@@ -25,12 +25,23 @@ public struct ScheduledDeparture: Hashable, @unchecked Sendable {
     /// When the trip leaves the stop, or reaches it if the stop is drop-off only.
     public let date: Date
 
-    public init(tripID: TripIdentifier, routeID: RouteID, tripHeadsign: String, route: Route?, date: Date) {
+    /// Whether riders can alight at this visit but cannot board.
+    public let isArrivalOnly: Bool
+
+    public init(
+        tripID: TripIdentifier,
+        routeID: RouteID,
+        tripHeadsign: String,
+        route: Route?,
+        date: Date,
+        isArrivalOnly: Bool = false
+    ) {
         self.tripID = tripID
         self.routeID = routeID
         self.tripHeadsign = tripHeadsign
         self.route = route
         self.date = date
+        self.isArrivalOnly = isArrivalOnly
     }
 
     /// Minutes from `date`, counted the way `ArrivalDeparture.arrivalDepartureMinutes`
@@ -112,12 +123,14 @@ extension ScheduleForStop {
         stopRouteSchedules.flatMap { routeSchedule in
             routeSchedule.stopRouteDirectionSchedules.flatMap { direction in
                 direction.scheduleStopTimes.map { stopTime in
-                    ScheduledDeparture(
+                    let isArrivalOnly = stopTime.arrivalEnabled && !stopTime.departureEnabled
+                    return ScheduledDeparture(
                         tripID: stopTime.tripID,
                         routeID: routeSchedule.routeID,
                         tripHeadsign: direction.tripHeadsign,
                         route: routeSchedule.route,
-                        date: stopTime.departureEnabled || !stopTime.arrivalEnabled ? stopTime.departureDate : stopTime.arrivalDate
+                        date: isArrivalOnly ? stopTime.arrivalDate : stopTime.departureDate,
+                        isArrivalOnly: isArrivalOnly
                     )
                 }
             }
@@ -142,7 +155,7 @@ public extension Formatters {
         let minutes = departure.minutes(from: now)
         return explanationForArrivalDeparture(
             tempuraState: ScheduledDeparture.temporalState(forMinutes: minutes),
-            arrivalDepartureStatus: .departing,
+            arrivalDepartureStatus: departure.isArrivalOnly ? .arriving : .departing,
             arrivalDepartureMinutes: minutes
         )
     }

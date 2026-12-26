@@ -978,6 +978,7 @@ final class SavedArrivalsTests: OBATestCase {
         #expect(departures.count == 1)
         let departure = try #require(departures.first)
         #expect(departure.tripID == "drop_off_trip")
+        #expect(departure.isArrivalOnly)
         #expect(departure.date == Date(timeIntervalSince1970: Double(arrivalEpochMs) / 1000.0))
     }
 
