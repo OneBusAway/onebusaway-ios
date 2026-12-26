@@ -427,7 +427,8 @@ final class WatchTripModelTests: OBATestCase {
         #expect(tripDetailsRequests(dataLoader) == 1)
     }
 
-    @Test(.timeLimit(.minutes(1))) func `a region change keeps the rows stale and stops fetching`() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func `a server change keeps the rows stale and stops fetching`(keepsRegionID: Bool) async throws {
         let tripRegionLoader = MockDataLoader(testName: name)
         mockTripDetails(tripRegionLoader)
         let otherRegionLoader = MockDataLoader(testName: name)
@@ -438,7 +439,7 @@ final class WatchTripModelTests: OBATestCase {
                 apiKey: apiKey,
                 uuid: uuid,
                 appVersion: appVersion,
-                regionIdentifier: pugetSoundRegionIdentifier + 1
+                regionIdentifier: keepsRegionID ? pugetSoundRegionIdentifier : pugetSoundRegionIdentifier + 1
             ),
             dataLoader: otherRegionLoader,
             retryPolicy: .disabled
