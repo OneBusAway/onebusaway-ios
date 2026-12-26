@@ -78,6 +78,7 @@ public struct RiderMotionGate: Sendable {
 
         guard speed >= 0, speedAccuracy >= 0 else {
             fastSince = nil
+            slowSince = nil
             return isMoving
         }
 
