@@ -1759,6 +1759,15 @@
 /* Label identifying a vehicle by its ID in the map's vehicle callout, e.g. 'Vehicle 1234'. */
 "vehicle_callout.vehicle_label_fmt" = "Sasakyan %@";
 
+/* No vehicle positions are available to search */
+"vehicle_search.no_vehicles" = "Walang live na sasakyan";
+
+/* Placeholder for searching the vehicles displayed on the map */
+"vehicle_search.prompt" = "Numero ng sasakyan o ahensya";
+
+/* Title of the vehicle map's search sheet */
+"vehicle_search.title" = "Maghanap ng sasakyan";
+
 /* The section header to a free-form comments field that the user does not have to add text to in order to submit this form. */
 "vehicle_problem_controller.comments_section.section_title" = "Karagdagang komento (opsyonal)";
 
