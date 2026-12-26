@@ -25,6 +25,7 @@ public struct WatchRecentStop: Codable, Sendable, Equatable, Identifiable {
     public let direction: String?
     public let latitude: Double
     public let longitude: Double
+    public let wheelchairBoarding: WheelchairBoarding?
 
     public var id: StopID { stopID }
 
@@ -35,7 +36,8 @@ public struct WatchRecentStop: Codable, Sendable, Equatable, Identifiable {
         code: String,
         direction: String?,
         latitude: Double,
-        longitude: Double
+        longitude: Double,
+        wheelchairBoarding: WheelchairBoarding? = nil
     ) {
         self.regionIdentifier = regionIdentifier
         self.stopID = stopID
@@ -44,6 +46,7 @@ public struct WatchRecentStop: Codable, Sendable, Equatable, Identifiable {
         self.direction = direction
         self.latitude = latitude
         self.longitude = longitude
+        self.wheelchairBoarding = wheelchairBoarding
     }
 
     /// The stop for the stop screen, built the way `Stop(watchBookmark:)` builds one.
@@ -54,7 +57,8 @@ public struct WatchRecentStop: Codable, Sendable, Equatable, Identifiable {
             code: code,
             direction: direction,
             location: CLLocation(latitude: latitude, longitude: longitude),
-            regionIdentifier: regionIdentifier
+            regionIdentifier: regionIdentifier,
+            wheelchairBoarding: wheelchairBoarding ?? .unknown
         )
     }
 }
@@ -136,7 +140,8 @@ public final class WatchRecentStopsStore {
             code: stop.code.isEmpty ? (previous?.code ?? "") : stop.code,
             direction: stop.direction.canonicalAbbreviation,
             latitude: stop.location.coordinate.latitude,
-            longitude: stop.location.coordinate.longitude
+            longitude: stop.location.coordinate.longitude,
+            wheelchairBoarding: stop.wheelchairBoarding == .unknown ? nil : stop.wheelchairBoarding
         )
 
         var regionStops = recentStops.filter { $0.regionIdentifier == regionID && $0.stopID != stop.id }

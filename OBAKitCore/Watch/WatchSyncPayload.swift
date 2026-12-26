@@ -22,6 +22,8 @@ public struct WatchBookmark: Codable, Sendable, Identifiable, Hashable {
     public let stopID: StopID
     public let stopName: String
     public let stopDirection: String?
+    /// Boarding information from the saved phone stop, when its agency reports it.
+    public let wheelchairBoarding: WheelchairBoarding?
     public let latitude: Double
     public let longitude: Double
     public let isFavorite: Bool
@@ -46,7 +48,8 @@ public struct WatchBookmark: Codable, Sendable, Identifiable, Hashable {
         isFavorite: Bool,
         routeID: RouteID? = nil,
         routeShortName: String? = nil,
-        tripHeadsign: String? = nil
+        tripHeadsign: String? = nil,
+        wheelchairBoarding: WheelchairBoarding? = nil
     ) {
         self.id = id
         self.groupID = groupID
@@ -55,6 +58,7 @@ public struct WatchBookmark: Codable, Sendable, Identifiable, Hashable {
         self.stopID = stopID
         self.stopName = stopName
         self.stopDirection = stopDirection
+        self.wheelchairBoarding = wheelchairBoarding
         self.latitude = latitude
         self.longitude = longitude
         self.isFavorite = isFavorite
@@ -71,6 +75,7 @@ public struct WatchBookmark: Codable, Sendable, Identifiable, Hashable {
         self.stopID = bookmark.stopID
         self.stopName = bookmark.stop.name
         self.stopDirection = bookmark.stop.direction.canonicalAbbreviation
+        self.wheelchairBoarding = bookmark.stop.wheelchairBoarding == .unknown ? nil : bookmark.stop.wheelchairBoarding
         self.latitude = bookmark.stop.location.coordinate.latitude
         self.longitude = bookmark.stop.location.coordinate.longitude
         self.isFavorite = bookmark.isFavorite

@@ -34,6 +34,14 @@ final class WatchRecentStopsTests: OBATestCase {
         #expect(ids(store.stops(in: puget, hiding: [])) == ["1_1120", "1_1121"])
     }
 
+    @Test func `Recent stops retain wheelchair boarding after reopening the watch app`() throws {
+        let stop = Stop(id: "1_42", name: "Station", regionIdentifier: puget, wheelchairBoarding: .notAccessible)
+        #expect(record(makeStore(), stop, after: loaded))
+
+        let reopened = try #require(makeStore().stops(in: puget, hiding: []).first)
+        #expect(reopened.stop.wheelchairBoarding == .notAccessible)
+    }
+
     @Test func `loading, offline and failed screens record nothing`() {
         let store = makeStore()
 

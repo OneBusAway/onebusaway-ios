@@ -157,6 +157,11 @@ struct StopArrivalsView: View {
             List {
                 Section {
                     alightingReminderRow
+                    if let boarding = Formatters.wheelchairBoardingText(model.stop.wheelchairBoarding) {
+                        Label(boarding, systemImage: "figure.roll")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 switch model.phase {

@@ -18,7 +18,7 @@ public typealias StopID = String
 /// values stay the case names, because that is what `Stop.encode(to:)` writes into
 /// bookmarks, recent stops, the stop cache and watch sync, so both spellings decode.
 /// Anything else is `.unknown`.
-public enum WheelchairBoarding: String, Decodable {
+public enum WheelchairBoarding: String, Codable, Sendable {
     case accessible
     case notAccessible
     case unknown
@@ -234,7 +234,8 @@ public final class Stop: NSObject, Identifiable, Codable, HasReferences, @unchec
             name: watchBookmark.stopName,
             direction: watchBookmark.stopDirection,
             location: CLLocation(latitude: watchBookmark.latitude, longitude: watchBookmark.longitude),
-            regionIdentifier: Int(watchBookmark.regionIdentifier)
+            regionIdentifier: Int(watchBookmark.regionIdentifier),
+            wheelchairBoarding: watchBookmark.wheelchairBoarding ?? .unknown
         )
     }
 
