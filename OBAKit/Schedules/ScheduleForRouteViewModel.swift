@@ -133,12 +133,16 @@ class ScheduleForRouteViewModel {
     /// `StopTripGrouping.stops` omits any stop ID missing from `references`, so mapping
     /// `direction.stops` directly would shift subsequent column headers onto the wrong stop's times.
     var stopNames: [String] {
-        guard let direction = currentDirection else { return [] }
-        let namesByID = Dictionary(
-            direction.stops.map { ($0.id, $0.name) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        return direction.stopIDs.map { namesByID[$0] ?? $0 }
+        let references = stopReferencesByID
+        return stopIDs.map { references[$0]?.name ?? $0 }
+    }
+
+    var timetableStops: [RouteTimetableStop] {
+        RouteTimetableStop.aligned(stopIDs: stopIDs, referencesByID: stopReferencesByID)
+    }
+
+    private var stopReferencesByID: [StopID: Stop] {
+        Dictionary((currentDirection?.stops ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// Stop IDs for the current direction
