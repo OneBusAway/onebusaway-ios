@@ -504,6 +504,37 @@ final class WatchTripModelTests: OBATestCase {
         #expect(shapeRequests(dataLoader) == 1)
     }
 
+    @Test(.timeLimit(.minutes(1))) func `a trip refresh replaces the map shape after a detour`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        mockTripDetails(dataLoader)
+        mockShape(dataLoader)
+        let model = try makeModel(service: buildRESTService(dataLoader: dataLoader))
+
+        await model.refresh()
+        await model.loadShapeIfNeeded()
+        #expect(model.shape?.count == 179)
+
+        let tripData = Fixtures.loadData(file: "trip_details_1_801199401.json")
+        let oldShapeID = "1_20049008"
+        let newShapeID = "1_detour"
+        let updatedTrip = String(decoding: tripData, as: UTF8.self).replacingOccurrences(of: oldShapeID, with: newShapeID)
+        let detourShape = Data(#"{"code":200,"version":2,"data":{"entry":{"length":2,"levels":"","points":"_p~iF~ps|U_ulLnnqC"}}}"#.utf8)
+        let detourPath = "/api/where/shape/\(newShapeID).json"
+
+        dataLoader.removeMappedResponses()
+        dataLoader.mock(data: Data(updatedTrip.utf8)) { [tripDetailsPath] request in
+            request.url?.path.contains(tripDetailsPath) == true
+        }
+        dataLoader.mock(data: detourShape) { request in request.url?.path == detourPath }
+
+        await model.refresh()
+        #expect(try loadedStops(model).shapeID == newShapeID)
+        #expect(model.shape == nil)
+        await model.loadShapeIfNeeded()
+        #expect(model.shape?.count == 2)
+        #expect(dataLoader.recordedRequestURLs.filter { $0.path == detourPath }.count == 1)
+    }
+
     @Test(.timeLimit(.minutes(1))) func `no shape is asked for before the trip loads`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         mockShape(dataLoader)
