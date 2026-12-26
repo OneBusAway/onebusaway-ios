@@ -131,6 +131,12 @@ struct HomeBookmarkCard: View {
                 .foregroundStyle(.primary)
                 .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
                 .multilineTextAlignment(.leading)
+            if let note = row.note {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(typeSize.isAccessibilitySize ? 4 : 2)
+            }
             Spacer(minLength: 0)
             if let savedText = formatters.savedArrivalsText(for: row) {
                 Label(savedText, systemImage: "wifi.slash")

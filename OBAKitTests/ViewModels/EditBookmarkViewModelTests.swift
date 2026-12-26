@@ -30,6 +30,37 @@ final class EditBookmarkViewModelTests: OBATestCase {
         queue.cancelAllOperations()
     }
 
+    @Test @MainActor
+    func `A boarding note survives saving and reopening and can be cleared`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = createApplication(dataLoader: dataLoader)
+        let stop = try makeStop()
+        let note = "Use the north entrance.\nBoard at Bay 2."
+        let add = EditBookmarkViewModel(application: application, source: .stop(stop), bookmark: nil)
+        add.note = "  \(note)\n"
+        guard case .readyToSaveNew(let draft) = add.prepareToSave() else {
+            Issue.record("Expected a new bookmark")
+            return
+        }
+        add.persistNew(draft)
+
+        let saved = try #require(application.userDataStore.findBookmark(id: draft.id))
+        #expect(saved.note == note)
+        let row = BookmarkRowViewModel(bookmark: saved, arrivalDepartures: [], highlightedTripIDs: [])
+        #expect(row.note == note)
+        #expect(row.accessibilityLabel(base: saved.name).contains(note))
+
+        let edit = EditBookmarkViewModel(application: application, source: .stop(stop), bookmark: saved)
+        #expect(edit.note == note)
+        edit.note = " \n "
+        guard case .readyToSaveExisting(let existing) = edit.prepareToSave() else {
+            Issue.record("Expected the existing bookmark")
+            return
+        }
+        edit.persistExisting(existing)
+        #expect(application.userDataStore.findBookmark(id: saved.id)?.note == nil)
+    }
+
     // MARK: - Helpers
 
     private func createApplicationWithoutRegion(dataLoader: MockDataLoader) -> Application {

@@ -27,6 +27,8 @@ struct EditBookmarkView: View {
         OBALoc("edit_bookmark_controller.name_section.header_title", value: "Bookmark Name", comment: "Title of the Bookmark Name header.")
     }
 
+    private static let notesTitle = OBALoc("edit_bookmark_controller.notes", value: "Boarding Notes", comment: "Optional personal instructions such as which entrance or platform to use when boarding")
+
     var body: some View {
         Form {
             Section {
@@ -34,6 +36,14 @@ struct EditBookmarkView: View {
                     .accessibilityLabel(nameTitle)
             } header: {
                 Text(nameTitle)
+            }
+
+            Section {
+                TextField("", text: $viewModel.note, axis: .vertical)
+                    .lineLimit(2...5)
+                    .accessibilityLabel(Self.notesTitle)
+            } header: {
+                Text(Self.notesTitle)
             }
 
             if viewModel.showsDestinationSection {

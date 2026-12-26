@@ -83,6 +83,9 @@ final class EditBookmarkViewModel {
     /// The name field's text. Blank saves as the transit-derived name.
     var name: String
 
+    /// Optional boarding instructions entered by the rider.
+    var note: String
+
     /// The "Show in Today View widget" switch.
     var isFavorite: Bool
 
@@ -159,6 +162,7 @@ final class EditBookmarkViewModel {
         self.existingDestinationName = bookmark.flatMap { $0.hasDestination ? $0.destinationStopName : nil }
         self.stopID = bookmark?.stopID ?? source.stopID
         self.name = bookmark?.name ?? source.dataObjectName
+        self.note = bookmark?.note ?? ""
         self.isFavorite = bookmark?.isFavorite ?? true
 
         let groups = application.userDataStore.bookmarkGroups
@@ -256,6 +260,7 @@ final class EditBookmarkViewModel {
     /// flag can't be mismatched.
     private func persist(_ bookmark: Bookmark, reportAddAnalytics: Bool) {
         bookmark.name = resolvedName
+        bookmark.note = String.nilifyBlankValue(note.trimmingCharacters(in: .whitespacesAndNewlines))
         bookmark.isFavorite = isFavorite
 
         let store = application.userDataStore
@@ -263,6 +268,7 @@ final class EditBookmarkViewModel {
             // Write through the store's copy so fields changed on another
             // screen since `bookmark` was handed to us (pinning, say) survive.
             stored.name = bookmark.name
+            stored.note = bookmark.note
             stored.isFavorite = bookmark.isFavorite
             if stored.groupID == selectedGroupID {
                 // Same group: save in place. `add(_:to:)` would move it to the

@@ -63,11 +63,11 @@ struct BookmarkPinIndicator: View {
 // MARK: - Accessibility
 
 extension BookmarkRowViewModel {
-    /// `base` with the pinned state appended, for cells that collapse themselves
-    /// into a single accessibility element.
+    /// Adds the rider's note and pinned state to cells that use a single accessibility element.
     func accessibilityLabel(base: String) -> String {
-        guard isPinned else { return base }
-        return "\(base), \(Strings.pinnedBookmarkAccessibilityLabel)"
+        [base, note, isPinned ? Strings.pinnedBookmarkAccessibilityLabel : nil]
+            .compactMap { $0 }
+            .joined(separator: ", ")
     }
 }
 

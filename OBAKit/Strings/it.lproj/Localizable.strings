@@ -364,6 +364,9 @@
 /* VoiceOver hint for the read-only Stop ID row on the Edit Bookmark screen. Activating the row copies the stop ID. */
 "edit_bookmark_controller.stop_id_row.accessibility_hint" = "Copia l'ID fermata.";
 
+/* Optional personal instructions such as which entrance or platform to use when boarding */
+"edit_bookmark_controller.notes" = "Note per la salita a bordo";
+
 /* Don't add this bookmark to a group. */
 "edit_bookmark_controller.no_group_row" = "(Nessun gruppo)";
 

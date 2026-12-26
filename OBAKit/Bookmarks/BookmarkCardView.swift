@@ -89,6 +89,12 @@ struct BookmarkCardView: View {
             } else {
                 primaryRow
             }
+            if let note = row.note {
+                Text(note)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(isAccessibilitySize ? nil : 2)
+            }
         }
         .onAppear { flashIfNeeded() }
         .onChange(of: row.highlightedTripIDs) { flashIfNeeded() }
@@ -472,6 +478,12 @@ struct StopBookmarkRow: View {
                     Text(row.name)
                         .font(.stopRowTitle)
                         .foregroundStyle(.primary)
+                        .lineLimit(textLineLimit)
+                }
+                if let note = row.note {
+                    Text(note)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                         .lineLimit(textLineLimit)
                 }
                 if lines.isEmpty {

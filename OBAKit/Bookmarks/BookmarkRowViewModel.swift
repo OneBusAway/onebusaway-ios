@@ -46,6 +46,7 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
 
     let id: UUID
     let name: String
+    let note: String?
     let stopID: StopID
     let isTripBookmark: Bool
     let isFavorite: Bool
@@ -141,6 +142,7 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
         self.bookmark = bookmark
         self.id = bookmark.id
         self.name = bookmark.name
+        self.note = String.nilifyBlankValue(bookmark.note?.trimmingCharacters(in: .whitespacesAndNewlines))
         self.stopID = bookmark.stopID
         self.isTripBookmark = bookmark.isTripBookmark
         self.isFavorite = bookmark.isFavorite
@@ -194,6 +196,7 @@ struct BookmarkRowViewModel: Identifiable, Equatable {
     static func == (lhs: BookmarkRowViewModel, rhs: BookmarkRowViewModel) -> Bool {
         lhs.id == rhs.id &&
         lhs.name == rhs.name &&
+        lhs.note == rhs.note &&
         lhs.stopID == rhs.stopID &&
         lhs.isTripBookmark == rhs.isTripBookmark &&
         lhs.isFavorite == rhs.isFavorite &&
