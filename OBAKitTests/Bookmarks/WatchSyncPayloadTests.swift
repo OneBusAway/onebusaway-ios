@@ -79,6 +79,20 @@ struct WatchSyncPayloadTests {
         #expect(second.name == "Home Stop")
         #expect(second.isTripBookmark == false)
         #expect(second.routeShortName == nil)
+        #expect(second.stop.wheelchairBoarding == .unknown)
+    }
+
+    @Test(arguments: [WheelchairBoarding.accessible, .notAccessible, .unknown])
+    func `Synced bookmarks preserve known wheelchair boarding on the stop screen`(boarding: WheelchairBoarding) throws {
+        let stop = Stop(id: "1_42", name: "Station", regionIdentifier: 1, wheelchairBoarding: boarding)
+        let bookmark = Bookmark(name: "Station", regionIdentifier: 1, stop: stop)
+        let payload = try WatchSyncPayload(schemaVersion: 1, bookmarks: [WatchBookmark(bookmark: bookmark)], groups: [], region: nil)
+
+        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: payload.encodeToBinaryPlist())
+        let decodedBookmark = try #require(decoded.bookmarks.first)
+
+        #expect(decodedBookmark.wheelchairBoarding == (boarding == .unknown ? nil : boarding))
+        #expect(decodedBookmark.stop.wheelchairBoarding == boarding)
     }
 
     @Test func `SHA-256 revision stability across identical payloads`() throws {
