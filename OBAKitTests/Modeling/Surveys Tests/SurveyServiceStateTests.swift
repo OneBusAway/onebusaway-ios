@@ -344,6 +344,32 @@ final class SurveyServiceStateTests: OBATestCase {
         #expect(second.findSurveyForMap()?.id == firstSurvey.id)
     }
 
+    @Test func `A production sidecar respects a legacy survey completion`() async throws {
+        let userID = testUserDataStore.surveyUserIdentifier
+        testUserDataStore.markSurveyCompleted(surveyId: 1, userIdentifier: userID)
+        let url = try #require(URL(string: "https://sidecar.onebusaway.org"))
+
+        let service = await buildServiceWithLoadedSurveys(at: url)
+        #expect(service.findSurveyForMap()?.id == 2)
+    }
+
+    @Test func `A production sidecar respects a legacy deferral until a scoped write`() async throws {
+        let userID = testUserDataStore.surveyUserIdentifier
+        testUserDataStore.markSurveyForLater(surveyId: 1, userIdentifier: userID)
+        let url = try #require(URL(string: "https://sidecar.onebusaway.org"))
+        let service = await buildServiceWithLoadedSurveys(at: url)
+        #expect(service.findSurveyForMap()?.id == 2)
+
+        let deferred = try #require(service.allSurveys.first)
+        service.markSurveyCompleted(deferred)
+        setAppLaunchCount(3)
+
+        #expect(testUserDataStore.isSurveyMarkedForLater(surveyId: 1, userIdentifier: userID))
+        #expect(!testUserDataStore.isSurveyCompleted(surveyId: 1, userIdentifier: userID))
+        #expect(testUserDataStore.isSurveyCompleted(surveyId: 1, userIdentifier: service.surveyStateUserIdentifier))
+        #expect(service.findSurveyForMap()?.id == 2)
+    }
+
     private func buildServiceWithLoadedSurveys(at sidecarURL: URL? = nil) async -> SurveyService {
         let surveys = [
             makeSurvey(id: 1, questions: makeQuestions()),

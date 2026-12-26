@@ -147,7 +147,7 @@ final class SurveyOrchestratorTests: OBATestCase {
             Issue.record("Expected .completed; got \(outcome)")
             return
         }
-        let userID = dataStore.surveyUserIdentifier
+        let userID = service.surveyStateUserIdentifier
         #expect(self.dataStore.isSurveyCompleted(surveyId: survey.id, userIdentifier: userID))
         #expect(self.dataStore.nextSurveyReminderDate != nil)
         #expect(!coordinator.canShowReviewPrompt(), "a successful submission is an engagement and starts the 14-day cooldown")
@@ -180,7 +180,7 @@ final class SurveyOrchestratorTests: OBATestCase {
         case .needsRemainingQuestions(let heroResponseID):
             #expect(!heroResponseID.isEmpty)
         }
-        let userID = dataStore.surveyUserIdentifier
+        let userID = service.surveyStateUserIdentifier
         #expect(!self.dataStore.isSurveyCompleted(surveyId: survey.id, userIdentifier: userID))
         #expect(self.dataStore.nextSurveyReminderDate != nil)
         #expect(!coordinator.canShowReviewPrompt(), "a successful submission is an engagement and starts the 14-day cooldown")

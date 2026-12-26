@@ -164,7 +164,7 @@ public final class SurveyService: ObservableObject {
     /// return the same number for different surveys, even in the same region.
     /// Scope local completion and deferral to the endpoint, while continuing
     /// to send the original rider identifier in survey API requests.
-    private var surveyStateUserIdentifier: String {
+    var surveyStateUserIdentifier: String {
         let userIdentifier = userDataStore.surveyUserIdentifier
         guard let baseURL = apiService?.configuration.surveyBaseURL,
               var endpoint = URLComponents(url: baseURL, resolvingAgainstBaseURL: true) else {
@@ -182,10 +182,7 @@ public final class SurveyService: ObservableObject {
         if endpoint.percentEncodedPath.hasSuffix("/") {
             endpoint.percentEncodedPath.removeLast()
         }
-        guard let namespace = endpoint.string, namespace != "https://onebusaway.co" else {
-            // Existing production completion and deferral records predate namespacing.
-            return userIdentifier
-        }
+        guard let namespace = endpoint.string else { return userIdentifier }
         return "\(namespace.utf8.count):\(namespace)\(userIdentifier)"
     }
 
@@ -373,8 +370,19 @@ public final class SurveyService: ObservableObject {
         return false
     }
 
+    /// Older installations stored state under the bare rider ID. Fall back
+    /// per survey until this sidecar has its own completion or deferral.
+    private func surveyStateReadIdentifier(surveyID: Int, scopedUserID: String) -> String {
+        if userDataStore.isSurveyCompleted(surveyId: surveyID, userIdentifier: scopedUserID)
+            || userDataStore.isSurveyMarkedForLater(surveyId: surveyID, userIdentifier: scopedUserID) {
+            return scopedUserID
+        }
+        return userDataStore.surveyUserIdentifier
+    }
+
     private func applySurveyPriorityLogic(survey: Survey, userID: String, index: Int) -> SurveyPriorityResult {
-        let isSurveyCompleted = userDataStore.isSurveyCompleted(surveyId: survey.id, userIdentifier: userID)
+        let stateUserID = surveyStateReadIdentifier(surveyID: survey.id, scopedUserID: userID)
+        let isSurveyCompleted = userDataStore.isSurveyCompleted(surveyId: survey.id, userIdentifier: stateUserID)
 
         if survey.alwaysVisible {
             if survey.allowsMultipleResponses {
@@ -387,8 +395,8 @@ public final class SurveyService: ObservableObject {
             // reappear (regardless of completion state); this is self-contained
             // and does not rely on the global reminder gate. Otherwise show it
             // unless it has already been completed.
-            if userDataStore.isSurveyMarkedForLater(surveyId: survey.id, userIdentifier: userID) {
-                return userDataStore.shouldShowSurveyLater(surveyId: survey.id, userIdentifier: userID)
+            if userDataStore.isSurveyMarkedForLater(surveyId: survey.id, userIdentifier: stateUserID) {
+                return userDataStore.shouldShowSurveyLater(surveyId: survey.id, userIdentifier: stateUserID)
                     ? .setOneTime(index) : .continue
             }
             return isSurveyCompleted ? .continue : .setOneTime(index)

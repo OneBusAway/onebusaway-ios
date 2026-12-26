@@ -834,7 +834,7 @@ final class StopViewModelTests: OBATestCase {
         #expect(viewModel.currentSurvey == nil)
         #expect(errors.isEmpty)
         #expect(presented.isEmpty)
-        let userID = app.userDataStore.surveyUserIdentifier
+        let userID = app.surveyService.surveyStateUserIdentifier
         #expect(app.userDataStore.isSurveyCompleted(surveyId: 7, userIdentifier: userID))
     }
 
@@ -875,7 +875,7 @@ final class StopViewModelTests: OBATestCase {
         #expect(presented.first?.stopLocation?.latitude == coord.latitude)
         #expect(presented.first?.stopLocation?.longitude == coord.longitude)
         // Hero-only success path runs mark-completed; needs-remaining does not.
-        let userID = app.userDataStore.surveyUserIdentifier
+        let userID = app.surveyService.surveyStateUserIdentifier
         #expect(!app.userDataStore.isSurveyCompleted(surveyId: 7, userIdentifier: userID))
     }
 

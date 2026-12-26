@@ -644,7 +644,7 @@ final class SurveyViewModelTests: OBATestCase {
         #expect(counter.posts == 1)
         #expect(counter.puts == 0)
         #expect(vm.heroResponseID == "808d3a515daa39f4c15a")
-        let userID = dataStore.surveyUserIdentifier
+        let userID = liveService.surveyStateUserIdentifier
         #expect(self.dataStore.isSurveyCompleted(surveyId: vm.survey.id, userIdentifier: userID))
     }
 
@@ -668,7 +668,7 @@ final class SurveyViewModelTests: OBATestCase {
         #expect(counter.posts == 1)
         #expect(counter.puts == 1)
         #expect(vm.heroResponseID == "808d3a515daa39f4c15a")
-        let userID = dataStore.surveyUserIdentifier
+        let userID = liveService.surveyStateUserIdentifier
         #expect(self.dataStore.isSurveyCompleted(surveyId: vm.survey.id, userIdentifier: userID))
     }
 
