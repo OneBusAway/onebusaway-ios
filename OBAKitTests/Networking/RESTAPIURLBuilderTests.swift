@@ -368,6 +368,8 @@ final class RESTAPIURLBuilderTests {
         #expect(components?.path == "/api/where/arrivals-and-departures-for-stop/1_10020.json")
         #expect(queryValue(url, "minutesBefore") == "5")
         #expect(queryValue(url, "minutesAfter") == "35")
+        #expect(queryValue(url, "frequencyMinutesBefore") == "5")
+        #expect(queryValue(url, "frequencyMinutesAfter") == "35")
     }
 
     @Test func testGetTripArrivalDepartureAtStop() {

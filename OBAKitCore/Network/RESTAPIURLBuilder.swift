@@ -207,6 +207,7 @@ extension RESTAPIURLBuilder {
     }
 
     /// Creates a full URL for the `getArrivalsAndDeparturesForStop` API call, including query params.
+    /// Applies the requested time window to both scheduled and frequency-based trips.
     ///
     /// - API Endpoint: `/api/where/arrivals-and-departures-for-stop/{id}.json`
     ///
@@ -221,7 +222,9 @@ extension RESTAPIURLBuilder {
                          NetworkHelpers.escapePathVariable(id)),
             params: [
                 "minutesBefore": minutesBefore,
-                "minutesAfter": minutesAfter
+                "minutesAfter": minutesAfter,
+                "frequencyMinutesBefore": minutesBefore,
+                "frequencyMinutesAfter": minutesAfter
         ])
     }
 

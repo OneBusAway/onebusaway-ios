@@ -112,6 +112,8 @@ final class RESTAPIURLBuilderExtendedTests {
         #expect(url.path == "/api/where/arrivals-and-departures-for-stop/1_5544.json")
         #expect(queryValue(url, "minutesBefore") == "0")
         #expect(queryValue(url, "minutesAfter") == "60")
+        #expect(queryValue(url, "frequencyMinutesBefore") == "0")
+        #expect(queryValue(url, "frequencyMinutesAfter") == "60")
         #expect(queryValue(url, "key") == "TEST_KEY")
     }
 
