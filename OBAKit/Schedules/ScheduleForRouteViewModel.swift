@@ -64,6 +64,13 @@ class ScheduleForRouteViewModel {
         return Self.calendarDay(for: selectedDate, timeZone: application.formatters.timeZone) == loadedScheduleDay
     }
 
+    /// What the route timetable section renders when `contentState` is `.content`.
+    enum TimetableState: Equatable {
+        case noStops
+        case noTrips
+        case timetable
+    }
+
     /// What the route schedule screen shows.
     var contentState: ScheduleContentState {
         let hasCurrentContent = hasScheduleForSelectedDate
@@ -73,6 +80,17 @@ class ScheduleForRouteViewModel {
             hasContent: hasCurrentContent,
             error: error
         )
+    }
+
+    /// What the timetable body renders once `contentState` is `.content`.
+    var timetableState: TimetableState {
+        if stopNames.isEmpty {
+            return .noStops
+        }
+        if departureTimesDisplay.isEmpty {
+            return .noTrips
+        }
+        return .timetable
     }
 
     /// The route name, if available from schedule data

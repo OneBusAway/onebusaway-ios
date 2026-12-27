@@ -783,6 +783,40 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
     }
 
     @Test @MainActor
+    func `Direction with stops and zero trips reports noTrips timetable state`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let zeroTripsData = try fixtureScheduleData { groupings in
+            groupings.enumerated().map { index, grouping in
+                var copy = grouping
+                if index == 0 {
+                    // Keep existing stops (`stopIds`) while clearing trips on this date.
+                    copy["tripsWithStopTimes"] = []
+                    copy["tripIds"] = []
+                }
+                return copy
+            }
+        }
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-07", responseData: zeroTripsData)
+
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let sunday = Date(timeIntervalSince1970: 1_765_108_800) // 2025-12-07 UTC
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: sunday)
+
+        await viewModel.fetchSchedule()
+
+        #expect(viewModel.contentState.isContent)
+        #expect(viewModel.stopNames.count >= 2)
+        #expect(viewModel.departureTimesDisplay.isEmpty)
+        #expect(viewModel.timetableState == .noTrips)
+
+        // Switching to the other direction that still has trips restores `.timetable`.
+        viewModel.selectedDirectionIndex = 1
+        #expect(viewModel.timetableState == .timetable)
+        #expect(!viewModel.departureTimesDisplay.isEmpty)
+    }
+
+    @Test @MainActor
     func `Fetch schedule formats date parameter in formatters timeZone`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         dataLoader.mock(data: Fixtures.loadData(file: "schedule-for-route_1_100223.json")) { [routeID] request in

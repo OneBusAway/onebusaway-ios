@@ -1258,6 +1258,9 @@
 /* Message when no stops are available for the selected direction */
 "schedule_view.no_stops_found" = "No stops found for this direction";
 
+/* Message when stops exist for the selected direction but no trips are scheduled on the selected date */
+"schedule_view.no_trips" = "No trips scheduled for this direction";
+
 /* Headsign label showing destination */
 "schedule_view.to_headsign_fmt" = "To: %@";
 
