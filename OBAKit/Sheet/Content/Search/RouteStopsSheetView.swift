@@ -18,8 +18,16 @@ struct RouteStopsRow: Identifiable {
     let title: String
     let subtitle: String
     let coordinate: CLLocationCoordinate2D
+    let wheelchairBoarding: WheelchairBoarding
 
     var id: Stop.ID { stopID }
+
+    var accessibilityLabel: String {
+        [title, subtitle, Formatters.wheelchairBoardingText(wheelchairBoarding)]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: ", ")
+    }
 
     /// The rows for one direction of the route, in travel order: the direction
     /// `RouteStopsView.direction(withID:in:)` picks for `directionID`.
@@ -34,7 +42,8 @@ struct RouteStopsRow: Identifiable {
                 stopID: stop.id,
                 title: stop.name,
                 subtitle: Formatters.adjectiveFormOfCardinalDirection(stop.direction) ?? "",
-                coordinate: stop.coordinate
+                coordinate: stop.coordinate,
+                wheelchairBoarding: stop.wheelchairBoarding
             )
         }
     }
@@ -355,9 +364,18 @@ struct RouteStopsView: View {
         } label: {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(row.title)
+                    if StopWheelchairBoardingMark(row.wheelchairBoarding) == .symbol {
+                        Text("\(row.title) \(Image(systemName: StopWheelchairBoardingMark.symbolName))")
+                    } else {
+                        Text(row.title)
+                    }
                     if !row.subtitle.isEmpty {
                         Text(row.subtitle)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    if let boardingLine = StopWheelchairBoardingMark.line(for: row.wheelchairBoarding) {
+                        boardingLine
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
@@ -368,6 +386,7 @@ struct RouteStopsView: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(row.accessibilityLabel)
     }
 
     /// Whether a vehicle row puts its badge above its words rather than beside

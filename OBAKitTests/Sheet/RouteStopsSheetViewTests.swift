@@ -59,6 +59,35 @@ final class RouteStopsSheetViewTests: OBATestCase {
         #expect(rows.first?.subtitle == expected)
     }
 
+    @Test func `Route rows show and speak the feed's wheelchair boarding status`() throws {
+        let stops = try #require(try loadStopsForRoute().directions.first).stops
+        let statuses = Dictionary(uniqueKeysWithValues: zip(stops.prefix(3).map(\.id), ["ACCESSIBLE", "NOT_ACCESSIBLE", "UNKNOWN"]))
+        let fixture = Fixtures.loadData(file: "stops_for_route_1_44.json")
+        var root = try #require(try JSONSerialization.jsonObject(with: fixture) as? [String: Any])
+        var data = try #require(root["data"] as? [String: Any])
+        var references = try #require(data["references"] as? [String: Any])
+        let stopReferences = try #require(references["stops"] as? [[String: Any]])
+        references["stops"] = stopReferences.map { record in
+            var record = record
+            if let id = record["id"] as? String, let status = statuses[id] {
+                record["wheelchairBoarding"] = status
+            }
+            return record
+        }
+        data["references"] = references
+        root["data"] = data
+        let response = try JSONDecoder.RESTDecoder().decode(RESTAPIResponse<StopsForRoute>.self, from: JSONSerialization.data(withJSONObject: root))
+        let rows = Array(RouteStopsRow.rows(from: response.entry, directionID: nil).prefix(3))
+
+        #expect(rows.map(\.wheelchairBoarding) == [.accessible, .notAccessible, .unknown])
+        let accessible = try #require(Formatters.wheelchairBoardingText(.accessible))
+        let inaccessible = try #require(Formatters.wheelchairBoardingText(.notAccessible))
+        #expect(rows.first?.accessibilityLabel.contains(accessible) == true)
+        #expect(rows.dropFirst().first?.accessibilityLabel.contains(inaccessible) == true)
+        let third = try #require(rows.last)
+        #expect(third.accessibilityLabel == [third.title, third.subtitle].filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+
     /// `StopsForRoute.stops` is an implicitly-unwrapped optional populated by
     /// `HasReferences`, so the rows must not force-unwrap it.
     @Test func `Rows are empty when stops have not been resolved`() throws {
