@@ -1055,6 +1055,9 @@
 /* Default direction label when no headsign is available */
 "schedule_view.direction_number_fmt" = "Направление %d";
 
+/* Notice above a timetable when the server reports its static transit feed has expired */
+"schedule.expired_data" = "Срок действия данных расписания этого региона истёк.";
+
 /* Error message shown when the schedule-for-route API endpoint is not available on the server. */
 "schedule_view.feature_not_supported" = "Функция расписания недоступна в этом регионе. Сервер транспортного агентства её не поддерживает.";
 

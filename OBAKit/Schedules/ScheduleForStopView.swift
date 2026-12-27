@@ -109,6 +109,9 @@ struct ScheduleForStopView: View {
                 if isShowingFullRouteSchedule && (application.currentRegion?.supportsScheduleForRoute ?? true) {
                     fullRouteScheduleSection
                 } else {
+                    if stopViewModel.isStaticDataExpired {
+                        ScheduleDataExpiryNotice()
+                    }
                     stopFocusedScheduleSection
                 }
             case .empty:

@@ -88,6 +88,9 @@ struct RouteScheduleContentView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .content:
+                if viewModel.isStaticDataExpired {
+                    ScheduleDataExpiryNotice()
+                }
                 timetableSection
             case .empty:
                 Text(ScheduleStrings.noScheduleData)

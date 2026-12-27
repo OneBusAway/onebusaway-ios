@@ -1055,6 +1055,9 @@
 /* Default direction label when no headsign is available */
 "schedule_view.direction_number_fmt" = "Hướng %d";
 
+/* Notice above a timetable when the server reports its static transit feed has expired */
+"schedule.expired_data" = "Dữ liệu lịch trình của khu vực này đã hết hạn.";
+
 /* Error message shown when the schedule-for-route API endpoint is not available on the server. */
 "schedule_view.feature_not_supported" = "Tính năng thời gian biểu không khả dụng cho khu vực này. Máy chủ của đơn vị vận tải không hỗ trợ tính năng này.";
 

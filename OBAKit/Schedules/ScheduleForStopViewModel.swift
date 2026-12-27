@@ -23,6 +23,7 @@ class ScheduleForStopViewModel {
     var selectedRouteID: RouteID?
     var selectedDate: Date
     var isLoading: Bool = false
+    private(set) var isStaticDataExpired = false
     var error: Error?
 
     /// Bumped when `formatters.timeZone` changes so date controls and departure times stay aligned.
@@ -208,6 +209,7 @@ class ScheduleForStopViewModel {
                 timeZone: requestedTimeZone
             )
             guard generation == fetchGeneration, !Task.isCancelled else { return }
+            isStaticDataExpired = response.isStaticDataExpired
             loadedScheduleDay = requestedDay
             scheduleData = response.entry
 
