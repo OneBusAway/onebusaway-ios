@@ -12,8 +12,8 @@ import Foundation
 import MapKit
 import OBAKitCore
 
-/// Loads the other platforms or bays of the station a stop belongs to, for the
-/// stop page's "Also at this station" card, once per stop.
+/// Loads the platforms or bays of a station for the stop page's "Also at this
+/// station" card, once per station or platform page.
 ///
 /// The REST API has no call that lists a station's children: `stop/{id}` for
 /// the station returns the station alone, and an arrivals response's
@@ -49,11 +49,15 @@ final class StopStationSiblingsLoader {
         task?.cancel()
     }
 
+    private static func stationID(for stop: Stop) -> StopID? {
+        stop.locationType == .station ? stop.id : stop.parentStationID
+    }
+
     /// The stops in `stops` that share `stop`'s station, without `stop` itself,
     /// sorted by name, direction and ID. Leaves out the station's entrances,
     /// which can't be boarded at.
     static func siblings(of stop: Stop, in stops: [Stop]) -> [Stop] {
-        guard let parent = stop.parentStationID else { return [] }
+        guard let parent = stationID(for: stop) else { return [] }
         var seen: Set<StopID> = [stop.id]
         return stops
             .filter { $0.parentStationID == parent && $0.locationType == .stop && seen.insert($0.id).inserted }
@@ -77,13 +81,14 @@ final class StopStationSiblingsLoader {
     /// Searches for `stop`'s station siblings unless it already has, cancelling
     /// a search still running for another stop so its result never lands.
     func refresh(for stop: Stop, apiService: RESTAPIService?) {
-        let key = stop.parentStationID.map { "\(stop.id)|\($0)" } ?? stop.id
+        let stationID = Self.stationID(for: stop)
+        let key = stationID.map { "\(stop.id)|\($0)" } ?? stop.id
         guard key != requestedKey else { return }
 
         task?.cancel()
         task = nil
 
-        guard stop.parentStationID != nil else {
+        guard stationID != nil else {
             requestedKey = key
             onLoad([])
             return

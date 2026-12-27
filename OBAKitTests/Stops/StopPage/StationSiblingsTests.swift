@@ -164,6 +164,24 @@ final class StationSiblingsTests: OBATestCase {
         #expect(searchCount(dataLoader) == 0)
     }
 
+    @Test func `A parent station page loads its own platforms without a parent ID`() async {
+        let dataLoader = MockDataLoader(testName: name)
+        stubSearch(dataLoader)
+        let service = buildRESTService(dataLoader: dataLoader)
+        let (loader, reports) = makeLoader()
+        let westlake = stop("40_C03", name: "Westlake Station", parent: nil, type: .station)
+
+        loader.refresh(for: westlake, apiService: service)
+        await loader.task?.value
+        loader.refresh(for: westlake, apiService: service)
+        await loader.task?.value
+
+        let platformIDs = Set(reports.value.first ?? [])
+        #expect(platformIDs == ["40_1108", "40_1121"])
+        #expect(reports.value.count == 1)
+        #expect(searchCount(dataLoader) == 1)
+    }
+
     @Test func `A platform searches once and keeps its siblings across refreshes`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         stubSearch(dataLoader)
