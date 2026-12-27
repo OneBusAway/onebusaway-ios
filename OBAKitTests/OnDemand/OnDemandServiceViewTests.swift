@@ -469,6 +469,28 @@ final class OnDemandServiceViewTests: OBATestCase {
         #expect(makeView(try charlevoix("CC_CC3")).noServiceDays == nil, "seven-day service")
     }
 
+    @Test func `The booking office calendar does not add ride days`() throws {
+        let weekdaysOnly = try charlevoix("CC_CC1") { json in
+            self.rewriteRules(&json) { $0["calendarIds"] = ["CC_mon-tues-wed-thurs-fri"] }
+            var body = json["data"] as! [String: Any]
+            var references = body["references"] as! [String: Any]
+            references["bookingRules"] = (references["bookingRules"] as! [[String: Any]]).map { rule in
+                guard rule["id"] as? String == "CC_booking_rule_CC1" else { return rule }
+                var rule = rule
+                rule["bookingType"] = 2
+                rule["priorNoticeLastDay"] = 1
+                rule["priorNoticeLastTime"] = "16:00:00"
+                rule["priorNoticeCalendarId"] = "CC_mon-tues-wed-thurs-fri-sat-sun"
+                return rule
+            }
+            body["references"] = references
+            json["data"] = body
+        }
+
+        #expect(weekdaysOnly.calendars.count == 2, "the notice calendar still resolves")
+        #expect(makeView(weekdaysOnly).noServiceDays == "Sat–Sun")
+    }
+
     // MARK: - How to book (item 7)
 
     @Test func `More information is hidden when it equals the service url`() throws {

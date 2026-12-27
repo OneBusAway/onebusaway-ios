@@ -294,9 +294,11 @@ struct OnDemandServiceView: View {
         }
     }
 
-    /// Weekdays absent from every calendar still in force, as one range string.
+    /// Weekdays absent from every ride calendar still in force, as one range string.
     var noServiceDays: String? {
+        let rideCalendarIDs = Set(service.rules.flatMap(\.calendarIDs))
         let inForce = service.calendars.filter { calendar in
+            guard rideCalendarIDs.contains(calendar.id) else { return false }
             guard let endDate = calendar.endDate else { return true }
             return endDate >= today
         }
