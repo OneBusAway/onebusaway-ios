@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import MapKit
 import OBAKitCore
 
 /// The add/remove set `displayUniqueStopAnnotations` should apply. Extracted so
@@ -27,6 +28,71 @@ enum StopAnnotationSync {
         var bookmarkIDsToRemove: Set<UUID>
         var stopIDsToAdd: Set<StopID>
         var bookmarkIDsToAdd: Set<UUID>
+    }
+
+    /// Computes annotation diffs after culling `incomingStops` through a
+    /// `SpatialStopIndex` viewport query and priority cap
+    /// (`bookmarked > high-frequency > nearest center`).
+    static func changes(
+        existingStopIDs: Set<StopID>,
+        existingBookmarks: [BookmarkRef],
+        incomingStops: [Stop],
+        viewport: MKCoordinateRegion?,
+        spanFactor: Double = 1.5,
+        maxStopCount: Int? = nil,
+        spatialIndex: SpatialStopIndex? = nil,
+        bookmarksByStopID: [StopID: UUID],
+        selectedStopIDs: Set<StopID>,
+        isStopsLayerEnabled: Bool,
+        preserveStopsOutsideIncoming: Bool = false
+    ) -> Changes {
+        Logger.Signpost.measure("StopAnnotationSyncDiff") {
+            let incomingStopIDs: Set<StopID>
+            if preserveStopsOutsideIncoming || !isStopsLayerEnabled {
+                incomingStopIDs = []
+            } else if let viewport {
+                let index = spatialIndex ?? SpatialStopIndex(stops: incomingStops)
+                let bookmarkedStopIDs = Set(bookmarksByStopID.keys)
+                let culled: [Stop]
+                if let maxStopCount {
+                    let selectedUnbookmarkedCount = selectedStopIDs.subtracting(bookmarkedStopIDs).count
+                    let queryLimit = max(0, maxStopCount - selectedUnbookmarkedCount)
+                    culled = index.prioritizedStops(
+                        in: viewport,
+                        spanFactor: spanFactor,
+                        bookmarkedStopIDs: bookmarkedStopIDs,
+                        limit: queryLimit
+                    )
+                } else {
+                    culled = index.stops(in: viewport, spanFactor: spanFactor)
+                }
+                incomingStopIDs = Set(culled.map(\.id))
+            } else if let maxStopCount, incomingStops.count > maxStopCount {
+                let center = incomingStops.first?.coordinate ?? CLLocationCoordinate2D(latitude: 0, longitude: 0)
+                let bookmarkedStopIDs = Set(bookmarksByStopID.keys)
+                let selectedUnbookmarkedCount = selectedStopIDs.subtracting(bookmarkedStopIDs).count
+                let queryLimit = max(0, maxStopCount - selectedUnbookmarkedCount)
+                let culled = SpatialStopIndex.prioritize(
+                    incomingStops,
+                    center: center,
+                    bookmarkedStopIDs: bookmarkedStopIDs,
+                    limit: queryLimit
+                )
+                incomingStopIDs = Set(culled.map(\.id))
+            } else {
+                incomingStopIDs = Set(incomingStops.map(\.id))
+            }
+
+            return changes(
+                existingStopIDs: existingStopIDs,
+                existingBookmarks: existingBookmarks,
+                incomingStopIDs: incomingStopIDs,
+                bookmarksByStopID: bookmarksByStopID,
+                selectedStopIDs: selectedStopIDs,
+                isStopsLayerEnabled: isStopsLayerEnabled,
+                preserveStopsOutsideIncoming: preserveStopsOutsideIncoming
+            )
+        }
     }
 
     static func changes(

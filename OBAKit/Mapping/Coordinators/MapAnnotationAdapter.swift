@@ -33,6 +33,8 @@ final class MapAnnotationAdapter {
     }
 
     private(set) var stops = [Stop]()
+    private let stopIndex = SpatialStopIndex()
+    private var isStopIndexSynchronized = true
 
     private var userLocationAnnotationView: PulsingAnnotationView? {
         didSet {
@@ -88,6 +90,8 @@ final class MapAnnotationAdapter {
     /// UIKit publish: stores stops and diffs the manager's own `mapView`.
     func setStops(_ newStops: [Stop]) {
         stops = newStops
+        stopIndex.replaceAll(with: newStops)
+        isStopIndexSynchronized = true
         displayUniqueStopAnnotations()
     }
 
@@ -95,6 +99,7 @@ final class MapAnnotationAdapter {
     /// offscreen `mapView` diff SwiftUI hosts don't need.
     func publishStopsToDelegates(_ newStops: [Stop]) {
         stops = newStops
+        isStopIndexSynchronized = false
         onStopsUpdated(newStops)
     }
 
@@ -127,6 +132,10 @@ final class MapAnnotationAdapter {
 
     func displayUniqueStopAnnotations() {
         guard let mapView else { return }
+        if !isStopIndexSynchronized {
+            stopIndex.replaceAll(with: stops)
+            isStopIndexSynchronized = true
+        }
         // When multiple bookmarks exist for the same stop, the last one in the bookmarks array takes precedence
         let bookmarksHash = bookmarks.dedupedByStopID()
 
@@ -136,10 +145,22 @@ final class MapAnnotationAdapter {
             guard let bookmark = annotation as? Bookmark else { return nil }
             return StopAnnotationSync.BookmarkRef(id: bookmark.id, stopID: bookmark.stopID)
         }
+        let viewport: MKCoordinateRegion?
+        if !mapView.bounds.isEmpty,
+           mapView.region.span.latitudeDelta > 0,
+           mapView.region.span.longitudeDelta > 0 {
+            viewport = mapView.region
+        } else {
+            viewport = nil
+        }
+
         let changes = StopAnnotationSync.changes(
             existingStopIDs: existingStopIDs,
             existingBookmarks: existingBookmarks,
-            incomingStopIDs: Set(stops.map(\.id)),
+            incomingStops: stops,
+            viewport: viewport,
+            maxStopCount: StopsMapLayer.defaultDensityBudget,
+            spatialIndex: stopIndex,
             bookmarksByStopID: Dictionary(uniqueKeysWithValues: bookmarksHash.map { ($0.key, $0.value.id) }),
             selectedStopIDs: selectedStopIDs,
             isStopsLayerEnabled: isStopsLayerEnabled(),
@@ -165,7 +186,7 @@ final class MapAnnotationAdapter {
         // for the same stop ID, so it goes on first and the stop batch skips
         // that ID.
         mapView.addAnnotations(bookmarksHash.values.filter { changes.bookmarkIDsToAdd.contains($0.id) })
-        mapView.addAnnotations(stops.filter { changes.stopIDsToAdd.contains($0.id) })
+        mapView.addAnnotations(changes.stopIDsToAdd.compactMap { stopIndex.stop(forID: $0) })
 
         // A bookmark↔stop identity change still needs the surviving view rebound.
         // Only the identity-diff stop IDs — not viewport removals (those annotations

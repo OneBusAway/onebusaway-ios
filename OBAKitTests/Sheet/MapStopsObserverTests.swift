@@ -530,4 +530,80 @@ final class MapStopsObserverTests: OBATestCase {
         defer { lateSubscription.cancel() }
         #expect(late.isEmpty)
     }
+
+    @Test func `Observer priority cap preserves bookmarked and high-frequency stops over closer low-frequency stops`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let regionID = try #require(application.currentRegion?.regionIdentifier)
+
+        let center = CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321)
+        let nearLowFreq = Stop(
+            id: "near_low",
+            name: "Near Low",
+            location: CLLocation(latitude: center.latitude, longitude: center.longitude),
+            routeIDs: ["r1"]
+        )
+        let midHighFreq = Stop(
+            id: "mid_high",
+            name: "Mid High",
+            location: CLLocation(latitude: center.latitude + 0.01, longitude: center.longitude + 0.01),
+            routeIDs: ["r1", "r2", "r3", "r4"]
+        )
+        let edgeBookmarked = Stop(
+            id: "edge_bm",
+            name: "Edge Bookmark",
+            location: CLLocation(latitude: center.latitude + 0.04, longitude: center.longitude + 0.04),
+            routeIDs: ["r1"]
+        )
+
+        application.userDataStore.add(Bookmark(name: "BM", regionIdentifier: regionID, stop: edgeBookmarked), to: nil)
+
+        let observer = MapStopsObserver(application: application, renderCap: 2)
+        observer.updateViewport(MKCoordinateRegion(
+            center: center,
+            span: MKCoordinateSpan(latitudeDelta: 0.2, longitudeDelta: 0.2)
+        ))
+        observer.mapRegionManager(application.mapRegionManager, stopsUpdated: [nearLowFreq, midHighFreq, edgeBookmarked])
+
+        #expect(Set(observer.stops.map(\.id)) == ["edge_bm", "mid_high"])
+    }
+
+    @Test func `Observer culls 15,000 synthetic stops to renderCap without dropping bookmarked stops`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let application = buildApplication(queue: queue, dataLoader: dataLoader)
+        let regionID = try #require(application.currentRegion?.regionIdentifier)
+
+        let center = CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321)
+        let cols = 123
+        let span = 0.5
+        let step = span / Double(cols - 1)
+        var stops: [Stop] = []
+        stops.reserveCapacity(15_000)
+        for i in 0..<15_000 {
+            let row = i / cols
+            let col = i % cols
+            let lat = (center.latitude - span * 0.5) + Double(row) * step
+            let lon = (center.longitude - span * 0.5) + Double(col) * step
+            stops.append(Stop(
+                id: "s_\(i)",
+                name: "Stop \(i)",
+                location: CLLocation(latitude: lat, longitude: lon),
+                routeIDs: i % 40 == 0 ? ["r1", "r2", "r3", "r4"] : ["r1"]
+            ))
+        }
+
+        let bookmarkedStop = stops[0]
+        application.userDataStore.add(Bookmark(name: "Saved Edge", regionIdentifier: regionID, stop: bookmarkedStop), to: nil)
+
+        let observer = MapStopsObserver(application: application, renderCap: 400)
+        observer.updateViewport(MKCoordinateRegion(
+            center: center,
+            span: MKCoordinateSpan(latitudeDelta: 0.6, longitudeDelta: 0.6)
+        ))
+        observer.mapRegionManager(application.mapRegionManager, stopsUpdated: stops)
+
+        #expect(observer.stops.count == 400)
+        #expect(observer.stops.contains { $0.id == bookmarkedStop.id })
+        #expect(observer.bookmarks.contains { $0.stopID == bookmarkedStop.id })
+    }
 }

@@ -66,8 +66,8 @@ final class MapStopsObserver: NSObject, ObservableObject, MapRegionDelegate, Reg
     /// surfaces should ever agree on density.
     private let renderCap: Int
 
-    /// Accumulated stops keyed by ID — the render set before publishing.
-    private var accumulated: [StopID: Stop] = [:]
+    /// Spatial index over accumulated stops for fast viewport culling and priority capping.
+    private let stopIndex = SpatialStopIndex()
 
     /// Last settled viewport, the prune reference. Nil = no prune (set grows).
     private var viewport: MKCoordinateRegion?
@@ -112,9 +112,7 @@ final class MapStopsObserver: NSObject, ObservableObject, MapRegionDelegate, Reg
         // would format once against an empty exclusion set and again right
         // after.
         reloadBookmarks()
-        for stop in application.mapRegionManager.stops {
-            accumulated[stop.id] = stop
-        }
+        stopIndex.replaceAll(with: application.mapRegionManager.stops)
         stops = orderedStops()
         application.mapRegionManager.addDelegate(self)
 
@@ -142,7 +140,7 @@ final class MapStopsObserver: NSObject, ObservableObject, MapRegionDelegate, Reg
     /// Clears the render set and prune reference on zoom-out. Bookmarks stay
     /// (like the UIKit map, at every zoom level).
     func reset() {
-        accumulated.removeAll()
+        stopIndex.removeAll()
         viewport = nil
         if !hasSettledOnce {
             hasSettledOnce = true
@@ -231,14 +229,7 @@ final class MapStopsObserver: NSObject, ObservableObject, MapRegionDelegate, Reg
     func mapRegionManager(_ manager: MapRegionManager, stopsUpdated stops: [Stop]) {
         // Add new stops and replace changed ones, but keep the instance for
         // unchanged stops so `ForEach` leaves those pins untouched.
-        var mutated = false
-        for stop in stops {
-            if let existing = accumulated[stop.id], existing.isEqual(stop) {
-                continue
-            }
-            accumulated[stop.id] = stop
-            mutated = true
-        }
+        var mutated = stopIndex.upsert(stops)
         if pruneAccumulated() {
             mutated = true
         }
@@ -249,41 +240,30 @@ final class MapStopsObserver: NSObject, ObservableObject, MapRegionDelegate, Reg
 
     // MARK: - Prune / publish
 
-    /// Evicts stops outside the viewport band / beyond the cap. Returns `true`
-    /// if anything was removed. Early-returns cheaply when nothing is out of
-    /// bounds, so a no-op re-serve doesn't rebuild the dictionary.
+    /// Evicts stops outside the viewport band / beyond the cap using `SpatialStopIndex`
+    /// (`bookmarked > high-frequency > nearest center`). Returns `true` if anything
+    /// was removed. Early-returns cheaply when nothing is out of bounds.
     @discardableResult
     private func pruneAccumulated() -> Bool {
         guard let viewport else { return false }
 
-        // Per-axis bounding box: `pruneSpanFactor` × the viewport half-span.
-        let latLimit = viewport.span.latitudeDelta / 2 * pruneSpanFactor
-        let lonLimit = viewport.span.longitudeDelta / 2 * pruneSpanFactor
-        let center = viewport.center
-
-        func isInBand(_ stop: Stop) -> Bool {
-            abs(stop.coordinate.latitude - center.latitude) <= latLimit &&
-                abs(stop.coordinate.longitude - center.longitude) <= lonLimit
+        let inBand = stopIndex.stops(in: viewport, spanFactor: pruneSpanFactor)
+        guard inBand.count != stopIndex.count || inBand.count > renderCap else {
+            return false
         }
 
-        let hasOutOfBand = accumulated.contains { !isInBand($0.value) }
-        guard hasOutOfBand || accumulated.count > renderCap else { return false }
-
-        if hasOutOfBand {
-            accumulated = accumulated.filter { isInBand($0.value) }
-        }
-
-        // Count cap: keep the `renderCap` nearest to center, evict the rest.
-        if accumulated.count > renderCap {
-            let nearest = Stop.nearest(Array(accumulated.values), to: center, limit: renderCap)
-            accumulated = Dictionary(nearest.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        }
-
+        let kept = SpatialStopIndex.prioritize(
+            inBand,
+            center: viewport.center,
+            bookmarkedStopIDs: bookmarkedStopIDs,
+            limit: renderCap
+        )
+        stopIndex.replaceAll(with: kept)
         return true
     }
 
     private func orderedStops() -> [Stop] {
-        accumulated.values.sorted { $0.id < $1.id }
+        stopIndex.allStops.sorted { $0.id < $1.id }
     }
 
     /// Rebuilds `renderStops` so the filter, route label, and accessibility-label
