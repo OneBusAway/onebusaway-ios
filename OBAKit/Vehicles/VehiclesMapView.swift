@@ -45,7 +45,7 @@ struct VehiclesMapView: View {
 
     private var mapContent: some View {
         Map(position: $viewModel.cameraPosition) {
-            ForEach(viewModel.vehicles) { vehicle in
+            ForEach(viewModel.vehicles, id: \.agencyScopedID) { vehicle in
                 Annotation(
                     vehicle.vehicleLabel ?? vehicle.vehicleID ?? "Bus",
                     coordinate: vehicle.coordinate

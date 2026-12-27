@@ -13,7 +13,19 @@ import SwiftProtobuf
 
 /// Represents a real-time vehicle position for display on the vehicles map and within core transit workflows.
 public struct RealtimeVehicle: Identifiable, Hashable, Sendable {
+    /// A feed entity ID identifies a vehicle only within its agency's feed.
     public let id: String
+
+    public struct AgencyScopedID: Hashable, Sendable {
+        let agencyID: String
+        let entityID: String
+    }
+
+    /// A stable identity for maps and lists that combine agency feeds.
+    public var agencyScopedID: AgencyScopedID {
+        AgencyScopedID(agencyID: agencyID, entityID: id)
+    }
+
     public let coordinate: CLLocationCoordinate2D
     public let bearing: Float?
     public let tripID: String?
@@ -109,7 +121,7 @@ public struct RealtimeVehicle: Identifiable, Hashable, Sendable {
 
     /// Failable initializer from a GTFS-RT `TransitRealtime_FeedEntity`.
     /// Returns `nil` if the entity lacks a vehicle position or has an invalid/zero coordinate.
-    public init?(from entity: TransitRealtime_FeedEntity, agency: Agency?) {
+    public init?(from entity: TransitRealtime_FeedEntity, agency: Agency?, feedAgencyID: String? = nil) {
         guard entity.hasVehicle, entity.vehicle.hasPosition else {
             return nil
         }
@@ -136,7 +148,7 @@ public struct RealtimeVehicle: Identifiable, Hashable, Sendable {
         self.timestamp = vehicle.hasTimestamp ? Date(timeIntervalSince1970: TimeInterval(vehicle.timestamp)) : nil
 
         // Agency information
-        self.agencyID = agency?.id ?? "unknown"
+        self.agencyID = feedAgencyID ?? agency?.id ?? "unknown"
         self.agencyName = agency?.name ?? "Unknown Agency"
         self.agencyPhone = agency?.phone.isEmpty == false ? agency?.phone : nil
         self.agencyEmail = agency?.email
@@ -159,10 +171,10 @@ public struct RealtimeVehicle: Identifiable, Hashable, Sendable {
     // MARK: - Equatable & Hashable
 
     public func hash(into hasher: inout Hasher) {
-        hasher.combine(id)
+        hasher.combine(agencyScopedID)
     }
 
     public static func == (lhs: RealtimeVehicle, rhs: RealtimeVehicle) -> Bool {
-        lhs.id == rhs.id
+        lhs.agencyScopedID == rhs.agencyScopedID
     }
 }

@@ -336,7 +336,9 @@ class VehiclesViewModel: NSObject, ObservableObject, RegionsServiceDelegate {
 
             let withPosition = message.entity.filter { $0.hasVehicle && $0.vehicle.hasPosition }
 
-            let vehicles = withPosition.compactMap { RealtimeVehicle(from: $0, agency: agency) }
+            let vehicles = withPosition.compactMap {
+                RealtimeVehicle(from: $0, agency: agency, feedAgencyID: agencyID)
+            }
             status.vehicleCount = vehicles.count
             return (vehicles, status)
         } catch {

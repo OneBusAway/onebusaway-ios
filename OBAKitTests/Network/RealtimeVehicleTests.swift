@@ -270,6 +270,20 @@ final class RealtimeVehicleTests {
 
     // MARK: - Portability & Concurrency
 
+    @Test func `Equal entity IDs from different agency feeds identify different vehicles`() throws {
+        let entity = makeEntity(id: "42")
+        let first = try #require(RealtimeVehicle(from: entity, agency: nil, feedAgencyID: "1"))
+        let second = try #require(RealtimeVehicle(from: entity, agency: nil, feedAgencyID: "40"))
+        let refreshed = try #require(RealtimeVehicle(
+            from: makeEntity(id: "42", latitude: 47.7), agency: nil, feedAgencyID: "1"
+        ))
+
+        #expect(first.id == second.id)
+        #expect(first.agencyScopedID != second.agencyScopedID)
+        #expect(Set([first, second, refreshed]).count == 2)
+        #expect(first.agencyScopedID == refreshed.agencyScopedID)
+    }
+
     @Test func `RealtimeVehicle conforms to Identifiable, Hashable, and Sendable`() async {
         let coord = CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321)
         guard let vehicle1 = RealtimeVehicle(id: "v1", coordinate: coord, bearing: 10.0),
