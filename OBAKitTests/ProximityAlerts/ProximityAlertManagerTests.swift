@@ -352,6 +352,32 @@ final class ProximityAlertManagerTests: OBATestCase {
         #expect(self.store.proximityAlerts.first?.regionID == 12)
     }
 
+    @Test func `Matching stop IDs in different regions get independent proximity alerts`() async {
+        let firstStop = Stop(id: "1_CENTRAL", name: "First Central", location: CLLocation(latitude: 47.6, longitude: -122.3), regionIdentifier: 12)
+        let secondStop = Stop(id: firstStop.id, name: "Second Central", location: CLLocation(latitude: 27.9, longitude: -82.5), regionIdentifier: 19)
+        let manager = makeManager(regionID: 19)
+
+        guard case .activated(let first) = await manager.createProximityAlert(for: firstStop) else {
+            Issue.record("Could not arm the first stop")
+            return
+        }
+        #expect(first.regionID == 12, "the stop's source can differ from the active region")
+        #expect(manager.activeAlert(for: secondStop.id) == nil)
+
+        guard case .activated(let second) = await manager.createProximityAlert(for: secondStop) else {
+            Issue.record("The first region's alert must not block another stop")
+            return
+        }
+        #expect(second.regionID == 19)
+        #expect(manager.activeAlert(for: firstStop.id, regionID: 12)?.id == first.id)
+        #expect(manager.activeAlert(for: secondStop.id)?.id == second.id)
+        #expect(locationService.monitoredProximityAlertIDs == [first.id, second.id])
+
+        #expect(manager.cancelProximityAlert(second))
+        #expect(manager.activeAlert(for: secondStop.id) == nil)
+        #expect(locationService.monitoredProximityAlertIDs == [first.id])
+    }
+
     // MARK: - Cancelling Alerts
 
     @Test func `Cancel disarms the geofence and forgets the alert`() async {
@@ -464,6 +490,14 @@ final class ProximityAlertManagerTests: OBATestCase {
         let manager = makeManager()
 
         #expect(manager.activeAlert(for: self.stop.id) == nil)
+    }
+
+    @Test func `An older alert without a recorded region remains available`() {
+        let legacy = ProximityAlert(stop: stop)
+        store.add(proximityAlert: legacy)
+        let manager = makeManager(regionID: 12)
+
+        #expect(manager.activeAlert(for: stop.id)?.id == legacy.id)
     }
 
     // MARK: - Reconciliation

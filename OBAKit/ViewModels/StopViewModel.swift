@@ -91,6 +91,9 @@ final class StopViewModel {
         let alarmsCoordinator = StopAlarmsCoordinator(
             environment: environment,
             stopID: stopID,
+            stopRegionIDProvider: { [weak arrivalsStore] in
+                arrivalsStore?.stop?.regionIdentifier ?? arrivalsStore?.bookmarkContext?.regionIdentifier
+            },
             departuresProvider: { [weak arrivalsStore] in
                 arrivalsStore?.stopArrivals?.arrivalsAndDepartures
             }
@@ -110,6 +113,7 @@ final class StopViewModel {
         }
         arrivalsStore.onFetchApplied = { [weak self] in
             self?.alarmsCoordinator.rebuildAlarmIndex()
+            self?.alarmsCoordinator.refreshProximityAlert()
             self?.recomputeCurrentSurvey()
         }
         arrivalsStore.onInitialStopSetup = { [weak self] loadedStop in

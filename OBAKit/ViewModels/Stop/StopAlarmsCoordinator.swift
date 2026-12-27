@@ -55,6 +55,7 @@ final class StopAlarmsCoordinator {
 
     @ObservationIgnored private let environment: any StopViewModelEnvironment
     @ObservationIgnored private let stopID: StopID
+    @ObservationIgnored private let stopRegionIDProvider: () -> Int?
     @ObservationIgnored private let departuresProvider: () -> [ArrivalDeparture]?
     @ObservationIgnored private var alarmSetsInFlight: Set<String> = []
     @ObservationIgnored private var alarmFiredTask: Task<Void, Never>?
@@ -67,10 +68,12 @@ final class StopAlarmsCoordinator {
     init(
         environment: any StopViewModelEnvironment,
         stopID: StopID,
+        stopRegionIDProvider: @escaping () -> Int?,
         departuresProvider: @escaping () -> [ArrivalDeparture]?
     ) {
         self.environment = environment
         self.stopID = stopID
+        self.stopRegionIDProvider = stopRegionIDProvider
         self.departuresProvider = departuresProvider
 
         let alarmFiredStream = NotificationCenter.default.notifications(named: .alarmFired)
@@ -244,7 +247,10 @@ final class StopAlarmsCoordinator {
 
     /// Re-reads this stop's active proximity alert from the manager.
     func refreshProximityAlert() {
-        proximityAlert = environment.activeProximityAlert(for: stopID)
+        let alert = environment.activeProximityAlert(for: stopID, regionID: stopRegionIDProvider())
+        if proximityAlert?.id != alert?.id {
+            proximityAlert = alert
+        }
     }
 
     /// Rebuilds the departure-id → alarm index from persisted user alarms.

@@ -63,7 +63,7 @@ private final class FakeStopEnvironment: StopViewModelEnvironment {
     func setArrivalDepartureFilter(_ filter: ArrivalDepartureFilter) { effectiveArrivalDepartureFilter = filter }
 
     var currentUserLocation: CLLocation? { nil }
-    func activeProximityAlert(for stopID: StopID) -> ProximityAlert? { nil }
+    func activeProximityAlert(for stopID: StopID, regionID: Int?) -> ProximityAlert? { nil }
     func noteStopLoadFailed() {}
     var analytics: Analytics? { nil }
     var currentRegion: Region? { nil }

@@ -187,9 +187,15 @@ public final class ProximityAlertManager: NSObject, LocationServiceDelegate {
         userDataStore.proximityAlerts
     }
 
-    /// The unexpired alert set on `stopID`, if there is one.
-    public func activeAlert(for stopID: StopID) -> ProximityAlert? {
-        userDataStore.proximityAlerts.first { $0.stopID == stopID && !$0.isExpired }
+    /// The unexpired alert set on `stopID` in the supplied or current region.
+    public func activeAlert(for stopID: StopID, regionID: Int? = nil) -> ProximityAlert? {
+        activeAlert(for: stopID, in: regionID ?? regionIDProvider())
+    }
+
+    private func activeAlert(for stopID: StopID, in regionID: Int?) -> ProximityAlert? {
+        let alerts = userDataStore.proximityAlerts.filter { $0.stopID == stopID && !$0.isExpired }
+        // An alert saved before region IDs were recorded keeps its old lookup behavior.
+        return alerts.first { $0.regionID == regionID } ?? alerts.first { $0.regionID == nil }
     }
 
     // MARK: - Authorization
@@ -221,6 +227,7 @@ public final class ProximityAlertManager: NSObject, LocationServiceDelegate {
         for stop: Stop,
         radiusMeters: CLLocationDistance = ProximityAlert.defaultRadiusMeters
     ) async -> ProximityAlertActivationResult {
+        let regionID = stop.regionIdentifier ?? regionIDProvider()
         // Checked ahead of arming rather than after, so a refusal costs no region
         // slot and leaves no half-created state to unwind.
         guard locationService.isProximityMonitoringAuthorized else {
@@ -249,11 +256,11 @@ public final class ProximityAlertManager: NSObject, LocationServiceDelegate {
         // deliver. That rider needs `.needsLocationAuthorization`, which is both
         // actionable and the explanation for why the alert they already have went
         // quiet, rather than being told they already have one.
-        if let existing = activeAlert(for: stop.id) {
+        if let existing = activeAlert(for: stop.id, in: regionID) {
             return .alreadyActive(existing)
         }
 
-        let alert = ProximityAlert(stop: stop, radiusMeters: radiusMeters, regionID: regionIDProvider())
+        let alert = ProximityAlert(stop: stop, radiusMeters: radiusMeters, regionID: regionID)
 
         switch locationService.startMonitoringProximity(for: alert) {
         case .started:
