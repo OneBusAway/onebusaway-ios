@@ -365,20 +365,29 @@ final class SavedArrivalsTests: OBATestCase {
     }
 
     @Test func `A good fetch saves today's timetable, once a day`() async throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var envelope = try #require(try JSONSerialization.jsonObject(with: Fixtures.loadData(file: scheduleFixture)) as? [String: Any])
+        var data = try #require(envelope["data"] as? [String: Any])
+        var entry = try #require(data["entry"] as? [String: Any])
+        entry["date"] = Int64(now.timeIntervalSince1970 * 1000)
+        data["entry"] = entry
+        envelope["data"] = data
+        let body = try JSONSerialization.data(withJSONObject: envelope)
+
         let dataLoader = MockDataLoader(testName: name)
         let requests = Counter()
         mockArrivals(dataLoader)
-        mockSchedule(dataLoader) { _ in requests.increment() }
+        mockSchedule(dataLoader, body: body) { _ in requests.increment() }
         let service = buildRESTService(dataLoader: dataLoader)
-        let loader = BookmarkArrivalsLoader(savedArrivals: store)
+        let loader = BookmarkArrivalsLoader(savedArrivals: store, timeZone: .gmt, now: { now })
 
         _ = await loadOnce(loader, service: service)
         _ = await loadOnce(loader, service: service)
 
         #expect(requests.count == 1)
         let saved = try #require(store.load(kind: .schedule, stopID: stopID, regionID: pugetSoundRegionIdentifier))
-        #expect(saved.body == Fixtures.loadData(file: scheduleFixture))
-        #expect(Calendar.current.isDateInToday(saved.savedAt))
+        #expect(saved.body == body)
+        #expect(saved.savedAt == now)
     }
 
     @Test func `A timetable saved yesterday is fetched again`() async throws {
