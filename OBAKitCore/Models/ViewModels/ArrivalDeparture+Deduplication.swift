@@ -22,6 +22,7 @@ private struct VisitIdentity: Hashable {
     let stopID: StopID
     let routeID: RouteID
     let serviceDate: Date
+    let frequencyVehicleID: String?
 }
 
 /// One distinct visit at a stop while `filteringTerminalDuplicates()` runs.
@@ -46,12 +47,14 @@ extension Sequence where Element == ArrivalDeparture {
     }
 
     /// Collapses entries that describe the same arrival/departure — identical `id`
-    /// (stop, trip, route, service date, stop sequence, and arrival/departure status) —
+    /// (stop, trip, route, service date, stop sequence, arrival/departure status,
+    /// and the vehicle for a frequency-based run) —
     /// into a single entry, keeping the most recently updated report.
     ///
     /// Real-time feeds occasionally assign two vehicles to one trip (e.g. an AVL ghost
     /// alongside the actual coach), and the server then emits one entry per vehicle for
-    /// the same trip visit. Riders should only ever see one row per visit, and duplicate
+    /// the same trip visit. For frequency-based service, distinct vehicles can be
+    /// distinct runs of one trip template. Riders should see one row per visit, and duplicate
     /// `id`s also break identity-keyed UI downstream (SwiftUI `ForEach`, alarm indexes),
     /// so this runs at ingestion when `StopArrivals` is decoded.
     ///
@@ -87,7 +90,8 @@ extension Sequence where Element == ArrivalDeparture {
     /// (the `id` property includes `arrivalDepartureStatus`) but display nearly identically to the
     /// user, causing confusing duplicate rows.
     ///
-    /// This method groups entries by `(tripID, stopID, routeID)` and keeps a slot per
+    /// This method groups entries by trip, stop, route, service date and, for frequency
+    /// service, the vehicle ID. It keeps a slot per
     /// distinct visit. A slot remembers the non-zero sequence it started with and whether
     /// it already holds a terminal (`stopSequence == 0`) entry, so duplicate reports for
     /// one visit merge while different non-zero sequences stay separate. A slot pairs
@@ -110,7 +114,8 @@ extension Sequence where Element == ArrivalDeparture {
                 tripID: arrDep.tripID,
                 stopID: arrDep.stopID,
                 routeID: arrDep.routeID,
-                serviceDate: arrDep.serviceDate
+                serviceDate: arrDep.serviceDate,
+                frequencyVehicleID: arrDep.frequencyVehicleID
             )
 
             let candidates = seen[identity] ?? []

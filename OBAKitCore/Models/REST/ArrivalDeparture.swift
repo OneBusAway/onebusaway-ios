@@ -275,7 +275,14 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
     /// serving this stop more than once: loop routes visit a stop at multiple sequences, and
     /// trips can repeat across consecutive service dates.
     public var id: String {
-        return "stop=\(stopID),trip=\(tripID),route=\(routeID),serviceDate=\(serviceDate.timeIntervalSince1970),sequence=\(stopSequence),status=\(arrivalDepartureStatus)"
+        let visit = "stop=\(stopID),trip=\(tripID),route=\(routeID),serviceDate=\(serviceDate.timeIntervalSince1970),sequence=\(stopSequence),status=\(arrivalDepartureStatus)"
+        guard let frequencyVehicleID else { return visit }
+        return "\(visit),frequencyVehicle=\(frequencyVehicleID)"
+    }
+
+    /// Vehicles on a frequency-based trip can represent separate runs of one template.
+    var frequencyVehicleID: String? {
+        frequency == nil ? nil : vehicleID
     }
 
     /// Provides the best available trip headsign.

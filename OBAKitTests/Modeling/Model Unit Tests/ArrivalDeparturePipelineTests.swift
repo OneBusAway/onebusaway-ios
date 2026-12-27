@@ -155,6 +155,43 @@ final class ArrivalDeparturePipelineTests {
         #expect(deduplicated.count == 2)
     }
 
+    @Test func `frequency arrivals on different vehicles remain separate through both filters`() throws {
+        let start = 1_700_000_000
+        func visit(_ vehicle: String, sequence: Int, updated: Int) throws -> ArrivalDeparture {
+            try Fixtures.dictionaryToModel(type: ArrivalDeparture.self, dictionary: [
+                "arrivalEnabled": true,
+                "blockTripSequence": 1,
+                "departureEnabled": true,
+                "distanceFromStop": 100.0,
+                "frequency": ["startTime": start, "endTime": start + 3_600, "headway": 600],
+                "lastUpdateTime": updated,
+                "numberOfStopsAway": 1,
+                "predicted": true,
+                "predictedArrivalTime": updated + 180,
+                "predictedDepartureTime": updated + 180,
+                "routeId": "route",
+                "scheduledArrivalTime": start,
+                "scheduledDepartureTime": start,
+                "serviceDate": start,
+                "situationIds": [],
+                "status": "default",
+                "stopId": "stop",
+                "stopSequence": sequence,
+                "tripId": "frequency_template",
+                "vehicleId": vehicle
+            ])
+        }
+
+        let first = try visit("coach_a", sequence: 1, updated: start + 10)
+        let updatedFirst = try visit("coach_a", sequence: 1, updated: start + 20)
+        let second = try visit("coach_b", sequence: 1, updated: start + 610)
+        let terminalDeparture = try visit("coach_a", sequence: 0, updated: start + 30)
+
+        let decoded = [first, second, updatedFirst, terminalDeparture].filteringDuplicateVehicleReports()
+        #expect(decoded == [updatedFirst, second, terminalDeparture])
+        #expect(decoded.filteringTerminalDuplicates() == [terminalDeparture, second])
+    }
+
     // MARK: - Terminal Duplicate Preference Matrix
 
     @Test func `filteringTerminalDuplicates prefers real-time over scheduled-only`() throws {
