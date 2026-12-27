@@ -44,7 +44,7 @@ enum VoiceSearchQueryClassifier {
         }
 
         if isMostlyStopNumber(trimmed) {
-            return SearchRequest(query: trimmed, type: .stopNumber)
+            return stopNumberRequest(for: trimmed)
         }
 
         return SearchRequest(query: trimmed, type: .address)
@@ -72,7 +72,7 @@ enum VoiceSearchQueryClassifier {
         // 3rd Avenue" or "stop at 45th and University" stay address queries.
         if let remainder = strippingCue(from: text, cues: Self.stopCues) {
             if isMostlyStopNumber(remainder) {
-                return SearchRequest(query: remainder, type: .stopNumber)
+                return stopNumberRequest(for: remainder)
             }
             return nil
         }
@@ -311,6 +311,16 @@ enum VoiceSearchQueryClassifier {
         return trimmed.count <= 16
             && trimmed.contains(where: \.isNumber)
             && trimmed.allSatisfy { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+    }
+
+    private static func stopNumberRequest(for text: String) -> SearchRequest {
+        // Speech can separate individually dictated digits with spaces. Only
+        // join that pattern so agency prefixes and grouped codes keep their form.
+        let parts = text.split(whereSeparator: \.isWhitespace)
+        let digitsWereDictatedSeparately = parts.count > 1 && parts.allSatisfy { part in
+            part.count == 1 && part.first?.isNumber == true
+        }
+        return SearchRequest(query: digitsWereDictatedSeparately ? parts.joined() : text, type: .stopNumber)
     }
 
     private static func isMostlyStopNumber(_ text: String) -> Bool {

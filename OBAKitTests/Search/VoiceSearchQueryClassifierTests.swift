@@ -22,6 +22,22 @@ struct VoiceSearchQueryClassifierTests {
         #expect(request.query == "1234")
     }
 
+    @Test(arguments: ["1 0 2 0", "stop 1 0 2 0", "show me the bus stop 1 0 2 0", "정류장 1 0 2 0 보기"])
+    func `Individually spoken digits become one stop code`(utterance: String) {
+        let request = VoiceSearchQueryClassifier.request(from: utterance)
+
+        #expect(request.searchType == .stopNumber)
+        #expect(request.query == "1020")
+    }
+
+    @Test(arguments: ["12-34", "12 34", "1_390"])
+    func `Structured stop IDs keep their separators`(code: String) {
+        let request = VoiceSearchQueryClassifier.request(from: "stop \(code)")
+
+        #expect(request.searchType == .stopNumber)
+        #expect(request.query == code)
+    }
+
     @Test
     func `Stop IDs with underscores stay stop-number searches`() {
         let request = VoiceSearchQueryClassifier.request(from: "1_390")
