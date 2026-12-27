@@ -63,6 +63,27 @@ struct ShapeLineTests {
         expectClose(south.point(at: 50).bearingDegrees, 180, within: 0.01)
     }
 
+    @Test func `Duplicate trailing vertices keep the last real segment's bearing at the end`() throws {
+        let eastEnd = F.point(north: 0, east: 100)
+        let east = try #require(ShapeLine(coordinates: [F.origin, eastEnd, eastEnd]))
+        for distance in [east.length, east.length + 50] {
+            let located = east.point(at: distance)
+            expectClose(located.coordinate.latitude, eastEnd.latitude, within: 1e-9)
+            expectClose(located.coordinate.longitude, eastEnd.longitude, within: 1e-9)
+            expectClose(located.bearingDegrees, 90, within: 0.01)
+        }
+
+        let southStart = F.point(north: 100)
+        let southEnd = F.origin
+        let south = try #require(ShapeLine(coordinates: [southStart, southEnd, southEnd, southEnd]))
+        for distance in [south.length, south.length + 50] {
+            let located = south.point(at: distance)
+            expectClose(located.coordinate.latitude, southEnd.latitude, within: 1e-9)
+            expectClose(located.coordinate.longitude, southEnd.longitude, within: 1e-9)
+            expectClose(located.bearingDegrees, 180, within: 0.01)
+        }
+    }
+
     @Test func `A nearby point projects onto the shape`() throws {
         let projection = try #require(F.straightLine().project(F.point(north: 300, east: 10), maxOffset: 40, hint: nil, maxBackwardJump: 100))
         expectClose(projection.distanceAlongShape, 300, within: 0.1)
