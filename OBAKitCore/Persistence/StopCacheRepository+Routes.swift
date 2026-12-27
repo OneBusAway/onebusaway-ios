@@ -110,20 +110,16 @@ extension StopCacheRepository {
                 arguments: [publishedSyncID]
             )
         }
-        var byID = [RouteID: CachedRoute]()
-        for row in try main.order(CachedRoute.Columns.id).limit(limit).fetchAll(db) {
-            byID[row.id] = row
-        }
+        var rows = try main.order(CachedRoute.Columns.id).limit(limit).fetchAll(db)
         if let publishedSyncID {
             var staged = StagedCachedRoute
                 .filter(StagedCachedRoute.Columns.syncID == publishedSyncID)
                 .filter(StagedCachedRoute.Columns.regionId == regionId)
                 .filter(sql: "NOT EXISTS (SELECT 1 FROM cachedRoute WHERE regionId = cachedRouteSync.regionId AND id = cachedRouteSync.id AND lastUpdated > cachedRouteSync.lastUpdated)")
             if let cursor { staged = staged.filter(StagedCachedRoute.Columns.id > cursor) }
-            for row in try staged.order(StagedCachedRoute.Columns.id).limit(limit).fetchAll(db) {
-                byID[row.id] = row.cachedRoute
-            }
+            rows.append(contentsOf: try staged.order(StagedCachedRoute.Columns.id).limit(limit).fetchAll(db).map(\.cachedRoute))
         }
-        return Array(byID.values.sorted { $0.id < $1.id }.prefix(limit))
+        // Keep the order of SQLite's cursor comparison across both tables.
+        return Array(rows.sorted { $0.id.utf8.lexicographicallyPrecedes($1.id.utf8) }.prefix(limit))
     }
 }

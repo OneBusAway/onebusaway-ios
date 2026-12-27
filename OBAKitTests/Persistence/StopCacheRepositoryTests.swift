@@ -383,6 +383,20 @@ final class StopCacheRepositoryTests {
         #expect(pages.last?.cursor == nil)
     }
 
+    @Test func `Paged stops retain SQLite order across both tables for Unicode IDs`() throws {
+        let decomposedID = "1_e\u{0301}"
+        let date = Date(timeIntervalSince1970: 2_000)
+        try repository.writeSyncedStops([makeStop(id: decomposedID)], regionId: 1, syncedAt: date)
+        try repository.stageSyncedStops([makeStop(id: "1_z")], regionId: 1, syncID: "sync_1", syncedAt: date)
+        try repository.saveSyncState(RegionStopSyncState(regionId: 1, outcome: .complete, lastAttemptAt: date,
+                                                        lastSuccessAt: date, etag: nil, appVersion: "test", publishedSyncID: "sync_1"))
+
+        let pages = allPages(regionId: 1, limit: 1)
+
+        #expect(pages.map { $0.stops.map(\.id) } == [[decomposedID], ["1_z"], []])
+        #expect(pages.map(\.cursor) == [decomposedID, "1_z", nil])
+    }
+
     /// A full last page can't tell whether more rows follow, so it costs one
     /// extra, empty read. An empty region needs exactly one.
     @Test func `Paging ends on an empty region and after an exact multiple of the limit`() {

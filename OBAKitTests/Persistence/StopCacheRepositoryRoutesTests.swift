@@ -67,6 +67,19 @@ final class StopCacheRepositoryRoutesTests {
         #expect(pages.map(\.cursor) == ["1_b", "1_d", nil])
     }
 
+    @Test func `Paged routes retain SQLite order across both tables for Unicode IDs`() throws {
+        let decomposedID = "1_e\u{0301}"
+        let date = Date(timeIntervalSince1970: 2_000)
+        try repository.writeSyncedStops([makeStop("1_a", routes: [try makeRoute(decomposedID)])], regionId: 1, syncedAt: date)
+        try repository.stageSyncedStops([makeStop("1_b", routes: [try makeRoute("1_z")])], regionId: 1, syncID: "sync_1", syncedAt: date)
+        try publish("sync_1", at: date)
+
+        let pages = allPages(limit: 1)
+
+        #expect(pages.map { $0.routes.map(\.id) } == [[decomposedID], ["1_z"], []])
+        #expect(pages.map(\.cursor) == [decomposedID, "1_z", nil])
+    }
+
     /// A published sync's rows are part of the region; an unpublished sync's
     /// aren't yet. Each route is read once, from the newer side.
     @Test func `Paging includes a published sync's routes, once each, and leaves out an unpublished one's`() throws {

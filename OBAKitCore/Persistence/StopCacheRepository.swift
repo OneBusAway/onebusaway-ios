@@ -326,17 +326,18 @@ public final class StopCacheRepository: Sendable {
                 arguments: [publishedSyncID]
             )
         }
-        let mainRows = try main.order(CachedStop.Columns.id).limit(limit).fetchAll(db)
-        var byID = Dictionary(uniqueKeysWithValues: mainRows.map { ($0.id, $0) })
+        var rows = try main.order(CachedStop.Columns.id).limit(limit).fetchAll(db)
         if let publishedSyncID {
             var staged = StagedCachedStop
                 .filter(StagedCachedStop.Columns.syncID == publishedSyncID)
                 .filter(StagedCachedStop.Columns.regionId == regionId)
                 .filter(sql: "NOT EXISTS (SELECT 1 FROM cachedStop WHERE regionId = cachedStopSync.regionId AND id = cachedStopSync.id AND lastUpdated > cachedStopSync.lastUpdated)")
             if let cursor { staged = staged.filter(StagedCachedStop.Columns.id > cursor) }
-            merge(try staged.order(StagedCachedStop.Columns.id).limit(limit).fetchAll(db), into: &byID)
+            rows.append(contentsOf: try staged.order(StagedCachedStop.Columns.id).limit(limit).fetchAll(db).map(\.cachedStop))
         }
-        return Array(byID.values.sorted { $0.id < $1.id }.prefix(limit))
+        // The SQL filters select one version per ID. Match the database's
+        // bytewise cursor order when merging the two pages.
+        return Array(rows.sorted { $0.id.utf8.lexicographicallyPrecedes($1.id.utf8) }.prefix(limit))
     }
 
     private func visibleStop(stopID: StopID, regionId: Int, in db: Database) throws -> CachedStop? {
