@@ -18,7 +18,7 @@ public struct ScheduledDeparture: Hashable, @unchecked Sendable {
     public let tripID: TripIdentifier
     public let routeID: RouteID
     public let tripHeadsign: String
-    private let stopHeadsign: String?
+    private var stopHeadsign: String?
 
     /// The route, from the timetable's references, for its color.
     public let route: Route?
@@ -26,13 +26,18 @@ public struct ScheduledDeparture: Hashable, @unchecked Sendable {
     /// When the trip leaves the stop, or reaches it if the stop is drop-off only.
     public let date: Date
 
-    public init(tripID: TripIdentifier, routeID: RouteID, tripHeadsign: String, route: Route?, date: Date, stopHeadsign: String? = nil) {
+    public init(tripID: TripIdentifier, routeID: RouteID, tripHeadsign: String, route: Route?, date: Date) {
         self.tripID = tripID
         self.routeID = routeID
         self.tripHeadsign = tripHeadsign
-        self.stopHeadsign = String.nilifyBlankValue(stopHeadsign)
         self.route = route
         self.date = date
+    }
+
+    fileprivate func withStopHeadsign(_ headsign: String) -> ScheduledDeparture {
+        var departure = self
+        departure.stopHeadsign = String.nilifyBlankValue(headsign)
+        return departure
     }
 
     /// Minutes from `date`, counted the way `ArrivalDeparture.arrivalDepartureMinutes`
@@ -120,9 +125,9 @@ extension ScheduleForStop {
                         routeID: routeSchedule.routeID,
                         tripHeadsign: direction.tripHeadsign,
                         route: routeSchedule.route,
-                        date: stopTime.departureEnabled || !stopTime.arrivalEnabled ? stopTime.departureDate : stopTime.arrivalDate,
-                        stopHeadsign: stopTime.stopHeadsign
+                        date: stopTime.departureEnabled || !stopTime.arrivalEnabled ? stopTime.departureDate : stopTime.arrivalDate
                     )
+                    .withStopHeadsign(stopTime.stopHeadsign)
                 }
             }
         }
