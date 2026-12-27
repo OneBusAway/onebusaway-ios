@@ -37,7 +37,7 @@ extension BookmarkArrivalsLoader {
     ///   departures already in hand. One cut short starts over on the next load, so
     ///   too short a limit would keep a slow server's timetable from ever being saved.
     public func departuresByBookmarkKeepingSaved(
-        for bookmarks: [Bookmark],
+        for bookmarks: [BookmarkSnapshot],
         using apiService: RESTAPIService,
         timetableAllowance: Duration = .seconds(10)
     ) async -> SavedBookmarkDepartures {
@@ -87,6 +87,18 @@ extension BookmarkArrivalsLoader {
             departures: departures,
             scheduledDepartures: scheduledDepartures,
             savedAt: fallbacksByStop.values.map(\.savedAt).min()
+        )
+    }
+
+    public func departuresByBookmarkKeepingSaved(
+        for bookmarks: [Bookmark],
+        using apiService: RESTAPIService,
+        timetableAllowance: Duration = .seconds(10)
+    ) async -> SavedBookmarkDepartures {
+        await departuresByBookmarkKeepingSaved(
+            for: bookmarks.map(BookmarkSnapshot.init),
+            using: apiService,
+            timetableAllowance: timetableAllowance
         )
     }
 }
