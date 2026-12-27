@@ -4,20 +4,21 @@
 # Shortcut that OBAKit and the widget define, and that the strings tables those
 # phrases name sit in the same bundle as the metadata that names them.
 #
-# Usage: scripts/check_app_intents <path/to/App.app>
+# Usage: scripts/check_app_intents <path/to/App.app> [<path/to/OtherApp.app> ...]
 #
 # Why: Xcode extracts App Intents metadata at build time into
 # Metadata.appintents/ folders in the products. Nothing fails when that
 # extraction quietly drops an intent: the app builds, launches and passes its
 # tests, and the action is simply gone from Shortcuts and Siri. Moving OBAKit
 # from a framework to a Swift package changes how it is linked, which is exactly
-# the kind of change that can do this. This turns that silent loss into a
-# failing CI step.
+# the kind of change that can do this. Passing multiple built .app bundles also
+# verifies metadata parity across white-label brand targets.
 #
 # When you add, rename or remove an intent, update EXPECTED below.
 
 import json
 import pathlib
+import plistlib
 import sys
 
 EXPECTED = {
@@ -49,6 +50,9 @@ EXPECTED = {
     "autoShortcuts": {"NextDeparturesIntent", "NextDeparturesAtStopIntent", "PlanTripIntent", "SearchIntent", "TrackBookmarkIntent"},
 }
 
+# Queries compiled only when device-only frameworks (e.g. VisualIntelligence) exist in the SDK.
+SDK_CONDITIONAL_QUERIES = {"StopVisualIntelligenceQuery"}
+
 
 def keys(value):
     """actionsdata stores some collections as dicts keyed by identifier."""
@@ -77,21 +81,38 @@ def module_name(mangled):
     return mangled[digits:digits + length]
 
 
-def main():
-    if len(sys.argv) != 2:
-        sys.exit("Usage: scripts/check_app_intents <path/to/App.app>")
+def app_identity(app: pathlib.Path):
+    """Returns (label, platform) from Info.plist when present, falling back to directory cues."""
+    info_plist = app / "Info.plist"
+    if info_plist.is_file():
+        try:
+            with info_plist.open("rb") as f:
+                info = plistlib.load(f)
+            bundle_id = info.get("CFBundleIdentifier")
+            display = info.get("CFBundleDisplayName") or info.get("CFBundleName")
+            platforms = info.get("CFBundleSupportedPlatforms") or []
+            platform = platforms[0] if platforms else None
+            label = f"{display} ({bundle_id})" if display and bundle_id else (bundle_id or display or app.name)
+            return label, platform
+        except Exception:
+            pass
+    return app.name, None
 
-    app = pathlib.Path(sys.argv[1])
+
+def inspect_app(app: pathlib.Path):
+    """Inspects one built .app bundle and returns (report_dict, problems_list)."""
     # A Debug build embeds OBAKitTests.xctest, which merges its own copy of the
     # metadata. It never ships, so only the app and its extensions count.
     metadata = sorted(
         m for m in app.rglob("Metadata.appintents/extract.actionsdata")
         if not any(part.endswith(".xctest") for part in m.parts)
     )
+    label, platform = app_identity(app)
     if not metadata:
-        sys.exit(f"error: no App Intents metadata anywhere in {app}")
+        return None, [f"{label}: no App Intents metadata anywhere in {app}"]
 
     found = {kind: set() for kind in EXPECTED}
+    tables = set()
     problems = []
 
     for path in metadata:
@@ -105,10 +126,14 @@ def main():
         # The system resolves a phrase's `table` in the bundle that carries the
         # metadata. If the metadata lands in one bundle and the .strings in
         # another, the shortcut shows its raw key, or nothing.
-        for table in sorted(string_tables(data, set())):
+        bundle_tables = string_tables(data, set())
+        tables |= bundle_tables
+        for table in sorted(bundle_tables):
             if not list(bundle.glob(f"en.lproj/{table}.strings")):
-                problems.append(f"{path.relative_to(app.parent)} names strings table '{table}', "
-                                f"but {bundle.relative_to(app.parent)}/en.lproj/{table}.strings does not exist")
+                problems.append(
+                    f"{label}: {path.relative_to(app.parent)} names strings table '{table}', "
+                    f"but {bundle.relative_to(app.parent)}/en.lproj/{table}.strings does not exist"
+                )
 
         # `extract.packagedata` lists the AppIntentsPackage types the bundle
         # includes. The indexer (linkd) looks for each one's metadata in the
@@ -120,28 +145,114 @@ def main():
         if packagedata.exists():
             for mangled in json.loads(packagedata.read_text()).get("includes") or []:
                 module = module_name(mangled)
-                candidates = [b / "Frameworks" / f"{module}.framework" / "Metadata.appintents"
-                              for b in (bundle, app)]
+                candidates = [
+                    b / "Frameworks" / f"{module}.framework" / "Metadata.appintents"
+                    for b in (bundle, app)
+                ]
                 if not any(c.is_dir() for c in candidates):
-                    problems.append(f"{packagedata.relative_to(app.parent)} includes {mangled}, but no "
-                                    f"{module}.framework carries Metadata.appintents; the system will "
-                                    f"ignore every intent in {bundle.name}")
+                    problems.append(
+                        f"{label}: {packagedata.relative_to(app.parent)} includes {mangled}, but no "
+                        f"{module}.framework carries Metadata.appintents; the system will "
+                        f"ignore every intent in {bundle.name}"
+                    )
 
     for kind, expected in EXPECTED.items():
+        singular = kind[:-1] if kind != "queries" else "query"
         for name in sorted(expected - found[kind]):
-            problems.append(f"missing {kind[:-1] if kind != 'queries' else 'query'}: {name}")
+            problems.append(f"{label}: missing {singular}: {name}")
 
-    for path in metadata:
-        print(f"  read {path.relative_to(app.parent)}")
-    for kind in EXPECTED:
-        print(f"  {kind}: {', '.join(sorted(found[kind])) or '(none)'}")
+    report = {
+        "label": label,
+        "platform": platform,
+        "app": app,
+        "metadata": metadata,
+        "found": found,
+        "tables": tables,
+    }
+    return report, problems
+
+
+def check_parity(reports):
+    """Verifies that all inspected brand apps expose identical App Intents metadata."""
+    if len(reports) < 2:
+        return []
+
+    problems = []
+    baseline = reports[0]
+    platforms = {r["platform"] for r in reports if r["platform"] is not None}
+    mixed_platforms = len(platforms) > 1
+
+    for other in reports[1:]:
+        for kind in sorted(EXPECTED):
+            base_set = set(baseline["found"][kind])
+            other_set = set(other["found"][kind])
+            if kind == "queries" and mixed_platforms:
+                base_set -= SDK_CONDITIONAL_QUERIES
+                other_set -= SDK_CONDITIONAL_QUERIES
+
+            missing_in_other = sorted(base_set - other_set)
+            extra_in_other = sorted(other_set - base_set)
+            if missing_in_other:
+                problems.append(
+                    f"parity mismatch ({baseline['label']} vs {other['label']}): "
+                    f"{other['label']} is missing {kind}: {', '.join(missing_in_other)}"
+                )
+            if extra_in_other:
+                problems.append(
+                    f"parity mismatch ({baseline['label']} vs {other['label']}): "
+                    f"{other['label']} has extra {kind}: {', '.join(extra_in_other)}"
+                )
+
+        missing_tables = sorted(baseline["tables"] - other["tables"])
+        extra_tables = sorted(other["tables"] - baseline["tables"])
+        if missing_tables:
+            problems.append(
+                f"parity mismatch ({baseline['label']} vs {other['label']}): "
+                f"{other['label']} is missing strings tables: {', '.join(missing_tables)}"
+            )
+        if extra_tables:
+            problems.append(
+                f"parity mismatch ({baseline['label']} vs {other['label']}): "
+                f"{other['label']} has extra strings tables: {', '.join(extra_tables)}"
+            )
+
+    return problems
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
+        sys.exit("Usage: scripts/check_app_intents <path/to/App.app> [<path/to/OtherApp.app> ...]")
+
+    apps = [pathlib.Path(arg) for arg in sys.argv[1:]]
+    reports = []
+    problems = []
+
+    for app in apps:
+        report, app_problems = inspect_app(app)
+        problems.extend(app_problems)
+        if report is None:
+            continue
+        reports.append(report)
+
+        if len(apps) > 1:
+            print(f"Checking {report['label']}:")
+        for path in report["metadata"]:
+            print(f"  read {path.relative_to(app.parent)}")
+        for kind in EXPECTED:
+            print(f"  {kind}: {', '.join(sorted(report['found'][kind])) or '(none)'}")
+
+    if len(reports) == len(apps) and len(reports) > 1:
+        problems.extend(check_parity(reports))
 
     if problems:
         for problem in problems:
             print(f"error: {problem}", file=sys.stderr)
         sys.exit(1)
 
-    print("App Intents metadata OK")
+    if len(reports) > 1:
+        print(f"App Intents metadata OK (parity verified across {len(reports)} apps)")
+    else:
+        print("App Intents metadata OK")
 
 
 if __name__ == "__main__":

@@ -120,6 +120,19 @@ jobs:
       if: always()
       run: python3 -m unittest scripts/test_verify_spm_consumer.py
 
+    - name: Validate white-label configurations and privacy manifests
+      if: always()
+      run: |
+        scripts/validate_whitelabel_config
+        scripts/validate_whitelabel_config --self-test
+        scripts/validate_privacy_manifests
+        scripts/validate_privacy_manifests --self-test
+
+    - name: Test App Intents and white-label tooling
+      if: always()
+      run: |
+        python3 -m unittest scripts/test_check_app_intents.py scripts/test_new_whitelabel_app.py scripts/test_validate_privacy_manifests.py
+
   # Builds the shipping iOS app and its tests, generated with --no-watch, and
   # hands the test products to the `test` job. The release lane
   # (fastlane/Fastfile) embeds the watch app; the watch stack is checked by its
@@ -862,34 +875,46 @@ jobs:
       run: scripts/watch_smoke_test DerivedData
 
     # After the watch steps, because generating another app replaces the root
-    # project.yml and OBAKit.xcodeproj. An app with no watch.yml must generate
-    # exactly the project it generated before the watch targets existed.
-    - name: KiedyBus generates no watch targets
+    # project.yml and OBAKit.xcodeproj. Every configured brand under Apps/
+    # (excluding Shared) is checked for watch-target gating and App Intents
+    # metadata parity on the same device SDK.
+    - name: Build multi-brand matrix and verify App Intents parity
       if: success() || failure()
+      timeout-minutes: 35
       run: |
-        scripts/generate_project KiedyBus
-        scripts/assert_no_watch_target
+        set -euo pipefail
+        apps=()
+        while IFS= read -r app; do
+          apps+=("$app")
+        done < <(scripts/validate_whitelabel_config --list-apps)
 
-    - name: Build KiedyBus white-label App target
-      timeout-minutes: 25
-      run: |
-        set -o pipefail
-        xcodebuild build \
-          -project 'OBAKit.xcodeproj' \
-          -scheme 'App' \
-          -destination 'generic/platform=iOS' \
-          -derivedDataPath DerivedData \
-          COMPILATION_CACHE_ENABLE_CACHING=YES \
-          COMPILATION_CACHE_CAS_PATH="$CAS_PATH" \
-          CODE_SIGNING_ALLOWED=NO \
-          -quiet
+        [ "${#apps[@]}" -gt 0 ] || { echo "error: no white-label apps discovered" >&2; exit 1; }
 
-    # Same assertion, for the flag the release lane depends on.
-    - name: OneBusAway --no-watch generates no watch targets
-      if: success() || failure()
-      run: |
-        scripts/generate_project OneBusAway --no-watch
-        scripts/assert_no_watch_target
+        matrix_apps=()
+        for app in "${apps[@]}"; do
+          echo "==> Verifying white-label brand: ${app}"
+          if [ ! -f "Apps/${app}/watch.yml" ]; then
+            scripts/generate_project "${app}"
+            scripts/assert_no_watch_target
+          fi
+          scripts/generate_project "${app}" --no-watch
+          scripts/assert_no_watch_target
+
+          derived_dir="DerivedData-Matrix/${app}"
+          xcodebuild build \
+            -project 'OBAKit.xcodeproj' \
+            -scheme 'App' \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "${derived_dir}" \
+            -clonedSourcePackagesDirPath DerivedData/SourcePackages \
+            COMPILATION_CACHE_ENABLE_CACHING=YES \
+            COMPILATION_CACHE_CAS_PATH="$CAS_PATH" \
+            CODE_SIGNING_ALLOWED=NO \
+            -quiet
+          matrix_apps+=("${derived_dir}/Build/Products/Debug-iphoneos/App.app")
+        done
+
+        scripts/check_app_intents "${matrix_apps[@]}"
 
     # main only; see the build job's "Restore compilation cache". Last, so the
     # KiedyBus compile is in the cache too.

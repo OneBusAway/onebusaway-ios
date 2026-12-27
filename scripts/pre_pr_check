@@ -422,6 +422,9 @@ run_whitelabel_checks() {
     scripts/validate_privacy_manifests
     scripts/validate_privacy_manifests --self-test
   fi
+  if [ -f "scripts/test_check_app_intents.py" ]; then
+    python3 -m unittest scripts/test_check_app_intents.py
+  fi
   log_success "White-label configuration checks passed."
 }
 
@@ -575,24 +578,37 @@ run_project_generation_checks() {
   local pre_untracked_file="$BACKUP_DIR/pre_untracked.txt"
   git status --porcelain | sed -n 's/^\?\? //p' | sort > "$pre_untracked_file"
 
-  # 1. OneBusAway (with watch target)
+  # Verify project generation across every configured brand under Apps/ (excluding Shared)
   MATRIX_STARTED=true
-  run_matrix_step "OneBusAway (with watch target)" OneBusAway
-  if ! grep -q 'name = WatchApp;' OBAKit.xcodeproj/project.pbxproj 2>/dev/null; then
-    log_error "OneBusAway project generation failed: expected WatchApp target in OBAKit.xcodeproj"
+  local discovered_apps=()
+  while IFS= read -r brand; do
+    [ -n "$brand" ] && discovered_apps+=("$brand")
+  done < <(scripts/validate_whitelabel_config --list-apps)
+
+  if [ "${#discovered_apps[@]}" -eq 0 ]; then
+    log_error "No white-label apps discovered via scripts/validate_whitelabel_config --list-apps"
     exit 1
   fi
-  log_success "OneBusAway produces watch targets (WatchApp verified)"
 
-  # 2. OneBusAway --no-watch
-  run_matrix_step "OneBusAway (--no-watch)" OneBusAway --no-watch
-  scripts/assert_no_watch_target >/dev/null
-  log_success "OneBusAway --no-watch produces no watch targets"
+  local brand
+  for brand in "${discovered_apps[@]}"; do
+    if [ -f "Apps/${brand}/watch.yml" ]; then
+      run_matrix_step "${brand} (with watch target)" "$brand"
+      if ! grep -q 'name = WatchApp;' OBAKit.xcodeproj/project.pbxproj 2>/dev/null; then
+        log_error "${brand} project generation failed: expected WatchApp target in OBAKit.xcodeproj"
+        exit 1
+      fi
+      log_success "${brand} produces watch targets (WatchApp verified)"
 
-  # 3. KiedyBus (must have no watch target)
-  run_matrix_step "KiedyBus" KiedyBus
-  scripts/assert_no_watch_target >/dev/null
-  log_success "KiedyBus produces no watch targets"
+      run_matrix_step "${brand} (--no-watch)" "$brand" --no-watch
+      scripts/assert_no_watch_target >/dev/null
+      log_success "${brand} --no-watch produces no watch targets"
+    else
+      run_matrix_step "$brand" "$brand"
+      scripts/assert_no_watch_target >/dev/null
+      log_success "${brand} produces no watch targets"
+    fi
+  done
 
   # Restore developer's original project state
   if [ "$HAD_PROJECT" = true ]; then
