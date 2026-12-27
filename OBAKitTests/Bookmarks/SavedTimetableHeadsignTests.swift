@@ -129,6 +129,42 @@ final class SavedTimetableHeadsignTests: OBATestCase {
         #expect(departures.map(\.tripID) == expected.map(\.tripID))
     }
 
+    @Test func `A saved timetable can match its explicit stop headsign without saved arrivals`() async throws {
+        let original = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: arrivalsFixture)
+        let arrival = try #require(original.arrivalsAndDepartures.first { $0.routeShortName == "72" })
+        let bookmark = try #require(Bookmark(name: "72", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrival))
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let nowMillis = Int64(now.timeIntervalSince1970 * 1000)
+
+        func route(_ routeID: RouteID, visits: [(String, String)]) -> [String: Any] {
+            let stopTimes: [[String: Any]] = visits.map { tripID, headsign in
+                [
+                    "tripId": tripID, "serviceId": "weekday", "arrivalTime": nowMillis + 299_000,
+                    "departureTime": nowMillis + 300_000, "arrivalEnabled": true,
+                    "departureEnabled": true, "stopHeadsign": headsign
+                ]
+            }
+            return ["routeId": routeID, "stopRouteDirectionSchedules": [[
+                "tripHeadsign": "University District Lake City", "scheduleStopTimes": stopTimes
+            ]]]
+        }
+
+        let body = try JSONSerialization.data(withJSONObject: [
+            "version": 2, "code": 200, "text": "OK", "currentTime": nowMillis,
+            "data": ["entry": ["date": nowMillis, "stopId": bookmark.stopID, "stopRouteSchedules": [
+                route(arrival.routeID, visits: [("match", "University District"), ("other-direction", "Ballard")]),
+                route("1_other", visits: [("other-route", "University District")])
+            ]]]
+        ])
+        store.save(body, kind: .schedule, stopID: bookmark.stopID, regionID: pugetSoundRegionIdentifier, savedAt: now)
+
+        let result = await BookmarkArrivalsLoader(savedArrivals: store, now: { now })
+            .departuresByBookmarkKeepingSaved(for: [bookmark], using: offlineService())
+
+        #expect(result.departures[bookmark.id]?.isEmpty == true)
+        #expect(result.scheduledDepartures[bookmark.id]?.map(\.tripID) == ["match"])
+    }
+
     @Test
     func `Offline, the widget gets the timetable for a route with the stop's own headsign`() async throws {
         let (bookmark, timetable) = try saveOfflineFixtures(forRoute: "72", regionID: pugetSoundRegionIdentifier)

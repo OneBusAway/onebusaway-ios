@@ -18,6 +18,7 @@ public struct ScheduledDeparture: Hashable, @unchecked Sendable {
     public let tripID: TripIdentifier
     public let routeID: RouteID
     public let tripHeadsign: String
+    private let stopHeadsign: String?
 
     /// The route, from the timetable's references, for its color.
     public let route: Route?
@@ -25,10 +26,11 @@ public struct ScheduledDeparture: Hashable, @unchecked Sendable {
     /// When the trip leaves the stop, or reaches it if the stop is drop-off only.
     public let date: Date
 
-    public init(tripID: TripIdentifier, routeID: RouteID, tripHeadsign: String, route: Route?, date: Date) {
+    public init(tripID: TripIdentifier, routeID: RouteID, tripHeadsign: String, route: Route?, date: Date, stopHeadsign: String? = nil) {
         self.tripID = tripID
         self.routeID = routeID
         self.tripHeadsign = tripHeadsign
+        self.stopHeadsign = String.nilifyBlankValue(stopHeadsign)
         self.route = route
         self.date = date
     }
@@ -53,11 +55,12 @@ public struct ScheduledDeparture: Hashable, @unchecked Sendable {
             .joined(separator: " - ")
     }
 
-    /// Whether this departure is for the trips `key` bookmarks. The
-    /// timetable can name them by `timetableHeadsigns` instead of the
-    /// bookmark's headsign.
+    /// Whether this departure is for the trips `key` bookmarks. The timetable
+    /// can publish a stop-specific headsign, or its direction headsign can
+    /// be associated with the bookmark by a saved arrival.
     func matches(_ key: TripBookmarkKey, timetableHeadsigns: Set<String> = []) -> Bool {
-        routeID == key.routeID && (tripHeadsign == key.tripHeadsign || timetableHeadsigns.contains(tripHeadsign))
+        routeID == key.routeID
+            && (tripHeadsign == key.tripHeadsign || stopHeadsign == key.tripHeadsign || timetableHeadsigns.contains(tripHeadsign))
     }
 
     /// Maximum scheduled-time difference between a saved `ArrivalDeparture` and
@@ -117,7 +120,8 @@ extension ScheduleForStop {
                         routeID: routeSchedule.routeID,
                         tripHeadsign: direction.tripHeadsign,
                         route: routeSchedule.route,
-                        date: stopTime.departureEnabled || !stopTime.arrivalEnabled ? stopTime.departureDate : stopTime.arrivalDate
+                        date: stopTime.departureEnabled || !stopTime.arrivalEnabled ? stopTime.departureDate : stopTime.arrivalDate,
+                        stopHeadsign: stopTime.stopHeadsign
                     )
                 }
             }
