@@ -921,3 +921,4 @@
 "backup_archive.error.corrupted" = "備份封存檔已損毀或格式不正確。";
 "backup_archive.error.duplicate_group_id" = "備份封存檔包含重複的群組識別碼 %@。";
 "backup_archive.error.duplicate_bookmark_id" = "備份封存檔包含重複的書籤識別碼 %@。";
+"backup_archive.error.conflicting_bookmark_region" = "備份包含 %@ 的書籤，但該區域 ID 已由其他伺服器使用。";

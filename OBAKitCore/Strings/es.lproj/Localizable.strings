@@ -921,3 +921,4 @@
 "backup_archive.error.corrupted" = "El archivo de respaldo está dañado o mal formado.";
 "backup_archive.error.duplicate_group_id" = "El archivo de respaldo contiene un identificador de grupo duplicado: %@.";
 "backup_archive.error.duplicate_bookmark_id" = "El archivo de respaldo contiene un identificador de marcador duplicado: %@.";
+"backup_archive.error.conflicting_bookmark_region" = "La copia de seguridad contiene marcadores de %@, pero otro servidor ya usa el identificador de esa región.";

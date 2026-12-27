@@ -921,3 +921,4 @@
 "backup_archive.error.corrupted" = "백업 아카이브가 손상되었거나 형식이 잘못되었습니다.";
 "backup_archive.error.duplicate_group_id" = "백업 아카이브에 중복된 그룹 식별자(%@)가 포함되어 있습니다.";
 "backup_archive.error.duplicate_bookmark_id" = "백업 아카이브에 중복된 북마크 식별자(%@)가 포함되어 있습니다.";
+"backup_archive.error.conflicting_bookmark_region" = "백업에 %@의 즐겨찾기가 있지만, 다른 서버에서 이미 해당 지역 ID를 사용하고 있습니다.";

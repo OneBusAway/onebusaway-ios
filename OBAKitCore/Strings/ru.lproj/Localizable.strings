@@ -921,3 +921,4 @@
 "backup_archive.error.corrupted" = "Архив резервной копии поврежден или имеет неверный формат.";
 "backup_archive.error.duplicate_group_id" = "Архив резервной копии содержит повторяющийся идентификатор группы: %@.";
 "backup_archive.error.duplicate_bookmark_id" = "Архив резервной копии содержит повторяющийся идентификатор закладки: %@.";
+"backup_archive.error.conflicting_bookmark_region" = "В резервной копии есть закладки для региона %@, но его идентификатор уже использует другой сервер.";

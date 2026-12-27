@@ -921,3 +921,4 @@
 "backup_archive.error.corrupted" = "L’archivio di backup è danneggiato o non valido.";
 "backup_archive.error.duplicate_group_id" = "L’archivio di backup contiene un identificatore di gruppo duplicato: %@.";
 "backup_archive.error.duplicate_bookmark_id" = "L’archivio di backup contiene un identificatore di segnalibro duplicato: %@.";
+"backup_archive.error.conflicting_bookmark_region" = "Il backup contiene segnalibri per %@, ma un altro server usa già l’identificativo di questa regione.";

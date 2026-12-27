@@ -189,6 +189,63 @@ final class OBABackupArchiveTests: OBATestCase {
         #expect(preserved.OBABaseURL == URL(string: "https://updated.example.com/")!)
     }
 
+    @Test(arguments: [OBABackupRestoreMode.merge, .replace])
+    func `Import rejects bookmarks for a conflicting transit server before changing saved data`(mode: OBABackupRestoreMode) async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        let application = buildApplication(queue: OperationQueue(), dataLoader: dataLoader)
+        let viewModel = SettingsViewModel(application: application)
+        let regionID = 901
+        let coordinateRegion = MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3),
+            span: MKCoordinateSpan(latitudeDelta: 0.2, longitudeDelta: 0.2)
+        )
+        let installed = Region(
+            name: "Local Transit",
+            OBABaseURL: URL(string: "https://local.example.com/")!,
+            coordinateRegion: coordinateRegion,
+            contactEmail: "help@example.com",
+            regionIdentifier: regionID
+        )
+        let incoming = Region(
+            name: "Backup Transit",
+            OBABaseURL: URL(string: "https://backup.example.com/")!,
+            coordinateRegion: coordinateRegion,
+            contactEmail: "help@example.com",
+            regionIdentifier: regionID
+        )
+        try await application.regionsService.add(customRegion: installed)
+
+        let bookmark = Bookmark(name: "Local Stop", regionIdentifier: regionID, stop: sampleStop())
+        application.userDataStore.add(bookmark, to: nil)
+        let foreignBookmark = Bookmark(name: "Backup Stop", regionIdentifier: regionID, stop: sampleStop())
+        let foreignGroup = BookmarkGroup(name: "Backup Group", sortOrder: 0)
+        let archive = OBABackupArchive(bookmarkGroups: [foreignGroup], bookmarks: [foreignBookmark], customRegions: [incoming])
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).obabackup")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try archive.encodedJSONData().write(to: url)
+
+        await #expect(throws: OBABackupArchiveError.conflictingBookmarkRegion(incoming.name)) {
+            _ = try await viewModel.importBackupArchive(from: url, mode: mode)
+        }
+        #expect(application.userDataStore.bookmarks.map(\.id) == [bookmark.id])
+        #expect(application.userDataStore.bookmarkGroups.isEmpty)
+        #expect(application.regionsService.find(id: regionID)?.OBABaseURL == installed.OBABaseURL)
+
+        let sameServer = Region(
+            name: installed.name,
+            OBABaseURL: URL(string: "https://local.example.com")!,
+            coordinateRegion: coordinateRegion,
+            contactEmail: installed.contactEmail,
+            regionIdentifier: regionID
+        )
+        let correctedArchive = OBABackupArchive(bookmarkGroups: [], bookmarks: [foreignBookmark], customRegions: [sameServer])
+        try correctedArchive.encodedJSONData().write(to: url)
+        _ = try await viewModel.importBackupArchive(from: url, mode: .merge)
+        #expect(Set(application.userDataStore.bookmarks.map(\.id)) == [bookmark.id, foreignBookmark.id])
+        #expect(application.regionsService.find(id: regionID)?.OBABaseURL == installed.OBABaseURL)
+    }
+
     @Test func `Restore preserves bookmark sortOrder within a group regardless of array order`() throws {
         let (targetDefaults, targetSuite) = makeDefaults()
         defer { UserDefaults().removePersistentDomain(forName: targetSuite) }

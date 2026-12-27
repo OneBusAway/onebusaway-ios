@@ -921,3 +921,4 @@
 "backup_archive.error.corrupted" = "O arquivo de backup está corrompido ou malformado.";
 "backup_archive.error.duplicate_group_id" = "O arquivo de backup contém um identificador de grupo duplicado: %@.";
 "backup_archive.error.duplicate_bookmark_id" = "O arquivo de backup contém um identificador de favorito duplicado: %@.";
+"backup_archive.error.conflicting_bookmark_region" = "O backup contém favoritos de %@, mas outro servidor já usa o identificador dessa região.";

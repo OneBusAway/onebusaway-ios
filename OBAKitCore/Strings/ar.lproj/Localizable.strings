@@ -921,3 +921,4 @@
 "backup_archive.error.corrupted" = "أرشيف النسخ الاحتياطي تالف أو غير صالح.";
 "backup_archive.error.duplicate_group_id" = "يحتوي أرشيف النسخ الاحتياطي على معرف مجموعة مكرر: %@.";
 "backup_archive.error.duplicate_bookmark_id" = "يحتوي أرشيف النسخ الاحتياطي على معرف إشارة مرجعية مكرر: %@.";
+"backup_archive.error.conflicting_bookmark_region" = "تحتوي النسخة الاحتياطية على إشارات مرجعية للمنطقة %@، لكن خادمًا آخر يستخدم معرّف هذه المنطقة بالفعل.";

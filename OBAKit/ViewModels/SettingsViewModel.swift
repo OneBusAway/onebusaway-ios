@@ -447,9 +447,10 @@ final class SettingsViewModel {
         }
         let data = try Data(contentsOf: url)
         let archive = try OBABackupArchive.decode(from: data)
-        let customRegions = try archive.restore(into: application.userDataStore, mode: mode)
+        let existingRegions = application.regionsService.allRegions
+        let customRegions = try archive.restore(into: application.userDataStore, mode: mode, existingRegions: existingRegions)
 
-        let existingIDs = Set(application.regionsService.allRegions.map(\.regionIdentifier))
+        let existingIDs = Set(existingRegions.map(\.regionIdentifier))
         for region in customRegions where !existingIDs.contains(region.regionIdentifier) {
             try await application.regionsService.add(customRegion: region)
         }

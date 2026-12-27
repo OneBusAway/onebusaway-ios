@@ -15,6 +15,7 @@ public enum OBABackupArchiveError: Error, Equatable, LocalizedError {
     case corruptedArchive
     case duplicateGroupIdentifier(UUID)
     case duplicateBookmarkIdentifier(UUID)
+    case conflictingBookmarkRegion(String)
 
     public var errorDescription: String? {
         switch self {
@@ -50,6 +51,15 @@ public enum OBABackupArchiveError: Error, Equatable, LocalizedError {
                     comment: "Error shown when a backup archive contains duplicate bookmark UUIDs."
                 ),
                 id.uuidString
+            )
+        case .conflictingBookmarkRegion(let name):
+            return String.localizedStringWithFormat(
+                OBALoc(
+                    "backup_archive.error.conflicting_bookmark_region",
+                    value: "The backup contains bookmarks for %@, but that region ID is already used by a different server.",
+                    comment: "Error shown when importing bookmarks would associate them with a different transit server."
+                ),
+                name
             )
         }
     }
@@ -168,9 +178,21 @@ public struct OBABackupArchive: Codable, Sendable {
     @discardableResult
     public func restore(
         into userDataStore: UserDataStore,
-        mode: OBABackupRestoreMode
+        mode: OBABackupRestoreMode,
+        existingRegions: [Region] = []
     ) throws -> [Region] {
         try validate()
+
+        let bookmarkRegionIDs = Set(bookmarks.map(\.regionIdentifier))
+        for region in customRegions where bookmarkRegionIDs.contains(region.regionIdentifier) {
+            // The API path is the same whether the server base URL ends in a slash or not.
+            let incomingAPI = region.OBABaseURL.appendingPathComponent("api")
+            if existingRegions.contains(where: {
+                $0.regionIdentifier == region.regionIdentifier && $0.OBABaseURL.appendingPathComponent("api") != incomingAPI
+            }) {
+                throw OBABackupArchiveError.conflictingBookmarkRegion(region.name)
+            }
+        }
 
         if mode == .replace {
             for existing in userDataStore.bookmarks {

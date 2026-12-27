@@ -921,3 +921,4 @@
 "backup_archive.error.corrupted" = "Sira o mali ang format ng backup archive.";
 "backup_archive.error.duplicate_group_id" = "May dobleng identifier ng grupo sa backup archive: %@.";
 "backup_archive.error.duplicate_bookmark_id" = "May dobleng identifier ng bookmark sa backup archive: %@.";
+"backup_archive.error.conflicting_bookmark_region" = "May mga bookmark para sa %@ ang backup, pero ginagamit na ng ibang server ang ID ng rehiyong iyon.";

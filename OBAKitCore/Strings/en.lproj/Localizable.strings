@@ -930,3 +930,4 @@
 "backup_archive.error.corrupted" = "The backup archive is corrupted or malformed.";
 "backup_archive.error.duplicate_group_id" = "Backup archive contains duplicate group identifier %@.";
 "backup_archive.error.duplicate_bookmark_id" = "Backup archive contains duplicate bookmark identifier %@.";
+"backup_archive.error.conflicting_bookmark_region" = "The backup contains bookmarks for %@, but that region ID is already used by a different server.";
