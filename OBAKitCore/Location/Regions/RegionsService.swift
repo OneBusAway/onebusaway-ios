@@ -183,7 +183,11 @@ public class RegionsService: NSObject, LocationServiceDelegate {
         delegates.remove(delegate)
     }
 
-    private func notifyDelegatesRegionChanged(_ region: Region) {
+    private func notifyDelegatesRegionChanged(_ region: Region, isEditing: Bool = false) {
+        let previousIsEditing = isEditingCurrentRegion
+        isEditingCurrentRegion = isEditing
+        defer { isEditingCurrentRegion = previousIsEditing }
+
         for delegate in delegates.allObjects {
             delegate.regionsService?(self, willUpdateToRegion: region)
         }
@@ -367,11 +371,10 @@ public class RegionsService: NSObject, LocationServiceDelegate {
 
     // MARK: - Custom Regions
 
-    /// True while delegates hear about a save of the custom region that was
-    /// already current: an edit, such as a changed URL, rather than a switch to
-    /// another region. The region-change callbacks still fire so that services
-    /// rebuild for the edited region; a delegate can check this to skip what
-    /// only a switch should do, such as reporting a region selection.
+    /// True during callbacks for configuration changes to the selected region,
+    /// such as a saved custom region edit or a published server address change.
+    /// The callbacks rebuild services. Delegates can skip actions specific to
+    /// selecting a different region while this flag is set.
     public private(set) var isEditingCurrentRegion = false
 
     /// Synchronously saves a custom region, replacing a saved one with the same
@@ -390,9 +393,7 @@ public class RegionsService: NSObject, LocationServiceDelegate {
 
         let storedIdentifier = userDefaults.object(forKey: RegionsService.currentRegionIdentifierUserDefaultsKey) as? Int
         if storedIdentifier == region.regionIdentifier {
-            isEditingCurrentRegion = wasCurrent
-            defer { isEditingCurrentRegion = false }
-            notifyDelegatesRegionChanged(region)
+            notifyDelegatesRegionChanged(region, isEditing: wasCurrent)
         }
     }
 
@@ -725,10 +726,19 @@ public class RegionsService: NSObject, LocationServiceDelegate {
                 return
             }
 
+            let previous = currentRegion
             hasCompletedSuccessfulRefresh = true
             userDefaults.set(true, forKey: RegionsService.hasCompletedSuccessfulRefreshUserDefaultsKey)
             lastRefreshFailed = false
             self.regions = regions
+
+            // A new address for the selected region does not go through the
+            // selection setter, which only sends callbacks when the ID changes.
+            if let previous, let current = currentRegion,
+               current.regionIdentifier == previous.regionIdentifier,
+               current.OBABaseURL != previous.OBABaseURL {
+                notifyDelegatesRegionChanged(current, isEditing: true)
+            }
         } catch {
             lastRefreshFailed = true
             throw error

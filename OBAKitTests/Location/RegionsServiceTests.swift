@@ -20,6 +20,7 @@ private class RegionsServiceTestDelegate: NSObject, RegionsServiceDelegate {
     private(set) var updatedRegionsList: DelegateTestingHelper.DidCallDelegateMethod<[Region]> = .didNotCall
     private(set) var willUpdateToRegion: DelegateTestingHelper.DidCallDelegateMethod<Region> = .didNotCall
     private(set) var newRegionSelected: DelegateTestingHelper.DidCallDelegateMethod<Region> = .didNotCall
+    private(set) var changedConfigurationURLs: [URL] = []
     private(set) var regionUpdateCancelled: DelegateTestingHelper.DidCallDelegateMethod<Void> = .didNotCall
     private(set) var displayedError: DelegateTestingHelper.DidCallDelegateMethod<Error> = .didNotCall
 
@@ -37,6 +38,9 @@ private class RegionsServiceTestDelegate: NSObject, RegionsServiceDelegate {
 
     func regionsService(_ service: RegionsService, updatedRegion region: Region) {
         newRegionSelected = .called(region)
+        if service.isEditingCurrentRegion {
+            changedConfigurationURLs.append(region.OBABaseURL)
+        }
     }
 
     func regionsServiceListUpdateCancelled(_ service: RegionsService) {
@@ -546,6 +550,34 @@ final class RegionsServiceTests: OBATestCase {
         stubRegionsJustPugetSound(dataLoader: dataLoader)
         try await regionsService.refreshRegions()
         #expect(!regionsService.lastRefreshFailed)
+    }
+
+    @Test func `A new server address updates live services without changing the selected region`() async throws {
+        let original = Fixtures.pugetSoundRegion
+        let newURL = try #require(URL(string: "https://new-directory-endpoint.example/"))
+        mockFileStorage.storedDefaultRegions = [original]
+        userDefaults.set(original.regionIdentifier, forKey: RegionsService.currentRegionIdentifierUserDefaultsKey)
+        userDefaults.set(false, forKey: RegionsService.automaticallySelectRegionUserDefaultsKey)
+        let service = makeRegionsService(delegate: testDelegate)
+
+        var downloaded = try #require(JSONSerialization.jsonObject(with: JSONEncoder.RESTEncoder().encode(original)) as? [String: Any])
+        downloaded["obaBaseUrl"] = newURL.absoluteString
+        let response = try JSONSerialization.data(withJSONObject: [
+            "version": 3, "code": 200, "text": "OK", "data": ["list": [downloaded]]
+        ])
+        let path = regionsAPIPath
+        dataLoader.mock(data: response) { $0.url?.path == path }
+
+        try await service.refreshRegions()
+
+        #expect(service.currentRegion?.regionIdentifier == original.regionIdentifier)
+        #expect(service.currentRegion?.OBABaseURL == newURL)
+        #expect(testDelegate.willUpdateToRegion.didCall)
+        #expect(testDelegate.changedConfigurationURLs == [newURL])
+        #expect(!service.isEditingCurrentRegion)
+
+        try await service.refreshRegions()
+        #expect(testDelegate.changedConfigurationURLs == [newURL])
     }
 
     @Test func `Successful refresh missing stored region returns nil and clears cached copy`() async throws {
