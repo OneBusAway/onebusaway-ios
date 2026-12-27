@@ -279,8 +279,8 @@ nonisolated class Icons: NSObject {
         switch routeType {
         case .lightRail: return lightRailTransport
         case .subway: return trainTransport
-        case .rail: return trainTransport
-        case .bus: return busTransport
+        case .rail, .monorail: return trainTransport
+        case .bus, .trolleybus: return busTransport
         case .ferry: return ferryTransport
         default: return busTransport
         }

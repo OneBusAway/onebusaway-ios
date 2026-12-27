@@ -247,6 +247,10 @@ extension Formatters {
             return OBALoc("route_type.gondola", value: "Gondola", comment: "Gondola, Suspended cable car. Typically used for aerial cable cars where the car is suspended from the cable.")
         case .funicular:
             return OBALoc("route_type.funicular", value: "Funicular", comment: "Funicular. Any rail system designed for steep inclines.")
+        case .trolleybus:
+            return OBALoc("route_type.trolleybus", value: "Trolleybus", comment: "Electric bus powered from overhead wires.")
+        case .monorail:
+            return OBALoc("route_type.monorail", value: "Monorail", comment: "Train that runs on a single rail or beam.")
         default:
             return nil
         }

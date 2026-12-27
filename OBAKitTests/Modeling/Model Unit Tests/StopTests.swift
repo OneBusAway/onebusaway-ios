@@ -227,12 +227,23 @@ final class StopTests: OBATestCase {
         #expect(stop.prioritizedRouteTypeForDisplay == .lightRail)
     }
 
+    @Test func `Stop markers recognize trolleybus and monorail services`() throws {
+        let stop = Stop(id: "stop_station", name: "Transit Center")
+        let trolleybus = try makeRoute(id: "route_trolleybus", shortName: "44", routeType: 11)
+        let monorail = try makeRoute(id: "route_monorail", shortName: "M", routeType: 12)
+        stop.routes = [trolleybus]
+        #expect(stop.prioritizedRouteTypeForDisplay == .trolleybus)
+
+        stop.routes = [trolleybus, monorail]
+        #expect(stop.prioritizedRouteTypeForDisplay == .monorail)
+    }
+
     @Test func `Prioritized route type falls back to unknown when no routes match hierarchy`() throws {
         let stop = Stop(id: "stop_empty", name: "Empty Stop")
         stop.routes = []
         #expect(stop.prioritizedRouteTypeForDisplay == .unknown)
 
-        // Cable car (route type 5) is not in the priority list (.ferry, .lightRail, .subway, .rail, .bus)
+        // Cable cars are not in the stop marker priority list.
         let cableCarRoute = try makeRoute(id: "route_cable_car", shortName: "Cable Car", routeType: Route.RouteType.cableCar.rawValue)
         let unlistedStop = Stop(id: "stop_cable_car", name: "California St")
         unlistedStop.routes = [cableCarRoute]

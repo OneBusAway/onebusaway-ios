@@ -173,6 +173,12 @@ public final class Route: NSObject, Identifiable, Codable, HasReferences, @unche
         /// Funicular. Any rail system designed for steep inclines.
         case funicular = 7
 
+        /// An electric bus powered from overhead wires.
+        case trolleybus = 11
+
+        /// A train supported or suspended by a single rail or beam.
+        case monorail = 12
+
         /// An unknown route type. Shouldn't ever happen.
         case unknown = 999
 

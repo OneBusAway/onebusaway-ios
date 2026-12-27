@@ -462,6 +462,8 @@
 
 /* Funicular. Any rail system designed for steep inclines. */
 "route_type.funicular" = "索道";
+"route_type.trolleybus" = "无轨电车";
+"route_type.monorail" = "单轨列车";
 
 /* Gondola, Suspended cable car. Typically used for aerial cable cars where the car is suspended from the cable. */
 "route_type.gondola" = "悬挂式缆车";

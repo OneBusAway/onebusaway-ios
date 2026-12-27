@@ -166,17 +166,9 @@ public final class Stop: NSObject, Identifiable, Codable, HasReferences, @unchec
 
     /// The route type that should be used to represent this Stop on a map.
     public var prioritizedRouteTypeForDisplay: Route.RouteType {
-        let priorities: [Route.RouteType] = [.ferry, .lightRail, .subway, .rail, .bus]
-
-        // swiftlint:disable for_where
-        for t in priorities {
-            if routeTypes.contains(t) {
-                return t
-            }
-        }
-        // swiftlint:enable for_where
-
-        return .unknown
+        let priorities: [Route.RouteType] = [.ferry, .lightRail, .subway, .rail, .monorail, .bus, .trolleybus]
+        let available = routeTypes
+        return priorities.first(where: available.contains) ?? .unknown
     }
 
     /// Denotes the availability of wheelchair boarding at this stop.

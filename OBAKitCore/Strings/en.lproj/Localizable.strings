@@ -486,6 +486,8 @@
 
 /* Funicular. Any rail system designed for steep inclines. */
 "route_type.funicular" = "Funicular";
+"route_type.trolleybus" = "Trolleybus";
+"route_type.monorail" = "Monorail";
 
 /* Gondola, Suspended cable car. Typically used for aerial cable cars where the car is suspended from the cable. */
 "route_type.gondola" = "Gondola";

@@ -97,6 +97,8 @@ final class RouteTests: OBATestCase {
             (5, .cableCar),
             (6, .gondola),
             (7, .funicular),
+            (11, .trolleybus),
+            (12, .monorail),
             (999, .unknown),
             (12345, .unknown)
         ]
