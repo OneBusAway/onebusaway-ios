@@ -16,9 +16,8 @@ enum RegionStopSyncPolicy {
         case skip
         case full
 
-        /// Ask the first agency with `If-None-Match`. maglev's ETag covers the
-        /// whole feed, so a 304 means nothing in the region changed.
-        case conditional(etag: String)
+        /// Ask agencies with stored `If-None-Match` / `If-Modified-Since` validators.
+        case conditional
     }
 
     /// How long a complete sync stays fresh.
@@ -57,8 +56,8 @@ enum RegionStopSyncPolicy {
             if sinceSuccess >= fullSyncInterval {
                 return .full
             }
-            if let etag = state.etag, sinceAttempt >= conditionalCheckInterval {
-                return .conditional(etag: etag)
+            if state.hasConditionalValidators, sinceAttempt >= conditionalCheckInterval {
+                return .conditional
             }
             return .skip
         case .partial, .failed:

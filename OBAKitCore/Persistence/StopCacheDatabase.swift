@@ -348,6 +348,14 @@ public final class StopCacheDatabase: Sendable {
             }
         }
 
+        // v7: Per-agency conditional sync validators (ETag and Last-Modified) on regionStopSync.
+        migrator.registerMigration("v7_conditionalAgencySync") { db in
+            try db.alter(table: "regionStopSync") { t in
+                t.add(column: "lastModified", .text)
+                t.add(column: "agencyValidators", .text).notNull().defaults(to: "{}")
+            }
+        }
+
         return migrator
     }
 }

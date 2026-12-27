@@ -18,14 +18,24 @@ struct RegionStopSyncPolicyTests {
     private let now = Date(timeIntervalSince1970: 1_790_000_000)
     private let day: TimeInterval = 86_400
 
-    private func state(_ outcome: RegionStopSyncState.Outcome, attemptAgo: TimeInterval, successAgo: TimeInterval? = nil, etag: String? = nil, appVersion: String = "26.5") -> RegionStopSyncState {
+    private func state(
+        _ outcome: RegionStopSyncState.Outcome,
+        attemptAgo: TimeInterval,
+        successAgo: TimeInterval? = nil,
+        etag: String? = nil,
+        lastModified: String? = nil,
+        agencyValidators: [String: AgencySyncValidator] = [:],
+        appVersion: String = "26.5"
+    ) -> RegionStopSyncState {
         RegionStopSyncState(
             regionId: 1,
             outcome: outcome,
             lastAttemptAt: now.addingTimeInterval(-attemptAgo),
             lastSuccessAt: successAgo.map { now.addingTimeInterval(-$0) },
             etag: etag,
-            appVersion: appVersion
+            appVersion: appVersion,
+            lastModified: lastModified,
+            agencyValidators: agencyValidators
         )
     }
 
@@ -44,8 +54,13 @@ struct RegionStopSyncPolicyTests {
 
     @Test func `A maglev region checks its fingerprint daily and syncs fully weekly`() {
         #expect(decision(state(.complete, attemptAgo: day - 1, successAgo: day - 1, etag: "3f9a")) == .skip)
-        #expect(decision(state(.complete, attemptAgo: day, successAgo: day, etag: "3f9a")) == .conditional(etag: "3f9a"))
+        #expect(decision(state(.complete, attemptAgo: day, successAgo: day, etag: "3f9a")) == .conditional)
         #expect(decision(state(.complete, attemptAgo: day, successAgo: 7 * day, etag: "3f9a")) == .full)
+    }
+
+    @Test func `A region with Last-Modified or per-agency validators checks conditionally after a day`() {
+        #expect(decision(state(.complete, attemptAgo: day, successAgo: day, lastModified: "Wed, 21 Oct 2015 07:28:00 GMT")) == .conditional)
+        #expect(decision(state(.complete, attemptAgo: day, successAgo: day, agencyValidators: ["2": AgencySyncValidator(etag: "e2")])) == .conditional)
     }
 
     @Test func `A failed or partial sync is retried after an hour`() {

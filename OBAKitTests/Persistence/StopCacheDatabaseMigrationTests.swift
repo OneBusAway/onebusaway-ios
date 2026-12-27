@@ -114,9 +114,15 @@ final class StopCacheDatabaseMigrationTests: OBATestCase {
         try upgraded.dbQueue.read { db in
             let columns = try db.columns(in: "regionStopSync").map(\.name)
             #expect(columns.contains("publishedSyncID"))
+            #expect(columns.contains("lastModified"))
+            #expect(columns.contains("agencyValidators"))
             let outcome = try String.fetchOne(db, sql: "SELECT outcome FROM regionStopSync WHERE regionId = 1")
             #expect(outcome == "complete")
         }
+        let state = try StopCacheRepository(database: upgraded).syncState(regionId: 1)
+        #expect(state?.etag == "\"etag-1\"")
+        #expect(state?.lastModified == nil)
+        #expect(state?.agencyValidators.isEmpty == true)
     }
 
     @Test func `Upgrade from v4_stagedRegionStopSync adds case-insensitive prefix indexes cleanly`() throws {

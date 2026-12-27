@@ -9,12 +9,12 @@
 
 import Foundation
 
-/// The answer to ``RESTAPIService/getStopsForAgency(id:ifNoneMatch:)``.
+/// The answer to ``RESTAPIService/getStopsForAgency(id:ifNoneMatch:ifModifiedSince:)``.
 enum StopsForAgencyResult: Sendable {
-    /// The agency's stops, and the server's ETag if it sent one.
-    case stops([Stop], etag: String?)
+    /// The agency's stops, and the server's `ETag` and `Last-Modified` headers if sent.
+    case stops([Stop], etag: String?, lastModified: String?)
 
-    /// The server answered 304: nothing changed since the ETag that was sent.
+    /// The server answered 304: nothing changed since the conditional headers that were sent.
     case notModified
 }
 
@@ -40,19 +40,22 @@ extension RESTAPIService {
     ///   ``APIError/meansStopsForAgencyUnsupported``.
     /// - Parameters:
     ///   - id: The agency ID.
-    ///   - etag: Sent as `If-None-Match`. Only maglev's ETag identifies the data:
-    ///     the Java server's changes on every response.
+    ///   - etag: Sent as `If-None-Match`.
+    ///   - lastModified: Sent as `If-Modified-Since`.
     /// - throws: ``APIError`` or a decoding error, unchanged, so the caller can
     ///   tell a server without the endpoint from a request that failed.
-    nonisolated func getStopsForAgency(id: String, ifNoneMatch etag: String? = nil) async throws -> StopsForAgencyResult {
+    nonisolated func getStopsForAgency(id: String, ifNoneMatch etag: String? = nil, ifModifiedSince lastModified: String? = nil) async throws -> StopsForAgencyResult {
         let url = urlBuilder.getStopsForAgency(id: id)
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: RequestTimeoutPolicy.batch.interval)
         request.allowsConstrainedNetworkAccess = false
         request.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
         // As in `getData(for:)`: some servers parse numbers by this locale.
         request.setValue("en-US", forHTTPHeaderField: "Accept-Language")
-        if let etag {
+        if let etag, !etag.isEmpty {
             request.setValue(etag, forHTTPHeaderField: "If-None-Match")
+        }
+        if let lastModified, !lastModified.isEmpty {
+            request.setValue(lastModified, forHTTPHeaderField: "If-Modified-Since")
         }
 
         let data: Data
@@ -76,7 +79,9 @@ extension RESTAPIService {
 
         do {
             let stops = try decoder.decode(RESTAPIResponse<[Stop]>.self, from: data).list
-            return .stops(stops, etag: response.value(forHTTPHeaderField: "ETag"))
+            let responseETag = response.value(forHTTPHeaderField: "ETag").flatMap { $0.isEmpty ? nil : $0 }
+            let responseLastModified = response.value(forHTTPHeaderField: "Last-Modified").flatMap { $0.isEmpty ? nil : $0 }
+            return .stops(stops, etag: responseETag, lastModified: responseLastModified)
         } catch let error as DecodingError {
             logger.error("Decoder failed for \(ErrorReport.stripQuery(url), privacy: .public): \(DecodingErrorReporter.message(from: error), privacy: .public)")
             DecodingErrorReporter.report(error: error, url: url, httpMethod: "GET")

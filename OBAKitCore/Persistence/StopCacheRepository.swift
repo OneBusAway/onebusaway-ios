@@ -795,7 +795,9 @@ public final class StopCacheRepository: Sendable {
                         lastSuccessAt: syncState.lastSuccessAt,
                         etag: syncState.etag,
                         appVersion: syncState.appVersion,
-                        publishedSyncID: nil
+                        publishedSyncID: nil,
+                        lastModified: syncState.lastModified,
+                        agencyValidators: syncState.agencyValidators
                     )
                     try unpState.save(db)
                 }
