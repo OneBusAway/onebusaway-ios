@@ -66,6 +66,20 @@ final class TransferContextTests: OBATestCase {
         #expect(TransferContext.toStop("1_75414", arrivalDate: Date(timeIntervalSince1970: 1_000_000), from: departure) == nil)
     }
 
+    @Test func `toStop uses the arrival time of a later return to the boarding stop`() throws {
+        let departure = try boardingDeparture()
+        let returnTime = departure.arrivalDepartureDate.addingTimeInterval(20 * 60)
+        let context = try #require(TransferContext.toStop(
+            departure.stopID,
+            arrivalDate: returnTime,
+            isLaterVisitToBoardingStop: true,
+            from: departure
+        ))
+
+        #expect(context.arrivalTime == returnTime)
+        #expect(context.fromTripID == departure.tripID)
+    }
+
     @Test func `toStop builds none without a departure`() {
         #expect(TransferContext.toStop("1_75403", arrivalDate: Date(timeIntervalSince1970: 1_000_000), from: nil) == nil)
     }

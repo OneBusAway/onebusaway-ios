@@ -62,6 +62,8 @@ public struct TripStopListModel: Sendable {
         /// When set, this row carries the boarding stop marker and `isUserStop`
         /// marks the destination. See `RiderStops.boardingMarkerIndex`.
         public let isBoardingStop: Bool
+        /// A subsequent call at the same physical stop where the rider boarded.
+        public let isLaterVisitToBoardingStop: Bool
         /// Whether this stop is outside the shared ride (before boarding or after
         /// stepping off). Faded like a passed stop. See `RiderStops.rideIndices`.
         public let isOutsideRide: Bool
@@ -79,6 +81,7 @@ public struct TripStopListModel: Sendable {
             isVehicleHere: Bool,
             isUserStop: Bool,
             isBoardingStop: Bool = false,
+            isLaterVisitToBoardingStop: Bool = false,
             isOutsideRide: Bool = false,
             isTerminal: Bool
         ) {
@@ -91,6 +94,7 @@ public struct TripStopListModel: Sendable {
             self.isVehicleHere = isVehicleHere
             self.isUserStop = isUserStop
             self.isBoardingStop = isBoardingStop
+            self.isLaterVisitToBoardingStop = isLaterVisitToBoardingStop
             self.isOutsideRide = isOutsideRide
             self.isTerminal = isTerminal
         }
@@ -169,6 +173,7 @@ public struct TripStopListModel: Sendable {
         }
 
         let rideIndices = riderStops?.rideIndices
+        let boardingVisit = riderStops?.boardingIndex
         // Anchored on where the rider boards even when the marker has moved to a
         // shared destination. The trip arrives as the boarding stop's
         // `ArrivalDeparture`, so that is the one stop the shared trip's own data
@@ -191,6 +196,7 @@ public struct TripStopListModel: Sendable {
                 isVehicleHere: index == vehicleIndex,
                 isUserStop: index == userIndex,
                 isBoardingStop: index == boardingIndex,
+                isLaterVisitToBoardingStop: stopTime.stopID == userStopID && boardingVisit.map { index > $0 } == true,
                 isOutsideRide: rideIndices.map { !$0.contains(index) } ?? false,
                 isTerminal: index == stopTimes.count - 1
             )

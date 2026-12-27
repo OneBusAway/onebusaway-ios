@@ -86,6 +86,7 @@ struct TripPageSheetView: View {
                 let transferContext = TransferContext.toStop(
                     row.stopID,
                     arrivalDate: row.date,
+                    isLaterVisitToBoardingStop: row.isLaterVisitToBoardingStop,
                     from: viewModel?.tripConvertible.arrivalDeparture
                 )
                 onSelectStop(row.stopID, transferContext)

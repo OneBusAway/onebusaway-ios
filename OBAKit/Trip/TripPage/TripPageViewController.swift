@@ -371,7 +371,12 @@ final class TripPageViewController: UIHostingController<TripPageRootView>,
 
     /// Opens a stop the rider tapped in the list or on `TripMapHostViewController`'s map.
     func openStop(_ row: TripStopListModel.Row) {
-        let transferContext = TransferContext.toStop(row.stopID, arrivalDate: row.date, from: departure)
+        let transferContext = TransferContext.toStop(
+            row.stopID,
+            arrivalDate: row.date,
+            isLaterVisitToBoardingStop: row.isLaterVisitToBoardingStop,
+            from: departure
+        )
         if let onSelectStop {
             onSelectStop(row.stopID, transferContext)
             return

@@ -55,12 +55,18 @@ public struct TransferContext: Equatable, Hashable {
     ///   - stopID: The stop being opened.
     ///   - arrivalDate: When the trip reaches that stop. On a loop route that
     ///     calls at the stop twice, the time of the visit that was tapped.
+    ///   - isLaterVisitToBoardingStop: Whether the row is a later call at the boarding stop.
     ///   - arrivalDeparture: The departure the rider is on.
-    /// - Returns: `nil` without a departure (a trip opened from a vehicle has
-    ///   no boarding stop), without a time, or for the stop the rider boards
-    ///   at: transferring to the same stop is not meaningful.
-    public static func toStop(_ stopID: StopID, arrivalDate: Date?, from arrivalDeparture: ArrivalDeparture?) -> TransferContext? {
-        guard let arrivalDeparture, let arrivalDate, stopID != arrivalDeparture.stopID else { return nil }
+    /// - Returns: `nil` without a departure or a time, or for the visit where
+    ///   the rider boards. A later call at the boarding stop can be a transfer.
+    public static func toStop(
+        _ stopID: StopID,
+        arrivalDate: Date?,
+        isLaterVisitToBoardingStop: Bool = false,
+        from arrivalDeparture: ArrivalDeparture?
+    ) -> TransferContext? {
+        guard let arrivalDeparture, let arrivalDate,
+              stopID != arrivalDeparture.stopID || isLaterVisitToBoardingStop else { return nil }
         return .from(arrivalDeparture: arrivalDeparture, arrivalDate: arrivalDate)
     }
 }

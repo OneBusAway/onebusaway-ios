@@ -89,6 +89,12 @@ struct TripStopListModelTests {
         #expect(model.rows.map(\.isTerminal) == [false, false, true])
     }
 
+    @Test func `Only visits after boarding are marked as returns to the boarding stop`() {
+        let model = make(line(["A", "B", "A", "C", "A"]), userStopID: "A", userStopSequence: 2)
+
+        #expect(model.rows.map(\.isLaterVisitToBoardingStop) == [false, false, false, false, true])
+    }
+
     // MARK: - The vehicle
 
     @Test func `Stops behind the vehicle are passed, and the vehicle's own stop is not`() {
