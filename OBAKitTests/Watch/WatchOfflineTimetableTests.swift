@@ -28,11 +28,11 @@ final class WatchOfflineTimetableTests: OBATestCase {
         )
     }
 
-    private func makeBookmark() -> WatchBookmark {
+    private func makeBookmark(regionIdentifier: RegionIdentifier = Fixtures.pugetSoundRegion.regionIdentifier) -> WatchBookmark {
         WatchBookmark(
             id: UUID(),
             name: "Campus Stop",
-            regionIdentifier: Int32(Fixtures.pugetSoundRegion.regionIdentifier),
+            regionIdentifier: Int32(regionIdentifier),
             stopID: stopID,
             stopName: "15th Ave NE & NE 40th St",
             latitude: 47.655,
@@ -130,6 +130,54 @@ final class WatchOfflineTimetableTests: OBATestCase {
         #expect(store.load(kind: .arrivals, stopID: stopID, regionID: 1, maxAge: 4 * 3600, now: baseDate.addingTimeInterval(5 * 3600)) == nil)
         // Unbounded load still reads it
         #expect(store.load(kind: .arrivals, stopID: stopID, regionID: 1, maxAge: nil, now: baseDate.addingTimeInterval(5 * 3600)) != nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `Watch bookmarks hide the old region before the new region responds`() async throws {
+        let puget = Fixtures.pugetSoundRegion
+        let tampa = Fixtures.tampaRegion
+        let pugetBookmark = makeBookmark(regionIdentifier: puget.id)
+        let tampaBookmark = makeBookmark(regionIdentifier: tampa.id)
+        let dataLoader = MockDataLoader(testName: name)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        dataLoader.mock(data: try makeArrivalsBody(departingInMinutes: [10], baseDate: now)) {
+            $0.url?.path.contains("/arrivals-and-departures-for-stop/") == true
+        }
+        let tampaHost = tampa.OBABaseURL.host
+        let tampaGate = GatedDataLoader(dataLoader) { $0.url?.host == tampaHost }
+        defer { tampaGate.releaseRequest() }
+        let pugetService = RESTAPIService.standalone(region: puget, apiKey: apiKey, appVersion: appVersion, uuid: "watch-test", dataLoader: dataLoader)
+        let tampaService = RESTAPIService.standalone(region: tampa, apiKey: apiKey, appVersion: appVersion, uuid: "watch-test", dataLoader: tampaGate)
+        var currentRegion = puget
+        let model = WatchBookmarksModel(
+            bookmarksProvider: { [pugetBookmark, tampaBookmark] },
+            groupsProvider: { [] },
+            regionProvider: { currentRegion },
+            apiServiceProvider: { currentRegion.id == puget.id ? pugetService : tampaService },
+            loader: BookmarkArrivalsLoader(),
+            now: { now }
+        )
+        defer { model.cancel() }
+        await model.refreshAndWait()
+        guard case .loaded(let firstSections, _) = model.phase else {
+            Issue.record("Expected the initial bookmark to load")
+            return
+        }
+        #expect(firstSections.flatMap(\.bookmarks).map(\.id) == [pugetBookmark.id])
+
+        currentRegion = tampa
+        let refresh = Task { await model.refreshAndWait() }
+        await tampaGate.waitForRequest()
+        #expect(model.phase == .loading)
+        #expect(model.lastUpdatedAt == nil)
+
+        tampaGate.releaseRequest()
+        await refresh.value
+        guard case .loaded(let secondSections, _) = model.phase else {
+            Issue.record("Expected the new region's bookmark to load")
+            return
+        }
+        #expect(secondSections.flatMap(\.bookmarks).map(\.id) == [tampaBookmark.id])
     }
 
     @Test(.timeLimit(.minutes(1)))

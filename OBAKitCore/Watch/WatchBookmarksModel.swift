@@ -84,6 +84,7 @@ public final class WatchBookmarksModel {
     @ObservationIgnored private let clock: any Clock<Duration> & Sendable
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var offlineTracker = WatchBookmarkOfflineStateTracker()
+    @ObservationIgnored private var visibleRegionID: RegionIdentifier?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var autoRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var refreshSequence: UInt64 = 0
@@ -182,16 +183,17 @@ public final class WatchBookmarksModel {
 
         offlineTracker.setRegion(region.regionIdentifier)
 
-        if case .loaded = self.phase {
-            // Keep existing sections visible during refresh to avoid a spinner flash.
+        if case .loaded = phase, visibleRegionID == region.regionIdentifier {
+            // Keep existing sections visible during a refresh of the same region.
         } else {
-            self.phase = .loading
+            lastUpdatedAt = nil
+            phase = .loading
         }
 
         let groups = groupsProvider()
         var latestEvaluation: WatchBookmarkOfflineStateTracker.Evaluation?
         for await batch in loader.nextDepartureBatchByWatchBookmark(for: bookmarks, using: apiService, now: now()) {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, regionProvider()?.regionIdentifier == region.regionIdentifier else { return }
             let currentNow = now()
             let evaluation = offlineTracker.evaluate(batch: batch, now: currentNow)
             latestEvaluation = evaluation
@@ -209,6 +211,7 @@ public final class WatchBookmarksModel {
                 self.lastUpdatedAt = nil
                 self.phase = .failed(batch.firstFailureMessage ?? Strings.error)
             case .loaded(let stale, let updatedAt):
+                visibleRegionID = region.regionIdentifier
                 self.lastUpdatedAt = updatedAt
                 self.publishSections(
                     bookmarks: bookmarks,
