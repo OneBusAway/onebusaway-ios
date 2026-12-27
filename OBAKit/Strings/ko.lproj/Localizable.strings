@@ -2539,3 +2539,6 @@
 "settings_controller.backup_section.export" = "백업 아카이브 내보내기";
 "settings_controller.backup_section.import" = "백업 아카이브 가져오기";
 "settings_controller.backup_section.import_success" = "백업이 복원되었습니다.";
+
+"vehicle_feed.checked_at_fmt" = "확인 시각 %@";
+"vehicle_feed.latest_position_at_fmt" = "최근 차량 위치 %@";

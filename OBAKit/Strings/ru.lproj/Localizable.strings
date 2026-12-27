@@ -2539,3 +2539,6 @@
 "settings_controller.backup_section.export" = "Экспортировать архив резервной копии";
 "settings_controller.backup_section.import" = "Импортировать архив резервной копии";
 "settings_controller.backup_section.import_success" = "Резервная копия восстановлена.";
+
+"vehicle_feed.checked_at_fmt" = "Проверено %@";
+"vehicle_feed.latest_position_at_fmt" = "Последняя позиция транспорта %@";

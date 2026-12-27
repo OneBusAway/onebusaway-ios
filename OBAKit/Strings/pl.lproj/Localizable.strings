@@ -2539,3 +2539,6 @@
 "settings_controller.backup_section.export" = "Eksportuj archiwum kopii zapasowej";
 "settings_controller.backup_section.import" = "Importuj archiwum kopii zapasowej";
 "settings_controller.backup_section.import_success" = "Przywrócono kopię zapasową.";
+
+"vehicle_feed.checked_at_fmt" = "Sprawdzono %@";
+"vehicle_feed.latest_position_at_fmt" = "Ostatnia pozycja pojazdu %@";

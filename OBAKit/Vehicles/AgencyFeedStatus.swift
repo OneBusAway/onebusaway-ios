@@ -14,6 +14,8 @@ struct AgencyFeedStatus: Identifiable {
     let id: String  // agencyID
     let agencyName: String
     var lastFetchedAt: Date?
+    /// Newest report timestamp among the vehicle positions drawn on the map.
+    var latestPositionAt: Date?
     var vehicleCount: Int = 0
     var error: FeedError?
     var httpStatusCode: Int?

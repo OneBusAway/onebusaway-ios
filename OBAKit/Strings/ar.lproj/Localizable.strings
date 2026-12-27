@@ -2539,3 +2539,6 @@
 "settings_controller.backup_section.export" = "تصدير أرشيف النسخ الاحتياطي";
 "settings_controller.backup_section.import" = "استيراد أرشيف النسخ الاحتياطي";
 "settings_controller.backup_section.import_success" = "تمت استعادة النسخة الاحتياطية.";
+
+"vehicle_feed.checked_at_fmt" = "تم التحقق في %@";
+"vehicle_feed.latest_position_at_fmt" = "آخر موقع للمركبة %@";

@@ -2539,3 +2539,6 @@
 "settings_controller.backup_section.export" = "导出备份存档";
 "settings_controller.backup_section.import" = "导入备份存档";
 "settings_controller.backup_section.import_success" = "备份已恢复。";
+
+"vehicle_feed.checked_at_fmt" = "检查时间 %@";
+"vehicle_feed.latest_position_at_fmt" = "最新车辆位置 %@";

@@ -76,15 +76,18 @@ final class VehiclesViewModelTests: OBATestCase {
     }
 
     /// With `withVehicle`, every agency's feed reports one vehicle in Seattle.
-    private func stubVehicleFeeds(on dataLoader: MockDataLoader, withVehicle: Bool = false) throws {
+    private func stubVehicleFeeds(on dataLoader: MockDataLoader, withVehicle: Bool = false, timestamps: [UInt64?] = [nil]) throws {
         var message = TransitRealtime_FeedMessage()
         message.header.gtfsRealtimeVersion = "2.0"
         if withVehicle {
-            var entity = TransitRealtime_FeedEntity()
-            entity.id = "vehicle_1"
-            entity.vehicle.position.latitude = 47.6062
-            entity.vehicle.position.longitude = -122.3321
-            message.entity = [entity]
+            message.entity = timestamps.enumerated().map { index, timestamp in
+                var entity = TransitRealtime_FeedEntity()
+                entity.id = "vehicle_\(index + 1)"
+                entity.vehicle.position.latitude = 47.6062
+                entity.vehicle.position.longitude = -122.3321
+                if let timestamp { entity.vehicle.timestamp = timestamp }
+                return entity
+            }
         }
         let feedData = try message.serializedData()
         dataLoader.mock(data: feedData, contentType: "application/x-protobuf") { request in
@@ -170,6 +173,27 @@ final class VehiclesViewModelTests: OBATestCase {
 
         let names = viewModel.feedStatuses.map(\.agencyName)
         #expect(names == names.sorted())
+    }
+
+    @Test(arguments: [true, false]) @MainActor
+    func `Feed status separates the latest position time from the fetch time`(hasReportTimes: Bool) async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let latest: UInt64 = 1_700_001_800
+        try stubVehicleFeeds(
+            on: dataLoader,
+            withVehicle: true,
+            timestamps: hasReportTimes ? [latest, 0, latest - 60, nil] : [0, nil]
+        )
+        let app = createApplication(dataLoader: dataLoader)
+        let viewModel = VehiclesViewModel(application: app)
+
+        await viewModel.fetchVehicles()
+
+        let status = try #require(viewModel.feedStatuses.first { $0.isSuccess })
+        let fetchedAt = try #require(status.lastFetchedAt)
+        let expectedPosition = hasReportTimes ? Date(timeIntervalSince1970: TimeInterval(latest)) : nil
+        #expect(status.latestPositionAt == expectedPosition)
+        #expect(status.latestPositionAt != fetchedAt)
     }
 
     @Test @MainActor

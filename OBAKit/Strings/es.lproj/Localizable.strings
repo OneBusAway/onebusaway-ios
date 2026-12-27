@@ -2539,3 +2539,6 @@
 "settings_controller.backup_section.export" = "Exportar archivo de respaldo";
 "settings_controller.backup_section.import" = "Importar archivo de respaldo";
 "settings_controller.backup_section.import_success" = "Respaldo restaurado.";
+
+"vehicle_feed.checked_at_fmt" = "Consultado el %@";
+"vehicle_feed.latest_position_at_fmt" = "Última posición del vehículo %@";

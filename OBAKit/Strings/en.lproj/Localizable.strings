@@ -2663,3 +2663,6 @@
 "settings_controller.backup_section.export" = "Export Backup Archive";
 "settings_controller.backup_section.import" = "Import Backup Archive";
 "settings_controller.backup_section.import_success" = "Backup restored.";
+
+"vehicle_feed.checked_at_fmt" = "Checked %@";
+"vehicle_feed.latest_position_at_fmt" = "Latest vehicle position %@";

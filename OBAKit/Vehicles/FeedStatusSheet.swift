@@ -62,9 +62,21 @@ struct FeedStatusRow: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else if let lastFetched = status.lastFetchedAt {
-                    Text("Updated \(lastFetched, style: .relative) ago")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Text(String(
+                        format: OBALoc("vehicle_feed.checked_at_fmt", value: "Checked %@", comment: "When the app last requested the vehicle feed. %@ is a date and time."),
+                        lastFetched.formatted(date: .abbreviated, time: .shortened)
+                    ))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+
+                if let latestPosition = status.latestPositionAt {
+                    Text(String(
+                        format: OBALoc("vehicle_feed.latest_position_at_fmt", value: "Latest vehicle position %@", comment: "When the newest vehicle position was reported. %@ is a date and time."),
+                        latestPosition.formatted(date: .abbreviated, time: .shortened)
+                    ))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 }
 
                 if let error = status.error {

@@ -338,6 +338,9 @@ class VehiclesViewModel: NSObject, ObservableObject, RegionsServiceDelegate {
 
             let vehicles = withPosition.compactMap { RealtimeVehicle(from: $0, agency: agency) }
             status.vehicleCount = vehicles.count
+            status.latestPositionAt = vehicles.compactMap(\.timestamp)
+                .filter { $0.timeIntervalSince1970 > 0 }
+                .max()
             return (vehicles, status)
         } catch {
             status.lastFetchedAt = Date()
