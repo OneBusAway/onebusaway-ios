@@ -20,9 +20,12 @@ struct WidgetContent {
     var totalPages: Int = 0
     /// The widget's bookmark group was deleted. See `WidgetBookmarkGroupCatalog.Selection`.
     var isMissingGroup = false
+    /// The rider's selected favorite cannot currently be shown.
+    var isMissingBookmark = false
 
     static let empty = WidgetContent(bookmarks: [], departures: [:], fetchedAt: nil)
     static let missingGroup = WidgetContent(bookmarks: [], departures: [:], fetchedAt: nil, isMissingGroup: true)
+    static let missingBookmark = WidgetContent(bookmarks: [], departures: [:], fetchedAt: nil, isMissingBookmark: true)
 }
 
 /// Loads the widget's bookmarks and their arrivals from the app-group suite.
@@ -49,13 +52,14 @@ final class WidgetDataProvider {
     /// Favorited bookmarks in `region` from `groupID`, or with nil, in the
     /// Bookmarks tab's group order: the groups by `sortOrder`, then the
     /// ungrouped ones, each by `sortOrder`.
-    private func favorites(in region: Region, groupID: UUID?) -> WidgetBookmarkGroupCatalog.Selection {
+    private func favorites(in region: Region, groupID: UUID?, bookmarkID: UUID? = nil) -> WidgetBookmarkGroupCatalog.Selection {
         let store = UserDefaultsStore(userDefaults: userDefaults)
         return WidgetBookmarkGroupCatalog.favorites(
             inGroup: groupID,
             bookmarks: store.bookmarks,
             groups: store.bookmarkGroups,
-            regionIdentifier: region.regionIdentifier
+            regionIdentifier: region.regionIdentifier,
+            bookmarkID: bookmarkID
         )
     }
 
@@ -101,17 +105,20 @@ final class WidgetDataProvider {
 
     /// The resolved region and the bookmarks `family` shows from `groupID`
     /// (from every group when nil), read from the app-group suite only.
-    private func visibleBookmarks(for family: WidgetFamily, groupID: UUID?) -> VisibleBookmarks {
+    private func visibleBookmarks(for family: WidgetFamily, groupID: UUID?, bookmarkID: UUID?) -> VisibleBookmarks {
         let store = ResolvedRegionStore(userDefaults: userDefaults)
         guard let region = store.region(bundledRegionsFilePath: Bundle.main.path(forResource: "regions", ofType: "json")) else {
             Logger.error("Widget: no region available.")
             return .nothing(.empty)
         }
 
-        switch favorites(in: region, groupID: groupID) {
+        switch favorites(in: region, groupID: groupID, bookmarkID: bookmarkID) {
         case .missingGroup:
             Logger.info("Widget: its bookmark group was deleted.")
             return .nothing(.missingGroup)
+        case .missingBookmark:
+            Logger.info("Widget: its selected favorite is unavailable.")
+            return .nothing(.missingBookmark)
         case .bookmarks(let allBookmarks) where allBookmarks.isEmpty:
             Logger.info("Widget: no bookmarks to load data for.")
             return .nothing(.empty)
@@ -122,9 +129,9 @@ final class WidgetDataProvider {
 
     /// The bookmarks `family` shows, without departures and without touching the
     /// network. For the widget gallery's preview, which WidgetKit wants fast.
-    func localContent(for family: WidgetFamily, groupID: UUID?) -> WidgetContent {
+    func localContent(for family: WidgetFamily, groupID: UUID?, bookmarkID: UUID?) -> WidgetContent {
         let slice: BookmarkSlice
-        switch visibleBookmarks(for: family, groupID: groupID) {
+        switch visibleBookmarks(for: family, groupID: groupID, bookmarkID: bookmarkID) {
         case .nothing(let content):
             return content
         case .shown(_, let shownSlice):
@@ -143,10 +150,10 @@ final class WidgetDataProvider {
     /// at `maximumBookmarks` for `.systemLarge`) from `groupID`, and fetches
     /// departures only for the visible rows so off-page stops never cost extra
     /// network requests.
-    func load(for family: WidgetFamily, groupID: UUID?) async -> WidgetContent {
+    func load(for family: WidgetFamily, groupID: UUID?, bookmarkID: UUID?) async -> WidgetContent {
         let region: Region
         let slice: BookmarkSlice
-        switch visibleBookmarks(for: family, groupID: groupID) {
+        switch visibleBookmarks(for: family, groupID: groupID, bookmarkID: bookmarkID) {
         case .nothing(let content):
             return content
         case .shown(let shownRegion, let shownSlice):

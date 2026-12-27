@@ -25,8 +25,8 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
     func snapshot(for configuration: ConfigurationAppIntent, in context: Context) async -> BookmarkEntry {
         let now = Date()
         let content = context.isPreview
-            ? dataProvider.localContent(for: context.family, groupID: configuration.groupID)
-            : await dataProvider.load(for: context.family, groupID: configuration.groupID)
+            ? dataProvider.localContent(for: context.family, groupID: configuration.groupID, bookmarkID: configuration.bookmarkID)
+            : await dataProvider.load(for: context.family, groupID: configuration.groupID, bookmarkID: configuration.bookmarkID)
         let relevance = Self.timelineRelevance(
             departures: content.departures,
             scheduledDepartures: content.scheduledDepartures,
@@ -43,7 +43,8 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
             totalPages: content.totalPages,
             relevance: relevance,
             groupID: configuration.groupID,
-            isMissingGroup: content.isMissingGroup
+            isMissingGroup: content.isMissingGroup,
+            isMissingBookmark: content.isMissingBookmark
         )
     }
 
@@ -59,7 +60,7 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
     /// when the screen is dimmed, so `CountdownTimelinePlanner` gives it an
     /// entry every time that changes, on the same reload interval.
     func timeline(for configuration: ConfigurationAppIntent, in context: Context) async -> Timeline<BookmarkEntry> {
-        let content = await dataProvider.load(for: context.family, groupID: configuration.groupID)
+        let content = await dataProvider.load(for: context.family, groupID: configuration.groupID, bookmarkID: configuration.bookmarkID)
         let now = Date()
 
         // Offline, timetable departures count too once a bookmark's saved arrivals pass,
@@ -95,7 +96,8 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
                 totalPages: content.totalPages,
                 relevance: relevance,
                 groupID: configuration.groupID,
-                isMissingGroup: content.isMissingGroup
+                isMissingGroup: content.isMissingGroup,
+                isMissingBookmark: content.isMissingBookmark
             )
         }
 

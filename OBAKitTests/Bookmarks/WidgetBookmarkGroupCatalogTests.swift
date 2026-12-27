@@ -106,6 +106,42 @@ struct WidgetBookmarkGroupCatalogTests {
         #expect(names == [])
     }
 
+    @Test func `An individual widget favorite has its own identity and selection`() throws {
+        let bookmarks = storedBookmarks
+        let chosen = try #require(bookmarks.first { $0.name == "Work 2" })
+        let option = WidgetBookmarkGroupCatalog.Option.bookmark(id: chosen.id, name: chosen.name, stopName: chosen.stop.name)
+        let options = WidgetBookmarkGroupCatalog.suggestedOptions(groups: [work, home], bookmarks: bookmarks, regionIdentifier: region)
+        let offeredIDs = options.compactMap { WidgetBookmarkGroupCatalog.bookmarkID(forIdentifier: $0.identifier) }
+
+        #expect(Set(offeredIDs) == Set(bookmarks.filter { $0.isFavorite && $0.regionIdentifier == region }.map(\.id)))
+        #expect(WidgetBookmarkGroupCatalog.groupID(forIdentifier: option.identifier) == nil)
+        #expect(WidgetBookmarkGroupCatalog.options(for: [option.identifier, work.id.uuidString], groups: [work, home], bookmarks: bookmarks, regionIdentifier: region) == [option, .group(id: work.id, name: "Work")])
+
+        let selection = WidgetBookmarkGroupCatalog.favorites(inGroup: nil, bookmarks: bookmarks, groups: [work, home], regionIdentifier: region, bookmarkID: chosen.id)
+        guard case .bookmarks(let shown) = selection else {
+            Issue.record("Expected the selected favorite")
+            return
+        }
+        #expect(shown.map(\.id) == [chosen.id])
+    }
+
+    @Test func `An unavailable individual favorite does not switch the widget to a different bookmark`() throws {
+        let bookmarks = storedBookmarks
+        let hidden = try #require(bookmarks.first { !$0.isFavorite })
+        let outside = try #require(bookmarks.first { $0.regionIdentifier != region })
+        let deleted = UUID()
+
+        for id in [hidden.id, outside.id, deleted] {
+            let option = WidgetBookmarkGroupCatalog.Option.missingBookmark(id: id)
+            #expect(WidgetBookmarkGroupCatalog.options(for: [option.identifier], groups: [work, home], bookmarks: bookmarks, regionIdentifier: region) == [option])
+            let selection = WidgetBookmarkGroupCatalog.favorites(inGroup: nil, bookmarks: bookmarks, groups: [work, home], regionIdentifier: region, bookmarkID: id)
+            if case .missingBookmark = selection {
+                continue
+            }
+            Issue.record("Expected the widget to ask for another favorite")
+        }
+    }
+
     // MARK: - What the settings offer
 
     @Test func `The settings offer All Bookmarks first, then each group in the Bookmarks tab's order`() {

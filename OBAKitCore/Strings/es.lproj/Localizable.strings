@@ -694,6 +694,9 @@
 /* Bookmarks widget message when the bookmark group chosen in its settings was deleted. Riders change the group with Edit Widget. */
 "widget.choose_bookmark_group" = "Edite el widget para elegir un grupo de marcadores.";
 
+/* Bookmarks widget message when the favorite chosen in its settings cannot currently be shown. */
+"widget.choose_favorite_bookmark" = "Edita el widget para elegir un marcador favorito.";
+
 /* Label of the bookmark control in Control Center before a bookmark is picked for it, or after its bookmark was deleted. */
 "widget.control.choose_bookmark" = "Elegir marcador";
 

@@ -60,6 +60,11 @@ public enum WidgetStrings {
         OBALoc("widget.choose_bookmark_group", value: "Edit the widget to choose a bookmark group.", comment: "Bookmarks widget message when the bookmark group chosen in its settings was deleted. Riders change the group with Edit Widget.")
     }
 
+    /// What a widget says when its chosen favorite is unavailable.
+    public static var chooseFavoriteBookmark: String {
+        OBALoc("widget.choose_favorite_bookmark", value: "Edit the widget to choose a favorite bookmark.", comment: "Bookmarks widget message when the favorite chosen in its settings cannot currently be shown.")
+    }
+
     /// Header label: when the widget's data was fetched.
     /// - Parameter time: An already-formatted clock time, e.g. "9:41 AM".
     public static func lastUpdated(at time: String) -> String {

@@ -9,8 +9,7 @@ import WidgetKit
 import AppIntents
 import OBAKitCore
 
-/// The bookmarks widget's settings: which bookmark group it shows. Each widget
-/// has its own, so one can show Home and another Work.
+/// The bookmarks widget's settings: all favorites, one group, or one bookmark.
 ///
 /// Strings resolve from this extension's `AppIntents.strings`; see `RefreshWidgetIntent`.
 struct ConfigurationAppIntent: AppIntent, WidgetConfigurationIntent {
@@ -18,7 +17,7 @@ struct ConfigurationAppIntent: AppIntent, WidgetConfigurationIntent {
     static let description = IntentDescription(LocalizedStringResource("widget_configuration_intent.description", defaultValue: "See upcoming departures for your bookmarks.", table: "AppIntents", bundle: #bundle))
 
     /// All Bookmarks by default (`WidgetBookmarkGroupEntityQuery.defaultResult()`).
-    @Parameter(title: LocalizedStringResource("widget_configuration_intent.group_parameter_title", defaultValue: "Bookmark Group", table: "AppIntents", bundle: #bundle))
+    @Parameter(title: LocalizedStringResource("widget_configuration_intent.title", defaultValue: "Bookmarks", table: "AppIntents", bundle: #bundle))
     var group: WidgetBookmarkGroupEntity?
 
     init() {}
@@ -29,15 +28,19 @@ struct ConfigurationAppIntent: AppIntent, WidgetConfigurationIntent {
         WidgetBookmarkGroupCatalog.groupID(forIdentifier: group?.id)
     }
 
+    var bookmarkID: UUID? {
+        WidgetBookmarkGroupCatalog.bookmarkID(forIdentifier: group?.id)
+    }
+
     func perform() async throws -> some IntentResult {
         return .result()
     }
 }
 
-/// A choice in the bookmarks widget's settings: All Bookmarks, or one group.
+/// A choice in the bookmarks widget's settings.
 struct WidgetBookmarkGroupEntity: AppEntity {
     static let typeDisplayRepresentation = TypeDisplayRepresentation(
-        name: LocalizedStringResource("widget_bookmark_group_entity.type_name", defaultValue: "Bookmark Group", table: "AppIntents", bundle: #bundle)
+        name: LocalizedStringResource("widget_configuration_intent.title", defaultValue: "Bookmarks", table: "AppIntents", bundle: #bundle)
     )
     static let defaultQuery = WidgetBookmarkGroupEntityQuery()
 
@@ -57,29 +60,37 @@ struct WidgetBookmarkGroupEntity: AppEntity {
             DisplayRepresentation(title: "\(name)")
         case .missingGroup:
             DisplayRepresentation(title: LocalizedStringResource("widget_bookmark_group_entity.missing_group", defaultValue: "Choose Group", table: "AppIntents", bundle: #bundle))
+        case .bookmark(_, let name, let stopName):
+            DisplayRepresentation(title: "\(name)", subtitle: "\(stopName)")
+        case .missingBookmark:
+            DisplayRepresentation(title: LocalizedStringResource("select_bookmark_control_intent.title", defaultValue: "Choose Bookmark", table: "AppIntents", bundle: #bundle))
         }
     }
 }
 
-/// The groups are read again on every call, so a group added, renamed or
-/// deleted in the app shows up the next time the settings open. A deleted
-/// group a widget was set to still resolves, as `missingGroup`; see
-/// `WidgetBookmarkGroupCatalog.options(for:groups:)`.
+/// Reads current groups and favorites when WidgetKit opens settings or resolves a saved choice.
 struct WidgetBookmarkGroupEntityQuery: EntityQuery {
     func entities(for identifiers: [String]) async throws -> [WidgetBookmarkGroupEntity] {
-        WidgetBookmarkGroupCatalog.options(for: identifiers, groups: storedGroups()).map(WidgetBookmarkGroupEntity.init)
+        let stored = BookmarkControlStore.storedState()
+        return WidgetBookmarkGroupCatalog.options(
+            for: identifiers,
+            groups: stored.groups,
+            bookmarks: stored.bookmarks,
+            regionIdentifier: stored.region?.regionIdentifier
+        ).map(WidgetBookmarkGroupEntity.init)
     }
 
     func suggestedEntities() async throws -> [WidgetBookmarkGroupEntity] {
-        WidgetBookmarkGroupCatalog.suggestedOptions(groups: storedGroups()).map(WidgetBookmarkGroupEntity.init)
+        let stored = BookmarkControlStore.storedState()
+        return WidgetBookmarkGroupCatalog.suggestedOptions(
+            groups: stored.groups,
+            bookmarks: stored.bookmarks,
+            regionIdentifier: stored.region?.regionIdentifier
+        ).map(WidgetBookmarkGroupEntity.init)
     }
 
     func defaultResult() async -> WidgetBookmarkGroupEntity? {
         WidgetBookmarkGroupEntity(.allBookmarks)
-    }
-
-    private func storedGroups() -> [BookmarkGroup] {
-        BookmarkControlStore.storedState().groups
     }
 }
 

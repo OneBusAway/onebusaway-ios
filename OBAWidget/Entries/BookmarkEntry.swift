@@ -49,6 +49,7 @@ struct BookmarkEntry: TimelineEntry {
 
     /// The widget's bookmark group was deleted, so it asks for another.
     let isMissingGroup: Bool
+    let isMissingBookmark: Bool
 
     init(
         date: Date,
@@ -61,7 +62,8 @@ struct BookmarkEntry: TimelineEntry {
         totalPages: Int? = nil,
         relevance: TimelineEntryRelevance? = nil,
         groupID: UUID? = nil,
-        isMissingGroup: Bool = false
+        isMissingGroup: Bool = false,
+        isMissingBookmark: Bool = false
     ) {
         self.date = date
         self.bookmarks = bookmarks
@@ -74,11 +76,13 @@ struct BookmarkEntry: TimelineEntry {
         self.relevance = relevance
         self.groupID = groupID
         self.isMissingGroup = isMissingGroup
+        self.isMissingBookmark = isMissingBookmark
     }
 
     /// What the widget says when it has no bookmark to show.
     var emptyStateMessage: String {
-        isMissingGroup ? WidgetStrings.chooseBookmarkGroup : WidgetStrings.emptyState
+        if isMissingBookmark { return WidgetStrings.chooseFavoriteBookmark }
+        return isMissingGroup ? WidgetStrings.chooseBookmarkGroup : WidgetStrings.emptyState
     }
 
     /// How many bookmarks a widget of `family` can show. The one source of

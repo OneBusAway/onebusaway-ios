@@ -17,7 +17,6 @@
 "widget_configuration_intent.group_parameter_title" = "즐겨찾기 그룹";
 
 /* App Intents: name of the kind of choice the bookmarks widget's group setting lists. */
-"widget_bookmark_group_entity.type_name" = "즐겨찾기 그룹";
 
 /* App Intents: the bookmarks widget's default group setting, which shows bookmarks from every group. */
 "widget_bookmark_group_entity.all_bookmarks" = "모든 즐겨찾기";
