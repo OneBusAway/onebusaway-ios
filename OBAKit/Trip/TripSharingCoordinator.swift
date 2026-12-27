@@ -76,26 +76,26 @@ final class TripSharingCoordinator: NSObject, DestinationStopPickerDelegate {
 
     // MARK: - Share Sheet
 
-    /// Dismisses the picker, encodes the share URL (with an optional destination
-    /// stop), and presents the share sheet.
+    /// The share URL for the departure's region, with an optional destination stop.
+    func shareURL(for departure: ArrivalDeparture, destinationStopID: StopID?) -> URL? {
+        let region: Region?
+        if let sourceRegionID = departure.regionIdentifier {
+            region = application.regionsService.find(id: sourceRegionID)
+        } else {
+            region = application.currentRegion
+        }
+
+        guard let region, let router = application.appLinksRouter else { return nil }
+        return router.encode(arrivalDeparture: departure, region: region, destinationStopID: destinationStopID)
+    }
+
+    /// Builds the share URL, dismisses the picker, then presents the share sheet.
     private func shareTrip(arrivalDeparture: ArrivalDeparture, destinationStopID: StopID?) {
         guard let presenter else { return }
+        let url = shareURL(for: arrivalDeparture, destinationStopID: destinationStopID)
         presenter.dismiss(animated: true) { [weak self] in
             guard let self, let presenter = self.presenter else { return }
-            guard
-                let region = self.application.currentRegion,
-                let appLinksRouter = self.application.appLinksRouter
-            else {
-                Logger.error("Missing region or appLinksRouter for trip sharing. tripID: \(arrivalDeparture.tripID), stopID: \(arrivalDeparture.stopID)")
-                self.presentShareError()
-                return
-            }
-
-            guard let url = appLinksRouter.encode(
-                arrivalDeparture: arrivalDeparture,
-                region: region,
-                destinationStopID: destinationStopID
-            ) else {
+            guard let url else {
                 Logger.error("Failed to encode trip sharing URL. tripID: \(arrivalDeparture.tripID), destinationStopID: \(destinationStopID ?? "none")")
                 self.presentShareError()
                 return

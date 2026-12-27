@@ -212,6 +212,46 @@ final class TripSharingCoordinatorTests: OBATestCase {
         #expect(components.queryItem(named: "trip_id")?.value == "1_40984902")
     }
 
+    @Test @MainActor
+    func `Stop and trip links use the requested region sidecar`() throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let router = try #require(app.appLinksRouter)
+        let sourceRegion = Fixtures.customRegionWithSidecarAndUmami
+        let departure = try makeArrivalDeparture()
+        let stop = try #require(departure.stop)
+
+        let stopURL = try #require(router.url(for: stop, region: sourceRegion))
+        let tripURL = try #require(router.encode(arrivalDeparture: departure, region: sourceRegion))
+
+        #expect(stopURL.host == "obaco.example.com")
+        #expect(stopURL.path == "/regions/\(sourceRegion.id)/stops/\(stop.id)")
+        #expect(tripURL.host == "obaco.example.com")
+        #expect(tripURL.path == "/regions/\(sourceRegion.id)/stops/\(stop.id)/trips")
+        #expect(router.url(for: stop, region: Fixtures.customMinneapolisRegion) == nil)
+    }
+
+    @Test @MainActor
+    func `Sharing a departure from another region keeps the trip source in the link`() throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        let puget = Fixtures.pugetSoundRegion
+        let tampa = Fixtures.tampaRegion
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: tampa.OBABaseURL)
+        app.regionsService.automaticallySelectRegion = false
+        app.regionsService.currentRegion = tampa
+        try #require(app.currentRegion?.id == tampa.id)
+
+        let decoder = JSONDecoder.RESTDecoder(regionIdentifier: puget.id)
+        let data = Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_10914.json")
+        let arrivals = try decoder.decode(RESTAPIResponse<StopArrivals>.self, from: data).entry
+        let departure = try #require(arrivals.arrivalsAndDepartures.first)
+        let presenter = RecordingPresenter()
+        let coordinator = TripSharingCoordinator(application: app, presenter: presenter)
+
+        let url = try #require(coordinator.shareURL(for: departure, destinationStopID: "1_431"))
+        #expect(url.path == "/regions/1/stops/1_10914/trips")
+    }
+
     // MARK: - Delegate paths
     //
     // `UIActivityViewController` does not expose its `activityItems`, so the URL

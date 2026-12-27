@@ -21,18 +21,13 @@ public class AppLinksRouter: NSObject {
         self.application = application
     }
 
-    /// The base URL for all operations in this object.
-    private var baseURL: URL? {
-        application.regionsService.currentRegion?.sidecarBaseURL
-    }
-
     /// Creates a link to the OneBusAway stop page for the specified stop and region.
     ///
     /// - Parameters:
     ///   - stop: The stop for which a link will be created.
     ///   - region: The region in which the link will exist.
     public func url(for stop: Stop, region: Region) -> URL? {
-        guard let baseURL else { return nil }
+        guard let baseURL = region.sidecarBaseURL else { return nil }
 
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
         components.path = String(format: "/regions/%d/stops/%@", region.regionIdentifier, stop.id)
@@ -52,7 +47,7 @@ public class AppLinksRouter: NSObject {
     ///   - region: The region in which the `ArrivalDeparture` exists.
     ///   - destinationStopID: The stop where the passenger intends to exit. See: https://github.com/OneBusAway/onebusaway-ios/issues/449
     public func encode(arrivalDeparture: ArrivalDeparture, region: Region, destinationStopID: StopID? = nil) -> URL? {
-        guard let baseURL else { return nil }
+        guard let baseURL = region.sidecarBaseURL else { return nil }
 
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
         components.path = String(format: deepLinkPathFormat, region.regionIdentifier, arrivalDeparture.stopID)
