@@ -221,6 +221,10 @@ final class SurveyViewModel {
                 // tripping `.malformedSurveyData` after validation already passed.
                 let heroResponse: SurveyQuestionResponse
                 if heroQuestion.content.type == .label {
+                    guard survey.remainingQuestions.contains(where: { $0.content.type != .label }) else {
+                        submissionResultSubject.send(.failure(.malformedSurveyData))
+                        return
+                    }
                     // An opening statement has no input. The stop card sends the
                     // same empty answer to create the survey response.
                     heroResponse = SurveyService.createQuestionResponse(question: heroQuestion, answer: "")
