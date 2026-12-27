@@ -361,8 +361,8 @@ extension UserDefaultsStore {
         return bookmarks.filter { $0.regionIdentifier == region.regionIdentifier }
     }
 
-    func updateBookmarksWithStop(_ stop: Stop, region: Region) {
-        let matchingBookmarks = bookmarks.filter { $0.stopID == stop.id && $0.regionIdentifier == region.regionIdentifier }
+    func updateBookmarksWithStop(_ stop: Stop, regionID: RegionIdentifier) {
+        let matchingBookmarks = bookmarks.filter { $0.stopID == stop.id && $0.regionIdentifier == regionID }
         for bookmark in matchingBookmarks {
             bookmark.stop = stop
             upsert(bookmark: bookmark)

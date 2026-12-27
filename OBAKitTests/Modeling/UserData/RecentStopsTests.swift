@@ -178,6 +178,24 @@ final class RecentStopsTests: OBATestCase {
         #expect(tampaRecents.first?.routeIDs == ["tampa_route"])
     }
 
+    @Test func `A delayed recent stop refreshes only bookmarks in its source region`() throws {
+        let store = UserDefaultsStore(userDefaults: userDefaults)
+        let puget = Fixtures.pugetSoundRegion
+        let tampa = Fixtures.tampaRegion
+        let pugetStop = try Self.makeStop(id: "1_660", routeIDs: ["puget_old"], regionIdentifier: puget.regionIdentifier)
+        let tampaStop = try Self.makeStop(id: "1_660", routeIDs: ["tampa_route"], regionIdentifier: tampa.regionIdentifier)
+        let pugetBookmark = Bookmark(name: "Puget", regionIdentifier: puget.regionIdentifier, stop: pugetStop)
+        let tampaBookmark = Bookmark(name: "Tampa", regionIdentifier: tampa.regionIdentifier, stop: tampaStop)
+        store.add(pugetBookmark)
+        store.add(tampaBookmark)
+
+        let refreshed = try Self.makeStop(id: "1_660", routeIDs: ["puget_new"], regionIdentifier: puget.regionIdentifier)
+        store.addRecentStop(refreshed, region: tampa)
+
+        #expect(store.findBookmark(id: pugetBookmark.id)?.stop.routeIDs == ["puget_new"])
+        #expect(store.findBookmark(id: tampaBookmark.id)?.stop.routeIDs == ["tampa_route"])
+    }
+
     /// Swipe-deleting a recent stop in one region must leave a colliding stop ID
     /// in another region intact.
     @Test func `Deleting a recent stop preserves a colliding stop ID in another region`() throws {

@@ -63,7 +63,9 @@ extension UserDefaultsStore {
     public func addRecentStop(_ stop: Stop, region: Region) {
         var recentStops = self.recentStops
 
-        updateBookmarksWithStop(stop, region: region)
+        // A response can carry a stop from the region selected when the request started.
+        let targetRegionID = stop.regionIdentifier ?? region.regionIdentifier
+        updateBookmarksWithStop(stop, regionID: targetRegionID)
 
         // A stop's identity within a region is its `id` and `regionIdentifier`.
         // `firstIndex(of:)` would compare every field `Stop.isEqual` covers —
@@ -76,7 +78,6 @@ extension UserDefaultsStore {
         // `removeAll` rather than removing the first match: a store that already
         // accumulated duplicates before this fix heals the next time the user
         // views that stop, instead of shedding one copy per visit.
-        let targetRegionID = stop.regionIdentifier ?? region.regionIdentifier
         recentStops.removeAll { existing in
             guard existing.id == stop.id else { return false }
             if let existingRegionID = existing.regionIdentifier {
