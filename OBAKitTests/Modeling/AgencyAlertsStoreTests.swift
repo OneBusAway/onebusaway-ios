@@ -1166,4 +1166,83 @@ final class AgencyAlertsStoreTests: OBATestCase {
         #expect(relaunchedStore.agencyAlerts.map(\.id) == ["regional-alert"])
         #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) != nil)
     }
+
+    @Test @MainActor
+    func `Repeated failures across launches expire stale regional agency alerts after cacheTTL while fresher agencies survive`() async throws {
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+        dataLoader.mock(data: try feed(alertIDs: ["agency-1-alert"], agencyID: "1")) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: ["agency-3-initial"], agencyID: "3")) { $0.url?.path.hasSuffix("/alerts-for-agency/3.pb") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        regionsService.currentRegion = Fixtures.pugetSoundRegion
+
+        let ttl: TimeInterval = 86_400
+        let baseTime = Date(timeIntervalSince1970: 1_800_000_000)
+
+        let firstStore = AgencyAlertsStore(
+            userDefaults: userDefaults,
+            regionsService: regionsService,
+            cacheTTL: ttl,
+            now: { baseTime }
+        )
+        firstStore.apiService = buildRESTService(dataLoader: dataLoader)
+        firstStore.obacoService = nil
+        try await firstStore.update()
+        #expect(Set(firstStore.agencyAlerts.map(\.id)) == ["agency-1-alert", "agency-3-initial"])
+
+        // 12 hours later: agency 1 fails (within TTL -> preserved at t0 timestamp),
+        // while agency 3 succeeds with a newer alert (refreshes agency 3 timestamp to t0 + 12h).
+        let midLoader = MockDataLoader(testName: "\(name)-mid-partial-failure")
+        stubAgenciesWithCoverage(dataLoader: midLoader)
+        midLoader.mock(data: Data(), statusCode: 500) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        midLoader.mock(data: try feed(alertIDs: ["agency-3-refreshed"], agencyID: "3")) { $0.url?.path.hasSuffix("/alerts-for-agency/3.pb") ?? false }
+        midLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+
+        let midStore = AgencyAlertsStore(
+            userDefaults: userDefaults,
+            regionsService: regionsService,
+            cacheTTL: ttl,
+            now: { baseTime.addingTimeInterval(43_200) }
+        )
+        midStore.apiService = buildRESTService(dataLoader: midLoader)
+        midStore.obacoService = nil
+        try await midStore.update()
+        #expect(Set(midStore.agencyAlerts.map(\.id)) == ["agency-1-alert", "agency-3-refreshed"])
+
+        // 24h + 1s after initial fetch (only 12h + 1s after midStore persisted):
+        // both agency 1 and agency 3 fail. Agency 1 has exceeded TTL since its last success (t0)
+        // and must be dropped, while agency 3 (refreshed at t0 + 12h) remains within TTL.
+        let allFailingLoader = MockDataLoader(testName: "\(name)-past-ttl-failure")
+        stubAgenciesWithCoverage(dataLoader: allFailingLoader)
+        allFailingLoader.mock(data: Data(), statusCode: 500) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+
+        let pastAgencyOneTTLStore = AgencyAlertsStore(
+            userDefaults: userDefaults,
+            regionsService: regionsService,
+            cacheTTL: ttl,
+            now: { baseTime.addingTimeInterval(ttl + 1) }
+        )
+        #expect(pastAgencyOneTTLStore.agencyAlerts.map(\.id) == ["agency-3-refreshed"])
+
+        pastAgencyOneTTLStore.apiService = buildRESTService(dataLoader: allFailingLoader)
+        pastAgencyOneTTLStore.obacoService = nil
+        try await pastAgencyOneTTLStore.update()
+        #expect(pastAgencyOneTTLStore.agencyAlerts.map(\.id) == ["agency-3-refreshed"])
+
+        // 36h + 1s after t0 (24h + 1s after agency 3's refresh): agency 3 now exceeds TTL too,
+        // leaving zero alerts and clearing the cached region entry on disk.
+        let pastAllTTLStore = AgencyAlertsStore(
+            userDefaults: userDefaults,
+            regionsService: regionsService,
+            cacheTTL: ttl,
+            now: { baseTime.addingTimeInterval(43_200 + ttl + 1) }
+        )
+        #expect(pastAllTTLStore.agencyAlerts.isEmpty)
+        #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) == nil)
+
+        pastAllTTLStore.apiService = buildRESTService(dataLoader: allFailingLoader)
+        pastAllTTLStore.obacoService = nil
+        try await pastAllTTLStore.update()
+        #expect(pastAllTTLStore.agencyAlerts.isEmpty)
+        #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) == nil)
+    }
 }

@@ -97,7 +97,8 @@ public final class AgencyAlertsStore: NSObject, Sendable {
             agencies: hydrated.agencies,
             readAlertIDs: initialReadIDs,
             alerts: hydrated.alerts,
-            regionalAlertsByAgency: hydrated.regionalAlertsByAgency
+            regionalAlertsByAgency: hydrated.regionalAlertsByAgency,
+            regionalAgencyLastSuccessAt: hydrated.regionalAgencyLastSuccessAt
         ))
 
         super.init()
@@ -138,6 +139,9 @@ public final class AgencyAlertsStore: NSObject, Sendable {
         /// fetch after launch retains hydrated disk-cache alerts rather than treating
         /// an empty fallback as an all-clear.
         var regionalAlertsByAgency: [String: [AgencyAlert]] = [:]
+        /// Timestamp of the last successful regional fetch for each agency ID.
+        /// Preserved across failed fetches so cached alerts still expire after `cacheTTL`.
+        var regionalAgencyLastSuccessAt: [String: Date] = [:]
         /// Monotonic counter incremented whenever `alerts` changes.
         var alertsRevision: UInt64 = 0
         #if DEBUG
@@ -396,22 +400,40 @@ public final class AgencyAlertsStore: NSObject, Sendable {
         obacoAlerts: [AgencyAlert],
         generation: Int
     ) {
+        let updateNow = now()
         let regionID = regionsService.currentRegion?.regionIdentifier ?? apiService?.regionIdentifier
-        let snapshotToPersist: (alerts: [AgencyAlert], agencies: [AgencyWithCoverage], regionalAgencyIDsByAlertID: [String: [String]])? = state.withLock { state in
+        let snapshotToPersist: (
+            alerts: [AgencyAlert],
+            agencies: [AgencyWithCoverage],
+            regionalAgencyIDsByAlertID: [String: [String]],
+            obacoAlertIDs: Set<String>,
+            regionalAgencyLastSuccessAt: [String: Date],
+            savedAt: Date
+        )? = state.withLock { state in
             guard state.updateGeneration == generation else { return nil }
 
             let activeAgencyIDs = Set(state.agencies.map(\.agencyID))
             state.regionalAlertsByAgency = state.regionalAlertsByAgency.filter { activeAgencyIDs.contains($0.key) }
+            state.regionalAgencyLastSuccessAt = state.regionalAgencyLastSuccessAt.filter { activeAgencyIDs.contains($0.key) }
 
             for (agencyID, fetchedAlerts) in regionalResult.alertsByAgency {
                 if regionalResult.failedAgencyIDs.contains(agencyID) {
-                    if !fetchedAlerts.isEmpty {
-                        state.regionalAlertsByAgency[agencyID] = fetchedAlerts
+                    let isWithinTTL = state.regionalAgencyLastSuccessAt[agencyID].map {
+                        updateNow.timeIntervalSince($0) < cacheTTL
+                    } ?? false
+                    if isWithinTTL {
+                        if !fetchedAlerts.isEmpty {
+                            state.regionalAlertsByAgency[agencyID] = fetchedAlerts
+                        }
+                        // On cold relaunch the service has no in-memory cache; keep any hydrated
+                        // regional alerts for this failed agency without resetting its freshness timestamp.
+                    } else {
+                        state.regionalAlertsByAgency.removeValue(forKey: agencyID)
+                        state.regionalAgencyLastSuccessAt.removeValue(forKey: agencyID)
                     }
-                    // On cold relaunch the service has no in-memory cache; keep any hydrated
-                    // regional alerts for this failed agency instead of treating `[]` as all-clear.
                 } else {
                     state.regionalAlertsByAgency[agencyID] = fetchedAlerts
+                    state.regionalAgencyLastSuccessAt[agencyID] = updateNow
                 }
             }
 
@@ -423,6 +445,7 @@ public final class AgencyAlertsStore: NSObject, Sendable {
                     combinedAlerts.append(alert)
                 }
             }
+            let obacoAlertIDs = Set(obacoAlerts.map(\.id))
             combinedAlerts.append(contentsOf: obacoAlerts)
 
             var deduplicated: [String: AgencyAlert] = [:]
@@ -447,7 +470,14 @@ public final class AgencyAlertsStore: NSObject, Sendable {
             state.alerts = Set(values)
             state.alertsRevision &+= 1
             let sortedSourceIDs = regionalAgencyIDsByAlertID.mapValues { $0.sorted() }
-            return (values, state.agencies, sortedSourceIDs)
+            return (
+                values,
+                state.agencies,
+                sortedSourceIDs,
+                obacoAlertIDs,
+                state.regionalAgencyLastSuccessAt,
+                updateNow
+            )
         }
 
         if let snapshotToPersist {
@@ -456,6 +486,9 @@ public final class AgencyAlertsStore: NSObject, Sendable {
                     alerts: snapshotToPersist.alerts,
                     agencies: snapshotToPersist.agencies,
                     regionalAgencyIDsByAlertID: snapshotToPersist.regionalAgencyIDsByAlertID,
+                    obacoAlertIDs: snapshotToPersist.obacoAlertIDs,
+                    regionalAgencyLastSuccessAt: snapshotToPersist.regionalAgencyLastSuccessAt,
+                    savedAt: snapshotToPersist.savedAt,
                     regionID: regionID
                 )
             }
@@ -600,6 +633,7 @@ extension AgencyAlertsStore: RegionsServiceDelegate {
             state.readAlertIDs.removeAll()
             state.alerts.removeAll()
             state.regionalAlertsByAgency.removeAll()
+            state.regionalAgencyLastSuccessAt.removeAll()
             state.alertsRevision &+= 1
             userDefaults.set([], forKey: UserDefaultKeys.readAgencyAlertIDs)
             return (hadAlerts, task)
@@ -622,11 +656,20 @@ private extension AgencyAlertsStore {
         /// Regional agency feed IDs that supplied this alert (`[]` for Obaco-only alerts;
         /// `nil` only for pre-existing caches before per-source tracking was recorded).
         let regionalAgencyIDs: [String]?
+        /// Whether Obaco also supplied this alert (`nil` in caches written before
+        /// Obaco attribution was stored separately; falls back to `regionalAgencyIDs == []`).
+        let hasObacoSource: Bool?
 
-        init(feedEntityData: Data, isRegionWide: Bool, regionalAgencyIDs: [String]? = nil) {
+        init(
+            feedEntityData: Data,
+            isRegionWide: Bool,
+            regionalAgencyIDs: [String]? = nil,
+            hasObacoSource: Bool? = nil
+        ) {
             self.feedEntityData = feedEntityData
             self.isRegionWide = isRegionWide
             self.regionalAgencyIDs = regionalAgencyIDs
+            self.hasObacoSource = hasObacoSource
         }
     }
 
@@ -644,6 +687,51 @@ private extension AgencyAlertsStore {
         let savedAt: Date
         let agencies: [PersistedAgency]
         let alerts: [PersistedAlert]
+        /// Per-agency last successful fetch timestamps (`nil` on legacy caches,
+        /// which fall back to `savedAt`).
+        let regionalAgencyLastSuccessAt: [String: Date]?
+        /// Last time Obaco alerts were successfully persisted (`nil` falls back to `savedAt`).
+        let obacoLastSuccessAt: Date?
+
+        init(
+            regionID: Int,
+            savedAt: Date,
+            agencies: [PersistedAgency],
+            alerts: [PersistedAlert],
+            regionalAgencyLastSuccessAt: [String: Date]? = nil,
+            obacoLastSuccessAt: Date? = nil
+        ) {
+            self.regionID = regionID
+            self.savedAt = savedAt
+            self.agencies = agencies
+            self.alerts = alerts
+            self.regionalAgencyLastSuccessAt = regionalAgencyLastSuccessAt
+            self.obacoLastSuccessAt = obacoLastSuccessAt
+        }
+
+        func isFresh(timestamp: Date?, ttl: TimeInterval, now: Date) -> Bool {
+            now.timeIntervalSince(timestamp ?? savedAt) < ttl
+        }
+
+        func hasFreshAlerts(ttl: TimeInterval, now: Date) -> Bool {
+            alerts.contains { attribution(for: $0, ttl: ttl, now: now).keep }
+        }
+
+        func attribution(
+            for item: PersistedAlert,
+            ttl: TimeInterval,
+            now: Date
+        ) -> (keep: Bool, freshRegionalAgencyIDs: [String]) {
+            guard let sourceIDs = item.regionalAgencyIDs else {
+                return (isFresh(timestamp: savedAt, ttl: ttl, now: now), [])
+            }
+            let obacoFresh = (item.hasObacoSource ?? sourceIDs.isEmpty)
+                && isFresh(timestamp: obacoLastSuccessAt, ttl: ttl, now: now)
+            let freshRegional = sourceIDs.filter { agencyID in
+                isFresh(timestamp: regionalAgencyLastSuccessAt?[agencyID], ttl: ttl, now: now)
+            }
+            return (obacoFresh || !freshRegional.isEmpty, freshRegional)
+        }
     }
 
     func hydrateFromCacheIfInitial(regionID: Int) {
@@ -656,6 +744,7 @@ private extension AgencyAlertsStore {
             state.agencies = hydrated.agencies
             state.alerts = hydrated.alerts
             state.regionalAlertsByAgency = hydrated.regionalAlertsByAgency
+            state.regionalAgencyLastSuccessAt = hydrated.regionalAgencyLastSuccessAt
             state.alertsRevision &+= 1
         }
     }
@@ -664,9 +753,11 @@ private extension AgencyAlertsStore {
         alerts: [AgencyAlert],
         agencies: [AgencyWithCoverage],
         regionalAgencyIDsByAlertID: [String: [String]],
+        obacoAlertIDs: Set<String>,
+        regionalAgencyLastSuccessAt: [String: Date],
+        savedAt: Date,
         regionID: Int
     ) {
-        let nowDate = now()
         let persistedAgencies = agencies.map { coverage in
             PersistedAgency(
                 agencyID: coverage.agencyID,
@@ -682,7 +773,8 @@ private extension AgencyAlertsStore {
             return PersistedAlert(
                 feedEntityData: data,
                 isRegionWide: alert.isRegionWide,
-                regionalAgencyIDs: regionalAgencyIDsByAlertID[alert.id] ?? []
+                regionalAgencyIDs: regionalAgencyIDsByAlertID[alert.id] ?? [],
+                hasObacoSource: obacoAlertIDs.contains(alert.id)
             )
         }
 
@@ -690,16 +782,18 @@ private extension AgencyAlertsStore {
             var map = Self.readCacheMap(from: userDefaults)
             // Purge expired entries opportunistically on write.
             map = map.filter { _, entry in
-                nowDate.timeIntervalSince(entry.savedAt) < cacheTTL
+                entry.hasFreshAlerts(ttl: cacheTTL, now: savedAt)
             }
             if persistedAlerts.isEmpty {
                 map.removeValue(forKey: String(regionID))
             } else {
                 map[String(regionID)] = CachedRegionAlerts(
                     regionID: regionID,
-                    savedAt: nowDate,
+                    savedAt: savedAt,
                     agencies: persistedAgencies,
-                    alerts: persistedAlerts
+                    alerts: persistedAlerts,
+                    regionalAgencyLastSuccessAt: regionalAgencyLastSuccessAt,
+                    obacoLastSuccessAt: savedAt
                 )
             }
             Self.writeCacheMap(map, to: userDefaults)
@@ -711,10 +805,15 @@ private extension AgencyAlertsStore {
         regionID: Int?,
         ttl: TimeInterval,
         now: Date
-    ) -> (agencies: [AgencyWithCoverage], alerts: Set<AgencyAlert>, regionalAlertsByAgency: [String: [AgencyAlert]]) {
+    ) -> (
+        agencies: [AgencyWithCoverage],
+        alerts: Set<AgencyAlert>,
+        regionalAlertsByAgency: [String: [AgencyAlert]],
+        regionalAgencyLastSuccessAt: [String: Date]
+    ) {
         var map = readCacheMap(from: userDefaults)
         let validMap = map.filter { _, entry in
-            now.timeIntervalSince(entry.savedAt) < ttl
+            entry.hasFreshAlerts(ttl: ttl, now: now)
         }
         if validMap.count != map.count {
             writeCacheMap(validMap, to: userDefaults)
@@ -722,12 +821,20 @@ private extension AgencyAlertsStore {
         }
 
         guard let regionID, let entry = map[String(regionID)] else {
-            return ([], [], [:])
+            return ([], [], [:], [:])
         }
 
         let reconstructedAgencies = decodeAgencies(entry.agencies, regionID: regionID)
         var restoredAlerts: Set<AgencyAlert> = []
         var regionalAlertsByAgency: [String: [AgencyAlert]] = [:]
+        var regionalAgencyLastSuccessAt: [String: Date] = [:]
+
+        if let savedTimestamps = entry.regionalAgencyLastSuccessAt {
+            for (agencyID, ts) in savedTimestamps where now.timeIntervalSince(ts) < ttl {
+                regionalAgencyLastSuccessAt[agencyID] = ts
+            }
+        }
+
         for item in entry.alerts {
             guard let feedEntity = try? TransitRealtime_FeedEntity(serializedBytes: item.feedEntityData) else {
                 continue
@@ -740,16 +847,21 @@ private extension AgencyAlertsStore {
             }
             guard let alert = decodedAlert else { continue }
 
+            let attr = entry.attribution(for: item, ttl: ttl, now: now)
+            guard attr.keep else { continue }
             restoredAlerts.insert(alert)
-            if let sourceAgencyIDs = item.regionalAgencyIDs {
-                for agencyID in sourceAgencyIDs {
+
+            if item.regionalAgencyIDs != nil {
+                for agencyID in attr.freshRegionalAgencyIDs {
                     regionalAlertsByAgency[agencyID, default: []].append(alert)
+                    regionalAgencyLastSuccessAt[agencyID] = entry.regionalAgencyLastSuccessAt?[agencyID] ?? entry.savedAt
                 }
             } else if !item.isRegionWide && !alert.agencyID.isEmpty {
                 regionalAlertsByAgency[alert.agencyID, default: []].append(alert)
+                regionalAgencyLastSuccessAt[alert.agencyID] = regionalAgencyLastSuccessAt[alert.agencyID] ?? entry.savedAt
             }
         }
-        return (reconstructedAgencies, restoredAlerts, regionalAlertsByAgency)
+        return (reconstructedAgencies, restoredAlerts, regionalAlertsByAgency, regionalAgencyLastSuccessAt)
     }
 
     static func decodeAgencies(_ persisted: [PersistedAgency], regionID: Int) -> [AgencyWithCoverage] {
