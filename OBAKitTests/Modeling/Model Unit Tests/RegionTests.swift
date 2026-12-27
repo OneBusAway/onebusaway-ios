@@ -183,6 +183,32 @@ final class RegionTests: OBATestCase {
         #expect(multiBoundRegion.contains(location: locBetween))
     }
 
+    @Test(arguments: [179.0, -179.0])
+    func `A region crossing the date line includes riders on both sides`(centerLongitude: Double) throws {
+        let region = try createTestRegion(bounds: [
+            ["lat": 10, "lon": centerLongitude, "latSpan": 2, "lonSpan": 4]
+        ])
+
+        #expect(region.contains(location: CLLocation(latitude: 10, longitude: 179.5)))
+        #expect(region.contains(location: CLLocation(latitude: 10, longitude: -179.5)))
+        #expect(!region.contains(location: CLLocation(latitude: 10, longitude: 0)))
+        #expect(!region.contains(location: CLLocation(latitude: 20, longitude: 179.5)))
+        #expect(abs(region.centerCoordinate.longitude - centerLongitude) < 0.001)
+        #expect(abs(region.serviceRect.width / MKMapRect.world.width * 360 - 4) < 0.001)
+    }
+
+    @Test func `Separate region bounds near the date line share one local viewport`() throws {
+        let region = try createTestRegion(bounds: [
+            ["lat": 10, "lon": 179, "latSpan": 2, "lonSpan": 1],
+            ["lat": 10, "lon": -179, "latSpan": 2, "lonSpan": 1]
+        ])
+
+        #expect(region.contains(location: CLLocation(latitude: 10, longitude: 179)))
+        #expect(region.contains(location: CLLocation(latitude: 10, longitude: -179)))
+        #expect(!region.contains(location: CLLocation(latitude: 10, longitude: 0)))
+        #expect(abs(region.serviceRect.width / MKMapRect.world.width * 360 - 3) < 0.001)
+    }
+
     @Test func `distanceFrom calculates distance from region center`() throws {
         let centerLat = 47.6097
         let centerLon = -122.3331

@@ -496,33 +496,33 @@ public final class Region: NSObject, Identifiable, Codable, Sendable {
         var lonSpanMeters: CLLocationDistance {
             111_320.0 * cos(lat * .pi / 180.0) * lonSpan
         }
+
+        func mapRect(alignedWith referenceX: Double) -> MKMapRect {
+            let worldWidth = MKMapRect.world.width
+            let centerX = MKMapPoint(coordinate).x
+            let alignedX = referenceX + (centerX - referenceX).remainder(dividingBy: worldWidth)
+            let width = worldWidth * min(abs(lonSpan), 360) / 360
+            let halfLatitudeSpan = abs(latSpan) / 2
+            let north = CLLocationCoordinate2D(latitude: min(lat + halfLatitudeSpan, 90), longitude: lon)
+            let south = CLLocationCoordinate2D(latitude: max(lat - halfLatitudeSpan, -90), longitude: lon)
+            let northY = MKMapPoint(north).y
+            let southY = MKMapPoint(south).y
+
+            return MKMapRect(x: alignedX - width / 2, y: northY, width: width, height: southY - northY)
+        }
     }
 
     /// An internal array of region boundaries. Use `serviceRect` instead.
     let regionBounds: [RegionBound]
 
     /// Returns a map rect that describes this region's boundaries, or `.null` when `regionBounds` is empty.
+    /// A region at the date line may extend beyond the canonical map world.
     public var serviceRect: MKMapRect {
-        guard !regionBounds.isEmpty else {
-            return .null
+        guard let firstBound = regionBounds.first else { return .null }
+        let referenceX = MKMapPoint(firstBound.coordinate).x
+        return regionBounds.reduce(MKMapRect.null) { rect, bounds in
+            rect.union(bounds.mapRect(alignedWith: referenceX))
         }
-
-        var minX: Double = .greatestFiniteMagnitude
-        var minY: Double = .greatestFiniteMagnitude
-        var maxX: Double = .leastNormalMagnitude
-        var maxY: Double = .leastNormalMagnitude
-
-        for bounds in regionBounds {
-            let a = MKMapPoint(CLLocationCoordinate2D(latitude: bounds.lat + bounds.latSpan / 2.0, longitude: bounds.lon - bounds.lonSpan / 2.0))
-            let b = MKMapPoint(CLLocationCoordinate2D(latitude: bounds.lat - bounds.latSpan / 2.0, longitude: bounds.lon + bounds.lonSpan / 2.0))
-
-            minX = min(minX, min(a.x, b.x))
-            minY = min(minY, min(a.y, b.y))
-            maxX = max(maxX, max(a.x, b.x))
-            maxY = max(maxY, max(a.y, b.y))
-        }
-
-        return MKMapRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
     /// Returns the center coordinate of `serviceRect`, or `kCLLocationCoordinate2DInvalid` when `serviceRect` is null.
@@ -552,12 +552,16 @@ public final class Region: NSObject, Identifiable, Codable, Sendable {
     /// - Parameter location: The location to calculate inclusion in this region. Optional. If `nil` is provided, then this method will always return `false`.
     /// - Returns: True if the location is within `serviceRect` and false otherwise.
     public func contains(location: CLLocation?) -> Bool {
-        guard let location = location else {
+        guard let location, CLLocationCoordinate2DIsValid(location.coordinate) else {
             return false
         }
 
         let point = MKMapPoint(location.coordinate)
-        return serviceRect.contains(point)
+        let rect = serviceRect
+        let worldWidth = MKMapRect.world.width
+        return rect.contains(point)
+            || rect.contains(MKMapPoint(x: point.x + worldWidth, y: point.y))
+            || rect.contains(MKMapPoint(x: point.x - worldWidth, y: point.y))
     }
 
     // MARK: - Fare Payment
