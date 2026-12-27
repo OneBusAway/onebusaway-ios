@@ -107,6 +107,33 @@ final class ReferencesTests: OBATestCase {
         #expect(situation.urlString == nil)
     }
 
+    @Test func `A stop response decodes service alert text without a language tag`() throws {
+        let data = Data("""
+        {
+          "code": 200, "version": 2, "currentTime": 1800000000000,
+          "data": {
+            "list": [{"id": "1_100", "name": "Transit Center", "code": "100", "lat": 47.6, "lon": -122.3, "locationType": 0, "routeIds": []}],
+            "references": {"situations": [{
+              "id": "1_detour", "creationTime": 1800000000000, "activeWindows": [], "publicationWindows": [],
+              "allAffects": [{"stopId": "1_100"}], "consequences": [], "reason": "CONSTRUCTION", "severity": "NORMAL",
+              "summary": {"value": "Detour in effect"},
+              "description": {"lang": "en", "value": "Use the temporary stop."},
+              "url": {"lang": null, "value": "https://transit.example/alerts/1"}
+            }]}
+          }
+        }
+        """.utf8)
+        let response = try JSONDecoder.RESTDecoder(regionIdentifier: 1).decode(RESTAPIResponse<[Stop]>.self, from: data)
+        let alert = try #require(response.references?.serviceAlerts.first)
+
+        #expect(response.list.map(\.id) == ["1_100"])
+        #expect(alert.summary?.lang == "")
+        #expect(alert.summary?.value == "Detour in effect")
+        #expect(alert.situationDescription?.lang == "en")
+        #expect(alert.urlString?.lang == "")
+        #expect(alert.urlString?.value == "https://transit.example/alerts/1")
+    }
+
     /// `ServiceAlert.loadReferences` inserts `Route`, `Stop`, and `Trip` models into
     /// `Set`s. Those types combine `regionIdentifier` into their `hash`, so `References`
     /// must wire `routes`, `stops`, and `trips` *before* `serviceAlerts`; otherwise

@@ -310,6 +310,12 @@ public final class ServiceAlert: NSObject, Identifiable, Decodable, HasReference
             self.value = value
         }
 
+        public required init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            lang = try container.decodeIfPresent(String.self, forKey: .lang) ?? ""
+            value = try container.decode(String.self, forKey: .value)
+        }
+
         public override func isEqual(_ object: Any?) -> Bool {
             guard let rhs = object as? TranslatedString else { return false }
             return lang == rhs.lang && value == rhs.value
