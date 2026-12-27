@@ -126,6 +126,26 @@ class LocalizationValidatorsCLITests(unittest.TestCase):
             errors="replace",
         )
 
+    def _run_watch_validator(self, repo_root: Path, *extra_args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, str(REPO_ROOT / "scripts" / "validate_watch_localizations"), "--repo-root", str(repo_root), *extra_args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+
+    def _copy_watch_localization_tree(self, dst: Path):
+        for rel in (
+            "OBAKitWatch/Strings",
+            "Apps/Shared/HealthKit/Sources",
+            "WatchApp",
+        ):
+            src_dir = REPO_ROOT / rel
+            dst_dir = dst / rel
+            dst_dir.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(src_dir, dst_dir, dirs_exist_ok=True)
+
     def _copy_localization_tree(self, dst: Path):
         for rel in (
             "OBAKit/Strings",
@@ -286,6 +306,72 @@ class LocalizationValidatorsCLITests(unittest.TestCase):
             self.assertEqual(res.returncode, 1)
             self.assertIn("Apps/Shared/CommonClient/es.lproj/AppShortcuts.strings", res.stdout)
             self.assertIn("Start ${applicationName} Live Activity", res.stdout)
+
+    def test_watch_validator_catches_missing_plural_category(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._copy_watch_localization_tree(root)
+            target = root / "OBAKitWatch" / "Strings" / "pl.lproj" / "Localizable.stringsdict"
+            with open(target, "rb") as f:
+                data = plistlib.load(f)
+            del data["trip.run_passed_fmt"]["count"]["many"]
+            with open(target, "wb") as f:
+                plistlib.dump(data, f)
+
+            res = self._run_watch_validator(root)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("OBAKitWatch/Strings/pl.lproj/Localizable.stringsdict", res.stdout)
+            self.assertIn("many", res.stdout)
+
+    def test_watch_validator_catches_missing_arabic_zero_and_two(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._copy_watch_localization_tree(root)
+            target = root / "OBAKitWatch" / "Strings" / "ar.lproj" / "Localizable.stringsdict"
+            with open(target, "rb") as f:
+                data = plistlib.load(f)
+            del data["alerts.banner_count_fmt"]["count"]["zero"]
+            del data["alerts.banner_count_fmt"]["count"]["two"]
+            with open(target, "wb") as f:
+                plistlib.dump(data, f)
+
+            res = self._run_watch_validator(root)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("OBAKitWatch/Strings/ar.lproj/Localizable.stringsdict", res.stdout)
+            self.assertIn("zero", res.stdout)
+            self.assertIn("two", res.stdout)
+
+    def test_watch_validator_catches_missing_ru_one_specifier(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._copy_watch_localization_tree(root)
+            target = root / "OBAKitWatch" / "Strings" / "ru.lproj" / "Localizable.stringsdict"
+            with open(target, "rb") as f:
+                data = plistlib.load(f)
+            data["trip.run_passed_fmt"]["count"]["one"] = "1 пройденная остановка"
+            with open(target, "wb") as f:
+                plistlib.dump(data, f)
+
+            res = self._run_watch_validator(root)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("OBAKitWatch/Strings/ru.lproj/Localizable.stringsdict", res.stdout)
+            self.assertIn("trip.run_passed_fmt", res.stdout)
+
+    def test_watch_validator_catches_missing_plural_key(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._copy_watch_localization_tree(root)
+            target = root / "OBAKitWatch" / "Strings" / "fr.lproj" / "Localizable.stringsdict"
+            with open(target, "rb") as f:
+                data = plistlib.load(f)
+            del data["trip.run_approaching_fmt"]
+            with open(target, "wb") as f:
+                plistlib.dump(data, f)
+
+            res = self._run_watch_validator(root)
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("OBAKitWatch/Strings/fr.lproj/Localizable.stringsdict", res.stdout)
+            self.assertIn("trip.run_approaching_fmt", res.stdout)
 
 
 if __name__ == "__main__":
