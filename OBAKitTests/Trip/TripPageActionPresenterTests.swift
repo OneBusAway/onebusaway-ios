@@ -96,6 +96,40 @@ final class TripPageActionPresenterTests: OBATestCase {
         #expect(presented is UIHostingController<GhostBusReportView>)
     }
 
+    @Test(arguments: [false, true])
+    func `Ghost bus reports always use the trip source region`(switchBeforeOpening: Bool) async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let tampa = Fixtures.tampaRegion
+        let puget = Fixtures.pugetSoundRegion
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: tampa.OBABaseURL)
+        Fixtures.stubAllAgencyAlerts(dataLoader: dataLoader)
+        dataLoader.mock(data: Fixtures.loadData(file: "create_ghost_bus_report.json")) {
+            $0.httpMethod == "POST" && $0.url?.path.hasSuffix("/ghost_bus_reports") == true
+        }
+        let app = buildApplication(queue: queue, dataLoader: dataLoader, regionsFileStorage: makeRegionsFileStorage())
+        app.regionsService.automaticallySelectRegion = false
+        app.regionsService.currentRegion = switchBeforeOpening ? tampa : puget
+
+        let data = Fixtures.loadData(file: "arrivals-and-departures-for-stop-1_10914.json")
+        let decoder = JSONDecoder.RESTDecoder()
+        decoder.userInfo[References.regionIdentifierUserInfoKey] = puget.id
+        let arrivals = try decoder.decode(RESTAPIResponse<StopArrivals>.self, from: data).entry
+        let departure = try #require(arrivals.arrivalsAndDepartures.first)
+        let convertible = TripConvertible(arrivalDeparture: departure)
+        let presenter = TripPageActionPresenter(application: app, presentingController: { nil })
+        let draft = try #require(presenter.makeGhostBusReportDraft(convertible: convertible))
+        let form = presenter.makeGhostBusReportView(draft: draft, convertible: convertible, onDismiss: {})
+
+        app.regionsService.currentRegion = tampa
+        try #require(app.obacoService?.regionID == tampa.id)
+        try await form.submit(15, nil, false)
+
+        let reportPaths = dataLoader.recordedRequests.compactMap {
+            $0.httpMethod == "POST" && $0.url?.path.hasSuffix("/ghost_bus_reports") == true ? $0.url?.path : nil
+        }
+        #expect(reportPaths == ["/api/v2/regions/\(puget.id)/ghost_bus_reports"])
+    }
+
     @Test
     func `Ghost bus submission errors expose rider-facing localized descriptions`() {
         #expect(TripPageActionPresenter.GhostBusReportSubmissionError.serviceUnavailable.errorDescription?.isEmpty == false)

@@ -318,13 +318,14 @@ final class TripPageActionPresenter: NSObject,
         host.present(sheetVC, animated: true)
     }
 
-    private func makeGhostBusReportView(
+    func makeGhostBusReportView(
         draft: GhostBusReportDraft,
         convertible: TripConvertible,
         onDismiss: @escaping () -> Void
     ) -> GhostBusReportView {
         let departure = convertible.arrivalDeparture
         let trip = convertible.trip
+        let sourceRegionID = departure?.regionIdentifier ?? trip?.regionIdentifier ?? application.currentRegion?.regionIdentifier
         let context = GhostBusReportContext(
             routeAndHeadsign: [departure?.routeDisplayName ?? trip?.route?.shortName, departure?.tripHeadsign ?? trip?.headsign]
                 .compactMap { $0 }
@@ -348,6 +349,7 @@ final class TripPageActionPresenter: NSObject,
                 guard let self else { throw GhostBusReportSubmissionError.serviceUnavailable }
                 try await submitGhostBusReport(
                     draft: draft,
+                    sourceRegionID: sourceRegionID,
                     waitDurationMinutes: waitDurationMinutes,
                     comment: comment,
                     shareLocation: shareLocation,
@@ -367,15 +369,15 @@ final class TripPageActionPresenter: NSObject,
 
     private func submitGhostBusReport(
         draft: GhostBusReportDraft,
+        sourceRegionID: RegionIdentifier?,
         waitDurationMinutes: Int,
         comment: String?,
         shareLocation: Bool,
         shareLocationKey: String
     ) async throws {
-        // `obacoService` becomes nil if the rider switches to a region without a
-        // sidecar while this sheet is open. Throw rather than return; see the
-        // `submit` closure in `makeGhostBusReportView`.
-        guard let obacoService = application.obacoService else {
+        // A report always belongs to the trip's region, even if the active
+        // region changed after the rider opened the trip.
+        guard let sourceRegionID, let obacoService = application.obacoService(forRegionID: sourceRegionID) else {
             throw GhostBusReportSubmissionError.serviceUnavailable
         }
         application.userDefaults.set(shareLocation, forKey: shareLocationKey)
