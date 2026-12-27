@@ -281,9 +281,10 @@ public class URLSchemeRouter: NSObject {
     }
 
     private static func decodeUniversalStopLink(from components: URLComponents) -> StopURLData? {
-        let pathSegments = components.path
-            .split(separator: "/", omittingEmptySubsequences: true)
-            .map(String.init)
+        // Split before decoding so an escaped slash inside a stop ID stays in its segment.
+        let encodedSegments = components.percentEncodedPath.split(separator: "/", omittingEmptySubsequences: true)
+        let pathSegments = encodedSegments.compactMap { String($0).removingPercentEncoding }
+        guard pathSegments.count == encodedSegments.count else { return nil }
 
         // Match /regions/<regionID>/stops/<stopID> (case-insensitive literals).
         if pathSegments.count == 4,

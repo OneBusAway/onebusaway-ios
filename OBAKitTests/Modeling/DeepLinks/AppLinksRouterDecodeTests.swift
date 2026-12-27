@@ -51,6 +51,25 @@ final class AppLinksRouterDecodeTests: OBATestCase {
         #expect(link.stopID == "1_660")
     }
 
+    @Test func `Shared stop and trip URLs keep a slash inside the stop ID`() throws {
+        let stopID = "1_North/West%2F"
+        let router = try makeRouter()
+        let region = Fixtures.pugetSoundRegion
+        let stop = Stop(id: stopID, name: "North/West")
+
+        let stopURL = try #require(router.url(for: stop, region: region))
+        let expectedPath = "/regions/1/stops/1_North%2FWest%252F"
+        #expect(URLComponents(url: stopURL, resolvingAgainstBaseURL: false)?.percentEncodedPath == expectedPath)
+        #expect(AppLinksRouter.stopDestination(fromWebpageURL: stopURL)?.stopID == stopID)
+        #expect(URLSchemeRouter.decodeUniversalStopLink(from: stopURL)?.stopID == stopID)
+
+        let departure = try Fixtures.arrivalDeparture(stopID: stopID, serviceDate: 1_700_000_000_000)
+        let tripURL = try #require(router.encode(arrivalDeparture: departure, region: region))
+        #expect(URLComponents(url: tripURL, resolvingAgainstBaseURL: false)?.percentEncodedPath == expectedPath + "/trips")
+        #expect(router.decode(url: tripURL)?.stopID == stopID)
+        #expect(AppLinksRouter.stopDestination(fromWebpageURL: tripURL) == nil)
+    }
+
     @Test(arguments: [
         "1e300",
         "-1e300",

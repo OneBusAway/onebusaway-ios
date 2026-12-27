@@ -35,16 +35,19 @@ public class AppLinksRouter: NSObject {
         guard let baseURL else { return nil }
 
         guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else { return nil }
-        components.path = String(format: "/regions/%d/stops/%@", region.regionIdentifier, stop.id)
+        guard let path = Self.stopPath(for: stop.id, in: region) else { return nil }
+        components.percentEncodedPath = path
 
         return components.url
     }
 
-    private let deepLinkPathFormat = "/regions/%d/stops/%@/trips"
     private let deepLinkPattern = "/regions/(?<region>.*)/stops/(?<stop>.*)/trips"
-    /// Stop pages are the same path without the `/trips` suffix. Named groups are
-    /// `[^/]+` so a trip URL cannot masquerade as a stop whose ID contains `/trips`.
-    private static let stopPathPattern = "/regions/(?<region>[^/]+)/stops/(?<stop>[^/]+)$"
+    private static let stopIDPathCharacters = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/%"))
+
+    private static func stopPath(for stopID: StopID, in region: Region) -> String? {
+        guard let segment = stopID.addingPercentEncoding(withAllowedCharacters: stopIDPathCharacters) else { return nil }
+        return "/regions/\(region.regionIdentifier)/stops/\(segment)"
+    }
 
     /// Encodes an `ArrivalDeparture` into an `URL` so that it can be shared as a deep link with others.
     /// - Parameters:
@@ -55,7 +58,8 @@ public class AppLinksRouter: NSObject {
         guard let baseURL else { return nil }
 
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
-        components.path = String(format: deepLinkPathFormat, region.regionIdentifier, arrivalDeparture.stopID)
+        guard let path = Self.stopPath(for: arrivalDeparture.stopID, in: region) else { return nil }
+        components.percentEncodedPath = path + "/trips"
 
         var queryItems = [
             URLQueryItem(name: "trip_id", value: arrivalDeparture.tripID),
@@ -154,21 +158,8 @@ public class AppLinksRouter: NSObject {
     }
 
     static func stopDestination(fromWebpageURL url: URL) -> StopDestination? {
-        guard
-            let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-            let matches = components.path.caseInsensitiveMatch(
-                pattern: stopPathPattern,
-                namedGroups: ["stop", "region"]
-            ),
-            let regionIDStr = matches["region"],
-            let regionID = Int(regionIDStr),
-            let stopID = matches["stop"],
-            !stopID.isEmpty
-        else {
-            return nil
-        }
-
-        return StopDestination(stopID: stopID, regionID: regionID)
+        guard let stop = URLSchemeRouter.decodeUniversalStopLink(from: url) else { return nil }
+        return StopDestination(stopID: stop.stopID, regionID: stop.regionID, bookmarkID: stop.bookmarkID)
     }
 
     // MARK: - Trip user activities
