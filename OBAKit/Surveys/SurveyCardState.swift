@@ -93,7 +93,7 @@ struct SurveyCardState {
     ///   the survey lists them, the same encoding as `SurveyViewModel`'s.
     ///   An optional one can go on with none ticked, as on the full survey
     ///   screen, and answers `[]`, which is what that screen stores for a
-    ///   checkbox question cleared again.
+    ///   cleared optional checkbox question.
     /// - Blank text isn't an answer, but an optional text question can go on
     ///   without one, as in `SurveyViewModel`'s validation.
     /// - A label answers with an empty string, since it asks nothing.

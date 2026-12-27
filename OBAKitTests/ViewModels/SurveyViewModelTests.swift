@@ -177,19 +177,37 @@ final class SurveyViewModelTests: OBATestCase {
         #expect(self.isNetworkFailure(result), "expected validation to pass; got \(result)")
     }
 
-    /// Toggling all options off leaves a stored answer (an empty JSON array `"[]"`), which is
-    /// still considered an answer for validation purposes — matching the existing VC behavior.
     @Test @MainActor
-    func `Toggle checkbox offly all still counts as answer`() async {
+    func `Clearing every required checkbox option blocks submission until a new pick`() async {
         let q = Self.makeQuestion(id: 9, type: .checkbox, options: ["a", "b"])
         let vm = makeViewModel(questions: [q])
 
         vm.toggleCheckbox(option: "a", selected: true, for: q)
         vm.toggleCheckbox(option: "a", selected: false, for: q)
 
-        // An empty-array answer is still stored; validation passes.
+        #expect(vm.storedAnswer(for: q) == nil)
         let result = await firstSubmissionResult(vm: vm)
-        #expect(self.isNetworkFailure(result), "expected validation to pass; got \(result)")
+        guard case .failure(.validationFailed) = result else {
+            Issue.record("Expected validation to fail for a cleared required checkbox; got \(result)")
+            return
+        }
+
+        vm.toggleCheckbox(option: "b", selected: true, for: q)
+        let retry = await firstSubmissionResult(vm: vm)
+        #expect(self.isNetworkFailure(retry), "expected validation to pass after choosing an option; got \(retry)")
+    }
+
+    @Test @MainActor
+    func `Clearing every optional checkbox option still sends an empty selection`() async {
+        let q = Self.makeQuestion(id: 9, required: false, type: .checkbox, options: ["a", "b"])
+        let vm = makeViewModel(questions: [q])
+
+        vm.toggleCheckbox(option: "a", selected: true, for: q)
+        vm.toggleCheckbox(option: "a", selected: false, for: q)
+
+        #expect(vm.storedAnswer(for: q) == "[]")
+        let result = await firstSubmissionResult(vm: vm)
+        #expect(self.isNetworkFailure(result), "expected validation to pass for optional checkbox; got \(result)")
     }
 
     /// Toggling a checkbox on a question that was never touched succeeds — the

@@ -144,11 +144,16 @@ final class SurveyViewModel {
         } else {
             checkboxSelections[question.id, default: []].remove(option)
         }
+        let selectedOptions = checkboxSelections[question.id, default: []]
+        if question.required && selectedOptions.isEmpty {
+            updateAnswer(for: question, answer: "")
+            return
+        }
 
         // In declared-option order, so identical selections always encode the same
         // JSON (#1169), and the same JSON the stop page's `SurveyCard` sends.
         let options = question.content.options ?? []
-        let selections = checkboxSelections[question.id, default: []].sorted {
+        let selections = selectedOptions.sorted {
             (options.firstIndex(of: $0) ?? .max, $0) < (options.firstIndex(of: $1) ?? .max, $1)
         }
         // swiftlint:disable:next force_try
