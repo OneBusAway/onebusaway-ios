@@ -425,13 +425,20 @@ class PulsingAnnotationView: MKAnnotationView {
 }
 
 extension PulsingAnnotationView {
-    /// Points the user-heading cone at `heading`, adding the cone image on first use.
-    func showUserHeading(_ heading: CLHeading) {
+    /// Points the cone along a usable compass reading, or clears it without one.
+    func showUserHeading(_ heading: CLHeading?) {
+        guard let direction = MapPanelHeadingIndicator.direction(of: heading) else {
+            if headingImage != nil {
+                headingImage = nil
+            }
+            return
+        }
+
         if headingImage == nil {
             headingImage = Icons.userHeading
         }
 
         // The PulsingAnnotationView treats east as 0º.
-        headingImageView.transform = heading.trueHeading.affineTransform(rotatedBy: -0.5 * .pi)
+        headingImageView.transform = direction.affineTransform(rotatedBy: -0.5 * .pi)
     }
 }

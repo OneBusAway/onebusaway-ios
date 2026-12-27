@@ -119,10 +119,6 @@ final class TripPlannerMapDelegate: NSObject, MKMapViewDelegate, LocationService
     }
 
     private func updateUserHeading() {
-        guard let heading = locationService.currentHeading, let userLocationView else {
-            return
-        }
-
-        userLocationView.showUserHeading(heading)
+        userLocationView?.showUserHeading(locationService.currentHeading)
     }
 }

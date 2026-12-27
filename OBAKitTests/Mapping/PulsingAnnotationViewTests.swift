@@ -31,6 +31,32 @@ final class PulsingAnnotationViewTests {
         #expect(view.colorDotLayer.bounds.isEmpty == false)
     }
 
+    // MARK: - Heading
+
+    @Test func `The user cone follows magnetic heading before true heading is available`() {
+        let view = PulsingAnnotationView(annotation: nil, reuseIdentifier: "test")
+        let heading = OBAMockHeading(magneticHeading: 90, trueHeading: -1)
+
+        view.showUserHeading(heading)
+
+        #expect(view.headingImage != nil)
+        let transform = view.headingImageView.transform
+        #expect(abs(transform.a - 1) < 0.000_001)
+        #expect(abs(transform.b) < 0.000_001)
+    }
+
+    @Test(arguments: [true, false])
+    func `The user cone clears when heading becomes invalid or absent`(invalidReading: Bool) {
+        let view = PulsingAnnotationView(annotation: nil, reuseIdentifier: "test")
+        view.showUserHeading(OBAMockHeading(heading: 90))
+        #expect(view.headingImage != nil)
+
+        let heading = invalidReading ? OBAMockHeading(magneticHeading: 45, trueHeading: 55, headingAccuracy: -1) : nil
+        view.showUserHeading(heading)
+
+        #expect(view.headingImage == nil)
+    }
+
     // MARK: - PulsingAnnotationView Reduce Motion
 
     @Test func `PulsingAnnotationView enables pulse animations when Reduce Motion is off`() {

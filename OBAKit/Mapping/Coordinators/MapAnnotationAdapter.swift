@@ -356,13 +356,6 @@ final class MapAnnotationAdapter {
     }
 
     func updateUserHeadingDisplay() {
-        guard
-            let heading = application.locationService.currentHeading,
-            let annotationView = userLocationAnnotationView
-        else {
-            return
-        }
-
-        annotationView.showUserHeading(heading)
+        userLocationAnnotationView?.showUserHeading(application.locationService.currentHeading)
     }
 }
