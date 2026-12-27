@@ -28,26 +28,8 @@ public final class StopArrivals: NSObject, Identifiable, Decodable, HasReference
     /// A list of active service alert IDs.
     private let situationIDs: [String]
 
-    /// Active service alerts tied to the `StopArrivals` model.
-    private var _serviceAlerts = [ServiceAlert]()
-
-    /// Returns this model's list of service alerts, if any exist. If this model does not have any, then it returns a flattened list of its `ArrivalDepartures` objects' service alerts.
-    public var serviceAlerts: [ServiceAlert] {
-        if _serviceAlerts.count > 0 {
-            return _serviceAlerts
-        }
-        else {
-            let allAlerts = arrivalsAndDepartures.flatMap { $0.serviceAlerts }
-            var uniqueAlerts: [ServiceAlert] = []
-            var seenIDs = Set<String>()
-
-            for alert in allAlerts where !seenIDs.contains(alert.id) {
-                uniqueAlerts.append(alert)
-                seenIDs.insert(alert.id)
-            }
-            return uniqueAlerts
-        }
-    }
+    /// Active service alerts for the stop and its returned trips, in that order.
+    public private(set) var serviceAlerts = [ServiceAlert]()
 
     /// The stop ID for the stop this represents.
     let stopID: StopID
@@ -83,12 +65,15 @@ public final class StopArrivals: NSObject, Identifiable, Decodable, HasReference
 
     public func loadReferences(_ references: References, regionIdentifier: Int?) {
         nearbyStops = references.stopsWithIDs(nearbyStopIDs)
-        _serviceAlerts = references.serviceAlertsWithIDs(situationIDs)
         // `stop` is an optional, so an API payload whose
         // references omit it must leave it nil rather than trap here. Consumers
         // coalesce it.
         stop = references.stopWithID(stopID)
         arrivalsAndDepartures.loadReferences(references, regionIdentifier: regionIdentifier)
+        let stopAlerts = references.serviceAlertsWithIDs(situationIDs)
+        let departureAlerts = arrivalsAndDepartures.flatMap(\.serviceAlerts)
+        var seenIDs = Set<String>()
+        serviceAlerts = (stopAlerts + departureAlerts).filter { seenIDs.insert($0.id).inserted }
         self.regionIdentifier = regionIdentifier
     }
 }

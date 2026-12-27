@@ -71,6 +71,38 @@ final class StopArrivalsTests: OBATestCase {
         #expect(stop.id == "stop_1")
     }
 
+    @Test(arguments: [["stop-alert"], []])
+    func `Stop alerts include unique alerts for the returned trips`(stopSituationIDs: [String]) throws {
+        var departure = Self.report(vehicleID: "coach", lastUpdateTime: 1_700_000_000, time: 1_700_000_000)
+        departure["situationIds"] = ["stop-alert", "trip-alert"]
+        let arrivals = try Fixtures.dictionaryToModel(
+            type: StopArrivals.self,
+            dictionary: [
+                "arrivalsAndDepartures": [departure],
+                "nearbyStopIds": [],
+                "situationIds": stopSituationIDs,
+                "stopId": "stop_1"
+            ]
+        )
+        let situations: [[String: Any]] = ["stop-alert", "trip-alert", "unrelated"].map { id in
+            [
+                "id": id,
+                "activeWindows": [],
+                "allAffects": [],
+                "consequences": [],
+                "creationTime": 1_700_000_000,
+                "publicationWindows": [],
+                "reason": "OTHER",
+                "severity": "WARNING"
+            ]
+        }
+        let references = try Fixtures.dictionaryToModel(type: References.self, dictionary: ["situations": situations])
+
+        arrivals.loadReferences(references, regionIdentifier: 1)
+
+        #expect(arrivals.serviceAlerts.map(\.id) == ["stop-alert", "trip-alert"])
+    }
+
     // MARK: - Decode Order
 
     /// Implausible dates are dropped before duplicate reports collapse. The collapse
