@@ -245,6 +245,27 @@ final class SurveyServiceAppearanceTests: OBATestCase {
         #expect(service.findSurveyForMap()?.id == 1)
     }
 
+    @Test(arguments: [false, true])
+    func `Not now postpones always visible surveys on the map and stops`(allowsMultipleResponses: Bool) async {
+        store.alwaysShowSurveysOnStops = true
+        let service = await fetchService([
+            makeSurvey(id: 1, showOnStops: true, multipleResponses: allowsMultipleResponses, alwaysVisible: true)
+        ])
+        #expect(service.findSurveyForMap()?.id == 1)
+        #expect(service.findSurveyForStop(stopID: "STOP_A", routeIDs: [])?.id == 1)
+
+        service.postpone(service.allSurveys[0])
+        #expect(service.shouldShowSurvey())
+        #expect(service.findSurveyForMap() == nil)
+        #expect(service.findSurveyForStop(stopID: "STOP_A", routeIDs: []) == nil)
+
+        for _ in 0..<3 {
+            store.incrementAppLaunchCount()
+        }
+        #expect(service.findSurveyForMap()?.id == 1)
+        #expect(service.findSurveyForStop(stopID: "STOP_A", routeIDs: [])?.id == 1)
+    }
+
     // MARK: - Fetch state ---------------------------------------------------
 
     @Test func `Fetch surveys success after failure clears last error`() async {

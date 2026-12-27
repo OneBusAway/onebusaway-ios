@@ -345,24 +345,18 @@ public final class SurveyService: ObservableObject {
     }
 
     private func applySurveyPriorityLogic(survey: Survey, userID: String, index: Int) -> SurveyPriorityResult {
-        let isSurveyCompleted = userDataStore.isSurveyCompleted(surveyId: survey.id, userIdentifier: userID)
+        let deferred = userDataStore.isSurveyMarkedForLater(surveyId: survey.id, userIdentifier: userID)
+        if deferred && !userDataStore.shouldShowSurveyLater(surveyId: survey.id, userIdentifier: userID) {
+            return .continue
+        }
 
+        let isSurveyCompleted = userDataStore.isSurveyCompleted(surveyId: survey.id, userIdentifier: userID)
         if survey.alwaysVisible {
             if survey.allowsMultipleResponses {
                 return .setAlwaysVisible(index)
-            } else {
-                return isSurveyCompleted ? .continue : .returnImmediately(survey)
             }
-        } else {
-            // A survey deferred via "show later" stays hidden until it is due to
-            // reappear (regardless of completion state); this is self-contained
-            // and does not rely on the global reminder gate. Otherwise show it
-            // unless it has already been completed.
-            if userDataStore.isSurveyMarkedForLater(surveyId: survey.id, userIdentifier: userID) {
-                return userDataStore.shouldShowSurveyLater(surveyId: survey.id, userIdentifier: userID)
-                    ? .setOneTime(index) : .continue
-            }
-            return isSurveyCompleted ? .continue : .setOneTime(index)
+            return isSurveyCompleted ? .continue : .returnImmediately(survey)
         }
+        return deferred || !isSurveyCompleted ? .setOneTime(index) : .continue
     }
 }
