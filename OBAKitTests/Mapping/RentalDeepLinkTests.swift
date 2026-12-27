@@ -170,6 +170,38 @@ struct RentalDeepLinkTests {
         #expect(target.url.absoluteString == "lime://ride/abc")
     }
 
+    @Test(arguments: [
+        "tel:+12065550100", "TEL:+12065550100", "sms:+12065550100",
+        "mailto:rides@example.com", "javascript:alert(1)",
+        "itms-services://?action=download-manifest&url=https://x.example/m.plist",
+        "ITMS-APPS://apps.apple.com/app/id1", "veoride.com/bikes"
+    ])
+    func rejectedOrSchemelessNetworkURLHidesTheButtonForUnknownOperators(uri: String) throws {
+        let rental = try RentalFixtures.vehicle(
+            id: "veo_seattle:abc",
+            networkId: "veo_seattle",
+            networkURL: uri
+        )
+        #expect(RentalDeepLink.target(for: rental) == nil)
+    }
+
+    @Test(arguments: [
+        "tel:+12065550100",
+        "itms-services://?action=download-manifest&url=https://x.example/m.plist",
+        "li.me/ride"
+    ])
+    func feedProvidedURIDropsRejectedOrSchemelessNetworkURLFallback(uri: String) throws {
+        let rental = try RentalFixtures.vehicle(
+            id: "lime_seattle:abc",
+            networkURL: uri,
+            rentalUris: ["ios": "https://lime.example/ride/abc"]
+        )
+        let target = try #require(RentalDeepLink.target(for: rental))
+
+        #expect(target.url.absoluteString == "https://lime.example/ride/abc")
+        #expect(target.storeFallback == nil)
+    }
+
     // MARK: - App Store registry
 
     @Test func synthesizedLinksCarryTheAppStoreID() throws {
