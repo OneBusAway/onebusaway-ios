@@ -62,8 +62,10 @@ struct VehicleTrackTests {
         var track = track(tunables: tunables)
         _ = track.ingest(F.fix(north: 200, at: 0), now: F.t0)
         _ = track.ingest(F.fix(north: 250, at: 20), now: F.t0 + 20)
-        let atHorizon = try #require(s(&track, at: 50))
-        let later = try #require(track.estimate(at: F.t0 + 200))
+        let atHorizonEstimate = s(&track, at: 50)
+        let atHorizon = try #require(atHorizonEstimate)
+        let laterEstimate = track.estimate(at: F.t0 + 200)
+        let later = try #require(laterEstimate)
         #expect(later.mode == .frozen)
         expectClose(later.distanceAlongShape, atHorizon, within: 0.01)
     }
