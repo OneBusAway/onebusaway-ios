@@ -49,6 +49,29 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
     /// bookmarks, arrival data, sort preference, or the region change.
     @Published private(set) var sections: [BookmarkListSection] = []
 
+    @Published var searchText = ""
+
+    var searchQuery: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Filters the displayed regional rows without changing their group or order.
+    var visibleSections: [BookmarkListSection] {
+        let query = searchQuery
+        guard !query.isEmpty else { return sections }
+
+        return sections.compactMap { section in
+            if section.title?.localizedCaseInsensitiveContains(query) == true {
+                return section
+            }
+            let matches = section.rows.filter { row in
+                row.bookmark.matchesQuery(query) || row.bookmark.stop.code.localizedCaseInsensitiveContains(query)
+            }
+            guard !matches.isEmpty else { return nil }
+            return BookmarkListSection(id: section.id, title: section.title, rows: matches)
+        }
+    }
+
     /// IDs of sections the user has collapsed. Persisted under the same
     /// UserDefaults key (and encoding) the legacy `BookmarksViewController`
     /// used, so existing users' collapse state survives the rewrite.

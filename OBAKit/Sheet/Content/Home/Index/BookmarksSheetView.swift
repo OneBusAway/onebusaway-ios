@@ -153,6 +153,10 @@ struct BookmarksSheetView: View {
                 .environment(\.obaFormatters, application.formatters)
                 .navigationTitle(Text(Strings.bookmarks))
                 .navigationBarTitleDisplayMode(.inline)
+                .searchable(
+                    text: $viewModel.searchText,
+                    placement: isHomeSheetTab ? .navigationBarDrawer(displayMode: .always) : .automatic
+                )
                 .toolbar {
                     if !isHomeSheetTab {
                         ToolbarItem(placement: .topBarLeading) {

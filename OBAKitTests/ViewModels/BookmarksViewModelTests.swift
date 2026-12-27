@@ -228,6 +228,52 @@ final class BookmarksViewModelTests: OBATestCase {
         #expect(viewModel.sections.first?.rows.count == 2)
     }
 
+    @Test @MainActor
+    func `Search finds bookmarks by saved name, stop code, and group without changing the stored sections`() {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let group = BookmarkGroup(name: "Work", sortOrder: 0)
+        app.userDataStore.upsert(bookmarkGroup: group)
+        let downtown = Bookmark(
+            name: "Morning commute",
+            regionIdentifier: pugetSoundRegionIdentifier,
+            stop: Stop(id: "1_downtown", name: "Downtown", code: "9020")
+        )
+        let connection = Bookmark(
+            name: "Connection",
+            regionIdentifier: pugetSoundRegionIdentifier,
+            stop: Stop(id: "1_plaza", name: "Main Plaza", code: "9010")
+        )
+        let home = Bookmark(
+            name: "Home",
+            regionIdentifier: pugetSoundRegionIdentifier,
+            stop: Stop(id: "1_home", name: "Home Street", code: "9030")
+        )
+        app.userDataStore.add(downtown, to: group)
+        app.userDataStore.add(connection, to: group)
+        app.userDataStore.add(home, to: nil)
+
+        let viewModel = BookmarksViewModel(application: app)
+        viewModel.rebuildSections()
+        viewModel.toggleSectionCollapsed(group.id.uuidString)
+        let originalSections = viewModel.sections
+        let cases = [
+            (query: "  COMMUTE  ", ids: [downtown.id]),
+            (query: "  9010  ", ids: [connection.id]),
+            (query: "main plaza", ids: [connection.id]),
+            (query: "work", ids: [downtown.id, connection.id]),
+            (query: "unknown", ids: [])
+        ]
+
+        for example in cases {
+            viewModel.searchText = example.query
+            #expect(viewModel.visibleSections.flatMap(\.rows).map(\.id) == example.ids)
+        }
+
+        viewModel.searchText = " \n "
+        #expect(viewModel.visibleSections == originalSections)
+        #expect(viewModel.collapsedSectionIDs.contains(group.id.uuidString))
+    }
+
     /// Below groups, ungrouped bookmarks are headed "Other". Alone, they get no
     /// header at all: "Bookmarks" would repeat the sheet's own title.
     @Test @MainActor

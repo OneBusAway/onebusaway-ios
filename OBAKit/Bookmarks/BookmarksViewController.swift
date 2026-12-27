@@ -24,11 +24,13 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
     AppContext,
     BookmarkEditorDelegate,
     ManageBookmarksDelegate,
-    ModalDelegate {
+    ModalDelegate,
+    UISearchResultsUpdating {
 
     let application: Application
     let viewModel: BookmarksViewModel
     private var cancellables = Set<AnyCancellable>()
+    private let searchController = UISearchController(searchResultsController: nil)
 
     private lazy var dataLoadFeedbackGenerator = DataLoadFeedbackGenerator(application: application)
     private lazy var bookmarkActions = BookmarkActions(application: application)
@@ -65,6 +67,10 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        searchController.searchResultsUpdater = self
+        searchController.obscuresBackgroundDuringPresentation = false
+        navigationItem.searchController = searchController
+        definesPresentationContext = true
         rebuildSortMenu(sortByGroup: viewModel.sortByGroup)
         bindViewModel()
     }
@@ -84,6 +90,10 @@ class BookmarksViewController: UIHostingController<BookmarksRootView>,
         application.notificationCenter.removeObserver(self, name: UIApplication.willEnterForegroundNotification, object: nil)
 
         viewModel.deactivate()
+    }
+
+    func updateSearchResults(for searchController: UISearchController) {
+        viewModel.searchText = searchController.searchBar.text ?? ""
     }
 
     // MARK: - Navigation Handler

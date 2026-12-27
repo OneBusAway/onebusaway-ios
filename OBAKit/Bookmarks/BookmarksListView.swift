@@ -82,7 +82,12 @@ struct BookmarksListView: View {
             let empty = viewModel.emptyState
             EmptyStateView(title: empty.title, description: empty.body, systemImage: "bookmark")
         } else {
-            list
+            let sections = viewModel.visibleSections
+            if sections.isEmpty {
+                ContentUnavailableView.search(text: viewModel.searchQuery)
+            } else {
+                list(sections: sections)
+            }
         }
     }
 
@@ -91,16 +96,16 @@ struct BookmarksListView: View {
     /// anything, and `listStyle` has no "leave it alone" value. `presentation`
     /// is fixed per call site, so the branch doesn't churn view identity.
     @ViewBuilder
-    private var list: some View {
+    private func list(sections: [BookmarkListSection]) -> some View {
         switch presentation {
         case .tab:
-            baseList
+            baseList(sections: sections)
                 .listStyle(.plain)
                 .refreshable {
                     await navigation.refresh()
                 }
         case .sheet:
-            baseList
+            baseList(sections: sections)
                 // The same chrome the Nearby and Recent index sheets wear, so
                 // all three read as one family. Pairs with
                 // `SheetBackground.grouped` on the enclosing sheet.
@@ -111,18 +116,25 @@ struct BookmarksListView: View {
         }
     }
 
-    private var baseList: some View {
-        List {
-            ForEach(viewModel.sections) { section in
+    private func baseList(sections: [BookmarkListSection]) -> some View {
+        let isSearching = !viewModel.searchQuery.isEmpty
+        return List {
+            ForEach(sections) { section in
                 Section {
-                    if !viewModel.isCollapsed(section) {
+                    if isSearching || !viewModel.isCollapsed(section) {
                         ForEach(section.rows) { row in
                             bookmarkRow(row)
                         }
                     }
                 } header: {
                     if let title = section.title {
-                        sectionHeader(section, title: title)
+                        if isSearching {
+                            Text(title)
+                                .font(.headline)
+                                .accessibilityAddTraits(.isHeader)
+                        } else {
+                            sectionHeader(section, title: title)
+                        }
                     }
                 }
             }
