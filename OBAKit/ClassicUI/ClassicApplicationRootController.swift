@@ -17,6 +17,25 @@ public class ClassicApplicationRootController: UITabBarController {
         case recentStops
         case bookmarks
         case more
+
+        init(restoring tab: SelectedTab) {
+            switch tab {
+            case .map: self = .map
+            case .recentStops: self = .recentStops
+            case .bookmarks: self = .bookmarks
+            case .settings, .vehicles: self = .more
+            @unknown default: self = .map
+            }
+        }
+
+        var persistedTab: SelectedTab {
+            switch self {
+            case .map: .map
+            case .recentStops: .recentStops
+            case .bookmarks: .bookmarks
+            case .more: .settings
+            }
+        }
     }
 
     private let application: Application
@@ -46,7 +65,7 @@ public class ClassicApplicationRootController: UITabBarController {
 
         viewControllers = [mapNav, recentStopsNav, bookmarksNav, moreNav]
 
-        selectedIndex = application.userDataStore.lastSelectedView.rawValue
+        selectedIndex = Page(restoring: application.userDataStore.lastSelectedView).rawValue
 
         // A restored tab other than the map has already decided what the rider sees.
         if selectedIndex != Page.map.rawValue {
@@ -66,17 +85,17 @@ public class ClassicApplicationRootController: UITabBarController {
     public override func tabBar(_ tabBar: UITabBar, didSelect item: UITabBarItem) {
         guard
             let itemIndex = tabBar.items?.firstIndex(of: item),
-            let selectedTab = SelectedTab(rawValue: itemIndex)
+            let page = Page(rawValue: itemIndex)
         else {
             return
         }
 
         // If the user is already on the map tab and they tap on the map tab item again, then zoom to their location.
-        if let root = (selectedViewController as? UINavigationController)?.viewControllers.first, root == mapController, selectedTab == .map {
+        if let root = (selectedViewController as? UINavigationController)?.viewControllers.first, root == mapController, page == .map {
             mapController.centerMapOnUserLocation()
         }
 
-        application.userDataStore.lastSelectedView = selectedTab
+        application.userDataStore.lastSelectedView = page.persistedTab
     }
 
     func navigate(to destination: Page) {

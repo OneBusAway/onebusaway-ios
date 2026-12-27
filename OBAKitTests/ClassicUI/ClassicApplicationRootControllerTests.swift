@@ -57,6 +57,29 @@ final class ClassicApplicationRootControllerTests: OBATestCase {
         #expect(rootController.selectedIndex == ClassicApplicationRootController.Page.recentStops.rawValue)
     }
 
+    @Test(arguments: [SelectedTab.settings, SelectedTab.vehicles])
+    func `Classic restores saved settings and vehicle tabs to More`(savedTab: SelectedTab) {
+        let application = buildApplication(queue: OperationQueue(), dataLoader: MockDataLoader(testName: name))
+        application.userDataStore.lastSelectedView = savedTab
+
+        let rootController = ClassicApplicationRootController(application: application)
+
+        #expect(rootController.selectedIndex == ClassicApplicationRootController.Page.more.rawValue)
+        let selectedNavigation = rootController.selectedViewController as? UINavigationController
+        #expect(selectedNavigation?.viewControllers.first === rootController.moreController)
+    }
+
+    @Test func `Selecting More persists the Settings tab preference`() throws {
+        let application = buildApplication(queue: OperationQueue(), dataLoader: MockDataLoader(testName: name))
+        let rootController = ClassicApplicationRootController(application: application)
+        rootController.loadViewIfNeeded()
+        let moreItem = try #require(rootController.tabBar.items?.last)
+
+        rootController.tabBar(rootController.tabBar, didSelect: moreItem)
+
+        #expect(application.userDataStore.lastSelectedView == .settings)
+    }
+
     @Test func testMultiWindowRootControllerResolution() {
         let queue = OperationQueue()
         let dataLoader = MockDataLoader(testName: name)
