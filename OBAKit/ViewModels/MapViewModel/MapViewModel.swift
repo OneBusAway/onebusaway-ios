@@ -37,10 +37,8 @@ class MapViewModel: NSObject, ObservableObject, LocationServiceDelegate {
 
     // MARK: - Published State
 
-    /// View-ready weather data, rebuilt only when `loadWeather()` finishes —
-    /// SwiftUI body re-reads don't pay the formatting cost. The raw
-    /// `WeatherForecast` model isn't surfaced; reintroduce it on demand if a
-    /// future consumer needs it.
+    /// View-ready weather data, formatted on load or when the unit changes.
+    /// SwiftUI body re-reads don't pay the formatting cost.
     @Published private(set) var weatherDisplay: WeatherDisplay?
 
     /// `true` when the map is zoomed out too far to load stops.
@@ -178,6 +176,12 @@ class MapViewModel: NSObject, ObservableObject, LocationServiceDelegate {
             weatherDisplay = nil
             return
         }
+        // A cached forecast only describes the region that supplied it.
+        if let lastForecast, lastForecast.regionIdentifier != apiService.regionID {
+            self.lastForecast = nil
+            weatherDisplay = nil
+        }
+
         do {
             let forecast = try await apiService.getWeather()
             guard generation == weatherLoadGeneration,

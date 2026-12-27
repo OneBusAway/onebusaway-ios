@@ -180,6 +180,33 @@ final class MapViewModelTests: OBATestCase {
         #expect(viewModel.weatherDisplay == firstDisplay)
     }
 
+    @Test @MainActor
+    func `Failed weather refresh in another region clears the previous forecast`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let app = createApplication(dataLoader: dataLoader)
+        stubWeatherSuccess(dataLoader: dataLoader)
+
+        let viewModel = MapViewModel(application: app)
+        await viewModel.loadWeather()
+        #expect(viewModel.weatherDisplay?.header.regionName == "Puget Sound")
+
+        let tampa = try #require(app.regionsService.find(id: 0))
+        dataLoader.replaceMappedResponses { staging in
+            stubRegions(dataLoader: staging)
+            stubAgenciesWithCoverage(dataLoader: staging, baseURL: Fixtures.pugetSoundRegion.OBABaseURL)
+            stubAgenciesWithCoverage(dataLoader: staging, baseURL: tampa.OBABaseURL)
+            Fixtures.stubAllAgencyAlerts(dataLoader: staging)
+            stubWeatherError(dataLoader: staging)
+        }
+        app.regionsService.automaticallySelectRegion = false
+        app.regionsService.currentRegion = tampa
+        try #require(app.obacoService?.regionID == tampa.id)
+
+        await viewModel.loadWeather()
+
+        #expect(viewModel.weatherDisplay == nil)
+    }
+
     /// When `application.obacoService` is nil (region retired the sidecar, or it
     /// never finished spinning up), the floating button hides
     /// (`isWeatherFeatureAvailable == false`) and the guard branch of
