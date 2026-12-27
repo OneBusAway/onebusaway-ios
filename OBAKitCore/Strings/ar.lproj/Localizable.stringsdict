@@ -2,6 +2,54 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>bearing_formatter.nearby_stops_count_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%d محطات قريبة</string>
+			<key>many</key>
+			<string>%d محطة قريبة</string>
+			<key>one</key>
+			<string>%d محطة قريبة</string>
+			<key>other</key>
+			<string>%d محطة قريبة</string>
+			<key>two</key>
+			<string>%d محطتان قريبتان</string>
+			<key>zero</key>
+			<string>%d محطة قريبة</string>
+		</dict>
+	</dict>
+	<key>bearing_formatter.routes_count_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>few</key>
+			<string>%d خطوط</string>
+			<key>many</key>
+			<string>%d خطًا</string>
+			<key>one</key>
+			<string>%d خط</string>
+			<key>other</key>
+			<string>%d خط</string>
+			<key>two</key>
+			<string>%d خطان</string>
+			<key>zero</key>
+			<string>%d خط</string>
+		</dict>
+	</dict>
 	<key>trip_page.card.distance_stops_a11y_fmt</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>

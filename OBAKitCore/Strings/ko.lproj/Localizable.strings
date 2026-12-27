@@ -921,3 +921,8 @@
 "backup_archive.error.corrupted" = "백업 아카이브가 손상되었거나 형식이 잘못되었습니다.";
 "backup_archive.error.duplicate_group_id" = "백업 아카이브에 중복된 그룹 식별자(%@)가 포함되어 있습니다.";
 "backup_archive.error.duplicate_bookmark_id" = "백업 아카이브에 중복된 북마크 식별자(%@)가 포함되어 있습니다.";
+"bearing_formatter.to_the_direction_fmt" = "%@ 방향";
+"bearing_formatter.no_nearby_stops" = "이 지역에 대중교통 정류장이 없습니다";
+"bearing_formatter.nearest_stop_fmt" = "가장 가까운 정류장: %@";
+"bearing_formatter.nearby_stops_count_fmt" = "주변 정류장 %d개";
+"bearing_formatter.routes_count_fmt" = "노선 %d개";

@@ -921,3 +921,8 @@
 "backup_archive.error.corrupted" = "Sira o mali ang format ng backup archive.";
 "backup_archive.error.duplicate_group_id" = "May dobleng identifier ng grupo sa backup archive: %@.";
 "backup_archive.error.duplicate_bookmark_id" = "May dobleng identifier ng bookmark sa backup archive: %@.";
+"bearing_formatter.to_the_direction_fmt" = "Papunta sa %@";
+"bearing_formatter.no_nearby_stops" = "Walang hintuan ng transit sa lugar na ito";
+"bearing_formatter.nearest_stop_fmt" = "Pinakamalapit na hintuan: %@";
+"bearing_formatter.nearby_stops_count_fmt" = "%d malapit na hintuan";
+"bearing_formatter.routes_count_fmt" = "%d ruta";

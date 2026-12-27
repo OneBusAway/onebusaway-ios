@@ -921,3 +921,8 @@
 "backup_archive.error.corrupted" = "備份封存檔已損毀或格式不正確。";
 "backup_archive.error.duplicate_group_id" = "備份封存檔包含重複的群組識別碼 %@。";
 "backup_archive.error.duplicate_bookmark_id" = "備份封存檔包含重複的書籤識別碼 %@。";
+"bearing_formatter.to_the_direction_fmt" = "向%@方向";
+"bearing_formatter.no_nearby_stops" = "此區域沒有大眾運輸站點";
+"bearing_formatter.nearest_stop_fmt" = "最近站點：%@";
+"bearing_formatter.nearby_stops_count_fmt" = "附近 %d 個站點";
+"bearing_formatter.routes_count_fmt" = "%d 條路線";

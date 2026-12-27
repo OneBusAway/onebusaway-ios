@@ -191,6 +191,7 @@ struct MapPanelRootView: View {
         .modifier(MapPanelVoiceOverModifier(
             application: application,
             coordinator: coordinator,
+            stopsObserver: stopsObserver,
             presentingController: factory.presentingController
         ))
         .modifier(promptsModifier)

@@ -118,7 +118,10 @@ final class LocalizationTests {
         "voiceover.arrivaldeparture_scheduled_arrives_in_x_minutes_fmt",
         "voiceover.arrivaldeparture_scheduled_departs_in_x_minutes_fmt",
         // `Strings.minutesWalk`
-        "walk_time.minutes_fmt"
+        "walk_time.minutes_fmt",
+        // `BearingFormatter` VoiceOver transit summary counts
+        "bearing_formatter.nearby_stops_count_fmt",
+        "bearing_formatter.routes_count_fmt"
     ]
 
     /// `%@`, `%d`, `%1$@`, `%2$d`, … and the escaped `%%`.

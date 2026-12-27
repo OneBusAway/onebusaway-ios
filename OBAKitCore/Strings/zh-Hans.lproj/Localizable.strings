@@ -921,3 +921,8 @@
 "backup_archive.error.corrupted" = "备份存档已损坏或格式不正确。";
 "backup_archive.error.duplicate_group_id" = "备份存档包含重复的分组标识符 %@。";
 "backup_archive.error.duplicate_bookmark_id" = "备份存档包含重复的书签标识符 %@。";
+"bearing_formatter.to_the_direction_fmt" = "向%@方向";
+"bearing_formatter.no_nearby_stops" = "此区域没有公交站点";
+"bearing_formatter.nearest_stop_fmt" = "最近站点：%@";
+"bearing_formatter.nearby_stops_count_fmt" = "附近 %d 个站点";
+"bearing_formatter.routes_count_fmt" = "%d 条线路";

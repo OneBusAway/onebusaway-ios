@@ -921,3 +921,8 @@
 "backup_archive.error.corrupted" = "Tệp sao lưu bị hỏng hoặc sai định dạng.";
 "backup_archive.error.duplicate_group_id" = "Tệp sao lưu chứa mã định danh nhóm bị trùng lặp: %@.";
 "backup_archive.error.duplicate_bookmark_id" = "Tệp sao lưu chứa mã định danh dấu trang bị trùng lặp: %@.";
+"bearing_formatter.to_the_direction_fmt" = "Về hướng %@";
+"bearing_formatter.no_nearby_stops" = "Không có điểm dừng phương tiện công cộng trong khu vực này";
+"bearing_formatter.nearest_stop_fmt" = "Điểm dừng gần nhất: %@";
+"bearing_formatter.nearby_stops_count_fmt" = "%d điểm dừng gần đây";
+"bearing_formatter.routes_count_fmt" = "%d tuyến";

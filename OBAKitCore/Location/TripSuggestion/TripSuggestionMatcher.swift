@@ -203,12 +203,7 @@ public enum TripSuggestionMatcher {
 
     /// The initial great-circle bearing from one coordinate to another, in compass degrees.
     static func bearing(from start: CLLocationCoordinate2D, to end: CLLocationCoordinate2D) -> CLLocationDirection {
-        let lat1 = start.latitude * .pi / 180
-        let lat2 = end.latitude * .pi / 180
-        let deltaLon = (end.longitude - start.longitude) * .pi / 180
-        let y = sin(deltaLon) * cos(lat2)
-        let x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(deltaLon)
-        return normalized(atan2(y, x) * 180 / .pi)
+        BearingFormatter.compassBearing(from: start, to: end)
     }
 
     /// The coordinate `distance` meters from `start` along `bearing` (compass degrees).

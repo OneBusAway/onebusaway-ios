@@ -921,3 +921,8 @@
 "backup_archive.error.corrupted" = "El archivo de respaldo está dañado o mal formado.";
 "backup_archive.error.duplicate_group_id" = "El archivo de respaldo contiene un identificador de grupo duplicado: %@.";
 "backup_archive.error.duplicate_bookmark_id" = "El archivo de respaldo contiene un identificador de marcador duplicado: %@.";
+"bearing_formatter.to_the_direction_fmt" = "Hacia el %@";
+"bearing_formatter.no_nearby_stops" = "No hay paradas de transporte en esta zona";
+"bearing_formatter.nearest_stop_fmt" = "Parada más cercana: %@";
+"bearing_formatter.nearby_stops_count_fmt" = "%d paradas cercanas";
+"bearing_formatter.routes_count_fmt" = "%d rutas";
