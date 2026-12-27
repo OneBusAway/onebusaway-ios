@@ -33,6 +33,15 @@ public struct WidgetTimelinePlanner: Sendable {
 
         /// When to ask WidgetKit for a reload (`.after(reloadDate)`).
         public let reloadDate: Date
+
+        /// An empty widget entry needs to drop its time claim at the end of
+        /// verified coverage even if the next network reload is later.
+        public func entryDates(includingDepartureWindowExpiry expiry: Date?) -> [Date] {
+            guard let expiry, let first = entryDates.first,
+                  first < expiry, expiry <= reloadDate,
+                  !entryDates.contains(expiry) else { return entryDates }
+            return (entryDates + [expiry]).sorted()
+        }
     }
 
     public struct Relevance: Equatable, Sendable {
@@ -66,6 +75,15 @@ public struct WidgetTimelinePlanner: Sendable {
 
     /// Nothing is coming in the fetched window, so look again less often.
     static let reloadIntervalWithoutDepartures: TimeInterval = 60 * 60
+
+    public static let requestedDepartureWindowMinutes: UInt = 90
+    public static let noDeparturesMessageWindowMinutes = 60
+
+    /// A 90-minute request can establish an empty next hour for 30 minutes.
+    public static func departureWindowExpiry(requestedAt: Date) -> Date {
+        let coveredMinutes = Int(requestedDepartureWindowMinutes) - noDeparturesMessageWindowMinutes
+        return requestedAt.addingTimeInterval(TimeInterval(coveredMinutes * 60))
+    }
 
     private let minimumEntrySpacing: TimeInterval
     private let maximumEntries: Int

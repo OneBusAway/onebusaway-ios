@@ -27,6 +27,14 @@ struct BookmarkEntry: TimelineEntry {
     /// When `departures` was fetched; nil when nothing was.
     let fetchedAt: Date?
 
+    /// When the request's coverage of the next full hour ends.
+    private let departureWindowExpiry: Date?
+
+    var hasVerifiedDepartureWindow: Bool {
+        guard let departureWindowExpiry else { return false }
+        return date < departureWindowExpiry
+    }
+
     /// Offline only: each saved bookmark's timetable departures, for once its
     /// saved departures have left. See `SavedBookmarkDepartures`.
     let scheduledDepartures: [UUID: [ScheduledDeparture]]
@@ -55,6 +63,7 @@ struct BookmarkEntry: TimelineEntry {
         bookmarks: [Bookmark],
         departures: [UUID: [ArrivalDeparture]] = [:],
         fetchedAt: Date? = nil,
+        departureWindowExpiry: Date? = nil,
         scheduledDepartures: [UUID: [ScheduledDeparture]] = [:],
         savedAt: Date? = nil,
         currentPage: Int = 0,
@@ -67,6 +76,7 @@ struct BookmarkEntry: TimelineEntry {
         self.bookmarks = bookmarks
         self.departures = departures
         self.fetchedAt = fetchedAt
+        self.departureWindowExpiry = departureWindowExpiry
         self.scheduledDepartures = scheduledDepartures
         self.savedAt = savedAt
         self.currentPage = currentPage

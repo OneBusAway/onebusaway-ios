@@ -36,7 +36,8 @@ struct SmallBookmarkView: View {
                 departures: entry.departures[bookmark.id],
                 scheduledDepartures: entry.scheduledDepartures[bookmark.id],
                 at: entry.date,
-                formatters: formatters
+                formatters: formatters,
+                hasVerifiedDepartureWindow: entry.hasVerifiedDepartureWindow
             ))
             // A small widget is one tap target, so it opens the stop, as a row of the larger one does.
             .widgetURL(URLSchemeRouter(scheme: Bundle.main.extensionURLScheme!)

@@ -67,7 +67,8 @@ struct OBAWidgetEntryView: View {
                                 formatters: formatters,
                                 departures: loadArrivalDeparture(with: bookmark),
                                 scheduledDepartures: loadScheduledDepartures(with: bookmark),
-                                entryDate: entry.date
+                                entryDate: entry.date,
+                                hasVerifiedDepartureWindow: entry.hasVerifiedDepartureWindow
                             )
                         }
                     }

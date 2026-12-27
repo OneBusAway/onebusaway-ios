@@ -40,20 +40,28 @@ import Testing
 
     private func content(
         _ departures: [ArrivalDeparture]?,
-        timetable scheduledDepartures: [ScheduledDeparture]? = nil
+        timetable scheduledDepartures: [ScheduledDeparture]? = nil,
+        hasVerifiedDepartureWindow: Bool = true
     ) -> SmallBookmarkWidgetContent {
         SmallBookmarkWidgetContent(
             title: "Home",
             departures: departures,
             scheduledDepartures: scheduledDepartures,
             at: entryDate,
-            formatters: formatters
+            formatters: formatters,
+            hasVerifiedDepartureWindow: hasVerifiedDepartureWindow
         )
     }
 
     private func departures(_ content: SmallBookmarkWidgetContent) -> [SmallBookmarkWidgetContent.Departure] {
         guard case .departures(let departures) = content.body else { return [] }
         return departures
+    }
+
+    @Test func `An expired empty forecast offers to open the app instead of claiming an empty hour`() throws {
+        #expect(content([], hasVerifiedDepartureWindow: false).body == .message(WidgetStrings.tapForMoreInformation))
+        let upcoming = try content([arrival(in: 600)], hasVerifiedDepartureWindow: false)
+        #expect(departures(upcoming).count == 1)
     }
 
     @Test func `Departures still to come show soonest first, three at most`() throws {

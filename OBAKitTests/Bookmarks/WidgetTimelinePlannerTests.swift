@@ -15,6 +15,19 @@ import Testing
     private let now = Date(timeIntervalSince1970: 1_700_000_000)
     private func minutes(_ value: Double) -> Date { now.addingTimeInterval(value * 60) }
 
+    @Test func `An empty widget changes its message before the next reload`() {
+        let expiry = WidgetTimelinePlanner.departureWindowExpiry(requestedAt: now)
+        let listPlan = WidgetTimelinePlanner().plan(departureDates: [], now: now)
+        let countdownPlan = CountdownTimelinePlanner().plan(departureDates: [], now: now)
+
+        for plan in [listPlan, countdownPlan] {
+            #expect(plan.entryDates(includingDepartureWindowExpiry: expiry) == [now, now.addingTimeInterval(30 * 60)])
+            #expect(plan.reloadDate == now.addingTimeInterval(60 * 60))
+            #expect(plan.entryDates(includingDepartureWindowExpiry: nil) == [now])
+            #expect(plan.entryDates(includingDepartureWindowExpiry: now) == [now])
+        }
+    }
+
     @Test func `No departures is one entry and a sixty minute reload`() {
         let plan = WidgetTimelinePlanner().plan(departureDates: [], now: now)
 

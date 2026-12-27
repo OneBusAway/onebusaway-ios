@@ -13,6 +13,7 @@ struct WidgetContent {
     let bookmarks: [Bookmark]
     let departures: [UUID: [ArrivalDeparture]]
     let fetchedAt: Date?
+    var departureWindowExpiry: Date?
     /// Offline only: see `SavedBookmarkDepartures`.
     var scheduledDepartures: [UUID: [ScheduledDeparture]] = [:]
     var savedAt: Date?
@@ -172,19 +173,21 @@ final class WidgetDataProvider {
             uuid: UserUUID.value(in: userDefaults)
         )
 
-        // 90, not the default 60: entries run up to 30 minutes past the fetch,
-        // so every one of them still knows a full hour ahead — which is what a
-        // row's "no departures in the next 60 minutes" fallback claims.
-        //
         // `.appDefault` resolves to the extension's own Caches, not the app's,
         // which an extension can't read. So the widget keeps its own copy,
         // saved on its own fetches, and shows it when it can't reach the server.
-        let loaded = await BookmarkArrivalsLoader(minutesAfter: 90, savedArrivals: .appDefault, agencyTimeZoneProvider: .shared)
-            .departuresByBookmarkKeepingSaved(for: slice.bookmarks, using: service)
+        let requestedAt = Date()
+        let loaded = await BookmarkArrivalsLoader(
+            minutesAfter: WidgetTimelinePlanner.requestedDepartureWindowMinutes,
+            savedArrivals: .appDefault,
+            agencyTimeZoneProvider: .shared
+        ).departuresByBookmarkKeepingSaved(for: slice.bookmarks, using: service)
+        let departureWindowExpiry = loaded.departures.isEmpty ? nil : WidgetTimelinePlanner.departureWindowExpiry(requestedAt: requestedAt)
         return WidgetContent(
             bookmarks: slice.bookmarks,
             departures: loaded.departures,
             fetchedAt: loaded.departures.isEmpty ? nil : Date(),
+            departureWindowExpiry: departureWindowExpiry,
             scheduledDepartures: loaded.scheduledDepartures,
             savedAt: loaded.savedAt,
             currentPage: slice.currentPage,

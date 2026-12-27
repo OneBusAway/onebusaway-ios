@@ -11,7 +11,6 @@ import OBAKitCore
 
 // MARK: - Constants
 private enum Constants {
-    static let minutes = 60
     static let maxDeparturesToShow = 3
     static let maxStopDeparturesToShow = 2
     static let rowWidth: CGFloat = 180
@@ -33,6 +32,8 @@ struct WidgetRowView: View {
     /// WidgetKit displays them (#1993).
     var entryDate: Date = .now
 
+    var hasVerifiedDepartureWindow = false
+
     /// The stop rows' countdown tint is otherwise their only adherence cue.
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
@@ -41,15 +42,14 @@ struct WidgetRowView: View {
     }
 
     /// Fallback copy for the second line when there is no departure to
-    /// describe: no data yet → "tap for more information"; fetched-but-empty →
-    /// "no departures in the next hour". Only reached when `departures?.first`
-    /// is nil, so the two cases below are exhaustive.
-    ///
-    /// Offline, saved data can't say nothing is coming, so it reads as no data.
+    /// describe. An online response can report an empty hour while the request
+    /// still covers it. Older and offline data offer to open the app for details.
     private var fallbackLabel: String {
-        guard departures != nil, scheduledDepartures == nil else { return LocalizationKeys.tapForMoreInformation }
+        guard departures != nil, scheduledDepartures == nil, hasVerifiedDepartureWindow else {
+            return LocalizationKeys.tapForMoreInformation
+        }
 
-        return WidgetStrings.noDepartures(inNextMinutes: Constants.minutes)
+        return WidgetStrings.noDepartures(inNextMinutes: WidgetTimelinePlanner.noDeparturesMessageWindowMinutes)
     }
 
     /// The timetable departures to show: none while a real-time one is left.

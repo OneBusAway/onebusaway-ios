@@ -37,6 +37,7 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
             bookmarks: content.bookmarks,
             departures: content.departures,
             fetchedAt: content.fetchedAt,
+            departureWindowExpiry: content.departureWindowExpiry,
             scheduledDepartures: content.scheduledDepartures,
             savedAt: content.savedAt,
             currentPage: content.currentPage,
@@ -73,7 +74,7 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
             ? CountdownTimelinePlanner().plan(departureDates: departureDates, now: now)
             : WidgetTimelinePlanner().plan(departureDates: departureDates, now: now)
 
-        let entries = plan.entryDates.map { date in
+        let entries = plan.entryDates(includingDepartureWindowExpiry: content.departureWindowExpiry).map { date in
             let visibleDepartures = content.departures.mapValues { departures in
                 WidgetTimelinePlanner.departures(departures, visibleAt: date)
             }
@@ -89,6 +90,7 @@ struct BookmarkTimelineProvider: AppIntentTimelineProvider {
                 // (as `[]`), so it reads "no departures", not "no data".
                 departures: visibleDepartures,
                 fetchedAt: content.fetchedAt,
+                departureWindowExpiry: content.departureWindowExpiry,
                 scheduledDepartures: content.scheduledDepartures,
                 savedAt: content.savedAt,
                 currentPage: content.currentPage,

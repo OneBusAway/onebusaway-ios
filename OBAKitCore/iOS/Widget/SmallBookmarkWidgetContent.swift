@@ -51,9 +51,6 @@ public struct SmallBookmarkWidgetContent: Equatable, Sendable {
     /// One large countdown and the two after it fill a small widget.
     public static let maximumDepartures = 3
 
-    /// How far ahead the widget's fetch is sure to reach; see `WidgetDataProvider`.
-    static let noDeparturesWindowMinutes = 60
-
     public let title: String
     public let body: Body
 
@@ -64,12 +61,14 @@ public struct SmallBookmarkWidgetContent: Equatable, Sendable {
     ///   - scheduledDepartures: Offline only, nil while live: the bookmark's
     ///     saved timetable.
     ///   - entryDate: The timeline entry's date.
+    ///   - hasVerifiedDepartureWindow: Whether the request still covers the hour after `entryDate`.
     public init(
         title: String,
         departures: [ArrivalDeparture]?,
         scheduledDepartures: [ScheduledDeparture]?,
         at entryDate: Date,
-        formatters: Formatters
+        formatters: Formatters,
+        hasVerifiedDepartureWindow: Bool = true
     ) {
         self.title = title
 
@@ -93,8 +92,8 @@ public struct SmallBookmarkWidgetContent: Equatable, Sendable {
             return
         }
 
-        if departures != nil, scheduledDepartures == nil {
-            body = .message(WidgetStrings.noDepartures(inNextMinutes: Self.noDeparturesWindowMinutes))
+        if departures != nil, scheduledDepartures == nil, hasVerifiedDepartureWindow {
+            body = .message(WidgetStrings.noDepartures(inNextMinutes: WidgetTimelinePlanner.noDeparturesMessageWindowMinutes))
         } else {
             body = .message(WidgetStrings.tapForMoreInformation)
         }
