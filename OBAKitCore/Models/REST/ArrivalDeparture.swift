@@ -342,13 +342,18 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
         arrivalDepartureDate >= Self.earliestPlausibleDate
     }
 
-    /// A singluar value that can be displayed in the UI to represent the best date for this trip.
+    /// The rider-facing time used for display, sorting, and countdowns.
     public var arrivalDepartureDate: Date {
+        guard predicted else { return scheduledDate }
+        return reportedPrediction ?? scheduledDate
+    }
+
+    private var reportedPrediction: Date? {
         switch arrivalDepartureStatus {
         case .arriving:
-            return predictedArrival ?? scheduledArrival
+            return predictedArrival
         case .departing:
-            return predictedDeparture ?? scheduledDeparture
+            return predictedDeparture
         }
     }
 
@@ -409,7 +414,7 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
 
     /// Compare arrivals against scheduled arrival to exclude any layover.
     private var scheduleDeviation: ScheduleDeviation? {
-        ScheduleDeviation(seconds: arrivalDepartureDate.timeIntervalSince(scheduledDate))
+        ScheduleDeviation(seconds: (reportedPrediction ?? scheduledDate).timeIntervalSince(scheduledDate))
     }
 
     /// Is this trip early, on time, delayed, or of an unknown status?
