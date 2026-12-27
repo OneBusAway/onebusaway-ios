@@ -557,6 +557,34 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
         #expect(watchOpen.isActive(at: day2Now))
     }
 
+    @Test(arguments: [true, false])
+    func `Stop alert summaries distinguish expired windows from unrestricted alerts`(hasExpiredWindows: Bool) throws {
+        let start = Int64(1_700_000_000)
+        let end = start + 3_600
+        let now = Date(timeIntervalSince1970: TimeInterval(end))
+        let input: [String: Any] = [
+            "id": "stop-work",
+            "creationTime": start * 1_000,
+            "activeWindows": hasExpiredWindows ? [["from": start * 1_000, "to": end * 1_000]] : [],
+            "publicationWindows": [],
+            "allAffects": [["stopId": "1_100"]],
+            "consequences": [],
+            "reason": "MAINTENANCE",
+            "severity": "WARNING",
+            "summary": ["lang": "en", "value": "Stop closed"]
+        ]
+        let data = try JSONSerialization.data(withJSONObject: input)
+        let serviceAlert = try JSONDecoder.RESTDecoder().decode(ServiceAlert.self, from: data)
+
+        let summary = WatchServiceAlert(serviceAlert: serviceAlert, now: now)
+
+        if hasExpiredWindows {
+            #expect(summary == nil)
+        } else {
+            #expect(summary?.isActive(at: now) == true)
+        }
+    }
+
     @Test func `Sanitization decodes HTML entities after stripping tags`() {
         let alert = WatchServiceAlert(
             id: "entities",

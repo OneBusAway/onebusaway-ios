@@ -380,6 +380,9 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
                 return WatchServiceAlertPeriod(startDate: start, endDate: end)
             }
             .filter { period in period.endDate.map { $0 > now } ?? true }
+        // An alert with no declared windows is unrestricted. An alert whose
+        // declared windows all expired must not fall back to that same state.
+        guard serviceAlert.activeWindows.isEmpty || !periods.isEmpty else { return nil }
         let primary = Self.primaryPeriod(from: periods, at: now)
 
         self.init(
