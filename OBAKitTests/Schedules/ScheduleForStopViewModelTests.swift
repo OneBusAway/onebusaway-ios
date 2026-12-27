@@ -315,7 +315,12 @@ final class ScheduleForStopViewModelTests: OBATestCase {
         app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
         app.formatters.timeFormatter.locale = Locale(identifier: "en_US")
 
-        let viewModel = ScheduleForStopViewModel(stopID: stopID, routeID: "1_terminal", application: app)
+        let viewModel = ScheduleForStopViewModel(
+            stopID: stopID,
+            routeID: "1_terminal",
+            application: app,
+            initialDate: Date(timeIntervalSince1970: 1_765_065_600)
+        )
         await viewModel.fetchSchedule()
 
         let rows = viewModel.departuresForSelectedRoute
