@@ -299,6 +299,30 @@ final class WatchSearchServiceTests: OBATestCase {
         }
     }
 
+    @Test func `Watch search keeps stop matches when its route request is cancelled`() async throws {
+        let loader = MockDataLoader(testName: name)
+        loader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.cancelled)) { request in
+            request.url?.path.contains("routes-for-location") == true
+        })
+        loader.mock(data: Data("""
+        {"version":2,"code":200,"text":"OK","currentTime":1343587068906,"data":{"list":[
+          {"id":"3_26","lat":47.15,"lon":-122.5,"direction":"E","name":"Stop 26","locationType":0,"routeIds":[],"code":"26"}
+        ]}}
+        """.utf8)) { request in
+            request.url?.path.contains("stops-for-location") == true
+        }
+        let service = makeService(apiService: buildRESTService(dataLoader: loader))
+
+        let phase = await service.performSearch(query: "26")
+
+        guard case .loaded(let matches) = phase else {
+            Issue.record("Expected the stop match, got \(phase)")
+            return
+        }
+        #expect(matches.exactStopMatch?.id == "3_26")
+        #expect(matches.routes.isEmpty)
+    }
+
     @Test func `Recent searches belong to the region they were made in`() {
         let pugetSound = Fixtures.pugetSoundRegion
         let tampa = Fixtures.tampaRegion

@@ -227,6 +227,8 @@ public final class WatchSearchService {
         async let routesOutcome = fetchRoutes(apiService: apiService, bounds: bounds, query: query)
 
         let (stopsResult, routesResult) = await (stopsOutcome, routesOutcome)
+        // A transport can cancel one request while the search itself is still active.
+        // Only cancelling or replacing the search suppresses its results.
         guard !Task.isCancelled, currentSearchID == searchID else { return phase }
 
         return resolveSearchOutcome(
@@ -248,9 +250,6 @@ public final class WatchSearchService {
             stops = list
             stopsError = nil
         case .failure(let error):
-            if Self.isCancellation(error) {
-                return phase
-            }
             stops = []
             stopsError = error
         }
@@ -262,9 +261,6 @@ public final class WatchSearchService {
             routes = list
             routesError = nil
         case .failure(let error):
-            if Self.isCancellation(error) {
-                return phase
-            }
             routes = []
             routesError = error
         }
@@ -372,10 +368,6 @@ public final class WatchSearchService {
     private nonisolated static func isExactCodeMatch(_ stop: Stop, query: String) -> Bool {
         stop.code.trimmingCharacters(in: .whitespacesAndNewlines)
             .caseInsensitiveCompare(query) == .orderedSame
-    }
-
-    private nonisolated static func isCancellation(_ error: Error) -> Bool {
-        error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
     private func storeRecentSearches() {
