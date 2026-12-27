@@ -355,12 +355,17 @@ class SearchInteractor: NSObject {
         cachedStopLookupTask = Task { [weak self] in
             if debounce > .zero {
                 try? await Task.sleep(for: debounce)
-                guard !Task.isCancelled else { return }
             }
+            guard !Task.isCancelled else { return }
 
-            let matchingStops = await Task.detached(priority: .userInitiated) {
+            let worker = Task.detached(priority: .userInitiated) {
                 lookup(stopCache, searchText, regionID, referenceLocation, limit)
-            }.value
+            }
+            let matchingStops = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
 
             guard !Task.isCancelled, let self else { return }
             guard

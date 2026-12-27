@@ -365,7 +365,7 @@ final class SearchInteractorTests: OBATestCase {
     }
 
     @Test @MainActor
-    func `Rapid query changes ignore stale cached stop lookup results`() async throws {
+    func `Rapid query changes cancel in-flight cached stop lookups`() async throws {
         let (interactor, application) = makeInteractor()
         let stops = try Fixtures.loadSomeStops()
         let region = try #require(application.currentRegion)
@@ -374,14 +374,16 @@ final class SearchInteractorTests: OBATestCase {
 
         application.stopCacheRepository?.saveStops(stops, regionId: region.regionIdentifier)
 
-        // Hold the first lookup until the second has started, so the first
-        // finishes stale and only the stale-result guard keeps it out.
+        // Hold the first lookup while typing so cancellation must reach the
+        // detached worker that had already started.
         let gate = LookupGate(holding: prefix)
+        let cancellationByQuery = Mutex<[String: Bool]>([:])
         // Frees the held lookup if the test exits before releasing it below.
         defer { gate.release() }
         interactor.cachedStopLookup = { repository, query, regionID, referenceLocation, limit in
             gate.record(query)
             gate.waitIfHeld(query)
+            cancellationByQuery.withLock { $0[query] = Task.isCancelled }
             return SearchInteractor.searchCachedStops(
                 in: repository,
                 query: query,
@@ -392,12 +394,14 @@ final class SearchInteractorTests: OBATestCase {
         }
 
         interactor.searchModeObjects(text: prefix, scope: .stops)
-        while gate.lookups.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        await poll(until: { !gate.lookups.isEmpty })
         interactor.searchModeObjects(text: "999999", scope: .stops)
-        while gate.lookups.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        await poll(until: { gate.lookups.count >= 2 })
         gate.release()
-        try await Task.sleep(for: .milliseconds(200))
+        await poll(until: { cancellationByQuery.withLock { $0.count == 2 } })
 
+        #expect(cancellationByQuery.withLock { $0[prefix] } == true)
+        #expect(cancellationByQuery.withLock { $0["999999"] } == false)
         #expect(!interactor.sections.contains { $0.id == .cachedStops })
         // A stale result that got through would re-run the lookup for the current query.
         #expect(gate.lookups == [prefix, "999999"])

@@ -47,6 +47,7 @@ extension StopCacheRepository {
         let validCoordinate = coordinate.flatMap { CLLocationCoordinate2DIsValid($0) ? $0 : nil }
 
         do {
+            try Task.checkCancellation()
             let candidates = try fetchAllFuzzySearchCandidates(
                 query: trimmed,
                 regionId: regionId,
@@ -62,7 +63,7 @@ extension StopCacheRepository {
                 around: validCoordinate,
                 limit: limit
             )
-            guard !rankedIDs.isEmpty else { return [] }
+            guard !rankedIDs.isEmpty, !Task.isCancelled else { return [] }
 
             // Hydrate only the winning stop IDs (<= limit) with routes.
             return try database.dbQueue.read { db in
@@ -71,6 +72,8 @@ extension StopCacheRepository {
                 let byID = Dictionary(uniqueKeysWithValues: decodedStops.map { ($0.id, $0) })
                 return rankedIDs.compactMap { byID[$0] }
             }
+        } catch is CancellationError {
+            return []
         } catch {
             Logger.error("Failed fuzzy search for query in region \(regionId): \(error)")
             return []
@@ -117,6 +120,7 @@ extension StopCacheRepository {
         // so diacritic folding, intersections, acronyms, and multi-token queries never lose recall.
         var mainCursor: StopID?
         while true {
+            try Task.checkCancellation()
             let page = try database.dbQueue.read { db in
                 try fetchMainCandidatePage(regionId: regionId, after: mainCursor, limit: Self.fuzzyCandidatePageSize, in: db)
             }
@@ -128,6 +132,7 @@ extension StopCacheRepository {
         if let publishedSyncID {
             var stagedCursor: StopID?
             while true {
+                try Task.checkCancellation()
                 let page = try database.dbQueue.read { db in
                     try fetchStagedCandidatePage(
                         syncID: publishedSyncID,

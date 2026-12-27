@@ -171,7 +171,9 @@ public enum StopSearchMatcher {
         allowTypoTolerance: Bool = true
     ) -> [StopID] {
         guard limit > 0 else { return [] }
-        let matches: [RankedCandidate] = candidates.compactMap { candidate in
+        var matches: [RankedCandidate] = []
+        for candidate in candidates {
+            guard !Task.isCancelled else { return [] }
             guard let result = scoreFields(
                 name: candidate.name,
                 code: candidate.code,
@@ -182,15 +184,16 @@ public enum StopSearchMatcher {
                 coordinate: coordinate,
                 allowTypoTolerance: allowTypoTolerance
             ) else {
-                return nil
+                continue
             }
-            return RankedCandidate(
+            matches.append(RankedCandidate(
                 id: candidate.id,
                 name: candidate.name,
                 score: result.score,
                 distanceMeters: result.distanceMeters
-            )
+            ))
         }
+        guard !Task.isCancelled else { return [] }
         let sorted = matches.sorted { lhs, rhs in
             if lhs.score != rhs.score {
                 return lhs.score > rhs.score
