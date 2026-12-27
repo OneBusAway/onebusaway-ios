@@ -464,8 +464,17 @@ public struct GTFSRealtimeDelayReconciler: Sendable {
             return startDate == expectedDateString
         }
 
-        if let expectedDateString, let exact = validUpdates.first(where: { $0.startDate == expectedDateString }) {
-            return exact
+        if let expectedDateString {
+            let datedUpdates = validUpdates.filter { $0.startDate == expectedDateString }
+            // Multiple runs of a frequency trip can share this trip ID and service day.
+            // A departure with a known vehicle should keep that run's prediction.
+            let agencyID = arrDep.route?.agencyID ?? Self.agencyPrefix(from: arrDep.routeID)
+            if let matchingVehicle = datedUpdates.first(where: {
+                Self.stopIDsMatch(feedStopID: $0.vehicleID, restStopID: arrDep.vehicleID, agencyID: agencyID)
+            }) {
+                return matchingVehicle
+            }
+            if let exact = datedUpdates.first { return exact }
         }
 
         // Candidate updates without start_date: only use nearest 36-hour candidate fallback

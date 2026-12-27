@@ -80,6 +80,35 @@ struct GTFSRealtimeDelayReconcilerExtendedTests {
         #expect(results[0].tripUpdate?.startDate == "20261122")
     }
 
+    @Test func `Same-day trip updates prefer the departure's vehicle`() throws {
+        let utc = try #require(TimeZone(identifier: "UTC"))
+        let serviceDate = try #require(ISO8601DateFormatter().date(from: "2026-11-22T00:00:00Z"))
+        let departure = ArrivalDeparture(
+            arrivalEnabled: true,
+            routeID: "1_R",
+            scheduledArrival: serviceDate.addingTimeInterval(11 * 3600),
+            scheduledDeparture: serviceDate.addingTimeInterval(11 * 3600),
+            serviceDate: serviceDate,
+            stopID: "1_stop",
+            tripID: "1_trip_daily",
+            vehicleID: "1_B"
+        )
+        let earlierRun = GTFSRTTripUpdate(tripID: "trip_daily", startTime: "10:45:00", startDate: "20261122", vehicleID: "A", tripDelay: 120)
+        let matchingRun = GTFSRTTripUpdate(tripID: "trip_daily", startTime: "11:00:00", startDate: "20261122", vehicleID: "B", tripDelay: 480)
+        let yesterday = GTFSRTTripUpdate(tripID: "trip_daily", startTime: "11:00:00", startDate: "20261121", vehicleID: "B", tripDelay: 60)
+
+        let updates = GTFSRealtimeDelayReconciler.standard.reconcile(
+            arrivalDepartures: [departure],
+            with: [yesterday, earlierRun, matchingRun],
+            agencyID: "1",
+            timeZone: utc
+        )
+        let update = try #require(updates.first)
+
+        #expect(update.tripUpdate?.vehicleID == "B")
+        #expect(update.arrivalDelay == 480)
+    }
+
     @Test func `Service date matching handles east-of-UTC agency timezone without picking yesterday`() {
         let warsawMidnight = Date(timeIntervalSince1970: 1_795_302_000)
 
