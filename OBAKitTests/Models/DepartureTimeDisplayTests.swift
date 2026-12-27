@@ -89,6 +89,27 @@ final class DepartureTimeDisplayTests {
         #expect(display.scheduledTimeText == nil)
     }
 
+    @Test func `A repeated clock time shows both UTC offsets`() throws {
+        formatters.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let parser = ISO8601DateFormatter()
+        let scheduled = try #require(parser.date(from: "2026-11-01T08:30:00Z"))
+        let expected = try #require(parser.date(from: "2026-11-01T09:30:00Z"))
+
+        let display = DepartureTimeDisplay(
+            scheduledDate: scheduled,
+            expectedDate: expected,
+            isRealTime: true,
+            formatters: formatters
+        )
+
+        let clock = formatters.timeFormatter.string(from: scheduled)
+        #expect(formatters.timeFormatter.string(from: expected) == clock)
+        #expect(display.scheduledTimeText == "\(clock) (GMT-7)")
+        #expect(display.expectedTimeText == "\(clock) (GMT-8)")
+        #expect(display.accessibilityTimeDescription.contains("GMT-7"))
+        #expect(display.accessibilityTimeDescription.contains("GMT-8"))
+    }
+
     @Test func `Different minute inside on time band still shows both times`() {
         // scheduleStatus calls anything inside ±1.5 min "on time", but the rider
         // still needs the corrected clock time — this is the bug in issue #1214

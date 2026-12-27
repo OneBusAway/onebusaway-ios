@@ -16,7 +16,8 @@ import SwiftUI
 /// different `Date` but the same clock text, and rendering "10:42 AM 10:42 AM"
 /// with one struck through reads as a bug. The rule therefore tracks whatever
 /// `Formatters.timeFormatter` renders, deliberately — if that ever coarsens, the
-/// strikethrough should disappear along with the visible difference.
+/// strikethrough should disappear along with the visible difference. A clock
+/// change can repeat a wall time, so differing UTC offsets are shown explicitly.
 ///
 /// Comparing after formatting also catches the case `ScheduleStatus` misses: a
 /// deviation inside its ±1.5 minute "on time" band still lands on a different
@@ -44,12 +45,26 @@ public struct DepartureTimeDisplay: Equatable {
             return
         }
 
-        // Compare the clock text only. The region-zone badge is appended to the
-        // expected time; putting it on both strings would make them unequal
-        // even when they show the same minute, and the strikethrough would
-        // never collapse.
         let expectedClock = formatters.timeFormatter.string(from: expectedDate)
         let scheduledClock = formatters.timeFormatter.string(from: scheduledDate)
+        let timeZone = formatters.timeZone
+        let expectedOffset = timeZone.secondsFromGMT(for: expectedDate)
+        let scheduledOffset = timeZone.secondsFromGMT(for: scheduledDate)
+
+        // At a clock change, the UTC offsets distinguish the two local times.
+        if expectedOffset != scheduledOffset {
+            self.expectedTimeText = Formatters.appendingScheduleBadge(
+                to: expectedClock,
+                badge: TimeZone.gmtOffsetLabel(secondsFromGMT: expectedOffset),
+                locale: formatters.locale
+            )
+            self.scheduledTimeText = Formatters.appendingScheduleBadge(
+                to: scheduledClock,
+                badge: TimeZone.gmtOffsetLabel(secondsFromGMT: scheduledOffset),
+                locale: formatters.locale
+            )
+            return
+        }
 
         self.expectedTimeText = formatters.appendingScheduleBadge(to: expectedClock, at: expectedDate)
         self.scheduledTimeText = scheduledClock == expectedClock ? nil : formatters.isolateRTLString(scheduledClock)

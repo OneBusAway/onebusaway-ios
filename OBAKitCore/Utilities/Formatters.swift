@@ -152,6 +152,10 @@ public class Formatters: NSObject {
         guard let badge = timeZone.scheduleBadge(at: date, versus: deviceTimeZone) else {
             return Self.isolateRTLString(clock, locale: locale)
         }
+        return appendingScheduleBadge(to: clock, badge: badge, locale: locale)
+    }
+
+    static func appendingScheduleBadge(to clock: String, badge: String, locale: Locale) -> String {
         let isolatedClock = Self.isolateBidirectionalSegment(clock, locale: locale)
         let isolatedBadge = Self.isolateBidirectionalSegment(badge, locale: locale)
         let formatted = String(
