@@ -49,6 +49,17 @@ public struct TripBookmarkKey: Hashable, Equatable, Sendable {
         self.tripHeadsign = tripHeadsign
     }
 
+    // A feed can rename a route while keeping its ID and service. The short name is display text.
+    public static func == (lhs: TripBookmarkKey, rhs: TripBookmarkKey) -> Bool {
+        lhs.stopID == rhs.stopID && lhs.routeID == rhs.routeID && lhs.tripHeadsign == rhs.tripHeadsign
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(stopID)
+        hasher.combine(routeID)
+        hasher.combine(tripHeadsign)
+    }
+
     /// A composite of the route name and headsign.
     public var routeAndHeadsign: String {
         return "\(routeShortName) - \(tripHeadsign)"

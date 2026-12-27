@@ -114,6 +114,18 @@ final class TripBookmarkKeyGroupingTests: OBATestCase {
         #expect(key1.routeAndHeadsign == "44 - Ballard")
     }
 
+    @Test func `A trip bookmark still matches departures after its route is renamed`() throws {
+        let oldName = TripBookmarkKey(stopID: "1_100", routeShortName: "44", routeID: "1_44", tripHeadsign: "Ballard")
+        let renamed = try makeArrivalDeparture(routeShortName: "44X", routeID: "1_44", tripHeadsign: "Ballard")
+        let recycledShortName = try makeArrivalDeparture(routeShortName: "44", routeID: "1_144", tripHeadsign: "Ballard")
+        let otherDirection = try makeArrivalDeparture(routeShortName: "44X", routeID: "1_44", tripHeadsign: "UW Station")
+        let request = BookmarkArrivalsRequest(stopID: "1_100", tripKey: oldName)
+        let matches = request.matching([recycledShortName, renamed, otherDirection])
+
+        #expect(matches == [renamed])
+        #expect(TripBookmarkKey(arrivalDeparture: renamed).routeAndHeadsign == "44X - Ballard")
+    }
+
     @Test func `TripBookmarkKey initializes from ArrivalDeparture with populated headsign`() throws {
         let stopArrivals = try Fixtures.loadRESTAPIPayload(
             type: StopArrivals.self,
