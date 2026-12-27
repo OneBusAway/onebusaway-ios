@@ -749,6 +749,9 @@
 /* Error shown on the Nearby Stops screen when no API service is configured (e.g. no region selected). */
 "nearby_stops_controller.no_api_service_error" = "Walang available na serbisyo ng data ng transit. Pakipili ng rehiyon sa Mga Setting.";
 
+/* Offline label for Nearby Stops loaded from the device cache */
+"nearby_stops_controller.showing_saved_stops" = "Ipinapakita ang mga naka-save na hintuan";
+
 /* The title of the Nearby Stops controller. */
 "nearby_stops_controller.title" = "Mga Kalapit na Hintuan";
 
