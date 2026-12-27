@@ -24,6 +24,9 @@ public protocol TransitAlertViewModel {
     /// The full IDs (`agency_route`) of the routes the alert is about.
     var informedRouteIDs: Set<RouteID> { get }
 
+    /// Agencies explicitly identified for particular affected routes.
+    var informedRouteAgencyIDs: [RouteID: String] { get }
+
     /// The routes among `informedRouteIDs` that the alert's own server response
     /// describes, so a page can name them without asking the server again.
     var affectedRoutes: Set<Route> { get }
@@ -33,6 +36,7 @@ public protocol TransitAlertViewModel {
 public extension TransitAlertViewModel {
     var activePeriods: [TransitAlertActivePeriod] { [] }
     var informedRouteIDs: Set<RouteID> { [] }
+    var informedRouteAgencyIDs: [RouteID: String] { [:] }
     var affectedRoutes: Set<Route> { [] }
 }
 
@@ -77,5 +81,15 @@ extension ServiceAlert: TransitAlertViewModel {
 
     public var informedRouteIDs: Set<RouteID> {
         Set(affectedEntities.compactMap(\.routeID))
+    }
+
+    public var informedRouteAgencyIDs: [RouteID: String] {
+        let scopedRoutes = affectedEntities.compactMap { entity -> (RouteID, String)? in
+            guard let routeID = entity.routeID,
+                  let agencyID = entity.agencyID,
+                  routeID.hasPrefix("\(agencyID)_") else { return nil }
+            return (routeID, agencyID)
+        }
+        return Dictionary(scopedRoutes, uniquingKeysWith: { first, _ in first })
     }
 }

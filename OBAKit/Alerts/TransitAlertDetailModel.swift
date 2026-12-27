@@ -31,6 +31,7 @@ final class TransitAlertDetailModel {
     /// describes the routes at that stop; an alert from the regional feed
     /// describes none.
     @ObservationIgnored private var unresolvedRouteIDs: Set<RouteID>
+    @ObservationIgnored private let informedRouteAgencyIDs: [RouteID: String]
     @ObservationIgnored private let cachedRoutes: CachedRoutes?
     @ObservationIgnored private let routeLoader: RouteLoader?
 
@@ -47,6 +48,7 @@ final class TransitAlertDetailModel {
         let routes = Self.sorted(alert.affectedRoutes)
         self.routes = routes
         self.unresolvedRouteIDs = alert.informedRouteIDs.subtracting(routes.map(\.id))
+        self.informedRouteAgencyIDs = alert.informedRouteAgencyIDs
         self.cachedRoutes = cachedRoutes
         self.routeLoader = routeLoader
     }
@@ -90,8 +92,11 @@ final class TransitAlertDetailModel {
         let missing = wanted.subtracting(cached.map(\.id))
         guard let routeLoader, !missing.isEmpty else { return }
 
+        let agencyIDs = missing.compactMap { routeID in
+            String.nilifyBlankValue(informedRouteAgencyIDs[routeID]) ?? Self.agencyID(of: routeID)
+        }
         var found: [Route] = []
-        for agencyID in Set(missing.compactMap(Self.agencyID(of:))).sorted() {
+        for agencyID in Set(agencyIDs).sorted() {
             do {
                 found += try await routeLoader(agencyID).filter { missing.contains($0.id) }
             } catch {
@@ -103,7 +108,7 @@ final class TransitAlertDetailModel {
         routes = Self.sorted(routes + found)
     }
 
-    /// The agency part of an OBA ID, which the server splits at the first underscore.
+    /// Legacy fallback for alerts that provide only a combined route ID.
     static func agencyID(of routeID: RouteID) -> String? {
         guard let separator = routeID.firstIndex(of: "_"), separator > routeID.startIndex else {
             return nil

@@ -167,6 +167,27 @@ struct TransitAlertDetailModelTests {
         #expect(requested == ["1", "40"])
     }
 
+    @Test func `REST alert routes use the supplied agency ID containing an underscore`() async throws {
+        let alert = try Fixtures.dictionaryToModel(type: ServiceAlert.self, dictionary: [
+            "id": "notice-a", "creationTime": 0, "reason": "other", "severity": "normal",
+            "activeWindows": [], "publicationWindows": [], "consequences": [],
+            "allAffects": [
+                ["agencyId": "CITY_TRANSIT", "routeId": "CITY_TRANSIT_11"],
+                ["agencyId": "CITY_TRANSIT", "routeId": "CITY_TRANSIT_12_loop"],
+                ["routeId": "40_2LINE"]
+            ]
+        ])
+        let loader = RouteLoaderSpy()
+        loader.routesByAgency["CITY_TRANSIT"] = [try route("CITY_TRANSIT_11", "11"), try route("CITY_TRANSIT_12_loop", "12")]
+        loader.routesByAgency["40"] = [try route("40_2LINE", "2 Line")]
+        let model = makeModel(alert, loader: loader)
+
+        await model.loadUnresolvedRoutes()
+
+        #expect(loader.requestedAgencies == ["40", "CITY_TRANSIT"])
+        #expect(names(model) == ["2 Line", "11", "12"])
+    }
+
     @Test func `Nothing is requested when the response described every route`() async throws {
         let loader = RouteLoaderSpy()
         let alert = RoutedAlert(routeIDs: ["40_2LINE"], routes: [try route("40_2LINE", "2 Line")])
@@ -221,6 +242,10 @@ struct TransitAlertDetailModelTests {
             selector.routeID = routeID
             return selector
         }
+        var citySelector = TransitRealtime_EntitySelector()
+        citySelector.agencyID = "CITY_TRANSIT"
+        citySelector.routeID = "11"
+        alert.informedEntity.append(citySelector)
         var feedEntity = TransitRealtime_FeedEntity()
         feedEntity.id = "40_21696"
         feedEntity.alert = alert
@@ -228,13 +253,15 @@ struct TransitAlertDetailModelTests {
 
         let loader = RouteLoaderSpy()
         loader.routesByAgency["40"] = [try route("40_TLINE", "T Line"), try route("40_100479", "1 Line"), try route("40_2LINE", "2 Line")]
+        loader.routesByAgency["CITY_TRANSIT"] = [try route("CITY_TRANSIT_11", "11")]
         let model = makeModel(agencyAlert, loader: loader)
         #expect(model.routes.isEmpty)
 
         await model.loadUnresolvedRoutes()
 
         let shown = names(model)
-        #expect(shown == ["1 Line", "2 Line", "T Line"])
+        #expect(shown == ["1 Line", "2 Line", "11", "T Line"])
+        #expect(loader.requestedAgencies == ["40", "CITY_TRANSIT"])
     }
 
     // MARK: - Route cache

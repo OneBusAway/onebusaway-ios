@@ -130,11 +130,17 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
     /// The feed's route IDs come without their agency (`2LINE` for the 2 Line), so
     /// each gets its entity's agency, or the alert's, to make the full OBA ID.
     public var informedRouteIDs: Set<RouteID> {
-        Set(alert.informedEntity.compactMap { entity -> RouteID? in
+        Set(informedRouteAgencyIDs.keys)
+    }
+
+    public var informedRouteAgencyIDs: [RouteID: String] {
+        let scopedRoutes = alert.informedEntity.compactMap { entity -> (RouteID, String)? in
             guard entity.hasRouteID, !entity.routeID.isEmpty else { return nil }
             let entityAgencyID = entity.hasAgencyID && !entity.agencyID.isEmpty ? entity.agencyID : agencyID
-            return entityAgencyID.isEmpty ? entity.routeID : "\(entityAgencyID)_\(entity.routeID)"
-        })
+            let routeID = entityAgencyID.isEmpty ? entity.routeID : "\(entityAgencyID)_\(entity.routeID)"
+            return (routeID, entityAgencyID)
+        }
+        return Dictionary(scopedRoutes, uniquingKeysWith: { first, _ in first })
     }
 
     // MARK: - Localized Content Accessors
