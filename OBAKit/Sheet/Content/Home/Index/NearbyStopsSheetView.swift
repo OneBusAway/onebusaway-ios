@@ -155,67 +155,75 @@ struct NearbyStopsList: View {
             // Captioned: it fills the screen, and a bare spinner says nothing to VoiceOver.
             ProgressView(Strings.loading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if viewModel.stops.isEmpty && !requiresWheelchairBoarding {
-            if hasActiveQuery {
-                // Distinct from "there are no stops here": the user filtered them
-                // away. The system's own search-empty view says so in every
-                // locale and quotes the query back.
-                ContentUnavailableView.search(text: searchText)
-            } else {
-                // Reuses the UIKit Nearby Stops screen's already-translated
-                // empty-set copy — same screen, same sentence.
-                EmptyStateView(
-                    title: OBALoc(
-                        "nearby_stops_controller.empty_set.title",
-                        value: "No Nearby Stops",
-                        comment: "Title for the empty set indicator on the Nearby Stops controller."
-                    ),
-                    description: OBALoc(
-                        "nearby_stops_controller.empty_set.body",
-                        value: "There are no other stops in the vicinity.",
-                        comment: "Body for the empty set indicator on the Nearby Stops controller."
-                    ),
-                    systemImage: AppSymbol.search
+        } else if viewModel.stops.isEmpty && !hasActiveQuery {
+            noNearbyStops
+        } else {
+            VStack(spacing: 0) {
+                Toggle(isOn: $requiresWheelchairBoarding) {
+                    Label(
+                        OBALoc("nearby_stops_controller.wheelchair_boarding_only", value: "Confirmed wheelchair boarding only", comment: "Filter that shows only stops with confirmed wheelchair boarding"),
+                        systemImage: "figure.roll"
+                    )
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+
+                let visibleSections = sections
+                if visibleSections.isEmpty {
+                    filteredEmptyState
+                } else {
+                    resultsList(sections: visibleSections)
+                }
+            }
+        }
+    }
+
+    private var noNearbyStops: some View {
+        // Reuses the UIKit Nearby Stops screen's already-translated
+        // empty-set copy — same screen, same sentence.
+        EmptyStateView(
+            title: OBALoc(
+                "nearby_stops_controller.empty_set.title",
+                value: "No Nearby Stops",
+                comment: "Title for the empty set indicator on the Nearby Stops controller."
+            ),
+            description: OBALoc(
+                "nearby_stops_controller.empty_set.body",
+                value: "There are no other stops in the vicinity.",
+                comment: "Body for the empty set indicator on the Nearby Stops controller."
+            ),
+            systemImage: AppSymbol.search
+        )
+    }
+
+    @ViewBuilder
+    private var filteredEmptyState: some View {
+        if hasActiveQuery {
+            ContentUnavailableView.search(text: searchText)
+        } else {
+            ContentUnavailableView {
+                Label(
+                    OBALoc("nearby_stops_controller.no_wheelchair_boarding_results", value: "No stops with confirmed wheelchair boarding", comment: "Empty state after filtering nearby stops to confirmed wheelchair boarding"),
+                    systemImage: "figure.roll"
                 )
             }
-        } else {
-            resultsList(sections: sections)
         }
     }
 
     private func resultsList(sections: [NearbyStopsIndexSection]) -> some View {
         List {
-            Toggle(isOn: $requiresWheelchairBoarding) {
-                Label(
-                    OBALoc("nearby_stops_controller.wheelchair_boarding_only", value: "Confirmed wheelchair boarding only", comment: "Filter that shows only stops with confirmed wheelchair boarding"),
-                    systemImage: "figure.roll"
-                )
-            }
-            if sections.isEmpty {
-                if requiresWheelchairBoarding {
-                    ContentUnavailableView {
-                        Label(
-                            OBALoc("nearby_stops_controller.no_wheelchair_boarding_results", value: "No stops with confirmed wheelchair boarding", comment: "Empty state after filtering nearby stops to confirmed wheelchair boarding"),
-                            systemImage: "figure.roll"
-                        )
-                    }
-                } else {
-                    ContentUnavailableView.search(text: searchText)
-                }
-            } else {
-                ForEach(sections) { section in
-                    Section {
-                        ForEach(section.stops, id: \.id) { stop in
-                            HomeStopRow(stop: stop) {
-                                onSelect(stop.id)
-                            }
+            ForEach(sections) { section in
+                Section {
+                    ForEach(section.stops, id: \.id) { stop in
+                        HomeStopRow(stop: stop) {
+                            onSelect(stop.id)
                         }
-                    } header: {
-                        Text(section.title)
-                            .font(.headline)
                     }
-                    .textCase(nil)
+                } header: {
+                    Text(section.title)
+                        .font(.headline)
                 }
+                .textCase(nil)
             }
         }
         .searchListChrome()
