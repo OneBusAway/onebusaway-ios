@@ -89,32 +89,16 @@ struct StopPageSheetHeaderView: View {
         StopSheetHeaderText.subtitle(for: stop)
     }
 
-    /// Sorted, de-duplicated route short names for the badge row. Mirrors
-    /// `Formatters.formattedRoutes`' filtering (some agencies omit short names).
-    ///
-    /// Membership and ordering are unchanged from before this feature — `stop.routes`, deduped by
-    /// short name, alphabetical, not filtered by `hiddenRoutes` — so the sheet and the pushed stop
-    /// page keep showing the same header, and the VoiceOver summary built from `stop.routes` keeps
-    /// matching what is drawn.
+    /// Sorted, de-duplicated route labels for the badge row. Falls back through
+    /// `Route.displayName` (long name, description, ID) and trims whitespace-only
+    /// names so long-name-only routes keep a tappable chip instead of disappearing
+    /// or drawing a blank pill (#2972).
     private var routeBadgeNames: [String] {
-        var seen = Set<String>()
-        return stop.routes
-            .map(\.shortName)
-            .filter { !$0.isEmpty && seen.insert($0).inserted }
-            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        chips.map(\.shortName)
     }
 
-    /// Every route ID sharing each short name, so a chip whose short name collapses two `RouteID`s
-    /// can still resolve a tap to whichever of them the map is actually drawing.
-    private var routeIDsByShortName: [String: [RouteID]] {
-        Dictionary(grouping: stop.routes, by: \.shortName).mapValues { $0.map(\.id) }
-    }
-
-    private var chips: [RouteChip] {
-        RouteChip.chips(
-            forRouteShortNames: stop.routes.map(\.shortName),
-            routeIDsByShortName: routeIDsByShortName
-        )
+    var chips: [RouteChip] {
+        RouteChip.chips(for: stop.routes)
     }
 
     /// How many lines the stop name gets. Collapsed the header has one row to spend, so a
@@ -419,6 +403,18 @@ struct RouteChip: Identifiable, Hashable {
     let shortName: String
     let routeIDs: [RouteID]
     var id: String { shortName }
+
+    static func chips(for routes: [Route]) -> [RouteChip] {
+        let labeledRoutes = routes.compactMap { route -> (label: String, id: RouteID)? in
+            guard let label = String.nilifyBlankValue(route.displayName) else { return nil }
+            return (label, route.id)
+        }
+        let routeIDsByLabel = Dictionary(grouping: labeledRoutes, by: \.label).mapValues { $0.map(\.id) }
+        return chips(
+            forRouteShortNames: labeledRoutes.map(\.label),
+            routeIDsByShortName: routeIDsByLabel
+        )
+    }
 
     static func chips(
         forRouteShortNames shortNames: [String],
