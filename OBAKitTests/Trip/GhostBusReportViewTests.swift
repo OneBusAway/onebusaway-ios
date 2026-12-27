@@ -21,6 +21,18 @@ final class GhostBusReportViewTests: OBATestCase {
         #expect(GhostBusReportView.commentMaxLength == 1_000)
     }
 
+    @Test func `Ghost bus comments respect the server limit without cutting an emoji apart`() {
+        let prefix = String(repeating: "a", count: 999)
+        let emoji = "👩‍🦽"
+        #expect((prefix + emoji).count == 1_000)
+        #expect((prefix + emoji).unicodeScalars.count == 1_002)
+        #expect(GhostBusReportView.limitedComment(prefix + emoji) == prefix)
+
+        let exactLimit = String(repeating: "雨", count: 998) + "e\u{0301}"
+        #expect(exactLimit.unicodeScalars.count == 1_000)
+        #expect(GhostBusReportView.limitedComment(exactLimit) == exactLimit)
+    }
+
     @Test func testScheduledTimeTextUsesRegionTimeZone() {
         // The region zone here (UTC+14) is far from any realistic device zone,
         // so the region-formatted string genuinely differs from Date.formatted.

@@ -42,12 +42,18 @@ struct GhostBusReportView: View {
 
     static let waitChoices = [5, 10, 15, 20, 30]
 
-    /// Mirrors the server's `GhostBusReport::COMMENT_MAX_LENGTH` (obacloud
-    /// `app/models/ghost_bus_report.rb`). A too-long-comment 422 can't be told
-    /// from a duplicate-report 422 (`APIError` carries no response body), so the
-    /// comment field must never be able to produce the former — keeping this cap
-    /// in sync with the server keeps the "already reported" copy truthful.
+    /// Mirrors the server's 1,000 Unicode scalar limit. Exceeding it returns the
+    /// same status as a duplicate report, so the form enforces it before sending.
     static let commentMaxLength = 1_000
+
+    /// Keep complete visible characters while applying the server's scalar limit.
+    static func limitedComment(_ value: String) -> String {
+        var remaining = commentMaxLength
+        return String(value.prefix { character in
+            remaining -= character.unicodeScalars.count
+            return remaining >= 0
+        })
+    }
 
     @State private var waitDurationMinutes = 15
     @State private var comment = ""
@@ -125,8 +131,9 @@ struct GhostBusReportView: View {
                     )
                     .lineLimit(3...6)
                     .onChange(of: comment) { _, newValue in
-                        if newValue.count > Self.commentMaxLength {
-                            comment = String(newValue.prefix(Self.commentMaxLength))
+                        let limited = Self.limitedComment(newValue)
+                        if limited != newValue {
+                            comment = limited
                         }
                     }
 
@@ -172,7 +179,7 @@ struct GhostBusReportView: View {
         isSubmitting = true
         defer { isSubmitting = false }
         do {
-            let trimmed = comment.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = Self.limitedComment(comment.trimmingCharacters(in: .whitespacesAndNewlines))
             try await submit(waitDurationMinutes, trimmed.isEmpty ? nil : trimmed, shareLocation)
             onSubmitted()
         } catch {
