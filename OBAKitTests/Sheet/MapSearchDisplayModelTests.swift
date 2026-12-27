@@ -72,6 +72,26 @@ final class MapSearchDisplayModelTests {
         }
     }
 
+    @Test func `Showing a route without shapes frames its stops`() throws {
+        let model = MapSearchDisplayModel()
+        let stopsForRoute = try Fixtures.loadRESTAPIPayload(type: StopsForRoute.self, fileName: "stops_for_route_1_44.json") { entry in
+            entry["polylines"] = [[String: Any]]()
+            entry["stopGroupings"] = [[String: Any]]()
+        }
+
+        model.show(stopsForRoute: stopsForRoute, owner: .routeStops(stopsForRoute))
+
+        guard case .route(let display) = model.display,
+              case .rect(let rect) = try #require(model.cameraTarget) else {
+            Issue.record("Expected a displayed route and camera rect")
+            return
+        }
+        #expect(display.polylines.isEmpty)
+        #expect(display.stops.count == 63)
+        #expect(!rect.isNull && !rect.isEmpty)
+        #expect(display.stops.allSatisfy { rect.contains(MKMapPoint($0.coordinate)) })
+    }
+
     // MARK: - Directions
 
     /// The padding `show(stopsForRoute:)` puts around a rect it frames.

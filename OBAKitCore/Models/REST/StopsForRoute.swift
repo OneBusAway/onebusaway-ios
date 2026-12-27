@@ -32,7 +32,9 @@ public final class StopsForRoute: NSObject, Identifiable, Decodable, HasReferenc
 
     public let rawPolylines: [String]
     public let polylines: [MKPolyline]
-    public let mapRect: MKMapRect
+
+    /// Bounds the route shapes, or the resolved stops when there are no shapes.
+    public private(set) var mapRect: MKMapRect
 
     let stopIDs: [String]
     public private(set) var stops: [Stop]!
@@ -77,7 +79,11 @@ public final class StopsForRoute: NSObject, Identifiable, Decodable, HasReferenc
         // Consumers coalesce them; `RouteStopsSheetView` and `MapSearchDisplayModel`
         // have always done so, and the UIKit paths do the same now.
         route = references.routeWithID(routeID)
-        stops = references.stopsWithIDs(stopIDs)
+        let resolvedStops = references.stopsWithIDs(stopIDs)
+        stops = resolvedStops
+        if polylines.isEmpty {
+            mapRect = TripCameraFraming.rect(of: resolvedStops.map(\.location.coordinate)) ?? .null
+        }
         stopGroupings.loadReferences(references, regionIdentifier: regionIdentifier)
         directions = makeDirections()
         self.regionIdentifier = regionIdentifier
@@ -144,9 +150,10 @@ public final class StopsForRoute: NSObject, Identifiable, Decodable, HasReferenc
             let polylines = decoded.isEmpty ? self.polylines : decoded
 
             let pathRect = polylines.reduce(MKMapRect.null) { $0.union($1.boundingMapRect) }
-            let mapRect = stops.reduce(pathRect) { rect, stop in
-                rect.union(MKMapRect(origin: MKMapPoint(stop.location.coordinate), size: MKMapSize()))
-            }
+            let coordinates = stops.map(\.location.coordinate)
+            let mapRect = pathRect.isNull
+                ? TripCameraFraming.rect(of: coordinates) ?? .null
+                : pathRect.union(TripCameraFraming.boundingRect(of: coordinates))
 
             return Direction(
                 id: index,
