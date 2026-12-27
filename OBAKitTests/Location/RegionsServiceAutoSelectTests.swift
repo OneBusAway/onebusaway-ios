@@ -145,6 +145,22 @@ final class RegionsServiceAutoSelectTests: OBATestCase {
         #expect(currentRegion.name == "Puget Sound", "The only active region should be auto-selected")
     }
 
+    @Test func `A lone experimental region is not selected without location`() throws {
+        let experimental = try #require(Fixtures.loadSomeRegions().first { $0.isActive && $0.isExperimental })
+        mockFileStorage.storedDefaultRegions = [experimental]
+
+        let service = RegionsService(
+            apiService: regionsAPIService,
+            locationService: locationService,
+            userDefaults: userDefaults,
+            bundledRegionsFilePath: bundledRegionsPath,
+            apiPath: regionsAPIPath,
+            fileStorage: mockFileStorage
+        )
+
+        #expect(service.currentRegion == nil)
+    }
+
     @Test func `Multiple active regions no auto select`() {
         stubRegions(dataLoader: dataLoader)
 
@@ -181,6 +197,32 @@ final class RegionsServiceAutoSelectTests: OBATestCase {
 
         let currentRegion = try #require(service.currentRegion)
         #expect(currentRegion.name == "Puget Sound", "Location-based selection should take priority over fixed region config")
+    }
+
+    @Test(arguments: [true, false])
+    func `Location skips experimental and inactive overlapping regions`(experimental: Bool) throws {
+        let pugetSound = try #require(Fixtures.loadSomeRegions().first { $0.name == "Puget Sound" })
+        let data = try JSONEncoder.RESTEncoder().encode(pugetSound)
+        var hiddenRegion = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        hiddenRegion["id"] = pugetSound.id + 1700
+        hiddenRegion["active"] = experimental
+        hiddenRegion["experimental"] = experimental
+        let hiddenData = try JSONSerialization.data(withJSONObject: hiddenRegion)
+        let hidden = try JSONDecoder.RESTDecoder().decode(Region.self, from: hiddenData)
+        mockFileStorage.storedDefaultRegions = [hidden, pugetSound]
+        locationManagerMock.location = CLLocation(latitude: 47.632445, longitude: -122.312607)
+
+        let service = RegionsService(
+            apiService: regionsAPIService,
+            locationService: locationService,
+            userDefaults: userDefaults,
+            bundledRegionsFilePath: bundledRegionsPath,
+            apiPath: regionsAPIPath,
+            fileStorage: mockFileStorage
+        )
+
+        #expect(service.currentRegion?.id == pugetSound.id)
+        #expect(service.physicallyLocatedRegion?.id == pugetSound.id)
     }
 
     // MARK: - Fixed Region with URL Match

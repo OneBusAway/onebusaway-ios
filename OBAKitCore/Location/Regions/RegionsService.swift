@@ -160,12 +160,9 @@ public class RegionsService: NSObject, LocationServiceDelegate {
             }
         }
 
-        // Auto-select when only one active region is available.
-        if currentRegion == nil {
-            let activeRegions = autoSelectionRegions.filter { $0.isActive }
-            if activeRegions.count == 1, let onlyRegion = activeRegions.first {
-                currentRegion = onlyRegion
-            }
+        // Auto-select when only one eligible region is available.
+        if currentRegion == nil, autoSelectionRegions.count == 1, let onlyRegion = autoSelectionRegions.first {
+            currentRegion = onlyRegion
         }
 
         self.locationService.addDelegate(self)
@@ -328,8 +325,9 @@ public class RegionsService: NSObject, LocationServiceDelegate {
     }
 
     private var autoSelectionRegions: [Region] {
-        guard !canTrustRegionsList else { return regions }
-        return regions.filter {
+        let eligible = regions.filter { $0.isActive && !$0.isExperimental }
+        guard !canTrustRegionsList else { return eligible }
+        return eligible.filter {
             $0.isCustom == true || !RegionsService.isDroppedRegionIdentifier($0.regionIdentifier, userDefaults: userDefaults)
         }
     }

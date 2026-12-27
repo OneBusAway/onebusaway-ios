@@ -26,7 +26,7 @@ struct OnboardingRegionSelection {
         case chosen
 
         /// The app already had this region selected and the rider's location doesn't
-        /// corroborate it — a fixed region from `OBAKitConfig`, the sole-active-region
+        /// corroborate it — a fixed region from `OBAKitConfig`, the sole-eligible-region
         /// fallback, or a pick that predates this run of onboarding.
         case preselected
     }
@@ -44,8 +44,8 @@ struct OnboardingRegionSelection {
         source == .detected
     }
 
-    /// The region the rider's location resolves to: the one whose service area contains
-    /// them, else the one with the closest center.
+    /// The active, non-experimental region whose service area contains the rider,
+    /// else the eligible region with the closest center.
     ///
     /// Containment is checked first to match how `RegionsService` auto-selects a region.
     /// `distanceFrom(location:)` measures to a region's *center*, so a rider well inside a
@@ -57,11 +57,12 @@ struct OnboardingRegionSelection {
     static func locatedRegion(in regions: [Region], location: CLLocation?) -> Region? {
         guard let location else { return nil }
 
-        if let containing = regions.first(where: { $0.contains(location: location) }) {
+        let eligible = regions.filter { $0.isActive && !$0.isExperimental }
+        if let containing = eligible.first(where: { $0.contains(location: location) }) {
             return containing
         }
 
-        return regions.min { $0.distanceFrom(location: location) < $1.distanceFrom(location: location) }
+        return eligible.min { $0.distanceFrom(location: location) < $1.distanceFrom(location: location) }
     }
 
     /// Resolves which region the card shows and how it got there.

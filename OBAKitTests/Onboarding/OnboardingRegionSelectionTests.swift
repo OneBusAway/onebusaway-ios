@@ -87,6 +87,24 @@ final class OnboardingRegionSelectionTests {
         #expect(located.regionIdentifier == 3)
     }
 
+    @Test(arguments: [true, false])
+    func `Location ignores experimental and inactive regions`(experimental: Bool) throws {
+        let publicRegion = pugetSound
+        let data = try JSONEncoder.RESTEncoder().encode(publicRegion)
+        var hiddenRegion = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        hiddenRegion["id"] = 4
+        hiddenRegion["active"] = experimental
+        hiddenRegion["experimental"] = experimental
+        let hiddenData = try JSONSerialization.data(withJSONObject: hiddenRegion)
+        let hidden = try JSONDecoder.RESTDecoder().decode(Region.self, from: hiddenData)
+
+        let containing = OnboardingRegionSelection.locatedRegion(in: [hidden, publicRegion], location: riderInPugetSound)
+        #expect(containing?.id == publicRegion.id)
+
+        let closest = OnboardingRegionSelection.locatedRegion(in: [hidden], location: riderInNorthFlorida)
+        #expect(closest == nil)
+    }
+
     // MARK: - resolve
 
     @Test func `Resolve reports a rider tap as chosen`() throws {
