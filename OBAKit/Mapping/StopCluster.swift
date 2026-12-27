@@ -47,6 +47,28 @@ enum StopCluster {
         }
     }
 
+    /// Keeps the cluster's order while filtering by the stop or a route it serves.
+    static func filteredStops(_ stops: [Stop], query: String) -> [Stop] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return stops }
+
+        return stops.filter { stop in
+            let direction = Formatters.adjectiveFormOfCardinalDirection(stop.direction)
+            if stop.name.localizedStandardContains(trimmed) || stop.code.localizedStandardContains(trimmed)
+                || direction?.localizedStandardContains(trimmed) == true {
+                return true
+            }
+
+            guard let routes = stop.routes, !routes.isEmpty else {
+                return stop.routeIDs.contains { $0.localizedStandardContains(trimmed) }
+            }
+            return routes.contains { route in
+                route.displayName.localizedStandardContains(trimmed)
+                    || route.distinctLongName?.localizedStandardContains(trimmed) == true
+            }
+        }
+    }
+
     static func areCoLocated(_ coordinates: [CLLocationCoordinate2D]) -> Bool {
         let locations = coordinates.map { CLLocation(latitude: $0.latitude, longitude: $0.longitude) }
         for (index, location) in locations.enumerated() {

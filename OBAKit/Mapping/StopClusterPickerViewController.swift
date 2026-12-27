@@ -117,22 +117,7 @@ final class StopClusterPickerViewController: UITableViewController {
     // MARK: - Filtering
 
     func applyFilter(query: String) {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            filteredStops = stops
-        } else {
-            let lower = trimmed.lowercased()
-            filteredStops = stops.filter { stop in
-                if stop.name.lowercased().contains(lower) || stop.code.lowercased().contains(lower) {
-                    return true
-                }
-                if let dir = Formatters.adjectiveFormOfCardinalDirection(stop.direction),
-                   dir.lowercased().contains(lower) {
-                    return true
-                }
-                return Self.routeIdentifiers(for: stop).contains { $0.lowercased().contains(lower) }
-            }
-        }
+        filteredStops = StopCluster.filteredStops(stops, query: query)
         tableView.reloadData()
     }
 

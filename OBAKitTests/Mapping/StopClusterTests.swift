@@ -59,6 +59,7 @@ final class StopClusterTests {
     private func makeRoute(
         id: String,
         shortName: String,
+        longName: String? = nil,
         colorHex: String? = nil,
         textColorHex: String? = nil,
         agencyID: String = "1"
@@ -69,6 +70,9 @@ final class StopClusterTests {
             "shortName": shortName,
             "type": 3
         ]
+        if let longName {
+            dict["longName"] = longName
+        }
         if let colorHex {
             dict["color"] = colorHex
         }
@@ -488,6 +492,21 @@ final class StopClusterTests {
 
         picker.applyFilter(query: "554")
         #expect(picker.tableView.numberOfRows(inSection: 0) == 1)
+    }
+
+    @Test func `Picker searches full route names and accepts queries without accents`() throws {
+        let route = try makeRoute(id: "1_44", shortName: "44", longName: "Université–Centre-ville")
+        let stop = try makeStop(id: "1_a", code: "201", name: "Gare Saint-Jérôme", routes: [route])
+        let other = try makeStop(id: "1_b", code: "202", name: "Quai Central", routeIDs: ["1_550"])
+        let picker = StopClusterPickerViewController(stops: [stop, other])
+        picker.loadViewIfNeeded()
+
+        for query in ["universite", "CENTRE-VILLE", "saint-jerome", "44"] {
+            picker.applyFilter(query: query)
+            try #require(picker.tableView.numberOfRows(inSection: 0) == 1)
+            let match = picker.tableView(picker.tableView, cellForRowAt: IndexPath(row: 0, section: 0))
+            #expect(match.accessibilityLabel?.contains(stop.name) == true)
+        }
     }
 
     @Test func `Picker filter query with no matches produces empty table view`() throws {
