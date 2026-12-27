@@ -42,6 +42,7 @@ final class RentalDetailViewController: SheetHostingController<RentalDetailView>
         fetchedAt: Date?,
         staleAfter: Duration?,
         userLocation: CLLocation? = nil,
+        walkingSpeed: CLLocationSpeed = WalkingSpeed.defaultMetersPerSecond,
         actionsDelegate: RentalLayerActionsDelegate? = nil
     ) {
         weak let delegate = actionsDelegate
@@ -50,6 +51,7 @@ final class RentalDetailViewController: SheetHostingController<RentalDetailView>
             fetchedAt: fetchedAt,
             staleAfter: staleAfter,
             userLocation: userLocation,
+            walkingSpeed: walkingSpeed,
             onPlanTrip: Self.planTripAction(for: actionsDelegate),
             onOpenLink: { delegate?.rentalLayer(open: $0, networkID: $1) }
         ))
@@ -74,6 +76,7 @@ struct RentalDetailView: View {
     /// The layer's declared trust window; past it, the footer flags the data as stale.
     let staleAfter: Duration?
     let userLocation: CLLocation?
+    let walkingSpeed: CLLocationSpeed
     /// Nil when the region cannot open a trip planner, on either surface. The button is
     /// hidden rather than disabled: a dead primary action is worse than none.
     var onPlanTrip: ((VehicleRental) -> Void)?
@@ -162,7 +165,7 @@ struct RentalDetailView: View {
     }
 
     private var walkDescription: String? {
-        RentalFormat.walkTimeText(from: userLocation, to: rental.coordinate)
+        RentalFormat.walkTimeText(from: userLocation, to: rental.coordinate, walkingSpeed: walkingSpeed)
     }
 
     @ViewBuilder private var statsRow: some View {
@@ -304,6 +307,7 @@ final class RentalClusterListViewController: SheetHostingController<RentalCluste
         fetchedAt: Date?,
         staleAfter: Duration?,
         userLocation: CLLocation? = nil,
+        walkingSpeed: CLLocationSpeed = WalkingSpeed.defaultMetersPerSecond,
         actionsDelegate: RentalLayerActionsDelegate? = nil
     ) {
         weak let delegate = actionsDelegate
@@ -312,6 +316,7 @@ final class RentalClusterListViewController: SheetHostingController<RentalCluste
             fetchedAt: fetchedAt,
             staleAfter: staleAfter,
             userLocation: userLocation,
+            walkingSpeed: walkingSpeed,
             onPlanTrip: RentalDetailViewController.planTripAction(for: actionsDelegate),
             onOpenLink: { delegate?.rentalLayer(open: $0, networkID: $1) }
         ))
@@ -328,6 +333,7 @@ struct RentalClusterListView: View {
     let fetchedAt: Date?
     let staleAfter: Duration?
     let userLocation: CLLocation?
+    let walkingSpeed: CLLocationSpeed
     var onPlanTrip: ((VehicleRental) -> Void)?
     /// Where tapping a row goes, when the host wants to own that.
     ///
@@ -377,6 +383,7 @@ struct RentalClusterListView: View {
                     fetchedAt: fetchedAt,
                     staleAfter: staleAfter,
                     userLocation: userLocation,
+                    walkingSpeed: walkingSpeed,
                     onPlanTrip: onPlanTrip,
                     onOpenLink: onOpenLink
                 )
@@ -417,7 +424,7 @@ struct RentalClusterListView: View {
 
     private func rowAccessibilityLabel(for rental: VehicleRental) -> String {
         var parts = [RentalFormat.markerAccessibilityLabel(for: rental)]
-        if let walkTime = RentalFormat.walkTimeText(from: userLocation, to: rental.coordinate) {
+        if let walkTime = RentalFormat.walkTimeText(from: userLocation, to: rental.coordinate, walkingSpeed: walkingSpeed) {
             parts.append(walkTime)
         }
         return parts.joined(separator: ", ")
@@ -436,7 +443,7 @@ struct RentalClusterListView: View {
             }
         }
 
-        if let walkTime = RentalFormat.walkTimeText(from: userLocation, to: rental.coordinate) {
+        if let walkTime = RentalFormat.walkTimeText(from: userLocation, to: rental.coordinate, walkingSpeed: walkingSpeed) {
             parts.append(walkTime)
         }
 

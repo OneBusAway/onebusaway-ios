@@ -148,6 +148,16 @@ final class RentalFormatTests {
         #expect(walk == "1 min walk")
     }
 
+    @Test func `Rental walking estimates follow the selected walking speed`() {
+        let user = CLLocation(latitude: 47.6, longitude: -122.3)
+        let rental = CLLocationCoordinate2D(latitude: 47.6045, longitude: -122.3)
+
+        #expect(RentalFormat.walkTimeText(from: user, to: rental, walkingSpeed: 0.9) == Strings.minutesWalk(9))
+        #expect(RentalFormat.walkTimeText(from: user, to: rental) == Strings.minutesWalk(6))
+        #expect(RentalFormat.walkTimeText(from: user, to: rental, walkingSpeed: 1.8) == Strings.minutesWalk(5))
+        #expect(RentalFormat.walkTimeText(from: user, to: rental, walkingSpeed: 0) == nil)
+    }
+
     @Test func walkTimeReturnsNilWhenLocationMissingOrBeyondTenKilometers() {
         let coord = CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3)
         #expect(RentalFormat.walkTimeText(from: nil, to: coord) == nil)

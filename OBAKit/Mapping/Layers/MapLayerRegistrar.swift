@@ -93,7 +93,9 @@ import OTPKit
         }
 
         let service = GraphQLAPIService(baseURL: graphQLURL)
-        let coordinator = RentalLayerCoordinator(service: service, locationService: application.locationService)
+        let coordinator = RentalLayerCoordinator(service: service, locationService: application.locationService) { [weak application] in
+            application?.userDataStore.walkingSpeedMetersPerSecond ?? WalkingSpeed.defaultMetersPerSecond
+        }
         rentalCoordinator = coordinator
 
         // Apply a filter chosen in a previous session before the first fetch,

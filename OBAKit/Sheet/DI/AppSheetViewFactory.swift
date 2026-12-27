@@ -515,6 +515,7 @@ final class AppSheetViewFactory {
                 fetchedAt: layersModel.rentalFetchedAt,
                 staleAfter: layersModel.rentalStaleAfter,
                 userLocation: layersModel.rentalUserLocation,
+                walkingSpeed: application.userDataStore.walkingSpeedMetersPerSecond,
                 onPlanTrip: planTripUsingRental,
                 onOpenLink: openRentalLink
             )
@@ -534,6 +535,7 @@ final class AppSheetViewFactory {
                 fetchedAt: layersModel.rentalFetchedAt,
                 staleAfter: layersModel.rentalStaleAfter,
                 userLocation: layersModel.rentalUserLocation,
+                walkingSpeed: application.userDataStore.walkingSpeedMetersPerSecond,
                 onPlanTrip: planTripUsingRental,
                 onSelectRental: selectRentalFromCluster,
                 onOpenLink: openRentalLink

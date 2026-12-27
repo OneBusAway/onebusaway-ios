@@ -26,6 +26,7 @@ import OTPKit
 
     private let source: VehicleRentalSource
     private let locationService: LocationService
+    private let walkingSpeedProvider: () -> CLLocationSpeed
 
     /// Form factors per enabled layer id. The source fetches the union.
     private var enabledLayerFactors: [String: Set<VehicleFormFactor>] = [:]
@@ -65,6 +66,8 @@ import OTPKit
         locationService.currentLocation
     }
 
+    var walkingSpeed: CLLocationSpeed { walkingSpeedProvider() }
+
     /// Configuration promises the layer works; only a fetch can prove it. Optimistic
     /// until the first failure, healed by any later success.
     private(set) var availability: MapLayerAvailability = .available
@@ -76,9 +79,14 @@ import OTPKit
     private var coverageGeneration = 0
     private var coverageAcceptedAt = Date.distantFuture
 
-    init(service: VehicleRentalService, locationService: LocationService) {
+    init(
+        service: VehicleRentalService,
+        locationService: LocationService,
+        walkingSpeedProvider: @escaping () -> CLLocationSpeed = { WalkingSpeed.defaultMetersPerSecond }
+    ) {
         self.source = VehicleRentalSource(service: service)
         self.locationService = locationService
+        self.walkingSpeedProvider = walkingSpeedProvider
 
         let snapshots = source.snapshots
         snapshotTask = Task { [weak self] in

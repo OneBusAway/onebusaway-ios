@@ -181,6 +181,7 @@ import OTPKit
                 fetchedAt: coordinator.lastSnapshotAt,
                 staleAfter: staleAfter,
                 userLocation: coordinator.userLocation,
+                walkingSpeed: coordinator.walkingSpeed,
                 actionsDelegate: actionsDelegate
             )
         }
@@ -193,6 +194,7 @@ import OTPKit
                 fetchedAt: coordinator.lastSnapshotAt,
                 staleAfter: staleAfter,
                 userLocation: coordinator.userLocation,
+                walkingSpeed: coordinator.walkingSpeed,
                 actionsDelegate: actionsDelegate
             )
         }

@@ -29,15 +29,19 @@ enum RentalFormat {
         return formatter
     }()
 
-    /// Straight-line walk estimate at the app's default walking speed.
+    /// Straight-line walk estimate to the rental, using the rider's walking speed.
     /// Nil beyond 10 km — a "119 min walk" line is noise, not information.
-    static func walkTimeText(from userLocation: CLLocation?, to coordinate: CLLocationCoordinate2D) -> String? {
-        guard let userLocation else { return nil }
+    static func walkTimeText(
+        from userLocation: CLLocation?,
+        to coordinate: CLLocationCoordinate2D,
+        walkingSpeed: CLLocationSpeed = WalkingSpeed.defaultMetersPerSecond
+    ) -> String? {
+        guard let userLocation, WalkingSpeed.validRange.contains(walkingSpeed) else { return nil }
         let target = CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
         let meters = userLocation.distance(from: target)
         guard meters.isFinite, meters < 10_000 else { return nil }
 
-        let minutes = max(1, Int((meters / WalkingSpeed.defaultMetersPerSecond / 60).rounded()))
+        let minutes = max(1, Int((meters / walkingSpeed / 60).rounded()))
         return Strings.minutesWalk(minutes)
     }
 
