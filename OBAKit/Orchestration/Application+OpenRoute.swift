@@ -39,16 +39,18 @@ extension Application {
     /// A search still held is dropped too, even when this route is refused:
     /// the newest request of any kind wins, Search included.
     ///
-    /// An older route still loading stops either way, so it can't open after
-    /// this one is refused. So does a trip Plan Trip is still opening or
-    /// holding: the newest request of either kind wins, rather than an older
-    /// one opening over it once a modal has closed.
+    /// An older route still loading stops — and one still held is dropped —
+    /// either way, so neither can open after this one is refused. The same
+    /// holds for a trip Plan Trip is still opening or holding: the newest
+    /// request of either kind wins, rather than an older one opening over it
+    /// once a modal has closed.
     ///
     /// - Parameter isUIReady: Whether the root UI can show a route now. Nil
     ///   asks the window; tests, which have none, pass it.
     func queueOrOpenRoute(_ destination: RouteDestination, isUIReady: Bool? = nil) {
         pendingSearchText = nil
         routeOpening?.cancel()
+        pendingRouteDestination = nil
         tripPlannerOpening?.cancel()
         pendingTripPlannerDestination = nil
         if let current = currentRegion?.regionIdentifier, current != destination.regionID {
@@ -60,8 +62,6 @@ extension Application {
         launchRouteGate.suppress()
 
         if isUIReady ?? canShowRoute, currentRegion != nil, apiService != nil {
-            // A route held earlier would otherwise open over this one at the next drain.
-            pendingRouteDestination = nil
             openRoute(destination)
             return
         }
