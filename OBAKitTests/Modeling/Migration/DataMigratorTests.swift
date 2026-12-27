@@ -102,6 +102,12 @@ final class DataMigrator_Tests: OBATestCase {
 
         #expect(recentStopErrors.isEmpty, "Recent stops migration should have no errors")
 
+        // The production delegate prepends each stop. Reverse the recorded calls
+        // to check the visible order against the legacy fixture.
+        #expect(dataStore.recentStops.reversed().map(\.id) == [
+            "1_1121", "1_99610", "1_29320", "1_11370", "1_11250", "1_29270"
+        ])
+
         // Check stops
         let stops = dataStore.recentStops.sorted(by: { $0.id > $1.id })
         #expect(stops.count == 6)

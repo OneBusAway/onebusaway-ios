@@ -293,13 +293,16 @@ public final class DataMigrator: @unchecked Sendable {
         }
 
         // If the network operations seem OK, proceed with actually migrating.
-        for migratedRecentStop in await migratedRecentStops {
-            let result = await doTaskIfNoError(migratedRecentStop.value) { stop in
+        let recentStopResults = await migratedRecentStops
+        // The archive lists newest first, and the store inserts each stop at the front.
+        for archivedStop in recentStopsToMigrate.reversed() {
+            guard let fetchedStop = recentStopResults[archivedStop] else { continue }
+            let result = await doTaskIfNoError(fetchedStop) { stop in
                 try await parameters.delegate?.migrate(recentStop: stop)
             }
-            results.recentStopsMigrationResult[migratedRecentStop.key] = result
+            results.recentStopsMigrationResult[archivedStop] = result
             if case .success = result {
-                checkpoint.migratedRecentStopIDs.insert(migratedRecentStop.key.stopID)
+                checkpoint.migratedRecentStopIDs.insert(archivedStop.stopID)
                 saveCheckpoint(checkpoint)
             }
         }
