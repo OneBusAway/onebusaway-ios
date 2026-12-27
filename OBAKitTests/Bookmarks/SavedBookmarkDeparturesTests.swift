@@ -70,7 +70,7 @@ final class SavedBookmarkDeparturesTests: OBATestCase {
     /// The timetable fixture with its first route made the trip bookmark's,
     /// running at each of `minutesFromNow`, and the second route's first trip
     /// 3 minutes from now. Every other trip in the fixture has left.
-    private func scheduleBody(departingInMinutes minutesFromNow: [Double]) throws -> Data {
+    private func scheduleBody(departingInMinutes minutesFromNow: [Double], tripIDs: [String]? = nil, dateShift: TimeInterval = 0) throws -> Data {
         var root = try #require(try JSONSerialization.jsonObject(with: Fixtures.loadData(file: scheduleFixture)) as? [String: Any])
         var data = try #require(root["data"] as? [String: Any])
         var entry = try #require(data["entry"] as? [String: Any])
@@ -91,7 +91,7 @@ final class SavedBookmarkDeparturesTests: OBATestCase {
         directions[0]["tripHeadsign"] = tripBookmark.tripHeadsign
         directions[0]["scheduleStopTimes"] = minutesFromNow.enumerated().map { index, minutes in
             var stopTime = retimed(template, minutes: minutes)
-            stopTime["tripId"] = "trip_\(index)"
+            stopTime["tripId"] = tripIDs?[index] ?? "trip_\(index)"
             return stopTime
         }
         first["stopRouteDirectionSchedules"] = directions
@@ -106,6 +106,9 @@ final class SavedBookmarkDeparturesTests: OBATestCase {
         routes[1] = second
 
         entry["stopRouteSchedules"] = routes
+        if let date = entry["date"] as? Double {
+            entry["date"] = date + dateShift * 1_000
+        }
         data["entry"] = entry
         root["data"] = data
         return try JSONSerialization.data(withJSONObject: root)
@@ -115,6 +118,13 @@ final class SavedBookmarkDeparturesTests: OBATestCase {
         let dataLoader = MockDataLoader(testName: name)
         dataLoader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.notConnectedToInternet)) { _ in true })
         return buildRESTService(dataLoader: dataLoader)
+    }
+
+    private func destinationBookmark() throws -> Bookmark {
+        let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: fixtureFile).arrivalsAndDepartures
+        let arrival = try #require(arrivals.first)
+        let destination = try #require(try Fixtures.loadSomeStops().first { $0.id != arrival.stopID })
+        return try #require(Bookmark(name: "Commute", regionIdentifier: pugetSoundRegionIdentifier, arrivalDeparture: arrival, destinationStop: destination))
     }
 
     // MARK: - Tests
@@ -151,6 +161,26 @@ final class SavedBookmarkDeparturesTests: OBATestCase {
         #expect(stopTimetable.first?.routeID != tripBookmark.routeID)
     }
 
+    @Test func `Widgets use the saved destination timetable to exclude short turns`() async throws {
+        let bookmark = try destinationBookmark()
+        let destination = try #require(bookmark.destinationStopID)
+        let tripIDs = ["short-turn", "full-route", "arrives-before-origin"]
+        let originBody = try scheduleBody(departingInMinutes: [12, 22, 32], tripIDs: tripIDs)
+        store.save(originBody, kind: .schedule, stopID: bookmark.stopID, regionID: pugetSoundRegionIdentifier)
+        let destinationBody = try scheduleBody(departingInMinutes: [42, 5], tripIDs: ["full-route", "arrives-before-origin"])
+        store.save(destinationBody, kind: .schedule, stopID: destination, regionID: pugetSoundRegionIdentifier)
+
+        let loader = BookmarkArrivalsLoader(savedArrivals: store)
+        let filtered = await loader.departuresByBookmarkKeepingSaved(for: [bookmark, tripBookmark], using: offlineService())
+        #expect(filtered.scheduledDepartures[bookmark.id]?.map(\.tripID) == ["full-route"])
+        #expect(filtered.scheduledDepartures[tripBookmark.id]?.map(\.tripID) == tripIDs)
+
+        let oldDestinationBody = try scheduleBody(departingInMinutes: [42], tripIDs: ["full-route"], dateShift: -24 * 60 * 60)
+        store.save(oldDestinationBody, kind: .schedule, stopID: destination, regionID: pugetSoundRegionIdentifier)
+        let unknownDestination = await loader.departuresByBookmarkKeepingSaved(for: [bookmark], using: offlineService())
+        #expect(unknownDestination.scheduledDepartures[bookmark.id]?.map(\.tripID) == tripIDs)
+    }
+
     @Test func `Live, nothing is marked saved and the response is saved`() async throws {
         let dataLoader = MockDataLoader(testName: name)
         dataLoader.mock(data: Fixtures.loadData(file: fixtureFile)) { [arrivalsPath] request in
@@ -169,6 +199,25 @@ final class SavedBookmarkDeparturesTests: OBATestCase {
         #expect(store.load(stopID: stopBookmark.stopID, regionID: pugetSoundRegionIdentifier) != nil)
         // The allowance after the last stop reports is there for this.
         #expect(store.load(kind: .schedule, stopID: stopBookmark.stopID, regionID: pugetSoundRegionIdentifier) != nil)
+    }
+
+    @Test func `A live widget load saves the destination timetable for later offline use`() async throws {
+        let bookmark = try destinationBookmark()
+        let destination = try #require(bookmark.destinationStopID)
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: Fixtures.loadData(file: fixtureFile)) { [arrivalsPath] request in
+            request.url?.path.contains(arrivalsPath) ?? false
+        }
+        dataLoader.mock(data: Fixtures.loadData(file: scheduleFixture)) { [schedulePath] request in
+            request.url?.path.contains(schedulePath) ?? false
+        }
+
+        let result = await BookmarkArrivalsLoader(savedArrivals: store)
+            .departuresByBookmarkKeepingSaved(for: [bookmark], using: buildRESTService(dataLoader: dataLoader))
+
+        #expect(result.departures[bookmark.id] != nil)
+        #expect(result.savedAt == nil)
+        #expect(store.load(kind: .schedule, stopID: destination, regionID: pugetSoundRegionIdentifier) != nil)
     }
 
     /// The stream stays open for timetable downloads. A widget that waited out a
