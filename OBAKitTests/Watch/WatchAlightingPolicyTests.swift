@@ -89,6 +89,32 @@ final class WatchAlightingPolicyTests: OBATestCase {
         #expect(policy.hasFiredArrived)
     }
 
+    @Test(arguments: [60.0, 350.0])
+    func `A late location starts a new alighting confirmation sequence`(distanceMeters: Double) {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var policy = WatchAlightingPolicy(target: makeTarget())
+        #expect(policy.evaluate(location: location(northMeters: distanceMeters, timestamp: start), at: start) == nil)
+
+        let resumed = start.addingTimeInterval(120)
+        #expect(policy.evaluate(location: location(northMeters: distanceMeters, timestamp: resumed), at: resumed) == nil)
+        #expect(!policy.hasFiredApproaching)
+        #expect(!policy.hasFiredArrived)
+
+        let confirmed = resumed.addingTimeInterval(2)
+        let action = policy.evaluate(location: location(northMeters: distanceMeters, timestamp: confirmed), at: confirmed)
+        if distanceMeters < policy.configuration.arrivalThresholdMeters {
+            guard case .arrivedAlert = action else {
+                Issue.record("Expected an arrival alert after two recent fixes")
+                return
+            }
+        } else {
+            guard case .approachingAlert = action else {
+                Issue.record("Expected an approaching alert after two recent fixes")
+                return
+            }
+        }
+    }
+
     @Test func `Approaching and arrival thresholds require consecutive fixes and escalate once`() {
         var policy = WatchAlightingPolicy(target: makeTarget())
 

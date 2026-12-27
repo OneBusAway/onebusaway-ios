@@ -94,6 +94,7 @@ public struct WatchAlightingPolicy: Equatable, Sendable {
 
     private var consecutiveApproachingFixes = 0
     private var consecutiveArrivalFixes = 0
+    private var previousValidFixTimestamp: Date?
 
     public init(
         target: WatchAlightingTarget,
@@ -112,6 +113,13 @@ public struct WatchAlightingPolicy: Equatable, Sendable {
               now.timeIntervalSince(location.timestamp) <= Self.maximumFixAge else {
             return nil
         }
+
+        // A recent fix after a location gap starts a new confirmation sequence.
+        if let previousValidFixTimestamp, abs(now.timeIntervalSince(previousValidFixTimestamp)) > Self.maximumFixAge {
+            consecutiveApproachingFixes = 0
+            consecutiveArrivalFixes = 0
+        }
+        previousValidFixTimestamp = location.timestamp
 
         let distance = location.distance(from: target.location)
 
