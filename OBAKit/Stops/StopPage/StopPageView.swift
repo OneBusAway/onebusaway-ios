@@ -280,7 +280,10 @@ struct StopPageView: View {
     /// the page's only observer, so the freshness label and filter state stay live without
     /// another subview subscribing.
     private var toolbar: some View {
-        StopPageToolbar(
+        let toggleRememberDepartureFilter: (() -> Void)? = viewModel.canRememberDepartureFilter
+            ? { viewModel.toggleRemembersDepartureFilter() }
+            : nil
+        return StopPageToolbar(
             statusText: viewModel.statusText,
             isRefreshing: viewModel.isLoading,
             isFilterOn: viewModel.stopPreferences.hasHiddenRoutes && viewModel.isListFiltered,
@@ -290,7 +293,7 @@ struct StopPageView: View {
             activeDepartureFilter: StopPageContent.appliedDepartureFilter(for: viewModel),
             hasServiceAlerts: !(viewModel.stopArrivals?.serviceAlerts ?? []).isEmpty,
             remembersDepartureFilter: viewModel.remembersDepartureFilter,
-            onToggleRememberDepartureFilter: viewModel.canRememberDepartureFilter ? viewModel.toggleRemembersDepartureFilter : nil,
+            onToggleRememberDepartureFilter: toggleRememberDepartureFilter,
             onRefresh: { Task { await refreshAndAnnounce() } },
             onSetListFiltered: { filtered in
                 viewModel.isListFiltered = filtered

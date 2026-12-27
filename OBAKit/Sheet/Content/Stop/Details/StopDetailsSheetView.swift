@@ -563,7 +563,10 @@ struct StopDetailsSheetView: View {
     }
 
     private func actionRow(navigation: StopPageNavigationHandler, viewModel: StopViewModel) -> some View {
-        StopPageActionRow(
+        let toggleRememberDepartureFilter: (() -> Void)? = viewModel.canRememberDepartureFilter
+            ? { viewModel.toggleRemembersDepartureFilter() }
+            : nil
+        return StopPageActionRow(
             state: StopPageActionRowState(
                 hasStop: viewModel.stop != nil,
                 routeCount: viewModel.stop?.routes.count ?? 0,
@@ -582,7 +585,7 @@ struct StopDetailsSheetView: View {
             },
             onSetDepartureFilter: { viewModel.updateArrivalDepartureFilter($0) },
             remembersDepartureFilter: viewModel.remembersDepartureFilter,
-            onToggleRememberDepartureFilter: viewModel.canRememberDepartureFilter ? viewModel.toggleRemembersDepartureFilter : nil,
+            onToggleRememberDepartureFilter: toggleRememberDepartureFilter,
             onBookmark: { navigation.showBookmarkEditor(nil) },
             onServiceAlerts: navigation.showServiceAlerts,
             onNearbyStops: navigation.showNearbyStops,
