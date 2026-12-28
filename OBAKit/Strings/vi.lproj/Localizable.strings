@@ -34,6 +34,14 @@
 /* The verb 'to open'. An item in the long-press menu of a service alert, which opens the alert. */
 "agency_alerts_controller.context_menu.open" = "Mở";
 
+/* Current and upcoming service alert filters */
+"agency_alerts_controller.timing.all" = "Tất cả";
+"agency_alerts_controller.timing.current" = "Hiện tại";
+"agency_alerts_controller.timing.upcoming" = "Sắp tới";
+"agency_alerts_controller.timing.empty_current" = "Không có cảnh báo hiện tại";
+"agency_alerts_controller.timing.empty_upcoming" = "Không có cảnh báo sắp tới";
+"agency_alerts_controller.timing.label" = "Thời gian cảnh báo";
+
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Cảnh báo";
 

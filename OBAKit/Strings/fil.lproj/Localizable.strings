@@ -34,6 +34,14 @@
 /* The verb 'to open'. An item in the long-press menu of a service alert, which opens the alert. */
 "agency_alerts_controller.context_menu.open" = "Buksan";
 
+/* Current and upcoming service alert filters */
+"agency_alerts_controller.timing.all" = "Lahat";
+"agency_alerts_controller.timing.current" = "Kasalukuyan";
+"agency_alerts_controller.timing.upcoming" = "Paparating";
+"agency_alerts_controller.timing.empty_current" = "Walang kasalukuyang alerto";
+"agency_alerts_controller.timing.empty_upcoming" = "Walang paparating na alerto";
+"agency_alerts_controller.timing.label" = "Panahon ng alerto";
+
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Mga Alerto";
 

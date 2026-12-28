@@ -34,6 +34,14 @@
 /* The verb 'to open'. An item in the long-press menu of a service alert, which opens the alert. */
 "agency_alerts_controller.context_menu.open" = "Apri";
 
+/* Current and upcoming service alert filters */
+"agency_alerts_controller.timing.all" = "Tutti";
+"agency_alerts_controller.timing.current" = "Attuali";
+"agency_alerts_controller.timing.upcoming" = "In arrivo";
+"agency_alerts_controller.timing.empty_current" = "Nessun avviso attuale";
+"agency_alerts_controller.timing.empty_upcoming" = "Nessun avviso in arrivo";
+"agency_alerts_controller.timing.label" = "Periodo degli avvisi";
+
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Avvisi";
 
