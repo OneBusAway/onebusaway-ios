@@ -115,6 +115,19 @@ final class WatchAlightingPolicyTests: OBATestCase {
         }
     }
 
+    @Test func `Confirmation measures the interval between position fixes`() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var policy = WatchAlightingPolicy(target: makeTarget())
+        let first = location(northMeters: 60, timestamp: now.addingTimeInterval(40))
+        let second = location(northMeters: 60, timestamp: now.addingTimeInterval(50))
+
+        #expect(policy.evaluate(location: first, at: now) == nil)
+        guard case .arrivedAlert = policy.evaluate(location: second, at: now) else {
+            Issue.record("Expected two position fixes ten seconds apart to confirm arrival")
+            return
+        }
+    }
+
     @Test func `Approaching and arrival thresholds require consecutive fixes and escalate once`() {
         var policy = WatchAlightingPolicy(target: makeTarget())
 
