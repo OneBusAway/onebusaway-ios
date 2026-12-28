@@ -37,6 +37,29 @@ final class ArrivalDepartureTimeTests {
         )
     }
 
+    @Test func `A pickup-only stop stays upcoming through its dwell`() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let visit = ArrivalDeparture(
+            arrivalEnabled: false, departureEnabled: true, predicted: true, predictedDeparture: now + 180,
+            routeID: "R", scheduledArrival: now - 60, scheduledDeparture: now + 120, serviceDate: now,
+            stopID: "S", stopSequence: 4, tripID: "T"
+        )
+        #expect(visit.arrivalDepartureStatus == .departing)
+        #expect(visit.arrivalDepartureDate == now + 180)
+        #expect(visit.scheduledDate == now + 120)
+        #expect(visit.temporalState(at: now) == .future)
+    }
+
+    @Test func `An arrival-only first visit uses its arrival`() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let visit = ArrivalDeparture(
+            arrivalEnabled: true, departureEnabled: false, routeID: "R", scheduledArrival: now + 60,
+            scheduledDeparture: now, serviceDate: now, stopID: "S", stopSequence: 0, tripID: "T"
+        )
+        #expect(visit.arrivalDepartureStatus == .arriving)
+        #expect(visit.arrivalDepartureDate == now + 60)
+    }
+
     // MARK: - temporalState
 
     @Test func `A departure that occurred 30 seconds ago is past, not present`() throws {

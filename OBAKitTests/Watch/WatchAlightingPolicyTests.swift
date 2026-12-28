@@ -33,14 +33,18 @@ final class WatchAlightingPolicyTests: OBATestCase {
     }
 
     /// Returns a location roughly `northMeters` north of the target stop.
-    private func location(northMeters: CLLocationDistance, accuracy: CLLocationDistance = 15) -> CLLocation {
+    private func location(
+        northMeters: CLLocationDistance,
+        accuracy: CLLocationDistance = 15,
+        timestamp: Date = Date()
+    ) -> CLLocation {
         let latOffset = northMeters / 111_111.0
         return CLLocation(
             coordinate: CLLocationCoordinate2D(latitude: targetLat + latOffset, longitude: targetLon),
             altitude: 0,
             horizontalAccuracy: accuracy,
             verticalAccuracy: 10,
-            timestamp: Date(timeIntervalSince1970: 1_700_000_000)
+            timestamp: timestamp
         )
     }
 
@@ -68,6 +72,21 @@ final class WatchAlightingPolicyTests: OBATestCase {
         #expect(policy.stage == .idle)
         #expect(!policy.hasFiredApproaching)
         #expect(!policy.hasFiredArrived)
+    }
+
+    @Test func `An old location cannot count toward an arrival alert`() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var policy = WatchAlightingPolicy(target: makeTarget())
+        let old = location(northMeters: 70, timestamp: now.addingTimeInterval(-300))
+        let recent = location(northMeters: 60, timestamp: now)
+        let next = location(northMeters: 50, timestamp: now.addingTimeInterval(1))
+
+        #expect(policy.evaluate(location: old, at: now) == nil)
+        #expect(policy.stage == .idle)
+        #expect(policy.evaluate(location: recent, at: now) == nil)
+        #expect(!policy.hasFiredArrived)
+        #expect(policy.evaluate(location: next, at: next.timestamp) != nil)
+        #expect(policy.hasFiredArrived)
     }
 
     @Test func `Approaching and arrival thresholds require consecutive fixes and escalate once`() {

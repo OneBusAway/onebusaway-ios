@@ -9,6 +9,7 @@
 
 import CoreLocation
 import Foundation
+import MapKit
 import Testing
 @testable import OBAKitCore
 
@@ -101,12 +102,21 @@ final class RouteDirectionModelTests: OBATestCase {
         hasService: Bool = true,
         isLowPower: Bool = false
     ) -> RouteDirectionModel {
-        RouteDirectionModel(
+        let service = region.region.map { region in
+            RESTAPIService.standalone(
+                region: region,
+                apiKey: apiKey,
+                appVersion: appVersion,
+                uuid: uuid,
+                dataLoader: MockDataLoader(testName: name)
+            )
+        } ?? buildRESTService()
+        return RouteDirectionModel(
             origin: fix ?? self.fix(),
             direction: direction,
             opposite: opposite,
             snapshotDate: now,
-            apiService: hasService ? buildRESTService() : nil,
+            apiService: hasService ? service : nil,
             currentRegion: { region.region },
             locationRequester: { try await location.call(()) },
             directionsLoader: { stops, origin, _ in
@@ -229,7 +239,8 @@ final class RouteDirectionModelTests: OBATestCase {
         #expect(oppositeKey == southbound)
     }
 
-    @Test(.timeLimit(.minutes(1))) func `leaving the region stops polling and keeps the list as stale`() async throws {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func `leaving the region or changing its server stops polling and keeps the list as stale`(editServer: Bool) async throws {
         let loader = LoaderStub(.success([]))
         let snapshot = try direction(southbound, stops: [try directionStop("a", meters: 100)])
         loader.result = .success([snapshot])
@@ -242,7 +253,17 @@ final class RouteDirectionModelTests: OBATestCase {
         await clock.waitForSleepers(count: 1)
         #expect(!model.stale)
 
-        region.region = Fixtures.tampaRegion
+        if editServer {
+            region.region = Region(
+                name: "Edited region",
+                OBABaseURL: try #require(URL(string: "https://updated.example.com/")),
+                coordinateRegion: MKCoordinateRegion(),
+                contactEmail: "transit@example.com",
+                regionIdentifier: Fixtures.pugetSoundRegion.regionIdentifier
+            )
+        } else {
+            region.region = Fixtures.tampaRegion
+        }
         clock.advance(by: .seconds(30))
         await poll(until: { model.stale }, "expected the list to go stale")
 
@@ -419,7 +440,8 @@ final class RouteDirectionModelTests: OBATestCase {
         let offsets = model.walkChangeDates.dropFirst().map { $0.timeIntervalSince(date).rounded(.down) }
         #expect(model.walkChangeDates.first == fix.timestamp)
         #expect(offsets.prefix(2) == [31, 91])
-        #expect(model.walkChangeDates.last == fix.timestamp.addingTimeInterval(121))
+        #expect(model.walkChangeDates.contains(fix.timestamp.addingTimeInterval(121)))
+        #expect(model.walkChangeDates.last == date.addingTimeInterval(211))
 
         let shownKey = model.direction.key
         #expect(shownKey == southbound)
@@ -541,7 +563,7 @@ final class RouteDirectionModelTests: OBATestCase {
     }
 
     @Test func `no walk and nothing missed once the fix is more than two minutes old`() throws {
-        let model = try makeModel(meters: 330, departingIn: [60], fix: fix(age: 30))
+        let model = try makeModel(meters: 330, departingIn: [150], fix: fix(age: 30))
 
         let limit = now.addingTimeInterval(90)
         let atLimit = try walkMinutes(model, at: limit)
@@ -601,11 +623,18 @@ final class RouteDirectionModelTests: OBATestCase {
 
     // MARK: - Between polls
 
+    @Test func `Passed departures give up their rows before another poll succeeds`() throws {
+        let model = try makeModel(meters: 35, departingIn: [10, 20, 30, 300])
+        let later = now.addingTimeInterval(60)
+        #expect(model.departureRows(at: later).map(\.departure.tripID) == ["300"])
+        #expect(model.stopsWithUpcomingDepartures(at: now.addingTimeInterval(301)).isEmpty)
+    }
+
     @Test func `the timeline has a date for each departure that slips out of reach, up to the fix's age limit`() throws {
         // Four minutes on foot, so these can be caught for 30 s, 60 s and 16 min more.
         let model = try makeModel(meters: 330, departingIn: [270, 300, 1200])
         let offsets = model.walkChangeDates.map { $0.timeIntervalSince(now) }
-        #expect(offsets == [0, 31, 61, 121])
+        #expect(offsets == [0, 31, 61, 121, 271, 301, 1201])
 
         let missedBefore = model.departureRows(at: now.addingTimeInterval(30)).map(\.isMissed)
         #expect(missedBefore == [false, false, false])
@@ -616,6 +645,6 @@ final class RouteDirectionModelTests: OBATestCase {
     @Test func `the timeline always starts at or before the fix`() throws {
         let model = try makeModel(meters: 35, departingIn: [60])
         let offsets = model.walkChangeDates.map { $0.timeIntervalSince(now) }
-        #expect(offsets == [0, 121])
+        #expect(offsets == [0, 61, 121])
     }
 }

@@ -142,7 +142,7 @@ final class StopAlarmsCoordinator {
             environment.obacoFeatureStatus == .running,
             environment.pushFeatureStatus == .running
         else { return false }
-        return arrivalDeparture.arrivalDepartureMinutes > 1
+        return AlarmLeadTime.canSchedule(for: arrivalDeparture)
     }
 
     func recordAlarmCreated(_ alarm: Alarm) {

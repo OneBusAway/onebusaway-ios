@@ -77,6 +77,16 @@ final class TripPlannerEndpointsTests: OBATestCase {
         #expect(origin?.longitude == -122.33)
     }
 
+    @Test func `An invalid device fix leaves the trip origin open for selection`() {
+        let coordinate = CLLocationCoordinate2D(latitude: 47.61, longitude: -122.33)
+        let fix = CLLocation(coordinate: coordinate, altitude: 0, horizontalAccuracy: -1,
+                             verticalAccuracy: -1, timestamp: Date())
+        let selected = MKMapItem(placemark: MKPlacemark(coordinate: coordinate))
+
+        #expect(TripPlannerEndpoints.origin(explicit: nil, currentLocation: fix) == nil)
+        #expect(TripPlannerEndpoints.origin(explicit: selected, currentLocation: fix)?.latitude == coordinate.latitude)
+    }
+
     @Test func `Destination maps from map item when present`() {
         let destinationItem = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.62, longitude: -122.35)))
         destinationItem.name = "Stop Destination"

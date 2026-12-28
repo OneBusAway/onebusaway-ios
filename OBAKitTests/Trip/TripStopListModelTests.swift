@@ -21,6 +21,7 @@ struct TripStopListModelTests {
         let stopName: String
         let scheduledArrival: Date?
         var stopCoordinate: CLLocationCoordinate2D?
+        var distanceAlongTrip: Double?
     }
 
     /// A plain A→E line. Times are only there to be carried through; nothing in
@@ -36,6 +37,7 @@ struct TripStopListModelTests {
         userStopID: StopID? = nil,
         userStopSequence: Int? = nil,
         closestStopID: StopID? = nil,
+        vehicleDistance: Double? = nil,
         sharedDestinationStopID: StopID? = nil
     ) -> TripStopListModel {
         TripStopListModel.make(
@@ -43,6 +45,7 @@ struct TripStopListModelTests {
             userStopID: userStopID,
             userStopSequence: userStopSequence,
             closestStopID: closestStopID,
+            vehicleDistance: vehicleDistance,
             sharedDestinationStopID: sharedDestinationStopID
         )
     }
@@ -132,6 +135,24 @@ struct TripStopListModelTests {
         let model = make(line(["A", "B", "A", "C"]), closestStopID: "A")
 
         #expect(model.vehicleIndex == 0)
+    }
+
+    @Test func `Distance places a looping vehicle at the right visit independently of the rider`() {
+        var stops = line(["A", "B", "A", "C"])
+        stops[0].distanceAlongTrip = 100
+        stops[2].distanceAlongTrip = 1700
+
+        let firstVisit = make(stops, userStopID: "C", closestStopID: "A", vehicleDistance: 120)
+        #expect(firstVisit.vehicleIndex == 0)
+        #expect(firstVisit.rows.allSatisfy { !$0.isPassed })
+
+        let repeatVisit = make(stops, userStopID: "B", closestStopID: "A", vehicleDistance: 1690)
+        #expect(repeatVisit.vehicleIndex == 2)
+        #expect(repeatVisit.rows[1].isPassed)
+
+        stops[2].distanceAlongTrip = nil
+        let partialDistances = make(stops, userStopID: "C", closestStopID: "A", vehicleDistance: 1690)
+        #expect(partialDistances.vehicleIndex == 2)
     }
 
     @Test func `A closest stop that isn't on this trip leaves the vehicle unplaced`() {

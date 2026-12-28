@@ -203,6 +203,7 @@ extension APIService {
     ) async throws -> RESTAPIResponse<T> {
         let result = try await getDataAndResponse(for: url, decodeAs: RESTAPIResponse<T>.self, using: decoder, cachePolicy: cachePolicy, timeoutPolicy: timeoutPolicy)
         return stampServerClock(on: result.decoded, from: result.result.response, requestStartedAt: result.result.requestStartedAt)
+            .withFeedStatus(from: result.result.response)
     }
 
     /// `getData(for:decodeRESTAPIResponseAs:...)`, also returning the response
@@ -215,7 +216,9 @@ extension APIService {
     ) async throws -> (RESTAPIResponse<T>, Data) {
         let result = try await self.getDataWithRequestStart(for: url, cachePolicy: cachePolicy)
         let decoded = try decode(RESTAPIResponse<T>.self, from: result.data, response: result.response, url: url, using: decoder)
-        return (stampServerClock(on: decoded, from: result.response, requestStartedAt: result.requestStartedAt), result.data)
+        let response = stampServerClock(on: decoded, from: result.response, requestStartedAt: result.requestStartedAt)
+            .withFeedStatus(from: result.response)
+        return (response, result.data)
     }
 
     /// Returns a copy of `response` stamped with its `ServerClockSample`: its

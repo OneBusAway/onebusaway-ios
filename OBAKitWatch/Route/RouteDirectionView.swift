@@ -88,12 +88,13 @@ struct RouteDirectionView: View {
     }
 
     private func list(at now: Date) -> some View {
-        List {
+        let upcoming = model.stopsWithUpcomingDepartures(at: now)
+        return List {
             Section {
                 header
             }
 
-            if let nearest = model.stops.first {
+            if let nearest = upcoming.first {
                 Section {
                     ForEach(model.departureRows(at: now)) { row in
                         NavigationLink(value: row.departure) {
@@ -113,10 +114,10 @@ struct RouteDirectionView: View {
                 }
             }
 
-            alsoNearby(at: now)
+            alsoNearby(upcoming.dropFirst(), at: now)
 
             Section {
-                let stop = (model.stops.first ?? model.direction.nearestStop).stop
+                let stop = (upcoming.first ?? model.direction.nearestStop).stop
                 if let walkingDirections = StopWalkingDirections(stop: stop) {
                     Button {
                         cannotOpenMaps = !walkingDirections.openInMaps()
@@ -144,8 +145,7 @@ struct RouteDirectionView: View {
     }
 
     @ViewBuilder
-    private func alsoNearby(at now: Date) -> some View {
-        let others = model.stops.dropFirst()
+    private func alsoNearby(_ others: ArraySlice<RouteDirectionStop>, at now: Date) -> some View {
         if !others.isEmpty {
             Section {
                 ForEach(others) { other in

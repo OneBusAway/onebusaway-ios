@@ -51,7 +51,9 @@ enum TripPlannerEndpoints {
         if let explicit {
             return location(from: explicit)
         }
-        if let currentLocation {
+        if let currentLocation,
+           currentLocation.horizontalAccuracy.isFinite, currentLocation.horizontalAccuracy >= 0,
+           LaunchMapCamera.isValidCoordinate(currentLocation.coordinate) {
             return location(fromCurrentLocation: currentLocation)
         }
         return nil
