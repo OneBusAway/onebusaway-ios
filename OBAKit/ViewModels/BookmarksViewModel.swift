@@ -61,7 +61,9 @@ class BookmarksViewModel: NSObject, ObservableObject, BookmarkDataDelegate {
         guard !query.isEmpty else { return sections }
 
         return sections.compactMap { section in
-            if section.title?.localizedCaseInsensitiveContains(query) == true {
+            // User-created groups have UUID section IDs.
+            if UUID(uuidString: section.id) != nil,
+               section.title?.localizedCaseInsensitiveContains(query) == true {
                 return section
             }
             let matches = section.rows.filter { row in

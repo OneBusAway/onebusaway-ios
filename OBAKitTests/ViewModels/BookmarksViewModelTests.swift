@@ -274,6 +274,29 @@ final class BookmarksViewModelTests: OBATestCase {
         #expect(viewModel.collapsedSectionIDs.contains(group.id.uuidString))
     }
 
+    @Test @MainActor
+    func `Search ignores app generated section headers`() {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name))
+        let group = BookmarkGroup(name: "Work", sortOrder: 0)
+        app.userDataStore.upsert(bookmarkGroup: group)
+        let pine = Bookmark(name: "Pine", regionIdentifier: pugetSoundRegionIdentifier, stop: Stop(id: "1_pine", name: "Pine"))
+        let oak = Bookmark(name: "Oak", regionIdentifier: pugetSoundRegionIdentifier, stop: Stop(id: "1_oak", name: "Oak"))
+        app.userDataStore.add(pine, to: group)
+        app.userDataStore.add(oak, to: nil)
+
+        let viewModel = BookmarksViewModel(application: app)
+        viewModel.rebuildSections()
+        viewModel.searchText = "Other"
+        #expect(viewModel.visibleSections.isEmpty)
+
+        viewModel.updateSortType(byGroup: false)
+        #expect(viewModel.sections.map(\.id) == ["distance_sorted_group"])
+        viewModel.searchText = "d"
+        #expect(viewModel.visibleSections.isEmpty)
+        viewModel.searchText = "Oak"
+        #expect(viewModel.visibleSections.flatMap(\.rows).map(\.id) == [oak.id])
+    }
+
     /// Below groups, ungrouped bookmarks are headed "Other". Alone, they get no
     /// header at all: "Bookmarks" would repeat the sheet's own title.
     @Test @MainActor
