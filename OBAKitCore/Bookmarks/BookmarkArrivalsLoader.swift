@@ -32,7 +32,7 @@ public struct BookmarkArrivalsRequest: Hashable, Sendable {
     /// for a stop request.
     public func matching(_ arrivals: [ArrivalDeparture], at date: Date = Date()) -> [ArrivalDeparture] {
         if let tripKey {
-            return arrivals.tripKeyGroupedElements[tripKey] ?? []
+            return tripKey.matchingDepartures(in: arrivals.tripKeyGroupedElements)
         }
 
         return arrivals

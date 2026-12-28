@@ -126,6 +126,21 @@ final class TripBookmarkKeyGroupingTests: OBATestCase {
         #expect(TripBookmarkKey(arrivalDeparture: renamed).routeAndHeadsign == "44X - Ballard")
     }
 
+    @Test func `Route variants keep distinct keys and exact matches take priority`() throws {
+        let regular = try makeArrivalDeparture(routeShortName: "44", tripHeadsign: "Ballard")
+        let express = try makeArrivalDeparture(routeShortName: "44X", tripHeadsign: "Ballard", scheduledArrival: 1_700_000_120)
+        let departures = [express, regular]
+        let regularKey = TripBookmarkKey(arrivalDeparture: regular)
+        let expressKey = TripBookmarkKey(arrivalDeparture: express)
+        #expect(regularKey != expressKey)
+        #expect(Set(departures.uniqueTripKeys) == [regularKey, expressKey])
+        #expect(BookmarkArrivalsRequest(stopID: regular.stopID, tripKey: regularKey).matching(departures) == [regular])
+        #expect(BookmarkArrivalsRequest(stopID: express.stopID, tripKey: expressKey).matching(departures) == [express])
+
+        let unknown = TripBookmarkKey(stopID: regular.stopID, routeShortName: "Old 44", routeID: regular.routeID, tripHeadsign: "Ballard")
+        #expect(BookmarkArrivalsRequest(stopID: regular.stopID, tripKey: unknown).matching(departures).isEmpty)
+    }
+
     @Test func `TripBookmarkKey initializes from ArrivalDeparture with populated headsign`() throws {
         let stopArrivals = try Fixtures.loadRESTAPIPayload(
             type: StopArrivals.self,

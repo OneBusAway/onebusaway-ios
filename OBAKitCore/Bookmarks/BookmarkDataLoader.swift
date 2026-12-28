@@ -562,7 +562,7 @@ public class BookmarkDataLoader: NSObject {
     }
 
     public func dataForKey(_ key: TripBookmarkKey) -> [ArrivalDeparture] {
-        tripBookmarkKeys[key, default: []]
+        key.matchingDepartures(in: tripBookmarkKeys)
     }
 
     /// Every route's departures at `stopID`, soonest first, for a stop
