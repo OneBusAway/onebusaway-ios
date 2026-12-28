@@ -72,6 +72,17 @@ final class ExternalSurveyURLBuilderTests: OBATestCase {
         #expect(url?.absoluteString.contains("source=app") == true)
     }
 
+    @Test func `Provider query values and embedded stop IDs retain literal plus signs`() {
+        let survey = SurveysTestHelpers.makeSurvey(questions: [
+            SurveysTestHelpers.makeSurveyQuestion(url: "https://oba.co/s?answer=C%2B%2B&label=two+words#page",
+                                                  embeddedDataFields: ["stop_id"])
+        ])
+        let stop = SurveysTestHelpers.makeStop(id: "A+B")
+        let url = builder.buildURL(for: survey, stop: stop)
+
+        #expect(url?.absoluteString == "https://oba.co/s?answer=C%2B%2B&label=two+words&stop_id=A%2BB#page")
+    }
+
     // MARK: - user_id
 
     @Test func `Build URL appends user ID`() {
