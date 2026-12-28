@@ -7,32 +7,38 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import Foundation
 import OBAKitCore
 
 extension RESTAPIService {
     /// Fetches the service behind every `onDemandServiceIds` pointer at once and
-    /// returns those that loaded keyed by their pointer; a failure is logged and
-    /// omitted. Cancelling the calling task cancels every request, and the
-    /// caller must check for that itself before using the result.
-    nonisolated func loadOnDemandServices(ids: [String], geometryDetail: OnDemandGeometryDetail) async -> [String: OnDemandService] {
-        await withTaskGroup(of: (id: String, service: OnDemandService?).self) { group in
+    /// returns the loaded services and pointers that returned HTTP 404.
+    /// Cancelling the calling task cancels every request.
+    nonisolated func loadOnDemandServices(
+        ids: [String], geometryDetail: OnDemandGeometryDetail
+    ) async -> (services: [String: OnDemandService], notFoundIDs: Set<String>) {
+        await withTaskGroup(of: (id: String, service: OnDemandService?, notFound: Bool).self) { group in
             for id in ids {
                 group.addTask {
                     do {
-                        return (id, try await self.getOnDemandService(id: id, geometryDetail: geometryDetail).entry)
+                        return (id, try await self.getOnDemandService(id: id, geometryDetail: geometryDetail).entry, false)
+                    } catch APIError.requestNotFound(let response) where response.statusCode == 404 {
+                        return (id, nil, true)
                     } catch {
                         if !Task.isCancelled {
                             Logger.error("On-demand service \(id) failed to load: \(error)")
                         }
-                        return (id, nil)
+                        return (id, nil, false)
                     }
                 }
             }
             var services: [String: OnDemandService] = [:]
+            var notFoundIDs: Set<String> = []
             for await result in group {
                 services[result.id] = result.service
+                if result.notFound { notFoundIDs.insert(result.id) }
             }
-            return services
+            return (services, notFoundIDs)
         }
     }
 }

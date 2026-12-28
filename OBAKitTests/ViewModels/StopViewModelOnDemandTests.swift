@@ -199,12 +199,12 @@ final class StopViewModelOnDemandTests: OBATestCase {
         #expect(onDemandRequestCount(dataLoader) == 2)
     }
 
-    /// One pointer 404s, the other loads: the missing one is omitted, and because
-    /// something loaded the set counts as done — no retry on the next refresh.
-    @Test func `A service that fails to load is omitted while the rest show`() async throws {
+    /// Keep the successful service, retry a server error, and remember an HTTP 404.
+    @Test(arguments: [404, 500])
+    func `A partial service failure preserves the loaded card`(statusCode: Int) async throws {
         let dataLoader = MockDataLoader(testName: name)
         stubService(dataLoader)
-        dataLoader.mock(data: Data(), statusCode: 404) { Self.isServiceRequest($0, id: "5088_missing") }
+        dataLoader.mock(data: Data(), statusCode: statusCode) { Self.isServiceRequest($0, id: "5088_missing") }
         stubArrivals(dataLoader, try arrivals(pointers: [Self.alexandriaServiceID, "5088_missing"]))
         let viewModel = StopViewModel(application: makeApplication(dataLoader: dataLoader), stopID: Self.fixedRouteStopID)
 
@@ -216,7 +216,11 @@ final class StopViewModelOnDemandTests: OBATestCase {
 
         await viewModel.refresh()
         await viewModel.onDemandLoader.task?.value
-        #expect(onDemandRequestCount(dataLoader) == 2, "a partly loaded set is not retried")
+        let missingRequests = dataLoader.recordedRequestURLs.filter { $0.path.contains("/api/ondemand/service/5088_missing") }
+        let expectedRetries = statusCode == 404 ? 0 : 1
+        #expect(onDemandRequestCount(dataLoader) == 2 + expectedRetries)
+        #expect(missingRequests.count == 1 + expectedRetries)
+        #expect(viewModel.onDemandServices.map(\.id) == [Self.alexandriaServiceID])
     }
 
     /// A stop the server no longer has takes its card with it, as the legacy
