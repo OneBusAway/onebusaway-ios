@@ -103,10 +103,23 @@ public struct TransitAlertTimeframe {
     }
 
     private func rangeText(from start: Date, to end: Date, now: Date) -> String {
+        let dateTemplate = template(for: [start, end], now: now)
+        if timeZone.secondsFromGMT(for: start) != timeZone.secondsFromGMT(for: end) {
+            // An interval formatter can collapse equal clock readings during
+            // the repeated hour, even when the template includes a zone.
+            let formatter = DateFormatter()
+            formatter.locale = locale
+            formatter.timeZone = timeZone
+            formatter.setLocalizedDateFormatFromTemplate(dateTemplate + "O")
+            let first = Formatters.isolateBidirectionalSegment(formatter.string(from: start), locale: locale)
+            let last = Formatters.isolateBidirectionalSegment(formatter.string(from: end), locale: locale)
+            return Formatters.isolateRTLString("\(first) – \(last)", locale: locale)
+        }
+
         let formatter = DateIntervalFormatter()
         formatter.locale = locale
         formatter.timeZone = timeZone
-        formatter.dateTemplate = template(for: [start, end], now: now)
+        formatter.dateTemplate = dateTemplate
         return badged(formatter.string(from: start, to: end), at: start)
     }
 

@@ -244,6 +244,36 @@ final class WatchBackgroundRefreshTests: OBATestCase {
         #expect(snapshot.departures.map(\.bookmarkID) == [partialBookmark.id])
     }
 
+    @Test func `Refresh returns at its budget while a cancelled loader is still unwinding`() async {
+        let region = Fixtures.pugetSoundRegion
+        let apiService = makeWatchAPIService(region: region, dataLoader: MockDataLoader(testName: name))
+        let clock = TestClock()
+        let started = AsyncStream<Void>.makeStream()
+        let fetchFinished = Mutex(false)
+        let coordinator = WatchBackgroundRefreshCoordinator(
+            userDefaults: userDefaults,
+            clock: clock,
+            fetchDepartures: { _, _, _ in
+                started.continuation.yield()
+                await Task.detached { try? await Task.sleep(for: .seconds(1)) }.value
+                fetchFinished.withLock { $0 = true }
+            },
+            scheduleRefresh: { _, _ in }
+        )
+        let bookmark = makeBookmark(name: "Slow stop", isFavorite: true)
+        let refresh = Task {
+            await coordinator.performRefresh(bookmarks: [bookmark], region: region, apiService: apiService)
+        }
+        await clock.waitForSleepers(count: 1)
+        var starts = started.stream.makeAsyncIterator()
+        _ = await starts.next()
+        clock.advance(by: WatchBackgroundRefreshCoordinator.earlyTerminationBudget)
+
+        let outcome = await refresh.value
+        #expect(outcome.status == .timedOutEarly)
+        #expect(!fetchFinished.withLock { $0 })
+    }
+
     @Test func `Parent task cancellation cancels in-flight fetch via withTaskCancellationHandler`() async {
         let region = Fixtures.pugetSoundRegion
         let apiService = makeWatchAPIService(region: region, dataLoader: MockDataLoader(testName: name))

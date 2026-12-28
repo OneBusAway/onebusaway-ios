@@ -34,6 +34,14 @@
 /* The verb 'to open'. An item in the long-press menu of a service alert, which opens the alert. */
 "agency_alerts_controller.context_menu.open" = "Abrir";
 
+/* Current and upcoming service alert filters */
+"agency_alerts_controller.timing.all" = "Todas";
+"agency_alerts_controller.timing.current" = "Actuales";
+"agency_alerts_controller.timing.upcoming" = "Próximas";
+"agency_alerts_controller.timing.empty_current" = "No hay alertas actuales";
+"agency_alerts_controller.timing.empty_upcoming" = "No hay alertas próximas";
+"agency_alerts_controller.timing.label" = "Vigencia de las alertas";
+
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Alertas";
 
@@ -749,6 +757,9 @@
 /* Error shown on the Nearby Stops screen when no API service is configured (e.g. no region selected). */
 "nearby_stops_controller.no_api_service_error" = "No hay un servicio de datos de transporte disponible. Por favor elija una región en Configuración.";
 
+/* Offline label for Nearby Stops loaded from the device cache */
+"nearby_stops_controller.showing_saved_stops" = "Mostrando las paradas guardadas";
+
 /* The title of the Nearby Stops controller. */
 "nearby_stops_controller.title" = "Paradas Cercanas";
 
@@ -1055,6 +1066,9 @@
 /* Default direction label when no headsign is available */
 "schedule_view.direction_number_fmt" = "Dirección %d";
 
+/* Notice above a timetable when the server reports its static transit feed has expired */
+"schedule.expired_data" = "Los datos de horarios de esta región han caducado.";
+
 /* Error message shown when the schedule-for-route API endpoint is not available on the server. */
 "schedule_view.feature_not_supported" = "La función de horarios no está disponible en esta región. El servidor de la agencia de tránsito no la admite.";
 
@@ -1066,6 +1080,9 @@
 
 /* Message when no stops are available for the selected direction */
 "schedule_view.no_stops_found" = "No se encontraron paradas para esta dirección";
+
+/* Message when stops exist for the selected direction but no trips are scheduled on the selected date */
+"schedule_view.no_trips" = "No hay viajes programados para esta dirección";
 
 /* Headsign label showing destination */
 "schedule_view.to_headsign_fmt" = "Hacia: %@";
@@ -1608,6 +1625,9 @@
 
 /* Label for route picker in schedule view */
 "stop_schedule_view.route" = "Ruta";
+
+/* Notice when a stop timetable is read from the device because the server could not be reached */
+"stop_schedule_view.saved_timetable" = "Mostrando el horario guardado";
 
 /* Title for the stop schedule toggle */
 "stop_schedule_view.stop_schedule" = "Horario de la Parada";

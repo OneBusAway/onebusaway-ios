@@ -34,6 +34,14 @@
 /* The verb 'to open'. An item in the long-press menu of a service alert, which opens the alert. */
 "agency_alerts_controller.context_menu.open" = "Otwórz";
 
+/* Current and upcoming service alert filters */
+"agency_alerts_controller.timing.all" = "Wszystkie";
+"agency_alerts_controller.timing.current" = "Bieżące";
+"agency_alerts_controller.timing.upcoming" = "Nadchodzące";
+"agency_alerts_controller.timing.empty_current" = "Brak bieżących alertów";
+"agency_alerts_controller.timing.empty_upcoming" = "Brak nadchodzących alertów";
+"agency_alerts_controller.timing.label" = "Okres alertu";
+
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "Alerty";
 
@@ -749,6 +757,9 @@
 /* Error shown on the Nearby Stops screen when no API service is configured (e.g. no region selected). */
 "nearby_stops_controller.no_api_service_error" = "Brak dostępnej usługi danych transportowych. Wybierz region w Ustawieniach.";
 
+/* Offline label for Nearby Stops loaded from the device cache */
+"nearby_stops_controller.showing_saved_stops" = "Wyświetlanie zapisanych przystanków";
+
 /* The title of the Nearby Stops controller. */
 "nearby_stops_controller.title" = "Przystanki w pobliżu";
 
@@ -1055,6 +1066,9 @@
 /* Default direction label when no headsign is available */
 "schedule_view.direction_number_fmt" = "Kierunek %d";
 
+/* Notice above a timetable when the server reports its static transit feed has expired */
+"schedule.expired_data" = "Dane rozkładu jazdy w tym regionie wygasły.";
+
 /* Error message shown when the schedule-for-route API endpoint is not available on the server. */
 "schedule_view.feature_not_supported" = "Funkcja rozkładu jazdy nie jest dostępna w tym regionie. Serwer przewoźnika jej nie obsługuje.";
 
@@ -1066,6 +1080,9 @@
 
 /* Message when no stops are available for the selected direction */
 "schedule_view.no_stops_found" = "Nie znaleziono przystanków dla tego kierunku";
+
+/* Message when stops exist for the selected direction but no trips are scheduled on the selected date */
+"schedule_view.no_trips" = "Brak zaplanowanych kursów dla tego kierunku";
 
 /* Headsign label showing destination */
 "schedule_view.to_headsign_fmt" = "Do: %@";
@@ -1608,6 +1625,9 @@
 
 /* Label for route picker in schedule view */
 "stop_schedule_view.route" = "Linia";
+
+/* Notice when a stop timetable is read from the device because the server could not be reached */
+"stop_schedule_view.saved_timetable" = "Wyświetlanie zapisanego rozkładu jazdy";
 
 /* Title for the stop schedule toggle */
 "stop_schedule_view.stop_schedule" = "Rozkład przystanku";
