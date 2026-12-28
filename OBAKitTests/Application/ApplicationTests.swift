@@ -41,12 +41,14 @@ class TestAppDelegate: ApplicationDelegate {
 
 @MainActor
 class TestRegionsServiceDelegate: NSObject, RegionsServiceDelegate {
+    private(set) var updatedRegionCount = 0
+
     func regionsServiceUnableToSelectRegion(_ service: RegionsService) {
         //
     }
 
     func regionsService(_ service: RegionsService, updatedRegion region: Region) {
-        //
+        updatedRegionCount += 1
     }
 }
 
@@ -710,6 +712,49 @@ final class ApplicationTests: OBATestCase {
             umamiURL: nil,
             umamiID: nil
         )
+    }
+
+    @Test(arguments: [false, true])
+    func `Directory endpoint changes reload services without switching regions`(migrateSidecar: Bool) async throws {
+        let original = Fixtures.pugetSoundRegion
+        let transitURL = try #require(URL(string: "https://new-transit.example/"))
+        let sidecarURL = try #require(URL(string: "https://new-sidecar.example/"))
+        let dataLoader = MockDataLoader(testName: name)
+        let storage = MockRegionsFileStorage()
+        storage.storedDefaultRegions = [original]
+        userDefaults.set(Date(), forKey: RegionsService.regionsUpdatedAtUserDefaultsKey)
+        userDefaults.set(false, forKey: RegionsService.automaticallySelectRegionUserDefaultsKey)
+
+        var downloaded = try #require(JSONSerialization.jsonObject(with: JSONEncoder.RESTEncoder().encode(original)) as? [String: Any])
+        if migrateSidecar {
+            downloaded["sidecarBaseUrl"] = sidecarURL.absoluteString
+        } else {
+            downloaded["obaBaseUrl"] = transitURL.absoluteString
+        }
+        let response = try JSONSerialization.data(withJSONObject: [
+            "version": 3, "code": 200, "text": "OK", "data": ["list": [downloaded]]
+        ])
+        let path = regionsAPIPath
+        dataLoader.mock(data: response) { $0.url?.path == path }
+
+        let app = makeAddRegionApp(dataLoader: dataLoader, fileStorage: storage)
+        let delegate = TestRegionsServiceDelegate()
+        app.regionsService.addDelegate(delegate)
+        let previousAPI = try #require(app.apiService)
+
+        try await app.regionsService.refreshRegions()
+
+        let updatedAPI = try #require(app.apiService)
+        let sidecarConfiguration = await app.obacoService?.configuration
+        #expect(app.currentRegion?.regionIdentifier == original.regionIdentifier)
+        #expect(updatedAPI !== previousAPI)
+        #expect(updatedAPI.baseURL == (migrateSidecar ? original.OBABaseURL : transitURL))
+        #expect(sidecarConfiguration?.baseURL == (migrateSidecar ? sidecarURL : original.sidecarBaseURL))
+        #expect(delegate.updatedRegionCount == 0)
+
+        try await app.regionsService.refreshRegions()
+        #expect(app.apiService === updatedAPI)
+        #expect(delegate.updatedRegionCount == 0)
     }
 
     @Test func `addCustomRegion queries the new region obaURL rather than the current apiService`() async throws {

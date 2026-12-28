@@ -169,12 +169,17 @@ open class CoreApplication: NSObject,
         ownedNetworkPathPolicy?.stopMonitoring()
     }
 
+    /// The directory URLs used to construct the current services, including query items.
+    private var serviceURLs: (transit: URL?, sidecar: URL?) = (nil, nil)
+
     /// This function reloads the REST API, Obaco Services, and Survey Services.
     ///
     /// Stop-cache pruning and incremental vacuuming normally run out-of-band via
     /// ``BackgroundMaintenanceHandler``, with a launch-time fallback when overdue
     /// (> ``StopCacheMaintenancePolicy/launchFallbackInterval``).
     public func refreshServices() {
+        let region = regionsService.currentRegion
+        serviceURLs = (region?.OBABaseURL, region?.sidecarBaseURL)
         refreshRESTAPIService()
         refreshObacoService()
         refreshSurveysService()
@@ -444,6 +449,17 @@ open class CoreApplication: NSObject,
     open func regionsService(_ service: RegionsService, updatedRegion region: Region) {
         // `willUpdateToRegion` has already rebuilt `apiService` for this region.
         scheduleRegionStopSync()
+    }
+
+    open func regionsService(_ service: RegionsService, updatedRegionsList regions: [Region]) {
+        guard let region = service.currentRegion else { return }
+        let transitURLChanged = serviceURLs.transit != region.OBABaseURL
+        guard transitURLChanged || serviceURLs.sidecar != region.sidecarBaseURL else { return }
+
+        refreshServices()
+        if transitURLChanged {
+            scheduleRegionStopSync()
+        }
     }
 
     // MARK: - Migration
