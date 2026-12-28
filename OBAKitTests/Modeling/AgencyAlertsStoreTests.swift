@@ -1245,4 +1245,67 @@ final class AgencyAlertsStoreTests: OBATestCase {
         #expect(pastAllTTLStore.agencyAlerts.isEmpty)
         #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) == nil)
     }
+
+    @Test @MainActor
+    func `In-memory REST empty clear and non-empty cache survive prior Obaco failure on next regional failure`() async throws {
+        // Case 1: Initial store has regional alert A. Next refresh gets REST [] (confirmed empty)
+        // while Obaco fails. Following refresh fails REST and succeeds Obaco -> A must be cleared.
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+        dataLoader.mock(data: try feed(alertIDs: ["agency-1-alert"], agencyID: "1")) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.hasSuffix("/alerts.pb") ?? false }
+        regionsService.currentRegion = Fixtures.pugetSoundRegion
+
+        try await store.update()
+        #expect(store.agencyAlerts.map(\.id) == ["agency-1-alert"])
+
+        dataLoader.removeMappedResponses()
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        failRequests(endingWith: "/alerts.pb")
+        do {
+            try await store.update()
+            Issue.record("Expected Obaco failure to throw")
+        } catch {}
+        #expect(store.agencyAlerts.map(\.id) == ["agency-1-alert"])
+
+        dataLoader.removeMappedResponses()
+        stubAgenciesWithCoverage(dataLoader: dataLoader)
+        dataLoader.mock(data: Data(), statusCode: 500) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.hasSuffix("/alerts.pb") ?? false }
+
+        try await store.update()
+        #expect(store.agencyAlerts.isEmpty)
+
+        // Case 2: Cold store starts empty. First update gets REST [fresh-alert] while Obaco fails.
+        // Next update fails REST and succeeds Obaco -> fresh-alert from REST's memory cache is published.
+        let coldLoader = MockDataLoader(testName: "\(name)-fresh-obaco-fail")
+        stubAgenciesWithCoverage(dataLoader: coldLoader)
+        coldLoader.mock(data: try feed(alertIDs: ["fresh-alert"], agencyID: "1")) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
+        coldLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        coldLoader.mock(data: Data(), statusCode: 500) { $0.url?.path.hasSuffix("/alerts.pb") ?? false }
+
+        let suiteName = "\(name)-cold-case"
+        let coldDefaults = try #require(UserDefaults(suiteName: suiteName))
+        coldDefaults.removePersistentDomain(forName: suiteName)
+        defer { coldDefaults.removePersistentDomain(forName: suiteName) }
+        let coldStore = AgencyAlertsStore(userDefaults: coldDefaults, regionsService: regionsService)
+        coldStore.apiService = buildRESTService(dataLoader: coldLoader)
+        coldStore.obacoService = buildObacoService(dataLoader: coldLoader)
+
+        do {
+            try await coldStore.update()
+            Issue.record("Expected Obaco failure to throw")
+        } catch {}
+        #expect(coldStore.agencyAlerts.isEmpty)
+
+        coldLoader.removeMappedResponses()
+        stubAgenciesWithCoverage(dataLoader: coldLoader)
+        coldLoader.mock(data: Data(), statusCode: 500) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+        coldLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.hasSuffix("/alerts.pb") ?? false }
+
+        try await coldStore.update()
+        #expect(coldStore.agencyAlerts.map(\.id) == ["fresh-alert"])
+    }
 }
