@@ -16,6 +16,12 @@
 /* No nearby stop has a departure in the next 60 minutes */
 "nearby.empty" = "Không có chuyến khởi hành nào gần đây trong giờ tới.";
 
+/* Shown when Nearby results have no departures for the selected transit type */
+"nearby.filter.no_departures" = "Không có chuyến khởi hành gần đây cho loại phương tiện này.";
+
+/* Shows nearby routes of every transit type */
+"stops_controller.filter.all_routes" = "Tất cả tuyến";
+
 /* Progress text */
 "nearby.locating" = "Đang tìm vị trí của bạn…";
 
@@ -235,8 +241,8 @@
 /* Button that clears the stops recently opened on Apple Watch */
 "search.clear_recent_stops" = "Xóa điểm dừng gần đây";
 
-/* Shown when Nearby results have no departures for the selected transit type */
-"nearby.filter.no_departures" = "Không có chuyến khởi hành gần đây cho loại phương tiện này.";
+/* Empty state for the other transit platforms or bus bays at a station */
+"arrivals.station_platforms.empty" = "Không tìm thấy sân ga nào khác.";
 
-/* Shows nearby routes of every transit type */
-"stops_controller.filter.all_routes" = "Tất cả tuyến";
+/* Title of the list of other platforms or bays at a station */
+"stop_page.station_siblings.title" = "Cũng tại nhà ga này";

@@ -16,6 +16,12 @@
 /* No nearby stop has a departure in the next 60 minutes */
 "nearby.empty" = "附近一小时内没有发车。";
 
+/* Shown when Nearby results have no departures for the selected transit type */
+"nearby.filter.no_departures" = "附近没有此交通方式的发车。";
+
+/* Shows nearby routes of every transit type */
+"stops_controller.filter.all_routes" = "所有线路";
+
 /* Progress text */
 "nearby.locating" = "正在查找您的位置……";
 
@@ -235,8 +241,8 @@
 /* Button that clears the stops recently opened on Apple Watch */
 "search.clear_recent_stops" = "清除最近浏览过的车站";
 
-/* Shown when Nearby results have no departures for the selected transit type */
-"nearby.filter.no_departures" = "附近没有此交通方式的发车。";
+/* Empty state for the other transit platforms or bus bays at a station */
+"arrivals.station_platforms.empty" = "未找到其他站台。";
 
-/* Shows nearby routes of every transit type */
-"stops_controller.filter.all_routes" = "所有线路";
+/* Title of the list of other platforms or bays at a station */
+"stop_page.station_siblings.title" = "本站其他站台";

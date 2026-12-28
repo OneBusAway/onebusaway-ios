@@ -16,6 +16,12 @@
 /* No nearby stop has a departure in the next 60 minutes */
 "nearby.empty" = "Поблизости нет отправлений в ближайший час.";
 
+/* Shown when Nearby results have no departures for the selected transit type */
+"nearby.filter.no_departures" = "Нет ближайших отправлений этого вида транспорта.";
+
+/* Shows nearby routes of every transit type */
+"stops_controller.filter.all_routes" = "Все маршруты";
+
 /* Progress text */
 "nearby.locating" = "Определение вашего местоположения…";
 
@@ -235,8 +241,8 @@
 /* Button that clears the stops recently opened on Apple Watch */
 "search.clear_recent_stops" = "Очистить недавние остановки";
 
-/* Shown when Nearby results have no departures for the selected transit type */
-"nearby.filter.no_departures" = "Нет ближайших отправлений этого вида транспорта.";
+/* Empty state for the other transit platforms or bus bays at a station */
+"arrivals.station_platforms.empty" = "Других платформ не найдено.";
 
-/* Shows nearby routes of every transit type */
-"stops_controller.filter.all_routes" = "Все маршруты";
+/* Title of the list of other platforms or bays at a station */
+"stop_page.station_siblings.title" = "Также на этой станции";

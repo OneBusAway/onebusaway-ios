@@ -16,6 +16,12 @@
 /* No nearby stop has a departure in the next 60 minutes */
 "nearby.empty" = "Walang aalis na malapit sa susunod na oras.";
 
+/* Shown when Nearby results have no departures for the selected transit type */
+"nearby.filter.no_departures" = "Walang malapit na pag-alis para sa ganitong uri ng sasakyan.";
+
+/* Shows nearby routes of every transit type */
+"stops_controller.filter.all_routes" = "Lahat ng Ruta";
+
 /* Progress text */
 "nearby.locating" = "Hinahanap ang iyong lokasyon…";
 
@@ -235,8 +241,8 @@
 /* Button that clears the stops recently opened on Apple Watch */
 "search.clear_recent_stops" = "I-clear ang Mga Kamakailang Hintuan";
 
-/* Shown when Nearby results have no departures for the selected transit type */
-"nearby.filter.no_departures" = "Walang malapit na pag-alis para sa ganitong uri ng sasakyan.";
+/* Empty state for the other transit platforms or bus bays at a station */
+"arrivals.station_platforms.empty" = "Walang ibang platapormang nakita.";
 
-/* Shows nearby routes of every transit type */
-"stops_controller.filter.all_routes" = "Lahat ng Ruta";
+/* Title of the list of other platforms or bays at a station */
+"stop_page.station_siblings.title" = "Nasa istasyong ito rin";

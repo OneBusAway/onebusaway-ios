@@ -16,6 +16,12 @@
 /* No nearby stop has a departure in the next 60 minutes */
 "nearby.empty" = "Nessuna partenza nelle vicinanze nella prossima ora.";
 
+/* Shown when Nearby results have no departures for the selected transit type */
+"nearby.filter.no_departures" = "Nessuna partenza nelle vicinanze per questo tipo di trasporto.";
+
+/* Shows nearby routes of every transit type */
+"stops_controller.filter.all_routes" = "Tutte le linee";
+
 /* Progress text */
 "nearby.locating" = "Ricerca della tua posizione…";
 
@@ -235,8 +241,8 @@
 /* Button that clears the stops recently opened on Apple Watch */
 "search.clear_recent_stops" = "Cancella fermate recenti";
 
-/* Shown when Nearby results have no departures for the selected transit type */
-"nearby.filter.no_departures" = "Nessuna partenza nelle vicinanze per questo tipo di trasporto.";
+/* Empty state for the other transit platforms or bus bays at a station */
+"arrivals.station_platforms.empty" = "Nessun’altra banchina trovata.";
 
-/* Shows nearby routes of every transit type */
-"stops_controller.filter.all_routes" = "Tutte le linee";
+/* Title of the list of other platforms or bays at a station */
+"stop_page.station_siblings.title" = "Anche in questa stazione";

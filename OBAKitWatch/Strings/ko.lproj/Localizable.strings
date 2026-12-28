@@ -16,6 +16,12 @@
 /* No nearby stop has a departure in the next 60 minutes */
 "nearby.empty" = "다음 1시간 동안 근처 출발편이 없습니다.";
 
+/* Shown when Nearby results have no departures for the selected transit type */
+"nearby.filter.no_departures" = "이 교통수단의 주변 출발편이 없습니다.";
+
+/* Shows nearby routes of every transit type */
+"stops_controller.filter.all_routes" = "모든 노선";
+
 /* Progress text */
 "nearby.locating" = "현재 위치를 찾는 중…";
 
@@ -235,8 +241,8 @@
 /* Button that clears the stops recently opened on Apple Watch */
 "search.clear_recent_stops" = "최근 정류장 지우기";
 
-/* Shown when Nearby results have no departures for the selected transit type */
-"nearby.filter.no_departures" = "이 교통수단의 주변 출발편이 없습니다.";
+/* Empty state for the other transit platforms or bus bays at a station */
+"arrivals.station_platforms.empty" = "다른 승강장을 찾을 수 없습니다.";
 
-/* Shows nearby routes of every transit type */
-"stops_controller.filter.all_routes" = "모든 노선";
+/* Title of the list of other platforms or bays at a station */
+"stop_page.station_siblings.title" = "이 역의 다른 정류장";

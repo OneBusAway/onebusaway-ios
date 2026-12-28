@@ -16,6 +16,30 @@ import Testing
 @Suite(.serialized)
 final class MapLayerRegionPresetTests: OBATestCase {
 
+    @Test func `Deleting a custom region removes only its layer presets`() async throws {
+        let region = Fixtures.customMinneapolisRegion
+        let regionID = region.regionIdentifier
+        let files = MockRegionsFileStorage()
+        files.storedCustomRegions = [region]
+        let application = buildApplication(queue: OperationQueue(), dataLoader: MockDataLoader(testName: name), regionsFileStorage: files)
+        let defaults = application.userDefaults
+        let deletedKeys = ["rentals", "onDemand"].map {
+            MapLayerVisibilityState.scopedPresetKey(layerID: $0, regionID: regionID)
+        }
+        let otherKey = MapLayerVisibilityState.scopedPresetKey(layerID: "rentals", regionID: regionID * 10 + 1)
+        let globalKey = MapRegionManager.mapLayerDefaultsKey(id: "rentals")
+        for key in deletedKeys + [otherKey, globalKey] {
+            defaults.set(true, forKey: key)
+        }
+
+        try await application.regionsService.delete(customRegion: region)
+
+        #expect(files.storedCustomRegions.isEmpty)
+        #expect(deletedKeys.allSatisfy { defaults.object(forKey: $0) == nil })
+        #expect(defaults.bool(forKey: otherKey))
+        #expect(defaults.bool(forKey: globalKey))
+    }
+
     @Test func `Per-region layer presets isolate bikeshare preferences across region switches`() {
         let suiteName = "org.onebusaway.tests.layer-presets.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

@@ -221,15 +221,15 @@ public struct BookmarkArrivalsLoader: Sendable {
         }
 
         let referenceNow = now()
-        let savedLive = savedArrivals.load(
-            kind: .arrivals,
-            stopID: stopID,
-            regionID: regionID,
-            maxAge: maxSavedArrivalsAge,
-            now: referenceNow
-        )
-        let liveArrivals = savedLive.flatMap {
+        let savedLive = savedArrivals.load(kind: .arrivals, stopID: stopID, regionID: regionID)
+        let decodedArrivals = savedLive.flatMap {
             try? apiService.decodeKeptBody(StopArrivals.self, from: $0.body).entry.arrivalsAndDepartures
+        }
+        let freshArrivalDate = savedLive.flatMap { saved -> Date? in
+            if let maxSavedArrivalsAge, referenceNow.timeIntervalSince(saved.savedAt) > maxSavedArrivalsAge {
+                return nil
+            }
+            return saved.savedAt
         }
         let savedSchedule = savedArrivals.load(
             kind: .schedule,
@@ -242,7 +242,7 @@ public struct BookmarkArrivalsLoader: Sendable {
             try? apiService.decodeKeptBody(ScheduleForStop.self, from: $0.body).entry
         }
 
-        guard let savedAt = (liveArrivals != nil ? savedLive?.savedAt : nil) ?? (schedule != nil ? savedSchedule?.savedAt : nil) else {
+        guard let savedAt = (decodedArrivals != nil ? freshArrivalDate : nil) ?? (schedule != nil ? savedSchedule?.savedAt : nil) else {
             return nil
         }
 
@@ -251,7 +251,7 @@ public struct BookmarkArrivalsLoader: Sendable {
         // Their exact saved visits still count for the timetable: one that left
         // ahead of its timetable time must not come back, while a later loop
         // visit of the same trip must stay.
-        let savedVisits = liveArrivals ?? []
+        let savedVisits = decodedArrivals ?? []
         let scheduledDepartures = schedule?.scheduledDepartures ?? []
 
         // A stop can give its arrivals a headsign of its own ("University
@@ -265,13 +265,15 @@ public struct BookmarkArrivalsLoader: Sendable {
             }
         }
 
+        // Expired arrivals can link headsigns, but cannot replace timetable rows.
+        let freshVisits = freshArrivalDate == nil ? [] : savedVisits
         let remainingScheduledDepartures = ScheduledDeparture.excludingSavedVisits(
-            matching: savedVisits,
+            matching: freshVisits,
             from: scheduledDepartures
         )
 
         return SavedArrivalsFallback(
-            arrivals: savedVisits.filter { $0.temporalState(at: referenceNow) != .past },
+            arrivals: freshVisits.filter { $0.temporalState(at: referenceNow) != .past },
             savedAt: savedAt,
             scheduledDepartures: remainingScheduledDepartures.filter { $0.minutes(from: referenceNow) >= 0 },
             timetableHeadsigns: timetableHeadsigns,

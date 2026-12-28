@@ -284,6 +284,7 @@ public enum StopSearchMatcher {
         }
         let isExpansionOfToken = { (expansion: String) in foldedName.contains(expansion) || nameTokens.contains(expansion) }
         if genericExpansions[token]?.contains(where: isExpansionOfToken) == true
+            || nameTokens.contains(where: { genericExpansions[$0]?.contains(token) == true })
             || acronyms.expansions(of: token).contains(where: isExpansionOfToken) {
             return 110
         }

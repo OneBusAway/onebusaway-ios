@@ -144,6 +144,46 @@ final class WatchDeepLinkResolverTests: OBATestCase {
         #expect(target?.matchedBookmarkID == bookmarkID)
     }
 
+    @Test func `A bookmark link selects its bookmark when several share a stop`() async throws {
+        let regionsService = makeRegionsService()
+        let region = Fixtures.pugetSoundRegion
+        let bookmarks = ["First direction", "Second direction"].map { name in
+            WatchBookmark(
+                id: UUID(),
+                name: name,
+                regionIdentifier: Int32(region.regionIdentifier),
+                stopID: "1_1121",
+                stopName: "Shared stop",
+                latitude: 47.61,
+                longitude: -122.33,
+                isFavorite: false
+            )
+        }
+        let payload = try WatchSyncPayload(
+            schemaVersion: 1,
+            sequenceNumber: 1,
+            epoch: UUID(),
+            bookmarks: bookmarks,
+            groups: [],
+            region: region
+        )
+        #expect(bookmarkStore.update(payload: payload))
+        let requested = try #require(bookmarkStore.bookmarks.last)
+        let url = router.encodeViewStop(stopID: requested.stopID, regionID: region.regionIdentifier, bookmarkID: requested.id)
+        let resolver = WatchDeepLinkResolver()
+        #expect(resolver.enqueue(url: url, router: router))
+
+        let target = await resolver.resolvePending(
+            regionsService: regionsService,
+            bookmarkStore: bookmarkStore,
+            currentRegion: region,
+            activateRegion: { regionsService.currentRegion = $0 },
+            apiServiceForRegion: { _ in nil }
+        )
+
+        #expect(target?.matchedBookmarkID == requested.id)
+    }
+
     @Test func `warm open supersedes earlier queued link`() async throws {
         let regionsService = makeRegionsService()
         let resolver = WatchDeepLinkResolver()

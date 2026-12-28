@@ -85,6 +85,64 @@ final class NearbyStopsViewModelTests: OBATestCase {
         #expect(viewModel.operationError != nil)
     }
 
+    @Test @MainActor
+    func `Offline nearby stops use this region’s cache and can cross the antimeridian`() async throws {
+        let loader = MockDataLoader(testName: name)
+        loader.mock(response: MockDataResponse(data: nil, urlResponse: nil, error: URLError(.notConnectedToInternet)) { _ in true })
+        let service = buildRESTService(dataLoader: loader)
+        let regionID = try #require(service.regionIdentifier)
+        let repository = StopCacheRepository(database: makeStopCacheDatabase(inMemory: true))
+        let origin = CLLocationCoordinate2D(latitude: 47.61, longitude: 179.9997)
+        func stop(_ id: StopID, latitude: Double, longitude: Double, region: Int) -> Stop {
+            Stop(id: id, name: id, code: "", direction: nil, location: CLLocation(latitude: latitude, longitude: longitude), regionIdentifier: region)
+        }
+
+        repository.saveStops([
+            stop("nearWest", latitude: 47.61, longitude: 179.999, region: regionID),
+            stop("nearEast", latitude: 47.61, longitude: -179.999, region: regionID),
+            stop("far", latitude: 47.62, longitude: 179.999, region: regionID)
+        ], regionId: regionID)
+        repository.saveStops([
+            stop("wrongRegion", latitude: 47.61, longitude: 179.999, region: regionID + 1)
+        ], regionId: regionID + 1)
+
+        let viewModel = NearbyStopsViewModel(coordinate: origin, apiService: service, stopCache: repository)
+        await viewModel.loadStops()
+
+        #expect(Set(viewModel.stops.map(\.id)) == ["nearWest", "nearEast"])
+        #expect(viewModel.showsSavedStops)
+        #expect(viewModel.operationError == nil)
+    }
+
+    @Test @MainActor
+    func `Nearby stops from an online request are saved for a later offline visit`() async throws {
+        let repository = StopCacheRepository(database: makeStopCacheDatabase(inMemory: true))
+        let service = buildRESTService(dataLoader: makeDataLoader(stubStops: true))
+        let regionID = try #require(service.regionIdentifier)
+        let viewModel = NearbyStopsViewModel(coordinate: coordinate, apiService: service, stopCache: repository)
+        await viewModel.loadStops()
+
+        let loaded = try #require(viewModel.stops.first)
+        #expect(!viewModel.showsSavedStops)
+        #expect(repository.stops(stopIDs: [loaded.id], regionId: regionID).first?.id == loaded.id)
+    }
+
+    @Test @MainActor
+    func `Nearby stops still report a server error with a populated cache`() async throws {
+        let service = buildRESTService(dataLoader: makeErrorLoader())
+        let regionID = try #require(service.regionIdentifier)
+        let repository = StopCacheRepository(database: makeStopCacheDatabase(inMemory: true))
+        repository.saveStops([
+            Stop(id: "neighbor", name: "Neighbor", code: "425", direction: nil,
+                 location: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude), regionIdentifier: regionID)
+        ], regionId: regionID)
+        let viewModel = NearbyStopsViewModel(coordinate: coordinate, apiService: service, stopCache: repository)
+        await viewModel.loadStops()
+
+        #expect(viewModel.operationError != nil)
+        #expect(!viewModel.showsSavedStops)
+    }
+
     // MARK: - Successful load
 
     @Test @MainActor
