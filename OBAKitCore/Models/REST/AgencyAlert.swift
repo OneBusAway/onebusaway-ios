@@ -44,15 +44,40 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
         Array(Set(alert.informedEntity.compactMap { $0.hasStopID && !$0.stopID.isEmpty ? $0.stopID : nil })).sorted()
     }
 
-    /// Entity selectors with agency prefixes restored from the selector's `agencyID`
-    /// (or the alert's `agencyID` if the selector omits one). The OneBusAway server's
-    /// alerts feed strips agency prefixes via `ServiceAlertBuilderHelper.normalizeId`,
-    /// and raw IDs may contain underscores, so no underscore heuristic is used.
-    var watchEntitySelectors: [WatchServiceAlertSelector] {
-        var seen = Set<WatchServiceAlertSelector>()
-        var result: [WatchServiceAlertSelector] = []
+    struct WatchEntityScope: Sendable, Equatable {
+        let selectors: [WatchServiceAlertSelector]
+        let agencyIDs: [String]
+        let isRegionWide: Bool
+    }
+
+    /// Evaluates `alert.informedEntity` with GTFS-RT AND/OR rules for Apple Watch:
+    /// unrestricted selectors populate `isRegionWide` or `agencyIDs`, narrowed
+    /// route/stop selectors populate `selectors`, and selectors carrying
+    /// Watch-unverifiable qualifiers (`trip`, `directionID`, `routeType`) are omitted
+    /// so they never widen into an agency-wide or undirected Watch badge (#2976).
+    var watchEntityScope: WatchEntityScope {
+        var seenSelectors = Set<WatchServiceAlertSelector>()
+        var selectors: [WatchServiceAlertSelector] = []
+        var agencyIDs = Set<String>()
+        var isRegionWide = false
+
         for entity in alert.informedEntity {
-            let effectiveAgency = (entity.hasAgencyID && !entity.agencyID.isEmpty) ? entity.agencyID : agencyID
+            if Self.isAgencyWideSelector(entity) {
+                if entity.agencyID.isEmpty {
+                    isRegionWide = true
+                } else {
+                    agencyIDs.insert(entity.agencyID)
+                }
+                continue
+            }
+
+            // WatchBookmarks have no tripID, GTFS direction_id, or route_type; matching
+            // these selectors without checking their qualifiers would over-notify riders.
+            guard !entity.hasTrip, !entity.hasDirectionID, !entity.hasRouteType else {
+                continue
+            }
+
+            let effectiveAgency = entity.hasAgencyID ? entity.agencyID : agencyID
             let routeID: RouteID? = (entity.hasRouteID && !entity.routeID.isEmpty)
                 ? (effectiveAgency.isEmpty ? entity.routeID : "\(effectiveAgency)_\(entity.routeID)")
                 : nil
@@ -61,11 +86,16 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
                 : nil
             guard routeID != nil || stopID != nil else { continue }
             let selector = WatchServiceAlertSelector(routeID: routeID, stopID: stopID)
-            if seen.insert(selector).inserted {
-                result.append(selector)
+            if seenSelectors.insert(selector).inserted {
+                selectors.append(selector)
             }
         }
-        return result
+
+        return WatchEntityScope(
+            selectors: selectors,
+            agencyIDs: agencyIDs.sorted(),
+            isRegionWide: isRegionWide
+        )
     }
 
     public var watchSeverity: WatchServiceAlertSeverity {
