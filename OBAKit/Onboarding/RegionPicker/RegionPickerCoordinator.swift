@@ -51,7 +51,17 @@ public class RegionPickerCoordinator: ObservableObject, RegionProvider, RegionsS
 
     public func add(customRegion newRegion: OBAKitCore.Region) async throws {
         try await regionsService.add(customRegion: newRegion)
+        try await selectAddedRegion(newRegion)
+    }
 
+    public func addNewCustomRegion(_ makeRegion: (Int) -> Region) async throws {
+        // Keep allocating the identifier and saving the region in the same main actor turn.
+        let newRegion = makeRegion(unusedCustomRegionIdentifier(in: regionsService.allRegions))
+        try regionsService.saveCustomRegion(newRegion)
+        try await selectAddedRegion(newRegion)
+    }
+
+    private func selectAddedRegion(_ newRegion: Region) async throws {
         await MainActor.run {
             self.allRegions = regionsService.allRegions
             self.automaticallySelectRegion = false

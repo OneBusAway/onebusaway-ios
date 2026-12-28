@@ -88,6 +88,9 @@ public struct RESTAPIResponse<T>: Decodable, Sendable, ServerClockStampable wher
     /// carried no time. Set by the networking layer via `withServerClock(_:)`.
     public var serverClock: ServerClockSample? { envelope.serverClock }
 
+    /// Whether the server marked the static transit data as expired in this response's HTTP headers.
+    public private(set) var isStaticDataExpired = false
+
     public let limitExceeded: Bool?
     public let outOfRange: Bool?
     public let references: References?
@@ -132,12 +135,14 @@ public struct RESTAPIResponse<T>: Decodable, Sendable, ServerClockStampable wher
 
     private init(
         envelope: CoreRESTAPIResponse,
+        isStaticDataExpired: Bool,
         limitExceeded: Bool?,
         outOfRange: Bool?,
         references: References?,
         list: T
     ) {
         self.envelope = envelope
+        self.isStaticDataExpired = isStaticDataExpired
         self.limitExceeded = limitExceeded
         self.outOfRange = outOfRange
         self.references = references
@@ -175,10 +180,18 @@ public struct RESTAPIResponse<T>: Decodable, Sendable, ServerClockStampable wher
     public func withServerClock(_ sample: ServerClockSample?) -> RESTAPIResponse<T> {
         RESTAPIResponse(
             envelope: envelope.withServerClock(sample),
+            isStaticDataExpired: isStaticDataExpired,
             limitExceeded: limitExceeded,
             outOfRange: outOfRange,
             references: references,
             list: list
         )
+    }
+
+    func withFeedStatus(from response: HTTPURLResponse) -> Self {
+        let expiry = response.value(forHTTPHeaderField: "X-Data-Expired")?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var stamped = self
+        stamped.isStaticDataExpired = expiry?.caseInsensitiveCompare("true") == .orderedSame
+        return stamped
     }
 }

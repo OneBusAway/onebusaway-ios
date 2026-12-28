@@ -323,49 +323,29 @@ open class CoreApplication: NSObject,
     /// agencies-with-coverage lookup must not leave the *previous* region's
     /// zone stuck (and mis-badged) for the rest of the session.
     private func refreshFormattersTimeZone() {
-        guard userDefaultsStore.showRegionTimeZone else {
-            formatters.timeZone = .autoupdatingCurrent
-            return
-        }
-
-        // Reset before the async lookup so a nil/failed resolution can't leave
-        // the prior region's zone in place.
+        regionTimeZoneTask?.cancel()
+        regionTimeZoneTask = nil
         formatters.timeZone = .autoupdatingCurrent
 
-        // Capture the region this lookup is for. A later region change must not
-        // let this Task write A's zone after B has already taken over.
-        let regionIDAtStart = currentRegion?.regionIdentifier
+        guard userDefaultsStore.showRegionTimeZone, let apiService else { return }
 
-        Task {
-            // Setting may have been turned off while this request was in flight.
-            guard self.userDefaultsStore.showRegionTimeZone else {
-                self.formatters.timeZone = .autoupdatingCurrent
-                return
-            }
-            guard self.currentRegion?.regionIdentifier == regionIDAtStart else {
-                return
-            }
-            guard let apiService else { return }
+        regionTimeZoneTask = Task { [weak self] in
             do {
                 let agencies = try await apiService.getAgenciesWithCoverage().list
-                guard self.userDefaultsStore.showRegionTimeZone else {
-                    self.formatters.timeZone = .autoupdatingCurrent
-                    return
-                }
-                guard self.currentRegion?.regionIdentifier == regionIDAtStart else {
-                    return
-                }
+                guard let self, !Task.isCancelled else { return }
                 let identifiers = agencies.compactMap { $0.agency?.timeZone }
                 if let timeZone = TimeZone.preferredScheduleTimeZone(identifiers: identifiers) {
                     self.formatters.timeZone = timeZone
                 }
-                // else: leave the device-zone reset above in place
             } catch {
+                guard !Task.isCancelled else { return }
                 Logger.info("Unable to resolve region time zone from agencies-with-coverage: \(error)")
-                // Already reset to `.autoupdatingCurrent` above; keep it.
             }
         }
     }
+
+    /// The lookup for the latest schedule clock setting and API service.
+    private(set) var regionTimeZoneTask: Task<Void, Never>?
 
     // MARK: - Obaco
 
