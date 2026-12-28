@@ -124,4 +124,52 @@ import Testing
         #expect(content([], timetable: []).body == noData)
         #expect(content([], timetable: [timetable(in: -10)]).body == noData)
     }
+
+    @Test func reviewSavedRouteName() throws {
+        let ferryRoute = try Fixtures.dictionaryToModel(type: Route.self, dictionary: [
+            "agencyId": "1",
+            "id": "1_FERRY",
+            "shortName": "",
+            "longName": "Lake Ferry",
+            "type": 4
+        ])
+        let whitespaceFerryRoute = try Fixtures.dictionaryToModel(type: Route.self, dictionary: [
+            "agencyId": "1",
+            "id": "1_FERRY_WS",
+            "shortName": "   ",
+            "longName": "Lake Ferry",
+            "type": 4
+        ])
+
+        let noHeadsign = ScheduledDeparture(
+            tripID: "ferry_1",
+            routeID: ferryRoute.id,
+            tripHeadsign: "",
+            route: ferryRoute,
+            date: entryDate.addingTimeInterval(300)
+        )
+        let withHeadsign = ScheduledDeparture(
+            tripID: "ferry_2",
+            routeID: whitespaceFerryRoute.id,
+            tripHeadsign: "Pier 2",
+            route: whitespaceFerryRoute,
+            date: entryDate.addingTimeInterval(600)
+        )
+        let routeAbsent = ScheduledDeparture(
+            tripID: "nil_route",
+            routeID: "1_44",
+            tripHeadsign: "Ballard",
+            route: nil,
+            date: entryDate.addingTimeInterval(900)
+        )
+
+        #expect(noHeadsign.routeAndHeadsign == "Lake Ferry")
+        #expect(withHeadsign.routeAndHeadsign == "Lake Ferry - Pier 2")
+        #expect(routeAbsent.routeAndHeadsign == "Ballard")
+
+        let shown = departures(content([], timetable: [noHeadsign, withHeadsign, routeAbsent]))
+        #expect(shown.map(\.routeAndHeadsign) == ["Lake Ferry", "Lake Ferry - Pier 2", "Ballard"])
+        #expect(shown[0].accessibilityLabel.hasPrefix("Lake Ferry, "))
+        #expect(shown[1].accessibilityLabel.hasPrefix("Lake Ferry - Pier 2, "))
+    }
 }
