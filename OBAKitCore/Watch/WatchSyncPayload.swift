@@ -556,7 +556,11 @@ public struct WatchServiceAlert: Codable, Sendable, Identifiable, Equatable, Has
     }
 
     private nonisolated static func sanitize(_ raw: String, maxLength: Int) -> String {
-        let stripped = raw.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+        let stripped = raw.replacingOccurrences(
+            of: "(?s)<!--.*?-->|<!\\[CDATA\\[.*?\\]\\]>|<!DOCTYPE[^>]*>|</?[A-Za-z][A-Za-z0-9:-]*(?:/>|>|\\s(?:\"[^\"]*\"|'[^']*'|[^\"'>])*>)",
+            with: " ",
+            options: .regularExpression
+        )
         let decoded = decodeHTMLEntities(stripped)
         let collapsed = decoded
             .components(separatedBy: .whitespacesAndNewlines)
