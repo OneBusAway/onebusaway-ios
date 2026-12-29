@@ -226,6 +226,32 @@ open class CoreApplication: NSObject,
     /// offline use; `nil` when this app doesn't save them.
     public var savedArrivals: SavedArrivalsStore? { config.savedArrivals }
 
+    /// Returns up to `limit` unique stop IDs in the active region (favorited bookmarks
+    /// first, then recent stops) for background arrivals prefetching.
+    func backgroundArrivalPrefetchStopIDs(limit: Int = 5) -> [StopID] {
+        guard limit > 0, let region = currentRegion else { return [] }
+        var seen = Set<StopID>()
+        var stopIDs: [StopID] = []
+        stopIDs.reserveCapacity(limit)
+
+        let favorites = userDataStore.bookmarks
+            .filter { $0.regionIdentifier == region.regionIdentifier && $0.isFavorite }
+            .sorted { lhs, rhs in
+                lhs.isPinned && !rhs.isPinned
+            }
+        for bookmark in favorites where seen.insert(bookmark.stopID).inserted {
+            stopIDs.append(bookmark.stopID)
+            if stopIDs.count == limit { return stopIDs }
+        }
+
+        for stop in userDataStore.recentStops(in: region) where seen.insert(stop.id).inserted {
+            stopIDs.append(stop.id)
+            if stopIDs.count == limit { return stopIDs }
+        }
+
+        return stopIDs
+    }
+
     // MARK: - Stop Cache
 
     /// The SQLite database for caching transit stops.

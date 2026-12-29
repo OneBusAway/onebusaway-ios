@@ -115,9 +115,11 @@ extension APIService {
         for url: URL,
         cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
         timeoutPolicy: RequestTimeoutPolicy = .interactive,
-        allowsRetries: Bool = true
+        allowsRetries: Bool = true,
+        allowsConstrainedNetworkAccess: Bool = true
     ) async throws -> APIDataResponse {
         var request = URLRequest(url: url, cachePolicy: cachePolicy, timeoutInterval: timeoutPolicy.interval)
+        request.allowsConstrainedNetworkAccess = allowsConstrainedNetworkAccess
         request.httpMethod = "GET"
         request.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
         // Force en-US locale to prevent server-side locale-dependent number parsing issues.
@@ -212,9 +214,14 @@ extension APIService {
         for url: URL,
         decodeRESTAPIResponseAs decodeType: T.Type,
         using decoder: DataDecoder,
-        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
+        allowsConstrainedNetworkAccess: Bool = true
     ) async throws -> (RESTAPIResponse<T>, Data) {
-        let result = try await self.getDataWithRequestStart(for: url, cachePolicy: cachePolicy)
+        let result = try await self.getDataWithRequestStart(
+            for: url,
+            cachePolicy: cachePolicy,
+            allowsConstrainedNetworkAccess: allowsConstrainedNetworkAccess
+        )
         let decoded = try decode(RESTAPIResponse<T>.self, from: result.data, response: result.response, url: url, using: decoder)
         let response = stampServerClock(on: decoded, from: result.response, requestStartedAt: result.requestStartedAt)
             .withFeedStatus(from: result.response)

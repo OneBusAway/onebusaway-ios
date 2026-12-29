@@ -179,11 +179,18 @@ extension RESTAPIService {
         id: StopID,
         minutesBefore: UInt,
         minutesAfter: UInt,
-        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
+        allowsConstrainedNetworkAccess: Bool = true
     ) async throws -> (RESTAPIResponse<StopArrivals>, Data?) {
         let url = urlBuilder.getArrivalsAndDeparturesForStop(id: id, minutesBefore: minutesBefore, minutesAfter: minutesAfter)
         do {
-            return try await getDataKeepingBody(for: url, decodeRESTAPIResponseAs: StopArrivals.self, using: decoder, cachePolicy: cachePolicy)
+            return try await getDataKeepingBody(
+                for: url,
+                decodeRESTAPIResponseAs: StopArrivals.self,
+                using: decoder,
+                cachePolicy: cachePolicy,
+                allowsConstrainedNetworkAccess: allowsConstrainedNetworkAccess
+            )
         } catch let error as APIError where error.isNullResponseBody {
             return (try await noServiceArrivals(stopID: id, nullBodyError: error, cachePolicy: cachePolicy), nil)
         }
