@@ -73,6 +73,7 @@ public struct ShapeLine: Sendable {
         }
         var index = low
         while index < coordinates.count - 2, cumulative[index + 1] - cumulative[index] == 0 { index += 1 }
+        while index > 0, cumulative[index + 1] - cumulative[index] == 0 { index -= 1 }
         return index
     }
 
