@@ -383,6 +383,8 @@ final class MapPanelVoiceOverTests: OBATestCase {
             coordinator: coordinator,
             stopsObserver: observer,
             triggers: triggers,
+            presentingController: { nil },
+            isVoiceOverRunning: { triggers.isVoiceOverRunning },
             notificationCenter: center,
             announcer: { spoken.append($0) }
         )
@@ -422,12 +424,27 @@ final class MapPanelVoiceOverTests: OBATestCase {
         try await Task.sleep(for: .milliseconds(50))
         #expect(spoken.count == 1)
 
+        // Arm a recenter on Home, then push a Stop Page before settle: the modifier itself
+        // must observe `coordinator` and disarm so returning later does not fire a stale summary.
+        triggers.recenterCount += 1
+        try await Task.sleep(for: .milliseconds(30))
+        coordinator.push(.stopDetails(stopID: stopB.id))
+        try await Task.sleep(for: .milliseconds(30))
+        coordinator.popToRoot()
+        try await Task.sleep(for: .milliseconds(30))
+        observer.updateViewport(MKCoordinateRegion(
+            center: loc3.coordinate,
+            span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
+        ))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(spoken.count == 1)
+
         // Opening a Stop Page suppresses announcements even on a deliberate recenter + settle.
         coordinator.push(.stopDetails(stopID: stopB.id))
         try await Task.sleep(for: .milliseconds(30))
         triggers.recenterCount += 1
         observer.updateViewport(MKCoordinateRegion(
-            center: loc3.coordinate,
+            center: loc2.coordinate,
             span: MKCoordinateSpan(latitudeDelta: 0.05, longitudeDelta: 0.05)
         ))
         try await Task.sleep(for: .milliseconds(50))
@@ -470,9 +487,13 @@ private final class VoiceOverTestTriggers: ObservableObject {
 
 private struct VoiceOverModifierHarness: View {
     let application: Application
-    @ObservedObject var coordinator: SheetCoordinator<AppSheetRoute>
-    @ObservedObject var stopsObserver: MapStopsObserver
+    /// Intentionally plain `let` (not `@ObservedObject`) so the hosted test proves
+    /// `MapPanelVoiceOverModifier` itself observes `coordinator` and `stopsObserver`.
+    let coordinator: SheetCoordinator<AppSheetRoute>
+    let stopsObserver: MapStopsObserver
     @ObservedObject var triggers: VoiceOverTestTriggers
+    let presentingController: () -> UIViewController?
+    let isVoiceOverRunning: @MainActor () -> Bool
     let notificationCenter: NotificationCenter
     let announcer: @MainActor (String) -> Void
 
@@ -482,8 +503,8 @@ private struct VoiceOverModifierHarness: View {
             coordinator: coordinator,
             stopsObserver: stopsObserver,
             userRecenterCount: triggers.recenterCount,
-            presentingController: { nil },
-            isVoiceOverRunning: { triggers.isVoiceOverRunning },
+            presentingController: presentingController,
+            isVoiceOverRunning: isVoiceOverRunning,
             notificationCenter: notificationCenter,
             announcer: announcer
         ))

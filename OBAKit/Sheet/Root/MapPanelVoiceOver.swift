@@ -205,9 +205,11 @@ private struct CoordinateKey: Equatable {
 
 struct MapPanelVoiceOverModifier: ViewModifier {
     let application: Application
-    /// Read when VoiceOver changes, not rendered from, so not observed.
-    let coordinator: SheetCoordinator<AppSheetRoute>
-    let stopsObserver: MapStopsObserver?
+    /// Observed so `.onChange(of: isHomeShowing)` fires when sheets push or pop,
+    /// disarming pending announcements if the rider leaves Home before settle.
+    @ObservedObject var coordinator: SheetCoordinator<AppSheetRoute>
+    /// Observed so `.onChange` hooks fire when stops settle, load, or recenter.
+    @ObservedObject var stopsObserver: MapStopsObserver
     let userRecenterCount: Int
     let presentingController: () -> UIViewController?
     let isVoiceOverRunning: @MainActor () -> Bool
@@ -219,7 +221,7 @@ struct MapPanelVoiceOverModifier: ViewModifier {
     init(
         application: Application,
         coordinator: SheetCoordinator<AppSheetRoute>,
-        stopsObserver: MapStopsObserver? = nil,
+        stopsObserver: MapStopsObserver,
         userRecenterCount: Int = 0,
         presentingController: @escaping () -> UIViewController?,
         isVoiceOverRunning: @escaping @MainActor () -> Bool = { UIAccessibility.isVoiceOverRunning },
@@ -227,8 +229,8 @@ struct MapPanelVoiceOverModifier: ViewModifier {
         announcer: @escaping @MainActor (String) -> Void = { AccessibilityAnnouncement.post($0) }
     ) {
         self.application = application
-        self.coordinator = coordinator
-        self.stopsObserver = stopsObserver
+        _coordinator = ObservedObject(wrappedValue: coordinator)
+        _stopsObserver = ObservedObject(wrappedValue: stopsObserver)
         self.userRecenterCount = userRecenterCount
         self.presentingController = presentingController
         self.isVoiceOverRunning = isVoiceOverRunning
@@ -257,13 +259,13 @@ struct MapPanelVoiceOverModifier: ViewModifier {
                     announcementState.routeDidLeaveHome()
                 }
             }
-            .onChange(of: stopsObserver?.renderVersion ?? 0) {
+            .onChange(of: stopsObserver.renderVersion) {
                 announceIfSettled()
             }
-            .onChange(of: stopsObserver?.hasSettledOnce ?? false) {
+            .onChange(of: stopsObserver.hasSettledOnce) {
                 announceIfSettled()
             }
-            .onChange(of: CoordinateKey(stopsObserver?.viewportCenter)) {
+            .onChange(of: CoordinateKey(stopsObserver.viewportCenter)) {
                 announceIfSettled()
             }
     }
@@ -299,7 +301,6 @@ struct MapPanelVoiceOverModifier: ViewModifier {
     }
 
     private func announceIfSettled() {
-        guard let stopsObserver else { return }
         announcementState.announceIfNeeded(
             stops: stopsObserver.stops,
             userCoordinate: application.locationService.currentLocation?.coordinate,
