@@ -318,7 +318,8 @@ public class RegionsService: NSObject, LocationServiceDelegate {
             guard let newValue else { return }
 
             let storedIdentifier = userDefaults.object(forKey: RegionsService.currentRegionIdentifierUserDefaultsKey) as? Int
-            guard newValue.regionIdentifier != storedIdentifier else { return }
+            let isDropped = RegionsService.isDroppedRegionIdentifier(newValue.regionIdentifier, userDefaults: userDefaults)
+            guard newValue.regionIdentifier != storedIdentifier || isDropped else { return }
 
             RegionsService.removeDroppedRegionIdentifier(newValue.regionIdentifier, userDefaults: userDefaults)
 
