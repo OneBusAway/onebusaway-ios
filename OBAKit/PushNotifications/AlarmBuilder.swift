@@ -51,6 +51,9 @@ class AlarmBuilder: NSObject {
     /// card has left the screen.
     private weak var pickerWindow: UIWindow?
 
+    /// The longest `waitForPickerDismissal` waits unless its caller says otherwise.
+    private let dismissalTimeout: Duration
+
     // MARK: - Init
 
     /// - Parameter initialMinutes: Pre-selects this lead time in the picker.
@@ -58,17 +61,21 @@ class AlarmBuilder: NSObject {
     ///   change an existing alarm; `nil` falls back to the user's default alarm
     ///   lead time preference.
     /// - Parameter presenter: Puts the picker on screen. Tests pass one of their own.
+    /// - Parameter dismissalTimeout: How long a follow-up alert waits for the picker to leave.
+    ///   Tests pass a longer one, so a slow machine can't run it out.
     init(
         arrivalDeparture: ArrivalDeparture,
         application: Application,
         initialMinutes: Int? = nil,
         delegate: AlarmBuilderDelegate?,
-        presenter: PromptCardPresenter = .shared
+        presenter: PromptCardPresenter = .shared,
+        dismissalTimeout: Duration = AlarmBuilder.defaultDismissalTimeout
     ) {
         self.arrivalDeparture = arrivalDeparture
         self.application = application
         self.delegate = delegate
         self.presenter = presenter
+        self.dismissalTimeout = dismissalTimeout
         self.picker = AlarmTimePickerModel(
             minutesUntilDeparture: arrivalDeparture.arrivalDepartureMinutes,
             initialMinutes: initialMinutes ?? application.userDataStore.defaultAlarmLeadTimeMinutes,
@@ -141,15 +148,17 @@ class AlarmBuilder: NSObject {
     private static let defaultDismissalTimeout: Duration = .seconds(2)
     private static let defaultDismissalPollInterval: Duration = .milliseconds(50)
 
-    /// Waits until the picker's card has left the screen, bounded by `timeout`.
+    /// Waits until the picker's card has left the screen, bounded by `timeout`, or by the
+    /// builder's `dismissalTimeout` without one.
     ///
     /// The card's window sits above the app at alert level until its exit animation ends,
     /// so an alert presented on the page before then would be drawn under it. The bound
     /// keeps a card that never leaves from holding a follow-up alert back for good.
     func waitForPickerDismissal(
-        timeout: Duration = AlarmBuilder.defaultDismissalTimeout,
+        timeout: Duration? = nil,
         pollInterval: Duration = AlarmBuilder.defaultDismissalPollInterval
     ) async {
+        let timeout = timeout ?? dismissalTimeout
         let deadline = ContinuousClock.now + timeout
         while isShowingPicker, ContinuousClock.now < deadline {
             try? await Task.sleep(for: pollInterval)

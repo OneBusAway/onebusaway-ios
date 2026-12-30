@@ -234,3 +234,9 @@
 
 /* Button that clears the stops recently opened on Apple Watch */
 "search.clear_recent_stops" = "최근 정류장 지우기";
+
+/* Empty state for the other transit platforms or bus bays at a station */
+"arrivals.station_platforms.empty" = "다른 승강장을 찾을 수 없습니다.";
+
+/* Title of the list of other platforms or bays at a station */
+"stop_page.station_siblings.title" = "이 역의 다른 정류장";

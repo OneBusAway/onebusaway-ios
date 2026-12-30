@@ -36,15 +36,19 @@ final public class ExternalSurveyURLBuilder: ExternalSurveyURLBuilderProtocol {
             return nil
         }
 
-        var queryItems: [URLQueryItem] = components.queryItems ?? []
+        var queryItems: [URLQueryItem] = []
 
         if let keys = question?.content.embeddedDataFields {
             setEmbeddedKeyValue(to: &queryItems, for: keys, stop: stop)
         }
 
-        // Only assign when non-empty: assigning an empty array makes
-        // URLComponents emit a trailing "?" (e.g. "https://oba.co/s?").
-        components.queryItems = queryItems.isEmpty ? nil : queryItems
+        // The provider may use form decoding, where a literal plus means a space.
+        // Preserve its original query bytes and encode the new fields separately.
+        var fields = URLComponents()
+        fields.queryItems = queryItems
+        let appended = fields.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        let parts = [components.percentEncodedQuery, appended].compactMap { $0 }.filter { !$0.isEmpty }
+        components.percentEncodedQuery = parts.isEmpty ? nil : parts.joined(separator: "&")
         return components.url
     }
 

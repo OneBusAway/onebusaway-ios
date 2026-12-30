@@ -72,19 +72,31 @@ public enum TrackTripControlResolver {
     /// Picks the primary *trip* bookmark in `regionIdentifier` in Bookmarks display order,
     /// ignoring whole-stop bookmarks (which have no single route/headsign to track).
     public static func primaryTripBookmark(
-        from bookmarks: [Bookmark],
-        groups: [BookmarkGroup] = [],
+        from bookmarks: [BookmarkSnapshot],
+        groups: [BookmarkGroupSnapshot] = [],
         regionIdentifier: Int?
-    ) -> Bookmark? {
+    ) -> BookmarkSnapshot? {
         let tripBookmarks = NextBusControlResolver
             .orderedBookmarks(from: bookmarks, groups: groups, regionIdentifier: regionIdentifier)
             .filter(\.isTripBookmark)
         return tripBookmarks.first(where: \.isFavorite) ?? tripBookmarks.first
     }
 
+    public static func primaryTripBookmark(
+        from bookmarks: [Bookmark],
+        groups: [BookmarkGroup] = [],
+        regionIdentifier: Int?
+    ) -> BookmarkSnapshot? {
+        primaryTripBookmark(
+            from: bookmarks.map(BookmarkSnapshot.init),
+            groups: groups.map(BookmarkGroupSnapshot.init),
+            regionIdentifier: regionIdentifier
+        )
+    }
+
     /// Builds `TripAttributes.StaticData` with the same keys as `BookmarkActions.liveActivityStaticData`
     /// so `tracksSameTrip(as:)` identifies activities started from any in-app entry point.
-    public static func staticData(for bookmark: Bookmark, regionID: Int) -> TripAttributes.StaticData {
+    public static func staticData(for bookmark: BookmarkSnapshot, regionID: Int) -> TripAttributes.StaticData {
         let keys = TripAttributes.StaticData.bookmarkKeys(for: bookmark)
         return TripAttributes.StaticData(
             routeShortName: keys.routeShortName,
@@ -95,14 +107,26 @@ public enum TrackTripControlResolver {
         )
     }
 
+    public static func staticData(for bookmark: Bookmark, regionID: Int) -> TripAttributes.StaticData {
+        staticData(for: bookmark.snapshot, regionID: regionID)
+    }
+
     /// Returns the ID of the first live activity matching `bookmark`, or `nil` if none is running.
     public static func activeActivityID(
-        for bookmark: Bookmark,
+        for bookmark: BookmarkSnapshot,
         regionIdentifier: Int,
         runningActivities: [RunningActivity]
     ) -> String? {
         let targetStaticData = staticData(for: bookmark, regionID: regionIdentifier)
         return runningActivities.first { $0.staticData.tracksSameTrip(as: targetStaticData) }?.id
+    }
+
+    public static func activeActivityID(
+        for bookmark: Bookmark,
+        regionIdentifier: Int,
+        runningActivities: [RunningActivity]
+    ) -> String? {
+        activeActivityID(for: bookmark.snapshot, regionIdentifier: regionIdentifier, runningActivities: runningActivities)
     }
 
     /// Reads currently live `TripAttributes` activities from ActivityKit, excluding `.dismissed` and `.ended`.
@@ -115,8 +139,8 @@ public enum TrackTripControlResolver {
 
     /// Resolves toggle display state from cached bookmarks and live activities.
     public static func resolve(
-        bookmarks: [Bookmark],
-        groups: [BookmarkGroup] = [],
+        bookmarks: [BookmarkSnapshot],
+        groups: [BookmarkGroupSnapshot] = [],
         regionIdentifier: Int?,
         runningActivities: [RunningActivity],
         emptyTitle: String,
@@ -150,12 +174,32 @@ public enum TrackTripControlResolver {
         )
     }
 
+    public static func resolve(
+        bookmarks: [Bookmark],
+        groups: [BookmarkGroup] = [],
+        regionIdentifier: Int?,
+        runningActivities: [RunningActivity],
+        emptyTitle: String,
+        trackingSubtitle: String,
+        idleSubtitle: String
+    ) -> TrackTripControlState {
+        resolve(
+            bookmarks: bookmarks.map(BookmarkSnapshot.init),
+            groups: groups.map(BookmarkGroupSnapshot.init),
+            regionIdentifier: regionIdentifier,
+            runningActivities: runningActivities,
+            emptyTitle: emptyTitle,
+            trackingSubtitle: trackingSubtitle,
+            idleSubtitle: idleSubtitle
+        )
+    }
+
     /// Computes the side effect for a `SetValueIntent` toggle request, throwing
     /// ``TrackTripControlError/noTripBookmarks`` when no trip bookmark exists in `regionIdentifier`.
     public static func toggleAction(
         targetValue: Bool,
-        bookmarks: [Bookmark],
-        groups: [BookmarkGroup] = [],
+        bookmarks: [BookmarkSnapshot],
+        groups: [BookmarkGroupSnapshot] = [],
         regionIdentifier: Int?,
         runningActivities: [RunningActivity]
     ) throws -> TrackTripControlAction {
@@ -176,6 +220,22 @@ public enum TrackTripControlResolver {
             return .stopTracking(activityID: activityID)
         }
         return .alreadyStopped
+    }
+
+    public static func toggleAction(
+        targetValue: Bool,
+        bookmarks: [Bookmark],
+        groups: [BookmarkGroup] = [],
+        regionIdentifier: Int?,
+        runningActivities: [RunningActivity]
+    ) throws -> TrackTripControlAction {
+        try toggleAction(
+            targetValue: targetValue,
+            bookmarks: bookmarks.map(BookmarkSnapshot.init),
+            groups: groups.map(BookmarkGroupSnapshot.init),
+            regionIdentifier: regionIdentifier,
+            runningActivities: runningActivities
+        )
     }
 }
 

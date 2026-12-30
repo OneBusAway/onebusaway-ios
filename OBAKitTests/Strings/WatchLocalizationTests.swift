@@ -54,6 +54,33 @@ struct WatchLocalizationTests {
 
     private static let locales = ["ar", "en", "es", "fil", "fr", "it", "ko", "pl", "pt-BR", "ru", "vi", "zh-Hans", "zh-Hant"]
 
+    nonisolated private static let pluralKeys: Set<String> = [
+        "alerts.banner_count_fmt",
+        "trip.run_approaching_fmt",
+        "trip.run_passed_fmt"
+    ]
+
+    nonisolated private static let requiredPluralCategories: [String: Set<String>] = [
+        "ar": ["zero", "one", "two", "few", "many", "other"],
+        "pl": ["one", "few", "many", "other"],
+        "ru": ["one", "few", "many", "other"],
+        "en": ["one", "other"],
+        "es": ["one", "other"],
+        "fil": ["one", "other"],
+        "fr": ["one", "other"],
+        "it": ["one", "other"],
+        "pt-BR": ["one", "other"],
+        "ko": ["other"],
+        "vi": ["other"],
+        "zh-Hans": ["other"],
+        "zh-Hant": ["other"]
+    ]
+
+    nonisolated private static let pluralMetadataKeys: Set<String> = [
+        "NSStringFormatSpecTypeKey",
+        "NSStringFormatValueTypeKey"
+    ]
+
     /// `%@`, `%d`, `%1$@`, `%2$d`, … and the escaped `%%`.
     private static let specifier = try! NSRegularExpression(pattern: #"%(?:\d+\$)?[@dfs]|%%"#) // swiftlint:disable:this force_try
 
@@ -103,6 +130,18 @@ struct WatchLocalizationTests {
         let parts = table.split(separator: "|")
         let url = repoRoot.appending(path: "\(parts[0])/\(locale).lproj/\(parts[1]).strings")
         return NSDictionary(contentsOf: url) as? [String: String]
+    }
+
+    private static func stringsdict(locale: String) -> [String: Any]? {
+        let url = repoRoot.appending(path: "OBAKitWatch/Strings/\(locale).lproj/Localizable.stringsdict")
+        return NSDictionary(contentsOf: url) as? [String: Any]
+    }
+
+    private static func localizedWatchFormat(forKey key: String, locale: String) -> String? {
+        let url = repoRoot.appending(path: "OBAKitWatch/Strings/\(locale).lproj")
+        guard let bundle = Bundle(url: url) else { return nil }
+        let value = bundle.localizedString(forKey: key, value: "MISSING", table: nil)
+        return value == "MISSING" ? nil : value
     }
 
     private static var allEnglishKeys: Set<String> {
@@ -256,6 +295,113 @@ struct WatchLocalizationTests {
             let table = NSDictionary(contentsOf: url) as? [String: String]
             let purpose = table?["NSLocationWhenInUseUsageDescription"]
             #expect(purpose?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false, "WatchApp/\(locale): missing NSLocationWhenInUseUsageDescription")
+        }
+    }
+
+    @Test func `Every watch locale stringsdict defines all plural keys and CLDR categories`() throws {
+        for locale in Self.locales {
+            let dict = try #require(
+                Self.stringsdict(locale: locale),
+                "OBAKitWatch/Strings/\(locale).lproj/Localizable.stringsdict is missing or unparseable"
+            )
+            let missing = Self.pluralKeys.subtracting(dict.keys)
+            #expect(missing.isEmpty, "\(locale)/Localizable.stringsdict is missing \(missing.sorted())")
+            let extra = Set(dict.keys).subtracting(Self.pluralKeys)
+            #expect(extra.isEmpty, "\(locale)/Localizable.stringsdict has unexpected keys \(extra.sorted())")
+
+            let requiredCategories = Self.requiredPluralCategories[locale] ?? ["other"]
+
+            for key in Self.pluralKeys.sorted() {
+                let entry = try #require(dict[key] as? [String: Any], "\(locale)/\(key): expected dictionary")
+                let formatKey = try #require(entry["NSStringLocalizedFormatKey"] as? String, "\(locale)/\(key): missing NSStringLocalizedFormatKey")
+                #expect(formatKey == "%#@count@", "\(locale)/\(key): unexpected format key \(formatKey)")
+
+                let countRule = try #require(entry["count"] as? [String: Any], "\(locale)/\(key): missing count rule")
+                #expect((countRule["NSStringFormatSpecTypeKey"] as? String) == "NSStringPluralRuleType", "\(locale)/\(key): wrong spec type")
+                #expect((countRule["NSStringFormatValueTypeKey"] as? String) == "d", "\(locale)/\(key): wrong value type")
+
+                let presentCategories = Set(countRule.keys).subtracting(Self.pluralMetadataKeys)
+                let missingCategories = requiredCategories.subtracting(presentCategories)
+                #expect(missingCategories.isEmpty, "\(locale)/\(key): missing CLDR categories \(missingCategories.sorted())")
+
+                for category in presentCategories.sorted() {
+                    let template = try #require(countRule[category] as? String, "\(locale)/\(key).\(category): expected string")
+                    #expect(!template.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "\(locale)/\(key).\(category): empty template")
+                    if ["other", "few", "many"].contains(category) || (category == "one" && locale == "ru") {
+                        #expect(Self.specifiers(in: template) == ["%1$d"], "\(locale)/\(key).\(category): expected %d specifier, got \(template)")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test func `Watch plural stringsdict resolves zero, one, two, few, many and other across all 13 locales`() throws {
+        for localeID in Self.locales {
+            let locale = Locale(identifier: localeID)
+            for key in Self.pluralKeys.sorted() {
+                let dict = try #require(Self.stringsdict(locale: localeID))
+                let entry = try #require(dict[key] as? [String: Any])
+                let countRule = try #require(entry["count"] as? [String: Any])
+                let format = try #require(
+                    Self.localizedWatchFormat(forKey: key, locale: localeID),
+                    "Failed to load localized format for \(localeID)/\(key)"
+                )
+
+                func render(_ count: Int) -> String {
+                    String(format: format, locale: locale, count)
+                }
+
+                let otherTemplate = try #require(countRule["other"] as? String)
+
+                switch localeID {
+                case "ar":
+                    let zeroTemplate = try #require(countRule["zero"] as? String)
+                    let oneTemplate = try #require(countRule["one"] as? String)
+                    let twoTemplate = try #require(countRule["two"] as? String)
+                    let fewTemplate = try #require(countRule["few"] as? String)
+                    let manyTemplate = try #require(countRule["many"] as? String)
+                    #expect(render(0) == String(format: zeroTemplate, locale: locale, 0), "ar/\(key) zero(0)")
+                    #expect(render(1) == String(format: oneTemplate, locale: locale, 1), "ar/\(key) one(1)")
+                    #expect(render(2) == String(format: twoTemplate, locale: locale, 2), "ar/\(key) two(2)")
+                    #expect(render(3) == String(format: fewTemplate, locale: locale, 3), "ar/\(key) few(3)")
+                    #expect(render(11) == String(format: manyTemplate, locale: locale, 11), "ar/\(key) many(11)")
+                    #expect(render(100) == String(format: otherTemplate, locale: locale, 100), "ar/\(key) other(100)")
+                    #expect(render(3) != render(11) && render(11) != render(100), "ar/\(key) few/many/other must be distinct")
+                case "pl":
+                    let oneTemplate = try #require(countRule["one"] as? String)
+                    let fewTemplate = try #require(countRule["few"] as? String)
+                    let manyTemplate = try #require(countRule["many"] as? String)
+                    #expect(render(1) == String(format: oneTemplate, locale: locale, 1), "pl/\(key) one(1)")
+                    #expect(render(3) == String(format: fewTemplate, locale: locale, 3), "pl/\(key) few(3)")
+                    #expect(render(5) == String(format: manyTemplate, locale: locale, 5), "pl/\(key) many(5)")
+                    #expect(render(1) != render(3) && render(3) != render(5), "pl/\(key) one/few/many must be distinct")
+                case "ru":
+                    let oneTemplate = try #require(countRule["one"] as? String)
+                    let fewTemplate = try #require(countRule["few"] as? String)
+                    let manyTemplate = try #require(countRule["many"] as? String)
+                    #expect(render(1) == String(format: oneTemplate, locale: locale, 1), "ru/\(key) one(1)")
+                    #expect(render(21) == String(format: oneTemplate, locale: locale, 21), "ru/\(key) one(21)")
+                    #expect(render(3) == String(format: fewTemplate, locale: locale, 3), "ru/\(key) few(3)")
+                    #expect(render(5) == String(format: manyTemplate, locale: locale, 5), "ru/\(key) many(5)")
+                    #expect(render(1) != render(3) && render(3) != render(5), "ru/\(key) one/few/many must be distinct")
+                case "fil":
+                    // In CLDR Filipino, integers ending in 4/6/9 (like 4) take `other`.
+                    let oneTemplate = try #require(countRule["one"] as? String)
+                    #expect(render(1) == String(format: oneTemplate, locale: locale, 1), "fil/\(key) one(1)")
+                    #expect(render(4) == String(format: otherTemplate, locale: locale, 4), "fil/\(key) other(4)")
+                    #expect(render(1) != render(4), "fil/\(key) one/other must differ")
+                case "en", "es", "fr", "it", "pt-BR":
+                    let oneTemplate = try #require(countRule["one"] as? String)
+                    #expect(render(1) == String(format: oneTemplate, locale: locale, 1), "\(localeID)/\(key) one(1)")
+                    #expect(render(2) == String(format: otherTemplate, locale: locale, 2), "\(localeID)/\(key) other(2)")
+                    #expect(render(1) != render(2), "\(localeID)/\(key) one/other must differ")
+                case "ko", "vi", "zh-Hans", "zh-Hant":
+                    #expect(render(1) == String(format: otherTemplate, locale: locale, 1), "\(localeID)/\(key) other(1)")
+                    #expect(render(5) == String(format: otherTemplate, locale: locale, 5), "\(localeID)/\(key) other(5)")
+                default:
+                    Issue.record("Unhandled locale \(localeID)")
+                }
+            }
         }
     }
 }

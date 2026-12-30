@@ -211,9 +211,9 @@ struct WatchBookmarkRow: View {
         if let highestSeverity = alerts.map(\.severity).max() {
             let alertClause = alerts.count == 1
                 ? highestSeverity.localizedTitle
-                : String.localizedStringWithFormat(
+                : CountPlural.format(
                     OBALoc("alerts.banner_count_fmt", value: "%d Service Alerts", comment: "Banner title showing how many active service alerts affect a stop on Apple Watch"),
-                    alerts.count
+                    count: alerts.count
                 )
             clauses.append(alertClause)
         }

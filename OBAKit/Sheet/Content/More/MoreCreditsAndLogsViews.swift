@@ -72,11 +72,13 @@ struct MoreCreditDetailView: View {
 
 /// Displays application logs with native SwiftUI share support inside `MoreSheetView`.
 struct MoreLogsView: View {
+    var diagnosticsStore: MetricKitDiagnosticsStore = .shared
     @State private var logContent: String?
+    @State private var exportFiles: [ExportedDiagnosticFile] = []
     @State private var isShowingNoLogsAlert = false
 
     private var isEmpty: Bool {
-        logContent?.isEmpty ?? true
+        (logContent?.isEmpty ?? true) && exportFiles.isEmpty
     }
 
     var body: some View {
@@ -109,10 +111,10 @@ struct MoreLogsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if let logContent, !logContent.isEmpty {
+                if !exportFiles.isEmpty {
                     ShareLink(
-                        item: ExportedLogFile(content: logContent),
-                        preview: SharePreview("app-logs.txt")
+                        items: exportFiles,
+                        preview: { file in SharePreview(file.filename) }
                     ) {
                         Label(Strings.share, systemImage: "square.and.arrow.up")
                     }
@@ -144,24 +146,48 @@ struct MoreLogsView: View {
         }
         .task {
             guard logContent == nil else { return }
-            logContent = await Self.loadLogContent()
+            let loaded = await Self.loadLogAndDiagnosticExport(store: diagnosticsStore)
+            logContent = loaded.displayContent
+            exportFiles = loaded.exportFiles
         }
     }
 
     @concurrent
-    private static func loadLogContent() async -> String {
-        Logger.combinedLogContent()
+    private static func loadLogAndDiagnosticExport(
+        store: MetricKitDiagnosticsStore
+    ) async -> (displayContent: String, exportFiles: [ExportedDiagnosticFile]) {
+        let rawLogs = Logger.combinedLogContent()
+        let displayContent = store.combinedLogAndDiagnosticsText(logs: rawLogs)
+
+        var files: [ExportedDiagnosticFile] = []
+        if !rawLogs.isEmpty, let logData = rawLogs.data(using: .utf8) {
+            files.append(ExportedDiagnosticFile(
+                filename: "app-logs.txt",
+                contentType: .plainText,
+                data: logData
+            ))
+        }
+        if let diagnosticsData = store.exportedJSONData() {
+            files.append(ExportedDiagnosticFile(
+                filename: MetricKitDiagnosticsStore.activeFileName,
+                contentType: .json,
+                data: diagnosticsData
+            ))
+        }
+        return (displayContent, files)
     }
 }
 
-/// Transfers `app-logs.txt` lazily when sharing from `MoreLogsView`.
-private nonisolated struct ExportedLogFile: Transferable, Sendable {
-    let content: String
+/// Transfers `app-logs.txt` or `metrickit-diagnostics.json` lazily when sharing from `MoreLogsView`.
+private nonisolated struct ExportedDiagnosticFile: Transferable, Sendable {
+    let filename: String
+    let contentType: UTType
+    let data: Data
 
     static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(exportedContentType: .plainText) { file in
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent("app-logs.txt")
-            try file.content.write(to: url, atomically: true, encoding: .utf8)
+        FileRepresentation(exportedContentType: .data) { file in
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(file.filename)
+            try file.data.write(to: url, options: .atomic)
             return SentTransferredFile(url)
         }
     }

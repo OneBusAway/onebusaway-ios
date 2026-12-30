@@ -10,7 +10,7 @@ import WidgetKit
 
 /// What one fetch produced, ready to be sliced into timeline entries.
 struct WidgetContent {
-    let bookmarks: [Bookmark]
+    let bookmarks: [BookmarkSnapshot]
     let departures: [UUID: [ArrivalDeparture]]
     let fetchedAt: Date?
     /// Offline only: see `SavedBookmarkDepartures`.
@@ -53,8 +53,8 @@ final class WidgetDataProvider {
         let store = UserDefaultsStore(userDefaults: userDefaults)
         return WidgetBookmarkGroupCatalog.favorites(
             inGroup: groupID,
-            bookmarks: store.bookmarks,
-            groups: store.bookmarkGroups,
+            bookmarks: store.bookmarkSnapshots,
+            groups: store.bookmarkGroupSnapshots,
             regionIdentifier: region.regionIdentifier
         )
     }
@@ -71,13 +71,13 @@ final class WidgetDataProvider {
     }
 
     private struct BookmarkSlice {
-        let bookmarks: [Bookmark]
+        let bookmarks: [BookmarkSnapshot]
         let currentPage: Int
         let totalPages: Int
     }
 
     private func visibleBookmarkSlice(
-        from allBookmarks: [Bookmark],
+        from allBookmarks: [BookmarkSnapshot],
         for family: WidgetFamily,
         groupID: UUID?
     ) -> BookmarkSlice {
