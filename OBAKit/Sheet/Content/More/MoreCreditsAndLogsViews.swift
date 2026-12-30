@@ -179,16 +179,21 @@ struct MoreLogsView: View {
 }
 
 /// Transfers `app-logs.txt` or `metrickit-diagnostics.json` lazily when sharing from `MoreLogsView`.
-private nonisolated struct ExportedDiagnosticFile: Transferable, Sendable {
+nonisolated struct ExportedDiagnosticFile: Transferable, Sendable {
     let filename: String
     let contentType: UTType
     let data: Data
 
     static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(exportedContentType: .data) { file in
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(file.filename)
-            try file.data.write(to: url, options: .atomic)
-            return SentTransferredFile(url)
-        }
+        FileRepresentation(exportedContentType: .plainText) { try $0.writeForTransfer() }
+            .exportingCondition { $0.contentType == .plainText }
+        FileRepresentation(exportedContentType: .json) { try $0.writeForTransfer() }
+            .exportingCondition { $0.contentType == .json }
+    }
+
+    private func writeForTransfer() throws -> SentTransferredFile {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(filename)
+        try data.write(to: url, options: .atomic)
+        return SentTransferredFile(url)
     }
 }

@@ -254,6 +254,51 @@ final class MapSearchDisplayModelTests {
         }
     }
 
+    // MARK: - Observation
+
+    /// The panel's map redraws from these reads.
+    @Test func `Showing and clearing a result reach the map`() throws {
+        let model = MapSearchDisplayModel()
+        let stopsForRoute = try loadStopsForRoute()
+        let drawn = ObservedChangeCounter { _ = model.display }
+        let hidesStops = ObservedChangeCounter { _ = model.suppressesAmbientStops }
+        let camera = ObservedChangeCounter { _ = model.cameraTarget }
+
+        model.show(stopsForRoute: stopsForRoute, owner: .routeStops(stopsForRoute))
+        #expect(drawn.count == 1)
+        #expect(hidesStops.count == 1)
+        #expect(camera.count == 1)
+
+        // Applying the camera move redraws nothing.
+        model.consumeCameraTarget()
+        #expect(camera.count == 2)
+        #expect(drawn.count == 1)
+
+        model.clear()
+        #expect(drawn.count == 2)
+        #expect(hidesStops.count == 2)
+    }
+
+    /// The map hears once, later, and must then find the second result.
+    @Test func `Two results in one turn leave the map on the second`() async throws {
+        let model = MapSearchDisplayModel()
+        let stopsForRoute = try loadStopsForRoute()
+        let place = makeMapItem()
+        var drawn: [Bool] = []
+        let map = observeTracking(
+            track: { model.suppressesAmbientStops },
+            apply: { drawn.append($0) }
+        )
+        defer { map.cancel() }
+
+        model.show(mapItem: place, animated: false, owner: .mapItem(place))
+        model.show(stopsForRoute: stopsForRoute, owner: .routeStops(stopsForRoute))
+
+        await poll(until: { drawn.count == 2 }, "the map never heard of the result")
+        #expect(drawn == [false, true])
+        #expect(model.owner == .routeStops(stopsForRoute))
+    }
+
     // MARK: - Ownership
 
     @Test func `Showing a result records the sheet route that owns it`() throws {

@@ -100,6 +100,26 @@ final class StopFocusMapEstimationTests {
         }
     }
 
+    /// The estimates tick every second. Only the map draws from them: the panel
+    /// around it reads who has the map, and must not redraw with each tick.
+    @Test func `An estimate tick reaches the map and nothing around it`() async throws {
+        let model = makeModel()
+        try await show(model)
+        await poll(until: { self.clock.sleeperCount == 1 })
+        let drawn = ObservedChangeCounter { _ = model.display }
+        let panel = ObservedChangeCounter {
+            _ = model.owner
+            _ = model.openStop
+        }
+
+        harness.now += 10
+        clock.advance(by: .seconds(1))
+        await poll(until: { self.latitudes(model).allSatisfy { $0 > F.point(north: 250).latitude } })
+
+        #expect(drawn.count > 0)
+        #expect(panel.count == 0)
+    }
+
     @Test func `A poll does not drag an estimated bus back to the reported fix`() async throws {
         let model = makeModel()
         try await show(model)

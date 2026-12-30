@@ -260,10 +260,10 @@ public final class MetricKitDiagnosticsStore: Sendable {
         }
     }
 
-    /// Encodes the current persisted diagnostics report as pretty-printed sorted JSON, or `nil` if empty.
+    /// Encodes every persisted summary, rotated files included, as pretty-printed sorted JSON, or `nil` if empty.
     public func exportedJSONData() -> Data? {
         lock.withLock { _ in
-            guard let report = readActiveReportLocked(), !report.isEmpty else {
+            guard let report = readFullReportLocked(), !report.isEmpty else {
                 return nil
             }
             return try? makeEncoder().encode(report)
@@ -364,7 +364,24 @@ public final class MetricKitDiagnosticsStore: Sendable {
     }
 
     private func readActiveReportLocked() -> MetricKitDiagnosticsReport? {
-        guard let data = try? Data(contentsOf: activeFileURL) else {
+        readReportLocked(at: activeFileURL)
+    }
+
+    /// The rotated reports and the active one as a single report, oldest summaries first.
+    /// Skips a file that is missing or unreadable, so it doesn't hide the others.
+    private func readFullReportLocked() -> MetricKitDiagnosticsReport? {
+        let rotatedURLs = (0..<maxRotatedFiles).reversed().map { rotatedFileURL(index: $0 + 1) }
+        let reports = (rotatedURLs + [activeFileURL]).compactMap(readReportLocked(at:))
+        guard let newest = reports.last else { return nil }
+        return MetricKitDiagnosticsReport(
+            updatedAt: newest.updatedAt,
+            metricSummaries: reports.flatMap(\.metricSummaries),
+            diagnosticSummaries: reports.flatMap(\.diagnosticSummaries)
+        )
+    }
+
+    private func readReportLocked(at url: URL) -> MetricKitDiagnosticsReport? {
+        guard let data = try? Data(contentsOf: url) else {
             return nil
         }
         return try? makeDecoder().decode(MetricKitDiagnosticsReport.self, from: data)
