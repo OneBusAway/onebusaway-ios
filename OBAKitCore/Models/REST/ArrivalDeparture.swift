@@ -342,7 +342,7 @@ public final class ArrivalDeparture: NSObject, Identifiable, Decodable, HasRefer
         arrivalDepartureDate >= Self.earliestPlausibleDate
     }
 
-    /// A singluar value that can be displayed in the UI to represent the best date for this trip.
+    /// A singular value that can be displayed in the UI to represent the best date for this trip.
     public var arrivalDepartureDate: Date {
         switch arrivalDepartureStatus {
         case .arriving:
