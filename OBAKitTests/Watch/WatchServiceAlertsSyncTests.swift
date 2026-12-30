@@ -888,4 +888,14 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
         #expect(legacyAlert.matches(bookmark: makeBookmark(stopID: "1_100", routeID: "1_40")))
         #expect(!legacyAlert.matches(bookmark: makeBookmark(stopID: "40_100", routeID: "40_99")))
     }
+
+    @Test func `Sanitization preserves plain-text comparison operators while stripping HTML tags`() {
+        let alert = WatchServiceAlert(
+            id: "comparisons",
+            title: "Wait < 5 min and distance > 2 km",
+            body: "<p>Headways &lt; 5 min, walk <5 min (>2 buses/hr)</p><br/><a href=\"https://example.com\">Info</a>"
+        )
+        #expect(alert.title == "Wait < 5 min and distance > 2 km")
+        #expect(alert.body == "Headways < 5 min, walk <5 min (>2 buses/hr) Info")
+    }
 }
