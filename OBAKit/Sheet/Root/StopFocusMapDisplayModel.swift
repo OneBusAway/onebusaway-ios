@@ -9,6 +9,7 @@
 
 import Combine
 import MapKit
+import Observation
 import SwiftUI
 import OBAKitCore
 
@@ -25,7 +26,8 @@ import OBAKitCore
 /// opens, and the routes run far past the stop; framing them would pull the rider
 /// out to a whole-city view.
 @MainActor
-final class StopFocusMapDisplayModel: ObservableObject {
+@Observable
+final class StopFocusMapDisplayModel {
 
     /// How a route and its vehicles are drawn while a chip or marker focuses a route.
     enum Emphasis {
@@ -96,12 +98,12 @@ final class StopFocusMapDisplayModel: ObservableObject {
         let vehicles: [Vehicle]
     }
 
-    @Published private(set) var display: Display?
+    private(set) var display: Display?
 
     /// The drawn sheet's stop: the one the sheet already knew when it opened, then
     /// the one its arrivals carry. The panel marks it with its own pin when
     /// nothing else does.
-    @Published private(set) var openStop: Stop?
+    private(set) var openStop: Stop?
 
     /// The stop sheet whose routes are drawn.
     var owner: AppSheetRoute? { entries.last?.owner }
@@ -139,30 +141,30 @@ final class StopFocusMapDisplayModel: ObservableObject {
     private let formatters: Formatters
 
     /// Shapes loaded for the drawn stop, by shape ID.
-    private var shapes: [String: [CLLocationCoordinate2D]] = [:]
+    @ObservationIgnored private var shapes: [String: [CLLocationCoordinate2D]] = [:]
 
     /// The drawn routes laid out across the streets they share, and which shape each
     /// route was laid out with. Laid out again only when that changes: the layout
     /// is far more work than a redraw, and arrivals refresh every 15 seconds.
-    private var lanes = RouteLanes.empty
-    private var laneShapeIDs: [RouteID: String] = [:]
+    @ObservationIgnored private var lanes = RouteLanes.empty
+    @ObservationIgnored private var laneShapeIDs: [RouteID: String] = [:]
 
     /// Screen points per map point, from the panel's camera. `nil` until the map
     /// first settles.
-    private var screenScale: CGFloat?
+    @ObservationIgnored private var screenScale: CGFloat?
     /// What the lanes in `display` were drawn at.
-    private var drawnScreenScale: CGFloat?
-    private var shapeTasks: [String: Task<Void, Never>] = [:]
-    private var focusedRouteID: RouteID?
-    private var focusCancellable: AnyCancellable?
+    @ObservationIgnored private var drawnScreenScale: CGFloat?
+    @ObservationIgnored private var shapeTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var focusedRouteID: RouteID?
+    @ObservationIgnored private var focusCancellable: AnyCancellable?
 
     /// `nil` leaves every vehicle where the feed says.
     private let vehicleEstimation: StopVehicleEstimation?
     /// Whether an open trip has the map; see `setSuppressed(_:)`.
-    private var isSuppressed = false
+    @ObservationIgnored private var isSuppressed = false
     /// The drawn stop's vehicles where the feed puts them, built once per
     /// arrivals refresh; an estimate tick only moves them.
-    private var reportedVehicles: [Vehicle] = []
+    @ObservationIgnored private var reportedVehicles: [Vehicle] = []
 
     init(shapeCache: ShapeCache, formatters: Formatters, vehicleEstimation: StopVehicleEstimation? = nil) {
         self.shapeCache = shapeCache

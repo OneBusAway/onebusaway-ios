@@ -164,11 +164,11 @@ struct MapPanelCameraCoordinator: ViewModifier {
     let factory: AppSheetViewFactory
     @ObservedObject var coordinator: SheetCoordinator<AppSheetRoute>
     @ObservedObject var mapViewModel: MapViewModel
-    @ObservedObject var searchDisplay: MapSearchDisplayModel
-    @ObservedObject var stopsObserver: MapStopsObserver
-    @ObservedObject var tripPlannerDisplay: TripPlannerMapDisplayModel
+    let searchDisplay: MapSearchDisplayModel
+    let stopsObserver: MapStopsObserver
+    let tripPlannerDisplay: TripPlannerMapDisplayModel
     let tripFocusDisplay: TripFocusMapDisplayModel
-    @ObservedObject var stopFocusDisplay: StopFocusMapDisplayModel
+    let stopFocusDisplay: StopFocusMapDisplayModel
     let driver: MapPanelCameraDriver
 
     /// Set when the first location fix arrives; cleared once the map has
@@ -206,11 +206,11 @@ struct MapPanelCameraCoordinator: ViewModifier {
         self.factory = factory
         _coordinator = ObservedObject(wrappedValue: coordinator)
         _mapViewModel = ObservedObject(wrappedValue: mapViewModel)
-        _searchDisplay = ObservedObject(wrappedValue: searchDisplay)
-        _stopsObserver = ObservedObject(wrappedValue: stopsObserver)
-        _tripPlannerDisplay = ObservedObject(wrappedValue: tripPlannerDisplay)
+        self.searchDisplay = searchDisplay
+        self.stopsObserver = stopsObserver
+        self.tripPlannerDisplay = tripPlannerDisplay
         self.tripFocusDisplay = tripFocusDisplay
-        _stopFocusDisplay = ObservedObject(wrappedValue: stopFocusDisplay)
+        self.stopFocusDisplay = stopFocusDisplay
         self.driver = driver
         // A returning user already has a fix here, so `.onChange(of: didReceiveInitialLocation)`
         // never fires — the flag is already `true` and never transitions. Seed
@@ -263,9 +263,9 @@ struct MapPanelCameraCoordinator: ViewModifier {
                 driver.applySearchTarget(target)
                 searchDisplay.consumeCameraTarget()
             }
-            .onChange(of: tripPlannerDisplay.cameraTarget) { _, target in
-                guard let target else { return }
-                driver.applyTripPlannerTarget(target)
+            .onChange(of: tripPlannerDisplay.cameraRequest) { _, request in
+                guard let request else { return }
+                driver.applyTripPlannerTarget(request.target)
                 tripPlannerDisplay.consumeCameraTarget()
             }
             .onChange(of: tripFocusDisplay.cameraTarget) { _, target in

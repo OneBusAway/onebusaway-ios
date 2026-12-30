@@ -7,7 +7,6 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import Combine
 import CoreLocation
 import Foundation
 import MapKit
@@ -434,6 +433,23 @@ final class MapPanelLayersModelTests: OBATestCase {
         #expect(model.onDemandMarkers.isEmpty)
     }
 
+    /// The dock and the picker color their rows from the layer, which isn't
+    /// observable, so the read has to follow the zones.
+    @Test func `Zones coming and going reach readers of their colors`() async {
+        let changes = ObservedChangeCounter { [model] in _ = model?.onDemandServiceColors }
+        #expect(model.onDemandServiceColors.isEmpty)
+
+        model.viewportDidChange(alexandriaViewport)
+        await model.registrar.onDemandLayer?.fetchTask?.value
+        #expect(changes.count > 0)
+        #expect(!model.onDemandServiceColors.isEmpty)
+
+        let countWithZones = changes.count
+        model.viewportDidChange(MKMapRect(x: 0, y: 0, width: 5_000_000, height: 5_000_000))
+        #expect(changes.count > countWithZones)
+        #expect(model.onDemandServiceColors.isEmpty)
+    }
+
     @Test func `A street-level viewport publishes halo shapes and no markers`() async {
         let street = MKMapRect(
             origin: MKMapPoint(CLLocationCoordinate2D(latitude: 38.83, longitude: -77.05)),
@@ -560,10 +576,9 @@ final class MapPanelLayersModelTests: OBATestCase {
 
     /// A camera settle that lands on the same clustering must not republish.
     ///
-    /// `recomputeClusters()` runs on every settle, and `@Published` fires on
-    /// assignment rather than on difference — so writing an identical array
-    /// re-rendered the whole panel body, `factory.view(for:)` included, for a
-    /// pan that moved no marker. Panning inside one grid cell is the common case.
+    /// `recomputeClusters()` runs on every settle, so telling observers about an
+    /// identical array would draw the map's content again for a pan that moved no
+    /// marker. Panning inside one grid cell is the common case.
     ///
     /// The second half is what keeps this from passing on a model that publishes
     /// nothing at all: a real change still has to come through.
@@ -581,19 +596,17 @@ final class MapPanelLayersModelTests: OBATestCase {
         let mapSize = CGSize(width: 390, height: 844)
         model.updateViewport(mapRect: mapRect, mapSize: mapSize)
 
-        var publishCount = 0
-        let subscription = model.$rentalItems.dropFirst().sink { _ in publishCount += 1 }
-        defer { subscription.cancel() }
+        let changes = ObservedChangeCounter { [model] in _ = model?.rentalItems }
 
         // Same viewport, same rentals: the computed array is identical.
         model.updateViewport(mapRect: mapRect, mapSize: mapSize)
-        #expect(publishCount == 0)
+        #expect(changes.count == 0)
 
         // A vehicle actually arriving still has to reach the panel.
         coordinator.apply(RentalFixtures.snapshot(added: [
             try RentalFixtures.vehicle(id: "b", formFactor: "BICYCLE", lat: 47.60300, lon: -122.30300)
         ]))
-        #expect(publishCount == 1)
+        #expect(changes.count == 1)
         // Asserted through `members` rather than item count, so the test does not
         // depend on whether the two land in the same grid cell.
         #expect(model.rentalItems.flatMap(\.members).map(\.id).sorted() == ["a", "b"])

@@ -559,6 +559,25 @@ final class AppSheetViewFactoryTests: OBATestCase {
         #expect(view.coordinate?.longitude == settled.longitude)
     }
 
+    /// The sheet is anchored once, when it opens. Its body builds this view, so
+    /// reading the center must not redraw the sheet each time the map settles.
+    @Test @MainActor
+    func `The nearby all view does not follow the map`() {
+        let application = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let stopsObserver = MapStopsObserver(application: application)
+        let factory = makeFactory(application: application, stopsObserver: stopsObserver)
+        let changes = ObservedChangeCounter { _ = factory.nearbyAllView() }
+
+        stopsObserver.updateViewport(MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: 47.6, longitude: -122.3),
+            latitudinalMeters: 1000,
+            longitudinalMeters: 1000
+        ))
+
+        #expect(changes.count == 0)
+        #expect(factory.nearbyAllView().coordinate?.latitude == 47.6)
+    }
+
     /// The second link in the chain: with no settled viewport, the anchor is the
     /// device's fix. Asserting it separately from the region centre is what shows
     /// the factory reads `locationService` at all — a factory that skipped

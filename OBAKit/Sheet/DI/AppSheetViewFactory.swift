@@ -688,7 +688,7 @@ final class AppSheetViewFactory {
         NearbyStopsSheetView(
             application: application,
             coordinate: NearbyCoordinateResolver.coordinate(
-                viewportCenter: stopsObserver.viewportCenter,
+                viewportCenter: stopsObserver.unobservedViewportCenter,
                 currentLocation: application.locationService.currentLocation,
                 region: application.currentRegion
             )
