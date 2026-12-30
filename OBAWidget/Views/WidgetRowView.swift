@@ -19,7 +19,7 @@ private enum Constants {
 
 // MARK: - WidgetRowView
 struct WidgetRowView: View {
-    let bookmark: Bookmark?
+    let bookmark: BookmarkSnapshot?
     let formatters: Formatters
     let departures: [ArrivalDeparture]?
 

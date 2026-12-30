@@ -161,6 +161,10 @@ public class BookmarkDataLoader: NSObject {
     /// paying for the whole set.
     private let bookmarkProvider: (() -> [Bookmark])?
 
+    /// When set, supplies immutable bookmark snapshots directly without reading
+    /// mutable `Bookmark` objects.
+    private let snapshotProvider: (() -> [BookmarkSnapshot])?
+
     /// When `false`, `startRefreshTimer()` is a no-op, so the loader fetches
     /// only when explicitly asked. Callers that display a handful of bookmarks
     /// outside a dedicated screen don't want a background 30-second cycle.
@@ -176,6 +180,22 @@ public class BookmarkDataLoader: NSObject {
         self.application = application
         self.delegate = delegate
         self.bookmarkProvider = bookmarkProvider
+        self.snapshotProvider = nil
+        self.autoRefreshes = autoRefreshes
+        self.savedArrivals = savedArrivals
+    }
+
+    public init(
+        application: CoreApplication,
+        delegate: BookmarkDataDelegate,
+        snapshotProvider: @escaping () -> [BookmarkSnapshot],
+        autoRefreshes: Bool = true,
+        savedArrivals: SavedArrivalsStore? = nil
+    ) {
+        self.application = application
+        self.delegate = delegate
+        self.bookmarkProvider = nil
+        self.snapshotProvider = snapshotProvider
         self.autoRefreshes = autoRefreshes
         self.savedArrivals = savedArrivals
     }
@@ -231,7 +251,7 @@ public class BookmarkDataLoader: NSObject {
 
     public func loadData() {
         timer?.invalidate()  // retire the timer inline; no separate main-actor hop needed
-        let bookmarks = eligibleBookmarks()
+        let bookmarks = eligibleBookmarkSnapshots()
         // Retiring the old batch (ID advance) and starting the new one happen in a single
         // main-actor Task, so there's no FIFO dependency between two independent Tasks.
         Task { @MainActor in
@@ -246,7 +266,7 @@ public class BookmarkDataLoader: NSObject {
     /// of a previously in-flight batch.
     public func loadDataAndWait() async {
         timer?.invalidate()
-        let bookmarks = eligibleBookmarks()
+        let bookmarks = eligibleBookmarkSnapshots()
         // Start the batch on a deferred `Task`, matching `loadData()` and
         // `cancelUpdates()`. The class is `@MainActor`, so nothing needs the
         // hop for isolation; it's for *ordering*. If `loadData()` or
@@ -273,16 +293,20 @@ public class BookmarkDataLoader: NSObject {
         }
     }
 
-    private func eligibleBookmarks() -> [Bookmark] {
+    private func eligibleBookmarkSnapshots() -> [BookmarkSnapshot] {
+        if let snapshotProvider {
+            return snapshotProvider()
+        }
         if let bookmarkProvider {
-            return bookmarkProvider()
+            return bookmarkProvider().map(BookmarkSnapshot.init)
         }
-        return application.userDataStore.bookmarks.filter {
-            $0.regionIdentifier == application.regionsService.currentRegion?.id
-        }
+        let currentRegionID = application.regionsService.currentRegion?.id
+        return application.userDataStore.bookmarks
+            .filter { $0.regionIdentifier == currentRegionID }
+            .map(BookmarkSnapshot.init)
     }
 
-    @MainActor private func startBatch(bookmarks: [Bookmark], continuation: CheckedContinuation<Bool, Never>?) {
+    @MainActor private func startBatch(bookmarks: [BookmarkSnapshot], continuation: CheckedContinuation<Bool, Never>?) {
         currentBatchID &+= 1
         let batchID = currentBatchID
         batchTask?.cancel()
@@ -718,7 +742,7 @@ struct BookmarkDestination: Sendable {
     let tripKey: TripBookmarkKey
     let stopID: StopID
 
-    init?(bookmark: Bookmark) {
+    init?(bookmark: BookmarkSnapshot) {
         guard
             bookmark.hasDestination,
             let tripKey = TripBookmarkKey(bookmark: bookmark),
@@ -728,5 +752,9 @@ struct BookmarkDestination: Sendable {
         }
         self.tripKey = tripKey
         self.stopID = stopID
+    }
+
+    init?(bookmark: Bookmark) {
+        self.init(bookmark: bookmark.snapshot)
     }
 }

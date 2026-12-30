@@ -37,10 +37,10 @@ public enum WidgetBookmarkGroupCatalog {
     }
 
     /// What a widget set to a group shows.
-    public enum Selection {
+    public enum Selection: Equatable, Sendable {
         /// Favorited bookmarks in the region, in the Bookmarks tab's order.
         /// Empty when there are none.
-        case bookmarks([Bookmark])
+        case bookmarks([BookmarkSnapshot])
 
         /// The widget's group was deleted. The widget asks for another one
         /// rather than showing bookmarks the rider didn't choose.
@@ -55,8 +55,12 @@ public enum WidgetBookmarkGroupCatalog {
 
     /// What the settings list: All Bookmarks first, then each group in the
     /// Bookmarks tab's order.
-    public static func suggestedOptions(groups: [BookmarkGroup]) -> [Option] {
+    public static func suggestedOptions(groups: [BookmarkGroupSnapshot]) -> [Option] {
         [.allBookmarks] + sorted(groups).map { .group(id: $0.id, name: $0.name) }
+    }
+
+    public static func suggestedOptions(groups: [BookmarkGroup]) -> [Option] {
+        suggestedOptions(groups: groups.map(BookmarkGroupSnapshot.init))
     }
 
     /// The option for each of `identifiers`, in the order asked.
@@ -65,7 +69,7 @@ public enum WidgetBookmarkGroupCatalog {
     /// and a choice it can't find reaches the widget as no choice at all,
     /// which reads as All Bookmarks. So a deleted group comes back as
     /// `missingGroup`, and the widget asks for another group instead.
-    public static func options(for identifiers: [String], groups: [BookmarkGroup]) -> [Option] {
+    public static func options(for identifiers: [String], groups: [BookmarkGroupSnapshot]) -> [Option] {
         let offered = suggestedOptions(groups: groups)
         return identifiers.compactMap { identifier in
             if let option = offered.first(where: { $0.identifier == identifier }) {
@@ -75,13 +79,17 @@ public enum WidgetBookmarkGroupCatalog {
         }
     }
 
+    public static func options(for identifiers: [String], groups: [BookmarkGroup]) -> [Option] {
+        options(for: identifiers, groups: groups.map(BookmarkGroupSnapshot.init))
+    }
+
     /// The bookmarks a widget set to `groupID` shows: the favorited ones in
     /// `regionIdentifier`, in the Bookmarks tab's order, from that group only,
     /// or from every group and then the ungrouped ones when `groupID` is nil.
     public static func favorites(
         inGroup groupID: UUID?,
-        bookmarks: [Bookmark],
-        groups: [BookmarkGroup],
+        bookmarks: [BookmarkSnapshot],
+        groups: [BookmarkGroupSnapshot],
         regionIdentifier: Int
     ) -> Selection {
         let sortedGroups = sorted(groups)
@@ -101,7 +109,21 @@ public enum WidgetBookmarkGroupCatalog {
         })
     }
 
-    private static func sorted(_ groups: [BookmarkGroup]) -> [BookmarkGroup] {
+    public static func favorites(
+        inGroup groupID: UUID?,
+        bookmarks: [Bookmark],
+        groups: [BookmarkGroup],
+        regionIdentifier: Int
+    ) -> Selection {
+        favorites(
+            inGroup: groupID,
+            bookmarks: bookmarks.map(BookmarkSnapshot.init),
+            groups: groups.map(BookmarkGroupSnapshot.init),
+            regionIdentifier: regionIdentifier
+        )
+    }
+
+    private static func sorted(_ groups: [BookmarkGroupSnapshot]) -> [BookmarkGroupSnapshot] {
         groups.sorted { $0.sortOrder < $1.sortOrder }
     }
 }
