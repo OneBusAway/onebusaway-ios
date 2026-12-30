@@ -57,6 +57,7 @@ final class StopAlarmsCoordinator {
     @ObservationIgnored private let stopID: StopID
     @ObservationIgnored private let departuresProvider: () -> [ArrivalDeparture]?
     @ObservationIgnored private var alarmSetsInFlight: Set<String> = []
+    @ObservationIgnored private var alarmCancelsInFlight: Set<String> = []
     @ObservationIgnored private var alarmFiredTask: Task<Void, Never>?
     @ObservationIgnored private var proximityAlertsTask: Task<Void, Never>?
     @ObservationIgnored private var alarmRemovedObserver: (any NSObjectProtocol)?
@@ -164,6 +165,7 @@ final class StopAlarmsCoordinator {
         guard
             canCreateAlarm(for: arrivalDeparture),
             !alarmSetsInFlight.contains(arrivalDeparture.id),
+            !alarmCancelsInFlight.contains(arrivalDeparture.id),
             let obacoService = environment.obacoService,
             let pushService = environment.pushService,
             let region = environment.currentRegion,
@@ -198,7 +200,15 @@ final class StopAlarmsCoordinator {
     /// Cancels an existing alarm on the server and local store.
     @discardableResult
     func cancelAlarm(for arrivalDeparture: ArrivalDeparture) async -> Bool {
-        guard let alarm = alarm(for: arrivalDeparture) else { return false }
+        guard
+            !alarmSetsInFlight.contains(arrivalDeparture.id),
+            !alarmCancelsInFlight.contains(arrivalDeparture.id),
+            let alarm = alarm(for: arrivalDeparture)
+        else { return false }
+
+        alarmCancelsInFlight.insert(arrivalDeparture.id)
+        defer { alarmCancelsInFlight.remove(arrivalDeparture.id) }
+
         alarmsByDepartureID[arrivalDeparture.id] = nil
         do {
             try await alarmRemover.remove(alarm)
@@ -269,6 +279,7 @@ final class StopAlarmsCoordinator {
 
         var index: [String: Alarm] = [:]
         for departure in departures {
+            guard !alarmCancelsInFlight.contains(departure.id) else { continue }
             if let match = alarmsByVisit[AlarmVisitIdentity(departure, regionID: region.regionIdentifier)] {
                 index[departure.id] = match
             }
