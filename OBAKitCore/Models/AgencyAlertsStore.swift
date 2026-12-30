@@ -197,24 +197,28 @@ public final class AgencyAlertsStore: NSObject, Sendable {
         }
         let agenciesSnapshot = state.withLock { $0.agencies }
 
-        // Get agency alerts from OBA and Obaco.
-        let (regionalResult, obacoAlerts) = try await withThrowingTaskGroup(of: FeedFetchOutcome.self) { group -> (RESTAPIService.RegionalAlertsFetchResult, [AgencyAlert]) in
+        // Keep the concurrent regional fetch alive if Obaco throws so REST still caches its result.
+        let (regionalResult, obacoResult) = await withTaskGroup(of: FeedFetchOutcome.self) { group -> (RESTAPIService.RegionalAlertsFetchResult, Result<[AgencyAlert], any Error>) in
             group.addTask {
                 .regional(await self.fetchRegionalAlerts(service: apiService, agencies: agenciesSnapshot))
             }
 
             group.addTask {
-                .obaco(try await self.fetchObacoAlerts(agencies: agenciesSnapshot))
+                do {
+                    return .obaco(.success(try await self.fetchObacoAlerts(agencies: agenciesSnapshot)))
+                } catch {
+                    return .obaco(.failure(error))
+                }
             }
 
             var regional = RESTAPIService.RegionalAlertsFetchResult(alertsByAgency: [:], failedAgencyIDs: [], inMemoryCachedAgencyIDs: [])
-            var obaco: [AgencyAlert] = []
-            for try await outcome in group {
+            var obaco: Result<[AgencyAlert], any Error> = .success([])
+            for await outcome in group {
                 switch outcome {
                 case .regional(let result):
                     regional = result
-                case .obaco(let alerts):
-                    obaco = alerts
+                case .obaco(let result):
+                    obaco = result
                 }
             }
 
@@ -222,12 +226,13 @@ public final class AgencyAlertsStore: NSObject, Sendable {
         }
 
         try Task.checkCancellation()
+        let obacoAlerts = try obacoResult.get()
         await storeAgencyAlerts(regionalResult: regionalResult, obacoAlerts: obacoAlerts, generation: generation)
     }
 
     private enum FeedFetchOutcome: Sendable {
         case regional(RESTAPIService.RegionalAlertsFetchResult)
-        case obaco([AgencyAlert])
+        case obaco(Result<[AgencyAlert], any Error>)
     }
 
     /// Convenience wrapper for ``update()``. Errors are reported via ``AgencyAlertsDelegate``.
