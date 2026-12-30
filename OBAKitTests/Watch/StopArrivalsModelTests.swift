@@ -338,6 +338,94 @@ struct StopArrivalsModelTests {
         #expect(loaded.tripIDs == ["44_ballard_next", "44_ballard_later"])
         #expect(loaded.stale == true)
     }
+
+    @Test @MainActor func `Saved fallback filters live and scheduled departures by tripKey`() throws {
+        let baseDate = Date(timeIntervalSince1970: 1_800_000_000)
+        let model = StopArrivalsModel(stop: makeStop(), tripKey: ballardKey, apiService: nil, now: { baseDate })
+
+        let mixedLive = [
+            ArrivalDeparture(
+                routeID: "1_44",
+                routeShortName: "44",
+                scheduledArrival: baseDate.addingTimeInterval(600),
+                scheduledDeparture: baseDate.addingTimeInterval(600),
+                serviceDate: baseDate,
+                stopID: "1_100",
+                tripHeadsign: "Ballard",
+                tripID: "44_ballard_live"
+            ),
+            ArrivalDeparture(
+                routeID: "1_40",
+                routeShortName: "40",
+                scheduledArrival: baseDate.addingTimeInterval(300),
+                scheduledDeparture: baseDate.addingTimeInterval(300),
+                serviceDate: baseDate,
+                stopID: "1_100",
+                tripHeadsign: "Northgate",
+                tripID: "40_northgate_live"
+            )
+        ]
+        let matchingScheduled = ScheduledDeparture(
+            tripID: "44_ballard_sched",
+            routeID: "1_44",
+            tripHeadsign: "Ballard",
+            route: nil,
+            date: baseDate.addingTimeInterval(1800)
+        )
+        let otherScheduled = ScheduledDeparture(
+            tripID: "40_northgate_sched",
+            routeID: "1_40",
+            tripHeadsign: "Northgate",
+            route: nil,
+            date: baseDate.addingTimeInterval(1200)
+        )
+
+        // 1. Live fallback contains both routes -> only route 44 Ballard appears.
+        let liveFallback = SavedArrivalsFallback(
+            arrivals: mixedLive,
+            savedAt: baseDate,
+            scheduledDepartures: [otherScheduled, matchingScheduled],
+            timetableHeadsigns: [:],
+            scheduleDate: baseDate,
+            underlyingError: URLError(.notConnectedToInternet)
+        )
+        model.apply(.failure(liveFallback))
+
+        let loadedLive = try #require(loadedTripIDs(model))
+        #expect(loadedLive.tripIDs == ["44_ballard_live"])
+        #expect(loadedLive.stale == true)
+        #expect(model.scheduledDepartures.isEmpty)
+
+        // 2. Live fallback only has route 40, while timetable has both -> live is empty and scheduled shows only route 44.
+        let otherRouteLiveOnly = SavedArrivalsFallback(
+            arrivals: [mixedLive[1]],
+            savedAt: baseDate,
+            scheduledDepartures: [otherScheduled, matchingScheduled],
+            timetableHeadsigns: [:],
+            scheduleDate: baseDate,
+            underlyingError: URLError(.notConnectedToInternet)
+        )
+        model.apply(.failure(otherRouteLiveOnly))
+
+        let loadedScheduled = try #require(loadedTripIDs(model))
+        #expect(loadedScheduled.tripIDs.isEmpty)
+        #expect(loadedScheduled.stale == true)
+        #expect(model.scheduledDepartures.map(\.tripID) == ["44_ballard_sched"])
+
+        // 3. Neither live nor scheduled matches tripKey -> offline, never shows another route.
+        let unmatchedFallback = SavedArrivalsFallback(
+            arrivals: [mixedLive[1]],
+            savedAt: baseDate,
+            scheduledDepartures: [otherScheduled],
+            timetableHeadsigns: [:],
+            scheduleDate: baseDate,
+            underlyingError: URLError(.notConnectedToInternet)
+        )
+        model.apply(.failure(unmatchedFallback))
+
+        #expect(model.phase == .offline)
+        #expect(model.scheduledDepartures.isEmpty)
+    }
 }
 
 // MARK: - End-to-end wiring tests (issue #1917)

@@ -356,4 +356,68 @@ final class LocationServiceAsyncStreamTests {
         #expect(!service.isUpdatingLocation)
         #expect(!mock.locationUpdatesStarted)
     }
+
+    @Test func `bypassesAccuracyPruning yields coarser valid fixes while default stream prunes them`() async {
+        let (mock, service) = makeService(startsUpdatesOnAuthorization: false)
+        mock.requestWhenInUseAuthorization()
+
+        let defaultTask = Task { @MainActor in
+            var received: [CLLocation] = []
+            for await location in service.locationStream(bufferingPolicy: .unbounded) {
+                received.append(location)
+                if received.count == 2 {
+                    break
+                }
+            }
+            return received
+        }
+
+        let unfilteredTask = Task { @MainActor in
+            var received: [CLLocation] = []
+            for await location in service.locationStream(bufferingPolicy: .unbounded, bypassesAccuracyPruning: true) {
+                received.append(location)
+                if received.count == 3 {
+                    break
+                }
+            }
+            return received
+        }
+
+        await poll(until: { service.locationStreamSubscriberCount == 2 }, "subscribers did not register")
+
+        let baseTime = Date()
+        let preciseFix = CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: 47.61, longitude: -122.33),
+            altitude: 0,
+            horizontalAccuracy: 5,
+            verticalAccuracy: 5,
+            timestamp: baseTime
+        )
+        let coarserFix = CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: 47.62, longitude: -122.33),
+            altitude: 0,
+            horizontalAccuracy: 20,
+            verticalAccuracy: 5,
+            timestamp: baseTime.addingTimeInterval(5)
+        )
+        let finerFix = CLLocation(
+            coordinate: CLLocationCoordinate2D(latitude: 47.63, longitude: -122.33),
+            altitude: 0,
+            horizontalAccuracy: 4,
+            verticalAccuracy: 5,
+            timestamp: baseTime.addingTimeInterval(10)
+        )
+
+        service.locationManager(CLLocationManager(), didUpdateLocations: [preciseFix])
+        service.locationManager(CLLocationManager(), didUpdateLocations: [coarserFix])
+        service.locationManager(CLLocationManager(), didUpdateLocations: [finerFix])
+
+        let defaultReceived = await defaultTask.value
+        let unfilteredReceived = await unfilteredTask.value
+
+        #expect(defaultReceived.map(\.horizontalAccuracy) == [5, 4])
+        #expect(unfilteredReceived.map(\.horizontalAccuracy) == [5, 20, 4])
+
+        await poll(until: { service.locationStreamSubscriberCount == 0 }, "subscribers did not clean up")
+    }
 }

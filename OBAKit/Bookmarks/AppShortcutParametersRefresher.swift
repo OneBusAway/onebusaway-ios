@@ -7,12 +7,11 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import AppIntents
 import Foundation
 import OBAKitCore
 
-/// Keeps the App Shortcuts' bookmark parameter list current: refreshes it on
-/// creation, on every `.bookmarksDidChange`, and whenever `refresh()` is called.
+/// Refreshes App Shortcut parameters on creation, when the store posts
+/// `.bookmarksDidChange` or `.recentStopsDidChange`, and whenever `refresh()` is called.
 ///
 /// The parameter list is process-wide, so `Application` creates one of these at
 /// launch rather than in `init`. The unit-test host builds thousands of
@@ -20,26 +19,19 @@ import OBAKitCore
 @MainActor
 final class AppShortcutParametersRefresher {
 
-    /// The app's provider, from `AppConfig.appShortcutsProvider`.
-    private let provider: any AppShortcutsProvider.Type
+    private let updateParameters: @Sendable () -> Void
 
-    /// Observes `NotificationCenter.default` because that is where
-    /// `UserDefaultsStore` posts. Selector-based observation is auto-removed on
-    /// dealloc, so no token/deinit is needed.
-    init(provider: any AppShortcutsProvider.Type) {
-        self.provider = provider
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(refresh),
-            name: .bookmarksDidChange,
-            object: nil
-        )
+    /// Only changes from the launched app's store should refresh its shortcuts.
+    init(userDataStore: UserDataStore, updateParameters: @escaping @Sendable () -> Void) {
+        self.updateParameters = updateParameters
+        for name in [Notification.Name.bookmarksDidChange, .recentStopsDidChange] {
+            NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: name, object: userDataStore)
+        }
         refresh()
     }
 
-    /// Also the `.bookmarksDidChange` observer. That may be posted off the main
-    /// actor, so this is nonisolated and runs on the posting thread.
+    /// Store notifications can arrive off the main actor.
     @objc nonisolated func refresh() {
-        provider.updateAppShortcutParameters()
+        updateParameters()
     }
 }

@@ -68,6 +68,8 @@ public extension Strings {
     static let onDemandStatusBookByFormat = OBALoc("on_demand.status.book_by", value: "Book by %@", comment: "Short booking deadline for the card and bar. %@ is a relative day and time")
     static let onDemandStatusClosed = OBALoc("on_demand.status.closed", value: "Closed", comment: "Status of a service with no upcoming service day")
 
+    static let onDemandWindowClosed = OBALoc("on_demand.window_closed", value: "Booking closed", comment: "Status of an upcoming service day whose advance booking deadline has passed")
+
     // MARK: - Tags
 
     static let onDemandTagSameDay = OBALoc("on_demand.tag.same_day", value: "Same-day booking", comment: "Tag for a service booked the same day")

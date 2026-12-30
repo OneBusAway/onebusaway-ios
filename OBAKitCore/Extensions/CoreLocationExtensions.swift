@@ -40,7 +40,7 @@ public extension CLAuthorizationStatus {
 public extension CLLocationDirection {
 
     /// Creates an affine transform from the specified rotation, and allows for an
-    /// additional rotation value to be applied to it as well in order to accomodate
+    /// additional rotation value to be applied to it as well in order to accommodate
     /// different coordinate systems.
     ///
     /// - Parameter rotation: An additional, optional rotation expressed in radians.

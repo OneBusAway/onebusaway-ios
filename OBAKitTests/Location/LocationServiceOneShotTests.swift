@@ -260,4 +260,45 @@ final class LocationServiceOneShotTests: OBATestCase {
         }
         #expect(service.pendingOneShotRequests.isEmpty)
     }
+
+    @Test func `With continuous updates running, coarser requestLocation keeps higher accuracy and tighter restores it`() async throws {
+        let manager = authorizedManager()
+        manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        manager.deliversOneShotSynchronously = false
+        let service = LocationService(userDefaults: userDefaults, locationManager: manager, startsUpdatesOnAuthorization: false)
+
+        service.startUpdatingLocation()
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyNearestTenMeters)
+
+        // Coarser one-shot request does not downgrade continuous updates accuracy.
+        async let coarserFix = service.requestLocation(desiredAccuracy: kCLLocationAccuracyHundredMeters)
+        await poll(until: { manager.requestLocationCount == 1 })
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyNearestTenMeters)
+
+        manager.deliverPendingOneShot()
+        _ = try await coarserFix
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyNearestTenMeters)
+
+        // Tighter one-shot temporarily raises accuracy and restores it on completion.
+        async let tighterFix = service.requestLocation(desiredAccuracy: kCLLocationAccuracyBest)
+        await poll(until: { manager.requestLocationCount == 2 })
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyBest)
+
+        manager.deliverPendingOneShot()
+        _ = try await tighterFix
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyNearestTenMeters)
+
+        // Cancelling a tighter one-shot also restores continuous accuracy.
+        let cancelledTighter = Task {
+            try await service.requestLocation(desiredAccuracy: kCLLocationAccuracyBest)
+        }
+        await poll(until: { manager.requestLocationCount == 3 })
+        #expect(manager.desiredAccuracy == kCLLocationAccuracyBest)
+
+        cancelledTighter.cancel()
+        await #expect(throws: CancellationError.self) {
+            _ = try await cancelledTighter.value
+        }
+        await poll(until: { manager.desiredAccuracy == kCLLocationAccuracyNearestTenMeters })
+    }
 }

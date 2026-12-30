@@ -38,10 +38,9 @@ public final class AgencyAlertsStore: NSObject, Sendable {
         set { state.withLock { $0.obacoService = newValue } }
     }
 
-    /// `UserDefaults` is thread-safe by design; writes to `readAgencyAlertIDs`
-    /// still occur under `state.withLock` so `readAlertIDs` and persisted defaults
-    /// cannot diverge across concurrent updates.
-    nonisolated(unsafe) private let userDefaults: UserDefaults
+    /// `UserDefaults` is `@_nonSendable` in Foundation, so storing a caller-shared
+    /// instance on a `Sendable` type requires `nonisolated(unsafe)`. Keeping it
+    /// inside `State` ensures every read and write goes through `state.withLock`.
 
     public struct UserDefaultKeys {
         public static let displayRegionalTestAlerts = "displayRegionalTestAlerts"
@@ -78,8 +77,7 @@ public final class AgencyAlertsStore: NSObject, Sendable {
         cacheTTL: TimeInterval = AgencyAlertsStore.defaultCacheTTL,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
-        self.userDefaults = userDefaults
-        self.userDefaults.register(defaults: [
+        userDefaults.register(defaults: [
             UserDefaultKeys.displayRegionalTestAlerts: false
         ])
 
@@ -94,6 +92,7 @@ public final class AgencyAlertsStore: NSObject, Sendable {
             now: now()
         )
         self.state = Mutex(State(
+            userDefaults: userDefaults,
             agencies: hydrated.agencies,
             readAlertIDs: initialReadIDs,
             alerts: hydrated.alerts
@@ -116,6 +115,9 @@ public final class AgencyAlertsStore: NSObject, Sendable {
     // MARK: - Updates
 
     private struct State {
+        /// Confined inside `State` so every `UserDefaults` access is serialized
+        /// by `AgencyAlertsStore.state`'s `Mutex`.
+        nonisolated(unsafe) let userDefaults: UserDefaults
         var apiService: RESTAPIService?
         var obacoService: ObacoAPIService?
         var agencies = [AgencyWithCoverage]()
@@ -345,7 +347,7 @@ public final class AgencyAlertsStore: NSObject, Sendable {
     public func markAlertRead(_ alert: AgencyAlert) {
         state.withLock { state in
             state.readAlertIDs.insert(alert.id)
-            userDefaults.set(state.readAlertIDs.allObjects, forKey: UserDefaultKeys.readAgencyAlertIDs)
+            state.userDefaults.set(state.readAlertIDs.allObjects, forKey: UserDefaultKeys.readAgencyAlertIDs)
         }
     }
 
@@ -415,15 +417,15 @@ public final class AgencyAlertsStore: NSObject, Sendable {
 
     /// Removes persisted alert caches for regions that are no longer in `validRegionIDs`.
     public func pruneCachedRegions(retaining validRegionIDs: Set<Int>) {
-        state.withLock { _ in
-            var store = Self.readCacheMap(from: userDefaults)
+        state.withLock { state in
+            var store = Self.readCacheMap(from: state.userDefaults)
             let beforeCount = store.count
             store = store.filter { key, _ in
                 guard let regionID = Int(key) else { return false }
                 return validRegionIDs.contains(regionID)
             }
             if store.count != beforeCount {
-                Self.writeCacheMap(store, to: userDefaults)
+                Self.writeCacheMap(store, to: state.userDefaults)
             }
         }
     }
@@ -550,7 +552,7 @@ extension AgencyAlertsStore: RegionsServiceDelegate {
             state.readAlertIDs.removeAll()
             state.alerts.removeAll()
             state.alertsRevision &+= 1
-            userDefaults.set([], forKey: UserDefaultKeys.readAgencyAlertIDs)
+            state.userDefaults.set([], forKey: UserDefaultKeys.readAgencyAlertIDs)
             return (hadAlerts, task)
         }
         taskToCancel?.cancel()
@@ -587,12 +589,12 @@ private extension AgencyAlertsStore {
     }
 
     func hydrateFromCacheIfInitial(regionID: Int) {
-        let shouldCheck = state.withLock { $0.alerts.isEmpty && $0.updateGeneration == 0 }
-        guard shouldCheck else { return }
-        let hydrated = Self.loadInitialCache(from: userDefaults, regionID: regionID, ttl: cacheTTL, now: now())
-        guard !hydrated.alerts.isEmpty else { return }
+        let nowDate = now()
+        let ttl = cacheTTL
         state.withLock { state in
             guard state.alerts.isEmpty && state.updateGeneration == 0 else { return }
+            let hydrated = Self.loadInitialCache(from: state.userDefaults, regionID: regionID, ttl: ttl, now: nowDate)
+            guard !hydrated.alerts.isEmpty else { return }
             state.agencies = hydrated.agencies
             state.alerts = hydrated.alerts
             state.alertsRevision &+= 1
@@ -616,8 +618,8 @@ private extension AgencyAlertsStore {
             return PersistedAlert(feedEntityData: data, isRegionWide: alert.isRegionWide)
         }
 
-        state.withLock { _ in
-            var map = Self.readCacheMap(from: userDefaults)
+        state.withLock { state in
+            var map = Self.readCacheMap(from: state.userDefaults)
             // Purge expired entries opportunistically on write.
             map = map.filter { _, entry in
                 nowDate.timeIntervalSince(entry.savedAt) < cacheTTL
@@ -632,7 +634,7 @@ private extension AgencyAlertsStore {
                     alerts: persistedAlerts
                 )
             }
-            Self.writeCacheMap(map, to: userDefaults)
+            Self.writeCacheMap(map, to: state.userDefaults)
         }
     }
 

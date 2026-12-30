@@ -75,4 +75,69 @@ final class StopPageChipFocusTests {
 
         #expect(focus.focusedRouteID == nil)
     }
+
+    private func makeStop(routes: [[String: Any]]) throws -> Stop {
+        let routeIDs = routes.compactMap { $0["id"] as? String }
+        return try Fixtures.dictionaryToModel(type: Stop.self, dictionary: [
+            "id": "1_100",
+            "name": "Pier 52",
+            "code": "100",
+            "lat": 47.602,
+            "lon": -122.338,
+            "locationType": 0,
+            "routeIds": routeIDs,
+            "routes": routes
+        ])
+    }
+
+    @Test func `Header keeps tappable chip for long-name-only route`() throws {
+        let stop = try makeStop(routes: [
+            ["agencyId": "1", "id": "1_FERRY", "shortName": "", "longName": "Lake Ferry", "type": 4],
+            ["agencyId": "1", "id": "1_40", "shortName": "40", "type": 3]
+        ])
+        let focus = StopMapFocus()
+        focus.apply(routes: [route("1_FERRY", live: true)])
+
+        let header = StopPageSheetHeaderView(
+            stop: stop,
+            walkTime: nil,
+            pillDirections: .none,
+            onClose: {},
+            mapFocus: focus
+        )
+
+        #expect(header.chips.map(\.shortName) == ["40", "Lake Ferry"])
+        let ferryChip = try #require(header.chips.first { $0.shortName == "Lake Ferry" })
+        #expect(ferryChip.routeIDs == ["1_FERRY"])
+        #expect(ferryChip.isInteractive(in: focus))
+
+        ferryChip.toggleFocus(in: focus)
+        #expect(focus.focusedRouteID == "1_FERRY")
+    }
+
+    @Test func `Header trims whitespace short names, falls back through displayName, and groups identical labels`() throws {
+        let stop = try makeStop(routes: [
+            ["agencyId": "1", "id": "1_FERRY", "shortName": "", "longName": "Lake Ferry", "type": 4],
+            ["agencyId": "2", "id": "2_FERRY", "shortName": "   ", "longName": "Lake Ferry", "type": 4],
+            ["agencyId": "1", "id": "1_SHUTTLE", "shortName": "  ", "description": "Waterfront Shuttle", "type": 3],
+            ["agencyId": "1", "id": "1_UNLABELED", "shortName": "", "type": 3]
+        ])
+        let focus = StopMapFocus()
+        focus.apply(routes: [route("1_FERRY", live: false), route("2_FERRY", live: true)])
+
+        let header = StopPageSheetHeaderView(
+            stop: stop,
+            walkTime: nil,
+            pillDirections: .none,
+            onClose: {},
+            mapFocus: focus
+        )
+
+        #expect(header.chips.map(\.shortName) == ["1_UNLABELED", "Lake Ferry", "Waterfront Shuttle"])
+        let ferryChip = try #require(header.chips.first { $0.shortName == "Lake Ferry" })
+        #expect(Set(ferryChip.routeIDs) == ["1_FERRY", "2_FERRY"])
+
+        ferryChip.toggleFocus(in: focus)
+        #expect(focus.focusedRouteID == "2_FERRY")
+    }
 }

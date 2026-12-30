@@ -11,6 +11,7 @@ import Foundation
 import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
+import MapKit
 import CoreLocation
 import Testing
 
@@ -697,7 +698,7 @@ final class ApplicationTests: OBATestCase {
         return Application(config: config)
     }
 
-    private func makeAddRegionURLData(name: String, regionID: Int, obaURL: URL) -> AddRegionURLData {
+    private func makeAddRegionURLData(name: String, regionID: Int?, obaURL: URL) -> AddRegionURLData {
         AddRegionURLData(
             name: name,
             regionID: regionID,
@@ -749,6 +750,28 @@ final class ApplicationTests: OBATestCase {
         #expect(app.apiService?.baseURL == customURL)
         #expect(fileStorage.storedCustomRegions.contains { $0.regionIdentifier == 777 })
         #expect(!app.regionsService.automaticallySelectRegion)
+    }
+
+    @Test func `Adding a region from a link without an ID keeps existing custom regions`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        let url = try #require(URL(string: "https://custom.example.com/"))
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: url)
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+
+        let storage = MockRegionsFileStorage()
+        storage.storedCustomRegions = (1_000...1_999).map { identifier in
+            Region(name: "Saved", OBABaseURL: url, coordinateRegion: MKCoordinateRegion(),
+                   contactEmail: "test@example.com", regionIdentifier: identifier)
+        }
+        let app = makeAddRegionApp(dataLoader: dataLoader, fixedRegionName: nil, fileStorage: storage)
+        let link = makeAddRegionURLData(name: "New", regionID: nil, obaURL: url)
+        try await app.addCustomRegion(from: link)
+
+        let added = try #require(app.currentRegion)
+        #expect(added.name == "New")
+        #expect(!(1_000...1_999).contains(added.regionIdentifier))
+        #expect(storage.storedCustomRegions.count == 1_001)
     }
 
     @Test func `addCustomRegion succeeds when no region is currently selected and apiService is nil`() async throws {
@@ -1011,6 +1034,27 @@ final class ApplicationTests: OBATestCase {
 
     // MARK: - User Activity Tests
 
+    @Test func `Bookmark links keep their identity until cold-launch navigation`() throws {
+        let app = makeApplicationForUserActivity()
+        let arrivals = try Fixtures.loadRESTAPIPayload(type: StopArrivals.self, fileName: "arrivals-and-departures-for-stop-1_10914.json")
+        let arrival = try #require(arrivals.arrivalsAndDepartures.first)
+        let bookmark = try #require(Bookmark(name: "Library", regionIdentifier: 1, arrivalDeparture: arrival))
+        app.userDataStore.add(bookmark, to: nil)
+        let url = URLSchemeRouter(scheme: "onebusaway").encodeViewBookmark(bookmark)
+
+        #expect(app.application(UIApplication.shared, open: url, options: [:]))
+        #expect(app.pendingStopID == bookmark.stopID)
+        #expect(app.pendingStopBookmarkID == bookmark.id)
+
+        LiveActivityBookmarkStore.associate(bookmark.id, with: "promoted-activity", userDefaults: app.userDefaults)
+        let activityURL = URLSchemeRouter(scheme: "onebusaway").encodeViewStop(stopID: bookmark.stopID, regionID: 1, activityID: "promoted-activity")
+        #expect(app.application(UIApplication.shared, open: activityURL, options: [:]))
+        #expect(app.pendingStopBookmarkID == bookmark.id)
+
+        app.queueOrOpenStop(AppLinksRouter.StopDestination(stopID: bookmark.stopID, regionID: 1))
+        #expect(app.pendingStopBookmarkID == nil, "An ordinary stop link must replace, rather than inherit, bookmark context")
+    }
+
     @Test func `Application continue user activity without app links router`() {
         let dataLoader = MockDataLoader(testName: name)
         stubRegions(dataLoader: dataLoader)
@@ -1167,6 +1211,7 @@ final class ApplicationTests: OBATestCase {
         await poll(until: { app.pendingStopID != nil }, "Bookmark control request was never handled")
         #expect(app.pendingStopID == bookmark.stopID)
         #expect(app.pendingStopRegionID == 1)
+        #expect(app.pendingStopBookmarkID == bookmark.id)
     }
 
     /// A region change is where the previous region's stops leave Spotlight.
@@ -1386,6 +1431,7 @@ final class ApplicationTests: OBATestCase {
         // `Application`, so deleting the handler's explicit clear would leave this
         // test green.
         app.pendingStopRegionID = 999
+        app.pendingStopBookmarkID = UUID()
 
         app.pushService(pushService, receivedProximityAlertForStopID: "1_75403", regionID: nil)
 
@@ -1397,6 +1443,7 @@ final class ApplicationTests: OBATestCase {
         // Cleared, not merely absent: a stale region would make the drain refuse
         // this stop as belonging somewhere else.
         #expect(app.pendingStopRegionID == nil)
+        #expect(app.pendingStopBookmarkID == nil)
     }
 
     @Test func `Push service proximity alert tap stashes the region the alert carries`() {

@@ -252,12 +252,12 @@ public final class WatchSessionBridge: NSObject, WCSessionDelegate, @unchecked S
 
         let transition = state.withLock { state -> StateTransition in
             let previous = state.connectionState
-            state.isReachable = isReachable
+            let effectiveReachable = (state.activationStatus == .activated) ? isReachable : false
+            state.isReachable = effectiveReachable
 
             var shouldRequestRefresh = false
-            if isReachable {
-                if state.activationStatus == .activated,
-                   let disconnectedAt = state.disconnectedSince,
+            if effectiveReachable {
+                if let disconnectedAt = state.disconnectedSince,
                    currentTime.timeIntervalSince(disconnectedAt) >= prolongedDisconnectionInterval {
                     shouldRequestRefresh = true
                 }

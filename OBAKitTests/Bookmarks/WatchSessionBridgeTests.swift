@@ -174,6 +174,57 @@ struct WatchSessionBridgeTests {
         #expect(sentMessages.withLock { $0 } == [[WatchSessionBridge.payloadRefreshRequestMessageKey: true]])
     }
 
+    @Test func `Reachability change while inactive keeps isReachable false and preserves prolonged disconnection refresh`() {
+        let clock = Mutex(Date(timeIntervalSince1970: 1_000))
+        let sentMessages = Mutex<[[String: Bool]]>([])
+
+        let bridge = WatchSessionBridge(
+            prolongedDisconnectionInterval: 300,
+            now: { clock.withLock { $0 } },
+            messageSender: { message in
+                sentMessages.withLock { $0.append(message) }
+            }
+        )
+
+        bridge.handleActivationDidComplete(state: .activated, isReachable: true)
+        bridge.handleActivationDidComplete(state: .inactive, isReachable: false)
+
+        let notificationCount = Mutex(0)
+        let observer = NotificationCenter.default.addObserver(
+            forName: .watchSessionStateDidChange,
+            object: bridge,
+            queue: nil
+        ) { _ in
+            notificationCount.withLock { $0 += 1 }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+
+        clock.withLock { $0 = $0.addingTimeInterval(301) }
+
+        // A reachability callback before activation finishes must not expose an
+        // inactive-but-reachable state or wipe `disconnectedSince`.
+        bridge.handleReachabilityChange(isReachable: true)
+        #expect(!bridge.isReachable)
+        #expect(bridge.connectionState == WatchSessionConnectionState(activationStatus: .inactive, isReachable: false))
+        #expect(notificationCount.withLock { $0 } == 0)
+        #expect(sentMessages.withLock { $0 }.isEmpty)
+
+        // Once activation completes, the preserved prolonged disconnection must
+        // still trigger the companion payload refresh ping.
+        bridge.handleActivationDidComplete(state: .activated, isReachable: true)
+        #expect(bridge.isReachable)
+        #expect(sentMessages.withLock { $0 } == [[WatchSessionBridge.payloadRefreshRequestMessageKey: true]])
+    }
+
+    @Test func `Reachability change before activation does not mark bridge reachable`() {
+        let bridge = WatchSessionBridge()
+        bridge.handleReachabilityChange(isReachable: true)
+
+        #expect(bridge.activationStatus == .notActivated)
+        #expect(!bridge.isReachable)
+        #expect(bridge.connectionState == WatchSessionConnectionState(activationStatus: .notActivated, isReachable: false))
+    }
+
     @Test func `Incoming companion refresh message notifies the local sync sender`() async {
         let bridge = WatchSessionBridge()
         let notificationCount = Mutex(0)

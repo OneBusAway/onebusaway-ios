@@ -130,4 +130,168 @@ final class AsyncSchedulingCancellationTests: OBATestCase {
         await drainMainActor()
         #expect(coordinator.searchResponse === responseB)
     }
+
+    @Test func `MapSelectionCoordinator cancels superseded feature selection and skips fallback`() async {
+        let app = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let mapManager = MapRegionManager(application: app)
+        let coordinator = MapSelectionCoordinator(application: app, mapView: mapManager.mapView)
+
+        let recorder = SearchResponseRecorder()
+        coordinator.onShowSearchResult = { recorder.responses.append($0) }
+
+        let firstBox = MapFeatureContinuationBox()
+        await withCheckedContinuation { (started: CheckedContinuation<Void, Never>) in
+            coordinator.handleMapFeatureSelection(
+                coordinate: CLLocationCoordinate2D(latitude: 47.61, longitude: -122.33),
+                fallbackTitle: "First POI"
+            ) {
+                try await withCheckedThrowingContinuation { continuation in
+                    firstBox.continuation = continuation
+                    started.resume()
+                }
+            }
+        }
+
+        let secondCoord = CLLocationCoordinate2D(latitude: 47.62, longitude: -122.34)
+        let secondItem = MKMapItem(placemark: MKPlacemark(coordinate: secondCoord))
+        secondItem.name = "Second POI"
+        coordinator.handleMapFeatureSelection(
+            coordinate: secondCoord,
+            fallbackTitle: "Second POI"
+        ) {
+            secondItem
+        }
+
+        // Complete the superseded request with an error: it must not present a fallback pin
+        // over the newer POI selection.
+        firstBox.continuation?.resume(throwing: NSError(domain: "TestError", code: 1))
+        await drainMainActor()
+
+        #expect(recorder.responses.count == 1)
+        #expect((recorder.responses.first?.results.first as? MKMapItem)?.name == "Second POI")
+    }
+
+    @Test func `MapSelectionCoordinator does not fall back on cancellation errors`() async {
+        let app = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let mapManager = MapRegionManager(application: app)
+        let coordinator = MapSelectionCoordinator(application: app, mapView: mapManager.mapView)
+
+        let recorder = SearchResponseRecorder()
+        coordinator.onShowSearchResult = { recorder.responses.append($0) }
+
+        coordinator.handleMapFeatureSelection(
+            coordinate: CLLocationCoordinate2D(latitude: 47.61, longitude: -122.33),
+            fallbackTitle: "Cancelled POI"
+        ) {
+            throw CancellationError()
+        }
+        await drainMainActor()
+        #expect(recorder.responses.isEmpty)
+
+        coordinator.handleMapFeatureSelection(
+            coordinate: CLLocationCoordinate2D(latitude: 47.61, longitude: -122.33),
+            fallbackTitle: "URL Cancelled POI"
+        ) {
+            throw URLError(.cancelled)
+        }
+        await drainMainActor()
+        #expect(recorder.responses.isEmpty)
+
+        coordinator.handleMapFeatureSelection(
+            coordinate: CLLocationCoordinate2D(latitude: 47.61, longitude: -122.33),
+            fallbackTitle: "Fallback POI"
+        ) {
+            throw NSError(domain: "TestError", code: 2)
+        }
+        await drainMainActor()
+        #expect(recorder.responses.count == 1)
+        #expect((recorder.responses.first?.results.first as? MKMapItem)?.name == "Fallback POI")
+    }
+
+    @Test func `MapSelectionCoordinator cancelSearch, searchResponse replacement, and tearDown discard in-flight feature selection`() async {
+        let app = buildApplication(queue: queue, dataLoader: MockDataLoader(testName: name))
+        let mapManager = MapRegionManager(application: app)
+        let coordinator = MapSelectionCoordinator(application: app, mapView: mapManager.mapView)
+
+        let recorder = SearchResponseRecorder()
+        coordinator.onShowSearchResult = { recorder.responses.append($0) }
+
+        func makeLateItem() -> sending MKMapItem {
+            let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.61, longitude: -122.33)))
+            item.name = "Late Item"
+            return item
+        }
+
+        let cancelBox = MapFeatureContinuationBox()
+        await withCheckedContinuation { (started: CheckedContinuation<Void, Never>) in
+            coordinator.handleMapFeatureSelection(
+                coordinate: CLLocationCoordinate2D(latitude: 47.61, longitude: -122.33),
+                fallbackTitle: "Cancelled by Search"
+            ) {
+                try await withCheckedThrowingContinuation { continuation in
+                    cancelBox.continuation = continuation
+                    started.resume()
+                }
+            }
+        }
+        coordinator.cancelSearch()
+        cancelBox.continuation?.resume(returning: makeLateItem())
+        await drainMainActor()
+        #expect(recorder.responses.isEmpty)
+
+        let searchReplacementBox = MapFeatureContinuationBox()
+        await withCheckedContinuation { (started: CheckedContinuation<Void, Never>) in
+            coordinator.handleMapFeatureSelection(
+                coordinate: CLLocationCoordinate2D(latitude: 47.61, longitude: -122.33),
+                fallbackTitle: "Cancelled by Response Change"
+            ) {
+                try await withCheckedThrowingContinuation { continuation in
+                    searchReplacementBox.continuation = continuation
+                    started.resume()
+                }
+            }
+        }
+        let existingItem = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: 47.63, longitude: -122.35)))
+        coordinator.searchResponse = SearchResponse(
+            request: SearchRequest(query: "Route 10", type: .route),
+            results: [existingItem],
+            boundingRegion: nil,
+            error: nil
+        )
+        searchReplacementBox.continuation?.resume(returning: makeLateItem())
+        await drainMainActor()
+        #expect(recorder.responses.count == 1)
+        #expect(recorder.responses.first?.request.query == "Route 10")
+        #expect(recorder.responses.allSatisfy { response in
+            !response.results.contains { ($0 as? MKMapItem)?.name == "Late Item" }
+        })
+        recorder.responses.removeAll()
+
+        let teardownBox = MapFeatureContinuationBox()
+        await withCheckedContinuation { (started: CheckedContinuation<Void, Never>) in
+            coordinator.handleMapFeatureSelection(
+                coordinate: CLLocationCoordinate2D(latitude: 47.62, longitude: -122.34),
+                fallbackTitle: "Cancelled by Teardown"
+            ) {
+                try await withCheckedThrowingContinuation { continuation in
+                    teardownBox.continuation = continuation
+                    started.resume()
+                }
+            }
+        }
+        coordinator.tearDown()
+        teardownBox.continuation?.resume(returning: makeLateItem())
+        await drainMainActor()
+        #expect(recorder.responses.isEmpty)
+    }
+}
+
+@MainActor
+private final class MapFeatureContinuationBox {
+    var continuation: CheckedContinuation<MKMapItem, any Error>?
+}
+
+@MainActor
+private final class SearchResponseRecorder {
+    var responses: [SearchResponse] = []
 }

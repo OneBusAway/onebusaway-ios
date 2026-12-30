@@ -541,4 +541,43 @@ final class AgencyAlertsStoreConcurrencyTests: OBATestCase {
 
         #expect(weakStore == nil)
     }
+
+    @Test @MainActor
+    func `Concurrent UserDefaults cache hydration, pruning, and read-state updates do not race`() async throws {
+        let (store, regionsService) = makeStore()
+        let agenciesData = Fixtures.loadData(file: "agencies_with_coverage.json")
+        let alertsData = try makeFeedData(alertIDs: ["cached-1", "cached-2"])
+        let loader = ControlledAlertsLoader(agenciesData: agenciesData, alertsData: alertsData)
+        store.apiService = makeRESTService(dataLoader: loader)
+        try await store.update()
+
+        let relaunched = AgencyAlertsStore(userDefaults: userDefaults, regionsService: regionsService)
+        let alerts = try makeRecentHighSeverityAlerts(count: 10)
+        let service = makeRESTService(dataLoader: loader)
+        let pugetSoundRegionID = Fixtures.pugetSoundRegion.regionIdentifier
+
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for _ in 0..<20 {
+                    relaunched.apiService = service
+                }
+            }
+            group.addTask {
+                for _ in 0..<20 {
+                    relaunched.pruneCachedRegions(retaining: [pugetSoundRegionID])
+                }
+            }
+            group.addTask {
+                for _ in 0..<20 {
+                    for alert in alerts {
+                        relaunched.markAlertRead(alert)
+                    }
+                }
+            }
+        }
+
+        for alert in alerts {
+            #expect(!relaunched.isAlertUnread(alert))
+        }
+    }
 }

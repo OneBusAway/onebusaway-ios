@@ -117,3 +117,33 @@
 
 /* App Intents: what Siri asks when the rider asks to search without saying for what. */
 "search_intent.criteria_prompt" = "您想搜索什么？";
+
+/* App Intents: property title for a bookmark's display name in Shortcuts filters. */
+"bookmark_entity.property.name" = "名称";
+
+/* App Intents: property title for a bookmark's route short name in Shortcuts filters. */
+"bookmark_entity.property.route_name" = "线路";
+
+/* App Intents: property title for a bookmark's stop name in Shortcuts filters. */
+"bookmark_entity.property.stop_name" = "车站";
+
+/* App Intents: property title for whether a bookmark is marked as a favorite in Shortcuts filters. */
+"bookmark_entity.property.is_favorite" = "收藏";
+
+/* App Intents: property title for a bookmark's transit region identifier in Shortcuts filters. */
+"bookmark_entity.property.region_identifier" = "区域";
+
+/* App Intents: description of the Find Bookmarks action in Shortcuts. */
+"bookmark_entity_query.find_description" = "查找符合所选筛选条件的行程书签。";
+
+/* App Intents: property title for a stop's display name in Shortcuts filters. */
+"stop_entity.property.name" = "名称";
+
+/* App Intents: property title for a stop's public code in Shortcuts filters. */
+"stop_entity.property.code" = "编号";
+
+/* App Intents: property title for a stop's transit region identifier in Shortcuts filters. */
+"stop_entity.property.region_identifier" = "区域";
+
+/* App Intents: description of the Find Stops action in Shortcuts. */
+"stop_entity_query.find_description" = "查找符合所选筛选条件的公交车站。";

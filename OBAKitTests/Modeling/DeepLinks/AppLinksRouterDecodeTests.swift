@@ -50,4 +50,20 @@ final class AppLinksRouterDecodeTests: OBATestCase {
         #expect(link.destinationStopID == nil)
         #expect(link.stopID == "1_660")
     }
+
+    @Test(arguments: [
+        "1e300",
+        "-1e300",
+        "nan",
+        "inf",
+        "946684799",   // 1999-12-31T23:59:59Z (pre-2000)
+        "4102444801"   // 2100-01-01T00:00:01Z (post-2100)
+    ])
+    func `decode rejects out-of-range or non-finite service_date values`(serviceDate: String) throws {
+        let router = try makeRouter()
+        let url = try #require(
+            URL(string: "https://onebusaway.co/regions/1/stops/1_660/trips?trip_id=1_694514730&service_date=\(serviceDate)&stop_sequence=19")
+        )
+        #expect(router.decode(url: url) == nil)
+    }
 }

@@ -20,9 +20,13 @@ enum AlarmLeadTime {
         min(maximumMinutes, minutesUntilDeparture - 1)
     }
 
+    /// Whether a rider can board this visit and still set a useful lead time.
+    static func canSchedule(for departure: ArrivalDeparture) -> Bool {
+        departure.departureEnabled && ceiling(minutesUntilDeparture: departure.arrivalDepartureMinutes) >= minimumMinutes
+    }
+
     /// Clamps a requested lead time into the valid range for a departure
-    /// `minutesUntilDeparture` away, or nil when no valid lead time exists
-    /// (mirrors `StopViewModel.canCreateAlarm`'s `> 1` gate).
+    /// `minutesUntilDeparture` away, or nil when no valid lead time exists.
     static func clamped(_ requested: Int, minutesUntilDeparture: Int) -> Int? {
         guard minutesUntilDeparture > 1 else { return nil }
         return min(max(requested, minimumMinutes), ceiling(minutesUntilDeparture: minutesUntilDeparture))

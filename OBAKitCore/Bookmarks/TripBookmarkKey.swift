@@ -16,7 +16,7 @@ public struct TripBookmarkKey: Hashable, Equatable, Sendable {
     let routeID: RouteID
     let tripHeadsign: String
 
-    public init?(bookmark: Bookmark) {
+    public init?(bookmark: BookmarkSnapshot) {
         guard
             let routeShortName = bookmark.routeShortName,
             let routeID = bookmark.routeID,
@@ -25,6 +25,10 @@ public struct TripBookmarkKey: Hashable, Equatable, Sendable {
             return nil
         }
         self.init(stopID: bookmark.stopID, routeShortName: routeShortName, routeID: routeID, tripHeadsign: tripHeadsign)
+    }
+
+    public init?(bookmark: Bookmark) {
+        self.init(bookmark: bookmark.snapshot)
     }
 
     public init?(watchBookmark: WatchBookmark) {

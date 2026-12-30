@@ -116,7 +116,7 @@ struct WidgetBookmarkGroupCatalogTests {
             .group(id: work.id, name: "Work"),
         ])
 
-        #expect(WidgetBookmarkGroupCatalog.suggestedOptions(groups: []) == [.allBookmarks])
+        #expect(WidgetBookmarkGroupCatalog.suggestedOptions(groups: [BookmarkGroupSnapshot]()) == [.allBookmarks])
     }
 
     /// WidgetKit looks a widget's saved choice up again by identifier before

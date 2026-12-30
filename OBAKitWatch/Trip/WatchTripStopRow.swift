@@ -160,15 +160,14 @@ struct WatchTripRunRow: View {
         }
     }
 
-    /// "Passed stops: 12". The watch has no plural rules table, so the count
-    /// follows a colon and reads correctly for any number.
+    /// "1 passed stop" / "12 passed stops" via `Localizable.stringsdict`.
     private var title: String {
         let format = switch group.kind {
         case .passed:
-            OBALoc("trip.run_passed_fmt", value: "Passed stops: %d", comment: "A folded run of stops the vehicle has passed. %d is how many")
+            OBALoc("trip.run_passed_fmt", value: "Passed stops: %d", comment: "A folded run of stops the vehicle has passed. %d is how many. Plural forms live in Localizable.stringsdict.")
         case .approaching:
-            OBALoc("trip.run_approaching_fmt", value: "Stops before yours: %d", comment: "A folded run of stops between the vehicle and the rider's stop. %d is how many")
+            OBALoc("trip.run_approaching_fmt", value: "Stops before yours: %d", comment: "A folded run of stops between the vehicle and the rider's stop. %d is how many. Plural forms live in Localizable.stringsdict.")
         }
-        return String(format: format, group.rows.count)
+        return CountPlural.format(format, count: group.rows.count)
     }
 }

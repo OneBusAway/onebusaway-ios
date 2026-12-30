@@ -212,6 +212,108 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         #expect(viewModel.departureTimesDisplay.isEmpty)
     }
 
+    @Test @MainActor
+    func `Route timetable uses arrivalTime for arrival-only terminal stops and omits disabled entries`() async throws {
+        // 2025-12-06T00:00:00Z = 1_764_979_200; times in seconds since midnight.
+        let scheduleJSON = Data("""
+        {"code":200,"currentTime":1765022400000,"data":{"entry":{
+        "routeId":"1_100223","scheduleDate":1764979200000,"serviceIds":["1_s"],
+        "stopTripGroupings":[{
+          "directionId":"0",
+          "stopIds":["1_s1","1_s2","1_s3"],
+          "tripHeadsigns":["Terminal"],
+          "tripIds":["1_t_early","1_t_late"],
+          "tripsWithStopTimes":[
+            {"tripId":"1_t_late","stopTimes":[
+              {"stopId":"1_s1","tripId":"1_t_late","arrivalTime":0,"departureTime":32400,"arrivalEnabled":false,"departureEnabled":true,"serviceId":"","stopHeadsign":""},
+              {"stopId":"1_s2","tripId":"1_t_late","arrivalTime":0,"departureTime":0,"arrivalEnabled":false,"departureEnabled":false,"serviceId":"","stopHeadsign":""},
+              {"stopId":"1_s3","tripId":"1_t_late","arrivalTime":33300,"departureTime":0,"arrivalEnabled":true,"departureEnabled":false,"serviceId":"","stopHeadsign":""}
+            ]},
+            {"tripId":"1_t_early","stopTimes":[
+              {"stopId":"1_s1","tripId":"1_t_early","arrivalTime":28800,"departureTime":28800,"arrivalEnabled":true,"departureEnabled":true,"serviceId":"","stopHeadsign":""},
+              {"stopId":"1_s2","tripId":"1_t_early","arrivalTime":29100,"departureTime":29100,"arrivalEnabled":true,"departureEnabled":true,"serviceId":"","stopHeadsign":""},
+              {"stopId":"1_s3","tripId":"1_t_early","arrivalTime":29700,"departureTime":0,"arrivalEnabled":true,"departureEnabled":false,"serviceId":"","stopHeadsign":""}
+            ]}
+          ]
+        }]},
+        "references":{"agencies":[],"routes":[],"situations":[],"stopTimes":[],"stops":[],"trips":[]}},"text":"OK","version":2}
+        """.utf8)
+
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: scheduleJSON) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: Date(timeIntervalSince1970: 1_765_022_400))
+
+        await viewModel.fetchSchedule()
+
+        let sorted = viewModel.departureTimesDisplay
+        #expect(sorted.count == 2)
+        // `1_t_early` (08:00) must sort before `1_t_late` (09:00), not after `departureTime == 0`.
+        #expect(sorted[0][0] == Date(timeIntervalSince1970: 1_764_979_200 + 28_800))
+        #expect(sorted[0][1] == Date(timeIntervalSince1970: 1_764_979_200 + 29_100))
+        #expect(sorted[0][2] == Date(timeIntervalSince1970: 1_764_979_200 + 29_700))
+
+        #expect(sorted[1][0] == Date(timeIntervalSince1970: 1_764_979_200 + 32_400))
+        #expect(sorted[1][1] == nil) // Disabled entry omitted
+        #expect(sorted[1][2] == Date(timeIntervalSince1970: 1_764_979_200 + 33_300))
+    }
+
+    @Test @MainActor
+    func `A pass through a loop stop keeps the later departure in its own column`() async throws {
+        let scheduleDate = Date(timeIntervalSince1970: 1_764_979_200)
+        let scheduleJSON = Data("""
+        {"code":200,"version":2,"data":{"entry":{"routeId":"1_100223","scheduleDate":1764979200000,"serviceIds":["1_s"],"stopTripGroupings":[{
+          "directionId":"0","stopIds":["1_a","1_b","1_a","1_c"],"tripHeadsigns":["Loop"],"tripIds":["1_t"],
+          "tripsWithStopTimes":[{"tripId":"1_t","stopTimes":[
+            {"stopId":"1_a","tripId":"1_t","arrivalTime":28800,"departureTime":28800,"arrivalEnabled":false,"departureEnabled":false},
+            {"stopId":"1_a","tripId":"1_t","arrivalTime":30000,"departureTime":30000,"arrivalEnabled":true,"departureEnabled":true},
+            {"stopId":"1_c","tripId":"1_t","arrivalTime":31200,"departureTime":31200,"arrivalEnabled":true,"departureEnabled":true}
+          ]}]
+        }]}}}
+        """.utf8)
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: scheduleJSON) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: scheduleDate)
+        await viewModel.fetchSchedule()
+
+        let row = try #require(viewModel.departureTimesDisplay.first)
+        #expect(row == [nil, nil, scheduleDate.addingTimeInterval(30_000), scheduleDate.addingTimeInterval(31_200)])
+    }
+
+    @Test @MainActor
+    func `Zero-time unserved visits keep loop departures in order`() async throws {
+        let scheduleDate = Date(timeIntervalSince1970: 1_764_979_200)
+        let scheduleJSON = Data("""
+        {"code":200,"version":2,"data":{"entry":{"routeId":"1_100223","scheduleDate":1764979200000,"serviceIds":["1_s"],"stopTripGroupings":[{
+          "directionId":"0","stopIds":["1_a","1_b","1_c","1_a"],"tripHeadsigns":["Loop"],"tripIds":["1_t"],
+          "tripsWithStopTimes":[{"tripId":"1_t","stopTimes":[
+            {"stopId":"1_a","tripId":"1_t","arrivalTime":28800,"departureTime":28800,"arrivalEnabled":true,"departureEnabled":true},
+            {"stopId":"1_b","tripId":"1_t","arrivalTime":0,"departureTime":0,"arrivalEnabled":false,"departureEnabled":false},
+            {"stopId":"1_c","tripId":"1_t","arrivalTime":0,"departureTime":0,"arrivalEnabled":false,"departureEnabled":false},
+            {"stopId":"1_a","tripId":"1_t","arrivalTime":30600,"departureTime":30600,"arrivalEnabled":true,"departureEnabled":true}
+          ]}]
+        }]}}}
+        """.utf8)
+        let dataLoader = MockDataLoader(testName: name)
+        dataLoader.mock(data: scheduleJSON) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: scheduleDate)
+        await viewModel.fetchSchedule()
+
+        let row = try #require(viewModel.departureTimesDisplay.first)
+        #expect(row == [scheduleDate.addingTimeInterval(28_800), nil, nil, scheduleDate.addingTimeInterval(30_600)])
+    }
+
     // MARK: - Time Formatting Tests
 
     @Test @MainActor
@@ -544,6 +646,98 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
         #expect(viewModel.error == nil)
     }
 
+    @Test @MainActor
+    func `Missing apiService invalidates suspended fetch and clears loading`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRouteScheduleResponse(on: dataLoader)
+        let gate = GatedDataLoader(dataLoader) { [routeID] request in
+            request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        let apiAvailable = SendableBox(true)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app) {
+            apiAvailable.value ? app.apiService : nil
+        }
+
+        let firstFetch = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        apiAvailable.value = false
+        await viewModel.fetchSchedule()
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed when apiService is nil, got \(viewModel.contentState)")
+            return
+        }
+
+        gate.releaseRequest()
+        await firstFetch.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        #expect(viewModel.scheduleData == nil)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed to persist after late fetch finishes, got \(viewModel.contentState)")
+            return
+        }
+    }
+
+    @Test @MainActor
+    func `Missing apiService prevents suspended reload from overwriting prior schedule`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let day1Data = Fixtures.loadData(file: "schedule-for-route_1_100223.json")
+        let day2Data = try fixtureScheduleData { Array($0.prefix(1)) }
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-06", responseData: day1Data)
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-07", responseData: day2Data)
+
+        let gateDay2 = SendableBox(false)
+        let gate = GatedDataLoader(dataLoader) { [routeID, gateDay2] request in
+            gateDay2.value && (request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false)
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+
+        let day1 = Date(timeIntervalSince1970: 1_765_022_400) // 2025-12-06 12:00 UTC
+        let day2 = Date(timeIntervalSince1970: 1_765_108_800) // 2025-12-07 12:00 UTC
+        let apiAvailable = SendableBox(true)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: day1) {
+            apiAvailable.value ? app.apiService : nil
+        }
+
+        await viewModel.fetchSchedule()
+        #expect(viewModel.directions.count == 2)
+
+        gateDay2.value = true
+        viewModel.selectedDate = day2
+        let suspendedFetch = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+        #expect(viewModel.isLoading)
+
+        apiAvailable.value = false
+        await viewModel.fetchSchedule()
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed on missing apiService, got \(viewModel.contentState)")
+            return
+        }
+
+        gate.releaseRequest()
+        await suspendedFetch.value
+
+        #expect(!viewModel.isLoading)
+        #expect(viewModel.error != nil)
+        #expect(viewModel.directions.count == 2)
+        guard case .failed = viewModel.contentState else {
+            Issue.record("Expected .failed to persist after late day2 response finishes, got \(viewModel.contentState)")
+            return
+        }
+    }
+
     // MARK: - Content State
 
     @Test @MainActor
@@ -579,6 +773,100 @@ final class ScheduleForRouteViewModelTests: OBATestCase {
             Issue.record("Expected the error, got \(viewModel.contentState)")
             return
         }
+    }
+
+    @Test @MainActor
+    func `Switching to another date hides prior-date timetable behind loading until new schedule arrives`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let saturdayData = Fixtures.loadData(file: "schedule-for-route_1_100223.json")
+        let sundayData = try fixtureScheduleData { groupings in
+            groupings.map { grouping in
+                var copy = grouping
+                if let trips = copy["tripsWithStopTimes"] as? [[String: Any]], let firstTrip = trips.first {
+                    copy["tripsWithStopTimes"] = [firstTrip]
+                }
+                if let tripIDs = copy["tripIds"] as? [String], let firstID = tripIDs.first {
+                    copy["tripIds"] = [firstID]
+                }
+                return copy
+            }
+        }
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-06", responseData: saturdayData)
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-07", responseData: sundayData)
+
+        let gateDay2 = SendableBox(false)
+        let gate = GatedDataLoader(dataLoader) { [routeID, gateDay2] request in
+            gateDay2.value && (request.url?.path.contains("/schedule-for-route/\(routeID).json") ?? false)
+        }
+        let app = createApplication(dataLoader: dataLoader, transport: gate)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+
+        let saturday = Date(timeIntervalSince1970: 1_765_022_400) // 2025-12-06 UTC (Saturday)
+        let sunday = Date(timeIntervalSince1970: 1_765_108_800) // 2025-12-07 UTC (Sunday)
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: saturday)
+
+        await viewModel.fetchSchedule()
+        #expect(viewModel.contentState.isContent)
+        #expect(viewModel.departureTimesDisplay.count > 1)
+
+        gateDay2.value = true
+        viewModel.selectedDate = sunday
+        guard case .loading = viewModel.contentState else {
+            Issue.record("Expected .loading immediately on date change, got \(viewModel.contentState)")
+            return
+        }
+        #expect(viewModel.departureTimesDisplay.isEmpty)
+
+        let sundayFetch = Task { await viewModel.fetchSchedule() }
+        await gate.waitForRequest()
+
+        guard case .loading = viewModel.contentState else {
+            Issue.record("Expected .loading while Sunday is in flight, got \(viewModel.contentState)")
+            return
+        }
+        #expect(viewModel.contentState.showsRouteHeader(showDatePicker: true, hasDirectionControls: true, hasCompletedLoad: true))
+        #expect(!viewModel.contentState.isContent)
+        #expect(viewModel.departureTimesDisplay.isEmpty)
+
+        gate.releaseRequest()
+        await sundayFetch.value
+
+        #expect(viewModel.contentState.isContent)
+        #expect(viewModel.departureTimesDisplay.count == 1)
+    }
+
+    @Test @MainActor
+    func `Direction with stops and zero trips reports noTrips timetable state`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        let zeroTripsData = try fixtureScheduleData { groupings in
+            groupings.enumerated().map { index, grouping in
+                var copy = grouping
+                if index == 0 {
+                    // Keep existing stops (`stopIds`) while clearing trips on this date.
+                    copy["tripsWithStopTimes"] = []
+                    copy["tripIds"] = []
+                }
+                return copy
+            }
+        }
+        mockSchedule(dataLoader: dataLoader, dateQueryValue: "2025-12-07", responseData: zeroTripsData)
+
+        let app = createApplication(dataLoader: dataLoader)
+        app.formatters.timeZone = try #require(TimeZone(identifier: "UTC"))
+        let sunday = Date(timeIntervalSince1970: 1_765_108_800) // 2025-12-07 UTC
+        let viewModel = ScheduleForRouteViewModel(routeID: routeID, application: app, initialDate: sunday)
+
+        await viewModel.fetchSchedule()
+
+        #expect(viewModel.contentState.isContent)
+        #expect(viewModel.stopNames.count >= 2)
+        #expect(viewModel.departureTimesDisplay.isEmpty)
+        #expect(viewModel.timetableState == .noTrips)
+
+        // Switching to the other direction that still has trips restores `.timetable`.
+        viewModel.selectedDirectionIndex = 1
+        #expect(viewModel.timetableState == .timetable)
+        #expect(!viewModel.departureTimesDisplay.isEmpty)
     }
 
     @Test @MainActor

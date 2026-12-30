@@ -110,6 +110,31 @@ final class OpenRouteTests: OBATestCase {
         await older.value
     }
 
+    /// The rider asked for something else, so an older route still held for
+    /// the UI must be dropped too. Clear `pendingRouteDestination` only when a
+    /// route opens and the next drain opens the stale route instead.
+    @Test func `A newer route refused for another region clears an older held one, so the drain opens nothing`() async throws {
+        let dataLoader = MockDataLoader(testName: name, onUnmatchedRequest: MockDataLoader.throwOnUnmatchedRequest)
+        let application = makeApplication(dataLoader)
+        let analytics = try #require(application.analytics as? AnalyticsMock)
+
+        application.queueOrOpenRoute(RouteDestination(regionID: 1, routeID: "1_old"), isUIReady: false)
+        let held = application.pendingRouteDestination
+        #expect(held == RouteDestination(regionID: 1, routeID: "1_old"))
+
+        application.queueOrOpenRoute(RouteDestination(regionID: 999, routeID: "999_44"), isUIReady: false)
+
+        let pending = application.pendingRouteDestination
+        #expect(pending == nil)
+        await poll(until: { analytics.reportedErrors.contains { $0.localizedDescription == Self.otherRegionMessage } }, "The rider was never told")
+
+        application.drainPendingRoute(isUIReady: true)
+
+        let opening = application.routeOpening
+        #expect(opening == nil)
+        #expect(!dataLoader.recordedRequestURLs.contains { $0.path.contains("/api/where/stops-for-route/") })
+    }
+
     /// A region sync caches every route, so opening one costs no request. Skip
     /// the cache and the request this loader doesn't answer fails the lookup.
     @Test func `A cached route opens without a request`() async throws {
