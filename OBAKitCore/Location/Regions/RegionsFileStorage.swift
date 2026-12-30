@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Synchronization
 
 // MARK: - Protocol
 
@@ -53,23 +54,30 @@ public extension RegionsFileStorageProtocol {
 /// File-based storage for region data.
 public final class RegionsFileStorage: RegionsFileStorageProtocol, Sendable {
 
-    nonisolated(unsafe) private let fileManager: FileManager
+    private let fileManager: Mutex<FileManager?>
     private let baseDirectory: URL?
 
-    /// Creates a file-backed region store.
+    /// Creates a file-backed region store using `FileManager.default`.
+    /// - Parameter baseDirectory: Optional root directory for all stored region files.
+    ///   When `nil` (the default), default regions are stored in Application Support
+    ///   and custom regions in Documents. Pass a temporary directory in tests for isolation.
+    public init(baseDirectory: URL? = nil) {
+        self.fileManager = Mutex(nil)
+        self.baseDirectory = baseDirectory
+    }
+
+    /// Creates a file-backed region store using an isolated custom `FileManager`.
     /// - Parameters:
-    ///   - fileManager: The file manager used for filesystem operations.
+    ///   - fileManager: An isolated `FileManager` instance serialized via `Mutex`.
     ///   - baseDirectory: Optional root directory for all stored region files.
-    ///     When `nil` (the default), default regions are stored in Application Support
-    ///     and custom regions in Documents. Pass a temporary directory in tests for isolation.
-    public init(fileManager: FileManager = .default, baseDirectory: URL? = nil) {
-        self.fileManager = fileManager
+    public init(fileManager: sending FileManager, baseDirectory: URL? = nil) {
+        self.fileManager = Mutex(fileManager)
         self.baseDirectory = baseDirectory
     }
 
     // MARK: - URL Helpers
 
-    private func defaultRegionsFileURL() throws -> URL {
+    private func defaultRegionsFileURL(using fileManager: borrowing FileManager) throws -> URL {
         if let baseDirectory {
             return baseDirectory.appendingPathComponent("Regions/default-regions.json")
         }
@@ -82,7 +90,7 @@ public final class RegionsFileStorage: RegionsFileStorageProtocol, Sendable {
         return appSupport.appendingPathComponent("Regions/default-regions.json")
     }
 
-    private func customRegionsDirectoryURL() throws -> URL {
+    private func customRegionsDirectoryURL(using fileManager: borrowing FileManager) throws -> URL {
         if let baseDirectory {
             return baseDirectory.appendingPathComponent("custom-regions")
         }
@@ -95,16 +103,19 @@ public final class RegionsFileStorage: RegionsFileStorageProtocol, Sendable {
         return documents.appendingPathComponent("custom-regions")
     }
 
-    private func customRegionFileURL(identifier: RegionIdentifier) throws -> URL {
-        try customRegionsDirectoryURL().appendingPathComponent("\(identifier).json")
+    private func customRegionFileURL(identifier: RegionIdentifier, using fileManager: borrowing FileManager) throws -> URL {
+        try customRegionsDirectoryURL(using: fileManager).appendingPathComponent("\(identifier).json")
     }
 
     // MARK: - Default Regions
 
     public func loadDefaultRegions() throws -> [Region]? {
-        let url = try defaultRegionsFileURL()
-
-        guard fileManager.fileExists(atPath: url.path) else {
+        let url = try fileManager.withLock { custom -> URL? in
+            let activeManager = custom ?? FileManager.default
+            let url = try defaultRegionsFileURL(using: activeManager)
+            return activeManager.fileExists(atPath: url.path) ? url : nil
+        }
+        guard let url else {
             return nil
         }
 
@@ -126,8 +137,12 @@ public final class RegionsFileStorage: RegionsFileStorageProtocol, Sendable {
     }
 
     public func saveDefaultRegions(_ regions: [Region]) throws {
-        let url = try defaultRegionsFileURL()
-        try createDirectoryIfNeeded(for: url)
+        let url = try fileManager.withLock { custom -> URL in
+            let activeManager = custom ?? FileManager.default
+            let url = try defaultRegionsFileURL(using: activeManager)
+            try createDirectoryIfNeeded(for: url, using: activeManager)
+            return url
+        }
         let data = try JSONEncoder.RESTEncoder().encode(regions)
         try data.write(to: url, options: .atomic)
     }
@@ -139,17 +154,21 @@ public final class RegionsFileStorage: RegionsFileStorageProtocol, Sendable {
     }
 
     public func loadCustomRegionsWithCompleteness() throws -> (regions: [Region], complete: Bool) {
-        let directoryURL = try customRegionsDirectoryURL()
-
-        guard fileManager.fileExists(atPath: directoryURL.path) else {
+        let contents = try fileManager.withLock { custom -> [URL]? in
+            let activeManager = custom ?? FileManager.default
+            let directoryURL = try customRegionsDirectoryURL(using: activeManager)
+            guard activeManager.fileExists(atPath: directoryURL.path) else {
+                return nil
+            }
+            return try activeManager.contentsOfDirectory(
+                at: directoryURL,
+                includingPropertiesForKeys: nil,
+                options: .skipsHiddenFiles
+            )
+        }
+        guard let contents else {
             return ([], true)
         }
-
-        let contents = try fileManager.contentsOfDirectory(
-            at: directoryURL,
-            includingPropertiesForKeys: nil,
-            options: .skipsHiddenFiles
-        )
 
         var complete = true
         let regions = contents.compactMap { fileURL -> Region? in
@@ -172,29 +191,35 @@ public final class RegionsFileStorage: RegionsFileStorageProtocol, Sendable {
     }
 
     public func saveCustomRegion(_ region: Region) throws {
-        let url = try customRegionFileURL(identifier: region.regionIdentifier)
-        try createDirectoryIfNeeded(for: url)
+        let url = try fileManager.withLock { custom -> URL in
+            let activeManager = custom ?? FileManager.default
+            let url = try customRegionFileURL(identifier: region.regionIdentifier, using: activeManager)
+            try createDirectoryIfNeeded(for: url, using: activeManager)
+            return url
+        }
         let data = try JSONEncoder.RESTEncoder().encode(region)
         try data.write(to: url, options: .atomic)
     }
 
     public func deleteCustomRegion(identifier: RegionIdentifier) throws {
-        let url = try customRegionFileURL(identifier: identifier)
+        try fileManager.withLock { custom in
+            let activeManager = custom ?? FileManager.default
+            let url = try customRegionFileURL(identifier: identifier, using: activeManager)
+            guard activeManager.fileExists(atPath: url.path) else {
+                return
+            }
 
-        guard fileManager.fileExists(atPath: url.path) else {
-            return
-        }
-
-        do {
-            try fileManager.removeItem(at: url)
-        } catch let error as CocoaError where error.code == .fileNoSuchFile {
-            return
+            do {
+                try activeManager.removeItem(at: url)
+            } catch let error as CocoaError where error.code == .fileNoSuchFile {
+                return
+            }
         }
     }
 
     // MARK: - Private Helpers
 
-    private func createDirectoryIfNeeded(for fileURL: URL) throws {
+    private func createDirectoryIfNeeded(for fileURL: URL, using fileManager: borrowing FileManager) throws {
         let directoryURL = fileURL.deletingLastPathComponent()
         guard !fileManager.fileExists(atPath: directoryURL.path) else { return }
         try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true)

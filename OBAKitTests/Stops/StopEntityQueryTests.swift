@@ -7,22 +7,30 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
+import AppIntents
 import CoreLocation
 import Foundation
 import Testing
 @testable import OBAKit
 @testable import OBAKitCore
 
-@Suite
+@Suite(.serialized)
 final class StopEntityQueryTests: OBATestCase {
+
+    private var cache: StopCacheRepository!
 
     override init() async throws {
         try await super.init()
+        cache = StopCacheRepository(database: try StopCacheDatabase(inMemory: true))
     }
 
-    private func makeQuery() -> StopEntityQuery {
+    private func makeQuery(withCache: Bool = false) -> StopEntityQuery {
         let suite = userDefaultsSuiteName
-        return StopEntityQuery { UserDefaults(suiteName: suite) }
+        let repository = withCache ? self.cache : nil
+        return StopEntityQuery(
+            userDefaultsProvider: { UserDefaults(suiteName: suite) },
+            stopCacheProvider: { repository }
+        )
     }
 
     private func setCurrentRegion(_ regionID: Int?) {
@@ -241,5 +249,166 @@ final class StopEntityQueryTests: OBATestCase {
         #expect(crossRegion.map(\.regionID) == [2, 3, 99])
         #expect(crossRegion.map(\.name) == ["Rynek Główny", "Tampa Recent", nil])
         #expect(crossRegion.last?.title == "Stop 99_1")
+    }
+
+    @Test func `EntityPropertyQuery exposes properties, sorting options, and description`() {
+        _ = StopEntityQuery.properties
+        _ = StopEntityQuery.sortingOptions
+        #expect(StopEntityQuery.findIntentDescription != nil)
+    }
+
+    @Test func `Property query filters by name, code, and regionIdentifier in AND and OR modes`() async throws {
+        setCurrentRegion(1)
+        let store = UserDefaultsStore(userDefaults: userDefaults)
+
+        let pine = makeStop(id: "1_75403", name: "3rd Ave & Pine St", code: "75403", regionID: 1)
+        let pike = makeStop(id: "1_75414", name: "4th Ave & Pike St", code: "75414", regionID: 1)
+        let uncoded = makeStop(id: "1_999", name: "Ferry Terminal", code: "", regionID: 1)
+        let polish = makeStop(id: "2_1201", name: "Plac Wolności", code: "1201", regionID: 2)
+
+        store.bookmarks = [Bookmark(name: "Pine", regionIdentifier: 1, stop: pine)]
+        store.recentStops = [pike, uncoded, polish]
+
+        let query = makeQuery()
+
+        // name filters
+        #expect(try await query.entities(matching: [.name(.equalTo("3rd Ave & Pine St"))], mode: .and, sortedBy: [], limit: nil).map(\.stopID) == ["1_75403"])
+        #expect(try await query.entities(matching: [.name(.contains("Ave"))], mode: .and, sortedBy: [], limit: nil).map(\.stopID) == ["1_75403", "1_75414"])
+        #expect(try await query.entities(matching: [.name(.hasPrefix("Ferry"))], mode: .and, sortedBy: [], limit: nil).map(\.stopID) == ["1_999"])
+        #expect(try await query.entities(matching: [.name(.hasSuffix("Pike St"))], mode: .and, sortedBy: [], limit: nil).map(\.stopID) == ["1_75414"])
+
+        // code filters
+        #expect(try await query.entities(matching: [.code(.hasPrefix("754"))], mode: .and, sortedBy: [], limit: nil).map(\.stopID) == ["1_75403", "1_75414"])
+        #expect(try await query.entities(matching: [.code(.equalTo(nil))], mode: .and, sortedBy: [], limit: nil).map(\.stopID) == ["1_999"])
+        #expect(try await query.entities(matching: [.code(.notEqualTo("75403"))], mode: .and, sortedBy: [], limit: nil).map(\.stopID) == ["1_75414", "1_999"])
+
+        // AND / OR combinations
+        let andHit = try await query.entities(
+            matching: [.name(.contains("Ave")), .code(.hasSuffix("14"))],
+            mode: .and,
+            sortedBy: [],
+            limit: nil
+        )
+        #expect(andHit.map(\.stopID) == ["1_75414"])
+
+        let orHits = try await query.entities(
+            matching: [.code(.equalTo("75403")), .name(.hasPrefix("Ferry"))],
+            mode: .or,
+            sortedBy: [],
+            limit: nil
+        )
+        #expect(orHits.map(\.stopID) == ["1_75403", "1_999"])
+
+        // Cross-region with regionIdentifier comparator (including diacritic-insensitive Polish match)
+        let region2Hits = try await query.entities(
+            matching: [.regionIdentifier(2, equal: true), .name(.contains("wolnosci"))],
+            mode: .and,
+            sortedBy: [],
+            limit: nil
+        )
+        #expect(region2Hits.map(\.stopID) == ["2_1201"])
+
+        // Conflicting regionIdentifier predicates in AND mode return empty
+        let conflicting = try await query.entities(
+            matching: [.regionIdentifier(1, equal: true), .regionIdentifier(2, equal: true)],
+            mode: .and,
+            sortedBy: [],
+            limit: nil
+        )
+        #expect(conflicting.isEmpty)
+    }
+
+    @Test func `StopCacheRepository backs property query, text search, and identifier lookup`() async throws {
+        setCurrentRegion(1)
+        let store = UserDefaultsStore(userDefaults: userDefaults)
+
+        let bookmarked = makeStop(id: "1_100", name: "Pine Bookmarked", code: "100", regionID: 1)
+        let cachedPine = makeStop(id: "1_200", name: "Pine & Broadway", code: "200", regionID: 1)
+        let cachedOther = makeStop(id: "1_300", name: "Rainier & Genesee", code: "300", regionID: 1)
+        let cachedRegion2 = makeStop(id: "2_400", name: "Kraków Główny", code: "400", regionID: 2)
+
+        store.bookmarks = [Bookmark(name: "Bookmarked", regionIdentifier: 1, stop: bookmarked)]
+        cache.saveStops([bookmarked, cachedPine, cachedOther], regionId: 1)
+        cache.saveStops([cachedRegion2], regionId: 2)
+
+        let query = makeQuery(withCache: true)
+
+        // Text search prioritizes bookmarked/recent and appends deduplicated cached stops
+        let textHits = try await query.entities(matching: "Pine")
+        #expect(textHits.map(\.stopID) == ["1_100", "1_200"])
+
+        // Code search via StopCacheRepository
+        let codeHits = try await query.entities(
+            matching: [.code(.hasPrefix("30"))],
+            mode: .and,
+            sortedBy: [],
+            limit: nil
+        )
+        #expect(codeHits.map(\.stopID) == ["1_300"])
+
+        // Paging fallback (.hasSuffix / .notEqualTo) reads cached stops too
+        let suffixHits = try await query.entities(
+            matching: [.name(.hasSuffix("Genesee"))],
+            mode: .and,
+            sortedBy: [],
+            limit: nil
+        )
+        #expect(suffixHits.map(\.stopID) == ["1_300"])
+
+        // Cross-region cache query via regionIdentifier
+        let region2Hits = try await query.entities(
+            matching: [.regionIdentifier(2, equal: true)],
+            mode: .and,
+            sortedBy: [],
+            limit: nil
+        )
+        #expect(region2Hits.map(\.stopID) == ["2_400"])
+
+        // Identifier lookup resolves cached stop before falling back to stub
+        let resolved = try await query.entities(for: ["region_2_stop_2_400", "region_1_stop_1_missing"])
+        #expect(resolved.map(\.name) == ["Kraków Główny", nil])
+        #expect(resolved.last?.title == "Stop 1_missing")
+    }
+
+    @Test func `Property query sorting and limit behave deterministically`() throws {
+        let stopA = makeStop(id: "1_1", name: "Alpha Stop", code: "200", regionID: 1)
+        let stopB = makeStop(id: "1_2", name: "Zebra Stop", code: "100", regionID: 1)
+        let stopC = makeStop(id: "2_3", name: "Middle Stop", code: "", regionID: 2)
+
+        let byNameDesc = StopEntityMapping.entities(
+            matching: [],
+            mode: .and,
+            sortedBy: [(\StopEntity.$name, .descending)],
+            limit: nil,
+            bookmarks: [],
+            recentStops: [stopA, stopB],
+            currentRegionID: 1,
+            stopCache: nil
+        )
+        #expect(byNameDesc.map(\.stopID) == ["1_2", "1_1"])
+
+        let byCodeAscLimited = StopEntityMapping.entities(
+            matching: [.regionIdentifier(0, equal: false)],
+            mode: .and,
+            sortedBy: [(\StopEntity.$code, .ascending)],
+            limit: 2,
+            bookmarks: [],
+            recentStops: [stopA, stopB, stopC],
+            currentRegionID: 1,
+            stopCache: nil
+        )
+        #expect(byCodeAscLimited.map(\.stopID) == ["1_2", "1_1"])
+
+        let zeroLimit = StopEntityMapping.entities(
+            matching: [],
+            mode: .and,
+            sortedBy: [],
+            limit: 0,
+            bookmarks: [],
+            recentStops: [stopA, stopB],
+            currentRegionID: 1,
+            stopCache: nil
+        )
+        #expect(zeroLimit.isEmpty)
     }
 }

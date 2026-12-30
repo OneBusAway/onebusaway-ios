@@ -21,8 +21,12 @@ extension TripAttributes.StaticData {
     /// start paths and refresh arrival matching compare it raw too. Only a
     /// missing one falls back to the bookmark's name; a missing headsign
     /// becomes empty.
-    public static func bookmarkKeys(for bookmark: Bookmark) -> (routeShortName: String, routeHeadsign: String) {
+    public static func bookmarkKeys(for bookmark: BookmarkSnapshot) -> (routeShortName: String, routeHeadsign: String) {
         (bookmark.routeShortName ?? bookmark.name, bookmark.tripHeadsign ?? "")
+    }
+
+    public static func bookmarkKeys(for bookmark: Bookmark) -> (routeShortName: String, routeHeadsign: String) {
+        bookmarkKeys(for: bookmark.snapshot)
     }
 
     /// Whether two `StaticData` describe the same tracked trip: the same route

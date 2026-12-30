@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Synchronization
 import Testing
 @testable import OBAKit
 @testable import OBAKitCore
@@ -1061,6 +1062,8 @@ final class AgencyAlertsStoreTests: OBATestCase {
 
     @Test @MainActor
     func `Cold relaunch preserves failed regional agency alerts and disk cache while clearing succeeded feeds`() async throws {
+        store.suppressLiveAlertFetchesForTesting()
+        regionsService.removeDelegate(store)
         stubAgenciesWithCoverage(dataLoader: dataLoader)
         dataLoader.mock(data: try feed(alertIDs: ["regional-alert"], agencyID: "1")) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
         dataLoader.mock(data: try feed(alertIDs: ["agency-3-alert"], agencyID: "3")) { $0.url?.path.hasSuffix("/alerts-for-agency/3.pb") ?? false }
@@ -1132,6 +1135,8 @@ final class AgencyAlertsStoreTests: OBATestCase {
 
     @Test @MainActor
     func `Cold relaunch preserves cached regional alert when obacoService is nil and regional fetch fails`() async throws {
+        store.suppressLiveAlertFetchesForTesting()
+        regionsService.removeDelegate(store)
         stubAgenciesWithCoverage(dataLoader: dataLoader)
         dataLoader.mock(data: try feed(alertIDs: ["regional-alert"], agencyID: "1")) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
         dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
@@ -1169,6 +1174,8 @@ final class AgencyAlertsStoreTests: OBATestCase {
 
     @Test @MainActor
     func `Repeated failures across launches expire stale regional agency alerts after cacheTTL while fresher agencies survive`() async throws {
+        store.suppressLiveAlertFetchesForTesting()
+        regionsService.removeDelegate(store)
         stubAgenciesWithCoverage(dataLoader: dataLoader)
         dataLoader.mock(data: try feed(alertIDs: ["agency-1-alert"], agencyID: "1")) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
         dataLoader.mock(data: try feed(alertIDs: ["agency-3-initial"], agencyID: "3")) { $0.url?.path.hasSuffix("/alerts-for-agency/3.pb") ?? false }
@@ -1244,12 +1251,41 @@ final class AgencyAlertsStoreTests: OBATestCase {
         try await pastAllTTLStore.update()
         #expect(pastAllTTLStore.agencyAlerts.isEmpty)
         #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) == nil)
+
+        // Same store & RESTAPIService instance: once a cached agency expires, a subsequent
+        // failure must not renew its in-memory REST cache with a fresh timestamp.
+        let currentTime = Mutex(baseTime.addingTimeInterval(43_200))
+        let sameSessionStore = AgencyAlertsStore(
+            userDefaults: userDefaults,
+            regionsService: regionsService,
+            cacheTTL: ttl,
+            now: { currentTime.withLock { $0 } }
+        )
+        sameSessionStore.apiService = buildRESTService(dataLoader: midLoader)
+        sameSessionStore.obacoService = nil
+        try await sameSessionStore.update()
+        #expect(sameSessionStore.agencyAlerts.map(\.id) == ["agency-3-refreshed"])
+
+        midLoader.removeMappedResponses()
+        stubAgenciesWithCoverage(dataLoader: midLoader)
+        midLoader.mock(data: Data(), statusCode: 500) { $0.url?.path.contains("/alerts-for-agency/") ?? false }
+
+        currentTime.withLock { $0 = baseTime.addingTimeInterval(43_200 + ttl + 1) }
+        try await sameSessionStore.update()
+        #expect(sameSessionStore.agencyAlerts.isEmpty)
+        #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) == nil)
+
+        currentTime.withLock { $0 = baseTime.addingTimeInterval(43_200 + ttl + 60) }
+        try await sameSessionStore.update()
+        #expect(sameSessionStore.agencyAlerts.isEmpty)
+        #expect(userDefaults.data(forKey: AgencyAlertsStore.UserDefaultKeys.cachedRegionAlerts) == nil)
     }
 
     @Test @MainActor
     func `In-memory REST empty clear and non-empty cache survive prior Obaco failure on next regional failure`() async throws {
         // Case 1: Initial store has regional alert A. Next refresh gets REST [] (confirmed empty)
         // while Obaco fails. Following refresh fails REST and succeeds Obaco -> A must be cleared.
+        regionsService.removeDelegate(store)
         stubAgenciesWithCoverage(dataLoader: dataLoader)
         dataLoader.mock(data: try feed(alertIDs: ["agency-1-alert"], agencyID: "1")) { $0.url?.path.hasSuffix("/alerts-for-agency/1.pb") ?? false }
         dataLoader.mock(data: try feed(alertIDs: [])) { $0.url?.path.contains("/alerts-for-agency/") ?? false }

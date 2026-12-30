@@ -44,15 +44,40 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
         Array(Set(alert.informedEntity.compactMap { $0.hasStopID && !$0.stopID.isEmpty ? $0.stopID : nil })).sorted()
     }
 
-    /// Entity selectors with agency prefixes restored from the selector's `agencyID`
-    /// (or the alert's `agencyID` if the selector omits one). The OneBusAway server's
-    /// alerts feed strips agency prefixes via `ServiceAlertBuilderHelper.normalizeId`,
-    /// and raw IDs may contain underscores, so no underscore heuristic is used.
-    var watchEntitySelectors: [WatchServiceAlertSelector] {
-        var seen = Set<WatchServiceAlertSelector>()
-        var result: [WatchServiceAlertSelector] = []
+    struct WatchEntityScope: Sendable, Equatable {
+        let selectors: [WatchServiceAlertSelector]
+        let agencyIDs: [String]
+        let isRegionWide: Bool
+    }
+
+    /// Evaluates `alert.informedEntity` with GTFS-RT AND/OR rules for Apple Watch:
+    /// unrestricted selectors populate `isRegionWide` or `agencyIDs`, narrowed
+    /// route/stop selectors populate `selectors`, and selectors carrying
+    /// Watch-unverifiable qualifiers (`trip`, `directionID`, `routeType`) are omitted
+    /// so they never widen into an agency-wide or undirected Watch badge (#2976).
+    var watchEntityScope: WatchEntityScope {
+        var seenSelectors = Set<WatchServiceAlertSelector>()
+        var selectors: [WatchServiceAlertSelector] = []
+        var agencyIDs = Set<String>()
+        var isRegionWide = false
+
         for entity in alert.informedEntity {
-            let effectiveAgency = (entity.hasAgencyID && !entity.agencyID.isEmpty) ? entity.agencyID : agencyID
+            if Self.isAgencyWideSelector(entity) {
+                if entity.agencyID.isEmpty {
+                    isRegionWide = true
+                } else {
+                    agencyIDs.insert(entity.agencyID)
+                }
+                continue
+            }
+
+            // WatchBookmarks have no tripID, GTFS direction_id, or route_type; matching
+            // these selectors without checking their qualifiers would over-notify riders.
+            guard !entity.hasTrip, !entity.hasDirectionID, !entity.hasRouteType else {
+                continue
+            }
+
+            let effectiveAgency = entity.hasAgencyID ? entity.agencyID : agencyID
             let routeID: RouteID? = (entity.hasRouteID && !entity.routeID.isEmpty)
                 ? (effectiveAgency.isEmpty ? entity.routeID : "\(effectiveAgency)_\(entity.routeID)")
                 : nil
@@ -61,11 +86,16 @@ public final class AgencyAlert: NSObject, Identifiable, @unchecked Sendable {
                 : nil
             guard routeID != nil || stopID != nil else { continue }
             let selector = WatchServiceAlertSelector(routeID: routeID, stopID: stopID)
-            if seen.insert(selector).inserted {
-                result.append(selector)
+            if seenSelectors.insert(selector).inserted {
+                selectors.append(selector)
             }
         }
-        return result
+
+        return WatchEntityScope(
+            selectors: selectors,
+            agencyIDs: agencyIDs.sorted(),
+            isRegionWide: isRegionWide
+        )
     }
 
     public var watchSeverity: WatchServiceAlertSeverity {
@@ -516,48 +546,23 @@ extension AgencyAlert {
     ) -> String? {
         guard !translations.isEmpty else { return nil }
 
-        let normalizedLangs = preferredLanguages.map { $0.replacingOccurrences(of: "_", with: "-") }
+        // Bundle also chooses a localization when none of its candidates match.
+        // Restrict each lookup to the requested language before comparing scripts
+        // and dialects, so an unrelated translation cannot intercept the fallback.
+        for preference in preferredLanguages + [defaultLanguageCode] {
+            let requested = preference.replacingOccurrences(of: "_", with: "-")
+            let code = languageCode(from: requested)
+            let candidates = translations.filter { !$0.language.isEmpty && languageCode(from: $0.language) == code }
+            guard !candidates.isEmpty else { continue }
 
-        // 1. Language matching using Bundle.preferredLocalizations.
-        // Evaluates preferred languages in priority order, matching exact tags as well as dialect
-        // and script fallbacks (e.g. "es-MX" -> "es", "zh-Hant-TW" -> "zh-Hant").
-        let availableLangs = translations.map { $0.language.replacingOccurrences(of: "_", with: "-") }
-        let matchedLangs = Bundle.preferredLocalizations(from: availableLangs, forPreferences: normalizedLangs)
-        for matched in matchedLangs {
-            if let match = translations.first(where: {
-                $0.language.replacingOccurrences(of: "_", with: "-").caseInsensitiveCompare(matched) == .orderedSame
-            }) {
-                return match.text
+            let tags = candidates.map { $0.language.replacingOccurrences(of: "_", with: "-") }
+            if let best = Bundle.preferredLocalizations(from: tags, forPreferences: [requested]).first,
+               let index = tags.firstIndex(where: { $0.caseInsensitiveCompare(best) == .orderedSame }) {
+                return candidates[index].text
             }
         }
 
-        // Steps 2-4 are a safety net. `availableLangs` is never empty here, and
-        // `Bundle.preferredLocalizations` returns one of its entries even when no
-        // preferred language matches (or `normalizedLangs` is empty), so step 1
-        // returns before reaching them.
-
-        // 2. Base language identifier fallback (e.g. "es", "fr", "zh") across preferred languages in order
-        for pref in normalizedLangs {
-            let prefCode = languageCode(from: pref)
-            guard !prefCode.isEmpty else { continue }
-            if let match = translations.first(where: {
-                let transCode = languageCode(from: $0.language)
-                return !transCode.isEmpty && transCode == prefCode
-            }) {
-                return match.text
-            }
-        }
-
-        // 3. Fall back to English ("en")
-        if let exactEn = translations.first(where: {
-            $0.language.caseInsensitiveCompare(defaultLanguageCode) == .orderedSame ||
-            languageCode(from: $0.language) == defaultLanguageCode
-        }) {
-            return exactEn.text
-        }
-
-        // 4. Fall back to raw / first translation
-        return translations.first?.text
+        return translations.first(where: { $0.language.isEmpty })?.text ?? translations.first?.text
     }
 }
 

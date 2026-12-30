@@ -51,6 +51,22 @@ struct DestinationArrivalTests {
         )
     }
 
+    @Test func `Trip schedules are keyed by region as well as trip and date`() throws {
+        let firstRegion = try Fixtures.arrivalDeparture()
+        let secondRegion = try Fixtures.arrivalDeparture()
+        let references = try Fixtures.dictionaryToModel(type: References.self, dictionary: [:])
+        firstRegion.loadReferences(references, regionIdentifier: 1)
+        secondRegion.loadReferences(references, regionIdentifier: 2)
+
+        let firstKey = TripScheduleKey(arrivalDeparture: firstRegion)
+        let secondKey = TripScheduleKey(arrivalDeparture: secondRegion)
+        let schedules = [firstKey: try stopTimes(["origin", "home"])]
+
+        #expect(firstRegion.tripID == secondRegion.tripID)
+        #expect(firstRegion.serviceDate == secondRegion.serviceDate)
+        #expect(schedules[secondKey] == nil)
+    }
+
     @Test func `A late trip arrives late at the destination by the same amount`() throws {
         let schedule = try stopTimes(["a", "b", "origin", "d", "home"])
         let departure = try origin(stopID: "origin", stopSequence: 2, delay: 300)
@@ -61,6 +77,32 @@ struct DestinationArrivalTests {
         #expect(arrival.scheduledArrivalDate == scheduledArrival)
         #expect(arrival.arrivalDate == scheduledArrival.addingTimeInterval(300))
         #expect(arrival.isRealTime)
+    }
+
+    @Test func `Destination estimates use departure delay after a layover`() throws {
+        let schedule = try stopTimes(["start", "origin", "home"])
+        let arrival = scheduledTime(atIndex: 1)
+        let departure = try Fixtures.arrivalDeparture(
+            predicted: true, scheduledArrival: arrival, predictedArrival: arrival + 240,
+            scheduledDeparture: arrival + 300, predictedDeparture: arrival + 300,
+            stopSequence: 1, stopID: "origin"
+        )
+        let result = try #require(DestinationArrival.estimate(origin: departure, stopTimes: schedule, destinationStopID: "home"))
+        #expect(result.isRealTime)
+        #expect(result.arrivalDate == result.scheduledArrivalDate)
+    }
+
+    @Test(arguments: [true, false])
+    func `An origin with no departure timestamp uses available arrival data`(hasArrivalPrediction: Bool) throws {
+        let schedule = try stopTimes(["origin", "home"])
+        let arrival = scheduledTime(atIndex: 0)
+        let departure = try Fixtures.arrivalDeparture(
+            predicted: true, scheduledArrival: arrival, predictedArrival: hasArrivalPrediction ? arrival + 180 : nil,
+            scheduledDeparture: arrival, stopSequence: 0, stopID: "origin"
+        )
+        let result = try #require(DestinationArrival.estimate(origin: departure, stopTimes: schedule, destinationStopID: "home"))
+        #expect(result.isRealTime == hasArrivalPrediction)
+        #expect(result.arrivalDate == result.scheduledArrivalDate.addingTimeInterval(hasArrivalPrediction ? 180 : 0))
     }
 
     @Test func `An early trip arrives early at the destination`() throws {
@@ -118,8 +160,7 @@ struct DestinationArrivalTests {
         #expect(DestinationArrival.estimate(origin: departure, stopTimes: schedule, destinationStopID: "home") == nil)
     }
 
-    /// If the sequence doesn't line up with the schedule, the first visit to
-    /// the origin stop is used rather than giving up.
+    /// A stop ID alone can still identify an origin that the trip visits once.
     @Test func `A stop sequence that disagrees with the schedule falls back to the origin's stop ID`() throws {
         let schedule = try stopTimes(["a", "origin", "home"])
         let departure = try Fixtures.arrivalDeparture(
@@ -133,6 +174,21 @@ struct DestinationArrivalTests {
         let arrival = try #require(DestinationArrival.estimate(origin: departure, stopTimes: schedule, destinationStopID: "home"))
 
         #expect(arrival.scheduledArrivalDate == Date(timeIntervalSinceReferenceDate: TimeInterval(scheduledTime(atIndex: 2))))
+    }
+
+    @Test func `A mismatched sequence uses the timed boarding visit on a loop`() throws {
+        let schedule = try stopTimes(["origin", "home", "b", "origin", "c"])
+        let departure = try Fixtures.arrivalDeparture(
+            predicted: false,
+            scheduledArrival: scheduledTime(atIndex: 3),
+            scheduledDeparture: scheduledTime(atIndex: 3),
+            stopSequence: 7,
+            stopID: "origin"
+        )
+
+        #expect(DestinationArrival.estimate(origin: departure, stopTimes: schedule, destinationStopID: "home") == nil)
+        let arrival = try #require(DestinationArrival.estimate(origin: departure, stopTimes: schedule, destinationStopID: "c"))
+        #expect(arrival.scheduledArrivalDate == Date(timeIntervalSinceReferenceDate: TimeInterval(scheduledTime(atIndex: 4))))
     }
 
     @Test func `An origin stop not found anywhere in stop times returns nil arrival`() throws {

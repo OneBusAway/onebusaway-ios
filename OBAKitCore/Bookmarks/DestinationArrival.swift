@@ -33,14 +33,14 @@ public struct DestinationArrival: Equatable, Sendable {
     ///
     /// The trip's deviation from schedule at the origin is carried forward to the
     /// destination. OBA servers propagate a vehicle's delay down the rest of its
-    /// trip the same way, and it keeps the arrival consistent with the departure
-    /// the card shows next to it.
+    /// trip the same way. Prefer departure over arrival at the boarding stop:
+    /// a scheduled dwell can absorb an incoming delay.
     ///
     /// The origin is located by `origin.stopSequence` (its index in the trip's
-    /// stop list), falling back to the first visit to its stop ID if the two
-    /// disagree. The destination must come *after* the origin, so a loop trip
-    /// that visits the destination before the origin does not report a time
-    /// that has already passed.
+    /// stop list), falling back to the matching stop visit closest to the
+    /// origin's scheduled time if the two disagree. The destination must come
+    /// *after* the origin, so a loop trip that visits the destination before
+    /// the origin does not report a time that has already passed.
     ///
     /// - Parameters:
     ///   - origin: The departure from the bookmark's origin stop.
@@ -62,14 +62,19 @@ public struct DestinationArrival: Equatable, Sendable {
             return nil
         }
 
-        let deviation: TimeInterval = origin.predicted
-            ? origin.arrivalDepartureDate.timeIntervalSince(origin.scheduledDate)
-            : 0
+        let deviation: TimeInterval?
+        if origin.predicted, let departure = origin.predictedDeparture {
+            deviation = departure.timeIntervalSince(origin.scheduledDeparture)
+        } else if origin.predicted, let arrival = origin.predictedArrival {
+            deviation = arrival.timeIntervalSince(origin.scheduledArrival)
+        } else {
+            deviation = nil
+        }
 
         return DestinationArrival(
-            arrivalDate: scheduledArrival.addingTimeInterval(deviation),
+            arrivalDate: scheduledArrival.addingTimeInterval(deviation ?? 0),
             scheduledArrivalDate: scheduledArrival,
-            isRealTime: origin.predicted
+            isRealTime: deviation != nil
         )
     }
 
@@ -78,7 +83,14 @@ public struct DestinationArrival: Equatable, Sendable {
         if stopTimes.indices.contains(sequence), stopTimes[sequence].stopID == origin.stopID {
             return sequence
         }
-        return stopTimes.firstIndex { $0.stopID == origin.stopID }
+        let visits = stopTimes.indices.filter { stopTimes[$0].stopID == origin.stopID }
+        let timedVisits = visits.compactMap { index -> (index: Int, difference: TimeInterval)? in
+            let stopTime = stopTimes[index]
+            let date = origin.arrivalDepartureStatus == .departing ? stopTime.departureDate : stopTime.arrivalDate
+            guard let date else { return nil }
+            return (index, abs(date.timeIntervalSince(origin.scheduledDate)))
+        }
+        return timedVisits.min { $0.difference < $1.difference }?.index ?? visits.first
     }
 }
 
@@ -99,12 +111,14 @@ public enum DestinationArrivalLookup: Equatable, Sendable {
     case arrives(DestinationArrival)
 }
 
-/// Identifies one run of a trip, the unit at which schedules are cached.
+/// Identifies one run of a trip within its region for the schedule cache.
 struct TripScheduleKey: Hashable, Sendable {
+    let regionIdentifier: Int?
     let tripID: TripIdentifier
     let serviceDate: Date
 
     init(arrivalDeparture: ArrivalDeparture) {
+        self.regionIdentifier = arrivalDeparture.regionIdentifier
         self.tripID = arrivalDeparture.tripID
         self.serviceDate = arrivalDeparture.serviceDate
     }

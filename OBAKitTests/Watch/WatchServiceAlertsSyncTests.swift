@@ -691,4 +691,211 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
         #expect(summary.activePeriods.count == 1)
         #expect(summary.isActive(at: now))
     }
+
+    @Test func reviewMixedAgencyAndRouteScopes() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let agencies = try Fixtures.loadRESTAPIPayload(type: [AgencyWithCoverage].self, fileName: "agencies_with_coverage.json")
+        let metroAgency = try #require(agencies.first { $0.agencyID == "1" })
+
+        var agencyWideSelector = TransitRealtime_EntitySelector()
+        agencyWideSelector.agencyID = "1"
+
+        var routeSelector = TransitRealtime_EntitySelector()
+        routeSelector.agencyID = "1"
+        routeSelector.routeID = "40"
+
+        var header = TransitRealtime_TranslatedString.Translation()
+        header.language = "en"
+        header.text = "Metro network and Route 40 notice"
+        var proto = TransitRealtime_Alert()
+        proto.severityLevel = .warning
+        proto.informedEntity = [agencyWideSelector, routeSelector]
+        proto.headerText.translation = [header]
+
+        var entity = TransitRealtime_FeedEntity()
+        entity.id = "mixed-agency-and-route"
+        entity.alert = proto
+
+        let alert = try AgencyAlert(feedEntity: entity, agency: metroAgency)
+        let route40Bookmark = makeBookmark(stopID: "1_100", routeID: "1_40")
+        let route99Bookmark = makeBookmark(stopID: "1_200", routeID: "1_99")
+        let soundTransitBookmark = makeBookmark(stopID: "40_500", routeID: "40_550")
+
+        let route99Only = try #require(WatchServiceAlert(agencyAlert: alert, matching: [route99Bookmark], now: now))
+        #expect(route99Only.affectedAgencyIDs == ["1"])
+        #expect(route99Only.matches(bookmark: route99Bookmark))
+        #expect(!route99Only.matches(bookmark: soundTransitBookmark))
+
+        let combined = try #require(WatchServiceAlert(
+            agencyAlert: alert,
+            matching: [route40Bookmark, route99Bookmark, soundTransitBookmark],
+            now: now
+        ))
+        #expect(combined.affectedAgencyIDs == ["1"])
+        #expect(combined.matches(bookmark: route40Bookmark))
+        #expect(combined.matches(bookmark: route99Bookmark))
+        #expect(!combined.matches(bookmark: soundTransitBookmark))
+    }
+
+    @Test func reviewSeparateAgencySelectors() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let agencies = try Fixtures.loadRESTAPIPayload(type: [AgencyWithCoverage].self, fileName: "agencies_with_coverage.json")
+        let metroAgency = try #require(agencies.first { $0.agencyID == "1" })
+        let stAgency = try #require(agencies.first { $0.agencyID == "40" })
+
+        var metroSelector = TransitRealtime_EntitySelector()
+        metroSelector.agencyID = "1"
+        var stSelector = TransitRealtime_EntitySelector()
+        stSelector.agencyID = "40"
+
+        func buildAlert(selectors: [TransitRealtime_EntitySelector], agency: AgencyWithCoverage) throws -> AgencyAlert {
+            var header = TransitRealtime_TranslatedString.Translation()
+            header.language = "en"
+            header.text = "Regional multi-agency notice"
+            var proto = TransitRealtime_Alert()
+            proto.severityLevel = .warning
+            proto.informedEntity = selectors
+            proto.headerText.translation = [header]
+
+            var entity = TransitRealtime_FeedEntity()
+            entity.id = "multi-agency-alert"
+            entity.alert = proto
+            return try AgencyAlert(feedEntity: entity, agency: agency)
+        }
+
+        // Constructed with agency 1 first, synced with only a 40_100 / 40_99 bookmark.
+        let metroFirstAlert = try buildAlert(selectors: [metroSelector, stSelector], agency: metroAgency)
+        let stFirstAlert = try buildAlert(selectors: [stSelector, metroSelector], agency: stAgency)
+
+        let stBookmark = makeBookmark(stopID: "40_100", routeID: "40_99")
+        let metroBookmark = makeBookmark(stopID: "1_100", routeID: "1_40")
+        let otherAgencyBookmark = makeBookmark(stopID: "99_1", routeID: "99_1")
+
+        for alert in [metroFirstAlert, stFirstAlert] {
+            let stOnlySummary = try #require(WatchServiceAlert(agencyAlert: alert, matching: [stBookmark], now: now))
+            #expect(stOnlySummary.affectedAgencyIDs == ["40"])
+            #expect(stOnlySummary.matches(bookmark: stBookmark))
+            #expect(!stOnlySummary.matches(bookmark: otherAgencyBookmark))
+
+            let stStop = Stop(id: "40_100", name: "ST Stop", location: CLLocation(latitude: 47.6, longitude: -122.3))
+            #expect(stOnlySummary.matches(stop: stStop))
+
+            let bothAgencies = try #require(WatchServiceAlert(
+                agencyAlert: alert,
+                matching: [metroBookmark, stBookmark, otherAgencyBookmark],
+                now: now
+            ))
+            #expect(bothAgencies.affectedAgencyIDs == ["1", "40"])
+            #expect(bothAgencies.matches(bookmark: metroBookmark))
+            #expect(bothAgencies.matches(bookmark: stBookmark))
+            #expect(!bothAgencies.matches(bookmark: otherAgencyBookmark))
+        }
+    }
+
+    @Test func `Narrowed trip, direction, and routeType selectors never widen into agency-wide or undirected Watch alerts`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let agencies = try Fixtures.loadRESTAPIPayload(type: [AgencyWithCoverage].self, fileName: "agencies_with_coverage.json")
+        let metroAgency = try #require(agencies.first { $0.agencyID == "1" })
+
+        let route40Bookmark = makeBookmark(stopID: "1_100", routeID: "1_40")
+        let route99Bookmark = makeBookmark(stopID: "1_200", routeID: "1_99")
+
+        func alertWithSelectors(_ selectors: [TransitRealtime_EntitySelector], id: String) throws -> AgencyAlert {
+            var header = TransitRealtime_TranslatedString.Translation()
+            header.language = "en"
+            header.text = "Qualified alert \(id)"
+            var proto = TransitRealtime_Alert()
+            proto.severityLevel = .warning
+            proto.informedEntity = selectors
+            proto.headerText.translation = [header]
+
+            var entity = TransitRealtime_FeedEntity()
+            entity.id = id
+            entity.alert = proto
+            return try AgencyAlert(feedEntity: entity, agency: metroAgency)
+        }
+
+        // Trip-specific selector with agency_id only (no route/stop): must not become agency-wide on Watch.
+        var tripSelector = TransitRealtime_EntitySelector()
+        tripSelector.agencyID = "1"
+        tripSelector.trip.tripID = "trip_T"
+        let tripAlert = try alertWithSelectors([tripSelector], id: "trip-only")
+        #expect(WatchServiceAlert(agencyAlert: tripAlert, matching: [route40Bookmark, route99Bookmark], now: now) == nil)
+        #expect(WatchServiceAlert.compactSummaries(from: [tripAlert], matching: [route40Bookmark], now: now).isEmpty)
+
+        // Direction-qualified route selector: Watch bookmarks lack direction_id so do not broaden to both directions.
+        var directionRouteSelector = TransitRealtime_EntitySelector()
+        directionRouteSelector.agencyID = "1"
+        directionRouteSelector.routeID = "40"
+        directionRouteSelector.directionID = 0
+        let directionAlert = try alertWithSelectors([directionRouteSelector], id: "direction-qualified")
+        #expect(WatchServiceAlert(agencyAlert: directionAlert, matching: [route40Bookmark], now: now) == nil)
+
+        // Route-type-qualified selector without verifiable route/stop match must not widen to whole agency.
+        var routeTypeSelector = TransitRealtime_EntitySelector()
+        routeTypeSelector.agencyID = "1"
+        routeTypeSelector.routeType = Int32(Route.RouteType.bus.rawValue)
+        let routeTypeAlert = try alertWithSelectors([routeTypeSelector], id: "route-type-only")
+        #expect(WatchServiceAlert(agencyAlert: routeTypeAlert, matching: [route40Bookmark], now: now) == nil)
+
+        // Mixed [trip] + [route 40]: only route 40 matches; unrelated agency routes do not.
+        var route40Selector = TransitRealtime_EntitySelector()
+        route40Selector.agencyID = "1"
+        route40Selector.routeID = "40"
+        let mixedAlert = try alertWithSelectors([tripSelector, route40Selector], id: "mixed-trip-route")
+        let summary = try #require(WatchServiceAlert(
+            agencyAlert: mixedAlert,
+            matching: [route40Bookmark, route99Bookmark],
+            now: now
+        ))
+        #expect(summary.matches(bookmark: route40Bookmark))
+        #expect(!summary.matches(bookmark: route99Bookmark))
+    }
+
+    @Test func `Multi-agency WatchServiceAlert round-trips and legacy payload without affectedAgencyIDs stays compatible`() throws {
+        let multiAgency = WatchServiceAlert(
+            id: "multi-1",
+            title: "Multi-agency advisory",
+            severity: .info,
+            affectedAgencyIDs: ["1", "40"]
+        )
+        let payload = try WatchSyncPayload(bookmarks: [], groups: [], region: nil, alerts: [multiAgency])
+        let decoded = try WatchSyncPayload.decode(fromBinaryPlist: try payload.encodeToBinaryPlist())
+        #expect(decoded.alerts == [multiAgency])
+        #expect(decoded.alerts.first?.matches(bookmark: makeBookmark(stopID: "40_100", routeID: "40_99")) == true)
+
+        // Legacy payload encoding only `agencyID` (without `affectedAgencyIDs`) keeps agency matching.
+        let legacyPlist: [String: Any] = [
+            "schemaVersion": 1,
+            "revision": "legacy_rev",
+            "sequenceNumber": 1,
+            "bookmarks": [],
+            "groups": [],
+            "alerts": [[
+                "id": "legacy-agency",
+                "title": "Metro advisory",
+                "severity": "warning",
+                "agencyID": "1",
+                "affectedRouteIDs": [],
+                "affectedStopIDs": [],
+                "isRegionWide": false
+            ]]
+        ]
+        let legacyData = try PropertyListSerialization.data(fromPropertyList: legacyPlist, format: .binary, options: 0)
+        let legacyDecoded = try WatchSyncPayload.decode(fromBinaryPlist: legacyData)
+        let legacyAlert = try #require(legacyDecoded.alerts.first)
+        #expect(legacyAlert.affectedAgencyIDs.isEmpty)
+        #expect(legacyAlert.matches(bookmark: makeBookmark(stopID: "1_100", routeID: "1_40")))
+        #expect(!legacyAlert.matches(bookmark: makeBookmark(stopID: "40_100", routeID: "40_99")))
+    }
+
+    @Test func `Sanitization preserves plain-text comparison operators while stripping HTML tags`() {
+        let alert = WatchServiceAlert(
+            id: "comparisons",
+            title: "Wait < 5 min and distance > 2 km",
+            body: "<p>Headways &lt; 5 min, walk <5 min (>2 buses/hr)</p><br/><a href=\"https://example.com\">Info</a>"
+        )
+        #expect(alert.title == "Wait < 5 min and distance > 2 km")
+        #expect(alert.body == "Headways < 5 min, walk <5 min (>2 buses/hr) Info")
+    }
 }

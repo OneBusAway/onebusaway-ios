@@ -68,7 +68,8 @@ class MapViewController: UIViewController,
         locationPromptPresenter.mapIsAtANaturalStoppingPoint(
             stopSheetIsPresenting: stopSheet.isPresenting,
             semiModalPanel: semiModalPanel,
-            semiModalMapItemController: semiModalMapItemController
+            semiModalMapItemController: semiModalMapItemController,
+            applicationIsActive: UIApplication.shared.applicationState == .active
         )
     }
 

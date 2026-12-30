@@ -1039,6 +1039,25 @@ final class StopViewModelTests: OBATestCase {
 
     // MARK: - Alarm Creation
 
+    @Test(arguments: [true, false]) @MainActor
+    func `Departure alarms are offered only for boardable visits`(departureEnabled: Bool) throws {
+        let app = createApplication(dataLoader: MockDataLoader(testName: name), analytics: AnalyticsMock())
+        app.pushService = PushService(serviceProvider: MockPushServiceProvider(), delegate: app)
+        try #require(app.obacoService != nil)
+        let reference = Int(Date(timeIntervalSinceNow: 20 * 60).timeIntervalSinceReferenceDate)
+        let departure = try Fixtures.arrivalDeparture(
+            predicted: false,
+            scheduledArrival: reference,
+            scheduledDeparture: reference,
+            departureEnabled: departureEnabled
+        )
+        let stop = StopViewModel(application: app, stopID: testStopID)
+        let trip = TripPageActionPresenter(application: app, presentingController: { nil })
+
+        #expect(stop.canCreateAlarm(for: departure) == departureEnabled)
+        #expect(trip.canCreateAlarm(for: departure) == departureEnabled)
+    }
+
     /// The rider tapped "Don't Allow" on the first-time prompt that `pushID()`
     /// raised. That's the Settings dead end, not a failed alarm, so the page shows
     /// the Settings guidance and no alarm error.

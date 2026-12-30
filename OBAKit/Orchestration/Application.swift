@@ -509,6 +509,7 @@ public class Application: CoreApplication, PushServiceDelegate {
         startRouteSpotlightIndexing()
         // Lets Open Route's picker offer every cached route, not only bookmarked ones.
         RouteEntityQuery.routeCache = stopCacheRepository
+        StopEntityQuery.stopCache = stopCacheRepository
 
         retireSyncedSpeedsIfUnsupported()
 
@@ -888,6 +889,13 @@ public class Application: CoreApplication, PushServiceDelegate {
     public func regionsService(_ service: RegionsService, changedAutomaticRegionSelection value: Bool) {
         let label = value ? AnalyticsLabels.setRegionAutomatically : AnalyticsLabels.setRegionManually
         analytics?.reportEvent(pageURL: "app://localhost/regions", label: label, value: nil)
+    }
+
+    public func regionsService(_ service: RegionsService, deletedCustomRegionIdentifier identifier: RegionIdentifier) {
+        let prefix = MapLayerVisibilityState.scopedPresetKey(layerID: "", regionID: identifier)
+        for key in userDefaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
+            userDefaults.removeObject(forKey: key)
+        }
     }
 
     public override func regionsService(_ service: RegionsService, willUpdateToRegion region: Region) {

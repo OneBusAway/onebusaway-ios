@@ -73,7 +73,7 @@ public enum OnDemandGeometry {
         }
 
         public func project(_ coordinate: CLLocationCoordinate2D) -> (x: Double, y: Double) {
-            let x = (coordinate.longitude - origin.longitude) * .pi / 180 * cosLatitude * earthRadiusMeters
+            let x = (coordinate.longitude - origin.longitude).remainder(dividingBy: 360) * .pi / 180 * cosLatitude * earthRadiusMeters
             let y = (coordinate.latitude - origin.latitude) * .pi / 180 * earthRadiusMeters
             return (x, y)
         }
@@ -81,7 +81,7 @@ public enum OnDemandGeometry {
         public func unproject(x: Double, y: Double) -> CLLocationCoordinate2D {
             let latitude = origin.latitude + y / earthRadiusMeters * 180 / .pi
             let longitude = cosLatitude == 0 ? origin.longitude : origin.longitude + x / (earthRadiusMeters * cosLatitude) * 180 / .pi
-            return CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+            return CLLocationCoordinate2D(latitude: latitude, longitude: longitude.remainder(dividingBy: 360))
         }
     }
 

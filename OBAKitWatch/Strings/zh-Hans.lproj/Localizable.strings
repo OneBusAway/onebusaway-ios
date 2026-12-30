@@ -234,3 +234,9 @@
 
 /* Button that clears the stops recently opened on Apple Watch */
 "search.clear_recent_stops" = "清除最近浏览过的车站";
+
+/* Empty state for the other transit platforms or bus bays at a station */
+"arrivals.station_platforms.empty" = "未找到其他站台。";
+
+/* Title of the list of other platforms or bays at a station */
+"stop_page.station_siblings.title" = "本站其他站台";
