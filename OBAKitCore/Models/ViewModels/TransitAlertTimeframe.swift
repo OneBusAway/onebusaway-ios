@@ -69,6 +69,10 @@ public struct TransitAlertTimeframe {
         }
 
         guard !remaining.isEmpty else {
+            // An open-ended period keeps the alert active, so never say it ended.
+            if periods.contains(where: { $0.start == nil && $0.end == nil }) {
+                return []
+            }
             // Every period here has an end, or it would still be remaining.
             let lastEnd = bounded.compactMap(\.end).max() ?? now
             return [String(format: Self.endedFormat, dateText(lastEnd, now: now))]
