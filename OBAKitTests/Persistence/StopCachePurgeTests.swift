@@ -603,6 +603,40 @@ final class StopCachePurgeTests {
         // A successful upgrade clears the recorded failure.
         #expect(userDefaults.object(forKey: database.lastAutoVacuumUpgradeFailureKey) == nil)
     }
+
+    @Test func `Concurrent auto_vacuum upgrade checks serialize cooldown defaults safely`() async throws {
+        let suiteName = "org.onebusaway.tests.autovacuum.concurrent.\(UUID().uuidString)"
+        let userDefaults = UserDefaults(suiteName: suiteName)!
+        defer { userDefaults.removePersistentDomain(forName: suiteName) }
+
+        let tempDir = FileManager.default.temporaryDirectory
+        let dbPath = tempDir.appendingPathComponent("test_autovacuum_concurrent_\(UUID().uuidString).sqlite").path
+        defer {
+            try? FileManager.default.removeItem(atPath: dbPath)
+            try? FileManager.default.removeItem(atPath: dbPath + "-wal")
+            try? FileManager.default.removeItem(atPath: dbPath + "-shm")
+        }
+
+        let unconfiguredQueue = try DatabaseQueue(path: dbPath)
+        try await unconfiguredQueue.write { db in
+            try db.execute(sql: "CREATE TABLE dummy (id INTEGER PRIMARY KEY)")
+        }
+
+        let database = try StopCacheDatabase(databasePath: dbPath, userDefaults: userDefaults)
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<16 {
+                group.addTask {
+                    database.upgradeAutoVacuumIfNeeded()
+                }
+            }
+        }
+
+        let autoVacuum = try await database.dbQueue.read { db in
+            try Int.fetchOne(db, sql: "PRAGMA auto_vacuum")
+        }
+        #expect(autoVacuum == 2)
+        #expect(userDefaults.object(forKey: database.lastAutoVacuumUpgradeFailureKey) == nil)
+    }
 }
 
 /// Accessed only on the database queue, including when the test reads the counts.

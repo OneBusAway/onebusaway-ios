@@ -15,6 +15,7 @@ struct StopArrivalsView: View {
     /// A trip bookmark's route and headsign, e.g. "44 to Ballard", over its
     /// departures.
     var tripTitle: String?
+    var openedInRegion: Region?
     @Environment(WatchAppHost.self) private var host
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
@@ -231,6 +232,20 @@ struct StopArrivalsView: View {
                         stale: stale,
                         scrollState: scrollState
                     )
+                }
+
+                if model.stop.parentStationID != nil,
+                   let openedInRegion,
+                   openedInRegion.regionIdentifier == host.currentRegion?.regionIdentifier,
+                   let apiService = host.apiService,
+                   apiService.regionIdentifier == openedInRegion.regionIdentifier,
+                   apiService.baseURL == openedInRegion.OBABaseURL {
+                    NavigationLink {
+                        WatchStationPlatformsView(stop: model.stop, region: openedInRegion, apiService: apiService)
+                    } label: {
+                        Label(WatchStationPlatformsView.title, systemImage: "signpost.right")
+                            .font(.footnote)
+                    }
                 }
             }
             .watchCrownList(

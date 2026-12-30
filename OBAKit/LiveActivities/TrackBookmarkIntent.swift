@@ -73,21 +73,63 @@ public struct TrackBookmarkIntent: AppIntent {
 }
 
 /// App Entity types are extracted off the main actor; OBAKit defaults to `@MainActor`.
-nonisolated public struct BookmarkEntity: AppEntity {
-    public static let typeDisplayRepresentation = TypeDisplayRepresentation(
+/// Not `nonisolated` on the struct itself: `@Property` property wrappers are
+/// incompatible with a `nonisolated` type under default `@MainActor` isolation.
+/// `AppEntity` conformance and read accessors remain `nonisolated`.
+public struct BookmarkEntity: AppEntity {
+    nonisolated public static let typeDisplayRepresentation = TypeDisplayRepresentation(
         name: LocalizedStringResource("bookmark_entity.type_name", defaultValue: "Bookmark", table: "AppIntents")
     )
-    public static let defaultQuery = BookmarkEntityQuery()
+    nonisolated public static let defaultQuery = BookmarkEntityQuery()
 
-    public var id: UUID
+    nonisolated public let id: UUID
+
+    @Property(title: LocalizedStringResource("bookmark_entity.property.name", defaultValue: "Name", table: "AppIntents"))
     public var name: String
 
-    public var displayRepresentation: DisplayRepresentation {
+    @Property(title: LocalizedStringResource("bookmark_entity.property.route_name", defaultValue: "Route", table: "AppIntents"))
+    public var routeName: String?
+
+    @Property(title: LocalizedStringResource("bookmark_entity.property.stop_name", defaultValue: "Stop", table: "AppIntents"))
+    public var stopName: String?
+
+    @Property(title: LocalizedStringResource("bookmark_entity.property.is_favorite", defaultValue: "Favorite", table: "AppIntents"))
+    public var isFavorite: Bool
+
+    @Property(title: LocalizedStringResource("bookmark_entity.property.region_identifier", defaultValue: "Region", table: "AppIntents"))
+    public var regionIdentifier: Int
+
+    nonisolated public init(
+        id: UUID,
+        name: String,
+        routeName: String? = nil,
+        stopName: String? = nil,
+        isFavorite: Bool = false,
+        regionIdentifier: Int = 0
+    ) {
+        self.id = id
+        self.name = name
+        self.routeName = routeName
+        self.stopName = stopName
+        self.isFavorite = isFavorite
+        self.regionIdentifier = regionIdentifier
+    }
+
+    nonisolated public var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(title: "\(name)")
     }
 }
 
-nonisolated public struct BookmarkEntityQuery: EntityStringQuery {
+/// Property filter comparators supported by `BookmarkEntityQuery`.
+nonisolated public enum BookmarkQueryComparator: Sendable, Equatable {
+    case name(EntityStringFilter)
+    case routeName(EntityStringFilter)
+    case stopName(EntityStringFilter)
+    case isFavorite(Bool, equal: Bool)
+    case regionIdentifier(Int, equal: Bool)
+}
+
+nonisolated public struct BookmarkEntityQuery: EntityStringQuery, EntityPropertyQuery {
     private let userDefaultsProvider: @Sendable () -> UserDefaults?
 
     public init() {
@@ -96,6 +138,60 @@ nonisolated public struct BookmarkEntityQuery: EntityStringQuery {
 
     init(userDefaultsProvider: @escaping @Sendable () -> UserDefaults?) {
         self.userDefaultsProvider = userDefaultsProvider
+    }
+
+    public static var properties: QueryProperties {
+        QueryProperties {
+            Property(\BookmarkEntity.$name) {
+                EqualToComparator { .name(.equalTo($0)) }
+                NotEqualToComparator { .name(.notEqualTo($0)) }
+                ContainsComparator { .name(.contains($0)) }
+                HasPrefixComparator { .name(.hasPrefix($0)) }
+                HasSuffixComparator { .name(.hasSuffix($0)) }
+            }
+            Property(\BookmarkEntity.$routeName) {
+                EqualToComparator { .routeName(.equalTo($0)) }
+                NotEqualToComparator { .routeName(.notEqualTo($0)) }
+                ContainsComparator { .routeName(.contains($0)) }
+                HasPrefixComparator { .routeName(.hasPrefix($0)) }
+                HasSuffixComparator { .routeName(.hasSuffix($0)) }
+            }
+            Property(\BookmarkEntity.$stopName) {
+                EqualToComparator { .stopName(.equalTo($0)) }
+                NotEqualToComparator { .stopName(.notEqualTo($0)) }
+                ContainsComparator { .stopName(.contains($0)) }
+                HasPrefixComparator { .stopName(.hasPrefix($0)) }
+                HasSuffixComparator { .stopName(.hasSuffix($0)) }
+            }
+            Property(\BookmarkEntity.$isFavorite) {
+                EqualToComparator { .isFavorite($0, equal: true) }
+                NotEqualToComparator { .isFavorite($0, equal: false) }
+            }
+            Property(\BookmarkEntity.$regionIdentifier) {
+                EqualToComparator { .regionIdentifier($0, equal: true) }
+                NotEqualToComparator { .regionIdentifier($0, equal: false) }
+            }
+        }
+    }
+
+    public static var sortingOptions: SortingOptions {
+        SortingOptions {
+            SortableBy(\.$name)
+            SortableBy(\.$routeName)
+            SortableBy(\.$stopName)
+            SortableBy(\.$isFavorite)
+            SortableBy(\.$regionIdentifier)
+        }
+    }
+
+    public static var findIntentDescription: IntentDescription? {
+        IntentDescription(
+            LocalizedStringResource(
+                "bookmark_entity_query.find_description",
+                defaultValue: "Find trip bookmarks matching the given filters.",
+                table: "AppIntents"
+            )
+        )
     }
 
     public func entities(for identifiers: [UUID]) async throws -> [BookmarkEntity] {
@@ -109,6 +205,23 @@ nonisolated public struct BookmarkEntityQuery: EntityStringQuery {
 
     public func entities(matching string: String) async throws -> [BookmarkEntity] {
         BookmarkIntentMapping.matching(string, in: tripBookmarkEntities())
+    }
+
+    public func entities(
+        matching comparators: [BookmarkQueryComparator],
+        mode: ComparatorMode,
+        sortedBy: [EntityQuerySort<BookmarkEntity>],
+        limit: Int?
+    ) async throws -> [BookmarkEntity] {
+        let (bookmarks, regionID) = loadBookmarksAndRegion()
+        return BookmarkIntentMapping.entities(
+            matching: comparators,
+            mode: mode,
+            sortedBy: sortedBy.map { ($0.by, $0.order) },
+            limit: limit,
+            from: bookmarks,
+            currentRegionIdentifier: regionID
+        )
     }
 
     /// Trip bookmarks in the current region only. A whole-stop bookmark has
@@ -137,10 +250,21 @@ nonisolated enum BookmarkIntentMapping {
     static let regionIdentifierUserDefaultsKey = RegionsService.currentRegionIdentifierUserDefaultsKey
     static let searchResultLimit = 20
 
+    static func entity(for bookmark: Bookmark) -> BookmarkEntity {
+        BookmarkEntity(
+            id: bookmark.id,
+            name: bookmark.name,
+            routeName: EntityPropertyFiltering.nonBlank(bookmark.routeShortName),
+            stopName: EntityPropertyFiltering.nonBlank(bookmark.stop.name),
+            isFavorite: bookmark.isFavorite,
+            regionIdentifier: bookmark.regionIdentifier
+        )
+    }
+
     static func entities(from bookmarks: [Bookmark], regionIdentifier: Int?) -> [BookmarkEntity] {
-        bookmarks.filter { $0.isTripBookmark && $0.regionIdentifier == regionIdentifier }.map {
-            BookmarkEntity(id: $0.id, name: $0.name)
-        }
+        bookmarks
+            .filter { $0.isTripBookmark && $0.regionIdentifier == regionIdentifier }
+            .map(entity(for:))
     }
 
     static func entities(for identifiers: [UUID], from bookmarks: [Bookmark], regionIdentifier: Int?) -> [BookmarkEntity] {
@@ -154,5 +278,67 @@ nonisolated enum BookmarkIntentMapping {
             entity.name.localizedStandardContains(query)
         }
         return Array(hits.prefix(searchResultLimit))
+    }
+
+    static func entities(
+        matching comparators: [BookmarkQueryComparator],
+        mode: EntityQueryComparatorMode,
+        sortedBy: [(PartialKeyPath<BookmarkEntity>, EntityQuerySort<BookmarkEntity>.Ordering)],
+        limit: Int?,
+        from bookmarks: [Bookmark],
+        currentRegionIdentifier: Int?
+    ) -> [BookmarkEntity] {
+        let filtersByRegion = comparators.contains { comparator in
+            if case .regionIdentifier = comparator { return true }
+            return false
+        }
+
+        let candidates: [BookmarkEntity]
+        if filtersByRegion {
+            candidates = bookmarks.filter(\.isTripBookmark).map(entity(for:))
+        } else {
+            guard let currentRegionIdentifier else { return [] }
+            candidates = entities(from: bookmarks, regionIdentifier: currentRegionIdentifier)
+        }
+
+        let filtered = EntityPropertyFiltering.filter(candidates, comparators: comparators, mode: mode, matches: matches)
+        let sorted = EntityPropertyFiltering.sort(filtered, by: sortedBy, compare: compare)
+        return EntityPropertyFiltering.limit(sorted, to: limit)
+    }
+
+    private static func matches(_ entity: BookmarkEntity, _ comparator: BookmarkQueryComparator) -> Bool {
+        switch comparator {
+        case .name(let filter):
+            return filter.matches(entity.name)
+        case .routeName(let filter):
+            return filter.matches(entity.routeName)
+        case .stopName(let filter):
+            return filter.matches(entity.stopName)
+        case .isFavorite(let expected, let equal):
+            return equal ? (entity.isFavorite == expected) : (entity.isFavorite != expected)
+        case .regionIdentifier(let expected, let equal):
+            return equal ? (entity.regionIdentifier == expected) : (entity.regionIdentifier != expected)
+        }
+    }
+
+    private static func compare(
+        _ lhs: BookmarkEntity,
+        _ rhs: BookmarkEntity,
+        keyPath: PartialKeyPath<BookmarkEntity>
+    ) -> ComparisonResult {
+        switch keyPath {
+        case \BookmarkEntity.$name, \BookmarkEntity.name:
+            return lhs.name.localizedStandardCompare(rhs.name)
+        case \BookmarkEntity.$routeName, \BookmarkEntity.routeName:
+            return EntityPropertyFiltering.compareOptionalStrings(lhs.routeName, rhs.routeName)
+        case \BookmarkEntity.$stopName, \BookmarkEntity.stopName:
+            return EntityPropertyFiltering.compareOptionalStrings(lhs.stopName, rhs.stopName)
+        case \BookmarkEntity.$isFavorite, \BookmarkEntity.isFavorite:
+            return EntityPropertyFiltering.compareBools(lhs.isFavorite, rhs.isFavorite)
+        case \BookmarkEntity.$regionIdentifier, \BookmarkEntity.regionIdentifier:
+            return EntityPropertyFiltering.compareValues(lhs.regionIdentifier, rhs.regionIdentifier)
+        default:
+            return .orderedSame
+        }
     }
 }

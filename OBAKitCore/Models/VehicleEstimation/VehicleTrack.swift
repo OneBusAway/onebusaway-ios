@@ -228,10 +228,11 @@ public struct VehicleTrack: Sendable {
         if newest.s >= length - tunables.terminalZoneMeters {
             return (newest.s, .holding)
         }
-        if let first = geometry.stops.first,
-           newest.s <= first.distanceAlongShape + tunables.terminalZoneMeters,
-           now < first.departure + newest.fix.scheduleDeviation {
-            return (newest.s, .holding)
+        var travelStart = newest.fix.fixTime
+        if let first = geometry.stops.first, newest.s <= first.distanceAlongShape + tunables.terminalZoneMeters {
+            let departure = first.departure + newest.fix.scheduleDeviation
+            if now < departure { return (newest.s, .holding) }
+            travelStart = max(travelStart, departure)
         }
         // Already past the horizon when it arrived: with nothing newer to go on,
         // advancing it would be the riskiest guess the estimator can make.
@@ -240,7 +241,9 @@ public struct VehicleTrack: Sendable {
         }
 
         let age = max(0, now.timeIntervalSince(newest.fix.fixTime))
-        let duration = min(age, tunables.horizon)
+        // A terminal layover uses up the age budget without moving the marker.
+        let travelEnd = min(now, newest.fix.fixTime + tunables.horizon)
+        let duration = max(0, travelEnd.timeIntervalSince(travelStart))
         let mode: VehicleEstimate.Mode = age > tunables.horizon ? .frozen : .estimated
 
         if geometry.hasSchedule {

@@ -501,14 +501,16 @@ public class Application: CoreApplication, PushServiceDelegate {
 
         configureTipKit()
         if let provider = config.appShortcutsProvider {
-            appShortcutParametersRefresher = AppShortcutParametersRefresher(provider: provider)
+            appShortcutParametersRefresher = AppShortcutParametersRefresher(userDataStore: userDataStore) {
+                provider.updateAppShortcutParameters()
+            }
         }
         startRegionStopSync()
-
         startStopSpotlightIndexing()
         startRouteSpotlightIndexing()
         // Lets Open Route's picker offer every cached route, not only bookmarked ones.
         RouteEntityQuery.routeCache = stopCacheRepository
+        StopEntityQuery.stopCache = stopCacheRepository
 
         retireSyncedSpeedsIfUnsupported()
 

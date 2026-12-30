@@ -339,7 +339,7 @@ public extension UILabel {
     }
 
     /// Creates a new autolayout `UILabel` that attempts to maintain full visibility. This means it will adjust
-    /// its font size, font scale, then font tightening to maintain visibilty. It also adapts to the user's content
+    /// its font size, font scale, then font tightening to maintain visibility. It also adapts to the user's content
     /// size setting, provided you specify a valid `UIFont`.
     /// - parameter font: The font to set for this label. It is recommended that you use
     ///     `.preferredFont` so it will adjust for content size. The default is `.preferredFont(forTextStyle: .body)`.

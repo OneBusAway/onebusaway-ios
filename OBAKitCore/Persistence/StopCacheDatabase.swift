@@ -9,6 +9,7 @@
 
 import Foundation
 import GRDB
+import Synchronization
 
 /// Manages the SQLite database used to cache transit stops for offline access and faster map rendering.
 /// See: https://github.com/OneBusAway/onebusaway-ios/issues/62
@@ -24,12 +25,18 @@ public final class StopCacheDatabase: Sendable {
     /// path, or a per-instance UUID for in-memory databases (which have no path).
     private let cooldownIdentity: String
 
+    private struct CooldownState {
+        /// `UserDefaults` is `@_nonSendable` in Foundation, so storing a caller-shared
+        /// instance requires `nonisolated(unsafe)`. Keeping it inside `CooldownState`
+        /// ensures every cooldown read/write goes through `cooldownMutex.withLock`.
+        nonisolated(unsafe) let userDefaults: UserDefaults
+    }
+
     /// The store recording `auto_vacuum` upgrade failures for the retry cooldown.
     /// Injected so tests can pass an isolated suite instead of the process-wide
     /// `.standard` store: suites run concurrently, so a failure recorded by one
-    /// test must not suppress upgrades in another. `UserDefaults` is thread-safe
-    /// by design, which is why this is `nonisolated(unsafe)` on this `Sendable` class.
-    nonisolated(unsafe) private let userDefaults: UserDefaults
+    /// test must not suppress upgrades in another.
+    private let cooldownMutex: Mutex<CooldownState>
 
     /// Creates a persistent database at the specified path.
     /// If the database file is corrupted, it is deleted and recreated since this is a cache.
@@ -63,7 +70,7 @@ public final class StopCacheDatabase: Sendable {
 
         dbQueue = queue
         cooldownIdentity = path
-        self.userDefaults = userDefaults
+        cooldownMutex = Mutex(CooldownState(userDefaults: userDefaults))
         try Self.makeMigrator().migrate(dbQueue)
     }
 
@@ -73,7 +80,7 @@ public final class StopCacheDatabase: Sendable {
         let queue = try DatabaseQueue(configuration: Self.makeConfiguration())
         dbQueue = queue
         cooldownIdentity = UUID().uuidString
-        self.userDefaults = userDefaults
+        cooldownMutex = Mutex(CooldownState(userDefaults: userDefaults))
         try Self.makeMigrator().migrate(dbQueue)
     }
 
@@ -83,7 +90,7 @@ public final class StopCacheDatabase: Sendable {
         let queue = try DatabaseQueue(path: databasePath, configuration: Self.makeConfiguration())
         dbQueue = queue
         cooldownIdentity = databasePath
-        self.userDefaults = userDefaults
+        cooldownMutex = Mutex(CooldownState(userDefaults: userDefaults))
         try Self.makeMigrator().migrate(dbQueue, upTo: lastMigration)
     }
 
@@ -124,8 +131,14 @@ public final class StopCacheDatabase: Sendable {
     /// store (`.standard` in production), so tests can isolate it with a
     /// per-test suite instead of sharing process-wide state.
     func upgradeAutoVacuumIfNeeded() {
-        if let lastFailure = userDefaults.object(forKey: lastAutoVacuumUpgradeFailureKey) as? Date,
-           Date().timeIntervalSince(lastFailure) < Self.autoVacuumUpgradeRetryCooldown {
+        let key = lastAutoVacuumUpgradeFailureKey
+        let inCooldown = cooldownMutex.withLock { state -> Bool in
+            guard let lastFailure = state.userDefaults.object(forKey: key) as? Date else {
+                return false
+            }
+            return Date().timeIntervalSince(lastFailure) < Self.autoVacuumUpgradeRetryCooldown
+        }
+        if inCooldown {
             return
         }
         do {
@@ -139,10 +152,14 @@ public final class StopCacheDatabase: Sendable {
                 }
             }
             // Success (or already upgraded): forget any recorded failure.
-            userDefaults.removeObject(forKey: lastAutoVacuumUpgradeFailureKey)
+            cooldownMutex.withLock { state in
+                state.userDefaults.removeObject(forKey: key)
+            }
         } catch {
             Logger.warn("Failed to upgrade auto_vacuum to INCREMENTAL: \(error)")
-            userDefaults.set(Date(), forKey: lastAutoVacuumUpgradeFailureKey)
+            cooldownMutex.withLock { state in
+                state.userDefaults.set(Date(), forKey: key)
+            }
         }
     }
 

@@ -179,11 +179,18 @@ extension RESTAPIService {
         id: StopID,
         minutesBefore: UInt,
         minutesAfter: UInt,
-        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
+        cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy,
+        allowsConstrainedNetworkAccess: Bool = true
     ) async throws -> (RESTAPIResponse<StopArrivals>, Data?) {
         let url = urlBuilder.getArrivalsAndDeparturesForStop(id: id, minutesBefore: minutesBefore, minutesAfter: minutesAfter)
         do {
-            return try await getDataKeepingBody(for: url, decodeRESTAPIResponseAs: StopArrivals.self, using: decoder, cachePolicy: cachePolicy)
+            return try await getDataKeepingBody(
+                for: url,
+                decodeRESTAPIResponseAs: StopArrivals.self,
+                using: decoder,
+                cachePolicy: cachePolicy,
+                allowsConstrainedNetworkAccess: allowsConstrainedNetworkAccess
+            )
         } catch let error as APIError where error.isNullResponseBody {
             return (try await noServiceArrivals(stopID: id, nullBodyError: error, cachePolicy: cachePolicy), nil)
         }
@@ -517,12 +524,15 @@ extension RESTAPIService {
         )
     }
 
-    /// `getScheduleForStop` for the server's today, also returning the
-    /// response body, so a caller can save it and decode it again with
-    /// `decodeKeptBody(_:from:)` while offline.
-    public nonisolated func getScheduleForStopKeepingBody(stopID: StopID) async throws -> (RESTAPIResponse<ScheduleForStop>, Data) {
+    /// `getScheduleForStop` with the response body, so a caller can save it and
+    /// decode it again later with `decodeKeptBody(_:from:)` while offline.
+    public nonisolated func getScheduleForStopKeepingBody(
+        stopID: StopID,
+        date: Date? = nil,
+        timeZone: TimeZone = .current
+    ) async throws -> (RESTAPIResponse<ScheduleForStop>, Data) {
         try await getDataKeepingBody(
-            for: urlBuilder.getScheduleForStop(id: stopID, date: nil),
+            for: urlBuilder.getScheduleForStop(id: stopID, date: date, timeZone: timeZone),
             decodeRESTAPIResponseAs: ScheduleForStop.self,
             using: decoder
         )

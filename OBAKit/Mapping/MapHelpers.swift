@@ -36,7 +36,7 @@ class MapHelpers {
     }
 
     class func coordinateSpanFrom(size: CGSize, centerCoordinate: CLLocationCoordinate2D, zoomLevel: Int) -> MKCoordinateSpan {
-        // convert center coordiate to pixel space
+        // convert center coordinate to pixel space
         let centerPixelX = self.longitudeToPixelSpaceX(longitude: centerCoordinate.longitude)
         let centerPixelY = self.latitudeToPixelSpaceY(latitude: centerCoordinate.latitude)
 

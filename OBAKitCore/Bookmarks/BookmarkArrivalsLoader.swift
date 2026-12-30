@@ -19,8 +19,12 @@ public struct BookmarkArrivalsRequest: Hashable, Sendable {
         self.tripKey = tripKey
     }
 
-    public init(bookmark: Bookmark) {
+    public init(bookmark: BookmarkSnapshot) {
         self.init(stopID: bookmark.stopID, tripKey: TripBookmarkKey(bookmark: bookmark))
+    }
+
+    public init(bookmark: Bookmark) {
+        self.init(bookmark: bookmark.snapshot)
     }
 
     public init(watchBookmark: WatchBookmark) {
@@ -330,7 +334,7 @@ public struct BookmarkArrivalsLoader: Sendable {
     /// failed has **no entry** — distinct from an empty array, which means the
     /// fetch worked and nothing is coming.
     public func departuresByBookmark(
-        for bookmarks: [Bookmark],
+        for bookmarks: [BookmarkSnapshot],
         using apiService: RESTAPIService
     ) async -> [UUID: [ArrivalDeparture]] {
         let requests = bookmarks.map { ($0.id, BookmarkArrivalsRequest(bookmark: $0)) }
@@ -353,6 +357,13 @@ public struct BookmarkArrivalsLoader: Sendable {
             }
         }
         return result
+    }
+
+    public func departuresByBookmark(
+        for bookmarks: [Bookmark],
+        using apiService: RESTAPIService
+    ) async -> [UUID: [ArrivalDeparture]] {
+        await departuresByBookmark(for: bookmarks.map(BookmarkSnapshot.init), using: apiService)
     }
 }
 

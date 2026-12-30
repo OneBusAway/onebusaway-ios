@@ -34,6 +34,14 @@
 /* The verb 'to open'. An item in the long-press menu of a service alert, which opens the alert. */
 "agency_alerts_controller.context_menu.open" = "打开";
 
+/* Current and upcoming service alert filters */
+"agency_alerts_controller.timing.all" = "全部";
+"agency_alerts_controller.timing.current" = "当前";
+"agency_alerts_controller.timing.upcoming" = "即将生效";
+"agency_alerts_controller.timing.empty_current" = "没有当前提醒";
+"agency_alerts_controller.timing.empty_upcoming" = "没有即将生效的提醒";
+"agency_alerts_controller.timing.label" = "提醒时段";
+
 /* The title of the Agency Alerts controller. */
 "agency_alerts_controller.title" = "通知";
 
@@ -749,6 +757,9 @@
 /* Error shown on the Nearby Stops screen when no API service is configured (e.g. no region selected). */
 "nearby_stops_controller.no_api_service_error" = "没有可用的公交数据服务。请在“设置”中选择一个地区。";
 
+/* Offline label for Nearby Stops loaded from the device cache */
+"nearby_stops_controller.showing_saved_stops" = "正在显示已保存的站点";
+
 /* The title of the Nearby Stops controller. */
 "nearby_stops_controller.title" = "附近的车站";
 
@@ -1055,6 +1066,9 @@
 /* Default direction label when no headsign is available */
 "schedule_view.direction_number_fmt" = "方向 %d";
 
+/* Notice above a timetable when the server reports its static transit feed has expired */
+"schedule.expired_data" = "此地区的时刻表数据已过期。";
+
 /* Error message shown when the schedule-for-route API endpoint is not available on the server. */
 "schedule_view.feature_not_supported" = "此地区不支持时刻表功能。公交公司的服务器未提供该功能。";
 
@@ -1066,6 +1080,9 @@
 
 /* Message when no stops are available for the selected direction */
 "schedule_view.no_stops_found" = "此方向未找到站点";
+
+/* Message when stops exist for the selected direction but no trips are scheduled on the selected date */
+"schedule_view.no_trips" = "此方向无计划班次";
 
 /* Headsign label showing destination */
 "schedule_view.to_headsign_fmt" = "开往：%@";
@@ -1605,6 +1622,9 @@
 
 /* Label for route picker in schedule view */
 "stop_schedule_view.route" = "线路";
+
+/* Notice when a stop timetable is read from the device because the server could not be reached */
+"stop_schedule_view.saved_timetable" = "正在显示已保存的时刻表";
 
 /* Title for the stop schedule toggle */
 "stop_schedule_view.stop_schedule" = "车站时刻表";
