@@ -48,6 +48,17 @@ final class StopSpotlightIndexerTests: OBATestCase {
         return cache
     }
 
+    /// Waits until `index` is holding a call from the indexer's current run.
+    ///
+    /// Runs are `.utility` tasks, and waiting on the fake doesn't raise their
+    /// priority, so a busy CI runner can leave one unscheduled until the test's
+    /// time limit. Awaiting the run itself does raise it.
+    private func waitUntilHolding(_ index: FakeStopIndex, by indexer: StopSpotlightIndexer) async {
+        let run = indexer.currentRun
+        Task(priority: .userInitiated) { _ = await run?.result }
+        await index.waitUntilHolding()
+    }
+
     // MARK: - Launch helpers
 
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -166,7 +177,7 @@ final class StopSpotlightIndexerTests: OBATestCase {
 
         await index.hold(next: .index)
         indexer.replaceAll()
-        await index.waitUntilHolding()
+        await waitUntilHolding(index, by: indexer)
 
         region = tampa
         indexer.replaceAll()
@@ -193,7 +204,7 @@ final class StopSpotlightIndexerTests: OBATestCase {
 
         await index.hold(next: .deleteAll)
         indexer.replaceAll()
-        await index.waitUntilHolding()
+        await waitUntilHolding(index, by: indexer)
 
         region = tampa
         indexer.replaceAll()
@@ -286,7 +297,7 @@ final class StopSpotlightIndexerTests: OBATestCase {
         await index.hold(next: .deleteAll)
         indexer.replaceAll()
         let replace = indexer.currentRun
-        await index.waitUntilHolding()
+        await waitUntilHolding(index, by: indexer)
 
         let stopB = makeStop("1_b", in: puget)
         store.add(Bookmark(name: stopB.name, regionIdentifier: puget.regionIdentifier, stop: stopB))
@@ -376,7 +387,7 @@ final class StopSpotlightIndexerTests: OBATestCase {
 
         await index.hold(next: .index)
         indexer.replaceAll()
-        await index.waitUntilHolding()
+        await waitUntilHolding(index, by: indexer)
         await index.failNextDelete()
         indexer.replaceAll()
         await index.release()
