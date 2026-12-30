@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Unit tests for scripts/vehicle_replay_fixture."""
 
+from __future__ import annotations
+
 import json
 import subprocess
 import sys
