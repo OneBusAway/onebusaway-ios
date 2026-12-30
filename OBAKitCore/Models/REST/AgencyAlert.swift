@@ -544,7 +544,10 @@ extension AgencyAlert {
         preferredLanguages: [String],
         from translations: [TransitRealtime_TranslatedString.Translation]
     ) -> String? {
-        guard !translations.isEmpty else { return nil }
+        let nonBlankTranslations = translations.filter {
+            !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard !nonBlankTranslations.isEmpty else { return nil }
 
         // Bundle also chooses a localization when none of its candidates match.
         // Restrict each lookup to the requested language before comparing scripts
@@ -552,7 +555,7 @@ extension AgencyAlert {
         for preference in preferredLanguages + [defaultLanguageCode] {
             let requested = preference.replacingOccurrences(of: "_", with: "-")
             let code = languageCode(from: requested)
-            let candidates = translations.filter { !$0.language.isEmpty && languageCode(from: $0.language) == code }
+            let candidates = nonBlankTranslations.filter { !$0.language.isEmpty && languageCode(from: $0.language) == code }
             guard !candidates.isEmpty else { continue }
 
             let tags = candidates.map { $0.language.replacingOccurrences(of: "_", with: "-") }
@@ -562,7 +565,7 @@ extension AgencyAlert {
             }
         }
 
-        return translations.first(where: { $0.language.isEmpty })?.text ?? translations.first?.text
+        return nonBlankTranslations.first(where: { $0.language.isEmpty })?.text ?? nonBlankTranslations.first?.text
     }
 }
 

@@ -222,4 +222,49 @@ final class AgencyAlertTranslationTests: OBATestCase {
 
         #expect(alert.title(preferredLanguages: ["ja", "ko"]) == "Deutscher Titel")
     }
+
+    @Test func `Blank preferred translation falls back to later non-blank preference or default`() throws {
+        let alert = try makeAlert(
+            headerTranslations: [
+                translation("fr", "   \n "),
+                translation("en", "Service detour")
+            ],
+            bodyTranslations: [
+                translation("fr", ""),
+                translation("en", "Use 3rd Ave stop")
+            ],
+            urlTranslations: [
+                translation("fr", " "),
+                translation("en", "https://example.com/en")
+            ]
+        )
+
+        #expect(alert.title(preferredLanguages: ["fr", "en"]) == "Service detour")
+        #expect(alert.body(preferredLanguages: ["fr", "en"]) == "Use 3rd Ave stop")
+        #expect(alert.url(preferredLanguages: ["fr", "en"])?.absoluteString == "https://example.com/en")
+    }
+
+    @Test func `Duplicate language tags skip leading empty entry for later non-empty text`() throws {
+        let alert = try makeAlert(headerTranslations: [
+            translation("fr", ""),
+            translation("fr", "   "),
+            translation("fr", "Détour en français")
+        ])
+
+        #expect(alert.title(preferredLanguages: ["fr", "en"]) == "Détour en français")
+    }
+
+    @Test func `Empty untagged and all-blank translations behave cleanly`() throws {
+        let untaggedAlert = try makeAlert(headerTranslations: [
+            translation("", "  "),
+            translation("", "System notice")
+        ])
+        #expect(untaggedAlert.title(preferredLanguages: ["fr"]) == "System notice")
+
+        let allBlankAlert = try makeAlert(headerTranslations: [
+            translation("fr", ""),
+            translation("en", " \t ")
+        ])
+        #expect(allBlankAlert.title(preferredLanguages: ["fr", "en"]) == nil)
+    }
 }
