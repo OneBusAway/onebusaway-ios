@@ -121,7 +121,13 @@ class LogViewerViewController: UIViewController, AppContext {
 
     // MARK: - Actions
 
-    func makeExportItems() -> [URL] {
+    /// Writes the logs and diagnostics to temporary files, off the main actor.
+    func makeExportItems() async -> [URL] {
+        await Self.writeExportItems(store: diagnosticsStore)
+    }
+
+    @concurrent
+    private static func writeExportItems(store: MetricKitDiagnosticsStore) async -> [URL] {
         var items: [URL] = []
         let logContent = Logger.combinedLogContent()
         if !logContent.isEmpty {
@@ -135,7 +141,7 @@ class LogViewerViewController: UIViewController, AppContext {
         }
 
         do {
-            if let diagnosticsURL = try diagnosticsStore.writeExportFile() {
+            if let diagnosticsURL = try store.writeExportFile() {
                 items.append(diagnosticsURL)
             }
         } catch {
@@ -146,8 +152,19 @@ class LogViewerViewController: UIViewController, AppContext {
     }
 
     @objc private func shareLogs() {
-        let items = makeExportItems()
+        // Off until the files are written, so a second tap can't start another share.
+        navigationItem.rightBarButtonItem?.isEnabled = false
 
+        Task {
+            let items = await makeExportItems()
+            navigationItem.rightBarButtonItem?.isEnabled = true
+            // The rider may have left the screen while the files were being written.
+            guard viewIfLoaded?.window != nil else { return }
+            presentShareSheet(for: items)
+        }
+    }
+
+    private func presentShareSheet(for items: [URL]) {
         guard !items.isEmpty else {
             let alert = UIAlertController(
                 title: OBALoc(
