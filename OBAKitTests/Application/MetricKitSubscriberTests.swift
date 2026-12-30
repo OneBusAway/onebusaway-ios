@@ -11,6 +11,7 @@ import Foundation
 import SwiftUI
 import Synchronization
 import Testing
+import UniformTypeIdentifiers
 @testable import App
 @testable import OBAKit
 @testable import OBAKitCore
@@ -247,6 +248,60 @@ final class MetricKitSubscriberTests: OBATestCase {
         #expect(!FileManager.default.fileExists(atPath: store.rotatedFileURL(index: 3).path))
     }
 
+    /// Rotation used to leave the export and the log viewer with only the newest summary.
+    @Test func `Export and log viewer keep the summaries in rotated files, oldest first`() throws {
+        // Too small for two summaries, so each one rotates the file before it.
+        let store = makeDiagnosticsStore(maxFileSizeBytes: 512, maxRotatedFiles: 2)
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        for index in 0..<3 {
+            let end = base.addingTimeInterval(Double(index) * 3600)
+            store.recordDiagnosticSummary(MetricKitDiagnosticSummary(
+                recordedAt: end,
+                timeStampBegin: end.addingTimeInterval(-3600),
+                timeStampEnd: end,
+                appVersion: "26.5.\(index)",
+                crashCount: 1
+            ))
+        }
+        try #require(store.existingFileURLs().count == 3)
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let exportURL = try #require(try store.writeExportFile(in: temporaryDirectory))
+        let exported = try decoder.decode(MetricKitDiagnosticsReport.self, from: Data(contentsOf: exportURL))
+        #expect(exported.diagnosticSummaries.map(\.appVersion) == ["26.5.0", "26.5.1", "26.5.2"])
+        #expect(exported.updatedAt == base.addingTimeInterval(2 * 3600))
+
+        let displayed = store.combinedLogAndDiagnosticsText(logs: "")
+        #expect(displayed.contains("26.5.0"))
+
+        // An unreadable active file doesn't hide the rotated ones.
+        try Data("not JSON".utf8).write(to: store.activeFileURL)
+        let remaining = try decoder.decode(MetricKitDiagnosticsReport.self, from: try #require(store.exportedJSONData()))
+        #expect(remaining.diagnosticSummaries.map(\.appVersion) == ["26.5.0", "26.5.1"])
+    }
+
+    /// Both files used to be offered as plain data, which hides them from apps that take text or JSON.
+    @Test(arguments: [("app-logs.txt", UTType.plainText), ("metrickit-diagnostics.json", UTType.json)])
+    func `A shared diagnostics file is offered as its own type`(filename: String, contentType: UTType) async throws {
+        let contents = Data("{}".utf8)
+        let provider = NSItemProvider()
+        provider.register(ExportedDiagnosticFile(filename: filename, contentType: contentType, data: contents))
+
+        #expect(provider.registeredTypeIdentifiers == [contentType.identifier])
+
+        let shared: (name: String, data: Data) = try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadFileRepresentation(for: contentType) { url, _, error in
+                continuation.resume(with: Result {
+                    guard let url else { throw error ?? CocoaError(.fileNoSuchFile) }
+                    return (url.lastPathComponent, try Data(contentsOf: url))
+                })
+            }
+        }
+        #expect(shared.name == filename)
+        #expect(shared.data == contents)
+    }
+
     @Test func `Oversized single diagnostic payload trims sub-entries to stay within size cap`() throws {
         let cap = 600
         let store = makeDiagnosticsStore(maxFileSizeBytes: cap, maxRotatedFiles: 1)
@@ -307,7 +362,7 @@ final class MetricKitSubscriberTests: OBATestCase {
         #expect(manager.activeSubscriberCount == 0)
     }
 
-    @Test func `LogViewerViewController exports persisted MetricKit diagnostics JSON`() throws {
+    @Test func `LogViewerViewController exports persisted MetricKit diagnostics JSON`() async throws {
         let store = makeDiagnosticsStore()
         store.recordMetricSummary(
             MetricKitMetricSummary(
@@ -321,7 +376,7 @@ final class MetricKitSubscriberTests: OBATestCase {
 
         let application = buildApplication(queue: OperationQueue(), dataLoader: MockDataLoader(testName: name))
         let controller = LogViewerViewController(application: application, diagnosticsStore: store)
-        let exportItems = controller.makeExportItems()
+        let exportItems = await controller.makeExportItems()
 
         let jsonFile = try #require(exportItems.first { $0.lastPathComponent == MetricKitDiagnosticsStore.activeFileName })
         let exportedData = try Data(contentsOf: jsonFile)
