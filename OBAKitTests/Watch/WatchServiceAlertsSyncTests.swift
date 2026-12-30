@@ -898,4 +898,120 @@ final class WatchServiceAlertsSyncTests: OBATestCase {
         #expect(alert.title == "Wait < 5 min and distance > 2 km")
         #expect(alert.body == "Headways < 5 min, walk <5 min (>2 buses/hr) Info")
     }
+
+    @Test func reviewActivePeriodBeyondLimit() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let bookmark = makeBookmark()
+
+        let farFuturePeriods: [(start: Date?, end: Date?)] = (0..<(WatchServiceAlert.maxActivePeriods + 1)).map { index in
+            let start = now.addingTimeInterval(TimeInterval(360_000 + index * 3_600))
+            return (start: start, end: start.addingTimeInterval(1_800))
+        }
+        let nearFutureStart = now.addingTimeInterval(7_200)
+        let nearFutureEnd = now.addingTimeInterval(10_800)
+        let currentStart = now.addingTimeInterval(-600)
+        let currentEnd = now.addingTimeInterval(3_600)
+
+        let alert = try makeAgencyAlert(
+            id: "active-after-32-future",
+            routeIDs: ["1_40"],
+            title: "Active window after 32 future windows",
+            periods: farFuturePeriods + [
+                (start: nearFutureStart, end: nearFutureEnd),
+                (start: currentStart, end: currentEnd)
+            ]
+        )
+
+        let summary = try #require(WatchServiceAlert(agencyAlert: alert, matching: [bookmark], now: now))
+        let expectedActive = WatchServiceAlertPeriod(startDate: currentStart, endDate: currentEnd)
+        let expectedNearFuture = WatchServiceAlertPeriod(startDate: nearFutureStart, endDate: nearFutureEnd)
+
+        #expect(summary.activePeriods.count == WatchServiceAlert.maxActivePeriods)
+        #expect(summary.isActive(at: now))
+        #expect(summary.activePeriod(at: now) == expectedActive)
+        #expect(summary.startDate == currentStart)
+        #expect(summary.endDate == currentEnd)
+        #expect(summary.activePeriods.first == expectedActive)
+        #expect(summary.activePeriods.dropFirst().first == expectedNearFuture)
+
+        let compact = WatchServiceAlert.compactSummaries(from: [alert], matching: [bookmark], now: now)
+        #expect(compact.count == 1)
+        #expect(compact.first?.isActive(at: now) == true)
+    }
+
+    @Test func `Nearest future periods survive maxActivePeriods cap ahead of distant windows`() throws {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let bookmark = makeBookmark()
+
+        let farFuturePeriods: [(start: Date?, end: Date?)] = (0..<(WatchServiceAlert.maxActivePeriods + 2)).map { index in
+            let start = now.addingTimeInterval(TimeInterval(360_000 + index * 3_600))
+            return (start: start, end: start.addingTimeInterval(1_800))
+        }
+        let currentStart = now.addingTimeInterval(-300)
+        let currentEnd = now.addingTimeInterval(1_200)
+        let nearestStart = now.addingTimeInterval(3_600)
+        let nearestEnd = now.addingTimeInterval(5_400)
+
+        let alert = try makeAgencyAlert(
+            id: "nearest-future-after-distant",
+            routeIDs: ["1_40"],
+            title: "Upcoming weekend detour",
+            periods: farFuturePeriods + [
+                (start: currentStart, end: currentEnd),
+                (start: nearestStart, end: nearestEnd)
+            ]
+        )
+
+        let summary = try #require(WatchServiceAlert(agencyAlert: alert, matching: [bookmark], now: now))
+        let expectedCurrent = WatchServiceAlertPeriod(startDate: currentStart, endDate: currentEnd)
+        let expectedNearest = WatchServiceAlertPeriod(startDate: nearestStart, endDate: nearestEnd)
+        let lastFarFuture = try #require(farFuturePeriods.last)
+        let droppedPeriod = WatchServiceAlertPeriod(startDate: lastFarFuture.start, endDate: lastFarFuture.end)
+
+        #expect(summary.activePeriods.count == WatchServiceAlert.maxActivePeriods)
+        #expect(summary.isActive(at: now))
+        #expect(summary.isActive(at: nearestStart.addingTimeInterval(60)))
+        #expect(summary.activePeriods.first == expectedCurrent)
+        #expect(summary.activePeriods.dropFirst().first == expectedNearest)
+        #expect(!summary.activePeriods.contains(droppedPeriod))
+    }
+
+    @Test func `ServiceAlert prioritizes nearest future window before maxActivePeriods cap`() throws {
+        let baseSec = Int64(1_700_000_000)
+        let now = Date(timeIntervalSince1970: TimeInterval(baseSec))
+
+        var windows: [[String: Int64]] = (0..<(WatchServiceAlert.maxActivePeriods + 1)).map { index in
+            let start = baseSec + 360_000 + Int64(index * 3_600)
+            return ["from": start * 1_000, "to": (start + 1_800) * 1_000]
+        }
+        let nearestStartSec = baseSec + 3_600
+        let nearestEndSec = baseSec + 5_400
+        windows.append(["from": nearestStartSec * 1_000, "to": nearestEndSec * 1_000])
+
+        let json: [String: Any] = [
+            "id": "situation-future-cap",
+            "creationTime": baseSec * 1_000,
+            "activeWindows": windows,
+            "publicationWindows": [],
+            "allAffects": [["agencyId": "1", "routeId": "1_40"]],
+            "consequences": [],
+            "reason": "CONSTRUCTION",
+            "severity": "WARNING",
+            "summary": ["lang": "en", "value": "Scheduled weekend detour"]
+        ]
+        let data = try JSONSerialization.data(withJSONObject: json)
+        let serviceAlert = try JSONDecoder.RESTDecoder().decode(ServiceAlert.self, from: data)
+        let summary = try #require(WatchServiceAlert(serviceAlert: serviceAlert, now: now))
+
+        let nearestStart = Date(timeIntervalSince1970: TimeInterval(nearestStartSec))
+        let nearestEnd = Date(timeIntervalSince1970: TimeInterval(nearestEndSec))
+        let expectedNearest = WatchServiceAlertPeriod(startDate: nearestStart, endDate: nearestEnd)
+
+        #expect(summary.activePeriods.count == WatchServiceAlert.maxActivePeriods)
+        #expect(!summary.isActive(at: now))
+        #expect(summary.isActive(at: nearestStart.addingTimeInterval(60)))
+        #expect(summary.activePeriods.first == expectedNearest)
+        #expect(summary.startDate == nearestStart)
+        #expect(summary.endDate == nearestEnd)
+    }
 }
