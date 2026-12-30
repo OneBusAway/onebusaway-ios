@@ -330,6 +330,72 @@ final class ServiceAlertMarksTests: OBATestCase {
         #expect(BookmarkAlertMark.targetLift(rowHeight: 32, spacingBelow: spacing) == 0)
     }
 
+    /// The home sheet shows every card in one List row, and a List gives a
+    /// `.contextMenu` anywhere in a row to the whole row: a long press on any
+    /// card showed the first card's alerts, and Pin pinned the first card.
+    /// SwiftUI fills in a menu's items only as it opens, so this checks where
+    /// the menus are, and the simulator what they hold.
+    @Test func `Each home card has a menu of its own, the row they share has none, and a card's mark takes its own touches`() throws {
+        let alerts = try AgencyAlertFeed.alerts([
+            AgencyAlertFeed.entity("first", title: "First card's alert", [.stop(stopID)]),
+            AgencyAlertFeed.entity("second", title: "Second card's alert", [.route(route49)])
+        ])
+        let third = Bookmark(name: "Third card", regionIdentifier: pugetSoundRegionIdentifier, stop: try fixtureStop())
+        let rows = [
+            BookmarkRowViewModel(bookmark: try savedStop(), arrivalDepartures: [], highlightedTripIDs: [], hasLoadedArrivalData: true)
+                .replacingServiceAlerts([alerts[0]]),
+            BookmarkRowViewModel(bookmark: try tripBookmark(), arrivalDepartures: [], highlightedTripIDs: [], hasLoadedArrivalData: true)
+                .replacingServiceAlerts([alerts[1]]),
+            BookmarkRowViewModel(bookmark: third, arrivalDepartures: [], highlightedTripIDs: [], hasLoadedArrivalData: true)
+        ]
+        var opened: [String] = []
+        let list = List {
+            Section {
+                HomeBookmarkCards(rows: rows, onSelect: { opened.append($0.name) }, onTogglePin: { _ in })
+                    .listRowInsets(EdgeInsets())
+            }
+        }
+        .defaultAppStorage(userDefaults)
+        .environment(\.obaFormatters, formatters)
+        let controller = UIHostingController(rootView: list)
+        host(controller)
+        let views = descendants(of: controller.view)
+
+        // Each card is a button with a menu, and a tap on it opens its own bookmark.
+        let cards = views.compactMap { $0 as? UIButton }
+            .filter { $0.menu != nil }
+            .sorted { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
+        #expect(cards.count == rows.count, "\(views.filter { !$0.interactions.isEmpty || $0 is UIControl }.map { type(of: $0) })")
+        for card in cards {
+            card.sendActions(for: .primaryActionTriggered)
+        }
+        #expect(opened == rows.map(\.name), "events: \(cards.map(\.allControlEvents.rawValue))")
+
+        // The row the cards share offers no menu of its own, wherever the press.
+        let collectionView = try #require(views.compactMap { $0 as? UICollectionView }.first)
+        let item = IndexPath(item: 0, section: 0)
+        let cell = try #require(collectionView.cellForItem(at: item))
+        for x in stride(from: cell.frame.minX + 20, to: cell.frame.maxX, by: 60) {
+            let point = CGPoint(x: x, y: cell.frame.midY)
+            let rowMenu = collectionView.delegate?.collectionView?(collectionView, contextMenuConfigurationForItemsAt: [item], point: point)
+            #expect((rowMenu ?? nil) == nil, "at \(point)")
+        }
+
+        // A touch on a mark, in the first two cards' top trailing corners,
+        // reaches the mark, not the card, whose label takes every touch.
+        let window = try #require(controller.view.window)
+        for card in cards.prefix(2) {
+            let frame = card.convert(card.bounds, to: nil)
+            let mark = CGPoint(x: frame.maxX - HomeBookmarkCard.padding - 8, y: frame.minY + HomeBookmarkCard.padding + 16)
+            let hit = try #require(window.hitTest(mark, with: nil))
+            #expect(!hit.isDescendant(of: card), "\(type(of: hit)) at \(mark)")
+        }
+    }
+
+    private func descendants(of view: UIView) -> [UIView] {
+        view.subviews.flatMap { [$0] + descendants(of: $0) }
+    }
+
     // MARK: - Route page
 
     private func listRows(in controller: UIViewController) -> [Int] {

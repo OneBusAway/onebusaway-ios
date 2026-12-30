@@ -52,22 +52,10 @@ struct HomeBookmarkCards: View {
     }
 
     private func cardButton(for row: BookmarkRowViewModel) -> some View {
-        Button {
-            onSelect(row)
-        } label: {
-            HomeBookmarkCard(row: row, onSelectAlert: onSelectAlert)
-        }
-        .buttonStyle(.plain)
-        // On the button, one element per card, with the same words the
-        // Bookmarks tab's rows speak, so a bookmark sounds the same
-        // wherever it is. The alert mark's own control is inside it, so
-        // VoiceOver opens an alert through the card's actions.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(row.accessibilityLabel(base: formatters.accessibilityLabel(for: row)))
-        .accessibilityValue(row.accessibilityValue(base: HomeBookmarkCard.accessibilityValue(for: row, formatters: formatters)))
-        .accessibilityAddTraits([.isButton, .updatesFrequently])
-        .serviceAlertActions(row.serviceAlerts, onSelect: onSelectAlert)
-        .contextMenu {
+        // A tap opens the stop, and a long press this card's own menu. Not a
+        // `.contextMenu`: every card sits in one List row, and the List gives
+        // that row one menu, the first card's, wherever the press lands.
+        Menu {
             if !row.serviceAlerts.isEmpty {
                 Section {
                     ServiceAlertMenuItems(alerts: row.serviceAlerts, onSelect: onSelectAlert)
@@ -78,7 +66,39 @@ struct HomeBookmarkCards: View {
             BookmarkPinButton(isPinned: row.isPinned) {
                 onTogglePin(row)
             }
+        } label: {
+            HomeBookmarkCard(row: row)
+        } primaryAction: {
+            onSelect(row)
         }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        // The alerts first, as the menu lists them wherever it opens.
+        .menuOrder(.fixed)
+        // Over the card, in the place the card keeps for it: a control in
+        // the menu's label gets no touches of its own.
+        .overlay(alignment: .topTrailing) {
+            if !row.serviceAlerts.isEmpty {
+                HStack(alignment: .top, spacing: HomeBookmarkCard.accessorySpacing) {
+                    HomeBookmarkCardAlertMark(alerts: row.serviceAlerts, onSelect: onSelectAlert)
+                    if row.isPinned {
+                        BookmarkPinIndicator().hidden()
+                    }
+                }
+                .padding(HomeBookmarkCard.padding)
+            }
+        }
+        // On the card, one element per card, with the same words the
+        // Bookmarks tab's rows speak, so a bookmark sounds the same
+        // wherever it is. The alert mark's own control is inside it, so
+        // VoiceOver opens an alert through the card's actions.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(row.accessibilityLabel(base: formatters.accessibilityLabel(for: row)))
+        .accessibilityValue(row.accessibilityValue(base: HomeBookmarkCard.accessibilityValue(for: row, formatters: formatters)))
+        .accessibilityAddTraits([.isButton, .updatesFrequently])
+        .accessibilityAction { onSelect(row) }
+        .serviceAlertActions(row.serviceAlerts, onSelect: onSelectAlert)
     }
 }
 
@@ -87,9 +107,6 @@ struct HomeBookmarkCards: View {
 /// next departures across its routes.
 struct HomeBookmarkCard: View {
     let row: BookmarkRowViewModel
-
-    /// Opens one of the bookmark's service alerts, from its mark.
-    var onSelectAlert: (AgencyAlert) -> Void = { _ in }
 
     /// How many departures a stop bookmark's card lists: fewer than its
     /// Bookmarks row, so the card is no taller than a trip bookmark's.
@@ -131,21 +148,24 @@ struct HomeBookmarkCard: View {
     }
 
     /// The space between the badge's row and the name.
-    private static let rowSpacing: CGFloat = 8
+    static let rowSpacing: CGFloat = 8
+
+    /// The space between the alert mark and the pin, at the badge row's end.
+    static let accessorySpacing: CGFloat = 6
+
+    /// The space around the card's contents.
+    static let padding: CGFloat = 12
 
     var body: some View {
         VStack(alignment: .leading, spacing: Self.rowSpacing) {
-            HStack(alignment: .top, spacing: 6) {
+            HStack(alignment: .top, spacing: Self.accessorySpacing) {
                 badge
                 Spacer(minLength: 0)
                 if !row.serviceAlerts.isEmpty {
                     // In the badge's row, so the card grows no taller for it.
-                    BookmarkAlertMark(
-                        alerts: row.serviceAlerts,
-                        rowHeight: 32 * badgeScale,
-                        spacingBelow: Self.rowSpacing,
-                        onSelect: onSelectAlert
-                    )
+                    // Only its place: `HomeBookmarkCards` draws it over the card.
+                    HomeBookmarkCardAlertMark(alerts: row.serviceAlerts, onSelect: { _ in })
+                        .hidden()
                 }
                 if row.isPinned {
                     BookmarkPinIndicator()
@@ -166,7 +186,7 @@ struct HomeBookmarkCard: View {
             }
             footer
         }
-        .padding(12)
+        .padding(Self.padding)
         // No wider than the row, less a sliver of the next card: `width` grows
         // with the text size, to more than the screen at the largest sizes.
         .containerRelativeFrame(.horizontal, alignment: .leading) { available, _ in
@@ -322,5 +342,23 @@ struct HomeBookmarkCard: View {
             .font(.footnote)
             .foregroundStyle(.secondary)
         }
+    }
+}
+
+/// A home card's alert mark, sized to the badge's row.
+struct HomeBookmarkCardAlertMark: View {
+    let alerts: [AgencyAlert]
+    let onSelect: (AgencyAlert) -> Void
+
+    /// As `HomeBookmarkCard` scales its badge, which sets the row's height.
+    @ScaledMetric(relativeTo: .body) private var badgeScale: CGFloat = 1
+
+    var body: some View {
+        BookmarkAlertMark(
+            alerts: alerts,
+            rowHeight: 32 * badgeScale,
+            spacingBelow: HomeBookmarkCard.rowSpacing,
+            onSelect: onSelect
+        )
     }
 }
