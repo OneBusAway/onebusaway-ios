@@ -112,14 +112,32 @@ public enum BearingFormatter {
         }
     }
 
+    /// Returns the stop nearest to `referenceCoordinate`, or `stops.first` when
+    /// `referenceCoordinate` is `nil` or invalid.
+    public static func nearestStop(
+        in stops: [Stop],
+        to referenceCoordinate: CLLocationCoordinate2D?
+    ) -> Stop? {
+        guard !stops.isEmpty else { return nil }
+        if let referenceCoordinate, CLLocationCoordinate2DIsValid(referenceCoordinate) {
+            return stops.min {
+                Stop.squaredDistance($0, to: referenceCoordinate) < Stop.squaredDistance($1, to: referenceCoordinate)
+            }
+        }
+        return stops.first
+    }
+
     /// Localized full cardinal direction name (e.g., `"Northeast"`), or `nil` for `.unknown`.
     public static func localizedDirectionName(
         _ direction: Direction,
         bundle: Bundle? = nil
     ) -> String? {
+        guard let bundle else {
+            return Formatters.directionString(direction)
+        }
         guard let key = localizationKey(for: direction) else { return nil }
         let fallback = direction.canonicalAbbreviation ?? ""
-        return (bundle ?? .obaKitCore).localizedString(forKey: key, value: fallback, table: nil)
+        return bundle.localizedString(forKey: key, value: fallback, table: nil)
     }
 
     /// Localized full cardinal direction name for a bearing in degrees.
@@ -142,10 +160,11 @@ public enum BearingFormatter {
               let directionName = localizedDirectionName(direction, bundle: bundle) else {
             return nil
         }
-        let format = (bundle ?? .obaKitCore).localizedString(
-            forKey: "bearing_formatter.to_the_direction_fmt",
+        let format = OBALoc(
+            "bearing_formatter.to_the_direction_fmt",
+            bundle: bundle ?? .obaKitCore,
             value: "To the %@",
-            table: nil
+            comment: "Compass bearing phrase describing where a transit stop lies relative to the rider, e.g. 'To the Northeast'. %@ is a localized cardinal direction."
         )
         return String(format: format, locale: locale, directionName)
     }
@@ -156,10 +175,11 @@ public enum BearingFormatter {
         locale: Locale = .current,
         bundle: Bundle? = nil
     ) -> String {
-        let format = (bundle ?? .obaKitCore).localizedString(
-            forKey: "bearing_formatter.nearby_stops_count_fmt",
+        let format = OBALoc(
+            "bearing_formatter.nearby_stops_count_fmt",
+            bundle: bundle ?? .obaKitCore,
             value: "%d nearby stops",
-            table: nil
+            comment: "VoiceOver count of nearby transit stops, e.g. '5 nearby stops'. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback."
         )
         return String(format: format, locale: locale, count)
     }
@@ -170,10 +190,11 @@ public enum BearingFormatter {
         locale: Locale = .current,
         bundle: Bundle? = nil
     ) -> String {
-        let format = (bundle ?? .obaKitCore).localizedString(
-            forKey: "bearing_formatter.routes_count_fmt",
+        let format = OBALoc(
+            "bearing_formatter.routes_count_fmt",
+            bundle: bundle ?? .obaKitCore,
             value: "%d routes",
-            table: nil
+            comment: "VoiceOver count of routes serving a transit stop, e.g. '4 routes'. Plural forms live in Localizable.stringsdict; this value is only the not-found fallback."
         )
         return String(format: format, locale: locale, count)
     }
@@ -191,37 +212,6 @@ public enum BearingFormatter {
         return formatter.string(from: Measurement(value: max(0, meters), unit: UnitLength.meters))
     }
 
-    /// Formats a compass-bearing summary for a single stop relative to `origin`.
-    public static func stopBearingSummary(
-        stop: Stop,
-        from origin: CLLocationCoordinate2D,
-        locale: Locale = .current,
-        bundle: Bundle? = nil
-    ) -> String? {
-        let destination = stop.location.coordinate
-        guard CLLocationCoordinate2DIsValid(origin), CLLocationCoordinate2DIsValid(destination) else {
-            return nil
-        }
-
-        var parts: [String] = [stop.name]
-        if let bearingPhrase = formattedBearingPhrase(from: origin, to: destination, locale: locale, bundle: bundle) {
-            parts.append(bearingPhrase)
-        }
-
-        let distance = CLLocation(latitude: origin.latitude, longitude: origin.longitude)
-            .distance(from: CLLocation(latitude: destination.latitude, longitude: destination.longitude))
-        if distance >= 1.0 {
-            parts.append(formattedDistance(meters: distance, locale: locale))
-        }
-
-        let routeCount = max(stop.routes?.count ?? 0, stop.routeIDs.count)
-        if routeCount > 0 {
-            parts.append(formattedRoutesCount(routeCount, locale: locale, bundle: bundle))
-        }
-
-        return parts.joined(separator: ", ")
-    }
-
     /// Builds a structured VoiceOver transit summary from the given `stops`
     /// and `referenceCoordinate`.
     public static func transitSummary(
@@ -230,35 +220,18 @@ public enum BearingFormatter {
         locale: Locale = .current,
         bundle: Bundle? = nil
     ) -> String {
-        let resolvedBundle = bundle ?? .obaKitCore
-        guard !stops.isEmpty else {
-            return resolvedBundle.localizedString(
-                forKey: "bearing_formatter.no_nearby_stops",
-                value: "No transit stops in this area",
-                table: nil
-            )
-        }
-
-        let nearestStop: Stop?
-        if let referenceCoordinate, CLLocationCoordinate2DIsValid(referenceCoordinate) {
-            nearestStop = stops.min {
-                Stop.squaredDistance($0, to: referenceCoordinate) < Stop.squaredDistance($1, to: referenceCoordinate)
-            }
-        } else {
-            nearestStop = stops.first
-        }
-
-        let routeCount = nearestStop.map { max($0.routes?.count ?? 0, $0.routeIDs.count) } ?? 0
+        let nearest = nearestStop(in: stops, to: referenceCoordinate)
+        let routeCount = nearest.map { max($0.routes?.count ?? 0, $0.routeIDs.count) } ?? 0
         return transitSummary(
             input: TransitSummaryInput(
                 stopCount: stops.count,
-                nearestStopName: nearestStop?.name,
-                nearestStopCoordinate: nearestStop?.location.coordinate,
+                nearestStopName: nearest?.name,
+                nearestStopCoordinate: nearest?.location.coordinate,
                 nearestStopRouteCount: routeCount,
                 referenceCoordinate: referenceCoordinate
             ),
             locale: locale,
-            bundle: resolvedBundle
+            bundle: bundle
         )
     }
 
@@ -270,10 +243,11 @@ public enum BearingFormatter {
     ) -> String {
         let resolvedBundle = bundle ?? .obaKitCore
         guard input.stopCount > 0 else {
-            return resolvedBundle.localizedString(
-                forKey: "bearing_formatter.no_nearby_stops",
+            return OBALoc(
+                "bearing_formatter.no_nearby_stops",
+                bundle: resolvedBundle,
                 value: "No transit stops in this area",
-                table: nil
+                comment: "VoiceOver transit summary announced when there are no transit stops in the current area."
             )
         }
 
@@ -283,10 +257,11 @@ public enum BearingFormatter {
             return countText
         }
 
-        let nearestFormat = resolvedBundle.localizedString(
-            forKey: "bearing_formatter.nearest_stop_fmt",
+        let nearestFormat = OBALoc(
+            "bearing_formatter.nearest_stop_fmt",
+            bundle: resolvedBundle,
             value: "Nearest stop: %@",
-            table: nil
+            comment: "VoiceOver transit summary segment naming the closest transit stop, e.g. 'Nearest stop: Pine St & 3rd Ave'."
         )
         var detailParts: [String] = [String(format: nearestFormat, locale: locale, nearestName)]
 

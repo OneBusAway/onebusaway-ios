@@ -59,6 +59,10 @@ struct MapPanelRootView: View {
     // Location-permission alert presentation state. Owned by the root.
     @State private var isLocationOffAlertPresented = false
 
+    /// Incremented whenever the rider explicitly taps the current-location button,
+    /// arming one VoiceOver transit summary announcement on the next settle.
+    @State private var userRecenterCount = 0
+
     // Live sheet height, clamped to `[0, halfScreenHeight]`. Seeded to the
     // collapsed detent so overlays render at their resting position on the
     // first frame — before `.onGeometryChange` reports a value.
@@ -165,7 +169,11 @@ struct MapPanelRootView: View {
                 pillHeight: $pillHeight,
                 isWeatherPopupPresented: $isWeatherPopupPresented,
                 isLocationOffAlertPresented: $isLocationOffAlertPresented,
-                onCenterOnUser: cameraDriver.centerOnUser,
+                onCenterOnUser: {
+                    if cameraDriver.centerOnUser() {
+                        userRecenterCount &+= 1
+                    }
+                },
                 onZoomInForStops: cameraDriver.zoomInForStops,
                 onPushMore: { pushUnlessOnTop(.more) },
                 onMoveCamera: { cameraDriver.moveCamera(to: $0) }
@@ -192,6 +200,7 @@ struct MapPanelRootView: View {
             application: application,
             coordinator: coordinator,
             stopsObserver: stopsObserver,
+            userRecenterCount: userRecenterCount,
             presentingController: factory.presentingController
         ))
         .modifier(promptsModifier)

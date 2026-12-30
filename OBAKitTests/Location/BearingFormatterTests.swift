@@ -191,4 +191,37 @@ struct BearingFormatterTests {
         #expect(singleSummary.contains("To the South"))
         #expect(singleSummary.contains("1 route"))
     }
+
+    @Test func `Default bundle uses OBALoc strings and nearestStop selects closest stop`() {
+        let origin = CLLocationCoordinate2D(latitude: 47.6062, longitude: -122.3321)
+        let farStop = Stop(
+            id: "far",
+            name: "Far Stop",
+            location: CLLocation(latitude: 47.5862, longitude: -122.3321),
+            routeIDs: ["r1"]
+        )
+        let nearStop = Stop(
+            id: "near",
+            name: "Near Stop",
+            location: CLLocation(latitude: 47.6072, longitude: -122.3321),
+            routeIDs: ["r1", "r2"]
+        )
+
+        #expect(BearingFormatter.nearestStop(in: [], to: origin) == nil)
+        #expect(BearingFormatter.nearestStop(in: [farStop, nearStop], to: origin)?.id == "near")
+        #expect(BearingFormatter.nearestStop(in: [farStop, nearStop], to: nil)?.id == "far")
+
+        // Exercises the default `bundle: nil` production OBALoc lookup path.
+        let summary = BearingFormatter.transitSummary(
+            stops: [farStop, nearStop],
+            referenceCoordinate: origin
+        )
+        #expect(!summary.isEmpty)
+        #expect(summary.contains("Near Stop"))
+        #expect(!summary.contains("bearing_formatter."))
+
+        let empty = BearingFormatter.transitSummary(stops: [], referenceCoordinate: origin)
+        #expect(!empty.isEmpty)
+        #expect(!empty.contains("bearing_formatter."))
+    }
 }

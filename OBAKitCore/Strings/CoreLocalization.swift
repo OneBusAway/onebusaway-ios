@@ -17,6 +17,6 @@ extension Bundle {
     static var obaKitCore: Bundle { .module }
 }
 
-internal func OBALoc(_ key: String, value: String, comment: String) -> String {
-    return NSLocalizedString(key, tableName: nil, bundle: .module, value: value, comment: comment)
+internal func OBALoc(_ key: String, bundle: Bundle = .module, value: String, comment: String) -> String {
+    return NSLocalizedString(key, tableName: nil, bundle: bundle, value: value, comment: comment)
 }
