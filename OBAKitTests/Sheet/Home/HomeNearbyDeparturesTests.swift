@@ -255,6 +255,27 @@ struct HomeNearbyDeparturesTests {
         #expect(model.rows == before)
     }
 
+    /// Each poll rebuilds the rows from the same arrivals, which count from now
+    /// whenever they're asked, so a row has to remember the minutes it showed.
+    @Test func `The rows change once a countdown has moved`() async throws {
+        let model = makeModel(log: FetchLog(), departures: try upcoming())
+        model.stops = Array(try stops().prefix(1))
+        model.isVisible = true
+        await model.loadTask?.value
+        let now = Date()
+        model.rebuildRows(now: now)
+        let shown = model.rows.map(\.id)
+        try #require(model.rows.contains { $0.departure != nil })
+        let changes = ObservedChangeCounter { _ = model.rows }
+
+        model.rebuildRows(now: now)
+        #expect(changes.count == 0)
+
+        model.rebuildRows(now: now.addingTimeInterval(60))
+        #expect(changes.count == 1)
+        #expect(model.rows.map(\.id) == shown)
+    }
+
     /// Panning the map brings new stops in; the ones already loaded are kept.
     @Test func `Only a newly nearby stop is fetched`() async throws {
         let all = Array(try Fixtures.loadSomeStops().prefix(4))

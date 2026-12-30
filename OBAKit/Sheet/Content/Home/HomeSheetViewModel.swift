@@ -9,17 +9,20 @@
 
 import Combine
 import MapKit
+import Observation
 import OBAKitCore
 
 // MARK: - HomeSheetViewModel
 
 /// Owns the home sheet's reactive content state: the search bar's placeholder
-/// and the three preview sections.
+/// and the preview sections.
 ///
-/// Composes three child section models rather than talking to the data sources
-/// itself, so each section's rules stay separately readable and testable.
+/// Composes child section models rather than talking to the data sources
+/// itself, so each section's rules stay separately readable and testable, and
+/// each section of `HomeSheetView` redraws only for its own model.
 @MainActor
-final class HomeSheetViewModel: NSObject, ObservableObject, RegionsServiceDelegate {
+@Observable
+final class HomeSheetViewModel: NSObject, RegionsServiceDelegate {
 
     let alarms: HomeAlarmsSectionModel
     let alerts: HomeAlertsSectionModel
@@ -29,25 +32,29 @@ final class HomeSheetViewModel: NSObject, ObservableObject, RegionsServiceDelega
     let recent: HomeRecentStopsSectionModel
     let bookmarks: HomeBookmarksSectionModel
 
-    /// Published rather than computed so a region change repaints the search bar.
+    /// Stored rather than computed so a region change repaints the search bar.
     /// The UIKit panel gets this from its own `RegionsServiceDelegate` callback
     /// (`MapFloatingPanelController.regionsService(_:updatedRegion:)`); a plain
     /// computed property would leave the placeholder naming the old region until
     /// something unrelated happened to invalidate the view.
-    @Published private(set) var searchPlaceholder: String
+    private(set) var searchPlaceholder: String
 
     /// Whether the trip planner is reachable from this region at all, which is
     /// what decides if the discovery tip pointing at the search bar has anything
-    /// to introduce. Same gate the placeholder copy uses, published for the same
+    /// to introduce. Same gate the placeholder copy uses, stored for the same
     /// reason — a region change has to repaint it.
-    @Published private(set) var offersTripPlanning: Bool
-
-    /// Sections that currently have something to show, in render order. Empty
-    /// sections are dropped entirely — header included.
-    @Published private(set) var visibleSections: [HomeSheetSection] = []
+    private(set) var offersTripPlanning: Bool
 
     /// The Explore row's shortcuts; see `HomeExploreItem`.
-    @Published private(set) var exploreItems: [HomeExploreItem] = []
+    private(set) var exploreItems: [HomeExploreItem] = [] {
+        didSet {
+            let hasItems = !exploreItems.isEmpty
+            if hasExploreItems != hasItems { hasExploreItems = hasItems }
+        }
+    }
+
+    /// Whether Explore has a shortcut to offer; see `visibleSections`.
+    private(set) var hasExploreItems = false
 
     /// Whether the sheet knows enough to say its sections are genuinely
     /// empty. False until the map's first camera settle.
@@ -57,10 +64,13 @@ final class HomeSheetViewModel: NSObject, ObservableObject, RegionsServiceDelega
     /// evaluation. Nearby isn't: it's empty until the map settles. Without this
     /// gate, a cold open with nothing saved paints "Nothing Here Yet" for a frame
     /// or two before the nearby stops arrive and replace it.
-    @Published private(set) var hasLoadedInitialContent = false
+    private(set) var hasLoadedInitialContent = false
 
     private let application: Application
-    private var cancellables = Set<AnyCancellable>()
+    @ObservationIgnored private var layersCancellable: AnyCancellable?
+    @ObservationIgnored private var contentTask: Task<Void, Never>?
+    /// The bookmarks `nearbyDepartures` last left departures to.
+    @ObservationIgnored private var bookmarkIDs: [UUID] = []
 
     init(application: Application, stopsObserver: MapStopsObserver) {
         self.application = application
@@ -80,93 +90,55 @@ final class HomeSheetViewModel: NSObject, ObservableObject, RegionsServiceDelega
         // `RegionsService` holds delegates weakly, so there's nothing to unregister.
         application.regionsService.addDelegate(self)
 
-        // Republish the children's changes as our own.
-        //
-        // `HomeSheetView` is handed this object and reads section content through
-        // it (`viewModel.recent.stops`). SwiftUI subscribes to the object a view
-        // is given and never to nested `ObservableObject`s reached through it, so
-        // without this a child's `@Published` write updates the model and leaves
-        // the sheet rendering stale rows. `visibleSections` below can't stand in
-        // for it: it's guarded against no-op writes, so a stop viewed while the
-        // Recent section is already on screen would publish nothing at all.
-        //
-        // Forwarding `objectWillChange` rather than the specific publishers used
-        // below so a `@Published` added to a section model later is covered
-        // automatically. Delivery is synchronous on the child's `willSet`, which
-        // is the timing SwiftUI wants.
-        Publishers.MergeMany(
-            alarms.objectWillChange,
-            alerts.objectWillChange,
-            nearby.objectWillChange,
-            nearbyDepartures.objectWillChange,
-            recent.objectWillChange,
-            bookmarks.objectWillChange
-        )
-        .sink { [weak self] _ in self?.objectWillChange.send() }
-        .store(in: &cancellables)
-
-        // Latched, so this fires at most once with `true` — and fires immediately
-        // with `true` when the sheet is rebuilt against an observer that has
-        // already settled. Taken from the nearby model, not the observer, because
-        // that one says so only once it has the settle's stops.
-        nearby.$hasSettled
-            .sink { [weak self] hasSettled in
-                guard let self, hasSettled, !self.hasLoadedInitialContent else { return }
-                self.hasLoadedInitialContent = true
+        // One snapshot of all three, applied together a turn after they change.
+        contentTask = observeTracking(
+            track: { [nearby, bookmarks] in
+                (stops: nearby.stops, hasSettled: nearby.hasSettled, bookmarkIDs: bookmarks.rows.map(\.id))
+            },
+            apply: { [weak self] content in
+                self?.apply(stops: content.stops, hasSettled: content.hasSettled, bookmarkIDs: content.bookmarkIDs)
             }
-            .store(in: &cancellables)
-
-        // The departures model works from the same stops the nearby model picks.
-        nearby.$stops
-            .sink { [weak self] stops in self?.nearbyDepartures.stops = stops }
-            .store(in: &cancellables)
-
-        // A bookmark added or removed changes which departures Nearby leaves to
-        // the cards above it.
-        bookmarks.$rows
-            .map { $0.map(\.id) }
-            .removeDuplicates()
-            .dropFirst()
-            .sink { [weak self] _ in self?.nearbyDepartures.rebuildRows() }
-            .store(in: &cancellables)
+        )
 
         // The map's layers come and go with the region, and are switched from
         // the Map sheet as well as from Explore.
-        Publishers.Merge(
+        layersCancellable = Publishers.Merge(
             NotificationCenter.default.publisher(for: .mapLayerAvailabilityDidChange),
             NotificationCenter.default.publisher(for: .mapLayerEnabledStateDidChange)
         )
         .receive(on: DispatchQueue.main)
         .sink { [weak self] _ in self?.updateExploreItems() }
-        .store(in: &cancellables)
-
-        // Recompute the visible set whenever any child's content changes. The
-        // children publish values, not the section list, so this is the single
-        // place the order and the omission rule live.
-        nearby.$stops
-            .combineLatest(recent.$stops, bookmarks.$rows)
-            .combineLatest(alerts.$alerts, $exploreItems, alarms.$alarms)
-            .sink { [weak self] content, alerts, exploreItems, alarms in
-                let (nearbyStops, recentStops, bookmarkRows) = content
-                self?.updateVisibleSections(
-                    hasAlarms: !alarms.isEmpty,
-                    hasAlerts: !alerts.isEmpty,
-                    hasBookmarks: !bookmarkRows.isEmpty,
-                    hasNearby: !nearbyStops.isEmpty,
-                    hasRecent: !recentStops.isEmpty,
-                    explore: exploreItems
-                )
-            }
-            .store(in: &cancellables)
 
         updateExploreItems()
+    }
+
+    isolated deinit {
+        contentTask?.cancel()
+    }
+
+    /// Gives the departures model the stops the nearby model picked, and leaves
+    /// to the bookmark cards the departures they show.
+    private func apply(stops: [Stop], hasSettled: Bool, bookmarkIDs: [UUID]) {
+        nearbyDepartures.stops = stops
+        // Every bookmark refresh lands here, and only a bookmark added, removed
+        // or moved changes what Nearby leaves out.
+        if bookmarkIDs != self.bookmarkIDs {
+            self.bookmarkIDs = bookmarkIDs
+            nearbyDepartures.rebuildRows()
+        }
+        // Last, so the empty state it allows never shows before the stops that
+        // came with the settle. Taken from the nearby model, not the observer,
+        // because that one says so only once it has those stops.
+        if hasSettled, !hasLoadedInitialContent {
+            hasLoadedInitialContent = true
+        }
     }
 
     /// Called when the sheet's content appears. Idempotent: the sheet system
     /// tears content down and rebuilds it without the user navigating anywhere,
     /// so this can fire several times per visit. Every step here is a no-op when
     /// nothing changed: the store reads are cheap and their results are only
-    /// published when they differ, and the bookmark fetch is gated on staleness,
+    /// stored when they differ, and the bookmark fetch is gated on staleness,
     /// region, and selection.
     func activate() {
         // An alarm's trip passes on the clock, with no notification to say so.
@@ -181,29 +153,28 @@ final class HomeSheetViewModel: NSObject, ObservableObject, RegionsServiceDelega
         nearbyDepartures.rebuildRows()
     }
 
+    /// Sections that currently have something to show, in render order. Empty
+    /// sections are dropped entirely — header included.
+    ///
+    /// Read from each model's `isEmpty` rather than its content: whatever reads
+    /// this redraws when a property it's worked out from changes, and the
+    /// content changes with every refresh.
+    ///
     /// Explore's shortcuts to features don't make the sheet non-empty: alone,
     /// they would replace "Nothing Here Yet" with a row of buttons on a first
     /// launch. So Explore shows only beside another section. The Settings and
     /// More section isn't one of these: the sheet draws it after them always.
-    private func updateVisibleSections(
-        hasAlarms: Bool,
-        hasAlerts: Bool,
-        hasBookmarks: Bool,
-        hasNearby: Bool,
-        hasRecent: Bool,
-        explore: [HomeExploreItem]
-    ) {
+    var visibleSections: [HomeSheetSection] {
         var sections: [HomeSheetSection] = []
-        if hasAlarms { sections.append(.alarms) }
-        if hasAlerts { sections.append(.alerts) }
-        if hasBookmarks { sections.append(.bookmarks) }
-        if hasNearby { sections.append(.nearby) }
-        if hasRecent { sections.append(.recent) }
-        if !explore.isEmpty && !sections.isEmpty {
+        if !alarms.isEmpty { sections.append(.alarms) }
+        if !alerts.isEmpty { sections.append(.alerts) }
+        if !bookmarks.isEmpty { sections.append(.bookmarks) }
+        if !nearbyDepartures.isEmpty { sections.append(.nearby) }
+        if !recent.isEmpty { sections.append(.recent) }
+        if hasExploreItems && !sections.isEmpty {
             sections.append(.explore)
         }
-        guard sections != visibleSections else { return }
-        visibleSections = sections
+        return sections
     }
 
     /// Whether the sheet says "Nothing Here Yet": no section, and not before

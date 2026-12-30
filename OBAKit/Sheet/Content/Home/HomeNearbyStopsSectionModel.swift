@@ -7,8 +7,8 @@
 //  LICENSE file in the root directory of this source tree.
 //
 
-import Combine
 import CoreLocation
+import Observation
 import OBAKitCore
 
 /// The home sheet's nearby-stops preview: the few stops closest to the map's
@@ -20,14 +20,15 @@ import OBAKitCore
 /// the sake of four rows. This costs no network requests at all — it re-slices
 /// stops the map has already loaded.
 @MainActor
-final class HomeNearbyStopsSectionModel: ObservableObject {
+@Observable
+final class HomeNearbyStopsSectionModel {
 
-    @Published private(set) var stops: [Stop] = []
+    private(set) var stops: [Stop] = []
 
     /// Whether the map's camera has settled at least once. Set after the `stops`
     /// that came with the settle, so whoever hears it never pairs it with an
     /// older, empty list.
-    @Published private(set) var hasSettled = false
+    private(set) var hasSettled = false
 
     private let observer: MapStopsObserver
     private let limit: Int
@@ -35,7 +36,7 @@ final class HomeNearbyStopsSectionModel: ObservableObject {
     /// The map's center, which `stops` are nearest to. `nil` before the map
     /// first settles.
     var viewportCenter: CLLocationCoordinate2D? { observer.viewportCenter }
-    private var observerTask: Task<Void, Never>?
+    @ObservationIgnored private var observerTask: Task<Void, Never>?
 
     init(observer: MapStopsObserver, limit: Int = HomeSheetSection.itemLimit) {
         self.observer = observer

@@ -24,15 +24,10 @@ struct HomeBookmarkCards: View {
         ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 10) {
                 ForEach(rows) { row in
-                    if row.redrawsWithClock {
-                        // Offline, a refresh brings back the same saved or
-                        // timetable departures, and after a failed one a stop
-                        // bookmark keeps its last ones, so nothing else redraws
-                        // the card, or its spoken value, as the minutes count down.
-                        TimelineView(.periodic(from: .now, by: 15)) { _ in
-                            cardButton(for: row)
-                        }
-                    } else {
+                    // A refresh can bring back the same departures: scheduled
+                    // ones, or offline, saved ones. Then nothing else redraws the
+                    // card, or its spoken value, as the minutes count down.
+                    TimelineView(.periodic(from: .now, by: 15)) { _ in
                         cardButton(for: row)
                     }
                 }

@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Observation
 import OBAKitCore
 
 /// A departure from a stop near the map's center: the next one of its route and
@@ -15,6 +16,9 @@ import OBAKitCore
 struct HomeNearbyDeparture {
     let stop: Stop
     let arrivalDeparture: ArrivalDeparture
+    /// The minutes left when the row was built, for telling that the countdown
+    /// has moved since: `arrivalDeparture` itself always counts from now.
+    let minutes: Int
 }
 
 /// A row of the home sheet's Nearby section.
@@ -51,7 +55,7 @@ enum HomeNearbyRow: Identifiable, Equatable {
             lhs.stop.id == rhs.stop.id
                 && lhs.arrivalDeparture.tripID == rhs.arrivalDeparture.tripID
                 && lhs.arrivalDeparture.arrivalDepartureDate == rhs.arrivalDeparture.arrivalDepartureDate
-                && lhs.arrivalDeparture.arrivalDepartureMinutes == rhs.arrivalDeparture.arrivalDepartureMinutes
+                && lhs.minutes == rhs.minutes
                 && lhs.arrivalDeparture.scheduleStatus == rhs.arrivalDeparture.scheduleStatus
         default:
             false
@@ -89,7 +93,8 @@ enum HomeNearbyDepartures {
         arrivals: [StopID: [ArrivalDeparture]],
         excluding: Set<TripBookmarkKey>,
         limit: Int = HomeSheetSection.itemLimit,
-        perStopLimit: Int = HomeNearbyDepartures.perStopLimit
+        perStopLimit: Int = HomeNearbyDepartures.perStopLimit,
+        now: Date = Date()
     ) -> [HomeNearbyRow] {
         var picked: [HomeNearbyRow] = []
 
@@ -98,8 +103,10 @@ enum HomeNearbyDepartures {
                 picked.append(.stop(stop))
                 continue
             }
-            let departures = nextDepartures(from: loaded, excluding: excluding).prefix(perStopLimit)
-            picked += departures.map { .departure(HomeNearbyDeparture(stop: stop, arrivalDeparture: $0)) }
+            let departures = nextDepartures(from: loaded, excluding: excluding, now: now).prefix(perStopLimit)
+            picked += departures.map {
+                .departure(HomeNearbyDeparture(stop: stop, arrivalDeparture: $0, minutes: $0.arrivalDepartureMinutes(from: now)))
+            }
         }
 
         // Nothing leaving anywhere nearby, or all of it bookmarked: the stops
@@ -125,10 +132,11 @@ enum HomeNearbyDepartures {
     /// The soonest upcoming departure of each route and headsign, soonest first.
     private static func nextDepartures(
         from arrivals: [ArrivalDeparture],
-        excluding: Set<TripBookmarkKey>
+        excluding: Set<TripBookmarkKey>,
+        now: Date
     ) -> [ArrivalDeparture] {
         var soonest: [TripBookmarkKey: ArrivalDeparture] = [:]
-        for arrival in arrivals where arrival.temporalState != .past {
+        for arrival in arrivals where arrival.temporalState(at: now) != .past {
             let key = TripBookmarkKey(arrivalDeparture: arrival)
             guard !excluding.contains(key) else { continue }
             if let current = soonest[key], current.arrivalDepartureDate <= arrival.arrivalDepartureDate { continue }
@@ -153,13 +161,22 @@ enum HomeNearbyDepartures {
 /// what it has for a stop that stays nearby as the map moves, and fetches a stop
 /// again only once its arrivals are stale.
 @MainActor
-final class HomeNearbyDeparturesSectionModel: ObservableObject {
+@Observable
+final class HomeNearbyDeparturesSectionModel {
 
-    @Published private(set) var rows: [HomeNearbyRow] = []
+    private(set) var rows: [HomeNearbyRow] = [] {
+        didSet {
+            if isEmpty != rows.isEmpty { isEmpty = rows.isEmpty }
+        }
+    }
+
+    /// Whether the section has nothing to show, which is only when no stop is
+    /// near; see `HomeSheetViewModel.visibleSections`.
+    private(set) var isEmpty = true
 
     /// The stops nearest the map's center, nearest first. Only the first
     /// `HomeNearbyDepartures.stopLimit` are used.
-    var stops: [Stop] = [] {
+    @ObservationIgnored var stops: [Stop] = [] {
         didSet {
             let nearest = Array(stops.prefix(HomeNearbyDepartures.stopLimit))
             // The same stops in a new order change nothing worth redrawing: the
@@ -179,7 +196,7 @@ final class HomeNearbyDeparturesSectionModel: ObservableObject {
 
     /// Whether the section's rows are on screen: Home is the tab showing, the
     /// sheet is raised far enough to show its list, and nothing covers it.
-    var isVisible = false {
+    @ObservationIgnored var isVisible = false {
         didSet {
             guard isVisible, !oldValue else { return }
             loadIfNeeded()
@@ -191,13 +208,13 @@ final class HomeNearbyDeparturesSectionModel: ObservableObject {
         let date: Date
     }
 
-    private var nearest: [Stop] = []
-    private var loaded: [StopID: Loaded] = [:]
-    private var inFlight: Set<StopID> = []
+    @ObservationIgnored private var nearest: [Stop] = []
+    @ObservationIgnored private var loaded: [StopID: Loaded] = [:]
+    @ObservationIgnored private var inFlight: Set<StopID> = []
 
     /// The fetch started last, for tests to wait on: setting `stops` or
     /// `isVisible` starts one without handing it back.
-    private(set) var loadTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var loadTask: Task<Void, Never>?
 
     private let fetch: (StopID) async throws -> [ArrivalDeparture]
     private let excludedKeys: () -> Set<TripBookmarkKey>
@@ -297,11 +314,12 @@ final class HomeNearbyDeparturesSectionModel: ObservableObject {
 
     /// Also called when the bookmarks change, which changes what's excluded,
     /// and on each poll, as a countdown moves without a fetch.
-    func rebuildRows() {
+    func rebuildRows(now: Date = Date()) {
         let rebuilt = HomeNearbyDepartures.rows(
             stops: nearest,
             arrivals: loaded.mapValues(\.arrivals),
-            excluding: excludedKeys()
+            excluding: excludedKeys(),
+            now: now
         )
         guard rebuilt != rows else { return }
         rows = rebuilt
