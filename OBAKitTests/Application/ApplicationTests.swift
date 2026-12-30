@@ -11,6 +11,7 @@ import Foundation
 import UIKit
 @testable import OBAKit
 @testable import OBAKitCore
+import MapKit
 import CoreLocation
 import Testing
 
@@ -697,7 +698,7 @@ final class ApplicationTests: OBATestCase {
         return Application(config: config)
     }
 
-    private func makeAddRegionURLData(name: String, regionID: Int, obaURL: URL) -> AddRegionURLData {
+    private func makeAddRegionURLData(name: String, regionID: Int?, obaURL: URL) -> AddRegionURLData {
         AddRegionURLData(
             name: name,
             regionID: regionID,
@@ -749,6 +750,28 @@ final class ApplicationTests: OBATestCase {
         #expect(app.apiService?.baseURL == customURL)
         #expect(fileStorage.storedCustomRegions.contains { $0.regionIdentifier == 777 })
         #expect(!app.regionsService.automaticallySelectRegion)
+    }
+
+    @Test func `Adding a region from a link without an ID keeps existing custom regions`() async throws {
+        let dataLoader = MockDataLoader(testName: name)
+        stubRegions(dataLoader: dataLoader)
+        let url = try #require(URL(string: "https://custom.example.com/"))
+        stubAgenciesWithCoverage(dataLoader: dataLoader, baseURL: url)
+        dataLoader.mock(data: Data(), statusCode: 404) { _ in true }
+
+        let storage = MockRegionsFileStorage()
+        storage.storedCustomRegions = (1_000...1_999).map { identifier in
+            Region(name: "Saved", OBABaseURL: url, coordinateRegion: MKCoordinateRegion(),
+                   contactEmail: "test@example.com", regionIdentifier: identifier)
+        }
+        let app = makeAddRegionApp(dataLoader: dataLoader, fixedRegionName: nil, fileStorage: storage)
+        let link = makeAddRegionURLData(name: "New", regionID: nil, obaURL: url)
+        try await app.addCustomRegion(from: link)
+
+        let added = try #require(app.currentRegion)
+        #expect(added.name == "New")
+        #expect(!(1_000...1_999).contains(added.regionIdentifier))
+        #expect(storage.storedCustomRegions.count == 1_001)
     }
 
     @Test func `addCustomRegion succeeds when no region is currently selected and apiService is nil`() async throws {

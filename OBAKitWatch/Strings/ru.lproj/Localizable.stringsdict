@@ -22,5 +22,45 @@
 			<string>%d сервисного оповещения</string>
 		</dict>
 	</dict>
+	<key>trip.run_approaching_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d остановка до вашей</string>
+			<key>few</key>
+			<string>%d остановки до вашей</string>
+			<key>many</key>
+			<string>%d остановок до вашей</string>
+			<key>other</key>
+			<string>%d остановки до вашей</string>
+		</dict>
+	</dict>
+	<key>trip.run_passed_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>%d пройденная остановка</string>
+			<key>few</key>
+			<string>%d пройденные остановки</string>
+			<key>many</key>
+			<string>%d пройденных остановок</string>
+			<key>other</key>
+			<string>%d пройденной остановки</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

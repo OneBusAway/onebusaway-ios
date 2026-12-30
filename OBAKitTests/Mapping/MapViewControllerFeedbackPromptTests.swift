@@ -117,31 +117,48 @@ final class MapViewControllerFeedbackPromptTests: OBATestCase {
 
     // MARK: - Stopping point
 
+    private func isStoppingPoint(_ controller: MapViewController, applicationIsActive: Bool = true) -> Bool {
+        controller.locationPromptPresenter.mapIsAtANaturalStoppingPoint(
+            stopSheetIsPresenting: controller.stopSheet.isPresenting,
+            semiModalPanel: controller.semiModalPanel,
+            semiModalMapItemController: controller.semiModalMapItemController,
+            applicationIsActive: applicationIsActive
+        )
+    }
+
+    @Test func `The map is no stopping point when the application is inactive`() {
+        let (controller, window) = makeHostedMapController()
+        defer { tearDown(controller, window) }
+
+        #expect(isStoppingPoint(controller))
+        #expect(isStoppingPoint(controller, applicationIsActive: false) == false)
+    }
+
     @Test func `The map on screen with nothing over it is a stopping point`() {
         let (controller, window) = makeHostedMapController()
         defer { tearDown(controller, window) }
 
-        #expect(controller.mapIsAtANaturalStoppingPoint)
+        #expect(isStoppingPoint(controller))
     }
 
     @Test func `The map is no stopping point while a stop sheet is up`() throws {
         let (controller, window) = makeHostedMapController()
         defer { tearDown(controller, window) }
         let (stop, _) = try makeStops()
-        #expect(controller.mapIsAtANaturalStoppingPoint)
+        #expect(isStoppingPoint(controller))
 
         controller.show(stop: stop)
 
-        #expect(controller.mapIsAtANaturalStoppingPoint == false)
+        #expect(isStoppingPoint(controller) == false)
     }
 
     @Test func `The map is no stopping point when it is off screen`() {
         let (controller, window) = makeHostedMapController()
-        #expect(controller.mapIsAtANaturalStoppingPoint)
+        #expect(isStoppingPoint(controller))
 
         window.rootViewController = nil
 
-        #expect(controller.mapIsAtANaturalStoppingPoint == false)
+        #expect(isStoppingPoint(controller) == false)
         window.isHidden = true
     }
 }

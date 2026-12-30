@@ -419,6 +419,104 @@ final class WatchAlightingPolicyTests: OBATestCase {
         #expect(arrivedDisplay.permissionIssue == nil)
     }
 
+    @Test func `Arrival clears notificationsDenied so idle display states do not leak stale warning`() async {
+        let manager = AuthorizableLocationManagerMock(
+            updateLocation: TestData.mockSeattleLocation,
+            updateHeading: TestData.mockHeading
+        )
+        manager._authorizationStatus = .authorizedWhenInUse
+        let service = LocationService(
+            userDefaults: userDefaults,
+            locationManager: manager,
+            startsUpdatesOnAuthorization: false
+        )
+        let notificationClient = FakeWatchAlightingNotificationClient(authStatus: .denied)
+        let monitor = WatchAlightingMonitor(locationService: service, notificationClient: notificationClient)
+        let stop = makeStop()
+        let otherStop = Stop(
+            id: "1_200",
+            name: "4th Ave & Union St",
+            direction: "N",
+            location: CLLocation(latitude: targetLat + 0.01, longitude: targetLon)
+        )
+
+        await monitor.startMonitoring(stop: stop)
+        #expect(monitor.permissionIssue == .notificationsDenied)
+
+        deliver(location(northMeters: 100, offsetSeconds: 10, accuracy: 5), to: service)
+        await poll(until: {
+            if case .monitoring(let distance) = monitor.stage { return distance < 150 }
+            return false
+        })
+        deliver(location(northMeters: 80, offsetSeconds: 20, accuracy: 5), to: service)
+        await poll(until: { monitor.lastArrivedStopName != nil })
+
+        #expect(monitor.activeTarget == nil)
+        #expect(monitor.stage == .idle)
+        #expect(monitor.permissionIssue == nil)
+
+        let arrivedDisplay = monitor.displayState(for: stop)
+        #expect(!arrivedDisplay.isMonitoring)
+        #expect(arrivedDisplay.showsArrivedConfirmation)
+        #expect(arrivedDisplay.permissionIssue == nil)
+
+        let otherStopDisplay = monitor.displayState(for: otherStop)
+        #expect(!otherStopDisplay.isMonitoring)
+        #expect(!otherStopDisplay.showsArrivedConfirmation)
+        #expect(otherStopDisplay.permissionIssue == nil)
+
+        monitor.dismissArrivedConfirmation()
+        #expect(monitor.lastArrivedStopName == nil)
+        #expect(monitor.permissionIssue == nil)
+
+        let dismissedDisplay = monitor.displayState(for: stop)
+        #expect(!dismissedDisplay.isMonitoring)
+        #expect(!dismissedDisplay.showsArrivedConfirmation)
+        #expect(dismissedDisplay.permissionIssue == nil)
+    }
+
+    @Test func `Immediate arrival on initial location clears notificationsDenied`() async {
+        let manager = AuthorizableLocationManagerMock(
+            updateLocation: TestData.mockSeattleLocation,
+            updateHeading: TestData.mockHeading
+        )
+        manager._authorizationStatus = .authorizedWhenInUse
+        let service = LocationService(
+            userDefaults: userDefaults,
+            locationManager: manager,
+            startsUpdatesOnAuthorization: false
+        )
+        deliver(location(northMeters: 50, offsetSeconds: 0, accuracy: 5), to: service)
+
+        let notificationClient = FakeWatchAlightingNotificationClient(authStatus: .denied)
+        let monitor = WatchAlightingMonitor(
+            locationService: service,
+            notificationClient: notificationClient,
+            configuration: WatchAlightingConfiguration(requiredConsecutiveFixes: 1)
+        )
+        let stop = makeStop()
+        let otherStop = Stop(
+            id: "1_200",
+            name: "4th Ave & Union St",
+            direction: "N",
+            location: CLLocation(latitude: targetLat + 0.01, longitude: targetLon)
+        )
+
+        await monitor.startMonitoring(stop: stop)
+
+        #expect(monitor.lastArrivedStopName == stop.nameWithLocalizedDirectionAbbreviation)
+        #expect(monitor.lastHapticTrigger?.cue == .alightingArrived)
+        #expect(monitor.activeTarget == nil)
+        #expect(monitor.stage == .idle)
+        #expect(monitor.permissionIssue == nil)
+        #expect(monitor.displayState(for: stop).showsArrivedConfirmation)
+        #expect(monitor.displayState(for: stop).permissionIssue == nil)
+        #expect(monitor.displayState(for: otherStop).permissionIssue == nil)
+
+        monitor.dismissArrivedConfirmation()
+        #expect(monitor.displayState(for: stop).permissionIssue == nil)
+    }
+
     @Test func `Reduced accuracy blocks start and mid-ride transition stops monitoring`() async {
         let manager = MutableAccuracyLocationManagerMock()
         manager._authorizationStatus = .authorizedWhenInUse

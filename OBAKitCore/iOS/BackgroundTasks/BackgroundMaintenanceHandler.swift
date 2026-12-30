@@ -16,15 +16,49 @@ import Synchronization
 /// Coordinates periodic background SQLite stop-cache pruning and incremental vacuuming
 /// for `BGProcessingTask` launches, keeping heavy cleanup off the app-launch path.
 public final class BackgroundMaintenanceHandler: Sendable {
+    /// Stops and services used to prefetch upcoming arrivals into ``SavedArrivalsStore``
+    /// during periodic maintenance.
+    public struct ArrivalsPrefetchTarget: Sendable {
+        public let regionID: Int
+        public let stopIDs: [StopID]
+        public let apiService: RESTAPIService
+        public let savedArrivals: SavedArrivalsStore
+        public let minutesBefore: UInt
+        public let minutesAfter: UInt
+
+        public init(
+            regionID: Int,
+            stopIDs: [StopID],
+            apiService: RESTAPIService,
+            savedArrivals: SavedArrivalsStore,
+            minutesBefore: UInt = 0,
+            minutesAfter: UInt = 60
+        ) {
+            self.regionID = regionID
+            self.stopIDs = stopIDs
+            self.apiService = apiService
+            self.savedArrivals = savedArrivals
+            self.minutesBefore = minutesBefore
+            self.minutesAfter = minutesAfter
+        }
+    }
+
     /// Captures the active region and trusted known region IDs used to safely
-    /// prune expired stops and retired region caches without touching unknown regions.
+    /// prune expired stops and retired region caches without touching unknown regions,
+    /// plus optional arrival-prefetch inputs.
     public struct MaintenanceTarget: Sendable {
         public let activeRegionID: Int?
         public let knownRegionIDs: Set<Int>?
+        public let arrivalsPrefetch: ArrivalsPrefetchTarget?
 
-        public init(activeRegionID: Int?, knownRegionIDs: Set<Int>?) {
+        public init(
+            activeRegionID: Int?,
+            knownRegionIDs: Set<Int>?,
+            arrivalsPrefetch: ArrivalsPrefetchTarget? = nil
+        ) {
             self.activeRegionID = activeRegionID
             self.knownRegionIDs = knownRegionIDs
+            self.arrivalsPrefetch = arrivalsPrefetch
         }
     }
 
@@ -32,10 +66,20 @@ public final class BackgroundMaintenanceHandler: Sendable {
     public struct Result: Sendable, Equatable {
         public let didRunVacuum: Bool
         public let cancelled: Bool
+        public let prefetchedStopCount: Int
+
+        public init(didRunVacuum: Bool, cancelled: Bool, prefetchedStopCount: Int = 0) {
+            self.didRunVacuum = didRunVacuum
+            self.cancelled = cancelled
+            self.prefetchedStopCount = prefetchedStopCount
+        }
     }
 
     /// Default minimum delay between periodic background database maintenance runs (24 hours).
     public static let defaultEarliestBeginInterval: TimeInterval = StopCacheMaintenancePolicy.maintenanceInterval
+
+    /// Maximum number of favorite/recent stops prefetched during a maintenance pass.
+    public static let defaultMaxPrefetchStops = 5
 
     /// The `BGTaskScheduler` identifier registered and scheduled by this handler.
     public let taskIdentifier: String
@@ -51,6 +95,8 @@ public final class BackgroundMaintenanceHandler: Sendable {
     private let expirationInterval: TimeInterval
     private let freelistPageThreshold: Int
     private let now: @Sendable () -> Date
+    private let networkPathPolicy: NetworkPathPolicy?
+    private let powerStateProvider: @Sendable () -> Bool
     private let targetProvider: @Sendable () async -> MaintenanceTarget
     private let onMaintenanceCompleted: (@Sendable (Result) async -> Void)?
     private let activeTaskState = Mutex(ActiveTaskState())
@@ -61,6 +107,8 @@ public final class BackgroundMaintenanceHandler: Sendable {
         repository: StopCacheRepository,
         userDefaults: UserDefaults = .standard,
         expirationInterval: TimeInterval = StopCacheFreshnessPolicy.expirationInterval,
+        networkPathPolicy: NetworkPathPolicy? = nil,
+        powerStateProvider: @escaping @Sendable () -> Bool = { ProcessInfo.processInfo.isLowPowerModeEnabled },
         targetProvider: @escaping @Sendable () async -> MaintenanceTarget,
         onMaintenanceCompleted: (@Sendable (Result) async -> Void)? = nil
     ) {
@@ -71,6 +119,8 @@ public final class BackgroundMaintenanceHandler: Sendable {
             expirationInterval: expirationInterval,
             freelistPageThreshold: StopCacheDatabase.defaultFreelistThreshold,
             now: { Date() },
+            networkPathPolicy: networkPathPolicy,
+            powerStateProvider: powerStateProvider,
             targetProvider: targetProvider,
             onMaintenanceCompleted: onMaintenanceCompleted
         )
@@ -83,6 +133,8 @@ public final class BackgroundMaintenanceHandler: Sendable {
         expirationInterval: TimeInterval = StopCacheFreshnessPolicy.expirationInterval,
         freelistPageThreshold: Int = StopCacheDatabase.defaultFreelistThreshold,
         now: @escaping @Sendable () -> Date = { Date() },
+        networkPathPolicy: NetworkPathPolicy? = nil,
+        powerStateProvider: @escaping @Sendable () -> Bool = { ProcessInfo.processInfo.isLowPowerModeEnabled },
         targetProvider: @escaping @Sendable () async -> MaintenanceTarget,
         onMaintenanceCompleted: (@Sendable (Result) async -> Void)? = nil
     ) {
@@ -92,6 +144,8 @@ public final class BackgroundMaintenanceHandler: Sendable {
         self.expirationInterval = expirationInterval
         self.freelistPageThreshold = freelistPageThreshold
         self.now = now
+        self.networkPathPolicy = networkPathPolicy
+        self.powerStateProvider = powerStateProvider
         self.targetProvider = targetProvider
         self.onMaintenanceCompleted = onMaintenanceCompleted
     }
@@ -175,12 +229,19 @@ public final class BackgroundMaintenanceHandler: Sendable {
                 shouldContinue: { !Task.isCancelled }
             )
 
+            var prefetchedCount = 0
+            if !Task.isCancelled, let prefetch = target.arrivalsPrefetch {
+                prefetchedCount = await self.prefetchArrivals(prefetch)
+            }
+
             let cancelled = Task.isCancelled
             if !cancelled {
                 StopCacheMaintenancePolicy.recordSuccessfulRun(at: self.now(), in: self.userDefaults)
             }
             coordinator.complete(success: !cancelled)
-            await self.onMaintenanceCompleted?(Result(didRunVacuum: didRunVacuum, cancelled: cancelled))
+            await self.onMaintenanceCompleted?(
+                Result(didRunVacuum: didRunVacuum, cancelled: cancelled, prefetchedStopCount: prefetchedCount)
+            )
         }
 
         let previousTask = activeTaskState.withLock { state -> Task<Void, Never>? in
@@ -193,6 +254,44 @@ public final class BackgroundMaintenanceHandler: Sendable {
         }
         previousTask?.cancel()
         coordinator.attach(workTask)
+    }
+
+    private func prefetchArrivals(_ target: ArrivalsPrefetchTarget) async -> Int {
+        guard !Task.isCancelled, !target.stopIDs.isEmpty else { return 0 }
+        guard !powerStateProvider() else { return 0 }
+        if let networkPathPolicy, !networkPathPolicy.allowsBackgroundPrefetch {
+            return 0
+        }
+
+        var savedCount = 0
+        for stopID in target.stopIDs {
+            guard !Task.isCancelled else { break }
+            do {
+                let (_, body) = try await target.apiService.getArrivalsAndDeparturesForStopKeepingBody(
+                    id: stopID,
+                    minutesBefore: target.minutesBefore,
+                    minutesAfter: target.minutesAfter,
+                    allowsConstrainedNetworkAccess: false
+                )
+                guard !Task.isCancelled else { break }
+                if let body {
+                    target.savedArrivals.save(
+                        body,
+                        kind: .arrivals,
+                        stopID: stopID,
+                        regionID: target.regionID,
+                        savedAt: now()
+                    )
+                    savedCount += 1
+                }
+            } catch {
+                if error.isCancellation || Task.isCancelled {
+                    break
+                }
+                Logger.info("Background maintenance arrival prefetch skipped stop \(stopID): \(error.localizedDescription)")
+            }
+        }
+        return savedCount
     }
 }
 
@@ -228,6 +327,7 @@ extension CoreApplication {
             taskIdentifier: identifier,
             repository: repository,
             userDefaults: userDefaults,
+            networkPathPolicy: networkPathPolicy,
             targetProvider: { [weak self] in
                 await self?.backgroundMaintenanceTarget() ?? BackgroundMaintenanceHandler.MaintenanceTarget(
                     activeRegionID: nil,
@@ -273,9 +373,25 @@ extension CoreApplication {
     }
 
     private func backgroundMaintenanceTarget() -> BackgroundMaintenanceHandler.MaintenanceTarget {
-        BackgroundMaintenanceHandler.MaintenanceTarget(
+        let arrivalsPrefetch: BackgroundMaintenanceHandler.ArrivalsPrefetchTarget?
+        if let regionID = currentRegion?.regionIdentifier,
+           let apiService,
+           let savedArrivals {
+            let stopIDs = backgroundArrivalPrefetchStopIDs(limit: BackgroundMaintenanceHandler.defaultMaxPrefetchStops)
+            arrivalsPrefetch = stopIDs.isEmpty ? nil : BackgroundMaintenanceHandler.ArrivalsPrefetchTarget(
+                regionID: regionID,
+                stopIDs: stopIDs,
+                apiService: apiService,
+                savedArrivals: savedArrivals
+            )
+        } else {
+            arrivalsPrefetch = nil
+        }
+
+        return BackgroundMaintenanceHandler.MaintenanceTarget(
             activeRegionID: currentRegion?.regionIdentifier,
-            knownRegionIDs: regionsService.trustedKnownRegionIDs
+            knownRegionIDs: regionsService.trustedKnownRegionIDs,
+            arrivalsPrefetch: arrivalsPrefetch
         )
     }
 }

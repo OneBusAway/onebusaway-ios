@@ -482,6 +482,7 @@ public final class WatchAlightingMonitor {
             teardownActiveSession()
             activeTarget = nil
             stage = .idle
+            permissionIssue = nil
             lastArrivedStopName = stopName
         }
     }

@@ -85,7 +85,7 @@ public struct OccupancyBadge: View {
     /// Human-readable occupancy string, from the full `occupancy_status.*` keys.
     /// Used for VoiceOver, where the full wording is clearer than the short
     /// display label.
-    public static func localizedDescription(_ occupancy: ArrivalDeparture.OccupancyStatus) -> String {
+    public nonisolated static func localizedDescription(_ occupancy: ArrivalDeparture.OccupancyStatus) -> String {
         switch occupancy {
         case .empty:
             return OBALoc("occupancy_status.empty", value: "Empty", comment: "Vehicle occupancy is zero")

@@ -45,11 +45,11 @@ public struct ScheduledDeparture: Hashable, @unchecked Sendable {
     }
 
     /// "75 - Northgate", as `ArrivalDeparture.routeAndHeadsign` reads, so a
-    /// timetable row reads like a live one.
+    /// timetable row reads like a live one. Uses `Route.displayName` so
+    /// long-name-only routes keep a visible route label offline.
     public var routeAndHeadsign: String {
-        [route?.shortName, tripHeadsign]
+        [String.nilifyBlankValue(route?.displayName), String.nilifyBlankValue(tripHeadsign)]
             .compactMap { $0 }
-            .filter { !$0.isEmpty }
             .joined(separator: " - ")
     }
 

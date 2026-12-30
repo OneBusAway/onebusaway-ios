@@ -121,9 +121,7 @@ public struct SmallBookmarkWidgetContent: Equatable, Sendable {
 
     /// Gray and never real-time: nothing tracks a timetable time.
     private static func departure(_ scheduled: ScheduledDeparture, at entryDate: Date, formatters: Formatters) -> Departure {
-        let routeAndHeadsign = [scheduled.route?.shortName, scheduled.tripHeadsign]
-            .compactMap { String.nilifyBlankValue($0) }
-            .joined(separator: " - ")
+        let routeAndHeadsign = scheduled.routeAndHeadsign
         let minutes = scheduled.minutes(from: entryDate)
         let temporalState: TemporalState = minutes < 0 ? .past : (minutes == 0 ? .present : .future)
         let explanation = formatters.explanationForArrivalDeparture(

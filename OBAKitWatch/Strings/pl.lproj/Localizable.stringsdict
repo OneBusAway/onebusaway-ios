@@ -22,5 +22,45 @@
 			<string>%d alertu funkcjonowania komunikacji</string>
 		</dict>
 	</dict>
+	<key>trip.run_approaching_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>1 przystanek przed Twoim</string>
+			<key>few</key>
+			<string>%d przystanki przed Twoim</string>
+			<key>many</key>
+			<string>%d przystanków przed Twoim</string>
+			<key>other</key>
+			<string>%d przystanku przed Twoim</string>
+		</dict>
+	</dict>
+	<key>trip.run_passed_fmt</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@count@</string>
+		<key>count</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>d</string>
+			<key>one</key>
+			<string>1 minięty przystanek</string>
+			<key>few</key>
+			<string>%d minięte przystanki</string>
+			<key>many</key>
+			<string>%d miniętych przystanków</string>
+			<key>other</key>
+			<string>%d miniętego przystanku</string>
+		</dict>
+	</dict>
 </dict>
 </plist>
